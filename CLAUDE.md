@@ -1,0 +1,123 @@
+# Google Workspace Licence Reclamation — Implementation Reference
+
+> **Status: GREENFIELD in code, but FULLY SCOPED on paper.** Nothing is built here yet; the schema,
+> OAuth controller, tenant provisioning, Marketplace listing copy and security page were all drafted
+> in prior work. This file is the contract; [docs/IDEA.md](docs/IDEA.md) is the research record.
+> Priority #2 — ranked here purely on **time-to-ship**, not on revenue ceiling.
+
+---
+
+## 1. What this is
+
+A self-serve **Google Workspace Marketplace** app that finds genuinely inactive licences and shows the
+admin the **exact euro savings** from removing them.
+
+- **The differentiator, in one line:** join *actual dormancy signal* (Admin SDK **Reports API activity**,
+  not last-login) to the **SKU cost per seat**. No current competitor does both.
+- **Buyer:** SMB Google Workspace admin / IT owner who wants a number in the next five minutes.
+- **NOT the buyer:** the enterprise who needs a sales call.
+
+---
+
+## 2. Tech stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Kotlin + Spring Boot |
+| DB | PostgreSQL (schema already drafted — reuse it, don't redesign) |
+| Frontend | React + TypeScript |
+| Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
+| Hosting | EU region |
+
+---
+
+## 3. The scope decision that keeps upfront cost at zero
+
+Google splits OAuth scopes in two:
+
+- **Sensitive scopes** — free review, ~10 days, needs a demo video matching the consent screen.
+- **Restricted scopes** (Gmail/Drive/Calendar *content*) — annual **CASA assessment, $500–$4,500**,
+  DAST scan + Security Assessment Questionnaire.
+
+⚠️ **Admin SDK Directory/Reports and Enterprise License Manager are NOT content scopes.** Staying on
+them keeps us entirely out of the restricted tier and therefore at **zero upfront spend**.
+**Adding any Gmail/Drive/Calendar content scope is a budget decision, not a technical one — never do it
+without asking first.**
+
+---
+
+## 4. Core product principle
+
+**Zero-friction onboarding: install → see the euro savings number immediately.**
+No email capture. No credit card. No sales call. This is a hard product principle, not a growth tactic —
+it is the whole wedge against the incumbents, who all gate the number behind something.
+
+---
+
+## 5. Competitive landscape (why the wedge exists)
+
+- **Workspace Audit (AppsEDU)** — markets "Zombie Accounts" and "save on license costs", but its listed
+  OAuth permissions cover only Cloud Identity policies, org units, groups and basic profile:
+  **no Admin SDK reports/usage scope and no licensing scope.** It appears structurally unable to price a
+  licence. This is the clearest open wedge.
+- **Inactive User Inventory** (1.02M+ seats, free, 10+ years old) — configurable threshold, per-OU scan,
+  **no cost/savings framing.**
+- **Reach Seats** (reachseats.com) — closest direct competitor, essentially shipped: OAuth, 24h scan,
+  30-day inactivity flag, monthly cost per seat, 7-day no-card trial, published pricing. Two openings:
+  it keys on **last-login only** (the exact accuracy complaint G2 reviewers make about Torii), and it is
+  **not listed in the Workspace Marketplace** — that channel is unoccupied. It runs the same SEO play we
+  would need, so treat it as a real channel risk, not just a feature comparison.
+- Full admin platforms (Patronum, Florbs, gPanel, CloudM, GAT Labs, BetterCloud, Torii) are a crowded
+  different category — we are not competing on suite breadth.
+
+**Calibration point for year one:** Workspace Audit reached ~20K seats / ~33 ratings in ~7 months —
+i.e. a few hundred customer domains for a competent single-purpose app. Marketplace **seat** counts are
+not customer counts; only the developer sees domain installs (Marketplace SDK → Analytics).
+
+---
+
+## 6. Risks to design around (read before building)
+
+1. **Contract lock.** On a Workspace Annual/Commitment Plan, licences usually cannot be reduced until
+   renewal. The "save €X now" pitch only converts cleanly at renewal or on Flexible Plan.
+   → The UI must never promise savings that the customer's plan cannot realise this month.
+   Business plans cap at 300 users; Jan 2025 Gemini bundling raised per-seat prices ~$2.
+2. **SEO channel.** Patronum already owns relevant SERP real estate (BetterCloud-alternatives roundups,
+   storage-reclamation guides).
+3. **"Just use the Admin console."** A real Marketplace review on a comparable app says exactly this.
+   Address it head-on in onboarding and landing copy — the answer is that the console has no advanced
+   filtering/sorting for stale accounts and no cost join.
+
+---
+
+## 7. Revenue expectation (stated, so nobody re-discovers it)
+
+**Realistic year one: ~€1,500–3,000 MRR** across Marketplace + direct SEO. This is below the €3K/month
+target on its own and is a known, accepted constraint — the reason this is #2 is that the spec is done
+and it ships fastest. It is a good candidate to run **in parallel** with the DATEV bridge, not instead of it.
+
+---
+
+## 8. Rules
+
+1. **Never add a restricted (content) OAuth scope** without an explicit decision — §3.
+2. **Dormancy = Reports API activity, not last-login.** The whole differentiator dies if this is cut
+   for convenience.
+3. **The savings number is a real number.** Price from the actual SKU assigned to the seat via the
+   Enterprise License Manager — never an assumed per-seat rate.
+4. **Zero-friction onboarding is a rule, not a preference** — §4.
+5. **Self-serve only.** No demo booking, no sales call.
+6. **SEO/GEO + Marketplace distribution only.** No social-network distribution.
+7. **No upfront legal spend before the first customer.**
+8. **We read; we do not delete.** The tool reports and recommends. Any action that removes a licence
+   must be the admin's explicit click, and never the default.
+9. **Evidence before claims** — a savings figure shown in a demo must be traceable to the API responses
+   that produced it.
+
+---
+
+## 9. Open questions
+
+- Launch on **Flexible-Plan customers only** first (dodges the contract-lock premise) or accept slower
+  conversion across all plan types?
+- Draft the "just use the Admin console" objection copy before the listing goes live.

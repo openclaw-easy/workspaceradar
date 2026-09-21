@@ -1,8 +1,12 @@
 # Google Workspace Licence Reclamation — Implementation Reference
 
-> **Status: GREENFIELD in code, but FULLY SCOPED on paper.** Nothing is built here yet; the schema,
-> OAuth controller, tenant provisioning, Marketplace listing copy and security page were all drafted
-> in prior work. This file is the contract; [docs/IDEA.md](docs/IDEA.md) is the research record.
+> **Status: GREENFIELD in code; V1 design approved 2026-09-21.** Nothing is built yet.
+> ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
+> listing copy and security page were "drafted in prior work" — **they never existed** and were
+> designed fresh in [the V1 spec](docs/superpowers/specs/2026-09-21-licence-reclamation-design.md).
+> Do not go looking for them. This file is the contract; the spec is the technical design;
+> [docs/STATUS.md](docs/STATUS.md) is where to pick up work; [docs/IDEA.md](docs/IDEA.md) is the
+> research record.
 > Priority #2 — ranked here purely on **time-to-ship**, not on revenue ceiling.
 
 ---
@@ -103,8 +107,13 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
 1. **Never add a restricted (content) OAuth scope** without an explicit decision — §3.
 2. **Dormancy = Reports API activity, not last-login.** The whole differentiator dies if this is cut
    for convenience.
-3. **The savings number is a real number.** Price from the actual SKU assigned to the seat via the
-   Enterprise License Manager — never an assumed per-seat rate.
+3. **The savings number is a real number.** Price per **resolved SKU** — never a flat assumed
+   per-seat rate. ⚠️ Amended 2026-09-21: the Enterprise License Manager returns SKU *identity*
+   only, **no price**, and the Reseller API that does carry price is closed to direct customers.
+   So the SKU-per-seat and the dormancy verdict are measured from the APIs, while the price comes
+   from a maintained list-price table plus an optional admin override. Every figure carries a
+   provenance tag — `MEASURED` / `LIST_PRICE_ESTIMATE` / `ADMIN_DECLARED` — which is what keeps
+   Rule 9 satisfiable. See spec §2.1 and §9.
 4. **Zero-friction onboarding is a rule, not a preference** — §4.
 5. **Self-serve only.** No demo booking, no sales call.
 6. **SEO/GEO + Marketplace distribution only.** No social-network distribution.
@@ -118,6 +127,11 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
 
 ## 9. Open questions
 
-- Launch on **Flexible-Plan customers only** first (dodges the contract-lock premise) or accept slower
-  conversion across all plan types?
-- Draft the "just use the Admin console" objection copy before the listing goes live.
+- ~~Launch on Flexible-Plan customers only first, or accept slower conversion across all plan types?~~
+  **Answered 2026-09-21:** all plan types. `tenant.plan_type` is modelled and admin-declared (no API
+  exposes it), and the UI shows *realisable now* vs *realisable at renewal* separately rather than
+  narrowing the market. See spec §9.
+- **Still open:** draft the "just use the Admin console" objection copy before the listing goes live.
+  Needed for the Connect screen and the landing page.
+- **Still open:** compile real `sku_price` seed data per SKU per currency, including the Jan 2025
+  Gemini bundling (~+$2/seat). Research, not engineering — it gates any honest savings figure.

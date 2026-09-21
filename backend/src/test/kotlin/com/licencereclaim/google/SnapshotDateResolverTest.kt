@@ -1,0 +1,51 @@
+package com.licencereclaim.google
+
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+
+class SnapshotDateResolverTest {
+
+    private val today: LocalDate = LocalDate.of(2026, 9, 21)
+
+    private fun clientWithDataOn(vararg dates: LocalDate): FakeGoogleWorkspaceClient {
+        val rows = listOf(UsageReportRow("u1", mapOf("accounts:last_login_time" to "1")))
+        return FakeGoogleWorkspaceClient(emptyList(), emptyList(), dates.associateWith { rows })
+    }
+
+    @Test
+    fun `returns the freshest date that actually has data`() {
+        val client = clientWithDataOn(today.minusDays(2), today.minusDays(3))
+        assertThat(SnapshotDateResolver(client).resolve(today)).isEqualTo(today.minusDays(2))
+    }
+
+    @Test
+    fun `walks back past empty dates`() {
+        val client = clientWithDataOn(today.minusDays(5))
+        assertThat(SnapshotDateResolver(client).resolve(today)).isEqualTo(today.minusDays(5))
+    }
+
+    @Test
+    fun `never asks for today or yesterday`() {
+        val client = clientWithDataOn(today.minusDays(4))
+        SnapshotDateResolver(client).resolve(today)
+        assertThat(client.requestedDates).doesNotContain(today, today.minusDays(1))
+    }
+
+    @Test
+    fun `fails loudly when no date has data, rather than reporting a dormant domain`() {
+        val client = clientWithDataOn()
+        assertThatThrownBy { SnapshotDateResolver(client).resolve(today) }
+            .isInstanceOf(NoUsageDataException::class.java)
+            .hasMessageContaining(today.minusDays(7).toString())
+    }
+
+    @Test
+    fun `gives up after seven days rather than searching indefinitely`() {
+        val client = clientWithDataOn(today.minusDays(30))
+        assertThatThrownBy { SnapshotDateResolver(client).resolve(today) }
+            .isInstanceOf(NoUsageDataException::class.java)
+        assertThat(client.requestedDates).hasSize(6)
+    }
+}

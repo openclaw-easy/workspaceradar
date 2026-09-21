@@ -33,6 +33,8 @@ data class DormancyVerdict(
     val seatId: UUID,
     val state: DormancyState,
     val lastActivityAt: Instant?,
+    /** Days since the last OBSERVED ACTIVITY, independent of [state]. A suspended seat may be
+     *  DORMANT while reporting recent activity; null when no activity was ever observed. */
     val daysInactive: Int?,
     val thresholdDays: Int,
     val determiningSignal: String?,

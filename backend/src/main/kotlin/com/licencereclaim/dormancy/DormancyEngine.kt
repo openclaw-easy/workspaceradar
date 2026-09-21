@@ -1,9 +1,9 @@
 package com.licencereclaim.dormancy
 
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 /**
  * Pure. Implements the decision table in the V1 design spec, section 8.
@@ -20,19 +20,24 @@ class DormancyEngine {
         }
 
         val cutoff = snapshotDate.minusDays(thresholdDays.toLong()).atStartOfDay(ZoneOffset.UTC).toInstant()
-        val snapshotInstant = snapshotDate.atStartOfDay(ZoneOffset.UTC).toInstant()
         val latest = input.signals.filter { it.lastActiveAt != null }.maxByOrNull { it.lastActiveAt!! }
+        val complete = input.fetchedDates.containsAll(input.sampledDates)
+        val sampledConfidence = if (complete) Confidence.HIGH else Confidence.DEGRADED
 
         fun verdict(
             state: DormancyState,
             signal: String?,
             lastActivityAt: Instant? = latest?.lastActiveAt,
-            confidence: Confidence = Confidence.HIGH,
+            confidence: Confidence,
         ) = DormancyVerdict(
             seatId = input.seatId,
             state = state,
             lastActivityAt = lastActivityAt,
-            daysInactive = lastActivityAt?.let { Duration.between(it, snapshotInstant).toDays().toInt() },
+            daysInactive = lastActivityAt?.let {
+                ChronoUnit.DAYS.between(it.atZone(ZoneOffset.UTC).toLocalDate(), snapshotDate)
+                    .toInt()
+                    .coerceAtLeast(0)
+            },
             thresholdDays = thresholdDays,
             determiningSignal = signal,
             confidence = confidence,
@@ -40,27 +45,26 @@ class DormancyEngine {
         )
 
         // 1. A suspended seat is already reclaimable, whatever else is true of it.
-        if (input.suspended) return verdict(DormancyState.DORMANT, SUSPENDED_SIGNAL)
+        if (input.suspended) return verdict(DormancyState.DORMANT, SUSPENDED_SIGNAL, confidence = Confidence.HIGH)
 
         // 2. A seat created inside the window has not existed long enough to look dormant.
         if (!input.createdAt.isBefore(cutoff)) {
-            return verdict(DormancyState.ACTIVE, CREATION_SIGNAL, lastActivityAt = input.createdAt)
+            return verdict(DormancyState.ACTIVE, CREATION_SIGNAL, confidence = Confidence.HIGH)
         }
 
         // 3. Any signal inside the window means the seat is in use.
         if (latest != null && !latest.lastActiveAt!!.isBefore(cutoff)) {
-            return verdict(DormancyState.ACTIVE, latest.signalKey)
+            return verdict(DormancyState.ACTIVE, latest.signalKey, confidence = Confidence.HIGH)
         }
 
         // 4. No data at all about this seat is not evidence of dormancy.
-        if (!input.presentInAnyReport) return verdict(DormancyState.UNKNOWN, null)
+        if (!input.presentInAnyReport) return verdict(DormancyState.UNKNOWN, null, confidence = sampledConfidence)
 
         // 5. Genuinely dormant. Confidence reflects how completely we covered the window.
-        val complete = input.fetchedDates.containsAll(input.sampledDates)
         return verdict(
             DormancyState.DORMANT,
             latest?.signalKey,
-            confidence = if (complete) Confidence.HIGH else Confidence.DEGRADED,
+            confidence = sampledConfidence,
         )
     }
 

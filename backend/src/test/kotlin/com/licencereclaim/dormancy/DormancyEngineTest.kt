@@ -140,4 +140,52 @@ class DormancyEngineTest {
         assertThatThrownBy { engine.judge(input(), snapshot, 181) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
+
+    @Test
+    fun `a signal exactly on the cutoff still counts as active`() {
+        val verdict = engine.judge(
+            input(signals = listOf(ActivitySignal("accounts:last_login_time", snapshot, at(snapshot.minusDays(90))))),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.ACTIVE)
+    }
+
+    @Test
+    fun `a signal one day past the cutoff is dormant`() {
+        val verdict = engine.judge(
+            input(signals = listOf(ActivitySignal("accounts:last_login_time", snapshot, at(snapshot.minusDays(91))))),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.DORMANT)
+    }
+
+    @Test
+    fun `a seat created exactly on the cutoff is too new to judge`() {
+        val verdict = engine.judge(input(createdAt = at(snapshot.minusDays(90))), snapshot, threshold)
+        assertThat(verdict.state).isEqualTo(DormancyState.ACTIVE)
+        assertThat(verdict.determiningSignal).isEqualTo("accounts:creation_time")
+    }
+
+    @Test
+    fun `accepts both ends of the permitted threshold range`() {
+        assertThat(engine.judge(input(), snapshot, 30).thresholdDays).isEqualTo(30)
+        assertThat(engine.judge(input(), snapshot, 180).thresholdDays).isEqualTo(180)
+    }
+
+    @Test
+    fun `an unknown seat reports degraded confidence when a sample date was missed`() {
+        val verdict = engine.judge(
+            input(fetched = sampled - snapshot.minusDays(60), present = false),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.UNKNOWN)
+        assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+    }
+
+    @Test
+    fun `the verdict carries the seat it judged`() {
+        val seatId = UUID.randomUUID()
+        val verdict = engine.judge(input().copy(seatId = seatId), snapshot, threshold)
+        assertThat(verdict.seatId).isEqualTo(seatId)
+    }
 }

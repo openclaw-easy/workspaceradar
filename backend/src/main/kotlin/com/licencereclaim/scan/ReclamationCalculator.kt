@@ -103,6 +103,11 @@ class ReclamationCalculator(
     companion object {
         private const val REPORT_WINDOW_DAYS = 30
 
+        /** Google retains usage reports for roughly six months. Sampling past this returns empty
+         *  reports, which would degrade every verdict in the domain. The oldest sample sits one
+         *  window inside the limit, so its own 30-day window still reaches the retention edge. */
+        private const val MAX_SAMPLE_OFFSET_DAYS = 150
+
         /** Stable seat id derived from the Google user id, so repeated scans agree. */
         fun seatIdFor(googleUserId: String): UUID =
             UUID.nameUUIDFromBytes("google-user:$googleUserId".toByteArray())
@@ -111,10 +116,17 @@ class ReclamationCalculator(
          * Sample dates tiling the threshold period, newest first. One extra window beyond the
          * strict minimum, so a verdict never depends on a seat's activity falling exactly on
          * the boundary of the oldest report's 30-day window.
+         *
+         * Offsets are clamped to [MAX_SAMPLE_OFFSET_DAYS] -- the sequence stays contiguous in
+         * 30-day steps from 0, but any offset that would land outside Google's reporting
+         * retention window is dropped rather than requested.
          */
         fun sampleDates(snapshot: LocalDate, thresholdDays: Int): List<LocalDate> {
             val windows = (thresholdDays + REPORT_WINDOW_DAYS - 1) / REPORT_WINDOW_DAYS + 1
-            return (0 until windows).map { snapshot.minusDays((REPORT_WINDOW_DAYS * it).toLong()) }
+            return (0 until windows)
+                .map { REPORT_WINDOW_DAYS * it }
+                .filter { it <= MAX_SAMPLE_OFFSET_DAYS }
+                .map { snapshot.minusDays(it.toLong()) }
         }
     }
 }

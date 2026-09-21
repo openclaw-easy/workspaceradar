@@ -130,4 +130,19 @@ class SavingsEngineTest {
         assertThat(names).doesNotContain("total", "totalSavings", "monthlySavings")
         assertThat(names).contains("realisableNow", "realisableAtRenewal")
     }
+
+    /**
+     * The name-blocklist test above only catches spellings we thought of. This is the guard
+     * that actually protects the invariant: no Money-typed field on the summary may exist
+     * without a realisability qualifier, whatever it is called. A future field named
+     * `payout`, `headline` or `amount` fails this test and forces a deliberate decision,
+     * rather than slipping through a naming blocklist.
+     */
+    @Test
+    fun `the summary exposes no unqualified money field`() {
+        val moneyFields = SavingsSummary::class.memberProperties
+            .filter { it.returnType.classifier == Money::class }
+            .map { it.name }
+        assertThat(moneyFields).containsExactlyInAnyOrder("realisableNow", "realisableAtRenewal")
+    }
 }

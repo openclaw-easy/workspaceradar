@@ -88,4 +88,23 @@ class EndToEndFixtureTest {
         val result = calculator.calculate(FixtureDomain.TODAY, config())
         assertThat(result.fetchedDates).containsExactlyInAnyOrderElementsOf(result.sampledDates)
     }
+
+    @Test
+    fun `the maximum threshold never samples past Google's reporting retention`() {
+        val dates = ReclamationCalculator.sampleDates(FixtureDomain.SNAPSHOT_DATE, 180)
+        assertThat(dates).allSatisfy { date ->
+            assertThat(date).isAfterOrEqualTo(FixtureDomain.SNAPSHOT_DATE.minusDays(150))
+        }
+    }
+
+    @Test
+    fun `the fixture's threshold still samples exactly the four dates it relies on`() {
+        val dates = ReclamationCalculator.sampleDates(FixtureDomain.SNAPSHOT_DATE, 90)
+        assertThat(dates).containsExactly(
+            FixtureDomain.SNAPSHOT_DATE,
+            FixtureDomain.SNAPSHOT_DATE.minusDays(30),
+            FixtureDomain.SNAPSHOT_DATE.minusDays(60),
+            FixtureDomain.SNAPSHOT_DATE.minusDays(90),
+        )
+    }
 }

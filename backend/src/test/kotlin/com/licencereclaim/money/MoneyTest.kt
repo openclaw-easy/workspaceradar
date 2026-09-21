@@ -3,6 +3,7 @@ package com.licencereclaim.money
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.util.Locale
 
 class MoneyTest {
 
@@ -44,5 +45,21 @@ class MoneyTest {
     @Test
     fun `zero is zero in the given currency`() {
         assertThat(Money.zero(Currency.EUR)).isEqualTo(Money(0, Currency.EUR))
+    }
+
+    @Test
+    fun `formats with ASCII digits regardless of the JVM default locale`() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+            assertThat(Money(91_690, Currency.EUR).format()).isEqualTo("916.90 EUR")
+        } finally {
+            Locale.setDefault(original)
+        }
+    }
+
+    @Test
+    fun `pads a minor-unit remainder below ten`() {
+        assertThat(Money(91_605, Currency.EUR).format()).isEqualTo("916.05 EUR")
     }
 }

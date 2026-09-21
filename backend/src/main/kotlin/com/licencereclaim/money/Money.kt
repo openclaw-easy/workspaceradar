@@ -1,5 +1,7 @@
 package com.licencereclaim.money
 
+import java.util.Locale
+
 enum class Currency { EUR, USD, GBP }
 
 /**
@@ -24,7 +26,8 @@ data class Money(val minorUnits: Long, val currency: Currency) {
         return Money(Math.multiplyExact(minorUnits, count.toLong()), currency)
     }
 
-    fun format(): String = "%d.%02d %s".format(minorUnits / 100, minorUnits % 100, currency)
+    fun format(): String =
+        String.format(Locale.ROOT, "%d.%02d %s", minorUnits / 100, minorUnits % 100, currency)
 
     companion object {
         fun zero(currency: Currency) = Money(0, currency)

@@ -109,6 +109,54 @@ Everything else in CLAUDE.md, including all other rules, is unchanged.
 
 ---
 
+## 5a. Batch 1 is built (2026-09-21/22)
+
+`backend/` holds the three pure engines, the Google client interface, the fake client and the
+312+4-seat fixture. **71 tests, 0 failures.** The fixture yields exactly **916.90 EUR** end to end.
+Branch `batch1-core-engines`, 11 commits, each task individually reviewed plus a whole-branch review.
+
+**What the reviews caught that the tests did not:**
+
+1. `Money.format()` was locale-dependent — on an `ar`/`fa`/`bn` JVM every euro figure would render in
+   non-ASCII digits. Fixed to `Locale.ROOT`; **the plan's own code block was the source**.
+2. The dormancy cutoff comparison had no boundary test: flipping `!isBefore` to `isAfter` passed all
+   11 tests while turning active seats into euro claims. Proven by mutation, now pinned.
+3. **The fixture proved last-login dormancy, not activity dormancy.** Reducing `DEFAULT_SIGNALS` to
+   `accounts:last_login_time` alone passed all 62 tests — i.e. CLAUDE.md Rule 2, the whole
+   differentiator, had zero integration coverage. Four seats whose only activity is a Gmail or count
+   signal now make that mutation fail. **This is the single most important fix of the batch.**
+4. `thresholdDays = 180` — the spec's own maximum — sampled past Google's ~6-month retention, which
+   would have stamped every seat in every domain `DEGRADED`. Sampling is now capped at 150 days.
+
+### Carry into Batch 2 — decisions and traps, not suggestions
+
+- **`seatIdFor` vs the `seat` primary key.** `UUID.nameUUIDFromBytes` gives a seat the same id on
+  every scan, while spec §6 scopes `seat` by `scan_job_id`. **The second scan will collide.** The
+  determinism is right; the schema is what must change. Decide before writing `V1__init.sql`:
+  either `seat` becomes per-tenant with scan-scoped facts in other tables, or the id derivation
+  includes the job id. **This is a required spec amendment before Task 9.**
+- **Price tie-break.** `PricingEngine` now breaks `effectiveFrom` ties on `source` deterministically.
+  A `sku_price` query without an explicit `ORDER BY` would still hand it rows in arbitrary order —
+  give that query a deterministic sort or the headline figure varies between runs.
+- **`UsageReport.hasData` is `rows.isNotEmpty()`.** A report with a row for one of N users counts as
+  "landed". Fine for the resolver's binary question; in the HTTP client it would set `fetchedDates`
+  optimistically and mask a partial report. A short report should degrade confidence, not satisfy it.
+- **Evidence capture.** `ReclamationCalculator` discards the `UsageReport` objects it fetched, but
+  Rule 9 needs them in `scan_evidence`. A recording decorator around `GoogleWorkspaceClient` gets
+  this without restructuring the calculator.
+- **Carry the reflection guard forward.** The type-based "no unqualified money field" test protects a
+  Kotlin data class no admin will ever see. The field that could actually leak an unqualified total
+  is the Batch 2 REST DTO, which does not exist yet. Add the same assertion there.
+- **Synthetic signal keys.** `determiningSignal` can be `accounts:is_disabled` or
+  `accounts:creation_time`, which are not real Reports API columns. The evidence drawer will look up
+  a raw response behind them and find none — prefix them distinctly or model a separate reason enum.
+- **Partially-priced seats.** A dormant seat with one priced and one `UNPRICED` licence contributes
+  money and is counted as fully priced. Real gap in what the admin sees; backlog for Batch 2/3.
+- Pin the Gradle wrapper before Batch 2 so the standing "incompatible with Gradle 9.0" deprecation
+  warning stops hiding real warnings.
+
+---
+
 ## 6. Resume here
 
 **Step 0 — you:** read `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md`,

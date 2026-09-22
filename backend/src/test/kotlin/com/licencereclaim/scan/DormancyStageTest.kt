@@ -1,10 +1,12 @@
 package com.licencereclaim.scan
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.RecordingGoogleWorkspaceClient
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.EvidenceRepository
@@ -22,6 +24,11 @@ import org.springframework.jdbc.core.simple.JdbcClient
  * Regression coverage for [DormancyStage]. Pinned to [FixtureDomain]'s known-correct 316-seat
  * composition: 60 dormant seats, 91_690 minor (916.90 EUR) of it priced (see that object's
  * KDoc for the arithmetic).
+ *
+ * [DormancyStage] no longer wraps or fetches the roster itself (Task 15 fix round 2, finding
+ * 1) -- that is [ScanOrchestrator]'s job in the shipped path. Tests here that call the stage
+ * directly reproduce that composition explicitly: run [RosterStage] first and pass its
+ * [RosterResult.roster] straight into [DormancyStage.run].
  */
 class DormancyStageTest(
     @Autowired val dormancyStage: DormancyStage,
@@ -31,6 +38,7 @@ class DormancyStageTest(
     @Autowired val results: ScanResultRepository,
     @Autowired val prices: SkuPriceRepository,
     @Autowired val evidence: EvidenceRepository,
+    @Autowired val objectMapper: ObjectMapper,
     @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
 
@@ -52,9 +60,9 @@ class DormancyStageTest(
         seedPrices()
         val tenant = tenants.create("C-dormancy-fixture", "dormancy-fixture.test")
         val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+        val rosterResult = rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
 
-        val result = dormancyStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+        val result = dormancyStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY, rosterResult.roster)
 
         assertThat(result.snapshotDate).isEqualTo(FixtureDomain.SNAPSHOT_DATE)
         assertThat(result.fetchedDates).containsExactlyInAnyOrderElementsOf(result.sampledDates)
@@ -76,9 +84,9 @@ class DormancyStageTest(
         )
         val tenant = tenants.create("C-dormancy-empty", "dormancy-empty.test")
         val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenant, job, empty, FixtureDomain.TODAY)
+        val rosterResult = rosterStage.run(tenant, job, empty, FixtureDomain.TODAY)
 
-        assertThatThrownBy { dormancyStage.run(tenant, job, empty, FixtureDomain.TODAY) }
+        assertThatThrownBy { dormancyStage.run(tenant, job, empty, FixtureDomain.TODAY, rosterResult.roster) }
             .isInstanceOf(com.licencereclaim.google.NoUsageDataException::class.java)
 
         assertThat(results.verdicts(tenant.id, job.id)).isEmpty()
@@ -99,9 +107,9 @@ class DormancyStageTest(
         )
         val tenant = tenants.create("C-dormancy-partial", "dormancy-partial.test")
         val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenant, job, degraded, FixtureDomain.TODAY)
+        val rosterResult = rosterStage.run(tenant, job, degraded, FixtureDomain.TODAY)
 
-        val result = dormancyStage.run(tenant, job, degraded, FixtureDomain.TODAY)
+        val result = dormancyStage.run(tenant, job, degraded, FixtureDomain.TODAY, rosterResult.roster)
 
         assertThat(result.fetchedDates.containsAll(result.sampledDates)).isFalse()
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -113,13 +121,13 @@ class DormancyStageTest(
         seedPrices()
         val tenant = tenants.create("C-dormancy-rerun", "dormancy-rerun.test")
         val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+        val rosterResult = rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
 
-        dormancyStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+        dormancyStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY, rosterResult.roster)
         val firstVerdictCount = results.verdicts(tenant.id, job.id).size
         val firstActivityCount = countActivity(job.id)
 
-        dormancyStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+        dormancyStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY, rosterResult.roster)
         val secondVerdictCount = results.verdicts(tenant.id, job.id).size
         val secondActivityCount = countActivity(job.id)
 
@@ -128,14 +136,20 @@ class DormancyStageTest(
         assertThat(firstVerdictCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
     }
 
+    /**
+     * Wraps the client manually before calling either stage, reproducing exactly what
+     * [ScanOrchestrator.runPipeline] does -- wrap once, hand the same wrapped instance to
+     * both stages -- since [DormancyStage] itself no longer wraps anything.
+     */
     @Test
     fun `evidence is recorded for the usage reports`() {
         seedPrices()
         val tenant = tenants.create("C-dormancy-evidence", "dormancy-evidence.test")
         val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+        val recording = RecordingGoogleWorkspaceClient(FixtureDomain.client, evidence, tenant.id, job.id, objectMapper)
+        val rosterResult = rosterStage.run(tenant, job, recording, FixtureDomain.TODAY)
 
-        dormancyStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+        dormancyStage.run(tenant, job, recording, FixtureDomain.TODAY, rosterResult.roster)
 
         val apis = evidence.all(tenant.id, job.id).map { it.api }
         assertThat(apis).contains("reports")

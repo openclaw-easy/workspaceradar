@@ -20,11 +20,17 @@ import java.time.LocalDate
  * the pipeline, so nothing here is "reclaimable". [unpricedSeats] counts seats whose every
  * licence resolved to [PriceProvenance.UNPRICED]; those seats contribute nothing to
  * [monthlyCommitted] and are reported separately rather than folded in as zero-value lines.
+ *
+ * [roster] carries the exact users and licence assignments this stage fetched, so stage 2 can
+ * reuse them instead of re-fetching (Task 15 fix round 2, finding 1) -- one Google roster read
+ * per scan, not two, and the committed figure and the savings figure are computed from the
+ * same read rather than two reads that could disagree if a licence changed in between.
  */
 data class RosterResult(
     val seatCount: Int,
     val monthlyCommitted: Money,
     val unpricedSeats: Int,
+    val roster: Roster,
 )
 
 /**
@@ -48,7 +54,8 @@ class RosterStage(
 ) {
 
     fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, asOf: LocalDate): RosterResult {
-        val seatIdByUser = seats.upsertAll(tenant.id, client.listUsers())
+        val users = client.listUsers()
+        val seatIdByUser = seats.upsertAll(tenant.id, users)
 
         val assignments = client.listLicenceAssignments()
         results.saveLicences(tenant.id, job.id, seatIdByUser, assignments)
@@ -87,6 +94,7 @@ class RosterStage(
             seatCount = seatIdByUser.size,
             monthlyCommitted = monthlyCommitted,
             unpricedSeats = unpricedSeats,
+            roster = Roster(users, assignments),
         )
     }
 }

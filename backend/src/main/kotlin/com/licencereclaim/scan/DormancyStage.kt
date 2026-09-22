@@ -1,13 +1,10 @@
 package com.licencereclaim.scan
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.GoogleWorkspaceClient
-import com.licencereclaim.google.RecordingGoogleWorkspaceClient
 import com.licencereclaim.google.SnapshotDateResolver
-import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.SkuPriceRepository
@@ -16,6 +13,7 @@ import com.licencereclaim.pricing.PricingEngine
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsEngine
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 
 /**
@@ -30,15 +28,26 @@ import java.time.LocalDate
  * stage writes untouched -- there is no code path between "the fetch failed" and "a verdict got
  * written". [ScanOrchestrator] is the layer that turns that exception into a failed job.
  *
- * The client handed to [ReclamationCalculator] is always wrapped in
- * [RecordingGoogleWorkspaceClient] first, so every usage-report call this stage makes lands in
- * `scan_evidence` (Rule 9) exactly as stage 1 already does for Directory and Licensing.
+ * Takes [client] and [roster] as given rather than fetching or wrapping either itself (Task 15
+ * fix round 2, finding 1): [ScanOrchestrator] wraps the client in
+ * [com.licencereclaim.google.RecordingGoogleWorkspaceClient] exactly once and hands the same
+ * wrapped instance to both stages, and [roster] is [RosterStage]'s own read reused here. Two
+ * separate wraps would have meant Directory/Licensing evidence recorded only when stage 1 ran
+ * through that wrapper (it didn't, before this fix); two separate roster fetches would have
+ * doubled Google quota and let the committed figure and the savings figure disagree if a
+ * licence changed between stages. This class fetches nothing from Google except the usage
+ * reports stage 2 alone needs.
+ *
+ * The three saves below ([ScanResultRepository.saveActivity], `saveVerdicts`,
+ * `saveSavingsLines`) are wrapped in one [Transactional] boundary: either all three commit, or
+ * none do. That closes the gap a partial failure would otherwise leave -- see
+ * [ScanResultRepository.deleteResults] for the other half of this guarantee, which covers a
+ * failure in [ScanOrchestrator]'s own status transition *after* this method has already
+ * committed successfully.
  *
  * [ReclamationCalculator] is deliberately not itself a Spring bean: its `client` constructor
  * argument is per-job (wrapped fresh for each scan), so it is built here from the pure engines
- * that ARE Spring beans ([EngineConfig]) plus a per-call [SnapshotDateResolver] -- a singleton
- * `ReclamationCalculator` bean would have to fix `client` at container-startup time, which
- * cannot work for a per-scan credential.
+ * that ARE Spring beans ([EngineConfig]) plus a per-call [SnapshotDateResolver].
  *
  * Deliberately takes no [com.licencereclaim.persistence.ScanJobRepository]: job status
  * transitions (`markFinished`/`markFailed`) belong entirely to [ScanOrchestrator], which is
@@ -49,19 +58,17 @@ import java.time.LocalDate
 class DormancyStage(
     private val results: ScanResultRepository,
     private val prices: SkuPriceRepository,
-    private val evidence: EvidenceRepository,
-    private val objectMapper: ObjectMapper,
     private val mapper: ActivitySignalMapper,
     private val dormancyEngine: DormancyEngine,
     private val pricingEngine: PricingEngine,
     private val savingsEngine: SavingsEngine,
 ) {
 
-    fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate): ReclamationResult {
-        val recording = RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper)
+    @Transactional
+    fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate, roster: Roster): ReclamationResult {
         val calculator = ReclamationCalculator(
-            client = recording,
-            resolver = SnapshotDateResolver(recording),
+            client = client,
+            resolver = SnapshotDateResolver(client),
             mapper = mapper,
             dormancyEngine = dormancyEngine,
             pricingEngine = pricingEngine,
@@ -81,7 +88,7 @@ class DormancyStage(
         // Nothing below this line runs unless calculate() returns normally. A
         // NoUsageDataException raised inside it propagates straight out of run() -- no
         // verdict, no activity row and no savings line is ever written from a failed fetch.
-        val result = calculator.calculate(today, config)
+        val result = calculator.calculate(today, config, roster)
 
         results.saveActivity(tenant.id, job.id, result.signalsBySeat)
         results.saveVerdicts(tenant.id, job.id, result.seats.map { it.verdict })

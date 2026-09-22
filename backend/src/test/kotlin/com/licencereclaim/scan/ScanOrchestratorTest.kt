@@ -1,5 +1,6 @@
 package com.licencereclaim.scan
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.google.ActivitySignalMapper
@@ -13,9 +14,12 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.core.task.TaskExecutor
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Regression coverage for [ScanOrchestrator], and the batch's single most important guarantee:
@@ -31,6 +35,7 @@ class ScanOrchestratorTest(
     @Autowired val jobs: ScanJobRepository,
     @Autowired val results: ScanResultRepository,
     @Autowired val evidence: EvidenceRepository,
+    @Autowired val objectMapper: ObjectMapper,
     @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
 
@@ -156,10 +161,10 @@ class ScanOrchestratorTest(
         // about) does not double its own rows either.
         val tenant2 = tenants.create("C-orch-rerun-samejob", "orch-rerun-samejob.test")
         val job = jobs.create(tenant2.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY)
-        dormancyStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY)
+        val rosterResult = rosterStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY)
+        dormancyStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY, rosterResult.roster)
         val firstRun = results.verdicts(tenant2.id, job.id).size
-        dormancyStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY)
+        dormancyStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY, rosterResult.roster)
         val secondRun = results.verdicts(tenant2.id, job.id).size
         assertThat(secondRun).isEqualTo(firstRun)
     }
@@ -190,15 +195,67 @@ class ScanOrchestratorTest(
         assertThat(finished.status).isEqualTo(ScanStatus.COMPLETE)
     }
 
+    /**
+     * The exact test the review's finding 1 said would have caught the bug: the shipped
+     * composition (`ScanOrchestrator.runPipeline`) must wrap the client once and hand that
+     * same wrapped instance to BOTH stages, so Directory and Licensing evidence -- the calls
+     * behind `committed_monthly_minor`, the first number an admin sees -- is recorded exactly
+     * as reliably as the usage-report calls behind the savings figure. Asserting only
+     * `"reports"` here previously let a version through where `RosterStage` received the raw,
+     * unwrapped client and wrote no evidence at all.
+     */
     @Test
-    fun `evidence is recorded for the usage reports`() {
+    fun `evidence is recorded for the directory, licensing and usage report calls`() {
         seedPrices()
         val tenant = tenants.create("C-orch-evidence", "orch-evidence.test")
 
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
 
         val apis = evidence.all(tenant.id, job.id).map { it.api }
-        assertThat(apis).contains("reports")
+        assertThat(apis).contains("directory", "licensing", "reports")
+    }
+
+    /**
+     * Finding 4: the only prior check on `thresholdDays` was inside `DormancyEngine.judge`,
+     * reached only after a job existed and a full roster had already been fetched from
+     * Google -- the caller then saw a generic SCAN_ERROR on a FAILED job rather than a
+     * rejected request. Validating up front means an out-of-range value never gets that far:
+     * no job row, no Google call, an exception the caller sees synchronously.
+     */
+    @Test
+    fun `an out-of-range threshold is rejected before any job is created`() {
+        val tenant = tenants.create("C-orch-bad-threshold", "orch-bad-threshold.test")
+
+        assertThatThrownBy { orchestrator.runNow(tenant.id, 10, FixtureDomain.client, FixtureDomain.TODAY) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { orchestrator.start(tenant.id, 400, FixtureDomain.client) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+
+        assertThat(jobs.latest(tenant.id)).isNull()
+    }
+
+    /**
+     * Finding 3: the real [AsyncConfig] executor is bounded (core 2 / max 4 / queue 50), and
+     * under load `executor.execute` can throw [RejectedExecutionException] -- after
+     * `jobs.create` has already persisted a QUEUED row the pipeline will now never advance.
+     * Rather than shrinking the real pool to force a rejection (which would leak into every
+     * other test sharing this Spring context), this constructs a second, unmanaged
+     * [ScanOrchestrator] directly with the real autowired dependencies plus a trivial
+     * [TaskExecutor] test double that always rejects -- the real pool config is untouched.
+     */
+    @Test
+    fun `start marks the job SCAN_REJECTED when the executor rejects the task`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-rejected", "orch-rejected.test")
+        val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
+        val orchestratorWithRejectingExecutor = ScanOrchestrator(
+            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
+        )
+
+        val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
+
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("SCAN_REJECTED")
     }
 
     private fun countActivity(jobId: java.util.UUID): Int =

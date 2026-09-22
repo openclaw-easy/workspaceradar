@@ -4,7 +4,9 @@ import com.licencereclaim.dormancy.ActivitySignal
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.dormancy.SeatActivityInput
 import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.SnapshotDateResolver
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceOverride
@@ -45,6 +47,16 @@ data class ReclamationResult(
 )
 
 /**
+ * The Directory + Licensing roster a scan needs: every user and every licence assignment.
+ * Stage 1 ([com.licencereclaim.scan.RosterStage]) already fetches exactly this, so stage 2
+ * takes it as an input ([ReclamationCalculator.calculate]'s roster overload) instead of
+ * re-fetching -- a scan hits Google for the roster once, not twice, and the committed figure
+ * (stage 1) and the savings figure (stage 2) are computed from the same read rather than two
+ * reads that could disagree if a licence changed between stages.
+ */
+data class Roster(val users: List<GoogleUser>, val licences: List<LicenceAssignment>)
+
+/**
  * Drives one complete calculation: resolve a snapshot date, sample usage reports backwards
  * across the threshold, judge dormancy, price each licence, and qualify the total.
  *
@@ -61,7 +73,14 @@ class ReclamationCalculator(
     private val savingsEngine: SavingsEngine,
 ) {
 
-    fun calculate(today: LocalDate, config: ScanConfig): ReclamationResult {
+    /** Self-fetching path: fetches its own roster via [client]. Batch 1's
+     *  [com.licencereclaim.EndToEndFixtureTest] drives the calculator directly with no
+     *  separate roster stage, so this path stays -- it is the [Roster] overload below with the
+     *  roster fetched inline rather than reused from a prior stage. */
+    fun calculate(today: LocalDate, config: ScanConfig): ReclamationResult =
+        calculate(today, config, Roster(client.listUsers(), client.listLicenceAssignments()))
+
+    fun calculate(today: LocalDate, config: ScanConfig, roster: Roster): ReclamationResult {
         val snapshot = resolver.resolve(today)
         val sampled = sampleDates(snapshot, config.thresholdDays)
         val parameters = mapper.parameterNames()
@@ -78,10 +97,10 @@ class ReclamationCalculator(
             }
         }
 
-        val licencesByUser = client.listLicenceAssignments().groupBy { it.userId }
+        val licencesByUser = roster.licences.groupBy { it.userId }
         val signalsBySeat = mutableMapOf<UUID, List<ActivitySignal>>()
 
-        val seats = client.listUsers().map { user ->
+        val seats = roster.users.map { user ->
             val seatId = seatIdFor(config.tenantId, user.id)
             val signals = signalsByUser[user.id].orEmpty()
             signalsBySeat[seatId] = signals

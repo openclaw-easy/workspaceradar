@@ -1,10 +1,15 @@
 package com.licencereclaim.scan
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
+import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.NoUsageDataException
+import com.licencereclaim.google.RecordingGoogleWorkspaceClient
+import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
@@ -14,6 +19,7 @@ import org.springframework.core.task.TaskExecutor
 import org.springframework.stereotype.Component
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Drives one scan end to end: create the job, run the roster stage, then the dormancy stage,
@@ -25,22 +31,44 @@ import java.util.UUID
  * finished job without racing a background thread). There is exactly one pipeline
  * implementation; nothing about status transitions, error codes or persistence is
  * duplicated between the two entry points.
+ *
+ * [runPipeline] wraps [client] in [RecordingGoogleWorkspaceClient] exactly once and hands that
+ * same wrapped instance to both [roster] and [dormancy] (Task 15 fix round 2, finding 1) --
+ * every Google call either stage makes, Directory/Licensing as much as Reports, lands in
+ * `scan_evidence`. [RosterStage.run]'s [RosterResult.roster] is then reused for
+ * [DormancyStage.run] rather than re-fetched, so a scan reads the roster from Google once.
  */
 @Component
 class ScanOrchestrator(
     private val tenants: TenantRepository,
     private val jobs: ScanJobRepository,
+    private val results: ScanResultRepository,
+    private val evidence: EvidenceRepository,
+    private val objectMapper: ObjectMapper,
     private val roster: RosterStage,
     private val dormancy: DormancyStage,
     @Qualifier(AsyncConfig.BEAN_NAME) private val executor: TaskExecutor,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
-    /** Async: returns the QUEUED job immediately; the pipeline runs on [executor]. */
+    /**
+     * Async: returns the QUEUED job immediately; the pipeline runs on [executor]. If the
+     * executor itself rejects the task -- the pool is bounded, so this can happen under load,
+     * and it happens *after* [jobs.create] has already persisted a QUEUED row -- the job is
+     * marked FAILED synchronously, right here, before returning, rather than being left
+     * QUEUED forever while a caller polls a job nothing will ever advance.
+     */
     fun start(tenantId: UUID, thresholdDays: Int, client: GoogleWorkspaceClient): ScanJob {
+        requireValidThreshold(thresholdDays)
         val tenant = requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
-        executor.execute { runPipeline(tenant, job, client, LocalDate.now()) }
+        try {
+            executor.execute { runPipeline(tenant, job, client, LocalDate.now()) }
+        } catch (e: RejectedExecutionException) {
+            log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
+            failJob(tenant, job, "SCAN_REJECTED", e.message)
+            return jobs.find(tenantId, job.id) ?: job
+        }
         return job
     }
 
@@ -52,6 +80,7 @@ class ScanOrchestrator(
         client: GoogleWorkspaceClient,
         today: LocalDate = LocalDate.now(),
     ): ScanJob {
+        requireValidThreshold(thresholdDays)
         val tenant = requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
         runPipeline(tenant, job, client, today)
@@ -61,10 +90,25 @@ class ScanOrchestrator(
     private fun requireTenant(tenantId: UUID): Tenant =
         tenants.find(tenantId) ?: error("no tenant $tenantId")
 
+    /**
+     * Rejects an out-of-range threshold before a job row -- or a single Google call -- ever
+     * exists (finding 4). The only other check on this value lives inside
+     * [DormancyEngine.judge], by which point a job would already have been created and a full
+     * roster already fetched, and the caller would see a generic SCAN_ERROR on a failed job
+     * rather than a synchronously rejected request.
+     */
+    private fun requireValidThreshold(thresholdDays: Int) {
+        require(thresholdDays in DormancyEngine.MIN_THRESHOLD_DAYS..DormancyEngine.MAX_THRESHOLD_DAYS) {
+            "thresholdDays must be between ${DormancyEngine.MIN_THRESHOLD_DAYS} and " +
+                "${DormancyEngine.MAX_THRESHOLD_DAYS}, was $thresholdDays"
+        }
+    }
+
     private fun runPipeline(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate) {
         try {
-            roster.run(tenant, job, client, today)
-            val result = dormancy.run(tenant, job, client, today)
+            val recording = RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper)
+            val rosterResult = roster.run(tenant, job, recording, today)
+            val result = dormancy.run(tenant, job, recording, today, rosterResult.roster)
 
             // COMPLETE requires every sampled date to have actually been fetched; any
             // shortfall is PARTIAL, never silently promoted to COMPLETE. This is exactly the
@@ -82,10 +126,45 @@ class ScanOrchestrator(
             // DormancyStage never reaches its persistence calls when calculate() throws, no
             // dormancy_verdict row exists for this job either.
             log.warn("scan {} for tenant {} failed: no usage data", job.id, tenant.id, e)
-            jobs.markFailed(tenant.id, job.id, "NO_USAGE_DATA", e.message)
+            failJob(tenant, job, "NO_USAGE_DATA", e.message)
         } catch (e: Exception) {
             log.error("scan {} for tenant {} failed", job.id, tenant.id, e)
-            jobs.markFailed(tenant.id, job.id, "SCAN_ERROR", e.message)
+            failJob(tenant, job, "SCAN_ERROR", e.message)
+        }
+    }
+
+    /**
+     * The single path that puts a job into FAILED. Two independent guarantees live here
+     * (finding 2 and finding 3):
+     *
+     * 1. [ScanResultRepository.deleteResults] runs before [ScanJobRepository.markFailed], so a
+     *    job the system calls FAILED never has a complete stage-2 result set sitting behind
+     *    it. [DormancyStage.run]'s own transaction already rolls back a mid-save failure, but
+     *    it cannot help the case this exists for: `markFinished` throwing (a `require` check,
+     *    a connection blip) *after* [DormancyStage.run] already committed successfully --
+     *    without this delete, that job would be FAILED with a fully correct, fully persisted
+     *    result set behind it.
+     * 2. Both steps are individually guarded. A failure to record a failure must not be
+     *    silent, but it also must not stop the other step from being attempted: if the delete
+     *    throws, `markFailed` is still tried; if `markFailed` itself throws, that is logged at
+     *    error level rather than escaping [runPipeline] -- which, on the [start] path, is a
+     *    background thread whose default uncaught-exception handling nobody is watching, and
+     *    would otherwise leave the job stranded at QUEUED or ROSTER_READY forever while a
+     *    caller polls it.
+     */
+    private fun failJob(tenant: Tenant, job: ScanJob, errorCode: String, detail: String?) {
+        try {
+            results.deleteResults(tenant.id, job.id)
+        } catch (e: Exception) {
+            log.error("failed to clear result rows for scan {} tenant {} before marking failed", job.id, tenant.id, e)
+        }
+        try {
+            jobs.markFailed(tenant.id, job.id, errorCode, detail)
+        } catch (e: Exception) {
+            log.error(
+                "failed to mark scan {} tenant {} as FAILED ({}) -- job may be stranded",
+                job.id, tenant.id, errorCode, e,
+            )
         }
     }
 }

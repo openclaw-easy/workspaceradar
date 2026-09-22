@@ -122,6 +122,30 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         }
     }
 
+    /**
+     * Clears stage 2's result rows for one job, in one transaction. The counterpart to
+     * [saveActivity]/[saveVerdicts]/[saveSavingsLines] for the failure path: `ScanOrchestrator`
+     * calls this before `markFailed` so a job the system calls FAILED never has a complete
+     * result set sitting behind it, regardless of whether the failure happened mid-save (a
+     * DormancyStage transaction rollback already handles that case) or afterwards, in the
+     * orchestrator's own status transition (`markFinished` throwing after a fully successful
+     * save does not -- this is the case this method exists for).
+     *
+     * Deliberately scoped to stage 2's tables only -- `seat_licence` and `scan_job`'s roster
+     * figures are stage 1's, and a stage-1-complete, stage-2-failed job legitimately keeps
+     * them: the committed-spend figure they represent was correctly computed, and Rule 8's
+     * "we read; we do not delete" governs Google licences, not our own stale result rows.
+     */
+    @Transactional
+    fun deleteResults(tenantId: UUID, jobId: UUID) {
+        jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        jdbc.sql("delete from dormancy_verdict where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        jdbc.sql("delete from savings_line where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+    }
+
     fun verdicts(tenantId: UUID, jobId: UUID): List<DormancyVerdict> =
         jdbc.sql(
             """select seat_id, state, last_activity_at, days_inactive, threshold_days,

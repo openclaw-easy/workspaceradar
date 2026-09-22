@@ -23,6 +23,8 @@
  *    a way back in, rather than leaving the last-rendered copy on screen forever.
  *  - A failed savings fetch (`savingsError`) gets its own branch too, rather than silently
  *    rendering a reconciliation with only the committed-spend row and no explanation.
+ *  - `poll.error === "notFound"` (re-review of the fix round): terminal in the hook, so it too
+ *    needs its own branch rather than falling through to the loading copy.
  */
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -123,6 +125,21 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency }: DashboardProps) {
         <a className="dashboard__reconnect" href="/oauth2/authorize">
           Connect Google Workspace
         </a>
+      </main>
+    );
+  }
+
+  // `notFound` is terminal in the hook -- it calls `stop()`, so no request is ever in flight
+  // again. Without its own branch it would fall through to "Reading your directory…" and stay
+  // there forever, which is the same dead end the timeout branch exists to prevent. `network`
+  // deliberately has no branch: the hook keeps polling through it, so the loading copy below is
+  // still telling the truth until the deadline fires.
+  if (poll.error === "notFound") {
+    return (
+      <main className="dashboard">
+        <p className="dashboard__notice" role="alert">
+          We can't find that scan any more. Reload the page to start a new one.
+        </p>
       </main>
     );
   }

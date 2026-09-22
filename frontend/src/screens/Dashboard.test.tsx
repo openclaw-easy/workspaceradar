@@ -301,6 +301,23 @@ describe("Dashboard", () => {
     );
   });
 
+  it("explains a vanished scan rather than leaving the loading copy on screen with no poll in flight", async () => {
+    // `notFound` stops the poller permanently, so nothing will ever arrive to replace the copy.
+    // The assertion that matters is the second one: without its own branch this renders
+    // "Reading your directory…" forever.
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => emptyResponse(404),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/can't find that scan/i)).toBeVisible();
+    expect(screen.queryByText(/reading your directory/i)).toBeNull();
+  });
+
   it("explains a failed savings fetch instead of silently rendering a reconciliation with no dormant movement", async () => {
     mockFetchByUrl({
       "/api/v1/scans/job-1/savings": () => emptyResponse(500),

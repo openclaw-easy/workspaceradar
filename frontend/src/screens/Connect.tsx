@@ -24,7 +24,7 @@ function Connect() {
 
       <p>
         Connect your Google Workspace domain and see what your dormant seats cost. Usually under
-        a minute, and nothing is removed without you.
+        a minute. We only read: this app cannot remove a licence, and does not offer to.
       </p>
 
       <a className="connect__action" href="/oauth2/authorize">
@@ -54,7 +54,8 @@ function Connect() {
       </ul>
 
       <p>
-        We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete.
+        We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
+        removing a licence is something you do in the Admin console, never here.
       </p>
     </main>
   );

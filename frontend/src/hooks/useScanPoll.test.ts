@@ -68,12 +68,12 @@ describe("useScanPoll", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(result.current.status).toBe("ROSTER_READY");
+    expect(result.current.data?.status).toBe("ROSTER_READY");
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
-    expect(result.current.status).toBe("COMPLETE");
+    expect(result.current.data?.status).toBe("COMPLETE");
 
     const callsAtTerminal = vi.mocked(fetch).mock.calls.length;
 
@@ -93,7 +93,7 @@ describe("useScanPoll", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(result.current.status).toBe("FAILED");
+    expect(result.current.data?.status).toBe("FAILED");
     expect(result.current.data?.errorCode).toBe("NO_USAGE_DATA");
 
     const callsAtTerminal = vi.mocked(fetch).mock.calls.length;

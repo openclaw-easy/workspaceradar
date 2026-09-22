@@ -8,9 +8,12 @@ export default defineConfig({
     // Ruling C2: Vite dev serves on 5173, the backend on 8080. Same-origin paths like
     // /oauth2/authorize and /api/v1/* need a dev-time proxy or they 404 in `npm run dev`
     // while every test that mocks fetch stays green -- a passing suite over a broken dev
-    // experience. Production serves the built frontend and the backend from the SAME origin
-    // (Spring Boot serves the static bundle), so this proxy block has no effect there and
-    // nothing else needs to change between dev and prod.
+    // experience. This block has no effect on a production build.
+    //
+    // It is a DEV-ONLY story. Nothing in `backend/build.gradle.kts` or
+    // `backend/src/main/resources` copies `frontend/dist` anywhere Spring Boot serves as
+    // static content, so there is no same-origin production deployment yet -- see known gap 3
+    // in the README. An earlier version of this comment asserted that end state as fact.
     proxy: {
       '/api': 'http://localhost:8080',
       '/oauth2': 'http://localhost:8080',

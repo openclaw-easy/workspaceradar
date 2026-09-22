@@ -33,6 +33,18 @@ describe("Connect", () => {
     ).toBeVisible();
   });
 
+  it("says the product cannot remove a licence at all, not that it needs your click first", () => {
+    // Final whole-branch review, minor. The old copy -- "nothing is removed without you" --
+    // implies the product CAN remove a licence once you click. It cannot remove anything at
+    // all, by any route: CLAUDE.md rule 8 is a statement about what this app is, not about a
+    // confirmation step it puts in front of a destructive action.
+    render(<Connect />);
+
+    expect(screen.getByText(/this app cannot remove a licence, and does not offer to/i)).toBeVisible();
+    expect(screen.getByText(/removing a licence is something you do in the Admin console/i)).toBeVisible();
+    expect(screen.queryByText(/nothing is removed without you/i)).toBeNull();
+  });
+
   it("never claims a savings figure before a scan has run", () => {
     render(<Connect />);
     const body = document.body.textContent ?? "";

@@ -127,6 +127,83 @@ describe("EvidenceDrawer", () => {
     expect(screen.getByText("calendar:timestamp_last_event")).toBeVisible();
   });
 
+  it("marks a DEGRADED verdict as degraded, in visible text next to the state", async () => {
+    // Final whole-branch review, important 7. Every fixture in this file used
+    // `confidence: "HIGH"`, so `CONFIDENCE_NOTE.DEGRADED` was never exercised once -- and line
+    // coverage never noticed, because a `Record` lookup is a single covered line whichever key
+    // it reads. That is coverage hiding an untested surface, not coverage.
+    mockFetchResponses(
+      seatSignals({ state: "DORMANT", confidence: "DEGRADED" }),
+      jobEvidence({}),
+    );
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    const state = await screen.findByText(/degraded confidence/i);
+    expect(state).toBeVisible();
+    expect(state).toHaveTextContent(/some reports were missing/i);
+    // The verdict is still stated -- the note qualifies it, it does not replace it.
+    expect(state).toHaveTextContent(/dormant/i);
+    // User-visible copy uses a real em dash, never the source-comment `--` convention.
+    expect(state.textContent).not.toContain("--");
+  });
+
+  it("says nothing about degraded confidence on a HIGH-confidence verdict", async () => {
+    mockFetchResponses(seatSignals({ state: "DORMANT", confidence: "HIGH" }), jobEvidence({}));
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    expect(await screen.findByText("Dormant")).toBeVisible();
+    expect(screen.queryByText(/degraded confidence/i)).toBeNull();
+  });
+
+  it("never presents a verdict as evidenced when every sampled report went unfetched", async () => {
+    // The case where "absence of data is not absence of activity" is most likely to be
+    // misrendered as a confident verdict: not one report in the window was actually fetched.
+    mockFetchResponses(
+      seatSignals({
+        state: "UNKNOWN",
+        confidence: "DEGRADED",
+        daysInactive: null,
+        lastActivityAt: null,
+        determiningSignal: null,
+        sampledDates: [
+          { reportDate: "2026-08-17", fetched: false, signals: [] },
+          { reportDate: "2026-07-18", fetched: false, signals: [] },
+          { reportDate: "2026-06-19", fetched: false, signals: [] },
+        ],
+      }),
+      jobEvidence({}),
+    );
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    await screen.findByText(/17 aug/i);
+
+    // Every one of the three dates says so, in as many words -- not one is allowed to render
+    // as a report that came back empty.
+    const unfetched = screen.getAllByText(/this report was never fetched/i);
+    expect(unfetched).toHaveLength(3);
+    expect(screen.queryByText(/returned no signals to sample/i)).toBeNull();
+    expect(screen.queryByText(/no activity in this report/i)).toBeNull();
+
+    // And the verdict itself is UNKNOWN with the degraded note, never a confident one.
+    expect(screen.getByText(/unknown/i)).toHaveTextContent(/degraded confidence/i);
+    expect(screen.queryByText("Dormant")).toBeNull();
+
+    // Every date carries `data-fetched="false"` -- the shape, not a sentinel derived from an
+    // empty `signals` array.
+    const dates = Array.from(document.querySelectorAll(".evidence-drawer__date"));
+    expect(dates).toHaveLength(3);
+    expect(dates.every((date) => date.getAttribute("data-fetched") === "false")).toBe(true);
+  });
+
   it("distinguishes a date that was never fetched from a date with no activity", async () => {
     // The distinction the whole product rests on: absence of data is not absence of activity.
     // A third row (fetched, but genuinely zero signals) is included deliberately: without it, a

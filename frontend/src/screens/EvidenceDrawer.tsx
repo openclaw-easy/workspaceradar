@@ -51,7 +51,7 @@ const STATE_LABEL: Record<DormancyState, string> = {
 
 const CONFIDENCE_NOTE: Record<Confidence, string> = {
   HIGH: "",
-  DEGRADED: " (degraded confidence -- some reports were missing)",
+  DEGRADED: " (degraded confidence — some reports were missing)",
 };
 
 /** Elements a hand-rolled focus trap will cycle between. The dialog container itself carries

@@ -26,8 +26,6 @@ const TERMINAL_STATUSES: ReadonlySet<ScanStatusDto["status"]> = new Set([
 export type ScanPollError = "timeout" | "unauthenticated" | "notFound" | "network" | null;
 
 export interface UseScanPollResult {
-  /** Mirrors `data?.status`, for callers that only care about the status. */
-  status: ScanStatusDto["status"] | null;
   data: ScanStatusDto | null;
   error: ScanPollError;
 }
@@ -97,5 +95,5 @@ export function useScanPoll(jobId: string | null): UseScanPollResult {
     return stop;
   }, [jobId]);
 
-  return { status: data?.status ?? null, data, error };
+  return { data, error };
 }

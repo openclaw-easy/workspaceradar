@@ -21,5 +21,26 @@ export default defineConfig({
     globals: false,
     css: true,
     setupFiles: ['./src/test/setup.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'json-summary'],
+      include: ['src/**/*.{ts,tsx}'],
+      // Named exclusions, each a deliberate judgement (Task 26), not a hiding place for a
+      // real gap:
+      //  - main.tsx: the Vite/React entry point -- createRoot(...).render(<App />) with no
+      //    branch and nothing to assert against, the same reasoning as the backend's own
+      //    excluded `main()`. App itself (everything main.tsx wires up) is fully exercised by
+      //    App.test.tsx.
+      //  - api/types.ts: type-only. Every export is a `type`/`interface` mirroring a Kotlin
+      //    DTO field-for-field (see its own doc comment) -- erased entirely at compile time,
+      //    so there is no runtime statement here to cover in the first place.
+      exclude: ['src/main.tsx', 'src/api/types.ts'],
+      thresholds: {
+        lines: 80,
+        functions: 80,
+        branches: 80,
+        statements: 80,
+      },
+    },
   },
 })

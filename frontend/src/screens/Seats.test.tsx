@@ -155,6 +155,25 @@ describe("Seats", () => {
     expect(screen.getByText(/page 3 of 3/i)).toBeVisible();
   });
 
+  it("requests the previous page when Previous is clicked", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ page: 1, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /previous/i }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("page=0");
+  });
+
   it("requests the next page when Next is clicked", async () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ page: 0, size: 1, totalCount: 3 })));
 
@@ -182,6 +201,42 @@ describe("Seats", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
+  });
+
+  /**
+   * `noticeFor` carries four distinct messages, but only the generic `error` default case
+   * (the test above) was ever exercised -- the other three are real, differently-worded copy
+   * (the same discipline `Dashboard`'s own state handling gets) that no test verified actually
+   * renders for the status code it names.
+   */
+  it("shows the session-expired notice, not the generic one, on a 401", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/session expired/i);
+  });
+
+  it("shows the scan-vanished notice, not the generic one, on a 404", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(404));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't find that scan/i);
+  });
+
+  it("shows the scan-failed notice, not the generic one, on a 409", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { errorCode: "NO_USAGE_DATA" }));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/didn't finish/i);
   });
 
   it("opens the evidence drawer for a row and returns focus to it on close", async () => {

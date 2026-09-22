@@ -3,6 +3,7 @@ plugins {
     kotlin("plugin.spring") version "2.0.21"
     id("org.springframework.boot") version "3.3.5"
     id("io.spring.dependency-management") version "1.1.6"
+    jacoco
 }
 
 group = "com.licencereclaim"
@@ -35,4 +36,43 @@ dependencies {
 
 kotlin { compilerOptions { freeCompilerArgs.add("-Xjsr305=strict") } }
 
-tasks.withType<Test> { useJUnitPlatform() }
+tasks.withType<Test> {
+    useJUnitPlatform()
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+// The one legitimate exclusion in this build: `main()`, the Spring Boot entry point. It is a
+// single call to `runApplication<LicenceReclaimApplication>(*args)` with no branch, no
+// invariant, and nothing to assert against -- an integration test that boots the whole context
+// just to mark this line green would be padding, not coverage. Everything `main` wires
+// (`@EnableScheduling`, the bean graph) is already exercised by every `PostgresTestBase` test,
+// which boots the real Spring context; only the literal JVM entry point itself is excluded.
+val jacocoExcludes = listOf("com/licencereclaim/LicenceReclaimApplicationKt.class")
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    classDirectories.setFrom(
+        classDirectories.files.map { fileTree(it) { exclude(jacocoExcludes) } },
+    )
+}
+
+tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.jacocoTestReport)
+    classDirectories.setFrom(
+        classDirectories.files.map { fileTree(it) { exclude(jacocoExcludes) } },
+    )
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                minimum = "0.80".toBigDecimal()
+            }
+        }
+    }
+}
+
+tasks.check { dependsOn(tasks.jacocoTestCoverageVerification) }

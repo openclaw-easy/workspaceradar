@@ -355,4 +355,24 @@ describe("Dashboard", () => {
     const calledUrls = vi.mocked(fetch).mock.calls.map((c) => c[0]);
     expect(calledUrls).toContain("/api/v1/scans");
   });
+
+  /**
+   * The failure half of the self-creating fallback above -- `App` always supplies a `jobId`
+   * prop today (Task 23's ruling moved creation there), so this path only fires for a caller
+   * that renders `Dashboard` standalone, but it is real, shipped code with its own distinct
+   * copy, not a duplicate of `App`'s own creation-failure notice.
+   */
+  it("shows its own error notice when its self-started scan creation fails", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans": () => emptyResponse(500),
+    });
+
+    render(<Dashboard sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/could not start a scan/i);
+    expect(screen.queryByText(/reading your directory/i)).toBeNull();
+  });
 });

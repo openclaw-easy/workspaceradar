@@ -71,6 +71,10 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+function emptyResponse(status: number): Response {
+  return new Response(null, { status });
+}
+
 function mockFetchResponses(signals: SeatSignalsDto, evidence: JobEvidenceDto) {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = typeof input === "string" ? input : input.toString();
@@ -189,6 +193,62 @@ describe("EvidenceDrawer", () => {
     // The bundle's own payload (potentially megabytes) never lands in the DOM as text.
     expect(screen.queryByText(JSON.stringify(evidence.rows[0].responseBody))).toBeNull();
     expect(screen.queryByText(JSON.stringify(evidence.rows[0].requestParams))).toBeNull();
+  });
+
+  /**
+   * The signals fetch and the evidence-bundle fetch each carry their own independent error
+   * state (`LoadState<T>`'s `"error"` member) -- neither had ever actually been driven to
+   * `"error"` by a test, so the two distinct notices below were unverified copy.
+   */
+  it("shows a notice, not a blank section, when the signals fetch fails", async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/signals")) return emptyResponse(500);
+      if (url.includes("/evidence")) return jsonResponse(200, jobEvidence({}));
+      throw new Error(`EvidenceDrawer.test.tsx: unexpected fetch to ${url}`);
+    });
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    expect(await screen.findByText(/couldn't load the signal trail/i)).toBeVisible();
+  });
+
+  it("shows a notice, not a blank section, when the evidence-bundle fetch fails", async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/signals")) return jsonResponse(200, seatSignals({}));
+      if (url.includes("/evidence")) return emptyResponse(500);
+      throw new Error(`EvidenceDrawer.test.tsx: unexpected fetch to ${url}`);
+    });
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    expect(await screen.findByText(/couldn't load the evidence bundle/i)).toBeVisible();
+  });
+
+  /**
+   * The backdrop's own `onClick={onClose}` (clicking outside the dialog closes it) needs the
+   * dialog panel to `stopPropagation`, or every click anywhere inside the drawer -- the Close
+   * button included, ironically the one place it must NOT fire twice -- would bubble up and
+   * close it too. Never exercised: no test had clicked inside the panel itself before.
+   */
+  it("does not close when a click inside the panel bubbles, only stopPropagation makes that true", async () => {
+    mockFetchResponses(seatSignals({}), jobEvidence({}));
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={onClose} />);
+    });
+
+    const heading = await screen.findByRole("heading", { name: "Evidence", level: 2 });
+    await user.click(heading);
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("shows a plain notice and no link when the seat has never been judged by any scan", async () => {

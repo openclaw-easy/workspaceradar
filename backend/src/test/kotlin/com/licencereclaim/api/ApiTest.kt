@@ -7,8 +7,10 @@ import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
@@ -49,6 +51,7 @@ class ApiTest(
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val rosterStage: RosterStage,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val seats: SeatRepository,
 ) : PostgresTestBase() {
 
     private fun seedPrices() {
@@ -77,6 +80,17 @@ class ApiTest(
     private fun seatIdByEmailPrefix(tenantId: UUID, prefix: String): UUID =
         jdbc.sql("select id from seat where tenant_id = ? and primary_email like ? limit 1")
             .params(tenantId, "$prefix%").query(UUID::class.java).single()
+
+    /** A seat that exists but has never been through [ScanOrchestrator.runNow]/`.start` at
+     *  all -- no job has ever judged it. [SeatRepository.upsertAll] is the same write the
+     *  roster stage of a real scan performs, called here directly with no scan around it. */
+    private fun seatWithNoScanHistory(tenantId: UUID): UUID {
+        val user = GoogleUser(
+            id = "no-scan-user-1", primaryEmail = "no-scan@example.com", suspended = false, archived = false,
+            orgUnitPath = "/", creationTime = Instant.parse("2020-01-01T00:00:00Z"), lastLoginTime = null,
+        )
+        return seats.upsertAll(tenantId, listOf(user)).getValue(user.id)
+    }
 
     /**
      * The two `POST /api/v1/scans` tests below exercise the real async path
@@ -549,6 +563,28 @@ class ApiTest(
             .andExpect { status { isNotFound() } }
     }
 
+    /**
+     * Distinct from the case above: the seat id itself is real (it exists, under this
+     * tenant), but no scan has ever judged it -- [ScanResultRepository.latestJobIdForSeat]
+     * resolves to nothing. [SeatController.evidenceForSeat]'s own KDoc says this returns 200
+     * with an empty bundle rather than 404, because there is nothing wrong with the request --
+     * a domain freshly connected but not yet scanned looks exactly like this.
+     */
+    @Test
+    fun `evidence for a seat that exists but has never been scanned is 200 with an empty bundle, not 404`() {
+        val tenant = tenants.create("C-evidence-no-scan", "evidence-no-scan.test")
+        val seatId = seatWithNoScanHistory(tenant.id)
+
+        mockMvc.get("/api/v1/seats/$seatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.seatId") { value(seatId.toString()) }
+                jsonPath("$.jobId") { value(null) }
+                jsonPath("$.totalCount") { value(0) }
+                jsonPath("$.rows") { isEmpty() }
+            }
+    }
+
     // ---- GET seats/{id}/signals (Task 19) ----
 
     @Test
@@ -585,6 +621,23 @@ class ApiTest(
     fun `signals for an unknown seat id is 404`() {
         val tenant = tenants.create("C-signals-unknown", "signals-unknown.test")
         mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    /**
+     * The deliberate other half of the asymmetry above: [SeatController.signalsForSeat] 404s
+     * outright for the identical "seat exists, never scanned" case, because
+     * [com.licencereclaim.api.dto.SeatSignalsDto.jobId] is not nullable -- there is no verdict
+     * to describe without a job, so there is no empty-but-valid body this endpoint could
+     * return instead. Same seat-construction helper as the evidence test above; only the
+     * expected status differs, which is the entire point of asserting both.
+     */
+    @Test
+    fun `signals for a seat that exists but has never been scanned is 404, unlike the evidence endpoint`() {
+        val tenant = tenants.create("C-signals-no-scan", "signals-no-scan.test")
+        val seatId = seatWithNoScanHistory(tenant.id)
+
+        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
             .andExpect { status { isNotFound() } }
     }
 

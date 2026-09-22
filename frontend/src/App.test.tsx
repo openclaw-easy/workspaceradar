@@ -95,6 +95,26 @@ describe("App", () => {
     expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
   });
 
+  it("shows an error notice, not a stuck loading page, when scan creation itself fails", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans": () => emptyResponse(500),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not start a scan/i);
+    expect(screen.queryByText(/reading your directory/i)).toBeNull();
+  });
+
   it("reaches the Seats screen through the nav switch, using the same job the Dashboard sees", async () => {
     // Task 21 flagged an unwired screen as a real defect; Task 23's ruling closes it for Seats.
     // The job id must be the SAME one Dashboard polls -- App creates it once and passes it to
@@ -164,6 +184,12 @@ describe("App", () => {
       .mocked(fetch)
       .mock.calls.filter((call) => call[0] === "/api/v1/scans" && call[1]?.method === "POST");
     expect(scanCreationCalls).toHaveLength(1);
+
+    // The nav switch works the other direction too, not just Dashboard -> Seats: clicking
+    // "Dashboard" from Seats must actually bring the Dashboard content back.
+    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+    expect(await screen.findByRole("columnheader", { name: "EUR" })).toBeVisible();
+    expect(screen.queryByRole("rowheader", { name: "dormant.person@example.com" })).toBeNull();
   });
 
   it("reaches the Settings screen through the nav switch", async () => {

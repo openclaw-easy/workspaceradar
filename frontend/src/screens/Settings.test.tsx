@@ -74,6 +74,52 @@ describe("Settings", () => {
     expect(putCalls()).toHaveLength(0);
   });
 
+  it("rejects an empty SKU id before sending, rather than PUTting to an empty-id URL", async () => {
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/monthly price/i), "12.34");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/enter the sku id/i);
+    expect(putCalls()).toHaveLength(0);
+  });
+
+  it("rejects a price that doesn't parse as money, before sending", async () => {
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/sku id/i), "1010020020");
+    await user.type(screen.getByLabelText(/monthly price/i), "twelve euros");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/enter a monthly price/i);
+    expect(putCalls()).toHaveLength(0);
+  });
+
+  /**
+   * The happy path `handleSavePrice` itself: a real SKU id, a price that parses cleanly, and a
+   * currency that matches the tenant's own. Asserts the exact PUT this screen's whole reason
+   * for existing depends on -- integer minor units, never a float, at the URL
+   * `TenantSettingsController.updatePrice` actually serves (`ExportController`'s sibling
+   * endpoint), plus the "Saved." confirmation this screen owes the admin afterwards.
+   */
+  it("saves a valid price override as integer minor units to the real endpoint", async () => {
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/sku id/i), "1010020020");
+    await user.type(screen.getByLabelText(/monthly price/i), "12.34");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+
+    expect(await screen.findByText("Saved.")).toBeVisible();
+    expect(putCalls()).toHaveLength(1);
+    const [url, init] = putCalls()[0];
+    expect(url).toBe("/api/v1/tenant/prices/1010020020");
+    const body = JSON.parse(init!.body as string);
+    expect(body).toEqual({ monthlyPriceMinor: 1234, currency: "EUR" });
+  });
+
   it("explains what declaring a plan changes, before they declare it", async () => {
     render(<Settings session={session({ planType: "FLEXIBLE" })} jobId="job-1" />);
     const user = userEvent.setup();

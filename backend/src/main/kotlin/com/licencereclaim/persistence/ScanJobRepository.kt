@@ -44,16 +44,27 @@ data class ScanJob(
     val committedMonthlyMinor: Long?,
     val unpricedSeatCount: Int?,
     /**
-     * Task 19 fix round 2: the facts [com.licencereclaim.scan.ReclamationCalculator.calculate]
-     * actually computed for this job -- every date it intended to sample, and every one of
-     * those it actually fetched. Written once, alongside [markFinished], by [saveSampleDates]
-     * -- null until then (QUEUED/ROSTER_READY, or a job that never reached stage 2 at all).
+     * The facts [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed
+     * for this job -- every date it intended to sample, and every one of those it actually
+     * fetched. Written once by
+     * [com.licencereclaim.persistence.ScanResultRepository.saveSampleDates], called from
+     * [com.licencereclaim.persistence.ScanResultRepository.saveScanResults] in the same
+     * transaction as the verdicts they describe (Task 19 fix round 3 -- an earlier round wrote
+     * these from a separate, later `ScanJobRepository` mutator, which left a window where a
+     * request could observe committed verdicts sitting behind still-null date columns; see
+     * `saveScanResults`'s own KDoc). Null until then -- QUEUED/ROSTER_READY, a job that never
+     * reached stage 2, or (Task 15) a job stage 2 failed on, whose result rows were deleted.
+     *
      * `GET /api/v1/seats/{id}/signals` ([com.licencereclaim.api.SeatController.signalsForSeat])
      * reads these instead of re-deriving [sampledDates] from
      * [com.licencereclaim.scan.ReclamationCalculator.sampleDates] (which only stays correct
      * for a historical job as long as that formula never changes) or inferring [fetchedDates]
      * from `seat_activity` row presence (which is wrong for a seat a fetched report simply
-     * said nothing about).
+     * said nothing about). For a job scanned before this column existed, both are null and
+     * that endpoint falls back to the old derive/infer behaviour -- an honest limit worth
+     * naming directly: for such a job, "never checked" and "checked but this report said
+     * nothing about this seat" are genuinely indistinguishable from the persisted data alone,
+     * not merely unlabelled. See that handler's own KDoc.
      */
     val sampledDates: List<LocalDate>?,
     val fetchedDates: List<LocalDate>?,
@@ -135,32 +146,6 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             status.name, snapshotDate, jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
         ).update()
         requireTransitionOrIgnore(tenantId, jobId, updated)
-    }
-
-    /**
-     * Task 19 fix round 2: persists the facts
-     * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed for this job
-     * -- see [ScanJob.sampledDates]/[ScanJob.fetchedDates]'s own KDoc for why. Written from
-     * [com.licencereclaim.scan.ScanOrchestrator.runPipeline], alongside (not merged into) the
-     * [markFinished] call for the same job -- this write carries no status predicate of its
-     * own (unlike [markFinished]/[markRosterReady]/[markFailed]) because it only ever needs to
-     * happen once, immediately after [com.licencereclaim.scan.DormancyStage.run] returns a
-     * [com.licencereclaim.scan.ReclamationResult]; there is no lost-race case to ignore the
-     * way a status transition has. An affected-row count of zero is therefore unambiguous --
-     * the row does not belong to [tenantId] at all -- so this throws
-     * [TenantMismatchException] directly rather than going through
-     * [requireTransitionOrIgnore].
-     */
-    fun saveSampleDates(tenantId: UUID, jobId: UUID, sampledDates: List<LocalDate>, fetchedDates: List<LocalDate>) {
-        val updated = jdbc.sql(
-            """update scan_job set sampled_dates = ?, fetched_dates = ?
-               where id = ? and tenant_id = ?""",
-        ).params(
-            sampledDates.map(Date::valueOf).toTypedArray(),
-            fetchedDates.map(Date::valueOf).toTypedArray(),
-            jobId, tenantId,
-        ).update()
-        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
 
     /**

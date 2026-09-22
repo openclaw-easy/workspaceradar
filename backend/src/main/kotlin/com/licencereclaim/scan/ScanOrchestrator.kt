@@ -201,14 +201,12 @@ class ScanOrchestrator(
                 RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper)
             }
             val rosterResult = roster.run(tenant, job, recording, today)
+            // DormancyStage.run persists sampledDates/fetchedDates itself, inside
+            // ScanResultRepository.saveScanResults's own transaction, alongside the verdicts
+            // they describe -- see that method's KDoc (Task 19 fix round 3) for why a separate,
+            // later write from here was a bug: it left a window where a request could observe
+            // committed verdicts sitting behind still-null date columns.
             val result = dormancy.run(tenant, job, recording, today, rosterResult.roster)
-
-            // Task 19 fix round 2: persists the exact sampled/fetched dates this run computed,
-            // so GET /api/v1/seats/{id}/signals can read the real facts instead of re-deriving
-            // sampledDates from a formula that could drift for a historical job, or inferring
-            // fetchedDates from seat_activity row presence (wrong for a seat a fetched report
-            // simply said nothing about). See ScanJob.sampledDates/fetchedDates's own KDoc.
-            jobs.saveSampleDates(tenant.id, job.id, result.sampledDates.toList(), result.fetchedDates.toList())
 
             // COMPLETE requires every sampled date to have actually been fetched; any
             // shortfall is PARTIAL, never silently promoted to COMPLETE. This is exactly the

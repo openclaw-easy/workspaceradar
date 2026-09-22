@@ -131,10 +131,9 @@ class SeatController(
      * Reads [com.licencereclaim.persistence.ScanJob.sampledDates] and
      * [com.licencereclaim.persistence.ScanJob.fetchedDates] -- the facts
      * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed, persisted by
-     * [com.licencereclaim.scan.ScanOrchestrator.runPipeline] via
-     * [com.licencereclaim.persistence.ScanJobRepository.saveSampleDates] -- rather than
-     * re-deriving or inferring either (Task 19 fix round 2). Two separate bugs that approach
-     * had, both closed by reading the persisted facts instead:
+     * [com.licencereclaim.persistence.ScanResultRepository.saveSampleDates] inside the same
+     * transaction as the verdicts they describe -- rather than re-deriving or inferring either.
+     * Two separate bugs that approach had, both closed by reading the persisted facts instead:
      *
      *  - Re-deriving `sampledDates` from
      *    [com.licencereclaim.scan.ReclamationCalculator.sampleDates] only stays correct for a
@@ -153,7 +152,13 @@ class SeatController(
      * Falls back to the old derive/infer behaviour only for a job scanned before this column
      * existed (`sampledDates`/`fetchedDates` null on [job]) -- the best available approximation
      * when the real facts were never recorded, not the default path for anything scanned after
-     * this fix.
+     * this fix. **Named limit, not left implicit:** for such a pre-fix job, this fallback
+     * cannot tell "never checked" apart from "checked, and this report said nothing about this
+     * seat" -- both render `fetched = false` from row presence alone, which is exactly
+     * inference-2's conflation, unavoidable here because the real fact was never recorded for
+     * that job. Any job scanned after this fix does not have this limitation: `fetched` comes
+     * from [com.licencereclaim.persistence.ScanJob.fetchedDates] directly, so the two cases are
+     * always distinguishable.
      *
      * Every sampled date is rendered as one [com.licencereclaim.api.dto.SampledDateDto]: an
      * EMPTY `signals` list when `fetched = false`, a non-empty one otherwise -- the two cases

@@ -79,6 +79,43 @@ class DormancyStageAtomicityTest(
         assertThat(countActivity(job.id)).isZero()
     }
 
+    /**
+     * Task 19 fix round 3: `scan_job.sampled_dates`/`fetched_dates` are written by
+     * [ScanResultRepository.saveSampleDates], called last from inside
+     * [ScanResultRepository.saveScanResults] -- the same `@Transactional` boundary as
+     * [ScanResultRepository.saveActivity]/[ScanResultRepository.saveVerdicts]/
+     * [ScanResultRepository.saveSavingsLines]. An earlier round of this fix wrote the dates in
+     * a second, later, independent call from [ScanOrchestrator] instead; that reopened exactly
+     * the bug this whole task exists to close, in a narrower window -- a request landing
+     * between the two commits would see committed verdicts sitting behind null date columns,
+     * silently take the pre-fix fallback path, and misreport a genuinely-fetched, silent
+     * report as "never fetched". Stubbing [ScanResultRepository.saveSampleDates] itself to
+     * throw proves the fix: if the date write were still a separate commit, the verdicts/
+     * savings/activity writes above it would already be durably committed by the time this
+     * throw happens, and this assertion would fail.
+     */
+    @Test
+    fun `a throw during saveSampleDates leaves the job FAILED with no verdicts, savings or sample dates behind it`() {
+        seedPrices()
+        doThrow(RuntimeException("boom -- forced failure during saveSampleDates"))
+            .whenever(results).saveSampleDates(any(), any(), any(), any())
+
+        val tenant = tenants.create("C-atomicity-dates", "atomicity-dates.test")
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("SCAN_ERROR")
+        assertThat(results.verdicts(tenant.id, job.id)).isEmpty()
+        assertThat(results.savingsLines(tenant.id, job.id)).isEmpty()
+        assertThat(countActivity(job.id)).isZero()
+        // The point of this fix: a job can never be found with committed verdicts sitting
+        // behind null sample/fetched dates.
+        assertThat(job.sampledDates).isNull()
+        assertThat(job.fetchedDates).isNull()
+    }
+
     private fun countActivity(jobId: java.util.UUID): Int =
         jdbc.sql("select count(*) from seat_activity where scan_job_id = ?")
             .param(jobId).query(Int::class.java).single()

@@ -88,40 +88,21 @@ class ScanRepositoriesTest(
     }
 
     /**
-     * Task 19 fix round 2: `scan_job.sampled_dates`/`fetched_dates` persist the facts
-     * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed, so
-     * `GET /api/v1/seats/{id}/signals` reads them instead of re-deriving or inferring them.
+     * Task 19 fix round 3: `scan_job.sampled_dates`/`fetched_dates` are null until
+     * [ScanResultRepository.saveSampleDates] writes them, inside the same transaction as the
+     * verdicts they describe -- see that method's KDoc, and
+     * [com.licencereclaim.scan.DormancyStageAtomicityTest] for the round-trip and atomicity
+     * coverage now that the write lives there rather than on this repository. An earlier round
+     * of this fix put a `ScanJobRepository.saveSampleDates` mutator here, as a second, later,
+     * independent commit -- removed, not deprecated, once that was identified as reopening the
+     * exact bug this task closes (see the task report's fix-3 section).
      */
     @Test
-    fun `sampled and fetched dates round trip through scan_job, null until recorded`() {
+    fun `sampled and fetched dates are null until a scan actually records them`() {
         val tenant = tenants.create("C-sample-dates", "sample-dates.test")
         val job = jobs.create(tenant.id, 90)
         assertThat(job.sampledDates).isNull()
         assertThat(job.fetchedDates).isNull()
-
-        val sampled = listOf(
-            LocalDate.of(2026, 9, 16), LocalDate.of(2026, 8, 17),
-            LocalDate.of(2026, 7, 18), LocalDate.of(2026, 6, 19),
-        )
-        val fetched = sampled - LocalDate.of(2026, 7, 18)
-        jobs.saveSampleDates(tenant.id, job.id, sampled, fetched)
-
-        val reloaded = jobs.find(tenant.id, job.id)!!
-        assertThat(reloaded.sampledDates).containsExactlyInAnyOrderElementsOf(sampled)
-        assertThat(reloaded.fetchedDates).containsExactlyInAnyOrderElementsOf(fetched)
-    }
-
-    @Test
-    fun `a tenant cannot record sample dates on another tenant's job`() {
-        val a = tenants.create("C-sample-dates-a", "sample-dates-a.test")
-        val b = tenants.create("C-sample-dates-b", "sample-dates-b.test")
-        val job = jobs.create(a.id, 90)
-
-        assertThatThrownBy {
-            jobs.saveSampleDates(b.id, job.id, listOf(LocalDate.of(2026, 9, 16)), listOf(LocalDate.of(2026, 9, 16)))
-        }.isInstanceOf(TenantMismatchException::class.java)
-
-        assertThat(jobs.find(a.id, job.id)!!.sampledDates).isNull()
     }
 
     @Test

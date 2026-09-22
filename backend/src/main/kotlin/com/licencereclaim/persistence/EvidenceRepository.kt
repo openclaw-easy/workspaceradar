@@ -48,12 +48,18 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
         ).update()
     }
 
+    /**
+     * Ordered by `fetched_at, id` -- the tiebreaker matters because this is a
+     * traceability-facing read: two rows recorded inside the same clock tick (as happens
+     * routinely, since a scan fires several calls back to back) would otherwise come back
+     * in an arbitrary order.
+     */
     fun all(tenantId: UUID, scanJobId: UUID): List<EvidenceRow> =
         jdbc.sql(
             """select id, api, endpoint, request_params, response_body, http_status, fetched_at
                from scan_evidence
                where tenant_id = ? and scan_job_id = ?
-               order by fetched_at""",
+               order by fetched_at, id""",
         ).params(tenantId, scanJobId).query { rs, _ ->
             EvidenceRow(
                 id = rs.getObject("id", UUID::class.java),

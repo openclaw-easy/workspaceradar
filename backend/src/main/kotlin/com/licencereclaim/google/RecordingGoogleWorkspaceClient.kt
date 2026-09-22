@@ -12,22 +12,39 @@ import java.util.UUID
  *
  * Read-only like everything else here: this decorator adds no method the interface lacks.
  *
+ * [json] must be Spring's autoconfigured [ObjectMapper] (or one configured the same way),
+ * not a bare `ObjectMapper()` -- a vanilla mapper defaults
+ * `SerializationFeature.WRITE_DATES_AS_TIMESTAMPS` to `true`, which would write
+ * [GoogleUser.creationTime] / `lastLoginTime` as epoch numbers and [UsageReport.date] as a
+ * `[2026, 9, 16]` array rather than an ISO-8601 string -- unreadable evidence for the human
+ * this table exists to serve. There is deliberately no self-built default here: an earlier
+ * version of this class built its own `ObjectMapper().findAndRegisterModules()`, which
+ * registers the JSR-310 module but does not disable timestamp writing, so it silently
+ * produced exactly that unreadable output. Taking [json] as a mandatory parameter forces
+ * every call site to supply a correctly configured mapper rather than risk resurrecting that
+ * default by accident.
+ *
  * What is recorded as the "response" is the mapped domain object ([List] of [GoogleUser],
  * [List] of [LicenceAssignment], [UsageReport]) -- our parsed view of what Google returned,
  * not the raw HTTP body. [GoogleWorkspaceClient] has no way to hand back the raw payload,
  * and this task cannot change that interface (Task 13 owns the HTTP client). For most
  * disputes this is enough -- the recorded object is a lossless re-encoding of the fields the
  * product actually used -- but it is not literally "what Google said": a field the mapper
- * dropped, or a transformation the mapper got wrong, would not show up here. If evidentiary
- * fidelity to the literal wire response ever matters, Task 13 should expose the raw body for
- * this decorator to record instead of (or alongside) the mapped object.
+ * dropped, or a transformation the mapper got wrong, would not show up here. Task 13 has since
+ * committed to exposing the raw response body via an optional recorder callback on its HTTP
+ * client, so this decorator's mapped-object recording is an interim state, not the final one.
+ *
+ * The `http_status` value recorded is currently a hardcoded `200` for every call, for the same
+ * root-cause reason: [GoogleWorkspaceClient] never surfaces Google's real HTTP status. Treat
+ * that column as a placeholder, not a meaningful signal, until Task 13's raw-recorder work
+ * lands and this decorator can record the actual status.
  */
 class RecordingGoogleWorkspaceClient(
     private val delegate: GoogleWorkspaceClient,
     private val evidence: EvidenceRepository,
     private val tenantId: UUID,
     private val scanJobId: UUID,
-    private val json: ObjectMapper = ObjectMapper().findAndRegisterModules(),
+    private val json: ObjectMapper,
 ) : GoogleWorkspaceClient {
 
     override fun listUsers(): List<GoogleUser> =

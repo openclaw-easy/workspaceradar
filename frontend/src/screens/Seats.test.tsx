@@ -3,6 +3,11 @@
  * hands it to `SeatTable` (Task 23 brief). Covers the edge cases the brief calls out beyond
  * `SeatTable`'s own rendering tests: the `state` filter changing the request, and pagination
  * boundaries (first page, last page, a single page where paging controls would mislead).
+ *
+ * The last test is Task 24's wiring proof: activating a row opens `EvidenceDrawer` for that
+ * seat, and closing it (Escape) hands focus back to the row -- `EvidenceDrawer`'s own test file
+ * covers the drawer's content and focus-trap behaviour in isolation; this only proves the two
+ * are actually connected end to end.
  */
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -177,5 +182,46 @@ describe("Seats", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
+  });
+
+  it("opens the evidence drawer for a row and returns focus to it on close", async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/seats?")) return jsonResponse(200, seatPage({}));
+      if (url.includes("/signals")) {
+        return jsonResponse(200, {
+          seatId: "seat-1",
+          jobId: "job-1",
+          primaryEmail: "a.person@example.com",
+          state: "DORMANT",
+          confidence: "HIGH",
+          daysInactive: 120,
+          lastActivityAt: "2026-05-20T09:00:00Z",
+          determiningSignal: "gmail:timestamp_last_interaction",
+          sampledDates: [],
+        });
+      }
+      if (url.includes("/evidence")) {
+        return jsonResponse(200, { seatId: "seat-1", jobId: null, page: 0, size: 20, totalCount: 0, rows: [] });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    const row = await screen.findByRole("rowheader", { name: "a.person@example.com" });
+    const rowElement = row.closest("tr") as HTMLElement;
+    await user.click(rowElement);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toBeVisible();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rowElement).toHaveFocus();
   });
 });

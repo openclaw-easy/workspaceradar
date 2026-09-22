@@ -14,10 +14,18 @@
  *
  * Rule 8 (CLAUDE.md, "we read; we do not delete"): nothing on this screen or in `SeatTable`
  * removes, suspends, or bulk-selects anything. There is no checkbox column.
+ *
+ * Task 24 adds the evidence drawer: activating a row (click, Enter, or Space, via `SeatTable`'s
+ * `onSelectSeat`) sets `selectedSeatId`, and the drawer is rendered conditionally on that id being
+ * non-null -- mounting/unmounting it, rather than an internal `open` flag, is what lets
+ * `EvidenceDrawer`'s own mount-time `document.activeElement` capture always see the row that was
+ * just activated. Closing it (`onClose`) clears the id, unmounting the drawer and, per its own
+ * focus-restore contract, handing focus back to that row.
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { Currency, DormancyState, SeatPageDto } from "../api/types";
+import EvidenceDrawer from "./EvidenceDrawer";
 import SeatTable from "./SeatTable";
 import "./Seats.css";
 
@@ -70,6 +78,7 @@ function Seats({ jobId, sessionCurrency }: SeatsProps) {
   const [stateFilter, setStateFilter] = useState<StateFilterValue>("");
   const [data, setData] = useState<SeatPageDto | null>(null);
   const [error, setError] = useState<SeatsError>(null);
+  const [selectedSeatId, setSelectedSeatId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,7 +143,11 @@ function Seats({ jobId, sessionCurrency }: SeatsProps) {
 
       {!error && data !== null && (
         <>
-          <SeatTable page={data} currency={sessionCurrency} />
+          <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} />
+
+          {selectedSeatId !== null && (
+            <EvidenceDrawer seatId={selectedSeatId} onClose={() => setSelectedSeatId(null)} />
+          )}
 
           {totalPages > 1 && (
             <nav className="seats__pagination" aria-label="Seats pages">

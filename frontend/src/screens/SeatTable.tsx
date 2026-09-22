@@ -30,8 +30,9 @@
  * fallback. Dropped in this file's first pass; restored in the Task 23 fix round (Important 1).
  *
  * Rows carry `data-seat-id` and a `tabIndex` so they are keyboard-reachable and individually
- * identifiable, without wiring a click handler: Task 24 opens the evidence drawer from a row, and
- * this task's brief is explicit that building the drawer itself is out of scope here.
+ * identifiable. `onSelectSeat` (Task 24) is the click/Enter/Space activation hook `EvidenceDrawer`
+ * opens from -- optional, so any caller/test that only exercises the ledger view, with no drawer
+ * wiring at all, keeps working unchanged.
  */
 import type { Currency, DormancyState, SeatDto, SeatPageDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
@@ -41,6 +42,10 @@ import { ESTIMATE_SOURCE } from "./Reconciliation";
 export interface SeatTableProps {
   page: SeatPageDto;
   currency: Currency;
+  /** Called with a seat's id when its row is activated -- click, Enter, or Space -- to open
+   *  Task 24's evidence drawer. Optional so callers/tests that only exercise the ledger view
+   *  (no drawer wiring at all) keep working unchanged. */
+  onSelectSeat?: (seatId: string) => void;
 }
 
 const STATE_LABEL: Record<DormancyState, string> = {
@@ -66,11 +71,27 @@ function costCellClassName(seat: SeatDto): string {
   return parts.join(" ");
 }
 
-function SeatRow({ seat }: { seat: SeatDto }) {
+function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId: string) => void }) {
   const unpriced = seat.unpricedSkuCount > 0;
 
   return (
-    <tr className="seat-table__row" tabIndex={0} data-seat-id={seat.seatId}>
+    <tr
+      className="seat-table__row"
+      tabIndex={0}
+      data-seat-id={seat.seatId}
+      onClick={onSelectSeat ? () => onSelectSeat(seat.seatId) : undefined}
+      onKeyDown={
+        onSelectSeat
+          ? (event) => {
+              // Enter and Space are the two keys that "activate" a focused, non-native-button
+              // element -- the same convention a real <button> gets for free.
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              onSelectSeat(seat.seatId);
+            }
+          : undefined
+      }
+    >
       <th scope="row" className="seat-table__cell seat-table__seat">
         {seat.primaryEmail}
       </th>
@@ -119,7 +140,7 @@ function SeatRow({ seat }: { seat: SeatDto }) {
   );
 }
 
-function SeatTable({ page, currency }: SeatTableProps) {
+function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
   return (
     <div className="seat-table-wrap">
       {/*
@@ -165,7 +186,7 @@ function SeatTable({ page, currency }: SeatTableProps) {
           </thead>
           <tbody>
             {page.seats.map((seat) => (
-              <SeatRow key={seat.seatId} seat={seat} />
+              <SeatRow key={seat.seatId} seat={seat} onSelectSeat={onSelectSeat} />
             ))}
           </tbody>
         </table>

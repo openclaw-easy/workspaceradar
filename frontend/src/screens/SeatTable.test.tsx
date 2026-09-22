@@ -6,9 +6,14 @@
  * 2, Batch 2's `monthlyLicenceCost` rename), a partly-priced seat's `unpricedSkuCount` is
  * visible on its own row, and the envelope's `status`/`snapshotDate` sit above the table even
  * when the scan is `PARTIAL`.
+ *
+ * The last two tests are Task 24's: `onSelectSeat` is the activation hook `Seats` wires to
+ * `EvidenceDrawer`, and both click and keyboard (Enter/Space) activation are covered, since a
+ * row is reachable but not a native `<button>`.
  */
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import SeatTable from "./SeatTable";
 import { ESTIMATE_SOURCE } from "./Reconciliation";
 import type { SeatDto, SeatPageDto } from "../api/types";
@@ -165,5 +170,46 @@ describe("SeatTable", () => {
     expect(row).not.toBeNull();
     expect(row).toHaveAttribute("tabindex", "0");
     expect(row).toHaveAttribute("data-seat-id", "seat-1");
+  });
+
+  it("calls onSelectSeat with the seat's id when its row is clicked", async () => {
+    const page = seatPage({});
+    const onSelectSeat = vi.fn();
+    const user = userEvent.setup();
+
+    render(<SeatTable page={page} currency="EUR" onSelectSeat={onSelectSeat} />);
+
+    const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr");
+    expect(row).not.toBeNull();
+    await user.click(row as HTMLElement);
+
+    expect(onSelectSeat).toHaveBeenCalledWith("seat-1");
+  });
+
+  it("calls onSelectSeat when Enter or Space is pressed on a focused row", async () => {
+    const page = seatPage({});
+    const onSelectSeat = vi.fn();
+    const user = userEvent.setup();
+
+    render(<SeatTable page={page} currency="EUR" onSelectSeat={onSelectSeat} />);
+
+    const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr") as HTMLElement;
+    row.focus();
+    await user.keyboard("{Enter}");
+    expect(onSelectSeat).toHaveBeenCalledWith("seat-1");
+
+    onSelectSeat.mockClear();
+    await user.keyboard(" ");
+    expect(onSelectSeat).toHaveBeenCalledWith("seat-1");
+  });
+
+  it("never throws when a row is clicked without onSelectSeat wired up", async () => {
+    const page = seatPage({});
+    const user = userEvent.setup();
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr");
+    await expect(user.click(row as HTMLElement)).resolves.not.toThrow();
   });
 });

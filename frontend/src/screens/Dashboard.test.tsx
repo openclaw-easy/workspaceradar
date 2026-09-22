@@ -1,6 +1,12 @@
 /**
  * Dashboard -- the two-stage paint and the state copy that carries the product's thesis
  * ("we stopped rather than guess"). See Task 22 brief.
+ *
+ * Fix round: three states the poller can report that this screen previously left silently
+ * stuck -- a session expiring mid-poll, the client-side deadline firing while `status` never
+ * left `null` (the timeout branch was ordered AFTER the "still loading" check, making it
+ * unreachable in exactly the case it exists for), and a failed savings fetch. All three are
+ * tested explicitly below, because untested is how they were invisible the first time.
  */
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +18,10 @@ function jsonResponse(status: number, body: unknown): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+function emptyResponse(status: number): Response {
+  return new Response(null, { status });
 }
 
 function statusDto(overrides: Partial<ScanStatusDto>): ScanStatusDto {
@@ -80,7 +90,7 @@ describe("Dashboard", () => {
       "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "QUEUED" })),
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -97,7 +107,7 @@ describe("Dashboard", () => {
         ),
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -105,6 +115,23 @@ describe("Dashboard", () => {
     expect(screen.getByText("5,334.20")).toBeVisible();
     expect(screen.getByText(/checking which seats have actually been used/i)).toBeVisible();
     expect(screen.queryByText(/dormant seats/i)).toBeNull();
+  });
+
+  it("uses the tenant's own currency at stage one, not a hardcoded EUR", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(
+          200,
+          statusDto({ status: "ROSTER_READY", committedMonthly: { minorUnits: 250000, currency: "USD" } }),
+        ),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="USD" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByRole("columnheader", { name: "USD" })).toBeVisible();
   });
 
   it("writes the dormant movement in once dormancy completes (stage two)", async () => {
@@ -121,7 +148,7 @@ describe("Dashboard", () => {
       },
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -159,7 +186,7 @@ describe("Dashboard", () => {
         ),
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -173,7 +200,8 @@ describe("Dashboard", () => {
 
   it("marks a PARTIAL scan as under-evidenced", async () => {
     mockFetchByUrl({
-      "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({ status: "PARTIAL", degradedVerdictCount: 12 })),
+      "/api/v1/scans/job-1/savings": () =>
+        jsonResponse(200, savingsDto({ status: "PARTIAL", degradedVerdictCount: 12 })),
       "/api/v1/scans/job-1": () =>
         jsonResponse(
           200,
@@ -185,7 +213,7 @@ describe("Dashboard", () => {
         ),
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -199,7 +227,7 @@ describe("Dashboard", () => {
         jsonResponse(200, statusDto({ status: "FAILED", errorCode: "NO_USAGE_DATA" })),
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -217,7 +245,7 @@ describe("Dashboard", () => {
         jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" })),
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -230,12 +258,69 @@ describe("Dashboard", () => {
       "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "ROSTER_READY" })),
     });
 
-    render(<Dashboard jobId="job-1" />);
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1);
     });
 
     expect(screen.getByText(/isn't responding/i)).toBeVisible();
+  });
+
+  it("surfaces its own timeout even when status never left null (every poll failed transiently) -- the reorder fix", async () => {
+    // Fix round finding 2: the timeout check was previously ordered AFTER the "still loading"
+    // check, so if every poll fails transiently for the full ten minutes, `status` never
+    // leaves `null` and the branch that explains the timeout was unreachable. Every poll here
+    // 500s, so `poll.data` (and therefore `status`) stays null for the whole ten minutes.
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => emptyResponse(500),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1);
+    });
+
+    expect(screen.getByText(/isn't responding/i)).toBeVisible();
+    expect(screen.queryByText(/reading your directory/i)).toBeNull();
+  });
+
+  it("offers a way back in when the session expires mid-poll, rather than freezing the last copy on screen", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => emptyResponse(401),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/your session expired/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: /connect google workspace/i })).toHaveAttribute(
+      "href",
+      "/oauth2/authorize",
+    );
+  });
+
+  it("explains a failed savings fetch instead of silently rendering a reconciliation with no dormant movement", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1/savings": () => emptyResponse(500),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(
+          200,
+          statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } }),
+        ),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/couldn't load its figures/i)).toBeVisible();
+    expect(screen.queryByText(/monthly licence spend/i)).toBeNull();
   });
 
   it("starts a scan itself when no jobId is supplied (zero-friction: install, then see the number)", async () => {
@@ -244,7 +329,7 @@ describe("Dashboard", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-created" }),
     });
 
-    render(<Dashboard />);
+    render(<Dashboard sessionCurrency="EUR" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });

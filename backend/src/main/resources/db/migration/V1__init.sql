@@ -30,6 +30,14 @@ create table scan_job (
     finished_at         timestamptz,
     error_code          text,
     error_detail        text,
+    -- Stage-1 roster figures, written once by RosterStage.run alongside ROSTER_READY: the
+    -- COMMITTED spend across every priced licence on the roster right now. This is
+    -- deliberately not on savings_line -- savings_line means one thing only, a dormant
+    -- seat's reclaimable licence line, written solely by stage 2 (DormancyStage). Null until
+    -- the roster stage completes.
+    seat_count               int,
+    committed_monthly_minor  bigint check (committed_monthly_minor >= 0),
+    unpriced_seat_count      int,
     constraint scan_job_status_ck check (status in ('QUEUED','ROSTER_READY','COMPLETE','PARTIAL','FAILED'))
 );
 create index scan_job_tenant_idx on scan_job (tenant_id, started_at desc);
@@ -117,6 +125,8 @@ create table tenant_sku_price_override (
     primary key (tenant_id, sku_id)
 );
 
+-- Written solely by stage 2 (DormancyStage): one row per priced licence on a seat found
+-- DORMANT. Never the roster's committed-spend figure -- see scan_job's own columns for that.
 create table savings_line (
     scan_job_id          uuid    not null references scan_job(id) on delete cascade,
     seat_id              uuid    not null references seat(id) on delete cascade,

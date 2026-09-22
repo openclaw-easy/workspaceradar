@@ -79,12 +79,19 @@ class ScanRepositoriesTest(
         val tenant = tenants.create("C-status", "status.test")
         val job = jobs.create(tenant.id, 90)
         assertThat(job.status).isEqualTo(ScanStatus.QUEUED)
-        jobs.markRosterReady(tenant.id, job.id)
-        assertThat(jobs.find(tenant.id, job.id)!!.status).isEqualTo(ScanStatus.ROSTER_READY)
+        jobs.markRosterReady(tenant.id, job.id, seatCount = 2, committedMonthlyMinor = 3450, unpricedSeatCount = 0)
+        val rosterReady = jobs.find(tenant.id, job.id)!!
+        assertThat(rosterReady.status).isEqualTo(ScanStatus.ROSTER_READY)
+        assertThat(rosterReady.seatCount).isEqualTo(2)
+        assertThat(rosterReady.committedMonthlyMinor).isEqualTo(3450)
+        assertThat(rosterReady.unpricedSeatCount).isEqualTo(0)
         jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16))
         val done = jobs.find(tenant.id, job.id)!!
         assertThat(done.status).isEqualTo(ScanStatus.COMPLETE)
         assertThat(done.usageSnapshotDate).isEqualTo(LocalDate.of(2026, 9, 16))
+        // The roster figures persist past ROSTER_READY -- stage 2 finishing the job does not
+        // clear them.
+        assertThat(done.seatCount).isEqualTo(2)
     }
 
     @Test
@@ -93,8 +100,9 @@ class ScanRepositoriesTest(
         val b = tenants.create("C-status-b", "status-b.test")
         val job = jobs.create(a.id, 90)
 
-        assertThatThrownBy { jobs.markRosterReady(b.id, job.id) }
-            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy {
+            jobs.markRosterReady(b.id, job.id, seatCount = 1, committedMonthlyMinor = 0, unpricedSeatCount = 0)
+        }.isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { jobs.markFinished(b.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16)) }
             .isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { jobs.markFailed(b.id, job.id, "NO_USAGE_DATA", null) }

@@ -14,6 +14,15 @@ data class ScanJob(
     val usageSnapshotDate: LocalDate?,
     val thresholdDays: Int,
     val errorCode: String?,
+    /**
+     * Stage-1 roster figures, written once by [markRosterReady] -- the COMMITTED spend
+     * across every priced licence on the roster right now, not a saving. Null until the
+     * roster stage completes. `savings_line` is never a source for these; it holds only
+     * dormant seats' reclaimable licences, written solely by stage 2.
+     */
+    val seatCount: Int?,
+    val committedMonthlyMinor: Long?,
+    val unpricedSeatCount: Int?,
 )
 
 /**
@@ -41,15 +50,22 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             .param(tenantId).query(::map).optional().orElse(null)
 
     /**
-     * All three status mutations are tenant-scoped in the UPDATE itself, and check the
+     * All status mutations are tenant-scoped in the UPDATE itself, and check the
      * affected-row count -- a caller that passes a [jobId] it has not proven belongs to
      * [tenantId] must fail loudly, not silently do nothing to another tenant's row.
+     *
+     * Status and the roster figures land in the same UPDATE, so a reader can never observe
+     * `ROSTER_READY` without [seatCount]/[committedMonthlyMinor]/[unpricedSeatCount] already
+     * populated alongside it.
      */
-    fun markRosterReady(tenantId: UUID, jobId: UUID) {
+    fun markRosterReady(tenantId: UUID, jobId: UUID, seatCount: Int, committedMonthlyMinor: Long, unpricedSeatCount: Int) {
         val updated = jdbc.sql(
-            """update scan_job set status = ?, roster_ready_at = now()
+            """update scan_job set status = ?, roster_ready_at = now(),
+                                   seat_count = ?, committed_monthly_minor = ?, unpriced_seat_count = ?
                where id = ? and tenant_id = ?""",
-        ).params(ScanStatus.ROSTER_READY.name, jobId, tenantId).update()
+        ).params(
+            ScanStatus.ROSTER_READY.name, seatCount, committedMonthlyMinor, unpricedSeatCount, jobId, tenantId,
+        ).update()
         require(updated == 1) { "scan job $jobId does not belong to tenant $tenantId" }
     }
 
@@ -76,10 +92,15 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         usageSnapshotDate = rs.getDate("usage_snapshot_date")?.toLocalDate(),
         thresholdDays = rs.getInt("threshold_days"),
         errorCode = rs.getString("error_code"),
+        seatCount = rs.getInt("seat_count").let { if (rs.wasNull()) null else it },
+        committedMonthlyMinor = rs.getLong("committed_monthly_minor").let { if (rs.wasNull()) null else it },
+        unpricedSeatCount = rs.getInt("unpriced_seat_count").let { if (rs.wasNull()) null else it },
     )
 
     private companion object {
         const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
-                                     threshold_days, error_code from scan_job"""
+                                     threshold_days, error_code,
+                                     seat_count, committed_monthly_minor, unpriced_seat_count
+                              from scan_job"""
     }
 }

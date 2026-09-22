@@ -10,7 +10,6 @@ import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricingEngine
-import com.licencereclaim.savings.PlanType
 import org.springframework.stereotype.Component
 import java.time.LocalDate
 
@@ -69,17 +68,6 @@ class RosterStage(
             pricingEngine.price(seatId, assignment.skuId, tenant.currency, overrides, listPrices, asOf)
         }
 
-        // Rule 8/§6: the tenant's plan governs whether a saving can be realised now, not any
-        // per-licence fact -- see the batch's ruling on savings_line.realisable_now.
-        results.saveSavingsLines(
-            tenant.id, job.id, pricedLicences,
-            realisableNow = tenant.planType != PlanType.ANNUAL_COMMITMENT,
-        )
-
-        // Only once every roster row above is committed does the job report itself ready --
-        // a reader must never observe ROSTER_READY without the data behind it.
-        jobs.markRosterReady(tenant.id, job.id)
-
         val monthlyCommitted = pricedLicences
             .mapNotNull { it.monthlyAmount }
             .fold(Money.zero(tenant.currency)) { total, amount -> total + amount }
@@ -87,6 +75,13 @@ class RosterStage(
         val unpricedSeats = pricedLicences
             .groupBy { it.seatId }
             .count { (_, licences) -> licences.all { it.provenance == PriceProvenance.UNPRICED } }
+
+        // The committed figure lands on scan_job, not savings_line -- savings_line means one
+        // thing only, a dormant seat's reclaimable licence line, written solely by
+        // DormancyStage. Status and figures land in the same UPDATE (markRosterReady), so a
+        // reader can never observe ROSTER_READY with the figures still missing, and can never
+        // read a committed-spend row out of savings_line and mistake it for a saving.
+        jobs.markRosterReady(tenant.id, job.id, seatIdByUser.size, monthlyCommitted.minorUnits, unpricedSeats)
 
         return RosterResult(
             seatCount = seatIdByUser.size,

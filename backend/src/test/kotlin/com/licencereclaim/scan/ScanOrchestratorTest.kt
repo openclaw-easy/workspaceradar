@@ -80,6 +80,32 @@ class ScanOrchestratorTest(
         assertThat(dormantTotal).isEqualTo(Money(FixtureDomain.EXPECTED_REALISABLE_MINOR, Currency.EUR))
     }
 
+    /**
+     * The mid-scan window that used to be misleading: between `ROSTER_READY` and stage 2
+     * finishing, `savings_line` held every priced licence on the roster (stage 1's committed
+     * spend), so a reader polling mid-scan -- which is the whole point of the two-stage paint,
+     * per the coordinator's fix request -- would see every licensed seat listed as a
+     * "saving" and could tell an admin they can reclaim their entire Workspace bill. The fix
+     * moves the committed figures onto `scan_job` and makes `savings_line` stage 2's alone, so
+     * this window is now honest: no savings rows exist yet, and the committed-spend figures
+     * that DO exist live somewhere that cannot be mistaken for a saving.
+     */
+    @Test
+    fun `a job at ROSTER_READY exposes committed spend and no savings`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-roster-ready", "orch-roster-ready.test")
+        val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
+
+        rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+
+        val rosterReady = jobs.find(tenant.id, job.id)!!
+        assertThat(rosterReady.status).isEqualTo(ScanStatus.ROSTER_READY)
+        assertThat(rosterReady.seatCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(rosterReady.committedMonthlyMinor).isEqualTo(533_420L)
+        assertThat(rosterReady.unpricedSeatCount).isEqualTo(2)
+        assertThat(results.savingsLines(tenant.id, job.id)).isEmpty()
+    }
+
     @Test
     fun `a missed sample date finishes PARTIAL with degraded verdicts, not COMPLETE`() {
         seedPrices()

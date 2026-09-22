@@ -32,6 +32,7 @@ import java.util.UUID
  */
 class RosterStageTest(
     @Autowired val rosterStage: RosterStage,
+    @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val tenants: TenantRepository,
     @Autowired val jobs: ScanJobRepository,
     @Autowired val seats: SeatRepository,
@@ -109,6 +110,31 @@ class RosterStageTest(
         assertThat(apis).contains("directory", "licensing")
     }
 
+    /**
+     * The structural fix for the two-meanings bug: `savings_line` is written solely by
+     * [DormancyStage], never by [RosterStage]. After the roster stage alone, the table must
+     * be empty for this job -- a reader hitting the window between `ROSTER_READY` and stage 2
+     * finishing must never see every licensed seat listed as a "saving". The committed-spend
+     * figures the roster stage DOES publish live on `scan_job` instead, and land in the same
+     * UPDATE as the `ROSTER_READY` status transition.
+     */
+    @Test
+    fun `the roster stage writes no savings lines`() {
+        seedPrices()
+        val tenant = tenants.create("C-roster-no-savings", "roster-no-savings.test")
+        val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
+
+        rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+
+        assertThat(results.savingsLines(tenant.id, job.id)).isEmpty()
+
+        val rosterReady = jobs.find(tenant.id, job.id)!!
+        assertThat(rosterReady.status).isEqualTo(ScanStatus.ROSTER_READY)
+        assertThat(rosterReady.seatCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(rosterReady.committedMonthlyMinor).isEqualTo(533_420L)
+        assertThat(rosterReady.unpricedSeatCount).isEqualTo(2)
+    }
+
     @Test
     fun `an unpriced seat contributes no money but is counted`() {
         seedPrices()
@@ -132,6 +158,11 @@ class RosterStageTest(
      * batch's ruling that the column means "the plan permits realising now") and the one a
      * future reader is most likely to "correct" the wrong way, so it gets its own case rather
      * than being folded into the flexible/annual pair.
+     *
+     * Runs through [ScanOrchestrator.runNow] rather than [RosterStage] alone -- `realisable_now`
+     * lives on `savings_line`, which only stage 2 (dormancy) ever writes now that the roster
+     * stage's committed figures moved onto `scan_job`. Reading `savings_line` after roster
+     * alone would find nothing to assert on.
      */
     @Test
     fun `realisable now reflects whether the tenant's plan permits releasing licences`() {
@@ -140,17 +171,14 @@ class RosterStageTest(
 
         val flexible = tenants.create("C-flex", "flex.test")
         tenants.updatePlan(flexible.id, PlanType.FLEXIBLE, null)
-        val flexJob = jobs.create(flexible.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenants.find(flexible.id)!!, flexJob, FixtureDomain.client, asOf)
+        val flexJob = orchestrator.runNow(flexible.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, asOf)
 
         val committed = tenants.create("C-annual", "annual.test")
         tenants.updatePlan(committed.id, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 31))
-        val annualJob = jobs.create(committed.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenants.find(committed.id)!!, annualJob, FixtureDomain.client, asOf)
+        val annualJob = orchestrator.runNow(committed.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, asOf)
 
         val unknown = tenants.create("C-unknown", "unknown.test")
-        val unknownJob = jobs.create(unknown.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenants.find(unknown.id)!!, unknownJob, FixtureDomain.client, asOf)
+        val unknownJob = orchestrator.runNow(unknown.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, asOf)
 
         assertThat(realisableNowValues(flexible.id, flexJob.id)).containsOnly(true)
         assertThat(realisableNowValues(committed.id, annualJob.id)).containsOnly(false)

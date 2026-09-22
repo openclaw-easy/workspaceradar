@@ -86,10 +86,11 @@ class DormancyStage(
         results.saveActivity(tenant.id, job.id, result.signalsBySeat)
         results.saveVerdicts(tenant.id, job.id, result.seats.map { it.verdict })
 
-        // savings_line now means "what stage 2 found reclaimable", not stage 1's committed
-        // spend across the whole roster -- only DORMANT seats' priced licences go in, which
-        // is why re-running this stage overwrites (delete-then-insert, scoped to this job)
-        // the committed-spend rows RosterStage wrote for the same job id.
+        // savings_line means one thing only -- a dormant seat's reclaimable licence line --
+        // and this is the sole writer of it; RosterStage's committed-spend figure lives on
+        // scan_job instead, so there is nothing here to overwrite the meaning of. Re-running
+        // this stage for the same job still replaces (delete-then-insert, scoped to this job)
+        // only its own previous rows.
         val dormantLicences = result.seats
             .filter { it.verdict.state == DormancyState.DORMANT }
             .flatMap { it.licences }

@@ -22,6 +22,13 @@
  * cost column header states the unit once, exactly the convention `Reconciliation` uses for its
  * own currency column, rather than repeating a symbol on every row.
  *
+ * A `LIST_PRICE_ESTIMATE` cost figure gets `Reconciliation`'s own `ESTIMATE_SOURCE` string as
+ * both `title` and `aria-description` (imported, not retyped, so the two screens' copy cannot
+ * drift apart) -- `Reconciliation.tsx`'s own doc comment explains why both are needed: the
+ * dotted underline is a sighted-only cue, and `aria-description` alone is not reliably announced
+ * by every screen reader (fix round finding 5 there), so `title` is not decoration, it is the
+ * fallback. Dropped in this file's first pass; restored in the Task 23 fix round (Important 1).
+ *
  * Rows carry `data-seat-id` and a `tabIndex` so they are keyboard-reachable and individually
  * identifiable, without wiring a click handler: Task 24 opens the evidence drawer from a row, and
  * this task's brief is explicit that building the drawer itself is out of scope here.
@@ -29,6 +36,7 @@
 import type { Currency, DormancyState, SeatDto, SeatPageDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoneyOrDash } from "../format/money";
+import { ESTIMATE_SOURCE } from "./Reconciliation";
 
 export interface SeatTableProps {
   page: SeatPageDto;
@@ -86,7 +94,21 @@ function SeatRow({ seat }: { seat: SeatDto }) {
         )}
       </td>
       <td className="seat-table__cell seat-table__cost">
-        <span className={costCellClassName(seat)}>{formatMoneyOrDash(seat.monthlyLicenceCost)}</span>
+        <span
+          className={costCellClassName(seat)}
+          // The dotted underline (`.figure--estimated`) is a sighted-only cue. `title` and
+          // `aria-description` carry the same explanation for a mouse tooltip and a screen
+          // reader respectively -- `aria-description` is ARIA 1.3 and not reliably announced by
+          // every screen reader (VoiceOver/Safari in particular), so `title` is not decoration,
+          // it is the fallback. Same convention `Reconciliation` uses for its own estimated
+          // figure (fix round finding 5 there; dropped here in the first pass -- Task 23 fix
+          // round, Important 1).
+          {...(seat.provenance === "LIST_PRICE_ESTIMATE"
+            ? { "aria-description": ESTIMATE_SOURCE, title: ESTIMATE_SOURCE }
+            : {})}
+        >
+          {formatMoneyOrDash(seat.monthlyLicenceCost)}
+        </span>
         {unpriced && (
           <span className="seat-table__unpriced-note">
             {seat.unpricedSkuCount} SKU{seat.unpricedSkuCount === 1 ? "" : "s"} unpriced

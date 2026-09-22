@@ -75,8 +75,18 @@ describe("Seats", () => {
     expect(calledUrl).toContain("size=50");
   });
 
-  it("changes the request when the state filter changes", async () => {
-    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
+  it("changes the request when the state filter changes, resetting an already-advanced page back to 0", async () => {
+    // Task 23 fix round, Important 2: the first version of this test started at page 0 and
+    // never advanced, so it passed identically whether or not `handleStateFilterChange` actually
+    // reset the page -- the assertion could not distinguish "reset happened" from "was already
+    // 0". This version moves to page 1 first (via a real Next click, echoed back by the mock the
+    // same way the real server echoes `page` post-clamping), confirms that request really did
+    // carry `page=1`, and only then changes the filter and asserts the reset back to `page=0`.
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const requestedPage = Number(new URL(url, "http://localhost").searchParams.get("page") ?? "0");
+      return jsonResponse(200, seatPage({ page: requestedPage, size: 1, totalCount: 3 }));
+    });
 
     await act(async () => {
       render(<Seats jobId="job-1" sessionCurrency="EUR" />);
@@ -84,6 +94,12 @@ describe("Seats", () => {
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
     const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await screen.findByText(/page 2 of 3/i);
+
+    const midUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(midUrl).toContain("page=1");
+
     await user.selectOptions(screen.getByLabelText(/show/i), "DORMANT");
 
     await act(async () => {

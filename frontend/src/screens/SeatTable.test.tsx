@@ -10,6 +10,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import SeatTable from "./SeatTable";
+import { ESTIMATE_SOURCE } from "./Reconciliation";
 import type { SeatDto, SeatPageDto } from "../api/types";
 
 function seat(overrides: Partial<SeatDto>): SeatDto {
@@ -111,13 +112,54 @@ describe("SeatTable", () => {
     expect(screen.getByText("—")).toBeVisible();
   });
 
+  it("carries an accessible description on a LIST_PRICE_ESTIMATE figure -- title and aria-description, not colour or underline alone", () => {
+    // Task 23 fix round, Important 1: `Reconciliation.tsx` establishes this convention (its own
+    // doc comment explains why both attributes are needed -- `aria-description` is ARIA 1.3 and
+    // not reliably announced by every screen reader, so `title` is the fallback, not decoration).
+    // The first pass of this table applied only the visual dotted-underline class and dropped
+    // both attributes.
+    const page = seatPage({
+      seats: [seat({ provenance: "LIST_PRICE_ESTIMATE", monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" } })],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const figure = screen.getByText("12.00");
+    expect(figure).toHaveAttribute("aria-description", ESTIMATE_SOURCE);
+    expect(figure).toHaveAttribute("title", ESTIMATE_SOURCE);
+  });
+
+  it("does not carry the estimate description on an ADMIN_DECLARED (measured) figure", () => {
+    const page = seatPage({
+      seats: [
+        seat({
+          provenance: "ADMIN_DECLARED",
+          monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
+        }),
+      ],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const figure = screen.getByText("12.00");
+    expect(figure).not.toHaveAttribute("aria-description");
+    expect(figure).not.toHaveAttribute("title");
+  });
+
   it("gives every body row correct table semantics and keyboard reachability", () => {
     const page = seatPage({});
 
     render(<SeatTable page={page} currency="EUR" />);
 
-    const columnHeaders = screen.getAllByRole("columnheader");
-    expect(columnHeaders.length).toBeGreaterThanOrEqual(5);
+    const columnHeaders = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(columnHeaders).toEqual([
+      "Seat",
+      "Org unit",
+      "State",
+      "Days inactive",
+      "Last activity",
+      "Licence cost (EUR)",
+    ]);
 
     const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr");
     expect(row).not.toBeNull();

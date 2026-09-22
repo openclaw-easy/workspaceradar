@@ -54,7 +54,12 @@ export interface ReconciliationProps {
   animateDormant?: boolean;
 }
 
-const ESTIMATE_SOURCE =
+/**
+ * Exported so `SeatTable` can carry the exact same accessible description on its own estimated
+ * figures (Task 23 fix round, Important 1) -- one string, so the two screens' copy cannot drift
+ * apart the way a second hand-typed copy of it would risk.
+ */
+export const ESTIMATE_SOURCE =
   "Estimated from Google's published list price for this SKU -- not a rate you told us you pay.";
 
 /** Sums money already known to share `currency` (the envelope's, e.g. `savings.currency`) --

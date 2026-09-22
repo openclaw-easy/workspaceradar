@@ -1,0 +1,148 @@
+/**
+ * Settings -- plan declaration, per-SKU price overrides, and the CSV export (Task 25 brief).
+ * The three tests the brief writes out verbatim are the point:
+ *
+ *  1. The currency-mismatch test: Batch 2's `TenantSettingsController.updatePrice` returns a
+ *     plain 400 when a price override's currency does not match the tenant's own. The UI must
+ *     catch that BEFORE sending, not let the admin discover it from a failed request -- so the
+ *     assertion is that `fetch` is never called for a mismatched submission, not just that an
+ *     error appears afterwards.
+ *  2. The plan-consequence test: the annual-plan sentence must be visible as soon as that
+ *     option is selected, before the admin has committed anything by clicking Save -- so the
+ *     assertion runs before any submit.
+ *  3. The no-removal-control test (Rule 8, CLAUDE.md "we read; we do not delete"): paired with
+ *     a POSITIVE assertion first (the heading, the CSV link) so the absence assertion means
+ *     something -- an absence assertion alone would pass on a screen that rendered nothing at
+ *     all (see the Task 25 dispatch note on six previously-shipped tests structurally unable to
+ *     fail).
+ *
+ * The remaining tests cover the edge cases the brief calls out by name: a failing PUT, an
+ * unchanged plan re-submitted, and the renewal-date requirement flipping between
+ * `ANNUAL_COMMITMENT` and `FLEXIBLE`.
+ */
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Settings from "./Settings";
+import type { SessionDto } from "../api/types";
+
+function emptyResponse(status: number): Response {
+  return new Response(null, { status });
+}
+
+function session(overrides: Partial<SessionDto> = {}): SessionDto {
+  return {
+    tenantId: "tenant-1",
+    adminEmail: "admin@example.com",
+    primaryDomain: "example.com",
+    currency: "EUR",
+    planType: "FLEXIBLE",
+    renewalDate: null,
+    ...overrides,
+  };
+}
+
+function putCalls() {
+  return vi.mocked(fetch).mock.calls.filter((call) => call[1]?.method === "PUT");
+}
+
+describe("Settings", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(emptyResponse(204)));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the currency it expects and rejects a mismatch before sending", async () => {
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    // The tenant bills in EUR; the admin picks USD for the override.
+    await user.type(screen.getByLabelText(/sku id/i), "1010020020");
+    await user.type(screen.getByLabelText(/monthly price/i), "12.34");
+    await user.selectOptions(screen.getByLabelText(/^currency$/i), "USD");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/eur/i);
+    expect(putCalls()).toHaveLength(0);
+  });
+
+  it("explains what declaring a plan changes, before they declare it", async () => {
+    render(<Settings session={session({ planType: "FLEXIBLE" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    expect(
+      screen.queryByText(/we'll show what you can release at renewal instead of this month/i),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("radio", { name: /annual or multi-year commitment/i }));
+
+    expect(
+      screen.getByText(/we'll show what you can release at renewal instead of this month/i),
+    ).toBeVisible();
+    // Nothing has been committed yet -- the sentence appears before Save is ever clicked.
+    expect(putCalls()).toHaveLength(0);
+  });
+
+  it("offers the export without implying anything is removed", () => {
+    render(<Settings session={session()} jobId="job-1" />);
+
+    // Positive assertion first, pinning that the screen actually rendered its structure --
+    // an absence assertion alone would also pass on a blank screen.
+    expect(screen.getByRole("heading", { name: /settings/i })).toBeVisible();
+    const link = screen.getByRole("link", { name: /download.*csv/i });
+    expect(link).toBeVisible();
+    expect(link).toHaveAttribute("href", "/api/v1/scans/job-1/seats.csv");
+
+    expect(screen.queryByRole("button", { name: /remove|delete|reclaim/i })).toBeNull();
+  });
+
+  it("shows an alert when a plan save fails, and does not claim success", async () => {
+    vi.mocked(fetch).mockResolvedValue(emptyResponse(500));
+    render(<Settings session={session({ planType: "FLEXIBLE" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't save/i);
+    expect(screen.queryByText(/^saved\.?$/i)).toBeNull();
+  });
+
+  it("re-submits an unchanged plan without treating it as an error", async () => {
+    render(<Settings session={session({ planType: "FLEXIBLE", renewalDate: null })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+
+    await waitFor(() => expect(putCalls()).toHaveLength(1));
+    expect(putCalls()[0]?.[0]).toBe("/api/v1/tenant/plan");
+    expect(screen.getByText(/^saved\.?$/i)).toBeVisible();
+  });
+
+  it("requires a renewal date under an annual commitment plan, but not under a flexible one", async () => {
+    render(<Settings session={session({ planType: "FLEXIBLE" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    // Flexible: no renewal date needed, the save goes through.
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+    await waitFor(() => expect(putCalls()).toHaveLength(1));
+
+    // Switch to annual with no renewal date entered -- must be blocked client-side.
+    await user.click(screen.getByRole("radio", { name: /annual or multi-year commitment/i }));
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/renewal date/i);
+    expect(putCalls()).toHaveLength(1); // unchanged -- the second click never reached fetch
+  });
+
+  it("shows current provenance and what a price override becomes", () => {
+    render(<Settings session={session()} jobId="job-1" />);
+
+    const current = screen.getByText(/we estimate a sku's price from google's published list price/i);
+    expect(current).toHaveAttribute("title", expect.stringMatching(/list price/i));
+    expect(current).toHaveAttribute("aria-description", expect.stringMatching(/list price/i));
+    expect(screen.getByText(/admin-declared/i)).toBeVisible();
+  });
+});

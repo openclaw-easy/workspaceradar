@@ -63,3 +63,41 @@ export function formatMoneyOrDash(money: Money | null): string {
   if (money === null) return "—";
   return formatMoney(money);
 }
+
+/**
+ * Parses an admin's typed price -- `Settings`'s price-override field -- into integer minor
+ * units, e.g. `"12.34"` -> `1234`. The other direction of the same "no lossy float round-trip"
+ * rule this file's doc comment states for `formatMoney`: the banned pattern here is
+ * `Math.round(parseFloat(x) * 100)`. `parseFloat("12.34") * 100` happens to come out exact in
+ * JS, which is exactly why picking that as the canonical example would be the wrong lesson --
+ * `parseFloat("19.90") * 100` is `1989.9999999999998`, not `1990` (`money.test.ts`'s
+ * `parseMoneyInputMinorUnits` "drift" case uses this value for that reason, not `12.34`). Which
+ * inputs happen to survive the float round-trip and which don't is not something a caller can
+ * predict, which is the whole argument for never taking that path at all. Every step below
+ * works on strings and integers only; nothing is ever divided or multiplied by a non-integer.
+ *
+ * Deliberately strict, and every rejection returns `null` rather than guessing:
+ *  - empty or whitespace-only input -- `null` (leading/trailing whitespace around real digits
+ *    IS trimmed and accepted, e.g. `" 12.34 "`)
+ *  - no decimal part (`"12"`) -- accepted, treated as whole currency units (`1200`)
+ *  - one decimal digit (`"12.3"`) -- accepted, treated as a trailing zero cent (`1230`)
+ *  - more than two decimal digits (`"12.345"`) -- rejected; a fraction of a cent has nowhere to
+ *    go and silently rounding it would be its own lossy round-trip
+ *  - a comma decimal separator (`"12,34"`) -- rejected, not reinterpreted. This app is en-GB
+ *    throughout (`src/lib/locale.ts`), where a comma is a thousands separator, not a decimal
+ *    point; silently accepting one here would make the SAME typed string mean two different
+ *    amounts depending on which rule fired first.
+ *  - a negative amount -- rejected. `PriceOverrideRequestDto.monthlyPriceMinor` has no negative
+ *    case; `TenantSettingsController.updatePrice` rejects one server-side as a 400, and this
+ *    parser refuses to construct one in the first place rather than relying on that round trip.
+ *  - anything else non-numeric -- rejected
+ */
+export function parseMoneyInputMinorUnits(input: string): number | null {
+  const trimmed = input.trim();
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(trimmed);
+  if (!match) return null;
+
+  const [, wholePart, fractionPart] = match;
+  const cents = (fractionPart ?? "").padEnd(2, "0");
+  return Number.parseInt(wholePart, 10) * CENTS_PER_UNIT + Number.parseInt(cents, 10);
+}

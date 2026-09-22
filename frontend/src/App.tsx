@@ -21,6 +21,7 @@ import type { ScanCreatedDto, SessionDto } from "./api/types";
 import Connect from "./screens/Connect";
 import Dashboard from "./screens/Dashboard";
 import Seats from "./screens/Seats";
+import Settings from "./screens/Settings";
 import "./App.css";
 
 type SessionState =
@@ -28,7 +29,7 @@ type SessionState =
   | { kind: "unauthenticated" }
   | { kind: "authenticated"; session: SessionDto };
 
-type View = "dashboard" | "seats";
+type View = "dashboard" | "seats" | "settings";
 
 function App() {
   const [state, setState] = useState<SessionState>({ kind: "loading" });
@@ -114,12 +115,17 @@ function App() {
         >
           Seats
         </button>
+        <button
+          type="button"
+          onClick={() => setView("settings")}
+          aria-current={view === "settings" ? "page" : undefined}
+        >
+          Settings
+        </button>
       </nav>
-      {view === "dashboard" ? (
-        <Dashboard jobId={jobId} sessionCurrency={state.session.currency} />
-      ) : (
-        <Seats jobId={jobId} sessionCurrency={state.session.currency} />
-      )}
+      {view === "dashboard" && <Dashboard jobId={jobId} sessionCurrency={state.session.currency} />}
+      {view === "seats" && <Seats jobId={jobId} sessionCurrency={state.session.currency} />}
+      {view === "settings" && <Settings session={state.session} jobId={jobId} />}
     </>
   );
 }

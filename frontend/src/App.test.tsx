@@ -165,4 +165,45 @@ describe("App", () => {
       .mock.calls.filter((call) => call[0] === "/api/v1/scans" && call[1]?.method === "POST");
     expect(scanCreationCalls).toHaveLength(1);
   });
+
+  it("reaches the Settings screen through the nav switch", async () => {
+    // Task 25's own guard against the same failure mode fix round finding 3 (above) caught:
+    // a positive assertion that only Settings renders, not merely the absence of Dashboard's
+    // or Seats' own content -- the CSV export link, built from the same job id Dashboard polls.
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "GBP",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 316,
+          committedMonthly: { minorUnits: 250000, currency: "GBP" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await screen.findByRole("columnheader", { name: "GBP" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+
+    const link = screen.getByRole("link", { name: /download.*csv/i });
+    expect(link).toBeVisible();
+    expect(link).toHaveAttribute("href", "/api/v1/scans/job-1/seats.csv");
+    expect(screen.getByRole("heading", { name: /settings/i, level: 1 })).toBeVisible();
+  });
 });

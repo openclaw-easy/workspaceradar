@@ -1,0 +1,141 @@
+/*
+ * Settings screen. Quiet and disciplined, same convention as `Dashboard.css`/`Seats.css` --
+ * no card, no shadow, no gradient. All colour and spacing values come from
+ * `src/styles/tokens.css`; `.figure--estimated` is defined once in `base.css` and reused as-is
+ * for the price-override provenance caption.
+ */
+
+.settings {
+  max-inline-size: var(--measure);
+  margin-inline: auto;
+  padding-block: var(--step-3) var(--step-2);
+  padding-inline: var(--step-0);
+}
+
+.settings__section {
+  margin-block-start: var(--step-3);
+  padding-block-start: var(--step-2);
+  border-block-start: 1px solid var(--hairline);
+}
+
+.settings__section:first-of-type {
+  margin-block-start: var(--step-2);
+}
+
+.settings__section h2 {
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+.settings__hint {
+  margin-block-start: 0.5em;
+  color: var(--ink-muted);
+  max-inline-size: var(--measure);
+}
+
+.settings__hint--tight {
+  margin-block-start: 0.35em;
+  font-size: var(--step--1);
+}
+
+.settings__form {
+  margin-block-start: var(--step-1);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  align-items: flex-start;
+}
+
+.settings__fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+}
+
+.settings__fieldset legend {
+  font-weight: 500;
+  padding: 0;
+  margin-block-end: 0.2em;
+}
+
+.settings__radio {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.settings__field-label {
+  font-weight: 500;
+}
+
+.settings__form input[type="text"],
+.settings__form input[type="date"],
+.settings__form select {
+  padding: 0.5em 0.6em;
+  border: 1px solid var(--hairline);
+  border-radius: 0.25em;
+  background: var(--surface);
+  color: var(--ink);
+  min-inline-size: 16em;
+}
+
+.settings__consequence {
+  padding-inline-start: 0.75em;
+  border-inline-start: 3px solid var(--accent);
+  color: var(--ink);
+}
+
+.settings__current {
+  margin-block-start: 0.75em;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
+}
+
+.settings__provenance-current {
+  cursor: help;
+}
+
+.settings__error {
+  color: var(--alert);
+}
+
+.settings__success {
+  color: var(--ink-muted);
+}
+
+.settings__form button {
+  align-self: flex-start;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: none;
+  font-weight: 500;
+  padding-block: 0.6em;
+  padding-inline: 1.25em;
+  border-radius: 0.25em;
+  cursor: pointer;
+}
+
+.settings__form button:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.settings__form button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/*
+ * The export link. Deliberately styled the same neutral way as any other plain anchor on this
+ * screen -- Rule 8 (CLAUDE.md "we read; we do not delete"): this is a download, not an action
+ * that changes anything, and it must not read as an urgent/destructive button.
+ */
+.settings__export {
+  display: inline-block;
+  margin-block-start: 0.5em;
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: underline;
+}

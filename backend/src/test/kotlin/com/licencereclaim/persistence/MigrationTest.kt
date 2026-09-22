@@ -49,7 +49,20 @@ class MigrationTest(@Autowired val jdbc: JdbcClient) : PostgresTestBase() {
                     price_provenance, realisable_now)
                    values (?, ?, ?, 'sku', 0, 'EUR', 'UNPRICED', true)""",
             ).params(UUID.randomUUID(), UUID.randomUUID(), tenant).update()
-        }.isInstanceOf(Exception::class.java)
+        }.hasMessageContaining("savings_amount_matches_provenance_ck")
+    }
+
+    @Test
+    fun `a priced savings line must carry an amount`() {
+        val tenant = seedTenant()
+        assertThatThrownBy {
+            jdbc.sql(
+                """insert into savings_line
+                   (scan_job_id, seat_id, tenant_id, sku_id, monthly_amount_minor, currency,
+                    price_provenance, realisable_now)
+                   values (?, ?, ?, 'sku', null, 'EUR', 'ADMIN_DECLARED', true)""",
+            ).params(UUID.randomUUID(), UUID.randomUUID(), tenant).update()
+        }.hasMessageContaining("savings_amount_matches_provenance_ck")
     }
 
     private fun seedTenant(): UUID {

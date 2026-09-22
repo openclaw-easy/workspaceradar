@@ -9,3 +9,7 @@ spring:
 
 licencereclaim:
   token-key: ${LR_TOKEN_KEY:}
+  oauth:
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+    redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/oauth2/callback}

@@ -96,6 +96,7 @@ class SeatController(
         session: HttpSession,
     ): ResponseEntity<JobEvidenceDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
 
         val pageNumber = normalizedPage(page)

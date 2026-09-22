@@ -1,0 +1,204 @@
+package com.licencereclaim.api
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.scan.ScanOrchestrator
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.put
+import org.springframework.web.bind.annotation.RequestMethod
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * `PUT /api/v1/tenant/plan` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18). Same drive-it-
+ * over-real-HTTP style as [ApiTest]: a real Postgres-backed fixture scan
+ * ([ScanOrchestrator.runNow] against [FixtureDomain.client]), a session seeded directly with
+ * `sessionAttr`, real [MockMvc] requests.
+ */
+@AutoConfigureMockMvc
+class SettingsTest(
+    @Autowired val mockMvc: MockMvc,
+    @Autowired val objectMapper: ObjectMapper,
+    @Autowired val tenants: TenantRepository,
+    @Autowired val orchestrator: ScanOrchestrator,
+    @Autowired val jdbc: JdbcClient,
+    @Autowired val handlerMapping: RequestMappingHandlerMapping,
+) : PostgresTestBase() {
+
+    private fun seedPrices() {
+        FixtureDomain.listPrices.forEach { price ->
+            jdbc.sql(
+                """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
+                   values (?, ?, ?, ?, ?)
+                   on conflict (sku_id, currency, effective_from, source) do nothing""",
+            ).params(
+                price.skuId, price.monthlyPrice.currency.name, price.monthlyPrice.minorUnits,
+                price.source, price.effectiveFrom,
+            ).update()
+        }
+    }
+
+    private fun runFixtureScan(domainTag: String): Pair<UUID, UUID> {
+        seedPrices()
+        val tenant = tenants.create("C-settings-$domainTag", "settings-$domainTag.test")
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        return tenant.id to job.id
+    }
+
+    private fun savings(tenantId: UUID, jobId: UUID): JsonNode {
+        val result = mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }
+            .andReturn()
+        return objectMapper.readTree(result.response.contentAsString)
+    }
+
+    // ---- PUT /api/v1/tenant/plan ----
+
+    @Test
+    fun `updating the plan is visible immediately, with no rescan, because savings reads the tenant's current plan`() {
+        val (tenantId, jobId) = runFixtureScan("plan")
+
+        val before = savings(tenantId, jobId)
+        // FixtureDomain's tenant starts on PlanType.UNKNOWN, which is neither
+        // ANNUAL_COMMITMENT nor FLEXIBLE -- both money fields are populated (see
+        // SavingsEngine.summarise), so the real assertion is what changes after the plan
+        // update, not which field is null beforehand.
+        assertThat(before["realisableNow"]["minorUnits"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+        assertThat(before["planType"].asText()).isEqualTo("UNKNOWN")
+
+        mockMvc.put("/api/v1/tenant/plan") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"planType":"ANNUAL_COMMITMENT","renewalDate":"2027-03-31"}"""
+        }.andExpect { status { isNoContent() } }
+
+        val after = savings(tenantId, jobId)
+        // ANNUAL_COMMITMENT means the saving cannot be released this month -- realisableNow
+        // must flip to null, never stay a number the admin cannot actually act on.
+        assertThat(after["realisableNow"].isNull).isTrue()
+        assertThat(after["realisableAtRenewal"]).isNotNull()
+        assertThat(after["renewalDate"].asText()).isEqualTo("2027-03-31")
+        assertThat(after["planType"].asText()).isEqualTo("ANNUAL_COMMITMENT")
+
+        val tenant = tenants.find(tenantId)!!
+        assertThat(tenant.planType).isEqualTo(PlanType.ANNUAL_COMMITMENT)
+        assertThat(tenant.renewalDate).isEqualTo(LocalDate.of(2027, 3, 31))
+    }
+
+    @Test
+    fun `updating the plan with no authenticated tenant is 401`() {
+        mockMvc.put("/api/v1/tenant/plan") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"planType":"FLEXIBLE","renewalDate":null}"""
+        }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `updating the plan with a stale session -- tenant no longer exists -- is 401`() {
+        mockMvc.put("/api/v1/tenant/plan") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID())
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"planType":"FLEXIBLE","renewalDate":null}"""
+        }.andExpect { status { isUnauthorized() } }
+    }
+
+    // ---- PUT /api/v1/tenant/prices/{skuId} ----
+
+    /** The point of this task: declaring a price override changes the already-scanned job's
+     *  served figure and flips its provenance, with no rescan involved. */
+    @Test
+    fun `declaring a price override changes the figure and flips its provenance without a rescan`() {
+        val (tenantId, jobId) = runFixtureScan("override")
+
+        val before = savings(tenantId, jobId)
+        assertThat(before["realisableNow"]["minorUnits"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+        assertThat(before["byProvenance"].has("ADMIN_DECLARED")).isFalse()
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        val after = savings(tenantId, jobId)
+        assertThat(after["realisableNow"]["minorUnits"].asLong()).isNotEqualTo(before["realisableNow"]["minorUnits"].asLong())
+        // 45 Business Standard dormant seats (40 genuinely dormant + 5 suspended, which are
+        // DORMANT by rule 1 and also carry the Standard SKU) move from LIST_PRICE_ESTIMATE
+        // (1380) to ADMIN_DECLARED (1000): total drops by 45 * 380 = 17_100 minor.
+        assertThat(after["realisableNow"]["minorUnits"].asLong())
+            .isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR - 45 * 380)
+        assertThat(after["byProvenance"].has("ADMIN_DECLARED")).isTrue()
+        assertThat(after["byProvenance"]["ADMIN_DECLARED"]["minorUnits"].asLong()).isEqualTo(45_000L)
+        assertThat(after["dormantSeatCount"].asInt()).isEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS)
+        // The Frontline Starter seats stay UNPRICED -- the recompute only re-resolves price
+        // for the SKU that changed, it does not touch or invent a price for an unrelated one.
+        assertThat(after["unpricedDormantSeatCount"].asInt()).isEqualTo(FixtureDomain.EXPECTED_UNPRICED_DORMANT_SEATS)
+    }
+
+    @Test
+    fun `a price override declared before any scan has run is accepted and simply has nothing to recompute yet`() {
+        seedPrices()
+        val tenant = tenants.create("C-settings-no-scan", "settings-no-scan.test")
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+    }
+
+    @Test
+    fun `updating a price with no authenticated tenant is 401`() {
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `updating a price with a stale session -- tenant no longer exists -- is 401`() {
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID())
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isUnauthorized() } }
+    }
+
+    // ---- Rule 8, made mechanical ----
+
+    /**
+     * "We read; we do not delete" (CLAUDE.md rule 8), asserted against the live handler
+     * mapping rather than a source grep -- this covers anything Spring actually routes, not
+     * just what a text search happens to find.
+     */
+    @Test
+    fun `no destructive endpoint exists anywhere in the application`() {
+        val mappings: List<RequestMethod> = handlerMapping.handlerMethods.keys
+            .flatMap { it.methodsCondition.methods }
+        assertThat(mappings).doesNotContain(RequestMethod.DELETE)
+    }
+
+    /** Guards the other half of "no destructive endpoint": only the two settings writes in
+     *  this class are `@PutMapping`s -- nothing else in the application mutates. */
+    @Test
+    fun `exactly two PUT handler methods exist, both on TenantSettingsController`() {
+        val putHandlers = handlerMapping.handlerMethods.entries
+            .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
+            .map { (_, handler) -> handler.beanType.simpleName }
+        assertThat(putHandlers).hasSize(2)
+        assertThat(putHandlers).allMatch { it == "TenantSettingsController" }
+    }
+}

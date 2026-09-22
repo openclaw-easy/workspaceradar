@@ -323,6 +323,17 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         val daysInactive: Int?, val lastActivityAt: Instant?,
     )
 
+    /**
+     * Public entry point onto [skuIdsByJob] for
+     * [com.licencereclaim.savings.SavingsRecomputeService]: seat -> licensed SKU ids for
+     * [jobId], covering every seat on the job's roster (not just dormant ones -- the caller
+     * filters to dormant seats itself, same as [DormancyStage][com.licencereclaim.scan.DormancyStage]
+     * did when it first wrote these `savings_line` rows). Reused rather than re-fetched from
+     * Google, because a price override must not cost another round trip to Directory/Licensing
+     * to take effect.
+     */
+    fun seatLicenceSkus(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> = skuIdsByJob(tenantId, jobId)
+
     private fun skuIdsByJob(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> =
         jdbc.sql(
             """select seat_id, sku_id from seat_licence

@@ -520,17 +520,24 @@ class ApiTest(
      * condition, reported two different ways. All four now agree: 401, the honest "your session
      * is stale" answer, never 404 (which would at least suggest the resource might exist under
      * a valid session).
+     *
+     * Task 18 tidy-up: `evidenceForSeat` was the one holdout still returning 404 for a stale
+     * session -- see [SeatController.evidenceForSeat], now brought in line with the other
+     * three by checking `tenants.find` before `seats.find`.
      */
     @Test
-    fun `a stale session -- tenant no longer exists -- gets 401 consistently across scan, savings and seat-list reads`() {
+    fun `a stale session -- tenant no longer exists -- gets 401 consistently across scan, savings, seat-list and evidence reads`() {
         val ghostTenantId = UUID.randomUUID()
         val randomJobId = UUID.randomUUID()
+        val randomSeatId = UUID.randomUUID()
 
         mockMvc.get("/api/v1/scans/$randomJobId") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
         mockMvc.get("/api/v1/scans/$randomJobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
         mockMvc.get("/api/v1/scans/$randomJobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+            .andExpect { status { isUnauthorized() } }
+        mockMvc.get("/api/v1/seats/$randomSeatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
     }
 }

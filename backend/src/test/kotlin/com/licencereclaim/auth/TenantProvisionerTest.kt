@@ -4,6 +4,7 @@ import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.auth.OAuthTestFixtures.directoryUserBody
 import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
 import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
+import com.licencereclaim.google.GoogleCustomerIdResolver
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.TenantRepository
 import okhttp3.mockwebserver.MockResponse
@@ -21,16 +22,21 @@ class TenantProvisionerTest(
     @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
 
+    // A C-id-shaped default, not a domain -- the domain is the one thing this field must
+    // never be (see the Task 16 fix report: a domain there 4xx's every real Directory/
+    // Licensing call). Kept distinct from primaryDomain so a test that only overrides one of
+    // them can never silently re-conflate the two the way the original bug did.
     private fun token(
-        googleCustomerId: String = "example.com",
+        googleCustomerId: String = "C01234567",
         refreshToken: String? = "1//first-refresh-token",
         adminEmail: String = "admin@example.com",
+        primaryDomain: String = "example.com",
     ) = TokenResponse(
         accessToken = "ya29.access-token",
         refreshToken = refreshToken,
         googleCustomerId = googleCustomerId,
         adminEmail = adminEmail,
-        primaryDomain = googleCustomerId,
+        primaryDomain = primaryDomain,
         grantedScopes = GoogleOAuthService.SCOPES,
     )
 
@@ -41,7 +47,7 @@ class TenantProvisionerTest(
 
         assertThat(second.id).isEqualTo(first.id)
         val rows = jdbc.sql("select count(*) from tenant where google_customer_id = ?")
-            .param("example.com").query(Int::class.java).single()
+            .param("C01234567").query(Int::class.java).single()
         assertThat(rows).isEqualTo(1)
         assertThat(credentials.refreshToken(first.id)).isEqualTo("1//second-refresh-token")
     }
@@ -56,12 +62,12 @@ class TenantProvisionerTest(
 
     @Test
     fun `two different customers each get their own tenant`() {
-        val a = provisioner.provision(token(googleCustomerId = "a.example.com"))
-        val b = provisioner.provision(token(googleCustomerId = "b.example.com"))
+        val a = provisioner.provision(token(googleCustomerId = "C0aaaaaaa"))
+        val b = provisioner.provision(token(googleCustomerId = "C0bbbbbbb"))
 
         assertThat(a.id).isNotEqualTo(b.id)
-        assertThat(tenants.findByGoogleCustomerId("a.example.com")!!.id).isEqualTo(a.id)
-        assertThat(tenants.findByGoogleCustomerId("b.example.com")!!.id).isEqualTo(b.id)
+        assertThat(tenants.findByGoogleCustomerId("C0aaaaaaa")!!.id).isEqualTo(a.id)
+        assertThat(tenants.findByGoogleCustomerId("C0bbbbbbb")!!.id).isEqualTo(b.id)
     }
 
     /**
@@ -80,11 +86,14 @@ class TenantProvisionerTest(
             val oauth = GoogleOAuthService(
                 restClient = RestClient.builder().build(),
                 credentials = credentials,
+                customerIdResolver = GoogleCustomerIdResolver(
+                    RestClient.builder().build(),
+                    server.url("").toString().trimEnd('/'),
+                ),
                 clientId = "client-id",
                 clientSecret = "secret",
                 redirectUri = "https://app.example.com/oauth2/callback",
                 tokenEndpoint = server.url("/token").toString(),
-                adminBaseUrl = server.url("").toString().trimEnd('/'),
             )
 
             server.enqueue(

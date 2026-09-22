@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.auth.OAuthTestFixtures.directoryUserBody
 import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
 import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
+import com.licencereclaim.google.GoogleCustomerIdResolver
 import com.licencereclaim.persistence.CredentialRepository
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -52,11 +53,11 @@ class GoogleOAuthServiceTest {
     ) = GoogleOAuthService(
         restClient = RestClient.builder().build(),
         credentials = credentials,
+        customerIdResolver = GoogleCustomerIdResolver(RestClient.builder().build(), adminBaseUrl),
         clientId = "client-id-123",
         clientSecret = "super-secret-value",
         redirectUri = "https://app.example.com/oauth2/callback",
         tokenEndpoint = tokenEndpoint,
-        adminBaseUrl = adminBaseUrl,
     )
 
     // ---- authorization URL ----
@@ -193,6 +194,69 @@ class GoogleOAuthServiceTest {
         assertThat(loggedText).doesNotContain("1//refresh-token-value")
         assertThat(loggedText).doesNotContain("1//stored-refresh-token")
         assertThat(loggedText).doesNotContain("super-secret-value")
+    }
+
+    /**
+     * The happy-path log test above never actually exercises a failure branch -- both calls
+     * under its appender return 200. The messages genuinely *built from server-controlled
+     * input* are the failure branches (`postForm`'s `status !in 200..299` throw), so this
+     * turns the "the body never is [included]" comment on that code into a verified claim
+     * rather than an untested assertion about it: a 400 body containing what look exactly
+     * like live tokens must never surface in the log or in the exception's own message chain.
+     */
+    @Test
+    fun `a failed exchange never lets the token endpoint's response body reach a log line or an exception message`() {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        root.addAppender(appender)
+
+        val suspiciousBody =
+            """{"error":"invalid_grant","access_token":"ya29.should-never-leak","refresh_token":"1//should-never-leak"}"""
+        server.enqueue(MockResponse().setResponseCode(400).setBody(suspiciousBody))
+
+        var thrown: Throwable? = null
+        try {
+            service().exchange("bad-code")
+        } catch (e: Throwable) {
+            thrown = e
+        } finally {
+            root.detachAppender(appender)
+        }
+
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        val loggedText = appender.list.joinToString("\n") { it.formattedMessage + it.throwableProxy?.message.orEmpty() }
+        assertThat(loggedText).doesNotContain("ya29.should-never-leak").doesNotContain("1//should-never-leak")
+        // Walk the whole cause chain's messages, not just the top one -- a wrapped exception
+        // could otherwise smuggle the body through a nested cause.
+        val messages = generateSequence(thrown) { it.cause }.map { it.message.orEmpty() }.joinToString("\n")
+        assertThat(messages).doesNotContain("ya29.should-never-leak").doesNotContain("1//should-never-leak")
+    }
+
+    @Test
+    fun `a failed refresh never lets the token endpoint's response body reach a log line or an exception message`() {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        root.addAppender(appender)
+
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        val suspiciousBody = """{"error":"invalid_grant","access_token":"ya29.should-never-leak-either"}"""
+        server.enqueue(MockResponse().setResponseCode(400).setBody(suspiciousBody))
+
+        var thrown: Throwable? = null
+        try {
+            service().accessToken(tenantId)
+        } catch (e: Throwable) {
+            thrown = e
+        } finally {
+            root.detachAppender(appender)
+        }
+
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        val loggedText = appender.list.joinToString("\n") { it.formattedMessage + it.throwableProxy?.message.orEmpty() }
+        assertThat(loggedText).doesNotContain("ya29.should-never-leak-either").doesNotContain("1//stored-refresh-token")
+        val messages = generateSequence(thrown) { it.cause }.map { it.message.orEmpty() }.joinToString("\n")
+        assertThat(messages).doesNotContain("ya29.should-never-leak-either").doesNotContain("1//stored-refresh-token")
     }
 
     @Test

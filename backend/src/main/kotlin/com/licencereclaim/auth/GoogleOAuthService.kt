@@ -2,6 +2,7 @@ package com.licencereclaim.auth
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.google.GoogleCustomerIdResolver
 import com.licencereclaim.persistence.CredentialRepository
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
@@ -53,15 +54,18 @@ data class TokenResponse(
  * both of which expect Google's real `C...` id -- a domain is a different parameter on those
  * endpoints entirely, and a Workspace customer can own more than one domain, so keying a
  * tenant on a domain would both break the first real scan and silently split one paying
- * customer into several tenants. [exchange] therefore resolves it with one extra GET, to
- * `{admin base url}/admin/directory/v1/users/{adminEmail}` -- the consenting admin's own
- * Directory record, whose response carries `customerId`. That endpoint is covered by
- * `admin.directory.user.readonly`, already in [SCOPES], so this costs no new scope and no
- * budget decision. The `hd` (hosted domain) claim on the ID token is used for
+ * customer into several tenants. [exchange] therefore resolves it through [customerIdResolver]
+ * -- see [GoogleCustomerIdResolver]'s KDoc both for the mechanism (one extra GET, to the
+ * consenting admin's own Directory record, covered by `admin.directory.user.readonly` already
+ * in [SCOPES] -- no new scope, no budget decision) and for why that call lives in the `google`
+ * package rather than here: keeping any Google-host-calling code in a class that also POSTs to
+ * a different host (the token endpoint, below) is exactly the shape
+ * [com.licencereclaim.ArchitectureTest]'s mutating-call guard cannot see through, since that
+ * guard is textual and file-scoped. The `hd` (hosted domain) claim on the ID token is used for
  * [TokenResponse.primaryDomain] only -- it is what that claim actually is, not a stand-in for
  * the customer id.
  *
- * If that Directory lookup fails, [exchange] throws rather than falling back to the domain: a
+ * If the Directory lookup fails, [exchange] throws rather than falling back to the domain: a
  * tenant keyed on the wrong value is worse than a failed connect, since it would look fine
  * right up until its first scan.
  */
@@ -69,11 +73,11 @@ data class TokenResponse(
 class GoogleOAuthService(
     private val restClient: RestClient,
     private val credentials: CredentialRepository,
+    private val customerIdResolver: GoogleCustomerIdResolver,
     @Value("\${licencereclaim.oauth.client-id}") private val clientId: String,
     @Value("\${licencereclaim.oauth.client-secret}") private val clientSecret: String,
     @Value("\${licencereclaim.oauth.redirect-uri}") private val redirectUri: String,
     private val tokenEndpoint: String = "https://oauth2.googleapis.com/token",
-    private val adminBaseUrl: String = GoogleAdminHost.DEFAULT_BASE_URL,
 ) {
     private val json = ObjectMapper()
 
@@ -109,7 +113,7 @@ class GoogleOAuthService(
         val idToken = body.requiredText("id_token")
         val grantedScopes = body["scope"].textOrNull()?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
         val claims = decodeIdTokenClaims(idToken)
-        val googleCustomerId = fetchGoogleCustomerId(accessToken, claims.email)
+        val googleCustomerId = customerIdResolver.resolve(accessToken, claims.email)
         return TokenResponse(
             accessToken = accessToken,
             refreshToken = refreshToken,
@@ -171,37 +175,6 @@ class GoogleOAuthService(
         }
         val email = payload["email"].textOrNull() ?: throw IllegalStateException("id token missing 'email' claim")
         return IdTokenClaims(email = email, hostedDomain = payload["hd"].textOrNull())
-    }
-
-    /**
-     * Resolves Google's real customer id from the consenting admin's own Directory record --
-     * the one field [HttpGoogleWorkspaceClient]'s `?customer=`/`?customerId=` calls actually
-     * need. Uses the freshly minted access token, not a stored one, since this only ever runs
-     * as part of [exchange]. A non-2xx or an unparseable/missing `customerId` fails loudly
-     * rather than letting [exchange] fall back to a domain -- see the class KDoc.
-     */
-    private fun fetchGoogleCustomerId(accessToken: String, adminEmail: String): String {
-        // A URI template variable, not a pre-encoded string concatenated in -- RestClient's
-        // uri(String, Any...) percent-encodes each expanded variable exactly once. Building
-        // the '@' encoding by hand and splicing it into the template string double-encodes it
-        // ("%40" -> "%2540"), because .uri(String) treats its argument as a template and
-        // encodes it again regardless of what it already contains.
-        val (status, responseBody) = restClient.get()
-            .uri("$adminBaseUrl/admin/directory/v1/users/{email}", adminEmail)
-            .header("Authorization", "Bearer $accessToken")
-            .exchange { _, response ->
-                response.statusCode.value() to response.body.readBytes().toString(Charsets.UTF_8)
-            } ?: (0 to "")
-        if (status !in 200..299) {
-            throw IllegalStateException("Google Directory API returned HTTP $status while resolving the customer id")
-        }
-        val node = try {
-            json.readTree(responseBody)
-        } catch (e: Exception) {
-            throw IllegalStateException("Google Directory API returned an unparseable response", e)
-        }
-        return node["customerId"].textOrNull()
-            ?: throw IllegalStateException("Google Directory API response missing 'customerId'")
     }
 
     private fun base64UrlDecode(value: String): ByteArray {

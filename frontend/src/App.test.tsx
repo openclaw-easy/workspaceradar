@@ -192,6 +192,117 @@ describe("App", () => {
     expect(screen.queryByRole("rowheader", { name: "dormant.person@example.com" })).toBeNull();
   });
 
+  it("lands on Settings when the reconciliation's plan invitation is activated", async () => {
+    // Final whole-branch review, critical 1. `Reconciliation`'s only call to action used to be
+    // `<a href="/settings/plan">`, a path mapped by nothing -- no router, no controller, and
+    // `App` reaches Settings only through its own local `view` state. A fresh install has
+    // `planType === "UNKNOWN"`, so that dead link was the first thing a first user saw.
+    //
+    // This assertion lives at the `App` level on purpose: that is the seam. No per-screen test
+    // can see where the invitation actually goes, which is exactly why the old one asserted
+    // only that a link with that NAME existed.
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "UNKNOWN",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-1/savings": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "COMPLETE",
+          snapshotDate: "2026-09-16",
+          currency: "EUR",
+          realisableNow: { minorUnits: 91690, currency: "EUR" },
+          realisableAtRenewal: { minorUnits: 91690, currency: "EUR" },
+          renewalDate: null,
+          planType: "UNKNOWN",
+          dormantSeatCount: 60,
+          unpricedDormantSeatCount: 0,
+          suspendedDormantSeatCount: 0,
+          unknownSeatCount: 0,
+          activeSeatCount: 256,
+          byProvenance: { ADMIN_DECLARED: { minorUnits: 91690, currency: "EUR" } },
+          degradedVerdictCount: 0,
+          pricedAt: "2026-09-16T08:00:00Z",
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "COMPLETE",
+          thresholdDays: 90,
+          snapshotDate: "2026-09-16",
+          seatCount: 316,
+          committedMonthly: { minorUnits: 533420, currency: "EUR" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+
+    const invite = await screen.findByRole("button", { name: /tell us your plan/i });
+    const user = userEvent.setup();
+    await user.click(invite);
+
+    // Positive: the Settings screen is really on screen, reached without any navigation.
+    expect(await screen.findByRole("heading", { name: /settings/i, level: 1 })).toBeVisible();
+    expect(screen.getByRole("radio", { name: /annual or multi-year commitment/i })).toBeVisible();
+    // And the nav reflects where we actually are.
+    expect(screen.getByRole("button", { name: /^settings$/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("renders a skip link ahead of the nav, pointing at the screen content", async () => {
+    // `.skip-link` was fully styled in `base.css` and rendered by nothing -- with a three-button
+    // nav ahead of every screen, that is the exact case a skip link exists for.
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 316,
+          committedMonthly: { minorUnits: 250000, currency: "EUR" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await screen.findByRole("columnheader", { name: "EUR" });
+
+    const skip = screen.getByRole("link", { name: /skip to content/i });
+    expect(skip).toHaveAttribute("href", "#app-main");
+    // It must come BEFORE the nav in the document, or it skips nothing.
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(skip.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // And its target actually exists and is programmatically focusable.
+    const target = document.getElementById("app-main");
+    expect(target).not.toBeNull();
+    expect(target).toHaveAttribute("tabindex", "-1");
+  });
+
   it("reaches the Settings screen through the nav switch", async () => {
     // Task 25's own guard against the same failure mode fix round finding 3 (above) caught:
     // a positive assertion that only Settings renders, not merely the absence of Dashboard's

@@ -154,3 +154,36 @@
   color: var(--ink-muted);
   font-size: var(--step--1);
 }
+
+/*
+ * The SKU id column. Plain text, not a link -- there is no SKU catalog endpoint to link to
+ * (see `Settings.tsx`'s own doc comment). It exists so the price-override instruction on the
+ * Settings screen ("the SKU id from your seat list") is actually true.
+ */
+.seat-table__skus {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The contract-lock qualifier on the money column header (CLAUDE.md Risk 1). Rendered only
+ * under an ANNUAL_COMMITMENT plan, in `Reconciliation`'s own words, so this column can never
+ * read as money the admin can release this month. Muted ink, never the alert token: it is a
+ * qualification, not a warning.
+ */
+.seat-table__cost-qualifier {
+  display: block;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
+  font-weight: 400;
+  white-space: normal;
+}
+
+/*
+ * The PARTIAL-scan note, matching `.dashboard__reconciliation__partial-note`: visible text,
+ * never colour alone.
+ */
+.seat-table__partial-note {
+  margin-block-end: 0.6em;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
+}

@@ -22,7 +22,9 @@
  *     ALL -- an `ANNUAL_COMMITMENT` tenant never sees the "this month" label, not even dashed.
  *     `UNKNOWN` shows both, at EQUAL visual weight (fix round finding 4 -- the layout must not
  *     pick a plan for an admin whose plan we explicitly do not know, CLAUDE.md risk 1), plus a
- *     plain invitation link -- never a gate.
+ *     plain invitation -- never a gate. That invitation is a BUTTON calling `onDeclarePlan`,
+ *     not a link: this application has no router, so there is no URL for it to point at
+ *     (final whole-branch review, critical 1).
  *
  * Provenance is carried by weight and a dotted underline, never by colour (plan: "certainty is
  * not sentiment"). A `LIST_PRICE_ESTIMATE` figure gets `.figure--estimated` (the dotted
@@ -42,6 +44,7 @@
 import type { Currency, Money, PlanType, SavingsDto } from "../api/types";
 import { formatLongDate, formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
+import { degradedEvidenceNote, ESTIMATE_SOURCE } from "../lib/copy";
 
 export interface ReconciliationProps {
   committedMonthly: Money | null;
@@ -52,15 +55,18 @@ export interface ReconciliationProps {
   /** Whether the dormant movement should carry the one-time write-in animation class. Defaults
    *  to `true`; `Dashboard` passes `false` under `prefers-reduced-motion: reduce`. */
   animateDormant?: boolean;
+  /**
+   * Opens the Settings screen so an `UNKNOWN`-plan admin can declare their plan. There is no
+   * router in this application -- `App` owns a local `view` switch -- so this is a callback,
+   * not a URL. It was an `<a href="/settings/plan">` until the final whole-branch review: that
+   * path is mapped by nothing at all, on either side, so the only call to action on a fresh
+   * install's first screen was a full-page navigation to a 404.
+   *
+   * Optional, and when it is absent the invitation is not rendered at all rather than rendered
+   * inert: an invitation with nowhere to send the admin is the bug this prop exists to fix.
+   */
+  onDeclarePlan?: () => void;
 }
-
-/**
- * Exported so `SeatTable` can carry the exact same accessible description on its own estimated
- * figures (Task 23 fix round, Important 1) -- one string, so the two screens' copy cannot drift
- * apart the way a second hand-typed copy of it would risk.
- */
-export const ESTIMATE_SOURCE =
-  "Estimated from Google's published list price for this SKU -- not a rate you told us you pay.";
 
 /** Sums money already known to share `currency` (the envelope's, e.g. `savings.currency`) --
  *  fix round finding 7: this must not infer the currency from whichever input happens to be
@@ -85,6 +91,7 @@ function Reconciliation({
   savings,
   sessionCurrency,
   animateDormant = true,
+  onDeclarePlan,
 }: ReconciliationProps) {
   const rowClass = (...parts: Array<string | false>): string =>
     ["dashboard__reconciliation__row", ...parts].filter(Boolean).join(" ");
@@ -163,6 +170,28 @@ function Reconciliation({
                 </tr>
               )}
 
+              {savings.suspendedDormantSeatCount > 0 && (
+                <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
+                  <th scope="row" className="dashboard__reconciliation__label">
+                    {savings.suspendedDormantSeatCount}{" "}
+                    of these {savings.suspendedDormantSeatCount === 1 ? "is a suspended seat" : "are suspended seats"},
+                    which can still hold a licence
+                  </th>
+                  <td className="dashboard__reconciliation__value figure">—</td>
+                </tr>
+              )}
+
+              {savings.unknownSeatCount > 0 && (
+                <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
+                  <th scope="row" className="dashboard__reconciliation__label">
+                    {savings.unknownSeatCount}{" "}
+                    seat{savings.unknownSeatCount === 1 ? "" : "s"} we could not judge, counted as
+                    neither dormant nor active
+                  </th>
+                  <td className="dashboard__reconciliation__value figure">—</td>
+                </tr>
+              )}
+
               {savings.unpricedDormantSeatCount > 0 && (
                 <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
                   <th scope="row" className="dashboard__reconciliation__label">
@@ -215,18 +244,23 @@ function Reconciliation({
         </tbody>
       </table>
 
-      {savings && savings.planType === "UNKNOWN" && (
+      {savings && savings.planType === "UNKNOWN" && onDeclarePlan && (
         <p className="dashboard__reconciliation__invite">
           Not sure which of these you can act on?{" "}
-          <a href="/settings/plan">Tell us your plan</a> and we will show one figure.
+          <button
+            type="button"
+            className="dashboard__reconciliation__invite-action"
+            onClick={onDeclarePlan}
+          >
+            Tell us your plan
+          </button>{" "}
+          and we will show one figure.
         </p>
       )}
 
       {savings && savings.status === "PARTIAL" && (
         <p className="dashboard__reconciliation__partial-note">
-          Some usage reports were missing, so <strong>{savings.degradedVerdictCount}</strong>{" "}
-          seat{savings.degradedVerdictCount === 1 ? "" : "s"}{" "}
-          {savings.degradedVerdictCount === 1 ? "is" : "are"} judged on incomplete evidence.
+          {degradedEvidenceNote(savings.degradedVerdictCount)}
         </p>
       )}
 

@@ -9,7 +9,8 @@
  * the attributes directly rather than scanning rendered text.
  */
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import Reconciliation from "./Reconciliation";
 import type { SavingsDto } from "../api/types";
 
@@ -37,6 +38,13 @@ const baseSavings: SavingsDto = {
 
 const committedMonthly = { minorUnits: 533420, currency: "EUR" as const };
 
+/** The figure on the row whose label matches `label` -- assertions about a null figure must name
+ *  the row they are about, not just find some em dash somewhere on the statement. */
+function valueOf(label: RegExp): string | undefined {
+  const row = screen.getByText(label).closest("tr") as HTMLElement;
+  return row.querySelector(".dashboard__reconciliation__value")?.textContent ?? undefined;
+}
+
 describe("Reconciliation", () => {
   it("never renders a null savings figure as a zero amount", () => {
     render(
@@ -47,7 +55,9 @@ describe("Reconciliation", () => {
       />,
     );
     expect(screen.queryByText(/\b0\.00\b/)).toBeNull();
-    expect(screen.getByText("—")).toBeVisible();
+    // Aimed at the row it is about: a bare `getByText("—")` would also be satisfied by a dash
+    // in any other row (the unknown-seat and unpriced-seat lines each carry one too).
+    expect(valueOf(/releasable this month/i)).toBe("—");
   });
 
   it("never renders EITHER nullable releasable figure as zero, even when both can render (UNKNOWN plan)", () => {
@@ -59,7 +69,8 @@ describe("Reconciliation", () => {
       />,
     );
     expect(screen.queryByText(/\b0\.00\b/)).toBeNull();
-    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(valueOf(/releasable this month/i)).toBe("—");
+    expect(valueOf(/releasable at renewal/i)).toBe("—");
   });
 
   it("marks a PARTIAL scan as under-evidenced wherever it shows money", () => {
@@ -139,11 +150,12 @@ describe("Reconciliation", () => {
           realisableAtRenewal: { minorUnits: 91690, currency: "EUR" },
         }}
         sessionCurrency="EUR"
+        onDeclarePlan={() => {}}
       />,
     );
     expect(screen.getByText(/this month/i)).toBeVisible();
     expect(screen.getByText(/at renewal/i)).toBeVisible();
-    expect(screen.getByRole("link", { name: /tell us your plan/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /tell us your plan/i })).toBeVisible();
   });
 
   it("gives the two UNKNOWN-plan rows equal visual weight -- the layout must not pick a plan for the admin", () => {
@@ -164,6 +176,110 @@ describe("Reconciliation", () => {
     expect(atRenewalRow).toHaveClass("dashboard__reconciliation__row--total");
     expect(thisMonthRow).not.toHaveClass("dashboard__reconciliation__row--sub");
     expect(atRenewalRow).not.toHaveClass("dashboard__reconciliation__row--sub");
+  });
+
+  it("fires onDeclarePlan when the invitation is activated -- it is a control, not a URL", async () => {
+    // Final whole-branch review, critical 1. The previous test asserted only that a LINK with
+    // this name existed; it never asserted where it went, and it went to `/settings/plan`, a
+    // path mapped by nothing on either side of the wire. A fresh install has
+    // `planType === "UNKNOWN"`, so that dead link was the first user's only call to action.
+    const onDeclarePlan = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, planType: "UNKNOWN" }}
+        sessionCurrency="EUR"
+        onDeclarePlan={onDeclarePlan}
+      />,
+    );
+
+    const invite = screen.getByRole("button", { name: /tell us your plan/i });
+    // Not an anchor: there is no router and therefore no URL it could honestly point at.
+    expect(screen.queryByRole("link", { name: /tell us your plan/i })).toBeNull();
+    expect(invite).not.toHaveAttribute("href");
+
+    await user.click(invite);
+    expect(onDeclarePlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders no invitation at all when there is nowhere to send the admin", () => {
+    // An inert invitation is the bug, not the fix: with no `onDeclarePlan` the sentence is not
+    // rendered rather than rendered as a control that does nothing.
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, planType: "UNKNOWN" }}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /tell us your plan/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /tell us your plan/i })).toBeNull();
+    // The figures themselves are unaffected -- only the invitation is withheld.
+    expect(screen.getByText(/releasable this month/i)).toBeVisible();
+  });
+
+  it("gives unjudged seats their own line instead of burying them in the denominator", () => {
+    // Final whole-branch review, important 2. `totalSeats = dormant + active + unknown`, so a
+    // tenant with 200 unjudged seats read "60 of 316" as 256 confirmed-active seats. The engine
+    // honours "absence of data is UNKNOWN, never DORMANT" all the way through classification;
+    // this is the one surface the admin actually reads.
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, dormantSeatCount: 60, activeSeatCount: 56, unknownSeatCount: 200 }}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    expect(screen.getByText(/dormant seats \(60 of 316\)/i)).toBeVisible();
+    const unknownRow = screen.getByText(/200 seats we could not judge/i);
+    expect(unknownRow).toBeVisible();
+    expect(unknownRow).toHaveTextContent(/neither dormant nor active/i);
+    // Counted, never priced -- an unjudged seat has no money of its own on this statement.
+    expect(valueOf(/we could not judge/i)).toBe("—");
+  });
+
+  it("says nothing about unjudged seats when every seat was judged", () => {
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, unknownSeatCount: 0 }}
+        sessionCurrency="EUR"
+      />,
+    );
+    expect(screen.queryByText(/could not judge/i)).toBeNull();
+  });
+
+  it("surfaces suspended dormant seats, whose licences are still in the dormant total", () => {
+    // Final whole-branch review, important 3. `SavingsEngine` counts a suspended dormant seat
+    // into the dormant money total (a suspended seat can still hold and bill a licence), and
+    // `suspendedDormantSeatCount` was carried all the way to the wire and rendered nowhere --
+    // which is exactly what makes a figure untraceable (CLAUDE.md rule 9).
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, dormantSeatCount: 60, suspendedDormantSeatCount: 7 }}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    const row = screen.getByText(/7 of these are suspended seats/i);
+    expect(row).toBeVisible();
+    expect(row).toHaveTextContent(/can still hold a licence/i);
+  });
+
+  it("says nothing about suspended seats when there are none", () => {
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, suspendedDormantSeatCount: 0 }}
+        sessionCurrency="EUR"
+      />,
+    );
+    expect(screen.queryByText(/suspended/i)).toBeNull();
   });
 
   it("renders only the committed-spend row while savings is null (stage one of the two-stage paint)", () => {

@@ -115,6 +115,22 @@
 }
 
 /*
+ * The "Tell us your plan" invitation. It is a <button>, not an <a>, because this application
+ * has no router and there is no URL for it to point at -- it flips `App`'s own `view` state to
+ * Settings. Styled to read as the inline link it used to be (and still reads as, in the
+ * sentence around it) rather than as a second call to action competing with the figures above.
+ */
+.dashboard__reconciliation__invite-action {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/*
  * Reconnect link, shown when the poller reports the session expired mid-scan. Styled like
  * Connect's own action so returning to that flow reads as the same action, not a new one.
  */

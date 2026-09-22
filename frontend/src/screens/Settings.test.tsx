@@ -47,6 +47,25 @@ function session(overrides: Partial<SessionDto> = {}): SessionDto {
   };
 }
 
+/** Every interactive role a removal control could plausibly wear. Rule 8 is about MEANING: it
+ *  does not care whether the thing that offers to remove a licence is a button, a link, a menu
+ *  item or a checkbox. */
+const INTERACTIVE_ROLES = [
+  "button",
+  "link",
+  "menuitem",
+  "menuitemcheckbox",
+  "checkbox",
+  "radio",
+  "switch",
+  "tab",
+  "option",
+] as const;
+
+/** The vocabulary a real UI reaches for long before "reclaim". */
+const REMOVAL_WORDS =
+  /remove|delete|reclaim|release|revoke|suspend|unassign|free up|deprovision|offboard|cancel|archive|purge|terminate/i;
+
 function putCalls() {
   return vi.mocked(fetch).mock.calls.filter((call) => call[1]?.method === "PUT");
 }
@@ -147,16 +166,49 @@ describe("Settings", () => {
     expect(link).toBeVisible();
     expect(link).toHaveAttribute("href", "/api/v1/scans/job-1/seats.csv");
 
-    // Widened past the three literal words the brief's own snippet used -- Rule 8 is about
-    // meaning, and a real UI reaches for "release", "revoke", "suspend", "unassign" or "free
-    // up" long before "reclaim". None of these appear as a button's accessible name anywhere
-    // on this screen: the plan-consequence copy uses "release" in a sentence, but never as a
-    // control's name.
-    expect(
-      screen.queryByRole("button", {
-        name: /remove|delete|reclaim|release|revoke|suspend|unassign|free up/i,
-      }),
-    ).toBeNull();
+    // Final whole-branch review, important 5: this guard used to watch `role="button"` ONLY,
+    // while the one export-shaped control on this very screen is a LINK -- a
+    // "Release these seats" anchor here would have sailed straight through it. That is the
+    // same shape as this project's log-leak guard, which watched INFO while the leak happened
+    // at DEBUG. Every interactive role is now checked, not just one.
+    for (const role of INTERACTIVE_ROLES) {
+      expect(screen.queryAllByRole(role, { name: REMOVAL_WORDS })).toEqual([]);
+    }
+
+    // The positive half, which is what makes the absence above mean something: this is the
+    // EXACT set of named controls this screen is allowed to have. A new control of any kind --
+    // including one whose name uses a word the regex above has never heard of -- fails here.
+    const named = [...screen.queryAllByRole("button"), ...screen.queryAllByRole("link")]
+      .map((element) => element.textContent?.trim())
+      .sort();
+    expect(named).toEqual(["Download seats as CSV", "Save plan", "Save price"]);
+  });
+
+  it("withholds the export, with a reason, when the scan it belongs to failed", () => {
+    // Final whole-branch review, important 6. `ExportController.seatsCsv` throws
+    // `ScanFailedException` (409) on a FAILED job, so the always-live link navigated the
+    // browser straight to a raw JSON error body.
+    render(<Settings session={session()} jobId="job-1" scanStatus="FAILED" />);
+
+    expect(screen.queryByRole("link", { name: /download.*csv/i })).toBeNull();
+    expect(screen.getByText(/didn't finish/i)).toBeVisible();
+    expect(screen.getByText(/no seat list to export/i)).toBeVisible();
+    // And no removal-shaped control crept into the replacement copy either.
+    for (const role of INTERACTIVE_ROLES) {
+      expect(screen.queryAllByRole(role, { name: REMOVAL_WORDS })).toEqual([]);
+    }
+  });
+
+  it("still offers the export on a PARTIAL scan, which exports fine", () => {
+    // A PARTIAL job is not a failed one: the CSV's own `# status=...` comment line carries the
+    // qualifier out of the app with it, so withholding the export here would be withholding
+    // real evidence.
+    render(<Settings session={session()} jobId="job-1" scanStatus="PARTIAL" />);
+
+    expect(screen.getByRole("link", { name: /download.*csv/i })).toHaveAttribute(
+      "href",
+      "/api/v1/scans/job-1/seats.csv",
+    );
   });
 
   it("shows an alert when a plan save fails, and does not claim success", async () => {
@@ -221,12 +273,13 @@ describe("Settings", () => {
     await waitFor(() => expect(putCalls()).toHaveLength(1));
     expect(screen.getByText(/^saved\.?$/i)).toBeVisible();
 
-    // The old date -- "1 January 2026" is what `formatLongDate("2026-01-01")` renders -- must
-    // not appear anywhere once the new one has been saved. The buggy version read straight off
-    // the initial `session` prop, so "Saved." rendered in the very same paint as a sentence
-    // still naming the date the admin had just replaced.
-    expect(screen.queryByText(/1 january 2026/i)).toBeNull();
+    // The load-bearing assertion: the form's date input -- now the single source of truth for
+    // "what is currently declared" -- holds the new date, not the replaced one. The companion
+    // absence assertion (`queryByText(/1 january 2026/i)`) was dropped in the final
+    // whole-branch review: `Settings.tsx` no longer imports `formatLongDate` at all, so no code
+    // path could produce that string and the assertion could not fail.
     expect(dateInput.value).toBe("2027-06-30");
+    expect(dateInput.value).not.toBe("2026-01-01");
   });
 
   it("shows current provenance and what a price override becomes", () => {

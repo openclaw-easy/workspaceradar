@@ -29,6 +29,25 @@
  * by every screen reader (fix round finding 5 there), so `title` is not decoration, it is the
  * fallback. Dropped in this file's first pass; restored in the Task 23 fix round (Important 1).
  *
+ * The envelope's own qualifiers (final whole-branch review, important 1). `SeatPageDto` carries
+ * `planType`, `renewalDate` and `degradedVerdictCount` specifically so this screen can qualify
+ * its money column the way `Reconciliation` qualifies its own totals -- its KDoc says in as many
+ * words that "an `ANNUAL_COMMITMENT` tenant's seat list must not be rendered as a table of money
+ * the admin can release this month" -- and all three were consumed by nothing here until the
+ * final review. Now: under `ANNUAL_COMMITMENT` the money column header itself carries the
+ * at-renewal qualifier (with the renewal date when known), and a `PARTIAL` page carries the
+ * incomplete-evidence note. Both strings come from `../lib/copy`, the same module
+ * `Reconciliation` reads them from, so the two screens cannot drift into two vocabularies for
+ * one fact.
+ *
+ * `page.status` is rendered through `SCAN_STATUS_LABEL`, never as the bare enum: `PARTIAL` and
+ * `COMPLETE` are wire values, and they were reaching the caption as user-facing text.
+ *
+ * `skuIds` is a real column (same review, important 4). `Settings` tells the admin to take "the
+ * SKU id from your seat list" to declare a price override -- the only route to `ADMIN_DECLARED`
+ * provenance, and the documented workaround for the empty `sku_price` table -- and that
+ * instruction was false while this table rendered no SKU id anywhere.
+ *
  * Rows carry `data-seat-id` and a `tabIndex` so they are keyboard-reachable and individually
  * identifiable. `onSelectSeat` (Task 24) is the click/Enter/Space activation hook `EvidenceDrawer`
  * opens from -- optional, so any caller/test that only exercises the ledger view, with no drawer
@@ -37,7 +56,12 @@
 import type { Currency, DormancyState, SeatDto, SeatPageDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoneyOrDash } from "../format/money";
-import { ESTIMATE_SOURCE } from "./Reconciliation";
+import {
+  atRenewalQualifier,
+  degradedEvidenceNote,
+  ESTIMATE_SOURCE,
+  SCAN_STATUS_LABEL,
+} from "../lib/copy";
 
 export interface SeatTableProps {
   page: SeatPageDto;
@@ -114,6 +138,13 @@ function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId
           <span className="seat-table__dash">—</span>
         )}
       </td>
+      <td className="seat-table__cell seat-table__skus">
+        {seat.skuIds.length === 0 ? (
+          <span className="seat-table__dash">—</span>
+        ) : (
+          seat.skuIds.join(", ")
+        )}
+      </td>
       <td className="seat-table__cell seat-table__cost">
         <span
           className={costCellClassName(seat)}
@@ -153,10 +184,17 @@ function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
         className="seat-table__caption"
         data-scan-status={page.status}
         data-snapshot-date={page.snapshotDate ?? ""}
+        data-degraded-verdict-count={page.degradedVerdictCount}
+        data-plan-type={page.planType}
+        data-renewal-date={page.renewalDate ?? ""}
       >
-        {page.status}
+        {SCAN_STATUS_LABEL[page.status]}
         {page.snapshotDate ? ` · Measured ${formatShortDate(page.snapshotDate)}` : " · Not yet measured"}
       </p>
+
+      {page.status === "PARTIAL" && (
+        <p className="seat-table__partial-note">{degradedEvidenceNote(page.degradedVerdictCount)}</p>
+      )}
 
       {page.seats.length === 0 ? (
         <p className="seat-table__empty">No seats on this page.</p>
@@ -179,8 +217,16 @@ function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
               <th scope="col" className="seat-table__cell seat-table__last-activity">
                 Last activity
               </th>
+              <th scope="col" className="seat-table__cell seat-table__skus">
+                SKU id
+              </th>
               <th scope="col" className="seat-table__cell seat-table__cost">
                 Licence cost ({currency})
+                {page.planType === "ANNUAL_COMMITMENT" && (
+                  <span className="seat-table__cost-qualifier">
+                    {atRenewalQualifier(page.renewalDate)}
+                  </span>
+                )}
               </th>
             </tr>
           </thead>

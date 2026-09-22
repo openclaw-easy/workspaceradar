@@ -133,3 +133,13 @@
   font-weight: 500;
   text-decoration: underline;
 }
+
+/*
+ * Shown in place of the export link when the scan this screen belongs to FAILED:
+ * `ExportController` 409s on that job, so a live link would navigate the browser to a raw JSON
+ * error body. Plain muted text, no alert colour -- a scan that did not finish is an incomplete
+ * result, not an error the admin caused.
+ */
+.settings__export-unavailable {
+  color: var(--ink-muted);
+}

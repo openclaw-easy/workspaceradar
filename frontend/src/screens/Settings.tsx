@@ -63,10 +63,11 @@ import type {
   PlanType,
   PlanUpdateRequestDto,
   PriceOverrideRequestDto,
+  ScanStatus,
   SessionDto,
 } from "../api/types";
 import { parseMoneyInputMinorUnits } from "../format/money";
-import { ESTIMATE_SOURCE } from "./Reconciliation";
+import { ESTIMATE_SOURCE } from "../lib/copy";
 import "./Settings.css";
 
 export interface SettingsProps {
@@ -74,6 +75,15 @@ export interface SettingsProps {
   /** The scan whose seat list the CSV export downloads -- the same job id `Dashboard`/`Seats`
    *  poll, per `App`'s "one job for every screen the nav can reach" contract. */
   jobId: string;
+  /**
+   * That scan's own status, so the export link can be gated on it. `ExportController.seatsCsv`
+   * throws `ScanFailedException` (409) on a `FAILED` job, so a link rendered unconditionally
+   * navigates the browser to a raw JSON error body -- final whole-branch review, important 6.
+   * `null` means "not known yet", which is not a reason to withhold the export: every other
+   * status exports fine, including a `PARTIAL` one (the CSV's own `# status=...` comment line
+   * carries that qualifier out of the app with it).
+   */
+  scanStatus?: ScanStatus | null;
 }
 
 const PLAN_OPTIONS: Array<{ value: PlanType; label: string }> = [
@@ -102,7 +112,7 @@ function SaveNotice({ state }: { state: SaveState }) {
   return null;
 }
 
-function Settings({ session, jobId }: SettingsProps) {
+function Settings({ session, jobId, scanStatus = null }: SettingsProps) {
   const [planType, setPlanType] = useState<PlanType>(session.planType);
   const [renewalDate, setRenewalDate] = useState<string>(session.renewalDate ?? "");
   const [planValidationError, setPlanValidationError] = useState<string | null>(null);
@@ -312,11 +322,18 @@ function Settings({ session, jobId }: SettingsProps) {
         <h2 id="settings-export-heading">Export</h2>
         <p className="settings__hint">
           A spreadsheet of every seat this scan judged, with its state, licence cost and
-          provenance -- for keeping or forwarding, not for acting on here.
+          provenance — for keeping or forwarding, not for acting on here.
         </p>
-        <a className="settings__export" href={exportUrl(jobId)}>
-          Download seats as CSV
-        </a>
+        {scanStatus === "FAILED" ? (
+          <p className="settings__export-unavailable">
+            This scan didn't finish, so there's no seat list to export. Reload the page to start
+            a new one.
+          </p>
+        ) : (
+          <a className="settings__export" href={exportUrl(jobId)}>
+            Download seats as CSV
+          </a>
+        )}
       </section>
     </main>
   );

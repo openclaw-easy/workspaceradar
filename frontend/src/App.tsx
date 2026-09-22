@@ -18,6 +18,7 @@
 import { useEffect, useState } from "react";
 import { fetchJson } from "./api/client";
 import type { ScanCreatedDto, SessionDto } from "./api/types";
+import { useScanPoll } from "./hooks/useScanPoll";
 import Connect from "./screens/Connect";
 import Dashboard from "./screens/Dashboard";
 import Seats from "./screens/Seats";
@@ -36,6 +37,14 @@ function App() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobCreationFailed, setJobCreationFailed] = useState(false);
   const [view, setView] = useState<View>("dashboard");
+
+  // Settings gates its CSV export on the scan's own state: `ExportController` throws a 409 on a
+  // FAILED job, so an always-live link navigates the browser straight to a raw JSON error body
+  // (final whole-branch review, important 6). Only the terminal status is needed there, and
+  // `useScanPoll` stops the moment it reaches one, so this costs nothing once a scan settles.
+  // `Dashboard` keeps its own poller: it needs the whole `ScanStatusDto` plus every poll error
+  // branch, and it must still work when rendered on its own with no `App` above it.
+  const scanPoll = useScanPoll(jobId);
 
   useEffect(() => {
     let cancelled = false;
@@ -100,6 +109,12 @@ function App() {
 
   return (
     <>
+      {/* Styled in `base.css` and rendered by nothing at all until the final whole-branch
+          review -- a three-button nav sits ahead of every screen's content, which is exactly
+          the case a skip link exists for. */}
+      <a className="skip-link" href="#app-main">
+        Skip to content
+      </a>
       <nav className="app__nav" aria-label="Main">
         <button
           type="button"
@@ -123,9 +138,23 @@ function App() {
           Settings
         </button>
       </nav>
-      {view === "dashboard" && <Dashboard jobId={jobId} sessionCurrency={state.session.currency} />}
-      {view === "seats" && <Seats jobId={jobId} sessionCurrency={state.session.currency} />}
-      {view === "settings" && <Settings session={state.session} jobId={jobId} />}
+      <div id="app-main" tabIndex={-1}>
+        {view === "dashboard" && (
+          <Dashboard
+            jobId={jobId}
+            sessionCurrency={state.session.currency}
+            onDeclarePlan={() => setView("settings")}
+          />
+        )}
+        {view === "seats" && <Seats jobId={jobId} sessionCurrency={state.session.currency} />}
+        {view === "settings" && (
+          <Settings
+            session={state.session}
+            jobId={jobId}
+            scanStatus={scanPoll.data?.status ?? null}
+          />
+        )}
+      </div>
     </>
   );
 }

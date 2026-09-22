@@ -1,6 +1,7 @@
 package com.licencereclaim
 
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -13,26 +14,46 @@ class ArchitectureTest {
     private val mainSources = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.toList()
 
     /**
-     * Scoped to the two RESOURCE hosts this product actually reads from --
-     * admin.googleapis.com (Directory + Reports) and licensing.googleapis.com (Enterprise
-     * License Manager) -- rather than a bare "googleapis.com" substring.
+     * `File(...).walkTopDown()` over a non-existent or wrong path silently yields an empty
+     * sequence -- nothing pins this test's working directory, so a moved or misconfigured
+     * source root would make every check below pass vacuously on an empty set, and the guard
+     * would be trusted precisely because the build is green. Fail loudly instead: assert the
+     * scan actually found real, known source before trusting what it did or didn't find in it.
+     */
+    @BeforeEach
+    fun `the source scan is not silently empty`() {
+        assertThat(mainSources).describedAs("src/main/kotlin scan").isNotEmpty()
+        assertThat(mainSources.map { it.name })
+            .describedAs("known file the scan must find")
+            .contains("HttpGoogleWorkspaceClient.kt")
+    }
+
+    /**
+     * Denies by default: this looks for "googleapis.com" generally, after first subtracting
+     * "oauth2.googleapis.com" from the text. Task 16 legitimately POSTs to
+     * oauth2.googleapis.com to exchange an authorization code for an access token -- that call
+     * mutates no Google *resource* (no user, licence or report is touched), so it must not trip
+     * this guard.
      *
-     * Task 16 legitimately POSTs to oauth2.googleapis.com to exchange an authorization code
-     * for an access token. That call mutates no Google *resource* -- no user, licence or
-     * report is touched, it just trades one opaque token for another -- so it must not trip
-     * this guard. A bare "googleapis.com" check would fail the build on that legitimate call.
-     * Do not widen this back to "googleapis.com" generally; the OAuth host is deliberately
-     * excluded, not an oversight.
+     * An earlier version of this test allowlisted "admin.googleapis.com" and
+     * "licensing.googleapis.com" specifically, to let that OAuth POST through. That was wrong:
+     * the Directory API is also served at
+     * "https://www.googleapis.com/admin/directory/v1/users/{id}", which is neither allowlisted
+     * host, so a mutating call written against that alias -- or any other Google host nobody
+     * has thought to allowlist yet -- would have passed the guard silently. An allowlist denies
+     * nothing it hasn't heard of. Subtracting the one known-legitimate host and then denying
+     * "googleapis.com" generally keeps the OAuth exchange passing while still denying every
+     * other Google host by default. Do not go back to an allowlist here.
      */
     @Test
-    fun `no source performs a mutating HTTP call to a resource host`() {
-        val resourceHosts = listOf("admin.googleapis.com", "licensing.googleapis.com")
+    fun `no source performs a mutating HTTP call to a Google host`() {
         val offenders = mainSources.filter { file ->
             val text = file.readText()
+            val textExcludingOAuthHost = text.replace("oauth2.googleapis.com", "")
             listOf(".delete(", ".put(", ".patch(", ".post(").any { it in text } &&
-                resourceHosts.any { it in text }
+                "googleapis.com" in textExcludingOAuthHost
         }
-        assertThat(offenders).describedAs("mutating Google call to a resource host").isEmpty()
+        assertThat(offenders).describedAs("mutating Google call").isEmpty()
     }
 
     @Test

@@ -27,7 +27,9 @@ abstract class GoogleClientContractTest {
 
     @Test
     fun `lists licence assignments carrying a sku`() {
-        assertThat(client().listLicenceAssignments()).allSatisfy {
+        val assignments = client().listLicenceAssignments()
+        assertThat(assignments).isNotEmpty()
+        assertThat(assignments).allSatisfy {
             assertThat(it.skuId).isNotBlank()
             assertThat(it.userId).isNotBlank()
         }

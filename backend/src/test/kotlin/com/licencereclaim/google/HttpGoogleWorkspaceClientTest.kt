@@ -2,6 +2,7 @@ package com.licencereclaim.google
 
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -93,6 +94,51 @@ class HttpGoogleWorkspaceClientTest {
         assertThat(server.requestCount).isEqualTo(1)
     }
 
+    @Test
+    fun `a socket-level failure retries like a 5xx rather than escaping the retry boundary`() {
+        // Generous headroom against a JDK HttpClient's own internal one-shot connection
+        // retry, so this exercises OUR retry loop, not an incidental lower-level one.
+        repeat(4) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) }
+        server.enqueue(MockResponse().setResponseCode(200).setBody(usageReportBody("2026-09-16")))
+
+        val report = client(maxAttempts = 5).getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
+
+        assertThat(report.hasData).isTrue()
+    }
+
+    @Test
+    fun `a socket-level failure that never recovers exhausts retries as RetryableGoogleException, not an unclassified crash`() {
+        repeat(10) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) }
+
+        assertThatThrownBy {
+            client(maxAttempts = 3).getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
+        }.isInstanceOf(RetryableGoogleException::class.java)
+    }
+
+    @Test
+    fun `a malformed payload is a permanent error, not an unclassified crash`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("not json at all"))
+
+        assertThatThrownBy {
+            client(maxAttempts = 5).listUsers()
+        }.isInstanceOf(PermanentGoogleException::class.java)
+
+        // a parse failure is not a Google outage: it must not be retried
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `an object-shaped users field is guarded like the report path, not an unclassified NPE`() {
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"kind":"admin#directory#users","users":{"unexpected":"shape"}}"""),
+        )
+
+        val users = client().listUsers()
+
+        assertThat(users).isEmpty()
+    }
+
     // ---- "data has not landed yet" must never look like an error ----
 
     @Test
@@ -129,6 +175,25 @@ class HttpGoogleWorkspaceClientTest {
         assertThat(report.hasData).isFalse()
     }
 
+    @Test
+    fun `a 404 on a later page is a permanent error, not the end of a partial report`() {
+        // Page 1 has real rows AND a nextPageToken -- only reachable through pagination, so a
+        // 404 here can never mean "data hasn't landed": page 1 just proved it has.
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"kind":"admin#reports#usageReports","usageReports":[
+                      {"date":"2026-09-16","entity":{"type":"USER_ACCOUNT","profileId":"1001"},
+                       "parameters":[{"name":"accounts:last_login_time","datetimeValue":"2026-09-16T08:00:00.000Z"}]}
+                    ],"nextPageToken":"PAGE2"}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(404))
+
+        assertThatThrownBy {
+            client().getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
+        }.isInstanceOf(PermanentGoogleException::class.java)
+    }
+
     // ---- pagination ----
 
     @Test
@@ -148,6 +213,11 @@ class HttpGoogleWorkspaceClientTest {
 
         assertThat(users).extracting<String> { it.id }.containsExactlyInAnyOrder("1001", "1002")
         assertThat(server.requestCount).isEqualTo(2)
+        // A dropped pageToken would re-request page 1 forever -- both requests being enqueued
+        // and consumed proves nothing about *which* URL was requested, so assert it directly.
+        server.takeRequest()
+        val secondRequest = server.takeRequest()
+        assertThat(secondRequest.path).contains("pageToken=PAGE2")
     }
 
     @Test
@@ -167,6 +237,9 @@ class HttpGoogleWorkspaceClientTest {
 
         assertThat(assignments).extracting<String> { it.userId }.containsExactlyInAnyOrder("1001", "1002")
         assertThat(server.requestCount).isEqualTo(2)
+        server.takeRequest()
+        val secondRequest = server.takeRequest()
+        assertThat(secondRequest.path).contains("pageToken=PAGE2")
     }
 
     // ---- Ruling 2: raw response recorder ----

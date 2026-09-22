@@ -10,6 +10,8 @@ import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.mock.mockito.SpyBean
@@ -189,8 +191,11 @@ class StaleJobReaperTest(
      * The other half of the same guarantee: if `markFailed` itself throws, that must be
      * logged, not left to escape [StaleJobReaper.reapStaleJobs] and take down the whole sweep
      * (and every job after this one in [ScanJobRepository.staleJobs]'s list) with it. There is
-     * no persisted end state to assert here -- the job is left QUEUED, since the mark genuinely
-     * never landed -- so what this test actually proves is that the call completes at all.
+     * The job is left QUEUED, since the mark genuinely never landed. That absence is the
+     * assertion: `doesNotThrowAnyException` alone would stay green if the `markFailed` call were
+     * deleted from the sweep outright, because the stub that throws only fires when the call is
+     * actually made -- the exact regression this test is named for would pass. So verify the
+     * call happened AND that its effect did not land (Task 26 review finding).
      */
     @Test
     fun `a failure marking the job FAILED does not escape the sweep`() {
@@ -201,5 +206,10 @@ class StaleJobReaperTest(
             .whenever(jobs).markFailed(any(), any(), any(), any())
 
         assertThatCode { reaper.reapStaleJobs() }.doesNotThrowAnyException()
+
+        verify(jobs).markFailed(eq(tenant.id), eq(job.id), eq(StaleJobReaper.ERROR_CODE), any())
+        val unmarked = jobs.find(tenant.id, job.id)!!
+        assertThat(unmarked.status).isEqualTo(ScanStatus.QUEUED)
+        assertThat(unmarked.errorCode).isNull()
     }
 }

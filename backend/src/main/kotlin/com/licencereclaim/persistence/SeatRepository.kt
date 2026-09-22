@@ -43,4 +43,21 @@ class SeatRepository(private val jdbc: JdbcClient) {
     fun count(tenantId: UUID): Int =
         jdbc.sql("select count(*) from seat where tenant_id = ?").param(tenantId)
             .query(Int::class.java).single()
+
+    /** Tenant-scoped lookup for `GET /api/v1/seats/{id}/evidence` -- a seat id from another
+     *  tenant must resolve to nothing, not to that tenant's row. */
+    fun find(tenantId: UUID, seatId: UUID): SeatRecord? =
+        jdbc.sql(
+            """select id, primary_email, org_unit_path, suspended
+               from seat where tenant_id = ? and id = ?""",
+        ).params(tenantId, seatId).query { rs, _ ->
+            SeatRecord(
+                id = rs.getObject("id", UUID::class.java),
+                primaryEmail = rs.getString("primary_email"),
+                orgUnitPath = rs.getString("org_unit_path"),
+                suspended = rs.getBoolean("suspended"),
+            )
+        }.optional().orElse(null)
 }
+
+data class SeatRecord(val id: UUID, val primaryEmail: String, val orgUnitPath: String, val suspended: Boolean)

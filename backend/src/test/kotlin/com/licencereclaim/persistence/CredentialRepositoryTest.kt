@@ -60,4 +60,12 @@ class CredentialRepositoryTest(
         assertThat(appender.list.map { it.formattedMessage + it.throwableProxy?.message.orEmpty() })
             .noneMatch { it.contains(token) }
     }
+
+    @Test
+    fun `adminEmail round trips and is null for a tenant with no credential`() {
+        val tenant = tenants.create("C-admin-email", "admin-email.test")
+        assertThat(credentials.adminEmail(tenant.id)).isNull()
+        credentials.save(tenant.id, "admin@admin-email.test", token, listOf("scope-a"))
+        assertThat(credentials.adminEmail(tenant.id)).isEqualTo("admin@admin-email.test")
+    }
 }

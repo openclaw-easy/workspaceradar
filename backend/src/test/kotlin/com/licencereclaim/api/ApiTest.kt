@@ -1,0 +1,394 @@
+package com.licencereclaim.api
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.api.dto.ScanCreateRequestDto
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.FakeGoogleWorkspaceClient
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.RosterStage
+import com.licencereclaim.scan.ScanOrchestrator
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import java.util.UUID
+
+/**
+ * HTTP-layer coverage for the whole REST API (Task 17, spec section 10). Deliberately drives
+ * everything through real [MockMvc] requests against a real Postgres-backed scan (seeded via
+ * [ScanOrchestrator.runNow] against [FixtureDomain.client], exactly as
+ * [com.licencereclaim.scan.ScanOrchestratorTest] does), not by calling controller methods
+ * directly -- the guarantees this task exists to protect (cross-tenant 404, the exception
+ * advice, JSON money shape) only hold if they survive Spring's actual request pipeline.
+ *
+ * The session is seeded directly with `sessionAttr(OAuthController.TENANT_ATTRIBUTE, ...)`
+ * rather than by going through the OAuth dance -- Task 16 already covers that dance; this task
+ * only needs an authenticated session to exist.
+ */
+@AutoConfigureMockMvc
+class ApiTest(
+    @Autowired val mockMvc: MockMvc,
+    @Autowired val objectMapper: ObjectMapper,
+    @Autowired val tenants: TenantRepository,
+    @Autowired val jobs: ScanJobRepository,
+    @Autowired val orchestrator: ScanOrchestrator,
+    @Autowired val rosterStage: RosterStage,
+    @Autowired val jdbc: JdbcClient,
+) : PostgresTestBase() {
+
+    private fun seedPrices() {
+        FixtureDomain.listPrices.forEach { price ->
+            jdbc.sql(
+                """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
+                   values (?, ?, ?, ?, ?)
+                   on conflict (sku_id, currency, effective_from, source) do nothing""",
+            ).params(
+                price.skuId, price.monthlyPrice.currency.name, price.monthlyPrice.minorUnits,
+                price.source, price.effectiveFrom,
+            ).update()
+        }
+    }
+
+    private fun runFixtureScan(domainTag: String): Pair<UUID, UUID> {
+        seedPrices()
+        val tenant = tenants.create("C-api-$domainTag", "api-$domainTag.test")
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        return tenant.id to job.id
+    }
+
+    private fun anySeatId(tenantId: UUID): UUID =
+        jdbc.sql("select id from seat where tenant_id = ? limit 1").param(tenantId).query(UUID::class.java).single()
+
+    /**
+     * The two `POST /api/v1/scans` tests below exercise the real async path
+     * ([ScanOrchestrator.start]), which keeps running on [com.licencereclaim.config.AsyncConfig]'s
+     * shared executor after the request has already returned 202. With no stored credential for
+     * the test tenant, that background run fails fast (no refresh token) -- but if the test
+     * method returns before it does, [PostgresTestBase]'s `@AfterEach` truncate can race a
+     * still-running background write to the very rows it is about to wipe. Waiting for a
+     * terminal status here keeps each test's background work fully finished before the next
+     * test's fixture starts, exactly as [com.licencereclaim.scan.ScanOrchestratorTest]'s own
+     * `start` test already does.
+     */
+    private fun awaitTerminal(tenantId: UUID, jobId: UUID) {
+        val terminal = setOf(ScanStatus.COMPLETE, ScanStatus.PARTIAL, ScanStatus.FAILED)
+        val deadline = System.currentTimeMillis() + 10_000
+        var job = jobs.find(tenantId, jobId)
+        while (job?.status !in terminal && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50)
+            job = jobs.find(tenantId, jobId)
+        }
+    }
+
+    // ---- session ----
+
+    @Test
+    fun `session reports the current admin, tenant and plan`() {
+        val tenant = tenants.create("C-session", "session.test")
+        jdbc.sql(
+            """insert into oauth_credential (tenant_id, admin_email, refresh_token_encrypted, granted_scopes)
+               values (?, 'admin@session.test', ?, ARRAY['scope']::text[])""",
+        ).params(tenant.id, ByteArray(16)).update()
+
+        mockMvc.get("/api/v1/session") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.tenantId") { value(tenant.id.toString()) }
+                jsonPath("$.adminEmail") { value("admin@session.test") }
+                jsonPath("$.primaryDomain") { value("session.test") }
+                jsonPath("$.currency") { value("EUR") }
+                jsonPath("$.planType") { value("UNKNOWN") }
+            }
+    }
+
+    @Test
+    fun `session is 401 with no authenticated tenant`() {
+        mockMvc.get("/api/v1/session").andExpect { status { isUnauthorized() } }
+    }
+
+    // ---- POST scans ----
+
+    @Test
+    fun `creating a scan returns 202 with a jobId and persists a job row`() {
+        val tenant = tenants.create("C-create-scan", "create-scan.test")
+
+        val result = mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 90))
+        }.andExpect { status { isAccepted() } }.andReturn()
+
+        val jobId = UUID.fromString(objectMapper.readTree(result.response.contentAsString)["jobId"].asText())
+        assertThat(jobs.find(tenant.id, jobId)).isNotNull()
+        awaitTerminal(tenant.id, jobId)
+    }
+
+    @Test
+    fun `creating a scan with no body defaults the threshold`() {
+        val tenant = tenants.create("C-create-scan-default", "create-scan-default.test")
+        val result = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isAccepted() } }.andReturn()
+        val jobId = UUID.fromString(objectMapper.readTree(result.response.contentAsString)["jobId"].asText())
+        awaitTerminal(tenant.id, jobId)
+    }
+
+    @Test
+    fun `creating a scan with an out-of-range threshold is a 400, not a 404`() {
+        val tenant = tenants.create("C-create-scan-bad", "create-scan-bad.test")
+        mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 10))
+        }.andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `creating a scan with no authenticated tenant is 401`() {
+        mockMvc.post("/api/v1/scans").andExpect { status { isUnauthorized() } }
+    }
+
+    // ---- GET scans-{id} ----
+
+    @Test
+    fun `a completed scan reports status, snapshot date and committed spend`() {
+        val (tenantId, jobId) = runFixtureScan("status")
+
+        mockMvc.get("/api/v1/scans/$jobId") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("COMPLETE") }
+                jsonPath("$.snapshotDate") { value(FixtureDomain.SNAPSHOT_DATE.toString()) }
+                jsonPath("$.seatCount") { value(FixtureDomain.EXPECTED_TOTAL_SEATS) }
+                jsonPath("$.committedMonthly.minorUnits") { value(533_420) }
+                jsonPath("$.committedMonthly.currency") { value("EUR") }
+                jsonPath("$.unpricedSeatCount") { value(2) }
+                jsonPath("$.degradedVerdictCount") { value(0) }
+            }
+    }
+
+    @Test
+    fun `a ROSTER_READY job exposes committed spend before dormancy has run, and no savings`() {
+        seedPrices()
+        val tenant = tenants.create("C-roster-ready", "roster-ready.test")
+        val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
+        rosterStage.run(tenants.find(tenant.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY)
+
+        mockMvc.get("/api/v1/scans/${job.id}") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("ROSTER_READY") }
+                jsonPath("$.committedMonthly.minorUnits") { value(533_420) }
+                jsonPath("$.snapshotDate") { doesNotExist() }
+            }
+
+        mockMvc.get("/api/v1/scans/${job.id}/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("ROSTER_READY") }
+                jsonPath("$.realisableNow") { doesNotExist() }
+                jsonPath("$.realisableAtRenewal") { doesNotExist() }
+            }
+    }
+
+    @Test
+    fun `tenant B gets 404 for tenant A's scan`() {
+        val (_, jobId) = runFixtureScan("cross-a")
+        val tenantB = tenants.create("C-cross-b", "cross-b.test")
+
+        mockMvc.get("/api/v1/scans/$jobId") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `an unknown scan id is 404`() {
+        val tenant = tenants.create("C-unknown-scan", "unknown-scan.test")
+        mockMvc.get("/api/v1/scans/${UUID.randomUUID()}") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    // ---- GET scans/{id}/savings ----
+
+    @Test
+    fun `the fixture domain's savings figure is served over HTTP as 916_90 EUR`() {
+        val (tenantId, jobId) = runFixtureScan("savings")
+
+        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("COMPLETE") }
+                jsonPath("$.realisableNow.minorUnits") { value(FixtureDomain.EXPECTED_REALISABLE_MINOR.toInt()) }
+                jsonPath("$.realisableNow.currency") { value("EUR") }
+                jsonPath("$.dormantSeatCount") { value(FixtureDomain.EXPECTED_DORMANT_SEATS) }
+                jsonPath("$.degradedVerdictCount") { value(0) }
+                jsonPath("$.byProvenance.LIST_PRICE_ESTIMATE.minorUnits") { value(FixtureDomain.EXPECTED_REALISABLE_MINOR.toInt()) }
+            }
+    }
+
+    @Test
+    fun `a PARTIAL job's savings response carries the degraded signal, not a confident COMPLETE figure`() {
+        seedPrices()
+        val tenant = tenants.create("C-partial", "partial.test")
+
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
+            FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
+        }
+        val missingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val available = FixtureDomain.sampleDates.toSet() - missingDate
+        val degraded = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = usageByDate, availableDates = available,
+        )
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+
+        mockMvc.get("/api/v1/scans/${job.id}/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("PARTIAL") }
+            }
+            .andReturn().let { result ->
+                val body = objectMapper.readTree(result.response.contentAsString)
+                assertThat(body["degradedVerdictCount"].asInt()).isGreaterThan(0)
+                // A real figure is still present -- PARTIAL does not mean empty, it means the
+                // client must render status/degradedVerdictCount alongside it.
+                assertThat(body.has("realisableNow")).isTrue()
+            }
+    }
+
+    @Test
+    fun `a FAILED job's savings request returns the failure, not a zero-looking figure`() {
+        seedPrices()
+        val tenant = tenants.create("C-failed", "failed.test")
+        val empty = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = emptyMap(),
+        )
+        val job = orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+
+        val result = mockMvc.get("/api/v1/scans/${job.id}/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isEqualTo(409) } }
+            .andReturn()
+
+        val body = objectMapper.readTree(result.response.contentAsString)
+        assertThat(body["status"].asText()).isEqualTo("FAILED")
+        assertThat(body["errorCode"].asText()).isEqualTo("NO_USAGE_DATA")
+        // The response has no money field at all -- there is no way to mistake this for a
+        // real, if unlucky, zero-euro answer.
+        assertThat(body.has("realisableNow")).isFalse()
+    }
+
+    @Test
+    fun `tenant B gets 404 for tenant A's savings`() {
+        val (_, jobId) = runFixtureScan("savings-cross-a")
+        val tenantB = tenants.create("C-savings-cross-b", "savings-cross-b.test")
+
+        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    // ---- GET scans/{id}/seats ----
+
+    @Test
+    fun `the seat list is filterable by state and its total count matches the fixture`() {
+        val (tenantId, jobId) = runFixtureScan("seats")
+
+        mockMvc.get("/api/v1/scans/$jobId/seats") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            param("state", "DORMANT")
+            param("size", "200")
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.totalCount") { value(FixtureDomain.EXPECTED_DORMANT_SEATS) }
+            jsonPath("$.seats.length()") { value(FixtureDomain.EXPECTED_DORMANT_SEATS) }
+        }
+
+        mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.totalCount") { value(FixtureDomain.EXPECTED_TOTAL_SEATS) }
+            }
+    }
+
+    @Test
+    fun `seat pagination is stable -- every seat appears exactly once across all pages`() {
+        val (tenantId, jobId) = runFixtureScan("seats-page")
+        val pageSize = 50
+        val seenIds = mutableSetOf<String>()
+        var page = 0
+        var totalCount = -1
+
+        while (true) {
+            val result = mockMvc.get("/api/v1/scans/$jobId/seats") {
+                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                param("page", page.toString())
+                param("size", pageSize.toString())
+            }.andExpect { status { isOk() } }.andReturn()
+
+            val body = objectMapper.readTree(result.response.contentAsString)
+            totalCount = body["totalCount"].asInt()
+            val ids = body["seats"].map { it["seatId"].asText() }
+            if (ids.isEmpty()) break
+            assertThat(seenIds).doesNotContainAnyElementsOf(ids)
+            seenIds += ids
+            page++
+        }
+
+        assertThat(totalCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(seenIds).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+    }
+
+    @Test
+    fun `tenant B gets 404 for tenant A's seat list`() {
+        val (_, jobId) = runFixtureScan("seats-cross-a")
+        val tenantB = tenants.create("C-seats-cross-b", "seats-cross-b.test")
+
+        mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    // ---- GET seats/{id}/evidence ----
+
+    @Test
+    fun `evidence for a seat returns the raw responses behind its verdict`() {
+        val (tenantId, _) = runFixtureScan("evidence")
+        val seatId = anySeatId(tenantId)
+
+        mockMvc.get("/api/v1/seats/$seatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.seatId") { value(seatId.toString()) }
+                jsonPath("$.rows.length()") { value(org.hamcrest.Matchers.greaterThan(0)) }
+            }
+    }
+
+    @Test
+    fun `tenant B gets 404 for tenant A's seat evidence`() {
+        val (tenantId, _) = runFixtureScan("evidence-cross-a")
+        val seatId = anySeatId(tenantId)
+        val tenantB = tenants.create("C-evidence-cross-b", "evidence-cross-b.test")
+
+        mockMvc.get("/api/v1/seats/$seatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `evidence for an unknown seat id is 404`() {
+        val tenant = tenants.create("C-evidence-unknown", "evidence-unknown.test")
+        mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isNotFound() } }
+    }
+}

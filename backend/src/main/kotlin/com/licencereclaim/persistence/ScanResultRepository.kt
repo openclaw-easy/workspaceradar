@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
 import java.sql.Date
 import java.sql.Timestamp
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -222,4 +223,134 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 provenance = PriceProvenance.valueOf(rs.getString("price_provenance")),
             )
         }.list()
+
+    /**
+     * The most recent job for which this seat carries a dormancy verdict -- i.e. the run that
+     * actually judged this seat, as opposed to [ScanJobRepository.latest] which is the most
+     * recent job for the tenant regardless of whether that job ever reached stage 2. Used by
+     * `GET /api/v1/seats/{id}/evidence` (Rule 9): a seat scanned by an older job whose more
+     * recent rescan is still only ROSTER_READY must still resolve to the job that produced its
+     * current verdict, not to no evidence at all.
+     */
+    fun latestJobIdForSeat(tenantId: UUID, seatId: UUID): UUID? =
+        jdbc.sql(
+            """select dv.scan_job_id
+               from dormancy_verdict dv
+               join scan_job sj on sj.id = dv.scan_job_id and sj.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.seat_id = ?
+               order by sj.started_at desc
+               limit 1""",
+        ).params(tenantId, seatId).query(UUID::class.java).optional().orElse(null)
+
+    /**
+     * One row per seat judged by [jobId], joined to the seat's identity columns -- the reader
+     * [GET /api/v1/scans/{id}/seats] needs and that neither [verdicts] (no email/org unit) nor
+     * [SeatRepository] (no per-job state) can answer alone.
+     *
+     * Deterministically ordered by `primary_email, seat_id` -- an unordered paginated list
+     * would repeat and drop rows across pages under Postgres' undefined ordering guarantee for
+     * an ORDER-BY-less query.
+     *
+     * [skuIds] and the savings figure are looked up separately, scoped to [jobId] but not to
+     * the page's seat ids, and merged here in Kotlin rather than joined in one aggregating SQL
+     * query -- at this product's scale (a few hundred seats, the whole point of the
+     * zero-friction promise) that is one cheap extra read per page, not a query plan the admin
+     * would ever notice, and it avoids binding a Postgres array parameter through JdbcClient
+     * for a page-scoped `= any(?)` filter.
+     */
+    fun seatRows(tenantId: UUID, jobId: UUID, state: DormancyState?, limit: Int, offset: Int): List<SeatRow> {
+        val whereState = if (state != null) " and dv.state = ?" else ""
+        val params = buildList {
+            add(tenantId)
+            add(jobId)
+            if (state != null) add(state.name)
+            add(limit)
+            add(offset)
+        }
+        val base = jdbc.sql(
+            """select s.id as seat_id, s.primary_email, s.org_unit_path,
+                      dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at
+               from dormancy_verdict dv
+               join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState
+               order by s.primary_email, s.id
+               limit ? offset ?""",
+        ).params(*params.toTypedArray()).query { rs, _ ->
+            BaseSeatRow(
+                seatId = rs.getObject("seat_id", UUID::class.java),
+                primaryEmail = rs.getString("primary_email"),
+                orgUnitPath = rs.getString("org_unit_path"),
+                state = DormancyState.valueOf(rs.getString("state")),
+                confidence = Confidence.valueOf(rs.getString("confidence")),
+                suspended = rs.getBoolean("suspended"),
+                daysInactive = rs.getInt("days_inactive").let { if (rs.wasNull()) null else it },
+                lastActivityAt = rs.getTimestamp("last_activity_at")?.toInstant(),
+            )
+        }.list()
+        if (base.isEmpty()) return emptyList()
+
+        val skusBySeat = skuIdsByJob(tenantId, jobId)
+        val savingsBySeat = savingsAggByJob(tenantId, jobId)
+        return base.map { row ->
+            val savings = savingsBySeat[row.seatId]
+            SeatRow(
+                seatId = row.seatId,
+                primaryEmail = row.primaryEmail,
+                orgUnitPath = row.orgUnitPath,
+                state = row.state,
+                confidence = row.confidence,
+                suspended = row.suspended,
+                daysInactive = row.daysInactive,
+                lastActivityAt = row.lastActivityAt,
+                skuIds = skusBySeat[row.seatId].orEmpty(),
+                monthlyAmountMinor = savings?.totalMinor,
+                provenance = savings?.provenance,
+            )
+        }
+    }
+
+    fun seatRowCount(tenantId: UUID, jobId: UUID, state: DormancyState?): Int {
+        val whereState = if (state != null) " and state = ?" else ""
+        val params = if (state != null) arrayOf(tenantId, jobId, state.name) else arrayOf(tenantId, jobId)
+        return jdbc.sql(
+            "select count(*) from dormancy_verdict where tenant_id = ? and scan_job_id = ?$whereState",
+        ).params(*params).query(Int::class.java).single()
+    }
+
+    private data class BaseSeatRow(
+        val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
+        val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
+        val daysInactive: Int?, val lastActivityAt: Instant?,
+    )
+
+    private fun skuIdsByJob(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> =
+        jdbc.sql(
+            """select seat_id, sku_id from seat_licence
+               where tenant_id = ? and scan_job_id = ?
+               order by seat_id, sku_id""",
+        ).params(tenantId, jobId)
+            .query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getString("sku_id") }
+            .list()
+            .groupBy({ it.first }, { it.second })
+
+    private data class SeatSavingsAgg(val totalMinor: Long?, val provenance: PriceProvenance?)
+
+    /** Only lines with a non-null amount ever contribute to [SeatSavingsAgg.totalMinor] -- an
+     *  UNPRICED line has none to add. [SeatSavingsAgg.provenance] is reported only when every
+     *  priced line on the seat agrees; a seat with mixed provenance is ambiguous as a single
+     *  value and is left null rather than picking one arbitrarily. */
+    private fun savingsAggByJob(tenantId: UUID, jobId: UUID): Map<UUID, SeatSavingsAgg> =
+        savingsLines(tenantId, jobId).groupBy { it.seatId }.mapValues { (_, lines) ->
+            val priced = lines.filter { it.monthlyAmount != null }
+            val total = priced.map { it.monthlyAmount!!.minorUnits }.fold(0L) { a, b -> a + b }.takeIf { priced.isNotEmpty() }
+            val provenance = priced.map { it.provenance }.distinct().singleOrNull()
+            SeatSavingsAgg(total, provenance)
+        }
 }
+
+data class SeatRow(
+    val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
+    val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
+    val daysInactive: Int?, val lastActivityAt: Instant?,
+    val skuIds: List<String>, val monthlyAmountMinor: Long?, val provenance: PriceProvenance?,
+)

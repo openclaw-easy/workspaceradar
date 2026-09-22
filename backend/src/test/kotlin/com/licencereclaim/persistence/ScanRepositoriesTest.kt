@@ -46,6 +46,18 @@ class ScanRepositoriesTest(
     }
 
     @Test
+    fun `SeatRepository find is tenant-scoped`() {
+        val a = tenants.create("C-seat-find-a", "seat-find-a.test")
+        val b = tenants.create("C-seat-find-b", "seat-find-b.test")
+        val seatId = seats.upsertAll(a.id, listOf(user("u1"))).getValue("u1")
+
+        val found = seats.find(a.id, seatId)
+        assertThat(found).isNotNull()
+        assertThat(found!!.primaryEmail).isEqualTo("u1@t.test")
+        assertThat(seats.find(b.id, seatId)).isNull()
+    }
+
+    @Test
     fun `one tenant cannot read another tenant's scan job`() {
         val a = tenants.create("C-a", "a.test")
         val b = tenants.create("C-b", "b.test")

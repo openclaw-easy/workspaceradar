@@ -178,4 +178,113 @@ class ScanResultRepositoryTest(
     private fun countSeatLicences(jobId: UUID): Int =
         jdbc.sql("select count(*) from seat_licence where scan_job_id = ?")
             .param(jobId).query(Int::class.java).single()
+
+    // ---- seatRows / seatRowCount (Task 17: GET /api/v1/scans/{id}/seats) ----
+
+    private fun verdict(seatId: UUID, state: DormancyState, confidence: Confidence = Confidence.HIGH) = DormancyVerdict(
+        seatId = seatId, state = state, lastActivityAt = null, daysInactive = 100,
+        thresholdDays = 90, determiningSignal = null, confidence = confidence, suspended = false,
+    )
+
+    @Test
+    fun `seatRows joins verdict to seat identity, sku ids and the priced savings total`() {
+        val tenant = tenants.create("C-seatrows", "seatrows.test")
+        val job = jobs.create(tenant.id, 90)
+        val seatIds = seats.upsertAll(tenant.id, listOf(user("a"), user("b")))
+        val seatA = seatIds.getValue("a")
+        val seatB = seatIds.getValue("b")
+
+        results.saveLicences(
+            tenant.id, job.id, seatIds,
+            listOf(LicenceAssignment("a", "prod", "sku-1", "SKU 1"), LicenceAssignment("a", "prod", "sku-2", "SKU 2")),
+        )
+        results.saveVerdicts(tenant.id, job.id, listOf(verdict(seatA, DormancyState.DORMANT), verdict(seatB, DormancyState.ACTIVE)))
+        results.saveSavingsLines(
+            tenant.id, job.id,
+            listOf(
+                PricedLicence(seatA, "sku-1", Money(1000, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE),
+                PricedLicence(seatA, "sku-2", Money(500, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE),
+            ),
+            realisableNow = true,
+        )
+
+        val rows = results.seatRows(tenant.id, job.id, state = null, limit = 10, offset = 0)
+        assertThat(rows).hasSize(2)
+        val rowA = rows.single { it.seatId == seatA }
+        assertThat(rowA.primaryEmail).isEqualTo("a@t.test")
+        assertThat(rowA.state).isEqualTo(DormancyState.DORMANT)
+        assertThat(rowA.skuIds).containsExactlyInAnyOrder("sku-1", "sku-2")
+        assertThat(rowA.monthlyAmountMinor).isEqualTo(1500L)
+        assertThat(rowA.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
+
+        val rowB = rows.single { it.seatId == seatB }
+        assertThat(rowB.state).isEqualTo(DormancyState.ACTIVE)
+        assertThat(rowB.skuIds).isEmpty()
+        assertThat(rowB.monthlyAmountMinor).isNull()
+        assertThat(rowB.provenance).isNull()
+    }
+
+    @Test
+    fun `seatRows and seatRowCount filter by state`() {
+        val tenant = tenants.create("C-seatrows-filter", "seatrows-filter.test")
+        val job = jobs.create(tenant.id, 90)
+        val seatIds = seats.upsertAll(tenant.id, listOf(user("a"), user("b"), user("c")))
+        results.saveVerdicts(
+            tenant.id, job.id,
+            listOf(
+                verdict(seatIds.getValue("a"), DormancyState.DORMANT),
+                verdict(seatIds.getValue("b"), DormancyState.DORMANT),
+                verdict(seatIds.getValue("c"), DormancyState.ACTIVE),
+            ),
+        )
+
+        assertThat(results.seatRowCount(tenant.id, job.id, DormancyState.DORMANT)).isEqualTo(2)
+        assertThat(results.seatRowCount(tenant.id, job.id, DormancyState.ACTIVE)).isEqualTo(1)
+        assertThat(results.seatRowCount(tenant.id, job.id, null)).isEqualTo(3)
+        assertThat(results.seatRows(tenant.id, job.id, DormancyState.DORMANT, 10, 0)).hasSize(2)
+            .allSatisfy { assertThat(it.state).isEqualTo(DormancyState.DORMANT) }
+    }
+
+    @Test
+    fun `seatRows pagination is stable -- no row repeated or dropped across pages`() {
+        val tenant = tenants.create("C-seatrows-page", "seatrows-page.test")
+        val job = jobs.create(tenant.id, 90)
+        val userIds = (1..25).map { "u%02d".format(it) }
+        val seatIds = seats.upsertAll(tenant.id, userIds.map(::user))
+        results.saveVerdicts(tenant.id, job.id, seatIds.values.map { verdict(it, DormancyState.DORMANT) })
+
+        val page0 = results.seatRows(tenant.id, job.id, null, limit = 10, offset = 0)
+        val page1 = results.seatRows(tenant.id, job.id, null, limit = 10, offset = 10)
+        val page2 = results.seatRows(tenant.id, job.id, null, limit = 10, offset = 20)
+
+        val allIds = (page0 + page1 + page2).map { it.seatId }
+        assertThat(page0).hasSize(10)
+        assertThat(page1).hasSize(10)
+        assertThat(page2).hasSize(5)
+        assertThat(allIds).containsExactlyInAnyOrderElementsOf(seatIds.values)
+        assertThat(allIds.toSet()).hasSize(25) // no duplicate across pages
+        assertThat(page0.map { it.primaryEmail }).isSorted()
+    }
+
+    @Test
+    fun `latestJobIdForSeat resolves the most recent job that judged this seat, not merely the most recent job`() {
+        val tenant = tenants.create("C-latest-seat-job", "latest-seat-job.test")
+        val seatId = seats.upsertAll(tenant.id, listOf(user("a"))).getValue("a")
+
+        val olderJob = jobs.create(tenant.id, 90)
+        results.saveVerdicts(tenant.id, olderJob.id, listOf(verdict(seatId, DormancyState.DORMANT)))
+
+        // A newer job exists but never reached stage 2 -- no verdict for this seat in it.
+        val newerRosterOnlyJob = jobs.create(tenant.id, 90)
+
+        assertThat(results.latestJobIdForSeat(tenant.id, seatId)).isEqualTo(olderJob.id)
+        assertThat(newerRosterOnlyJob.id).isNotEqualTo(olderJob.id)
+    }
+
+    @Test
+    fun `latestJobIdForSeat is null for a seat never judged`() {
+        val tenant = tenants.create("C-no-verdict-seat", "no-verdict-seat.test")
+        val seatId = seats.upsertAll(tenant.id, listOf(user("a"))).getValue("a")
+        assertThat(results.latestJobIdForSeat(tenant.id, seatId)).isNull()
+    }
 }

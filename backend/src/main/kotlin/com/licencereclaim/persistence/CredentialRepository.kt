@@ -32,4 +32,12 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
             .optional()
             .map(cipher::decrypt)
             .orElse(null)
+
+    /** For `GET /api/v1/session` -- the admin identity, never the token. */
+    fun adminEmail(tenantId: UUID): String? =
+        jdbc.sql("select admin_email from oauth_credential where tenant_id = ?")
+            .param(tenantId)
+            .query(String::class.java)
+            .optional()
+            .orElse(null)
 }

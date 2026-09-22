@@ -1,0 +1,147 @@
+package com.licencereclaim.persistence
+
+import com.licencereclaim.dormancy.ActivitySignal
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.dormancy.DormancyVerdict
+import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.pricing.PricedLicence
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
+import java.sql.Timestamp
+import java.util.UUID
+
+/**
+ * Persists one scan job's pipeline stages. Every save method fully replaces this job's rows
+ * for its table (delete-then-insert, in one transaction) rather than merely upserting by key,
+ * so a re-run whose result set shrank -- fewer signals, a licence that disappeared -- does not
+ * leave stale rows behind. That is what "idempotent for its (scan_job_id, ...) key" means here.
+ */
+@Repository
+class ScanResultRepository(private val jdbc: JdbcClient) {
+
+    @Transactional
+    fun saveLicences(
+        tenantId: UUID,
+        jobId: UUID,
+        seatIdByUser: Map<String, UUID>,
+        assignments: List<LicenceAssignment>,
+    ) {
+        jdbc.sql("delete from seat_licence where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        assignments.forEach { assignment ->
+            val seatId = seatIdByUser[assignment.userId]
+                ?: error("no seat for user ${assignment.userId} -- roster must be saved before licences")
+            jdbc.sql(
+                """insert into seat_licence
+                   (id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name)
+                   values (?, ?, ?, ?, ?, ?, ?)""",
+            ).params(
+                UUID.randomUUID(), tenantId, jobId, seatId,
+                assignment.productId, assignment.skuId, assignment.skuName,
+            ).update()
+        }
+    }
+
+    @Transactional
+    fun saveActivity(tenantId: UUID, jobId: UUID, signalsBySeat: Map<UUID, List<ActivitySignal>>) {
+        jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        signalsBySeat.forEach { (seatId, signals) ->
+            signals.forEach { signal ->
+                jdbc.sql(
+                    """insert into seat_activity
+                       (id, tenant_id, scan_job_id, seat_id, signal_key, report_date, last_active_at)
+                       values (?, ?, ?, ?, ?, ?, ?)""",
+                ).params(
+                    UUID.randomUUID(), tenantId, jobId, seatId,
+                    signal.signalKey, signal.reportDate, signal.lastActiveAt?.let(Timestamp::from),
+                ).update()
+            }
+        }
+    }
+
+    @Transactional
+    fun saveVerdicts(tenantId: UUID, jobId: UUID, verdicts: List<DormancyVerdict>) {
+        jdbc.sql("delete from dormancy_verdict where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        verdicts.forEach { verdict ->
+            jdbc.sql(
+                """insert into dormancy_verdict
+                   (scan_job_id, seat_id, tenant_id, state, last_activity_at, days_inactive,
+                    threshold_days, determining_signal, confidence, suspended)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ).params(
+                jobId, verdict.seatId, tenantId, verdict.state.name,
+                verdict.lastActivityAt?.let(Timestamp::from), verdict.daysInactive,
+                verdict.thresholdDays, verdict.determiningSignal, verdict.confidence.name,
+                verdict.suspended,
+            ).update()
+        }
+    }
+
+    /**
+     * `realisableNow` is a plan-level fact, not a per-licence one -- see the batch's ruling on
+     * `savings_line.realisable_now`: it means "the tenant's plan permits realising now"
+     * (planType != ANNUAL_COMMITMENT), decided once by the caller and applied to every line.
+     * Currency is not read off [PricedLicence] -- an UNPRICED line carries no [Money] at all --
+     * so it is taken from the tenant's own record instead, which every priced line must agree
+     * with anyway (PricingEngine never returns a price outside the tenant's currency).
+     */
+    @Transactional
+    fun saveSavingsLines(tenantId: UUID, jobId: UUID, lines: List<PricedLicence>, realisableNow: Boolean) {
+        jdbc.sql("delete from savings_line where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        lines.forEach { line ->
+            jdbc.sql(
+                """insert into savings_line
+                   (scan_job_id, seat_id, tenant_id, sku_id, monthly_amount_minor, currency,
+                    price_provenance, realisable_now)
+                   values (?, ?, ?, ?, ?, (select currency from tenant where id = ?), ?, ?)""",
+            ).params(
+                jobId, line.seatId, tenantId, line.skuId, line.monthlyAmount?.minorUnits,
+                tenantId, line.provenance.name, realisableNow,
+            ).update()
+        }
+    }
+
+    fun verdicts(tenantId: UUID, jobId: UUID): List<DormancyVerdict> =
+        jdbc.sql(
+            """select seat_id, state, last_activity_at, days_inactive, threshold_days,
+                      determining_signal, confidence, suspended
+               from dormancy_verdict
+               where tenant_id = ? and scan_job_id = ?
+               order by seat_id""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            DormancyVerdict(
+                seatId = rs.getObject("seat_id", UUID::class.java),
+                state = DormancyState.valueOf(rs.getString("state")),
+                lastActivityAt = rs.getTimestamp("last_activity_at")?.toInstant(),
+                daysInactive = rs.getInt("days_inactive").let { if (rs.wasNull()) null else it },
+                thresholdDays = rs.getInt("threshold_days"),
+                determiningSignal = rs.getString("determining_signal"),
+                confidence = Confidence.valueOf(rs.getString("confidence")),
+                suspended = rs.getBoolean("suspended"),
+            )
+        }.list()
+
+    fun savingsLines(tenantId: UUID, jobId: UUID): List<PricedLicence> =
+        jdbc.sql(
+            """select seat_id, sku_id, monthly_amount_minor, currency, price_provenance
+               from savings_line
+               where tenant_id = ? and scan_job_id = ?
+               order by seat_id, sku_id""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            val minor = rs.getLong("monthly_amount_minor").let { if (rs.wasNull()) null else it }
+            PricedLicence(
+                seatId = rs.getObject("seat_id", UUID::class.java),
+                skuId = rs.getString("sku_id"),
+                monthlyAmount = minor?.let { Money(it, Currency.valueOf(rs.getString("currency").trim())) },
+                provenance = PriceProvenance.valueOf(rs.getString("price_provenance")),
+            )
+        }.list()
+}

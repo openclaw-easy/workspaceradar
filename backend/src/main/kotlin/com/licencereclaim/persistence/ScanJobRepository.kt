@@ -1,0 +1,76 @@
+package com.licencereclaim.persistence
+
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import java.time.LocalDate
+import java.util.UUID
+
+enum class ScanStatus { QUEUED, ROSTER_READY, COMPLETE, PARTIAL, FAILED }
+
+data class ScanJob(
+    val id: UUID,
+    val tenantId: UUID,
+    val status: ScanStatus,
+    val usageSnapshotDate: LocalDate?,
+    val thresholdDays: Int,
+    val errorCode: String?,
+)
+
+/**
+ * One row per scan run. Unlike [SeatRepository], a job's id is not deterministic -- every
+ * scan is a distinct row, which is what lets Task 14/15 read back a specific run's results.
+ */
+@Repository
+class ScanJobRepository(private val jdbc: JdbcClient) {
+
+    fun create(tenantId: UUID, thresholdDays: Int): ScanJob {
+        val id = UUID.randomUUID()
+        jdbc.sql(
+            """insert into scan_job (id, tenant_id, status, threshold_days)
+               values (?, ?, ?, ?)""",
+        ).params(id, tenantId, ScanStatus.QUEUED.name, thresholdDays).update()
+        return find(tenantId, id)!!
+    }
+
+    fun find(tenantId: UUID, jobId: UUID): ScanJob? =
+        jdbc.sql("$SELECT where tenant_id = ? and id = ?")
+            .params(tenantId, jobId).query(::map).optional().orElse(null)
+
+    fun latest(tenantId: UUID): ScanJob? =
+        jdbc.sql("$SELECT where tenant_id = ? order by started_at desc limit 1")
+            .param(tenantId).query(::map).optional().orElse(null)
+
+    fun markRosterReady(jobId: UUID) {
+        jdbc.sql(
+            """update scan_job set status = ?, roster_ready_at = now() where id = ?""",
+        ).params(ScanStatus.ROSTER_READY.name, jobId).update()
+    }
+
+    fun markFinished(jobId: UUID, status: ScanStatus, snapshotDate: LocalDate?) {
+        jdbc.sql(
+            """update scan_job set status = ?, usage_snapshot_date = ?, finished_at = now()
+               where id = ?""",
+        ).params(status.name, snapshotDate, jobId).update()
+    }
+
+    fun markFailed(jobId: UUID, errorCode: String, detail: String?) {
+        jdbc.sql(
+            """update scan_job set status = ?, error_code = ?, error_detail = ?, finished_at = now()
+               where id = ?""",
+        ).params(ScanStatus.FAILED.name, errorCode, detail, jobId).update()
+    }
+
+    private fun map(rs: java.sql.ResultSet, @Suppress("UNUSED_PARAMETER") rowNum: Int) = ScanJob(
+        id = rs.getObject("id", UUID::class.java),
+        tenantId = rs.getObject("tenant_id", UUID::class.java),
+        status = ScanStatus.valueOf(rs.getString("status")),
+        usageSnapshotDate = rs.getDate("usage_snapshot_date")?.toLocalDate(),
+        thresholdDays = rs.getInt("threshold_days"),
+        errorCode = rs.getString("error_code"),
+    )
+
+    private companion object {
+        const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
+                                     threshold_days, error_code from scan_job"""
+    }
+}

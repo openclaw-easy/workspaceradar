@@ -94,13 +94,17 @@ create table dormancy_verdict (
 );
 create index dormancy_verdict_tenant_idx on dormancy_verdict (tenant_id);
 
+-- Maintained list prices. More than one source can publish a price for the same
+-- (sku_id, currency, effective_from) -- PricingEngine's tie-break on `source` exists
+-- precisely because that is a legitimate, not an erroneous, state -- so `source` is
+-- part of the key, not just a descriptive column.
 create table sku_price (
     sku_id                   text    not null,
     currency                 char(3) not null,
     monthly_list_price_minor bigint  not null check (monthly_list_price_minor >= 0),
     source                   text    not null,
     effective_from           date    not null,
-    primary key (sku_id, currency, effective_from)
+    primary key (sku_id, currency, effective_from, source)
 );
 
 create table tenant_sku_price_override (

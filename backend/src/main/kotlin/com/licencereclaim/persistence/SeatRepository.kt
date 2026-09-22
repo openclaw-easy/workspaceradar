@@ -1,0 +1,44 @@
+package com.licencereclaim.persistence
+
+import com.licencereclaim.google.GoogleUser
+import com.licencereclaim.scan.ReclamationCalculator
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import java.sql.Timestamp
+import java.util.UUID
+
+/**
+ * A seat's identity is stable across scans (spec section 6 amendment): the id is derived
+ * deterministically from the Google user id, so a rescan updates the row rather than
+ * inserting a duplicate. Mutable attributes are the CURRENT values; whatever was true
+ * during a given scan is preserved in that scan's dormancy_verdict and seat_licence rows.
+ */
+@Repository
+class SeatRepository(private val jdbc: JdbcClient) {
+
+    fun upsertAll(tenantId: UUID, users: List<GoogleUser>): Map<String, UUID> {
+        users.forEach { user ->
+            jdbc.sql(
+                """insert into seat (id, tenant_id, google_user_id, primary_email, suspended,
+                                     archived, org_unit_path, creation_time, last_login_time)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   on conflict (tenant_id, google_user_id) do update set
+                     primary_email = excluded.primary_email,
+                     suspended = excluded.suspended,
+                     archived = excluded.archived,
+                     org_unit_path = excluded.org_unit_path,
+                     last_login_time = excluded.last_login_time,
+                     last_seen_at = now()""",
+            ).params(
+                ReclamationCalculator.seatIdFor(user.id), tenantId, user.id, user.primaryEmail,
+                user.suspended, user.archived, user.orgUnitPath,
+                Timestamp.from(user.creationTime), user.lastLoginTime?.let(Timestamp::from),
+            ).update()
+        }
+        return users.associate { it.id to ReclamationCalculator.seatIdFor(it.id) }
+    }
+
+    fun count(tenantId: UUID): Int =
+        jdbc.sql("select count(*) from seat where tenant_id = ?").param(tenantId)
+            .query(Int::class.java).single()
+}

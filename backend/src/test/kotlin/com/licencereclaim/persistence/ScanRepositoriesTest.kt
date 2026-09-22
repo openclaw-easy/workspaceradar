@@ -1,0 +1,88 @@
+package com.licencereclaim.persistence
+
+import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.google.GoogleUser
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.time.Instant
+import java.time.LocalDate
+
+class ScanRepositoriesTest(
+    @Autowired val tenants: TenantRepository,
+    @Autowired val jobs: ScanJobRepository,
+    @Autowired val seats: SeatRepository,
+    @Autowired val prices: SkuPriceRepository,
+    @Autowired val jdbc: JdbcClient,
+) : PostgresTestBase() {
+
+    private fun user(id: String, suspended: Boolean = false) = GoogleUser(
+        id = id, primaryEmail = "$id@t.test", suspended = suspended, archived = false,
+        orgUnitPath = "/", creationTime = Instant.parse("2024-01-01T00:00:00Z"), lastLoginTime = null,
+    )
+
+    @Test
+    fun `a second scan upserts seats rather than colliding`() {
+        val tenant = tenants.create("C-second", "second.test")
+        val first = seats.upsertAll(tenant.id, listOf(user("u1"), user("u2")))
+        val second = seats.upsertAll(tenant.id, listOf(user("u1", suspended = true), user("u2")))
+        assertThat(second).containsExactlyInAnyOrderEntriesOf(first)
+        assertThat(seats.count(tenant.id)).isEqualTo(2)
+        val suspended = jdbc.sql("select suspended from seat where tenant_id = ? and google_user_id = 'u1'")
+            .param(tenant.id).query(Boolean::class.java).single()
+        assertThat(suspended).isTrue()
+    }
+
+    @Test
+    fun `a seat id is the deterministic id the calculator derives`() {
+        val tenant = tenants.create("C-det", "det.test")
+        val ids = seats.upsertAll(tenant.id, listOf(user("u-stable")))
+        assertThat(ids["u-stable"])
+            .isEqualTo(com.licencereclaim.scan.ReclamationCalculator.seatIdFor("u-stable"))
+    }
+
+    @Test
+    fun `one tenant cannot read another tenant's scan job`() {
+        val a = tenants.create("C-a", "a.test")
+        val b = tenants.create("C-b", "b.test")
+        val job = jobs.create(a.id, 90)
+        assertThat(jobs.find(a.id, job.id)).isNotNull()
+        assertThat(jobs.find(b.id, job.id)).isNull()
+    }
+
+    @Test
+    fun `list prices come back in a deterministic order`() {
+        jdbc.sql(
+            """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
+               values ('sku', 'EUR', 1600, 'source-b', date '2025-01-01'),
+                      ('sku', 'EUR', 1500, 'source-a', date '2025-01-01')""",
+        ).update()
+        val first = prices.listPrices(Currency.EUR, LocalDate.of(2026, 9, 22))
+        val again = prices.listPrices(Currency.EUR, LocalDate.of(2026, 9, 22))
+        assertThat(first.map { it.source }).isEqualTo(again.map { it.source })
+        assertThat(first.map { it.source }).isSorted()
+    }
+
+    @Test
+    fun `an override round trips as admin declared money`() {
+        val tenant = tenants.create("C-ovr", "ovr.test")
+        prices.upsertOverride(tenant.id, "sku", Money(1000, Currency.EUR), "admin@ovr.test")
+        assertThat(prices.overrides(tenant.id)["sku"]?.monthlyPrice).isEqualTo(Money(1000, Currency.EUR))
+    }
+
+    @Test
+    fun `job status transitions are recorded`() {
+        val tenant = tenants.create("C-status", "status.test")
+        val job = jobs.create(tenant.id, 90)
+        assertThat(job.status).isEqualTo(ScanStatus.QUEUED)
+        jobs.markRosterReady(job.id)
+        assertThat(jobs.find(tenant.id, job.id)!!.status).isEqualTo(ScanStatus.ROSTER_READY)
+        jobs.markFinished(job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16))
+        val done = jobs.find(tenant.id, job.id)!!
+        assertThat(done.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(done.usageSnapshotDate).isEqualTo(LocalDate.of(2026, 9, 16))
+    }
+}

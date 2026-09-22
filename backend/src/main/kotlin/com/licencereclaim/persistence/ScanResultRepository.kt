@@ -123,6 +123,47 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     }
 
     /**
+     * The single transactional boundary for all of stage 2's writes ([saveActivity],
+     * [saveVerdicts], [saveSavingsLines]): either all three commit, or none do (Task 15 fix
+     * round 3, finding 2 -- corrected round 2's mistake of putting this boundary on
+     * `DormancyStage.run` instead, which pinned a pooled DB connection open for the entire
+     * Google fetch that method also performs; a scan's HTTP round trips can run tens of
+     * seconds, and with HikariCP's default pool of 10, ten concurrent scans would exhaust the
+     * pool and block every other request in the application behind them -- including the
+     * status polling the two-stage paint depends on).
+     *
+     * This method is the transactional entry point; [saveActivity]/[saveVerdicts]/
+     * [saveSavingsLines] each still carry their own `@Transactional`, but Spring's default
+     * `REQUIRED` propagation means a call arriving already inside a transaction (as these do,
+     * called from here) joins it rather than starting a new one -- so calling all three from
+     * this method produces exactly one physical transaction, not three. That only holds
+     * because Spring's transactional advice is a proxy around the *bean*: a call from outside
+     * this class into `saveScanResults` goes through the proxy and opens the transaction;
+     * calls this method then makes to `saveActivity` etc. are plain Kotlin method calls on
+     * `this` (self-invocation), which never go through the proxy and would normally bypass
+     * transactional advice entirely -- they only participate here because the OUTER call
+     * already opened a transaction before reaching them, and JDBC operations join whatever
+     * transaction is already active on the current thread regardless of how they were invoked.
+     * [DormancyStageAtomicityTest] proves this empirically: it stubs [saveSavingsLines] to
+     * throw and asserts the job ends up with zero rows in all three tables, which is only
+     * possible if the transaction opened by this method's own annotation is what's rolling
+     * everything back.
+     */
+    @Transactional
+    fun saveScanResults(
+        tenantId: UUID,
+        jobId: UUID,
+        signalsBySeat: Map<UUID, List<ActivitySignal>>,
+        verdicts: List<DormancyVerdict>,
+        lines: List<PricedLicence>,
+        realisableNow: Boolean,
+    ) {
+        saveActivity(tenantId, jobId, signalsBySeat)
+        saveVerdicts(tenantId, jobId, verdicts)
+        saveSavingsLines(tenantId, jobId, lines, realisableNow)
+    }
+
+    /**
      * Clears stage 2's result rows for one job, in one transaction. The counterpart to
      * [saveActivity]/[saveVerdicts]/[saveSavingsLines] for the failure path: `ScanOrchestrator`
      * calls this before `markFailed` so a job the system calls FAILED never has a complete

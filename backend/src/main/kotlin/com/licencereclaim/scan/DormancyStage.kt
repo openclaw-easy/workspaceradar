@@ -13,7 +13,6 @@ import com.licencereclaim.pricing.PricingEngine
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsEngine
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 
 /**
@@ -38,12 +37,17 @@ import java.time.LocalDate
  * licence changed between stages. This class fetches nothing from Google except the usage
  * reports stage 2 alone needs.
  *
- * The three saves below ([ScanResultRepository.saveActivity], `saveVerdicts`,
- * `saveSavingsLines`) are wrapped in one [Transactional] boundary: either all three commit, or
- * none do. That closes the gap a partial failure would otherwise leave -- see
- * [ScanResultRepository.deleteResults] for the other half of this guarantee, which covers a
- * failure in [ScanOrchestrator]'s own status transition *after* this method has already
- * committed successfully.
+ * Persistence is one call to [ScanResultRepository.saveScanResults], which is the transactional
+ * boundary for all three underlying writes (Task 15 fix round 3): either all three commit, or
+ * none do. That boundary deliberately does NOT live on this method -- an earlier version of
+ * this fix put `@Transactional` directly on [run], which also spans the Google fetch above and
+ * would pin a pooled database connection open for the entire scan (tens of seconds of HTTP
+ * round trips), exhausting HikariCP's pool under a handful of concurrent scans and starving the
+ * status polling the two-stage paint depends on. Fetch and compute stay outside any
+ * transaction; only the final write is wrapped, and only at the repository layer. See
+ * [ScanResultRepository.deleteResults] for the other half of the FAILED-job guarantee, which
+ * covers a failure in [ScanOrchestrator]'s own status transition *after* this method has
+ * already returned successfully.
  *
  * [ReclamationCalculator] is deliberately not itself a Spring bean: its `client` constructor
  * argument is per-job (wrapped fresh for each scan), so it is built here from the pure engines
@@ -64,7 +68,6 @@ class DormancyStage(
     private val savingsEngine: SavingsEngine,
 ) {
 
-    @Transactional
     fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate, roster: Roster): ReclamationResult {
         val calculator = ReclamationCalculator(
             client = client,
@@ -90,9 +93,6 @@ class DormancyStage(
         // verdict, no activity row and no savings line is ever written from a failed fetch.
         val result = calculator.calculate(today, config, roster)
 
-        results.saveActivity(tenant.id, job.id, result.signalsBySeat)
-        results.saveVerdicts(tenant.id, job.id, result.seats.map { it.verdict })
-
         // savings_line means one thing only -- a dormant seat's reclaimable licence line --
         // and this is the sole writer of it; RosterStage's committed-spend figure lives on
         // scan_job instead, so there is nothing here to overwrite the meaning of. Re-running
@@ -101,8 +101,13 @@ class DormancyStage(
         val dormantLicences = result.seats
             .filter { it.verdict.state == DormancyState.DORMANT }
             .flatMap { it.licences }
-        results.saveSavingsLines(
-            tenant.id, job.id, dormantLicences,
+
+        results.saveScanResults(
+            tenantId = tenant.id,
+            jobId = job.id,
+            signalsBySeat = result.signalsBySeat,
+            verdicts = result.seats.map { it.verdict },
+            lines = dormantLicences,
             realisableNow = tenant.planType != PlanType.ANNUAL_COMMITMENT,
         )
 

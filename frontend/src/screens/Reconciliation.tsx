@@ -20,30 +20,51 @@
  *     them.
  *  3. `planType` gates which of "releasable this month" / "releasable at renewal" render AT
  *     ALL -- an `ANNUAL_COMMITMENT` tenant never sees the "this month" label, not even dashed.
- *     `UNKNOWN` shows both, plus a plain invitation link -- never a gate.
+ *     `UNKNOWN` shows both, at EQUAL visual weight (fix round finding 4 -- the layout must not
+ *     pick a plan for an admin whose plan we explicitly do not know, CLAUDE.md risk 1), plus a
+ *     plain invitation link -- never a gate.
  *
  * Provenance is carried by weight and a dotted underline, never by colour (plan: "certainty is
- * not sentiment"). Only a `LIST_PRICE_ESTIMATE` figure gets `.figure--estimated` (the dotted
- * underline from `base.css`) plus an `aria-description` naming the source -- content a
- * `body.textContent` scan cannot see; assert on the attribute directly (Task 21's review left
- * this exact blind spot as a warning for this task).
+ * not sentiment"). A `LIST_PRICE_ESTIMATE` figure gets `.figure--estimated` (the dotted
+ * underline from `base.css`) plus both an `aria-description` AND a `title` naming the source --
+ * `aria-description` is ARIA 1.3 and not reliably announced by every screen reader (fix round
+ * finding 5), so `title` (also a mouse tooltip) and the visible legend below the table are not
+ * redundant, they are the fallback. Assert on `aria-description`/`title` directly rather than
+ * `body.textContent`, which cannot see either (Task 21's review left this blind spot as a
+ * warning for this task).
+ *
+ * Every figure states its currency exactly once, as a column header, rather than repeating a
+ * symbol on every row -- fix round finding 1: the DTOs carry `currency` deliberately and it was
+ * previously dropped at the render boundary. `savings.currency` wins once dormancy has run;
+ * `sessionCurrency` (the tenant's own currency, from `SessionDto`) is the stage-one fallback
+ * while `savings` is still `null`, so the unit is never a hardcoded assumption.
  */
-import type { Money, PlanType, SavingsDto } from "../api/types";
-import { formatLongDate, formatShortDate } from "../format/date";
+import type { Currency, Money, PlanType, SavingsDto } from "../api/types";
+import { formatLongDate, formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
 
 export interface ReconciliationProps {
   committedMonthly: Money | null;
   savings: SavingsDto | null;
+  /** The tenant's own currency (`SessionDto.currency`) -- the stage-one fallback for the
+   *  currency header while `savings` is still `null` and has not yet said what it priced in. */
+  sessionCurrency: Currency;
   /** Whether the dormant movement should carry the one-time write-in animation class. Defaults
    *  to `true`; `Dashboard` passes `false` under `prefers-reduced-motion: reduce`. */
   animateDormant?: boolean;
 }
 
-function sumMoney(values: Money[]): Money | null {
+const ESTIMATE_SOURCE =
+  "Estimated from Google's published list price for this SKU -- not a rate you told us you pay.";
+
+/** Sums money already known to share `currency` (the envelope's, e.g. `savings.currency`) --
+ *  fix round finding 7: this must not infer the currency from whichever input happens to be
+ *  first, which would silently disagree with the envelope if an individual entry's currency
+ *  were ever wrong. */
+function sumMoney(currency: Currency, values: Money[]): Money | null {
   if (values.length === 0) return null;
   const minorUnits = values.reduce((total, value) => total + value.minorUnits, 0);
-  return { minorUnits, currency: values[0].currency };
+  return { minorUnits, currency };
 }
 
 function showsThisMonth(planType: PlanType): boolean {
@@ -54,10 +75,17 @@ function showsAtRenewal(planType: PlanType): boolean {
   return planType !== "FLEXIBLE";
 }
 
-function Reconciliation({ committedMonthly, savings, animateDormant = true }: ReconciliationProps) {
+function Reconciliation({
+  committedMonthly,
+  savings,
+  sessionCurrency,
+  animateDormant = true,
+}: ReconciliationProps) {
   const rowClass = (...parts: Array<string | false>): string =>
     ["dashboard__reconciliation__row", ...parts].filter(Boolean).join(" ");
   const dormantAnimationClass = animateDormant ? "dashboard__reconciliation__row--write-in" : false;
+
+  const currency = savings?.currency ?? sessionCurrency;
 
   const totalSeats = savings
     ? savings.dormantSeatCount + savings.activeSeatCount + savings.unknownSeatCount
@@ -65,15 +93,26 @@ function Reconciliation({ committedMonthly, savings, animateDormant = true }: Re
   const declared = savings?.byProvenance.ADMIN_DECLARED ?? null;
   const listPrice = savings?.byProvenance.LIST_PRICE_ESTIMATE ?? null;
   const dormantTotal = savings
-    ? sumMoney([declared, listPrice].filter((money): money is Money => money !== null))
+    ? sumMoney(savings.currency, [declared, listPrice].filter((money): money is Money => money !== null))
     : null;
 
   const thisMonth = savings !== null && showsThisMonth(savings.planType);
   const atRenewal = savings !== null && showsAtRenewal(savings.planType);
+  // Both branches true only for an UNKNOWN plan -- that is the one case the two rows must read
+  // as equally weighted, neither one demoted to a "sub" row under the other.
+  const equalWeight = thisMonth && atRenewal;
 
   return (
     <div className="dashboard__reconciliation-wrap">
       <table className="dashboard__reconciliation" aria-label="Savings reconciliation">
+        <thead>
+          <tr>
+            <th scope="col" className="dashboard__reconciliation__label" />
+            <th scope="col" className="dashboard__reconciliation__currency">
+              {currency}
+            </th>
+          </tr>
+        </thead>
         <tbody>
           <tr className={rowClass()}>
             <th scope="row" className="dashboard__reconciliation__label">
@@ -111,7 +150,8 @@ function Reconciliation({ committedMonthly, savings, animateDormant = true }: Re
                   </th>
                   <td
                     className="dashboard__reconciliation__value figure figure--estimated"
-                    aria-description="Estimated from Google's published list price for this SKU -- not a rate you told us you pay."
+                    aria-description={ESTIMATE_SOURCE}
+                    title={ESTIMATE_SOURCE}
                   >
                     {formatMoney(listPrice)}
                   </td>
@@ -148,8 +188,8 @@ function Reconciliation({ committedMonthly, savings, animateDormant = true }: Re
               {atRenewal && (
                 <tr
                   className={rowClass(
-                    thisMonth
-                      ? "dashboard__reconciliation__row--sub"
+                    equalWeight
+                      ? "dashboard__reconciliation__row--total"
                       : "dashboard__reconciliation__row--rule-top dashboard__reconciliation__row--total",
                     dormantAnimationClass,
                   )}
@@ -185,14 +225,23 @@ function Reconciliation({ committedMonthly, savings, animateDormant = true }: Re
         </p>
       )}
 
+      {listPrice !== null && (
+        <p className="dashboard__reconciliation__legend">
+          Figures with a dotted underline (like the one above) are estimated from Google's
+          published list price, not a rate you declared.
+        </p>
+      )}
+
       {savings && (
         <p
           className="dashboard__reconciliation__caption"
           data-scan-status={savings.status}
           data-snapshot-date={savings.snapshotDate ?? ""}
           data-degraded-verdict-count={savings.degradedVerdictCount}
+          data-priced-at={savings.pricedAt ?? ""}
         >
           {savings.snapshotDate ? `Measured ${formatShortDate(savings.snapshotDate)}` : "Not yet measured"}
+          {savings.pricedAt ? ` · priced ${formatShortDateTime(savings.pricedAt)}` : ""}
         </p>
       )}
     </div>

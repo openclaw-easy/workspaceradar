@@ -46,6 +46,19 @@
   vertical-align: baseline;
 }
 
+/*
+ * The currency unit, stated once as a column header rather than repeated as a symbol on every
+ * row (fix round finding 1) -- a KPI card repeats a symbol per figure; a statement names its
+ * unit once.
+ */
+.dashboard__reconciliation__currency {
+  text-align: right;
+  font-weight: 400;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
+  padding-block-end: 0.3em;
+}
+
 .dashboard__reconciliation__row--sub .dashboard__reconciliation__label,
 .dashboard__reconciliation__row--sub .dashboard__reconciliation__value {
   color: var(--ink-muted);
@@ -94,10 +107,31 @@
 }
 
 .dashboard__reconciliation__caption,
-.dashboard__reconciliation__invite {
+.dashboard__reconciliation__invite,
+.dashboard__reconciliation__legend {
   margin-block-start: 0.75em;
   font-size: var(--step--1);
   color: var(--ink-muted);
+}
+
+/*
+ * Reconnect link, shown when the poller reports the session expired mid-scan. Styled like
+ * Connect's own action so returning to that flow reads as the same action, not a new one.
+ */
+.dashboard__reconnect {
+  display: inline-block;
+  margin-block-start: var(--step-1);
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-decoration: none;
+  font-weight: 500;
+  padding-block: 0.75em;
+  padding-inline: 1.5em;
+  border-radius: 0.25em;
+}
+
+.dashboard__reconnect:hover {
+  opacity: 0.9;
 }
 
 /*

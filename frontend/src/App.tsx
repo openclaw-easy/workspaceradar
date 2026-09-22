@@ -39,7 +39,7 @@ function App() {
 
   if (state.kind === "loading") return null;
   if (state.kind === "unauthenticated") return <Connect />;
-  return <Dashboard />;
+  return <Dashboard sessionCurrency={state.session.currency} />;
 }
 
 export default App;

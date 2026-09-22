@@ -435,3 +435,66 @@ That last assertion is Rule 8 at the UI: no control in V1 may imply removal.
 - The drawer distinguishes "no activity in this report" from "this report was never fetched".
 - No control anywhere implies removal.
 - The connect screen answers the Admin-console objection on the page.
+
+---
+
+## Task 26: Coverage instrumentation and gap closure
+
+Added after the batch began, because the release goal requires **>80% test coverage** and neither build measures it today.
+
+**Files:**
+- Modify: `backend/build.gradle.kts` (JaCoCo)
+- Modify: `frontend/package.json`, `frontend/vite.config.ts` (`@vitest/coverage-v8`)
+- Create/modify: tests closing whatever real gaps the measurement exposes
+
+**The threshold must fail the build, not decorate a report.** A number nobody enforces is a number in a log.
+
+- Backend: the `jacoco` plugin, `jacocoTestReport` wired to run after `test`, and `jacocoTestCoverageVerification` with a **0.80 line-coverage minimum**, run as part of `check`.
+- Frontend: `@vitest/coverage-v8` with `coverage.thresholds` at **80** for lines, functions, branches and statements, so `npm test -- --run --coverage` exits non-zero below them.
+
+**Exclusions are a judgement, and each one must be justified in the report.** Legitimate: generated sources, `main()` entry points, pure data classes with no logic, `*.css`. Not legitimate: a file that is hard to test, or a file whose tests were never written. If a genuine gap needs excluding, say so explicitly rather than hiding it in a glob — an exclusion list is where a coverage number goes to become a lie.
+
+- [ ] **Step 1: Measure before changing anything.** Run both suites with coverage and record the real numbers per module in the report. This is the baseline; do not skip straight to fixing.
+
+- [ ] **Step 2: Read the gaps before writing tests.** For each file below 80%, decide which of three it is:
+  1. **Genuinely untested behaviour** → write the test.
+  2. **Unreachable or trivial** (a data class, a `main`) → exclude, with the reason named.
+  3. **Tested indirectly but not attributed** (e.g. exercised only through an HTTP test) → usually fine; note it.
+
+- [ ] **Step 3: Write the tests the gaps justify.** Every test must assert real behaviour. **Do not write a test whose only purpose is to execute a line.** If reaching 80% would require tests that assert nothing meaningful, stop and report that — a padded suite is worse than an honest 78%, because it makes the number stop meaning anything.
+
+- [ ] **Step 4: Turn the thresholds on**, confirm both builds fail when set to 95 and pass at 80, and report both outputs. A threshold that has never been observed failing is not known to work.
+
+- [ ] **Step 5: Commit.**
+
+---
+
+## Task 27: Release readiness — run the whole thing
+
+"Fully functional" means observed, not inferred from a green suite.
+
+**Files:** `README.md` (how to run it), `docker-compose.yml` (Postgres for local dev)
+
+- [ ] **Step 1: Bring up Postgres and boot the backend.** Confirm Flyway applies the migration, every table is created, and the app starts. *(Verified once already during Batch 3 against master: 12 tables, Tomcat up in ~2s.)*
+
+- [ ] **Step 2: Verify the OAuth entry point on the wire.** `GET /oauth2/authorize` must 302 to `accounts.google.com` carrying exactly the six sensitive scopes, `access_type=offline`, `prompt=consent`, and **zero** restricted content scopes. *(Verified once already; re-confirm on the final code, since this is the check that keeps annual CASA cost at zero.)*
+
+- [ ] **Step 3: Build the frontend for production** (`npm run build`) and confirm it serves, with the dev proxy documented for local use.
+
+- [ ] **Step 4: Drive the whole path against the fixture** — session → scan → the two-stage paint → seats → the evidence drawer → CSV. Record what you saw at each step. If a step cannot be driven without real Google credentials, say which and why, rather than claiming it works.
+
+- [ ] **Step 5: Write `README.md`** — prerequisites, how to run backend and frontend, the environment variables and what happens without them, and **the two things that are not done**: `sku_price` has no seed data, and the parked reaper race. A release note that omits known gaps is a marketing document.
+
+- [ ] **Step 6: Commit.**
+
+---
+
+## Batch 3 done when
+
+- Both suites green; **line coverage above 80% on both**, enforced by the build.
+- A `null` money value renders as an em dash and never as `0.00`.
+- A `PARTIAL` scan carries its qualifier on every surface showing money.
+- An `ANNUAL_COMMITMENT` tenant is never offered a releasable-this-month figure.
+- The drawer distinguishes "no activity in this report" from "this report was never fetched".
+- No control anywhere implies removal.
+- The backend boots, the frontend builds, and the authorize redirect carries no restricted scope.

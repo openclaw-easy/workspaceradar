@@ -59,7 +59,8 @@ class SavingsController(
         val licencesBySeat = results.savingsLines(tenantId, id).groupBy { it.seatId }
         val seats = verdicts.map { SeatSavings(it, licencesBySeat[it.seatId].orEmpty()) }
         val summary = savingsEngine.summarise(seats, tenant.planType, tenant.renewalDate, tenant.currency)
+        val pricedAt = results.maxPricedAt(tenantId, id)
 
-        return ResponseEntity.ok(SavingsDto.from(job, summary, degradedCount))
+        return ResponseEntity.ok(SavingsDto.from(job, summary, degradedCount, pricedAt))
     }
 }

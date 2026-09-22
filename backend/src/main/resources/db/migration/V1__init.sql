@@ -139,6 +139,11 @@ create table savings_line (
     currency             char(3) not null,
     price_provenance     text    not null,
     realisable_now       boolean not null,
+    -- Task 19: when this line was (re)computed. Defaulted rather than caller-supplied -- every
+    -- insert (initial scan or SavingsRecomputeService's delete-then-insert on a price override)
+    -- gets a fresh timestamp with no extra plumbing, which is what lets a dashboard left open
+    -- across an override tell a recomputed figure from a stale one via SavingsDto.pricedAt.
+    priced_at            timestamptz not null default now(),
     primary key (scan_job_id, seat_id, sku_id),
     constraint savings_provenance_ck check (price_provenance in ('ADMIN_DECLARED','LIST_PRICE_ESTIMATE','UNPRICED')),
     -- An amount is present exactly when the licence is priced. Mirrors PricedLicence's

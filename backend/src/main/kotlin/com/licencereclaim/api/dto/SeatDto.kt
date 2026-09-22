@@ -87,3 +87,49 @@ data class SeatPageDto(
     val totalCount: Int,
     val seats: List<SeatDto>,
 )
+
+/**
+ * One row of `GET /api/v1/seats/{id}/signals` -- Rule 9's evidence drawer (Task 19). [sampled]
+ * and [fetched] are deliberately two separate booleans, not one: a date the scan intended to
+ * sample but never actually retrieved (a persistent 429/5xx dropped after retries -- see
+ * [com.licencereclaim.scan.ReclamationCalculator.calculate]) must never render the same as a
+ * date that was retrieved and genuinely showed no interaction. Collapsing them back into one
+ * flag, or folding the distinction into [lastActiveAt] alone (e.g. treating both cases as
+ * simply "null"), is exactly the mistake this type exists to prevent -- "absence of data is not
+ * absence of activity" is the product's governing rule
+ * ([com.licencereclaim.dormancy.DormancyEngine]'s own KDoc), and the API boundary is where a
+ * client last has the chance to honour it.
+ *
+ * A row with `sampled = true, fetched = false` carries no real [signalKey] -- nothing was ever
+ * retrieved for it -- so [signalKey] is a placeholder in that case
+ * ([com.licencereclaim.api.SeatController]'s `NOT_FETCHED_SIGNAL_KEY`), kept non-null only so
+ * this type never has to distinguish "no signal key" from "absent field" on the wire. A client
+ * must key off [fetched], never [signalKey], to tell the two cases apart.
+ */
+data class SignalDto(
+    val signalKey: String,
+    val reportDate: LocalDate,
+    val lastActiveAt: Instant?,
+    val sampled: Boolean,
+    val fetched: Boolean,
+)
+
+/**
+ * `GET /api/v1/seats/{id}/signals` (Task 19) -- the full per-seat evidence trail behind one
+ * verdict: every date the scan sampled, whether it was actually fetched, and what (if
+ * anything) each fetched date showed for this seat. The verdict summary fields
+ * ([state]/[confidence]/[daysInactive]/[lastActivityAt]/[determiningSignal]) mirror
+ * [com.licencereclaim.dormancy.DormancyVerdict] so a client never has to reconcile this
+ * response against a separately-fetched seat row to know what the verdict actually was.
+ */
+data class SeatSignalsDto(
+    val seatId: UUID,
+    val jobId: UUID,
+    val primaryEmail: String,
+    val state: DormancyState,
+    val confidence: Confidence,
+    val daysInactive: Int?,
+    val lastActivityAt: Instant?,
+    val determiningSignal: String?,
+    val signals: List<SignalDto>,
+)

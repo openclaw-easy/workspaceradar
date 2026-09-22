@@ -22,7 +22,9 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -71,6 +73,10 @@ class ApiTest(
 
     private fun anySeatId(tenantId: UUID): UUID =
         jdbc.sql("select id from seat where tenant_id = ? limit 1").param(tenantId).query(UUID::class.java).single()
+
+    private fun seatIdByEmailPrefix(tenantId: UUID, prefix: String): UUID =
+        jdbc.sql("select id from seat where tenant_id = ? and primary_email like ? limit 1")
+            .params(tenantId, "$prefix%").query(UUID::class.java).single()
 
     /**
      * The two `POST /api/v1/scans` tests below exercise the real async path
@@ -543,6 +549,122 @@ class ApiTest(
             .andExpect { status { isNotFound() } }
     }
 
+    // ---- GET seats/{id}/signals (Task 19) ----
+
+    @Test
+    fun `the signals endpoint returns this seat's own activity signals`() {
+        val (tenantId, jobId) = runFixtureScan("signals")
+        val dormantSeatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
+
+        mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.jobId") { value(jobId.toString()) }
+                jsonPath("$.state") { value("DORMANT") }
+                jsonPath("$.signals") { isNotEmpty() }
+                jsonPath("$.signals[0].signalKey") { exists() }
+                jsonPath("$.signals[0].sampled") { value(true) }
+                jsonPath("$.signals[0].fetched") { value(true) }
+            }
+    }
+
+    @Test
+    fun `tenant B gets 404 for tenant A's seat signals`() {
+        val (tenantId, _) = runFixtureScan("signals-cross-a")
+        val seatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
+        val tenantB = tenants.create("C-signals-cross-b", "signals-cross-b.test")
+
+        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `signals for an unknown seat id is 404`() {
+        val tenant = tenants.create("C-signals-unknown", "signals-unknown.test")
+        mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    /**
+     * The point of the whole endpoint: a date the pipeline sampled but never actually fetched
+     * must never be mistaken for a fetched date that simply showed no interaction. Built the
+     * same way [ScanOrchestratorTest][com.licencereclaim.scan.ScanOrchestratorTest]'s and this
+     * file's own PARTIAL tests are -- a [FakeGoogleWorkspaceClient] whose `availableDates`
+     * drops one sample date, so every seat's report for that date comes back empty rather than
+     * missing outright.
+     */
+    @Test
+    fun `a sampled-but-unfetched date appears as fetched = false, not as a fetched date with no activity`() {
+        seedPrices()
+        val tenant = tenants.create("C-signals-partial", "signals-partial.test")
+
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
+            FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
+        }
+        val missingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val available = FixtureDomain.sampleDates.toSet() - missingDate
+        val degraded = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = usageByDate, availableDates = available,
+        )
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+
+        val dormantSeatId = seatIdByEmailPrefix(tenant.id, "bs-dormant-")
+
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isOk() } }
+            .andReturn()
+
+        val signals = objectMapper.readTree(result.response.contentAsString)["signals"].toList()
+        val missingRows = signals.filter { it["reportDate"].asText() == missingDate.toString() }
+        assertThat(missingRows).hasSize(1)
+        val missingRow = missingRows.single()
+        assertThat(missingRow["sampled"].asBoolean()).isTrue()
+        assertThat(missingRow["fetched"].asBoolean()).isFalse()
+        assertThat(missingRow["lastActiveAt"].isNull).isTrue()
+
+        val fetchedRows = signals.filter { it["reportDate"].asText() != missingDate.toString() }
+        assertThat(fetchedRows).isNotEmpty()
+        assertThat(fetchedRows).allSatisfy { assertThat(it["fetched"].asBoolean()).isTrue() }
+    }
+
+    // ---- GET scans/{id}/savings pricedAt (Task 19) ----
+
+    @Test
+    fun `the savings response carries when it was priced`() {
+        val (tenantId, jobId) = runFixtureScan("priced-at")
+
+        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.pricedAt") { exists() }
+            }
+    }
+
+    @Test
+    fun `a price override moves pricedAt forward`() {
+        val (tenantId, jobId) = runFixtureScan("priced-at-override")
+
+        val before = mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }.andReturn()
+        val beforePricedAt = Instant.parse(objectMapper.readTree(before.response.contentAsString)["pricedAt"].asText())
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        val after = mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }.andReturn()
+        val afterPricedAt = Instant.parse(objectMapper.readTree(after.response.contentAsString)["pricedAt"].asText())
+
+        assertThat(afterPricedAt).isAfter(beforePricedAt)
+    }
+
     // ---- stale session (finding 4) ----
 
     /**
@@ -569,6 +691,8 @@ class ApiTest(
         mockMvc.get("/api/v1/scans/$randomJobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
         mockMvc.get("/api/v1/seats/$randomSeatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+            .andExpect { status { isUnauthorized() } }
+        mockMvc.get("/api/v1/seats/$randomSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
     }
 }

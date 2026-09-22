@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.sql.Date
 import java.sql.Timestamp
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -224,6 +225,56 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             )
         }.list()
 
+    /** Most recent `priced_at` across [jobId]'s `savings_line` rows -- null when the job has
+     *  none yet (QUEUED/ROSTER_READY, or a COMPLETE/PARTIAL job whose dormant seats produced
+     *  zero savings lines). Surfaces on [com.licencereclaim.api.dto.SavingsDto.pricedAt] so a
+     *  dashboard left open across a price override
+     *  ([com.licencereclaim.scan.SavingsRecomputeService]) can tell a recomputed figure from a
+     *  stale one. Every recompute replaces the job's entire `savings_line` set (delete-then-
+     *  insert -- see [saveSavingsLines]), so every row's `priced_at` -- and therefore this max
+     *  -- moves forward on every override, whether or not it touched the seat/SKU in question. */
+    fun maxPricedAt(tenantId: UUID, jobId: UUID): Instant? =
+        jdbc.sql("select max(priced_at) as max_priced_at from savings_line where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId)
+            .query { rs, _ -> rs.getTimestamp("max_priced_at")?.toInstant() }
+            .list()
+            .firstOrNull()
+
+    /**
+     * This seat's own `seat_activity` rows for [jobId] -- the reader behind
+     * `GET /api/v1/seats/{id}/signals` (Rule 9's evidence drawer, Task 19). Batch 2 left
+     * `seat_activity` write-only; this is what ends that.
+     *
+     * Joined to `dormancy_verdict` so a row is only ever returned for a seat this job actually
+     * judged -- [saveScanResults] writes both tables in the same transaction, so in practice
+     * the two never diverge, but the join makes that invariant explicit rather than assumed.
+     *
+     * `seat_activity` holds a row only for a `(seat, date)` pair the pipeline actually fetched
+     * and where the seat appeared in that report (see
+     * [com.licencereclaim.scan.ReclamationCalculator]'s `fetched` set and
+     * [com.licencereclaim.google.ActivitySignalMapper.map]) -- a sampled date with no rows here
+     * is therefore never fetched, or fetched but this seat was absent from it. Reconciling that
+     * against the job's full sample-date set, and rendering the gap honestly as `fetched =
+     * false` rather than as a fetched-but-empty date, is
+     * [com.licencereclaim.api.SeatController.signalsForSeat]'s job, not this method's -- it
+     * returns exactly the rows that exist, ordered by `report_date, signal_key`.
+     */
+    fun signalsForSeat(tenantId: UUID, seatId: UUID, jobId: UUID): List<SeatSignalRow> =
+        jdbc.sql(
+            """select sa.signal_key, sa.report_date, sa.last_active_at
+               from seat_activity sa
+               join dormancy_verdict dv
+                 on dv.tenant_id = sa.tenant_id and dv.scan_job_id = sa.scan_job_id and dv.seat_id = sa.seat_id
+               where sa.tenant_id = ? and sa.scan_job_id = ? and sa.seat_id = ?
+               order by sa.report_date, sa.signal_key""",
+        ).params(tenantId, jobId, seatId).query { rs, _ ->
+            SeatSignalRow(
+                signalKey = rs.getString("signal_key"),
+                reportDate = rs.getDate("report_date").toLocalDate(),
+                lastActiveAt = rs.getTimestamp("last_active_at")?.toInstant(),
+            )
+        }.list()
+
     /**
      * The most recent job for which this seat carries a dormancy verdict -- i.e. the run that
      * actually judged this seat, as opposed to [ScanJobRepository.latest] which is the most
@@ -382,3 +433,8 @@ data class SeatRow(
      *  [provenance] being null for that case -- there is nothing to have omitted. */
     val unpricedSkuCount: Int,
 )
+
+/** One `seat_activity` row, as [ScanResultRepository.signalsForSeat] reads it back. [lastActiveAt]
+ *  null means the report covered this seat but showed no interaction -- see [ActivitySignal]'s
+ *  own KDoc; the same meaning carries through unchanged from write to read. */
+data class SeatSignalRow(val signalKey: String, val reportDate: LocalDate, val lastActiveAt: Instant?)

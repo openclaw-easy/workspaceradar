@@ -41,8 +41,8 @@ create table scan_job (
     -- Task 19 fix round 2: the facts ReclamationCalculator.calculate actually computed --
     -- which dates it sampled and which it actually fetched -- persisted rather than left for
     -- a reader to re-derive or infer. Nullable because they do not exist until the dormancy
-    -- stage completes (written alongside markFinished, from the same ReclamationResult; see
-    -- ScanJobRepository.saveSampleDates). Without this, GET /api/v1/seats/{id}/signals had to
+    -- stage completes (written from the same ReclamationResult inside the verdicts transaction;
+    -- see ScanResultRepository.saveScanResults). Without this, GET /api/v1/seats/{id}/signals had to
     -- (a) re-derive sampled dates from ReclamationCalculator.sampleDates, which only stays
     -- correct for a historical job as long as that formula never changes, and (b) infer
     -- "fetched" from seat_activity row presence, which is wrong for any seat a fetched report

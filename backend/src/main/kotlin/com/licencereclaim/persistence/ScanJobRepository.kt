@@ -236,7 +236,8 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
     /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
      *  when the column itself is null (see [ScanJob.sampledDates]/[ScanJob.fetchedDates]'s own
      *  KDoc for when that is). [java.sql.Array.getArray] hands back `Array<java.sql.Date>` for
-     *  a `date[]` column, mirroring [Date.valueOf] used to write it in [saveSampleDates]. */
+     *  a `date[]` column, mirroring [Date.valueOf] used to write it in
+     *  [com.licencereclaim.persistence.ScanResultRepository.saveSampleDates]. */
     private fun readDateArray(rs: java.sql.ResultSet, column: String): List<LocalDate>? {
         val array = rs.getArray(column) ?: return null
         @Suppress("UNCHECKED_CAST")

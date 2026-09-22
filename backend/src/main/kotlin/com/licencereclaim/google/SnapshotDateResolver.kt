@@ -8,7 +8,7 @@ class NoUsageDataException(message: String) : RuntimeException(message)
 /**
  * Finds the freshest date for which Google actually has usage data.
  *
- * Usage reports lag 1-5 days (Accounts) and 1-3 days (Gmail/Drive/Calendar), so the freshest
+ * Usage reports lag 1-5 days (Accounts) and 1-3 days (Gmail/Drive), so the freshest
  * usable date is never today. Asking for a date whose data has not landed returns an empty
  * report, and an empty report would make every seat look dormant -- so exhausting the search
  * is a hard failure, not a result.

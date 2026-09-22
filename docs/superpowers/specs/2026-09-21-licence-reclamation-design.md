@@ -170,10 +170,17 @@ scan_job(
   usage_snapshot_date date, threshold_days int,
   started_at, roster_ready_at, finished_at, error_code, error_detail)
 
+-- AMENDED 2026-09-22. A seat's identity is stable across scans: `ReclamationCalculator`
+-- derives its id deterministically from the Google user id, so a scan-job-scoped `seat`
+-- row would collide on the primary key the second time a tenant is scanned. Identity
+-- therefore lives here and per-scan truth lives in the scan-scoped tables below.
 seat(
-  id uuid pk, tenant_id, scan_job_id, google_user_id, primary_email,
-  suspended bool, archived bool, org_unit_path text,
-  creation_time timestamptz, last_login_time timestamptz)
+  id uuid pk,                       -- deterministic: UUID v3 of "google-user:<googleUserId>"
+  tenant_id uuid fk, google_user_id text, primary_email text,
+  suspended bool, archived bool, org_unit_path text,   -- CURRENT values, upserted each scan
+  creation_time timestamptz, last_login_time timestamptz,
+  first_seen_at timestamptz, last_seen_at timestamptz,
+  unique (tenant_id, google_user_id))
 
 seat_licence(id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name)
 
@@ -207,6 +214,14 @@ scan_evidence(                      -- Rule 9
   id, scan_job_id, api text, endpoint text, request_params jsonb,
   response_body jsonb, http_status int, fetched_at timestamptz)
 ```
+
+**Seat identity vs. per-scan truth (amendment, 2026-09-22).** `seat` holds *who* a seat is and
+its current attributes; every fact that was true only of one scan stays in `seat_licence`,
+`seat_activity`, `dormancy_verdict` and `savings_line`, each keyed by `(scan_job_id, seat_id)`.
+Nothing is lost by upserting the mutable columns: `dormancy_verdict.suspended` already preserves
+the scan-time suspension state, and `seat_licence` already records the SKU held during that scan.
+The upside is that seat history across scans becomes queryable — "this seat has been dormant for
+three consecutive scans" is a join, not a migration.
 
 `scan_evidence` is what makes a demo figure traceable. It is retained 30 days then pruned,
 and is never exposed across tenants.
@@ -368,9 +383,16 @@ asserted by test. No content scopes, ever, without an explicit decision (Rule 1)
 
 ## 14. Known risks carried forward
 
-1. **Drive/Calendar/Meet parameter names are unverified.** First implementation task is a
-   live discovery check. Signals are configuration, so a wrong name degrades one signal
-   rather than breaking the engine.
+1. ~~**Drive/Calendar/Meet parameter names are unverified.**~~ **CLOSED 2026-09-22**, verified
+   against Google's published user-usage parameter reference without needing a test domain:
+   - `drive:timestamp_last_active_usage` is **correct** as written.
+   - **Calendar and Meet are not user-usage application types at all.** The user usage report has
+     exactly six: Accounts, Chat, Classroom, Drive/Docs, Gmail, Google+. The `calendar:` and
+     `meet:` prefixes exist only on the *customer* usage report, so the `calendar:` key that was
+     in `DEFAULT_SIGNALS` would have been rejected and, being sent in the same request as the
+     valid keys, would likely have failed every scan outright. Removed; `drive:num_items_created`
+     added in its place.
+   - Chat and Classroom are valid application types and remain available if more signal is wanted.
 2. **No test domain.** The fake client is the whole safety net until real credentials are
    pointed at a live tenant; the first real connect may surface shape mismatches.
 3. **List prices drift.** `sku_price` needs a maintenance routine before launch, and the

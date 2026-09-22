@@ -16,9 +16,9 @@ data class CountSignal(override val key: String) : SignalSpec
 /**
  * Turns raw usage-report parameters into activity signals.
  *
- * Signal keys are data, not hardcoded strings, because the Drive/Calendar/Meet parameter
- * names are unverified against the live API (spec section 14). A wrong key yields no signal
- * and degrades accuracy; it cannot crash a scan.
+ * Signal keys are data, not hardcoded strings, so a key that Google rejects degrades one
+ * signal rather than breaking a scan. Every key below was verified against Google's published
+ * user-usage parameter reference on 2026-09-22 (spec section 14, risk 1 -- now closed).
  */
 class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS) {
 
@@ -43,9 +43,12 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
 
     companion object {
         /**
-         * Accounts and Gmail keys are confirmed against Google's published reference.
-         * The Drive/Calendar/Meet keys are UNVERIFIED -- confirm via live API discovery
-         * before relying on them (spec section 14, risk 1).
+         * Verified 2026-09-22 against Google's user-usage parameter reference.
+         *
+         * The user usage report has exactly six application types: Accounts, Chat, Classroom,
+         * Drive/Docs, Gmail and Google+. Calendar and Meet are NOT among them -- those prefixes
+         * exist only on the CUSTOMER usage report, so a `calendar:` parameter here is rejected
+         * and would fail the whole request. Chat and Classroom are valid but not yet used.
          */
         val DEFAULT_SIGNALS: List<SignalSpec> = listOf(
             TimestampSignal("accounts:last_login_time"),
@@ -53,7 +56,7 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
             CountSignal("gmail:num_emails_sent"),
             CountSignal("gmail:num_emails_received"),
             TimestampSignal("drive:timestamp_last_active_usage"),
-            TimestampSignal("calendar:timestamp_last_interaction"),
+            CountSignal("drive:num_items_created"),
         )
     }
 }

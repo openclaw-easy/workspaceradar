@@ -33,6 +33,15 @@ data class ReclamationResult(
     val fetchedDates: Set<LocalDate>,
     val seats: List<SeatSavings>,
     val summary: SavingsSummary,
+    /**
+     * Per-seat activity signals keyed by seat id (Task 15). [ReclamationCalculator] already
+     * builds these internally, keyed by Google user id, to construct each [SeatActivityInput]
+     * -- but discarded them once the verdict was produced. The dormancy stage needs to persist
+     * `seat_activity` rows, and re-deriving or re-fetching the signals to do so would either
+     * duplicate this method's mapping logic or hit Google a second time for data already in
+     * hand. Carrying the map that already exists here is the smaller change.
+     */
+    val signalsBySeat: Map<UUID, List<ActivitySignal>>,
 )
 
 /**
@@ -70,15 +79,18 @@ class ReclamationCalculator(
         }
 
         val licencesByUser = client.listLicenceAssignments().groupBy { it.userId }
+        val signalsBySeat = mutableMapOf<UUID, List<ActivitySignal>>()
 
         val seats = client.listUsers().map { user ->
             val seatId = seatIdFor(config.tenantId, user.id)
+            val signals = signalsByUser[user.id].orEmpty()
+            signalsBySeat[seatId] = signals
             val verdict = dormancyEngine.judge(
                 SeatActivityInput(
                     seatId = seatId,
                     createdAt = user.creationTime,
                     suspended = user.suspended,
-                    signals = signalsByUser[user.id].orEmpty(),
+                    signals = signals,
                     sampledDates = sampled.toSet(),
                     fetchedDates = fetched,
                     presentInAnyReport = user.id in present,
@@ -98,6 +110,7 @@ class ReclamationCalculator(
             fetchedDates = fetched,
             seats = seats,
             summary = savingsEngine.summarise(seats, config.planType, config.renewalDate, config.currency),
+            signalsBySeat = signalsBySeat,
         )
     }
 

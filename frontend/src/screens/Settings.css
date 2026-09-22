@@ -88,12 +88,6 @@
   color: var(--ink);
 }
 
-.settings__current {
-  margin-block-start: 0.75em;
-  font-size: var(--step--1);
-  color: var(--ink-muted);
-}
-
 .settings__provenance-current {
   cursor: help;
 }

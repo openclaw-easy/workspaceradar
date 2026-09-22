@@ -1,0 +1,112 @@
+/*
+ * Dashboard screen. The reconciliation is the one bold element -- everything else here (the
+ * state copy, the caption, the invitation link) stays quiet and disciplined, per the plan's
+ * "design system" section. No card, no shadow, no gradient.
+ *
+ * All colour and spacing values come from `src/styles/tokens.css` -- no hex literals here.
+ * `.figure`/`.figure--estimated` are defined once in `base.css` and reused as-is.
+ */
+
+.dashboard {
+  max-inline-size: var(--measure);
+  margin-inline: auto;
+  padding-block: var(--step-3) var(--step-2);
+  padding-inline: var(--step-0);
+}
+
+.dashboard__stage-note {
+  margin-block-start: var(--step-1);
+  color: var(--ink-muted);
+}
+
+.dashboard__notice {
+  margin-block-start: var(--step-1);
+}
+
+.dashboard__reconciliation-wrap {
+  margin-block-start: var(--step-2);
+}
+
+.dashboard__reconciliation {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dashboard__reconciliation__label {
+  text-align: left;
+  font-weight: 400;
+  padding-block: 0.45em;
+  padding-inline-end: 1em;
+  vertical-align: baseline;
+}
+
+.dashboard__reconciliation__value {
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+
+.dashboard__reconciliation__row--sub .dashboard__reconciliation__label,
+.dashboard__reconciliation__row--sub .dashboard__reconciliation__value {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.dashboard__reconciliation__row--sub .dashboard__reconciliation__label {
+  padding-inline-start: 1.5em;
+}
+
+.dashboard__reconciliation__row--rule-top > * {
+  border-block-start: 1px solid var(--hairline);
+  padding-block-start: 0.6em;
+}
+
+.dashboard__reconciliation__row--total .dashboard__reconciliation__label,
+.dashboard__reconciliation__row--total .dashboard__reconciliation__value {
+  font-weight: 600;
+}
+
+/*
+ * The two-stage paint's one orchestrated moment: the dormant movement writes in beneath the
+ * committed-spend row that is already on screen. `Reconciliation` only applies this class when
+ * `animateDormant` is true (Dashboard sets it false under `prefers-reduced-motion: reduce`), and
+ * `base.css`'s global reduced-motion rule collapses the duration to near-zero regardless, as a
+ * second line of defence.
+ */
+/*
+ * Self-review trim: an earlier version paired this fade with a `translateY` rise -- a
+ * fade-and-slide-up, which is exactly the generic template tell the plan's "What to avoid"
+ * section names ("No fade-and-slide-up on every section"). Scoping it to one element doesn't
+ * change what it reads as. A plain fade still satisfies "writes in" without importing that
+ * tell, and keeps the boldness in the reconciliation's structure, not in a motion flourish.
+ */
+@keyframes dashboard-write-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.dashboard__reconciliation__row--write-in {
+  animation: dashboard-write-in 280ms ease-out;
+}
+
+.dashboard__reconciliation__caption,
+.dashboard__reconciliation__invite {
+  margin-block-start: 0.75em;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
+}
+
+/*
+ * The PARTIAL under-evidenced note. Text carries the meaning; the border is a supplementary,
+ * non-colour-sole reinforcement of a state that legitimately IS an alarm (degraded evidence),
+ * unlike an estimate, which is a caveat and gets the dotted underline instead (see base.css).
+ */
+.dashboard__reconciliation__partial-note {
+  margin-block-start: 0.75em;
+  padding-inline-start: 0.75em;
+  border-inline-start: 3px solid var(--alert);
+}

@@ -1,16 +1,45 @@
 /**
- * Placeholder root component. Task 20 builds the scaffold, design tokens, money formatter and
- * typed API client only -- the connect screen, reconciliation and drawer are later tasks in the
- * batch plan (docs/superpowers/plans/2026-09-22-batch3-frontend.md). This renders just enough
- * to prove `tokens.css`/`base.css` are wired up and the app boots.
+ * Root component. A small state machine on the session response -- no router library, per the
+ * Task 22 brief: unauthenticated -> Connect; authenticated -> Dashboard. Task 21 flagged this
+ * routing as unwired; this closes it.
  */
+import { useEffect, useState } from "react";
+import { fetchJson } from "./api/client";
+import type { SessionDto } from "./api/types";
+import Connect from "./screens/Connect";
+import Dashboard from "./screens/Dashboard";
+
+type SessionState =
+  | { kind: "loading" }
+  | { kind: "unauthenticated" }
+  | { kind: "authenticated"; session: SessionDto };
+
 function App() {
-  return (
-    <main>
-      <h1>Licence Reclamation</h1>
-      <p>Frontend scaffold -- dashboard lands in a later task.</p>
-    </main>
-  )
+  const [state, setState] = useState<SessionState>({ kind: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchJson<SessionDto>("/api/v1/session").then((result) => {
+      if (cancelled) return;
+      if (result.kind === "ok") {
+        setState({ kind: "authenticated", session: result.value });
+      } else {
+        // Any non-ok result -- unauthenticated, notFound, or a transient error -- lands on
+        // Connect. Zero-friction onboarding (CLAUDE.md rule 4) means there is nothing to lose
+        // by defaulting to the screen that just offers to connect again.
+        setState({ kind: "unauthenticated" });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (state.kind === "loading") return null;
+  if (state.kind === "unauthenticated") return <Connect />;
+  return <Dashboard />;
 }
 
-export default App
+export default App;

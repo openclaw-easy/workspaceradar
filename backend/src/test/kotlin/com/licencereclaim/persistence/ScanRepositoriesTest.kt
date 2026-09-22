@@ -87,6 +87,43 @@ class ScanRepositoriesTest(
         assertThat(prices.overrides(tenant.id)["sku"]?.monthlyPrice).isEqualTo(Money(1000, Currency.EUR))
     }
 
+    /**
+     * Task 19 fix round 2: `scan_job.sampled_dates`/`fetched_dates` persist the facts
+     * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed, so
+     * `GET /api/v1/seats/{id}/signals` reads them instead of re-deriving or inferring them.
+     */
+    @Test
+    fun `sampled and fetched dates round trip through scan_job, null until recorded`() {
+        val tenant = tenants.create("C-sample-dates", "sample-dates.test")
+        val job = jobs.create(tenant.id, 90)
+        assertThat(job.sampledDates).isNull()
+        assertThat(job.fetchedDates).isNull()
+
+        val sampled = listOf(
+            LocalDate.of(2026, 9, 16), LocalDate.of(2026, 8, 17),
+            LocalDate.of(2026, 7, 18), LocalDate.of(2026, 6, 19),
+        )
+        val fetched = sampled - LocalDate.of(2026, 7, 18)
+        jobs.saveSampleDates(tenant.id, job.id, sampled, fetched)
+
+        val reloaded = jobs.find(tenant.id, job.id)!!
+        assertThat(reloaded.sampledDates).containsExactlyInAnyOrderElementsOf(sampled)
+        assertThat(reloaded.fetchedDates).containsExactlyInAnyOrderElementsOf(fetched)
+    }
+
+    @Test
+    fun `a tenant cannot record sample dates on another tenant's job`() {
+        val a = tenants.create("C-sample-dates-a", "sample-dates-a.test")
+        val b = tenants.create("C-sample-dates-b", "sample-dates-b.test")
+        val job = jobs.create(a.id, 90)
+
+        assertThatThrownBy {
+            jobs.saveSampleDates(b.id, job.id, listOf(LocalDate.of(2026, 9, 16)), listOf(LocalDate.of(2026, 9, 16)))
+        }.isInstanceOf(TenantMismatchException::class.java)
+
+        assertThat(jobs.find(a.id, job.id)!!.sampledDates).isNull()
+    }
+
     @Test
     fun `job status transitions are recorded`() {
         val tenant = tenants.create("C-status", "status.test")

@@ -128,6 +128,27 @@ class ScanOrchestratorTest(
     }
 
     /**
+     * Task 19 fix round 2: a COMPLETE job persists both `scan_job.sampled_dates` and
+     * `fetched_dates`, and they agree with what [ReclamationCalculator] itself computed --
+     * [ReclamationCalculator.sampleDates] for the former, and every one of
+     * [FixtureDomain.sampleDates] for the latter, since nothing was dropped on this run.
+     */
+    @Test
+    fun `a completed scan persists the sampled and fetched dates ReclamationCalculator actually computed`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-sample-dates", "orch-sample-dates.test")
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(job.sampledDates).containsExactlyInAnyOrderElementsOf(
+            ReclamationCalculator.sampleDates(FixtureDomain.SNAPSHOT_DATE, FixtureDomain.THRESHOLD_DAYS),
+        )
+        assertThat(job.fetchedDates).containsExactlyInAnyOrderElementsOf(FixtureDomain.sampleDates)
+    }
+
+    /**
      * The mid-scan window that used to be misleading: between `ROSTER_READY` and stage 2
      * finishing, `savings_line` held every priced licence on the roster (stage 1's committed
      * spend), so a reader polling mid-scan -- which is the whole point of the two-stage paint,
@@ -178,6 +199,16 @@ class ScanOrchestratorTest(
         val verdicts = results.verdicts(tenant.id, job.id)
         assertThat(verdicts).isNotEmpty()
         assertThat(verdicts).anySatisfy { assertThat(it.confidence).isEqualTo(Confidence.DEGRADED) }
+
+        // Task 19 fix round 2: PARTIAL's whole meaning is that fetchedDates fell short of
+        // sampledDates -- asserted here directly against the persisted arrays, not just via
+        // the DEGRADED confidence they produced downstream.
+        assertThat(job.sampledDates).isNotNull()
+        assertThat(job.fetchedDates).isNotNull()
+        assertThat(job.sampledDates).contains(missingDate)
+        assertThat(job.fetchedDates).doesNotContain(missingDate)
+        assertThat(job.sampledDates).containsAll(job.fetchedDates)
+        assertThat(job.fetchedDates!!.size).isLessThan(job.sampledDates!!.size)
     }
 
     @Test

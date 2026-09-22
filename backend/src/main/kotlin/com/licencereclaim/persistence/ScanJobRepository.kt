@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.Date
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
@@ -42,6 +43,20 @@ data class ScanJob(
     val seatCount: Int?,
     val committedMonthlyMinor: Long?,
     val unpricedSeatCount: Int?,
+    /**
+     * Task 19 fix round 2: the facts [com.licencereclaim.scan.ReclamationCalculator.calculate]
+     * actually computed for this job -- every date it intended to sample, and every one of
+     * those it actually fetched. Written once, alongside [markFinished], by [saveSampleDates]
+     * -- null until then (QUEUED/ROSTER_READY, or a job that never reached stage 2 at all).
+     * `GET /api/v1/seats/{id}/signals` ([com.licencereclaim.api.SeatController.signalsForSeat])
+     * reads these instead of re-deriving [sampledDates] from
+     * [com.licencereclaim.scan.ReclamationCalculator.sampleDates] (which only stays correct
+     * for a historical job as long as that formula never changes) or inferring [fetchedDates]
+     * from `seat_activity` row presence (which is wrong for a seat a fetched report simply
+     * said nothing about).
+     */
+    val sampledDates: List<LocalDate>?,
+    val fetchedDates: List<LocalDate>?,
 )
 
 /**
@@ -120,6 +135,32 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             status.name, snapshotDate, jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
         ).update()
         requireTransitionOrIgnore(tenantId, jobId, updated)
+    }
+
+    /**
+     * Task 19 fix round 2: persists the facts
+     * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed for this job
+     * -- see [ScanJob.sampledDates]/[ScanJob.fetchedDates]'s own KDoc for why. Written from
+     * [com.licencereclaim.scan.ScanOrchestrator.runPipeline], alongside (not merged into) the
+     * [markFinished] call for the same job -- this write carries no status predicate of its
+     * own (unlike [markFinished]/[markRosterReady]/[markFailed]) because it only ever needs to
+     * happen once, immediately after [com.licencereclaim.scan.DormancyStage.run] returns a
+     * [com.licencereclaim.scan.ReclamationResult]; there is no lost-race case to ignore the
+     * way a status transition has. An affected-row count of zero is therefore unambiguous --
+     * the row does not belong to [tenantId] at all -- so this throws
+     * [TenantMismatchException] directly rather than going through
+     * [requireTransitionOrIgnore].
+     */
+    fun saveSampleDates(tenantId: UUID, jobId: UUID, sampledDates: List<LocalDate>, fetchedDates: List<LocalDate>) {
+        val updated = jdbc.sql(
+            """update scan_job set sampled_dates = ?, fetched_dates = ?
+               where id = ? and tenant_id = ?""",
+        ).params(
+            sampledDates.map(Date::valueOf).toTypedArray(),
+            fetchedDates.map(Date::valueOf).toTypedArray(),
+            jobId, tenantId,
+        ).update()
+        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
 
     /**
@@ -203,12 +244,26 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         seatCount = rs.getInt("seat_count").let { if (rs.wasNull()) null else it },
         committedMonthlyMinor = rs.getLong("committed_monthly_minor").let { if (rs.wasNull()) null else it },
         unpricedSeatCount = rs.getInt("unpriced_seat_count").let { if (rs.wasNull()) null else it },
+        sampledDates = readDateArray(rs, "sampled_dates"),
+        fetchedDates = readDateArray(rs, "fetched_dates"),
     )
+
+    /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
+     *  when the column itself is null (see [ScanJob.sampledDates]/[ScanJob.fetchedDates]'s own
+     *  KDoc for when that is). [java.sql.Array.getArray] hands back `Array<java.sql.Date>` for
+     *  a `date[]` column, mirroring [Date.valueOf] used to write it in [saveSampleDates]. */
+    private fun readDateArray(rs: java.sql.ResultSet, column: String): List<LocalDate>? {
+        val array = rs.getArray(column) ?: return null
+        @Suppress("UNCHECKED_CAST")
+        val elements = array.array as Array<Date>
+        return elements.map { it.toLocalDate() }
+    }
 
     private companion object {
         const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
                                      threshold_days, error_code,
-                                     seat_count, committed_monthly_minor, unpriced_seat_count
+                                     seat_count, committed_monthly_minor, unpriced_seat_count,
+                                     sampled_dates, fetched_dates
                               from scan_job"""
     }
 }

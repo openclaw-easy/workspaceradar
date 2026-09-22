@@ -128,21 +128,40 @@ class SeatController(
      * body, because [com.licencereclaim.api.dto.SeatSignalsDto.jobId] is not nullable: there is
      * no verdict to describe without one.
      *
-     * [com.licencereclaim.scan.ReclamationCalculator.sampleDates] is called directly rather
-     * than reading a persisted list -- `scan_job` already carries
-     * [com.licencereclaim.persistence.ScanJob.usageSnapshotDate] and
-     * [com.licencereclaim.persistence.ScanJob.thresholdDays], and the function is pure and
-     * already public, so recomputing it here is cheaper than persisting a second copy of
-     * something fully determined by two columns this job already has. `.sorted()` re-orders
-     * its newest-first result to oldest-first -- see
-     * [com.licencereclaim.api.dto.SeatSignalsDto.sampledDates]'s KDoc for why.
+     * Reads [com.licencereclaim.persistence.ScanJob.sampledDates] and
+     * [com.licencereclaim.persistence.ScanJob.fetchedDates] -- the facts
+     * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed, persisted by
+     * [com.licencereclaim.scan.ScanOrchestrator.runPipeline] via
+     * [com.licencereclaim.persistence.ScanJobRepository.saveSampleDates] -- rather than
+     * re-deriving or inferring either (Task 19 fix round 2). Two separate bugs that approach
+     * had, both closed by reading the persisted facts instead:
      *
-     * Every sampled date is rendered as one [com.licencereclaim.api.dto.SampledDateDto] no
-     * matter whether [com.licencereclaim.persistence.ScanResultRepository.signalsForSeat]
-     * returned rows for it: `fetched = false` with an EMPTY `signals` list for a date with no
-     * rows, `fetched = true` with a non-empty list otherwise -- the two cases are different
-     * shapes, never collapsed into one flag or one fabricated placeholder value (see that
-     * type's KDoc for why an earlier, rejected version of this endpoint got that wrong).
+     *  - Re-deriving `sampledDates` from
+     *    [com.licencereclaim.scan.ReclamationCalculator.sampleDates] only stays correct for a
+     *    historical job as long as that formula's constants never change; a later change would
+     *    silently reconstruct a past job's evidence under a different rule than the one that
+     *    actually ran it.
+     *  - Inferring `fetched` from whether
+     *    [com.licencereclaim.persistence.ScanResultRepository.signalsForSeat] returned rows is
+     *    wrong for a seat a fetched report simply said nothing about --
+     *    [com.licencereclaim.google.ActivitySignalMapper.map] skips a signal entirely when
+     *    Google's response omits that parameter key, so such a seat has zero `seat_activity`
+     *    rows for a date the scan genuinely fetched. The old inference rendered that as "never
+     *    fetched" -- a false statement about what the scan did, and the exact sampled/fetched
+     *    conflation this endpoint exists to prevent, returning through a back door.
+     *
+     * Falls back to the old derive/infer behaviour only for a job scanned before this column
+     * existed (`sampledDates`/`fetchedDates` null on [job]) -- the best available approximation
+     * when the real facts were never recorded, not the default path for anything scanned after
+     * this fix.
+     *
+     * Every sampled date is rendered as one [com.licencereclaim.api.dto.SampledDateDto]: an
+     * EMPTY `signals` list when `fetched = false`, a non-empty one otherwise -- the two cases
+     * are different shapes, never collapsed into one flag or one fabricated placeholder value
+     * (see that type's KDoc for why an earlier, rejected version of this endpoint got that
+     * wrong). `.sorted()` re-orders [com.licencereclaim.persistence.ScanJob.sampledDates] (or
+     * the derived fallback) to oldest-first -- see
+     * [com.licencereclaim.api.dto.SeatSignalsDto.sampledDates]'s KDoc for why.
      */
     @GetMapping("/api/v1/seats/{id}/signals")
     fun signalsForSeat(@PathVariable id: UUID, session: HttpSession): ResponseEntity<SeatSignalsDto> {
@@ -156,14 +175,15 @@ class SeatController(
         val verdict = results.verdicts(tenantId, jobId).firstOrNull { it.seatId == id }
             ?: return ResponseEntity.notFound().build()
 
-        val sampledDatesOldestFirst = ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays).sorted()
         val rowsByDate = results.signalsForSeat(tenantId, id, jobId).groupBy { it.reportDate }
+        val sampledDatesOldestFirst =
+            (job.sampledDates ?: ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays)).sorted()
+        val fetchedDatesSet = job.fetchedDates?.toSet() ?: rowsByDate.keys
         val sampledDates = sampledDatesOldestFirst.map { date ->
-            val rows = rowsByDate[date].orEmpty()
             SampledDateDto(
                 reportDate = date,
-                fetched = rows.isNotEmpty(),
-                signals = rows.map { SignalDto(it.signalKey, it.lastActiveAt) },
+                fetched = date in fetchedDatesSet,
+                signals = rowsByDate[date].orEmpty().map { SignalDto(it.signalKey, it.lastActiveAt) },
             )
         }
 

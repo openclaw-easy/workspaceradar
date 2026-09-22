@@ -604,6 +604,13 @@ class ApiTest(
      * covered the seat, showed nothing" -- the exact case that must stay visually distinct
      * from "never fetched". A `bs-dormant-*` seat's `accounts:last_login_time` carries a real
      * (if stale) timestamp on every fetched date, which would not exercise that distinction.
+     *
+     * Task 19 fix round 2: this test's assertions are unchanged, but what they now verify
+     * changed underneath them -- `fetched` comes from `scan_job.fetched_dates`, persisted by
+     * [ScanOrchestrator][com.licencereclaim.scan.ScanOrchestrator] from the same
+     * [com.licencereclaim.scan.ReclamationResult] this PARTIAL run produces, not re-derived
+     * from [com.licencereclaim.scan.ReclamationCalculator.sampleDates] or inferred from
+     * `seat_activity` row presence.
      */
     @Test
     fun `a sampled-but-unfetched date carries an empty signals list, not a fetched date with no activity`() {
@@ -652,6 +659,37 @@ class ApiTest(
         val allSignalKeys = sampledDates.flatMap { it["signals"].toList() }.map { it["signalKey"].asText() }
         assertThat(allSignalKeys).isNotEmpty()
         assertThat(allSignalKeys).allMatch { it in realSignalKeys }
+    }
+
+    /**
+     * The other half of Task 19 fix round 2: a date the scan genuinely fetched, whose report
+     * simply said nothing about THIS seat (absent from that report's rows entirely, not merely
+     * showing null activity), must never be mistaken for a date the scan never fetched at all.
+     * Before persisting `scan_job.fetched_dates`, `fetched` was inferred from
+     * `seat_activity` row presence -- correct for a seat present-but-inactive, but wrong here:
+     * a `bs-unknown-*` seat is absent from every fixture report
+     * ([com.licencereclaim.google.FixtureDomain]'s `inReports = false`), so it has zero
+     * `seat_activity` rows for any date despite the job -- COMPLETE, nothing dropped -- having
+     * genuinely fetched all four. The old inference would have rendered every sampled date as
+     * `fetched = false` for this seat: a false statement about what the scan actually did.
+     */
+    @Test
+    fun `a seat absent from every report still renders fetched = true with an empty signals list`() {
+        val (tenantId, _) = runFixtureScan("signals-absent-seat")
+        val unknownSeatId = seatIdByEmailPrefix(tenantId, "bs-unknown-")
+
+        val result = mockMvc.get("/api/v1/seats/$unknownSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.state") { value("UNKNOWN") }
+            }.andReturn()
+
+        val sampledDates = objectMapper.readTree(result.response.contentAsString)["sampledDates"].toList()
+        assertThat(sampledDates).hasSize(FixtureDomain.sampleDates.size)
+        assertThat(sampledDates).allSatisfy {
+            assertThat(it["fetched"].asBoolean()).isTrue()
+            assertThat(it["signals"].toList()).isEmpty()
+        }
     }
 
     // ---- GET scans/{id}/savings pricedAt (Task 19) ----

@@ -1,0 +1,78 @@
+package com.licencereclaim.dormancy
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+
+/**
+ * Pure. Implements the decision table in the V1 design spec, section 8.
+ *
+ * The governing rule is that absence of data is UNKNOWN and never DORMANT: over-claiming
+ * dormancy is the accuracy failure that would destroy the product's differentiator, so the
+ * engine is deliberately biased toward under-claiming.
+ */
+class DormancyEngine {
+
+    fun judge(input: SeatActivityInput, snapshotDate: LocalDate, thresholdDays: Int): DormancyVerdict {
+        require(thresholdDays in MIN_THRESHOLD_DAYS..MAX_THRESHOLD_DAYS) {
+            "threshold must be between $MIN_THRESHOLD_DAYS and $MAX_THRESHOLD_DAYS days, was $thresholdDays"
+        }
+
+        val cutoff = snapshotDate.minusDays(thresholdDays.toLong()).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val latest = input.signals.filter { it.lastActiveAt != null }.maxByOrNull { it.lastActiveAt!! }
+        val complete = input.fetchedDates.containsAll(input.sampledDates)
+        val sampledConfidence = if (complete) Confidence.HIGH else Confidence.DEGRADED
+
+        fun verdict(
+            state: DormancyState,
+            signal: String?,
+            lastActivityAt: Instant? = latest?.lastActiveAt,
+            confidence: Confidence,
+        ) = DormancyVerdict(
+            seatId = input.seatId,
+            state = state,
+            lastActivityAt = lastActivityAt,
+            daysInactive = lastActivityAt?.let {
+                ChronoUnit.DAYS.between(it.atZone(ZoneOffset.UTC).toLocalDate(), snapshotDate)
+                    .toInt()
+                    .coerceAtLeast(0)
+            },
+            thresholdDays = thresholdDays,
+            determiningSignal = signal,
+            confidence = confidence,
+            suspended = input.suspended,
+        )
+
+        // 1. A suspended seat is already reclaimable, whatever else is true of it.
+        if (input.suspended) return verdict(DormancyState.DORMANT, SUSPENDED_SIGNAL, confidence = Confidence.HIGH)
+
+        // 2. A seat created inside the window has not existed long enough to look dormant.
+        if (!input.createdAt.isBefore(cutoff)) {
+            return verdict(DormancyState.ACTIVE, CREATION_SIGNAL, confidence = Confidence.HIGH)
+        }
+
+        // 3. Any signal inside the window means the seat is in use.
+        if (latest != null && !latest.lastActiveAt!!.isBefore(cutoff)) {
+            return verdict(DormancyState.ACTIVE, latest.signalKey, confidence = Confidence.HIGH)
+        }
+
+        // 4. No data at all about this seat is not evidence of dormancy.
+        if (!input.presentInAnyReport) return verdict(DormancyState.UNKNOWN, null, confidence = sampledConfidence)
+
+        // 5. Genuinely dormant. Confidence reflects how completely we covered the window.
+        return verdict(
+            DormancyState.DORMANT,
+            latest?.signalKey,
+            confidence = sampledConfidence,
+        )
+    }
+
+    companion object {
+        const val MIN_THRESHOLD_DAYS = 30
+        const val MAX_THRESHOLD_DAYS = 180
+        const val DEFAULT_THRESHOLD_DAYS = 90
+        private const val SUSPENDED_SIGNAL = "accounts:is_disabled"
+        private const val CREATION_SIGNAL = "accounts:creation_time"
+    }
+}

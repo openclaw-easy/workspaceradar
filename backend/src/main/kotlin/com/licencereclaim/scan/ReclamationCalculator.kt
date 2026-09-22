@@ -1,0 +1,132 @@
+package com.licencereclaim.scan
+
+import com.licencereclaim.dormancy.ActivitySignal
+import com.licencereclaim.dormancy.DormancyEngine
+import com.licencereclaim.dormancy.SeatActivityInput
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.SnapshotDateResolver
+import com.licencereclaim.money.Currency
+import com.licencereclaim.pricing.PriceOverride
+import com.licencereclaim.pricing.PricingEngine
+import com.licencereclaim.pricing.SkuPrice
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.savings.SavingsEngine
+import com.licencereclaim.savings.SavingsSummary
+import com.licencereclaim.savings.SeatSavings
+import java.time.LocalDate
+import java.util.UUID
+
+data class ScanConfig(
+    val thresholdDays: Int,
+    val currency: Currency,
+    val planType: PlanType,
+    val renewalDate: LocalDate?,
+    val overrides: Map<String, PriceOverride>,
+    val listPrices: List<SkuPrice>,
+)
+
+data class ReclamationResult(
+    val snapshotDate: LocalDate,
+    val sampledDates: Set<LocalDate>,
+    val fetchedDates: Set<LocalDate>,
+    val seats: List<SeatSavings>,
+    val summary: SavingsSummary,
+)
+
+/**
+ * Drives one complete calculation: resolve a snapshot date, sample usage reports backwards
+ * across the threshold, judge dormancy, price each licence, and qualify the total.
+ *
+ * Each usage report only reports interaction within its own preceding 30 days, so a threshold
+ * longer than 30 days requires several sample dates. That sampling is the mechanism behind the
+ * product's differentiator -- it is why dormancy here means actual activity rather than last-login.
+ */
+class ReclamationCalculator(
+    private val client: GoogleWorkspaceClient,
+    private val resolver: SnapshotDateResolver,
+    private val mapper: ActivitySignalMapper,
+    private val dormancyEngine: DormancyEngine,
+    private val pricingEngine: PricingEngine,
+    private val savingsEngine: SavingsEngine,
+) {
+
+    fun calculate(today: LocalDate, config: ScanConfig): ReclamationResult {
+        val snapshot = resolver.resolve(today)
+        val sampled = sampleDates(snapshot, config.thresholdDays)
+        val parameters = mapper.parameterNames()
+
+        val reports = sampled.map { client.getUserUsageReport(it, parameters) }.filter { it.hasData }
+        val fetched = reports.map { it.date }.toSet()
+
+        val signalsByUser = mutableMapOf<String, MutableList<ActivitySignal>>()
+        val present = mutableSetOf<String>()
+        reports.forEach { report ->
+            report.rows.forEach { row ->
+                present += row.userId
+                signalsByUser.getOrPut(row.userId) { mutableListOf() } += mapper.map(row, report.date)
+            }
+        }
+
+        val licencesByUser = client.listLicenceAssignments().groupBy { it.userId }
+
+        val seats = client.listUsers().map { user ->
+            val seatId = seatIdFor(user.id)
+            val verdict = dormancyEngine.judge(
+                SeatActivityInput(
+                    seatId = seatId,
+                    createdAt = user.creationTime,
+                    suspended = user.suspended,
+                    signals = signalsByUser[user.id].orEmpty(),
+                    sampledDates = sampled.toSet(),
+                    fetchedDates = fetched,
+                    presentInAnyReport = user.id in present,
+                ),
+                snapshot,
+                config.thresholdDays,
+            )
+            val priced = licencesByUser[user.id].orEmpty().map {
+                pricingEngine.price(seatId, it.skuId, config.currency, config.overrides, config.listPrices, today)
+            }
+            SeatSavings(verdict, priced)
+        }
+
+        return ReclamationResult(
+            snapshotDate = snapshot,
+            sampledDates = sampled.toSet(),
+            fetchedDates = fetched,
+            seats = seats,
+            summary = savingsEngine.summarise(seats, config.planType, config.renewalDate, config.currency),
+        )
+    }
+
+    companion object {
+        private const val REPORT_WINDOW_DAYS = 30
+
+        /** Google retains usage reports for roughly six months. Sampling past this returns empty
+         *  reports, which would degrade every verdict in the domain. The oldest sample sits one
+         *  window inside the limit, so its own 30-day window still reaches the retention edge. */
+        private const val MAX_SAMPLE_OFFSET_DAYS = 150
+
+        /** Stable seat id derived from the Google user id, so repeated scans agree. */
+        fun seatIdFor(googleUserId: String): UUID =
+            UUID.nameUUIDFromBytes("google-user:$googleUserId".toByteArray())
+
+        /**
+         * Sample dates tiling the threshold period, newest first. One extra window beyond the
+         * strict minimum, so a verdict never depends on a seat's activity falling exactly on
+         * the boundary of the oldest report's 30-day window.
+         *
+         * Offsets are clamped to [MAX_SAMPLE_OFFSET_DAYS] -- the sequence stays contiguous in
+         * 30-day steps from 0, but any offset that would land outside Google's reporting
+         * retention window is dropped rather than requested.
+         */
+        fun sampleDates(snapshot: LocalDate, thresholdDays: Int): List<LocalDate> {
+            val windows = (thresholdDays + REPORT_WINDOW_DAYS - 1) / REPORT_WINDOW_DAYS + 1
+            return (0 until windows)
+                .map { REPORT_WINDOW_DAYS * it }
+                .filter { it <= MAX_SAMPLE_OFFSET_DAYS }
+                .map { snapshot.minusDays(it.toLong()) }
+        }
+    }
+}

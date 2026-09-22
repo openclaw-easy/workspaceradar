@@ -44,8 +44,8 @@ class SavingsController(
     @GetMapping("/{id}/savings")
     fun savings(@PathVariable id: UUID, session: HttpSession): ResponseEntity<SavingsDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
-        val tenant = tenants.find(tenantId) ?: return ResponseEntity.notFound().build()
 
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
 

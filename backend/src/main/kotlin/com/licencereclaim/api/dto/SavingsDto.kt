@@ -31,6 +31,14 @@ import java.util.UUID
  * nothing is behind a failed job's figures (Task 15 deletes its result rows before marking it
  * failed), so serving a zero-looking [SavingsDto] for one would be indistinguishable from a
  * genuine "nothing to reclaim" answer.
+ *
+ * [planType] and [renewalDate] -- and therefore which of [realisableNow]/[realisableAtRenewal]
+ * is non-null -- are read at request time, off the tenant's *current* plan, not whatever plan
+ * was on record when this job ran. This is a deliberate choice, not an oversight: a plan change
+ * between scan and read intentionally changes a historical job's answer here, because the
+ * question this endpoint answers is "what can be released now", not "what could have been
+ * released when this scan ran". `savings_line.realisable_now` still records the plan-at-scan-time
+ * fact for history; this response never reads that column.
  */
 data class SavingsDto(
     val jobId: UUID,

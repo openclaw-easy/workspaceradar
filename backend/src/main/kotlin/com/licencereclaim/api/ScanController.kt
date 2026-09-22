@@ -31,6 +31,13 @@ import java.util.UUID
  * `tenantId` off the [HttpSession] via [tenantId] and passes it straight to the repository
  * layer -- no controller here builds SQL, and no controller takes a tenant id from the request.
  *
+ * [createScan] validates `thresholdDays` itself, before calling [ScanOrchestrator.start] at
+ * all, and reports a violation as [BadRequestException] -- so the range check a client can
+ * trigger is visibly request validation, distinct in *type* from the internal invariants
+ * [ApiExceptionHandler] deliberately does not echo to a client (see its own KDoc).
+ * [ScanOrchestrator]'s own internal range check still exists as defence in depth for a
+ * non-HTTP caller; the HTTP path here never reaches it.
+ *
  * [createScan] builds a fresh [HttpGoogleWorkspaceClient] per request rather than caching one:
  * [GoogleOAuthService.accessToken] deliberately fetches a token per call (see its own KDoc), so
  * there is no long-lived client to reuse in the first place, and the lambda passed as its
@@ -57,7 +64,7 @@ class ScanController(
     ): ResponseEntity<ScanCreatedDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
-        val thresholdDays = request?.thresholdDays ?: DormancyEngine.DEFAULT_THRESHOLD_DAYS
+        val thresholdDays = validatedThresholdDays(request?.thresholdDays)
 
         val client = HttpGoogleWorkspaceClient(
             restClient = restClient,
@@ -71,9 +78,23 @@ class ScanController(
     @GetMapping("/{id}")
     fun getScan(@PathVariable id: UUID, session: HttpSession): ResponseEntity<ScanStatusDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
-        val tenant = tenants.find(tenantId) ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(job.toDto(results, tenant.currency))
+    }
+
+    /** `thresholdDays` is the one piece of request input this whole API validates -- see the
+     *  class KDoc for why a violation is [BadRequestException] rather than the range check
+     *  [ScanOrchestrator] performs internally. */
+    private fun validatedThresholdDays(requested: Int?): Int {
+        val value = requested ?: DormancyEngine.DEFAULT_THRESHOLD_DAYS
+        if (value !in DormancyEngine.MIN_THRESHOLD_DAYS..DormancyEngine.MAX_THRESHOLD_DAYS) {
+            throw BadRequestException(
+                "thresholdDays must be between ${DormancyEngine.MIN_THRESHOLD_DAYS} and " +
+                    "${DormancyEngine.MAX_THRESHOLD_DAYS}, was $value",
+            )
+        }
+        return value
     }
 }
 

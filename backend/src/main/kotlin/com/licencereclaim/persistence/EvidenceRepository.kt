@@ -72,6 +72,36 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
             )
         }.list()
 
+    /**
+     * A page of [all], same ordering (`fetched_at, id`) so paging is stable across requests.
+     * `GET /api/v1/seats/{id}/evidence` (Task 17 fix round 2) uses this instead of [all] --
+     * a job's evidence bundle inlines every Directory/Licensing/Reports response it recorded,
+     * uncapped, fully in heap, if read in one shot; this bounds it the same way
+     * [ScanResultRepository.seatRows] bounds the seat list.
+     */
+    fun page(tenantId: UUID, scanJobId: UUID, limit: Int, offset: Int): List<EvidenceRow> =
+        jdbc.sql(
+            """select id, api, endpoint, request_params, response_body, http_status, fetched_at
+               from scan_evidence
+               where tenant_id = ? and scan_job_id = ?
+               order by fetched_at, id
+               limit ? offset ?""",
+        ).params(tenantId, scanJobId, limit, offset).query { rs, _ ->
+            EvidenceRow(
+                id = rs.getObject("id", UUID::class.java),
+                api = rs.getString("api"),
+                endpoint = rs.getString("endpoint"),
+                requestParams = rs.getString("request_params"),
+                responseBody = rs.getString("response_body"),
+                httpStatus = rs.getInt("http_status"),
+                fetchedAt = rs.getTimestamp("fetched_at").toInstant(),
+            )
+        }.list()
+
+    fun count(tenantId: UUID, scanJobId: UUID): Int =
+        jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, scanJobId).query(Int::class.java).single()
+
     /** Global retention sweep, run on a schedule rather than per tenant -- evidence is kept
      *  30 days (spec section 6). Returns the number of rows removed. */
     fun prune(olderThan: Instant): Int =

@@ -1,12 +1,14 @@
 package com.licencereclaim.api
 
-import com.licencereclaim.api.dto.SeatEvidenceDto
+import com.licencereclaim.api.dto.JobEvidenceDto
 import com.licencereclaim.api.dto.SeatPageDto
 import com.licencereclaim.api.dto.toDto
+import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
 import jakarta.servlet.http.HttpSession
@@ -36,6 +38,11 @@ class SeatController(
      * never turn one request into an unbounded result set.
      * [com.licencereclaim.persistence.ScanResultRepository.seatRows] orders deterministically
      * by `primary_email, seat_id`, which is what makes paging through this endpoint stable.
+     *
+     * A [ScanStatus.FAILED] job throws [ScanFailedException] (409), the same treatment the
+     * savings endpoint gets, for the same reason: Task 15 deletes a failed job's result rows,
+     * so a bare `200 {totalCount: 0, seats: []}` would be indistinguishable from "this domain
+     * genuinely has no seats".
      */
     @GetMapping("/api/v1/scans/{id}/seats")
     fun seatsForScan(
@@ -46,17 +53,24 @@ class SeatController(
         session: HttpSession,
     ): ResponseEntity<SeatPageDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
-        val tenant = tenants.find(tenantId) ?: return ResponseEntity.notFound().build()
+        if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
 
-        val pageNumber = page.coerceAtLeast(0)
-        val pageSize = size.coerceIn(1, MAX_PAGE_SIZE)
+        val pageNumber = normalizedPage(page)
+        val pageSize = normalizedSize(size)
         val total = results.seatRowCount(tenantId, job.id, state)
         val rows = results.seatRows(tenantId, job.id, state, limit = pageSize, offset = pageNumber * pageSize)
+        val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }
 
         return ResponseEntity.ok(
             SeatPageDto(
                 jobId = job.id,
+                status = job.status,
+                snapshotDate = job.usageSnapshotDate,
+                degradedVerdictCount = degradedCount,
+                planType = tenant.planType,
+                renewalDate = tenant.renewalDate,
                 page = pageNumber,
                 size = pageSize,
                 totalCount = total,
@@ -65,23 +79,36 @@ class SeatController(
         )
     }
 
-    /** Rule 9: the raw Google responses behind this seat's current verdict. Resolves to the
-     *  most recent job that actually judged this seat -- see
-     *  [com.licencereclaim.persistence.ScanResultRepository.latestJobIdForSeat]'s KDoc for why
-     *  that is not simply the tenant's most recent job. */
+    /**
+     * Rule 9: the job's evidence bundle behind this seat's current verdict (see
+     * [JobEvidenceDto]'s KDoc for why "behind this seat" cannot mean "filtered to this seat" --
+     * `scan_evidence` has no `seat_id` column). Resolves to the most recent job that actually
+     * judged this seat -- see
+     * [com.licencereclaim.persistence.ScanResultRepository.latestJobIdForSeat]'s KDoc for why
+     * that is not simply the tenant's most recent job. Paginated the same way the seat list is,
+     * with the same [MAX_PAGE_SIZE] cap.
+     */
     @GetMapping("/api/v1/seats/{id}/evidence")
-    fun evidenceForSeat(@PathVariable id: UUID, session: HttpSession): ResponseEntity<SeatEvidenceDto> {
+    fun evidenceForSeat(
+        @PathVariable id: UUID,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+        session: HttpSession,
+    ): ResponseEntity<JobEvidenceDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
 
+        val pageNumber = normalizedPage(page)
+        val pageSize = normalizedSize(size)
         val jobId = results.latestJobIdForSeat(tenantId, id)
-            ?: return ResponseEntity.ok(SeatEvidenceDto(seatId = id, jobId = null, rows = emptyList()))
+            ?: return ResponseEntity.ok(
+                JobEvidenceDto(seatId = id, jobId = null, page = pageNumber, size = pageSize, totalCount = 0, rows = emptyList()),
+            )
 
-        val rows = evidence.all(tenantId, jobId).map { it.toDto() }
-        return ResponseEntity.ok(SeatEvidenceDto(seatId = id, jobId = jobId, rows = rows))
-    }
-
-    private companion object {
-        const val MAX_PAGE_SIZE = 200
+        val total = evidence.count(tenantId, jobId)
+        val rows = evidence.page(tenantId, jobId, limit = pageSize, offset = pageNumber * pageSize).map { it.toDto() }
+        return ResponseEntity.ok(
+            JobEvidenceDto(seatId = id, jobId = jobId, page = pageNumber, size = pageSize, totalCount = total, rows = rows),
+        )
     }
 }

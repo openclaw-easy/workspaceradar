@@ -52,6 +52,26 @@ class TenantSettingsController(
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
 
+        // Item 2 of the batch-2 fix wave: without this check, a currency mismatch reached
+        // Money(...) successfully (Money has no currency-identity invariant of its own), was
+        // persisted, then silently dropped by PricingEngine's own currency guard -- the line
+        // fell back to LIST_PRICE_ESTIMATE and the admin got a 204 "success" for a price that
+        // never took effect, still labelled "estimate". Rejected here, at the one place that
+        // actually knows the tenant's currency, before the write ever happens.
+        if (body.currency != tenant.currency) {
+            throw BadRequestException(
+                "price override currency ${body.currency} does not match tenant currency ${tenant.currency}",
+            )
+        }
+        // Money.init already rejects a negative amount, but as an internal invariant it would
+        // surface through ApiExceptionHandler's default (uncaught IllegalArgumentException) as
+        // a bare 500 -- see that handler's own KDoc for why it deliberately does not echo an
+        // IllegalArgumentException's message as 400. A negative monthlyPriceMinor is client
+        // input, caught here, before it ever reaches Money.
+        if (body.monthlyPriceMinor < 0) {
+            throw BadRequestException("monthlyPriceMinor cannot be negative: ${body.monthlyPriceMinor}")
+        }
+
         val declaredBy = credentials.adminEmail(tenantId) ?: "unknown"
         recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
 

@@ -138,7 +138,7 @@ class ExportTest(
         assertThat(lines[0]).isEqualTo("# status=COMPLETE snapshot_date=${FixtureDomain.SNAPSHOT_DATE} plan=UNKNOWN")
         assertThat(lines[1]).isEqualTo(
             "primary_email,org_unit_path,state,confidence,suspended,days_inactive," +
-                "last_activity_at,sku_ids,monthly_licence_cost_minor,currency,provenance",
+                "last_activity_at,sku_ids,monthly_licence_cost_minor,currency,provenance,unpriced_sku_count",
         )
     }
 
@@ -173,6 +173,20 @@ class ExportTest(
         assertThat(activeFields[8]).isEmpty()
         assertThat(activeFields[9]).isEmpty()
         assertThat(activeFields[10]).isEmpty()
+        assertThat(activeFields[11]).isEqualTo("0")
+
+        // Item 10 of the batch-2 fix wave: a Frontline Starter dormant seat's one licence has
+        // no sku_price row at all -- fully unpriced, cost/currency/provenance blank, but the
+        // file must still say so explicitly via unpriced_sku_count rather than leaving the
+        // seat looking identical to a genuine zero-cost row.
+        val unpricedRow = dataLines.first { it.startsWith("fl-dormant-0@fixture.example,") }
+        val unpricedFields = parseCsvLine(unpricedRow)
+        assertThat(unpricedFields[2]).isEqualTo("DORMANT")
+        assertThat(unpricedFields[8]).isEmpty()
+        assertThat(unpricedFields[11]).isEqualTo("1")
+
+        // Fully priced dormant seat: nothing was omitted.
+        assertThat(fields[11]).isEqualTo("0")
     }
 
     @Test
@@ -195,8 +209,9 @@ class ExportTest(
         assertThat(row).contains("\"/Sales, EMEA \"\"HQ\"\"\"")
 
         val fields = parseCsvLine(row)
-        // Exactly 11 columns survive parsing -- the embedded comma never split the row.
-        assertThat(fields).hasSize(11)
+        // Exactly 12 columns survive parsing (item 10 added unpriced_sku_count) -- the
+        // embedded comma never split the row.
+        assertThat(fields).hasSize(12)
         assertThat(fields[0]).isEqualTo("bs-dormant-0@fixture.example")
         assertThat(fields[1]).isEqualTo("/Sales, EMEA \"HQ\"")
         assertThat(fields[2]).isEqualTo("DORMANT")
@@ -297,9 +312,9 @@ class ExportTest(
         val documentRows = parseCsvDocument(result.response.contentAsString)
         val row = documentRows.first { it[0] == "bs-dormant-0@fixture.example" }
 
-        // Exactly 11 columns survive parsing -- the sku_ids field's own internal comma never
-        // shifted the later columns.
-        assertThat(row).hasSize(11)
+        // Exactly 12 columns survive parsing (item 10 added unpriced_sku_count) -- the
+        // sku_ids field's own internal comma never shifted the later columns.
+        assertThat(row).hasSize(12)
         assertThat(row[7]).isEqualTo("1010020020,1010020027")
         // The raw line quotes the whole multi-value field.
         assertThat(result.response.contentAsString).contains("\"1010020020,1010020027\"")

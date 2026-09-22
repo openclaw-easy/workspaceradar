@@ -321,6 +321,7 @@ class ApiTest(
             jsonPath("$.totalCount") { value(FixtureDomain.EXPECTED_DORMANT_SEATS) }
             jsonPath("$.seats.length()") { value(FixtureDomain.EXPECTED_DORMANT_SEATS) }
             jsonPath("$.seats[0].monthlyLicenceCost") { exists() }
+            jsonPath("$.seats[0].unpricedSkuCount") { exists() }
         }
 
         mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
@@ -328,6 +329,36 @@ class ApiTest(
                 status { isOk() }
                 jsonPath("$.totalCount") { value(FixtureDomain.EXPECTED_TOTAL_SEATS) }
             }
+    }
+
+    /**
+     * Item 10 of the batch-2 fix wave: `unpricedSkuCount` on the wire. FixtureDomain's
+     * Frontline Starter dormant seats carry one licence with no `sku_price` row at all --
+     * fully unpriced, `monthlyLicenceCost` null -- while a Business Standard dormant seat's
+     * one licence is fully priced. Neither exercises a seat with BOTH a priced and an
+     * unpriced licence on it (FixtureDomain assigns exactly one SKU per seat -- see its own
+     * KDoc); [com.licencereclaim.persistence.ScanResultRepositoryTest]'s
+     * `a seat with one priced and one unpriced licence...` test covers that mixed case
+     * directly at the repository layer this endpoint reads from.
+     */
+    @Test
+    fun `unpricedSkuCount on the wire matches whether the seat's licence actually priced`() {
+        val (tenantId, jobId) = runFixtureScan("unpriced-count")
+
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            param("state", "DORMANT")
+            param("size", "200")
+        }.andExpect { status { isOk() } }.andReturn()
+
+        val seats = objectMapper.readTree(result.response.contentAsString)["seats"]
+        val frontlineSeat = seats.first { it["primaryEmail"].asText().startsWith("fl-dormant-") }
+        assertThat(frontlineSeat["monthlyLicenceCost"].isNull).isTrue()
+        assertThat(frontlineSeat["unpricedSkuCount"].asInt()).isEqualTo(1)
+
+        val pricedSeat = seats.first { it["primaryEmail"].asText().startsWith("bs-dormant-") }
+        assertThat(pricedSeat["monthlyLicenceCost"]).isNotNull()
+        assertThat(pricedSeat["unpricedSkuCount"].asInt()).isZero()
     }
 
     /**

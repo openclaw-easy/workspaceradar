@@ -1,5 +1,6 @@
 package com.licencereclaim.auth
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
@@ -204,6 +205,12 @@ class GoogleOAuthServiceTest {
     fun `no token or secret reaches a log line`() {
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        // Item 6 of the batch-2 fix wave: logback's default root level is INFO, which the
+        // appender never sees past -- a log.debug/trace call carrying a credential would pass
+        // this guard silently. Forcing TRACE for the duration of the test (restored below)
+        // means the guard actually observes every level a log statement could use.
+        val originalLevel = root.level
+        root.level = Level.TRACE
         root.addAppender(appender)
 
         val tenantId = UUID.randomUUID()
@@ -218,6 +225,7 @@ class GoogleOAuthServiceTest {
             oauth.accessToken(tenantId)
         } finally {
             root.detachAppender(appender)
+            root.level = originalLevel
         }
 
         val loggedText = appender.list.joinToString("\n") { it.formattedMessage + it.throwableProxy?.message.orEmpty() }
@@ -240,6 +248,12 @@ class GoogleOAuthServiceTest {
     fun `a failed exchange never lets the token endpoint's response body reach a log line or an exception message`() {
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        // Item 6 of the batch-2 fix wave: logback's default root level is INFO, which the
+        // appender never sees past -- a log.debug/trace call carrying a credential would pass
+        // this guard silently. Forcing TRACE for the duration of the test (restored below)
+        // means the guard actually observes every level a log statement could use.
+        val originalLevel = root.level
+        root.level = Level.TRACE
         root.addAppender(appender)
 
         val suspiciousBody =
@@ -253,6 +267,7 @@ class GoogleOAuthServiceTest {
             thrown = e
         } finally {
             root.detachAppender(appender)
+            root.level = originalLevel
         }
 
         assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
@@ -268,6 +283,12 @@ class GoogleOAuthServiceTest {
     fun `a failed refresh never lets the token endpoint's response body reach a log line or an exception message`() {
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        // Item 6 of the batch-2 fix wave: logback's default root level is INFO, which the
+        // appender never sees past -- a log.debug/trace call carrying a credential would pass
+        // this guard silently. Forcing TRACE for the duration of the test (restored below)
+        // means the guard actually observes every level a log statement could use.
+        val originalLevel = root.level
+        root.level = Level.TRACE
         root.addAppender(appender)
 
         val tenantId = UUID.randomUUID()
@@ -282,6 +303,7 @@ class GoogleOAuthServiceTest {
             thrown = e
         } finally {
             root.detachAppender(appender)
+            root.level = originalLevel
         }
 
         assertThat(thrown).isInstanceOf(IllegalStateException::class.java)

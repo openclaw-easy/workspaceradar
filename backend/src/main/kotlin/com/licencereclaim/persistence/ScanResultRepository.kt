@@ -305,6 +305,10 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 skuIds = skusBySeat[row.seatId].orEmpty(),
                 monthlyAmountMinor = savings?.totalMinor,
                 provenance = savings?.provenance,
+                // A seat with no savings_line rows at all (ACTIVE/UNKNOWN -- see this method's
+                // own KDoc) has nothing omitted to report, same as monthlyAmountMinor/
+                // provenance above being null for that case: 0, not a fabricated signal.
+                unpricedSkuCount = savings?.unpricedCount ?: 0,
             )
         }
     }
@@ -344,7 +348,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             .list()
             .groupBy({ it.first }, { it.second })
 
-    private data class SeatSavingsAgg(val totalMinor: Long?, val provenance: PriceProvenance?)
+    /** [unpricedCount] is item 10 of the batch-2 fix wave: the count of this seat's licence
+     *  lines that resolved to [PriceProvenance.UNPRICED]. Before it existed, a seat with one
+     *  priced and one unpriced licence served [totalMinor]/[provenance] from the priced line
+     *  alone -- a real number, correctly attributed, but with no signal that a second licence
+     *  on the same seat was silently omitted from it. */
+    private data class SeatSavingsAgg(val totalMinor: Long?, val provenance: PriceProvenance?, val unpricedCount: Int)
 
     /** Only lines with a non-null amount ever contribute to [SeatSavingsAgg.totalMinor] -- an
      *  UNPRICED line has none to add. [SeatSavingsAgg.provenance] is reported only when every
@@ -355,7 +364,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             val priced = lines.filter { it.monthlyAmount != null }
             val total = priced.map { it.monthlyAmount!!.minorUnits }.fold(0L) { a, b -> a + b }.takeIf { priced.isNotEmpty() }
             val provenance = priced.map { it.provenance }.distinct().singleOrNull()
-            SeatSavingsAgg(total, provenance)
+            val unpricedCount = lines.size - priced.size
+            SeatSavingsAgg(total, provenance, unpricedCount)
         }
 }
 
@@ -364,4 +374,11 @@ data class SeatRow(
     val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
     val daysInactive: Int?, val lastActivityAt: Instant?,
     val skuIds: List<String>, val monthlyAmountMinor: Long?, val provenance: PriceProvenance?,
+    /** Item 10 of the batch-2 fix wave: the count of this seat's licences that resolved to
+     *  [PriceProvenance.UNPRICED] and so are NOT included in [monthlyAmountMinor] -- a seat
+     *  with one priced and one unpriced licence must be self-describing about the omission,
+     *  not present a [monthlyAmountMinor] that reads as the seat's whole cost. Zero for a
+     *  seat with no savings_line rows at all (ACTIVE/UNKNOWN), same as [monthlyAmountMinor]/
+     *  [provenance] being null for that case -- there is nothing to have omitted. */
+    val unpricedSkuCount: Int,
 )

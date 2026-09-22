@@ -85,7 +85,27 @@ class ReclamationCalculator(
         val sampled = sampleDates(snapshot, config.thresholdDays)
         val parameters = mapper.parameterNames()
 
-        val reports = sampled.map { client.getUserUsageReport(it, parameters) }.filter { it.hasData }
+        // A date whose fetch ultimately fails (retries exhausted -- a persistent 429/5xx, or
+        // an unclassified IO failure) must be DROPPED, not allowed to fail the whole job: it
+        // stays in `sampled` but never enters `fetched`, which is exactly what degrades the
+        // affected seats' confidence to DEGRADED (see DormancyEngine) and the job to PARTIAL
+        // (see ScanOrchestrator) -- rather than discarding four-fifths of a scan's evidence
+        // over one transient date. The one thing that must never happen is a failed date
+        // silently looking like an empty-but-successfully-fetched one: `runCatching` here
+        // only ever removes a date from `fetched`, it never fabricates a report for it, so
+        // `sampled` (unaffected) still proves the gap when DormancyEngine/ScanOrchestrator
+        // compare the two sets. A date that plainly has no data (an empty 200, or Google's
+        // first-page 404 "not landed") is unaffected by this -- it already comes back as a
+        // normal, non-throwing `UsageReport(date, emptyList())` with `hasData == false`.
+        //
+        // This must not be confused with SnapshotDateResolver.resolve's own probe above,
+        // which is deliberately NOT wrapped: if not even one recent date can be resolved at
+        // all, that is NoUsageDataException, and it must keep propagating to fail the whole
+        // job outright -- reporting mass dormancy from a domain nothing could be fetched for
+        // is the single most dangerous failure mode this product guards against.
+        val reports = sampled.mapNotNull { date ->
+            runCatching { client.getUserUsageReport(date, parameters) }.getOrNull()
+        }.filter { it.hasData }
         val fetched = reports.map { it.date }.toSet()
 
         val signalsByUser = mutableMapOf<String, MutableList<ActivitySignal>>()

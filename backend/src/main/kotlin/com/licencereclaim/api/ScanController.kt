@@ -7,7 +7,6 @@ import com.licencereclaim.api.dto.ScanStatusDto
 import com.licencereclaim.auth.GoogleOAuthService
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyEngine
-import com.licencereclaim.google.HttpGoogleWorkspaceClient
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
@@ -38,13 +37,15 @@ import java.util.UUID
  * [ScanOrchestrator]'s own internal range check still exists as defence in depth for a
  * non-HTTP caller; the HTTP path here never reaches it.
  *
- * [createScan] builds a fresh [HttpGoogleWorkspaceClient] per request rather than caching one:
+ * [createScan] does not build the [com.licencereclaim.google.HttpGoogleWorkspaceClient] itself
+ * -- it hands [restClient], an `accessToken` supplier and the tenant's customer id to
+ * [ScanOrchestrator.start], which builds the client one layer down, after the job row exists,
+ * so its raw-evidence recorder can be wired to that job's id (see that class's KDoc). The
+ * `accessToken` lambda is not invoked until the pipeline actually runs -- on
+ * [com.licencereclaim.config.AsyncConfig]'s executor, never on this request thread, which is
+ * what keeps this endpoint's own response fast (the zero-friction promise, CLAUDE.md section 4).
  * [GoogleOAuthService.accessToken] deliberately fetches a token per call (see its own KDoc), so
- * there is no long-lived client to reuse in the first place, and the lambda passed as its
- * `accessToken` supplier is not invoked until [com.licencereclaim.scan.ScanOrchestrator]'s
- * pipeline actually runs -- on [com.licencereclaim.config.AsyncConfig]'s executor for [start],
- * never on this request thread, which is what keeps this endpoint's own response fast (the
- * zero-friction promise, CLAUDE.md section 4).
+ * there is no long-lived client to build or cache here in the first place.
  */
 @RestController
 @RequestMapping("/api/v1/scans")
@@ -66,12 +67,13 @@ class ScanController(
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val thresholdDays = validatedThresholdDays(request?.thresholdDays)
 
-        val client = HttpGoogleWorkspaceClient(
+        val job = orchestrator.start(
+            tenantId = tenantId,
+            thresholdDays = thresholdDays,
             restClient = restClient,
             accessToken = { oauth.accessToken(tenantId) },
             customerId = tenant.googleCustomerId,
         )
-        val job = orchestrator.start(tenantId, thresholdDays, client)
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(ScanCreatedDto(job.id))
     }
 

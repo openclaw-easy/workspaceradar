@@ -72,6 +72,10 @@ create table seat_licence (
 create index seat_licence_scan_idx on seat_licence (scan_job_id);
 create index seat_licence_tenant_idx on seat_licence (tenant_id);
 
+-- raw_value was dropped here (item 11 of the batch-2 fix wave, editing V1 rather than adding
+-- a migration -- nothing is deployed): it was never populated by any insert, and
+-- scan_evidence already holds the raw parameter values via UsageReportRow.parameters, so an
+-- always-null column here would only ever have been a lie in the schema.
 create table seat_activity (
     id             uuid primary key,
     tenant_id      uuid        not null references tenant(id) on delete cascade,
@@ -79,8 +83,7 @@ create table seat_activity (
     seat_id        uuid        not null references seat(id) on delete cascade,
     signal_key     text        not null,
     report_date    date        not null,
-    last_active_at timestamptz,
-    raw_value      text
+    last_active_at timestamptz
 );
 create index seat_activity_scan_seat_idx on seat_activity (scan_job_id, seat_id);
 create index seat_activity_tenant_idx on seat_activity (tenant_id);

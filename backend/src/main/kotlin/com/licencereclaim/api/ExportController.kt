@@ -78,6 +78,10 @@ class ExportController(
             row.monthlyAmountMinor?.toString().orEmpty(),
             currency?.name.orEmpty(),
             row.provenance?.name.orEmpty(),
+            // Item 10 of the batch-2 fix wave: the file must carry its own qualifiers, same
+            // reasoning as the leading "# status=..." line above -- a spreadsheet detached
+            // from the UI must not present a partly-priced seat's cost as complete.
+            row.unpricedSkuCount.toString(),
         )
         return fields.joinToString(",") { csvEscape(it) }
     }
@@ -114,7 +118,7 @@ class ExportController(
 
     private companion object {
         const val HEADER = "primary_email,org_unit_path,state,confidence,suspended,days_inactive," +
-            "last_activity_at,sku_ids,monthly_licence_cost_minor,currency,provenance"
+            "last_activity_at,sku_ids,monthly_licence_cost_minor,currency,provenance,unpriced_sku_count"
         val FORMULA_TRIGGER_CHARS = charArrayOf('=', '+', '-', '@', '\t', '\r')
     }
 }

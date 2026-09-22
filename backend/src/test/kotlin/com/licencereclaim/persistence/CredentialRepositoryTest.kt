@@ -1,5 +1,6 @@
 package com.licencereclaim.persistence
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
@@ -49,6 +50,12 @@ class CredentialRepositoryTest(
     fun `no refresh token reaches a log line`() {
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        // Item 6 of the batch-2 fix wave: logback's default root level is INFO, which the
+        // appender never sees past -- a log.debug/trace call carrying the refresh token would
+        // pass this guard silently. Forcing TRACE for the duration of the test (restored
+        // below) means the guard actually observes every level a log statement could use.
+        val originalLevel = root.level
+        root.level = Level.TRACE
         root.addAppender(appender)
         try {
             val tenant = tenants.create("C-log", "log.test")
@@ -56,6 +63,7 @@ class CredentialRepositoryTest(
             credentials.refreshToken(tenant.id)
         } finally {
             root.detachAppender(appender)
+            root.level = originalLevel
         }
         assertThat(appender.list.map { it.formattedMessage + it.throwableProxy?.message.orEmpty() })
             .noneMatch { it.contains(token) }

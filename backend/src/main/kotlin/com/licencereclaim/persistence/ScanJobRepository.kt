@@ -2,6 +2,8 @@ package com.licencereclaim.persistence
 
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.Timestamp
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -94,6 +96,32 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
                where id = ? and tenant_id = ?""",
         ).params(status.name, snapshotDate, jobId, tenantId).update()
         if (updated != 1) throw TenantMismatchException(jobId, tenantId)
+    }
+
+    /**
+     * Jobs stranded in a non-terminal status ([ScanStatus.QUEUED] or
+     * [ScanStatus.ROSTER_READY]) whose `started_at` is older than [olderThan] -- see
+     * [com.licencereclaim.scan.StaleJobReaper], item 9 of the batch-2 fix wave. Every failure
+     * path inside [com.licencereclaim.scan.ScanOrchestrator.runPipeline] is guarded, but a
+     * JVM restart, a deploy, or a genuinely hung Google call has no code path there to run at
+     * all -- this is the sweep that gives such a job a terminal status instead of leaving a
+     * caller polling it forever.
+     */
+    fun staleJobs(olderThan: Instant): List<ScanJob> =
+        jdbc.sql("$SELECT where status in (?, ?) and started_at < ?")
+            .params(ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name, Timestamp.from(olderThan))
+            .query(::map).list()
+
+    /**
+     * Test support only -- same shape as [EvidenceRepository.backdate]: ages a job's
+     * `started_at` so [StaleJobReaper][com.licencereclaim.scan.StaleJobReaper] tests can
+     * exercise the 30-minute staleness boundary without actually waiting 30 minutes.
+     * `internal` rather than public: nothing in the running product should ever backdate a
+     * job's own start time.
+     */
+    internal fun backdateStartedAt(jobId: UUID, startedAt: Instant) {
+        jdbc.sql("update scan_job set started_at = ? where id = ?")
+            .params(Timestamp.from(startedAt), jobId).update()
     }
 
     fun markFailed(tenantId: UUID, jobId: UUID, errorCode: String, detail: String?) {

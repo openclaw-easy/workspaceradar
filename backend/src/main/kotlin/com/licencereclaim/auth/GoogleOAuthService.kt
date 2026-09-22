@@ -89,6 +89,19 @@ class GoogleOAuthService(
 ) {
     private val json = ObjectMapper()
 
+    init {
+        // Item 6 of the batch-2 fix wave: postForm below hands the client secret and the
+        // refresh token to RestClient as a raw String body, which DefaultRestClient logs in
+        // full at DEBUG ("Writing [...] as ... with StringHttpMessageConverter") -- a
+        // credential leak GoogleOAuthServiceTest's own log-leak guard could not see until that
+        // guard's appender was fixed to actually capture DEBUG/TRACE (it previously only saw
+        // INFO and above). Pinned here, in code, rather than relying solely on the
+        // application.yml entry that backs this up: that entry only takes effect inside a real
+        // Spring context, and GoogleOAuthServiceTest (like this class's own KDoc insists)
+        // constructs this service directly with no Spring context at all.
+        silenceRestClientBodyLogging()
+    }
+
     /**
      * `access_type=offline` and `prompt=consent` are both required, together, for Google to
      * issue a refresh token on every consent -- including a repeat one. Without them a
@@ -203,6 +216,24 @@ class GoogleOAuthService(
 
     private fun JsonNode.requiredText(field: String): String =
         this[field].textOrNull() ?: throw IllegalStateException("Google token response missing '$field'")
+
+    /**
+     * See the `init` block above. The log line reads "...with StringHttpMessageConverter",
+     * but that is only the *converter's* `toString()` embedded in the message text -- the
+     * `Log` instance that actually emits it belongs to [org.springframework.web.client.DefaultRestClient]
+     * itself (confirmed against the shipped `spring-web` jar: `DefaultRestClient`'s static
+     * initializer calls `LogFactory.getLog(DefaultRestClient.class)`), which is the logger
+     * pinned here. Guarded with an `is` check rather than assuming logback: if some other
+     * SLF4J binding is ever on the classpath, this silently does nothing instead of a
+     * `ClassCastException` on startup.
+     */
+    private fun silenceRestClientBodyLogging() {
+        val restClientLogger = org.slf4j.LoggerFactory
+            .getLogger("org.springframework.web.client.DefaultRestClient")
+        if (restClientLogger is ch.qos.logback.classic.Logger) {
+            restClientLogger.level = ch.qos.logback.classic.Level.INFO
+        }
+    }
 
     companion object {
         /**

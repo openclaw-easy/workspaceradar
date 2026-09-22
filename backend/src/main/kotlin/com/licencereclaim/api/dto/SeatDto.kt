@@ -36,6 +36,10 @@ data class SeatDto(
     val skuIds: List<String>,
     val monthlyLicenceCost: MoneyDto?,
     val provenance: PriceProvenance?,
+    /** Item 10 of the batch-2 fix wave: how many of [skuIds] did NOT resolve to a price and
+     *  so are excluded from [monthlyLicenceCost] -- see [SeatRow.unpricedSkuCount]'s own KDoc.
+     *  A partly-priced seat must carry this signal itself; Batch 3 decides how to render it. */
+    val unpricedSkuCount: Int,
 )
 
 fun SeatRow.toDto(currency: Currency) = SeatDto(
@@ -50,6 +54,7 @@ fun SeatRow.toDto(currency: Currency) = SeatDto(
     skuIds = skuIds,
     monthlyLicenceCost = monthlyAmountMinor?.let { MoneyDto(it, currency) },
     provenance = provenance,
+    unpricedSkuCount = unpricedSkuCount,
 )
 
 /**

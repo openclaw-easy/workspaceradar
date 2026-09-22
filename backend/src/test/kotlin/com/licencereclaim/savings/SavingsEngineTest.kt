@@ -124,6 +124,43 @@ class SavingsEngineTest {
         assertThat(s.dormantSeatCount).isZero()
     }
 
+    /**
+     * Item 5 of the batch-2 fix wave: a fresh deploy with no `sku_price` rows seeded prices
+     * every SKU to UNPRICED. Before this fix, that folded into `Money.zero` here --
+     * indistinguishable on the wire from "we checked, there is genuinely nothing to save" --
+     * and served `{minorUnits: 0}` on a COMPLETE job, the one status the figure is supposed to
+     * be trustworthy on. Every dormant seat here is unpriced (`licence(seatId, null)`), so
+     * both money fields must be null, structurally distinct from a real zero.
+     */
+    @Test
+    fun `dormant seats that are all unpriced report null, not a fabricated zero`() {
+        val v1 = verdict(DormancyState.DORMANT)
+        val v2 = verdict(DormancyState.DORMANT)
+        val s = engine.summarise(
+            listOf(SeatSavings(v1, listOf(licence(v1.seatId, null))), SeatSavings(v2, listOf(licence(v2.seatId, null)))),
+            PlanType.FLEXIBLE, null, Currency.EUR,
+        )
+        assertThat(s.realisableNow).isNull()
+        assertThat(s.realisableAtRenewal).isNull()
+        assertThat(s.dormantSeatCount).isEqualTo(2)
+        assertThat(s.unpricedDormantSeatCount).isEqualTo(2)
+    }
+
+    /** The `unknown plan shows both figures` case above also exercises ANNUAL_COMMITMENT's own
+     *  null path; this pins that the two null reasons compose -- an all-unpriced domain on an
+     *  ANNUAL_COMMITMENT plan is still null for the same (now doubly-true) reason, not some
+     *  other value. */
+    @Test
+    fun `an all-unpriced domain stays null regardless of plan type`() {
+        val v = verdict(DormancyState.DORMANT)
+        val s = engine.summarise(
+            listOf(SeatSavings(v, listOf(licence(v.seatId, null)))),
+            PlanType.ANNUAL_COMMITMENT, renewal, Currency.EUR,
+        )
+        assertThat(s.realisableNow).isNull()
+        assertThat(s.realisableAtRenewal).isNull()
+    }
+
     @Test
     fun `the summary exposes no unqualified total`() {
         val names = SavingsSummary::class.memberProperties.map { it.name }

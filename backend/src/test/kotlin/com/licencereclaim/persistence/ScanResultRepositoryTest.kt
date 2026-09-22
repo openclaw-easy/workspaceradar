@@ -216,12 +216,52 @@ class ScanResultRepositoryTest(
         assertThat(rowA.skuIds).containsExactlyInAnyOrder("sku-1", "sku-2")
         assertThat(rowA.monthlyAmountMinor).isEqualTo(1500L)
         assertThat(rowA.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
+        assertThat(rowA.unpricedSkuCount).isZero()
 
         val rowB = rows.single { it.seatId == seatB }
         assertThat(rowB.state).isEqualTo(DormancyState.ACTIVE)
         assertThat(rowB.skuIds).isEmpty()
         assertThat(rowB.monthlyAmountMinor).isNull()
         assertThat(rowB.provenance).isNull()
+        // An ACTIVE seat has no savings_line rows at all -- nothing was omitted, so this is
+        // 0, not null and not a fabricated non-zero count.
+        assertThat(rowB.unpricedSkuCount).isZero()
+    }
+
+    /**
+     * Item 10 of the batch-2 fix wave: before [SeatRow.unpricedSkuCount] existed, a seat with
+     * one priced and one unpriced licence served a [SeatRow.monthlyAmountMinor] that summed
+     * only the priced line, with [SeatRow.provenance] reading as a clean
+     * [PriceProvenance.LIST_PRICE_ESTIMATE] and no signal that a second licence on the same
+     * seat was silently excluded from that total.
+     */
+    @Test
+    fun `a seat with one priced and one unpriced licence reports the omission via unpricedSkuCount`() {
+        val tenant = tenants.create("C-seatrows-partial-price", "seatrows-partial-price.test")
+        val job = jobs.create(tenant.id, 90)
+        val seatIds = seats.upsertAll(tenant.id, listOf(user("a")))
+        val seatA = seatIds.getValue("a")
+
+        results.saveLicences(
+            tenant.id, job.id, seatIds,
+            listOf(LicenceAssignment("a", "prod", "sku-priced", "Priced"), LicenceAssignment("a", "prod", "sku-unpriced", "Unpriced")),
+        )
+        results.saveVerdicts(tenant.id, job.id, listOf(verdict(seatA, DormancyState.DORMANT)))
+        results.saveSavingsLines(
+            tenant.id, job.id,
+            listOf(
+                PricedLicence(seatA, "sku-priced", Money(1000, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE),
+                PricedLicence(seatA, "sku-unpriced", null, PriceProvenance.UNPRICED),
+            ),
+            realisableNow = true,
+        )
+
+        val row = results.seatRows(tenant.id, job.id, state = null, limit = 10, offset = 0).single()
+        // The priced line's total and provenance are still served -- this is additive
+        // information, not a change to what was already correct.
+        assertThat(row.monthlyAmountMinor).isEqualTo(1000L)
+        assertThat(row.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
+        assertThat(row.unpricedSkuCount).isEqualTo(1)
     }
 
     @Test

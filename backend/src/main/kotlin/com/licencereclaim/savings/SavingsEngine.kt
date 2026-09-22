@@ -30,10 +30,25 @@ class SavingsEngine {
             seat.licences.isNotEmpty() && seat.licences.all { it.provenance == PriceProvenance.UNPRICED }
         }
 
+        // Item 5 of the batch-2 fix wave: on a fresh deploy with no sku_price rows seeded
+        // (Rule 3 forbids seeding a guessed rate -- see CLAUDE.md and RetentionScheduler's
+        // sibling caveat), every SKU resolves to UNPRICED and `total` above folds to
+        // Money.zero -- indistinguishable, on the wire, from "we checked and there is
+        // genuinely nothing to save". Those are not the same claim: one is "no dormant seats",
+        // the other is "we could not price any of the dormant seats we found" -- and only the
+        // first one is safe to show as `{minorUnits: 0}`. `null` is structurally distinct from
+        // a real zero, the same way SavingsSummary already has no unqualified total field (see
+        // that class's own KDoc) -- this is that same principle applied to the "we have no
+        // price data at all" case specifically. Gated on `dormant.isNotEmpty()`: a domain with
+        // no dormant seats at all is correctly a real
+        // zero, not an unpriced one, and must keep reporting Money.zero, not null (see
+        // `an empty domain produces zero, not an error` in SavingsEngineTest).
+        val nothingPriced = dormant.isNotEmpty() && priced.isEmpty()
+
         return SavingsSummary(
             currency = currency,
-            realisableNow = if (planType != PlanType.ANNUAL_COMMITMENT) total else null,
-            realisableAtRenewal = if (planType != PlanType.FLEXIBLE) total else null,
+            realisableNow = if (nothingPriced || planType == PlanType.ANNUAL_COMMITMENT) null else total,
+            realisableAtRenewal = if (nothingPriced || planType == PlanType.FLEXIBLE) null else total,
             renewalDate = renewalDate,
             planType = planType,
             dormantSeatCount = dormant.size,

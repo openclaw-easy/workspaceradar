@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.HttpGoogleWorkspaceClient
 import com.licencereclaim.google.NoUsageDataException
+import com.licencereclaim.google.RawResponseRecorder
 import com.licencereclaim.google.RecordingGoogleWorkspaceClient
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJob
@@ -17,6 +19,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.core.task.TaskExecutor
 import org.springframework.stereotype.Component
+import org.springframework.web.client.RestClient
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.RejectedExecutionException
@@ -32,11 +35,31 @@ import java.util.concurrent.RejectedExecutionException
  * implementation; nothing about status transitions, error codes or persistence is
  * duplicated between the two entry points.
  *
- * [runPipeline] wraps [client] in [RecordingGoogleWorkspaceClient] exactly once and hands that
- * same wrapped instance to both [roster] and [dormancy] (Task 15 fix round 2, finding 1) --
- * every Google call either stage makes, Directory/Licensing as much as Reports, lands in
- * `scan_evidence`. [RosterStage.run]'s [RosterResult.roster] is then reused for
- * [DormancyStage.run] rather than re-fetched, so a scan reads the roster from Google once.
+ * [runPipeline] hands [roster] and [dormancy] the same client instance -- Task 15 fix round 2,
+ * finding 1 -- so every Google call either stage makes, Directory/Licensing as much as
+ * Reports, lands in `scan_evidence`. [RosterStage.run]'s [RosterResult.roster] is then reused
+ * for [DormancyStage.run] rather than re-fetched, so a scan reads the roster from Google once.
+ *
+ * There are two ways evidence gets recorded, and [runPipeline] picks exactly one per call
+ * (never both -- that would double every evidence row):
+ *
+ *  - The production path ([start] with Google credentials, via [buildHttpClient]) constructs
+ *    an [HttpGoogleWorkspaceClient] with a [RawResponseRecorder] wired to [evidence] using the
+ *    job id that now exists. That recorder captures Google's literal response body and its
+ *    *real* HTTP status -- a 404 "not landed yet", a 429, a 500 -- once per HTTP response,
+ *    including every retried attempt. [runPipeline] recognises this case (`client is
+ *    HttpGoogleWorkspaceClient`) and does NOT additionally wrap it in
+ *    [RecordingGoogleWorkspaceClient]: that decorator only records the *parsed* domain object
+ *    on success and hardcodes `http_status = 200` for every row (it has no way to see the real
+ *    status -- [GoogleWorkspaceClient] never surfaces one). Wrapping both would duplicate every
+ *    row while making the raw one look redundant; recording only the raw one is strictly more
+ *    evidence, not less, so the parsed-view wrap is dropped for this path.
+ *  - Every other caller (fakes/fixtures in tests, and [start]/[runNow]'s `client:
+ *    GoogleWorkspaceClient` overload) has no raw HTTP response to hand over at all -- a
+ *    [com.licencereclaim.google.FakeGoogleWorkspaceClient] never made an HTTP call in the
+ *    first place. For that path [runPipeline] still wraps in [RecordingGoogleWorkspaceClient],
+ *    exactly as before, so the fixture/test path keeps recording *something* traceable rather
+ *    than nothing.
  */
 @Component
 class ScanOrchestrator(
@@ -70,6 +93,67 @@ class ScanOrchestrator(
             return jobs.find(tenantId, job.id) ?: job
         }
         return job
+    }
+
+    /**
+     * The real entry point [com.licencereclaim.api.ScanController] calls: builds the
+     * [HttpGoogleWorkspaceClient] itself, here, rather than taking a pre-built one, because
+     * the job id its [RawResponseRecorder] needs to write real evidence does not exist until
+     * [jobs.create] has run -- [ScanController] has no job id to give it. See the class KDoc
+     * for why that recorder is wired here instead of the client being handed a no-op default
+     * (the bug this method exists to fix: it used to be built one layer up, in the controller,
+     * with no recorder at all, so `scan_evidence` held only [RecordingGoogleWorkspaceClient]'s
+     * parsed view -- and a hardcoded `200` -- of a live domain).
+     */
+    fun start(
+        tenantId: UUID,
+        thresholdDays: Int,
+        restClient: RestClient,
+        accessToken: () -> String,
+        customerId: String,
+        // Defaulted to null -- [HttpGoogleWorkspaceClient] then falls back to the real Google
+        // hosts, exactly as production wants. Only a test (pointing at MockWebServer instead
+        // of the network) ever supplies these.
+        adminBaseUrl: String? = null,
+        licensingBaseUrl: String? = null,
+    ): ScanJob {
+        requireValidThreshold(thresholdDays)
+        val tenant = requireTenant(tenantId)
+        val job = jobs.create(tenantId, thresholdDays)
+        val client = buildHttpClient(restClient, accessToken, customerId, tenant.id, job.id, adminBaseUrl, licensingBaseUrl)
+        try {
+            executor.execute { runPipeline(tenant, job, client, LocalDate.now()) }
+        } catch (e: RejectedExecutionException) {
+            log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
+            failJob(tenant, job, "SCAN_REJECTED", e.message)
+            return jobs.find(tenantId, job.id) ?: job
+        }
+        return job
+    }
+
+    /** Builds the one [HttpGoogleWorkspaceClient] a real scan uses, with its
+     *  [RawResponseRecorder] writing to [evidence] under this exact job -- see the class KDoc
+     *  for why this must happen after [jobs.create], not in [com.licencereclaim.api.ScanController]. */
+    private fun buildHttpClient(
+        restClient: RestClient,
+        accessToken: () -> String,
+        customerId: String,
+        tenantId: UUID,
+        jobId: UUID,
+        adminBaseUrl: String? = null,
+        licensingBaseUrl: String? = null,
+    ): HttpGoogleWorkspaceClient {
+        val rawRecorder = RawResponseRecorder { api, endpoint, params, body, status ->
+            evidence.record(tenantId, jobId, api, endpoint, params, body, status)
+        }
+        return HttpGoogleWorkspaceClient(
+            restClient = restClient,
+            accessToken = accessToken,
+            customerId = customerId,
+            rawRecorder = rawRecorder,
+            adminBaseUrl = adminBaseUrl ?: HttpGoogleWorkspaceClient.DEFAULT_ADMIN_BASE_URL,
+            licensingBaseUrl = licensingBaseUrl ?: HttpGoogleWorkspaceClient.DEFAULT_LICENSING_BASE_URL,
+        )
     }
 
     /** Synchronous: runs the whole pipeline inline and returns the job in its final status.
@@ -106,7 +190,16 @@ class ScanOrchestrator(
 
     private fun runPipeline(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate) {
         try {
-            val recording = RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper)
+            // See the class KDoc: an HttpGoogleWorkspaceClient already recorded its own raw
+            // evidence (built by buildHttpClient, wired to this exact job) as each HTTP call
+            // happened -- wrapping it again here would duplicate every row. Anything else
+            // (a fake, a fixture) has no raw response to have recorded, so it still gets
+            // wrapped in the parsed-view recorder, same as before this fix.
+            val recording = if (client is HttpGoogleWorkspaceClient) {
+                client
+            } else {
+                RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper)
+            }
             val rosterResult = roster.run(tenant, job, recording, today)
             val result = dormancy.run(tenant, job, recording, today, rosterResult.roster)
 

@@ -34,8 +34,8 @@ class HttpGoogleWorkspaceClient(
     private val accessToken: () -> String,
     private val customerId: String,
     private val rawRecorder: RawResponseRecorder = RawResponseRecorder { _, _, _, _, _ -> },
-    private val adminBaseUrl: String = "https://admin.googleapis.com",
-    private val licensingBaseUrl: String = "https://licensing.googleapis.com",
+    private val adminBaseUrl: String = DEFAULT_ADMIN_BASE_URL,
+    private val licensingBaseUrl: String = DEFAULT_LICENSING_BASE_URL,
     private val maxAttempts: Int = 5,
     private val baseBackoffMs: Long = 250L,
 ) : GoogleWorkspaceClient {
@@ -258,5 +258,12 @@ class HttpGoogleWorkspaceClient(
          * "per product", not because there is a second product id to add here.
          */
         private val WORKSPACE_PRODUCT_IDS = listOf("Google-Apps")
+
+        /** Real Google hosts -- the defaults every production caller gets. Exposed so
+         *  [com.licencereclaim.scan.ScanOrchestrator.buildHttpClient] can fall back to the
+         *  same values explicitly, rather than duplicating these literals, when its own
+         *  caller doesn't override them (only a test pointed at a local server does). */
+        const val DEFAULT_ADMIN_BASE_URL = "https://admin.googleapis.com"
+        const val DEFAULT_LICENSING_BASE_URL = "https://licensing.googleapis.com"
     }
 }

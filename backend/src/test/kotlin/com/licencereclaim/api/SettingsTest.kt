@@ -163,6 +163,39 @@ class SettingsTest(
         assertThat(after["unpricedDormantSeatCount"].asInt()).isEqualTo(FixtureDomain.EXPECTED_UNPRICED_DORMANT_SEATS)
     }
 
+    /**
+     * Item 2 of the batch-2 fix wave: before this fix, a currency mismatch was accepted
+     * (204), persisted, then silently dropped by [com.licencereclaim.pricing.PricingEngine]'s
+     * own currency guard -- the admin saw success for an override that never took effect.
+     * FixtureDomain's tenant is EUR (the migration default); declaring a USD override for it
+     * must be rejected outright, not accepted and quietly ignored.
+     */
+    @Test
+    fun `a price override in the wrong currency is rejected, not silently ignored`() {
+        val (tenantId, _) = runFixtureScan("wrong-currency")
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"USD"}"""
+        }.andExpect { status { isBadRequest() } }
+
+        assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
+    }
+
+    @Test
+    fun `a negative price override is rejected as 400, not a 500 from Money's own invariant`() {
+        val (tenantId, _) = runFixtureScan("negative-price")
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":-100,"currency":"EUR"}"""
+        }.andExpect { status { isBadRequest() } }
+
+        assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
+    }
+
     @Test
     fun `a price override declared before any scan has run is accepted and simply has nothing to recompute yet`() {
         seedPrices()

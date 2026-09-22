@@ -12,7 +12,7 @@ than predicted.
 | Batch | Delivers | Plan | Tasks |
 |---|---|---|---|
 | 1 | The euro figure, computed end to end from fixtures | [full plan](superpowers/plans/2026-09-21-batch1-core-engines.md) | 1–8 |
-| 2 | Real Google data, persisted, behind a REST API | to be written | 9–18 |
+| 2 | Real Google data, persisted, behind a REST API | [full plan](superpowers/plans/2026-09-22-batch2-persistence-pipeline-api.md) | 9–18 |
 | 3 | The admin-facing React app | to be written | 19–24 |
 
 **Dependency rule:** batches are strictly sequential; tasks inside a batch are mostly sequential
@@ -20,7 +20,7 @@ because each builds on the previous task's types. Tasks 20–24 can be paralleli
 
 ---
 
-## Batch 1 — Core engines ✅ planned
+## Batch 1 — Core engines ✅ **built and merged** (71 tests, 916.90 EUR)
 
 Produces a traceable savings figure with no database and no network. **Done when** `./gradlew test`
 is green at 54 tests and the fixture domain yields exactly **916.90 EUR**.
@@ -137,4 +137,7 @@ These gate launch, not implementation, and nobody should discover them late:
 1. **`sku_price` seed data** — real Workspace list prices per SKU per currency, including the Jan 2025 Gemini bundling (~+$2/seat). Research. **No honest figure ships without it.**
 2. **The "just use the Admin console" objection copy** — needed by Task 20.
 3. **A Workspace test domain** — until one exists the fixture is the only safety net, and the first real connect may surface response-shape mismatches.
-4. **Drive/Calendar/Meet parameter verification** — first action in Batch 2, Task 13.
+4. ~~Drive/Calendar/Meet parameter verification~~ — **CLOSED 2026-09-22.**
+   `drive:timestamp_last_active_usage` was correct; Calendar and Meet turned out not to be
+   user-usage application types at all, so the `calendar:` key was removed before it could fail
+   a live scan. See spec §14.

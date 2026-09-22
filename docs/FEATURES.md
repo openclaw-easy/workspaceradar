@@ -13,7 +13,7 @@ than predicted.
 |---|---|---|---|
 | 1 | The euro figure, computed end to end from fixtures | [full plan](superpowers/plans/2026-09-21-batch1-core-engines.md) | 1–8 |
 | 2 | Real Google data, persisted, behind a REST API | [full plan](superpowers/plans/2026-09-22-batch2-persistence-pipeline-api.md) ✅ **built and merged** | 9–18 |
-| 3 | The admin-facing React app | to be written | 19–24 |
+| 3 | The admin-facing React app | [full plan](superpowers/plans/2026-09-22-batch3-frontend.md) | 19–25 |
 
 **Dependency rule:** batches are strictly sequential; tasks inside a batch are mostly sequential
 because each builds on the previous task's types. Tasks 20–24 can be parallelised across workers.

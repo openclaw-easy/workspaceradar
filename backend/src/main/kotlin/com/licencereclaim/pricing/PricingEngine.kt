@@ -1,6 +1,7 @@
 package com.licencereclaim.pricing
 
 import com.licencereclaim.money.Currency
+import org.springframework.stereotype.Component
 import java.time.LocalDate
 import java.util.UUID
 
@@ -9,7 +10,13 @@ import java.util.UUID
  *
  * A price in a currency other than the tenant's is never converted -- we do not hold
  * exchange rates and an invented rate would make the figure untraceable.
+ *
+ * `@Component` so [com.licencereclaim.scan.RosterStage] (and any future stage) can have it
+ * autowired -- it was previously constructed by hand at every call site (it is stateless, so
+ * that was harmless), but a Spring-managed `@Component` that declares it as a constructor
+ * dependency needs Spring to be able to supply one.
  */
+@Component
 class PricingEngine {
 
     fun price(

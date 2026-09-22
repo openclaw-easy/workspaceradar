@@ -48,13 +48,22 @@ data class TokenResponse(
  * the token it returns -- a per-call fetch is the correct tradeoff for this batch; caching is
  * a later optimisation and a stale-token bug waiting to happen.
  *
- * The Google customer id has no standard OIDC claim, and reading it from the Directory API
- * would need a second HTTP call (and, for the dedicated `customers.get` endpoint, a scope --
- * `admin.directory.customer.readonly` -- this app does not request). Rather than add either,
- * the tenant is keyed on the ID token's `hd` (hosted domain) claim: it is stable and unique
- * per Workspace organisation, is already present in the same token-endpoint response the
- * access and refresh tokens come from, and needs zero extra Google calls or scopes. See the
- * task report for the full tradeoff.
+ * The Google customer id has no standard OIDC claim. [HttpGoogleWorkspaceClient] passes it
+ * straight into the Directory call as `?customer=` and the Licensing call as `?customerId=`,
+ * both of which expect Google's real `C...` id -- a domain is a different parameter on those
+ * endpoints entirely, and a Workspace customer can own more than one domain, so keying a
+ * tenant on a domain would both break the first real scan and silently split one paying
+ * customer into several tenants. [exchange] therefore resolves it with one extra GET, to
+ * `{admin base url}/admin/directory/v1/users/{adminEmail}` -- the consenting admin's own
+ * Directory record, whose response carries `customerId`. That endpoint is covered by
+ * `admin.directory.user.readonly`, already in [SCOPES], so this costs no new scope and no
+ * budget decision. The `hd` (hosted domain) claim on the ID token is used for
+ * [TokenResponse.primaryDomain] only -- it is what that claim actually is, not a stand-in for
+ * the customer id.
+ *
+ * If that Directory lookup fails, [exchange] throws rather than falling back to the domain: a
+ * tenant keyed on the wrong value is worse than a failed connect, since it would look fine
+ * right up until its first scan.
  */
 @Service
 class GoogleOAuthService(
@@ -64,6 +73,7 @@ class GoogleOAuthService(
     @Value("\${licencereclaim.oauth.client-secret}") private val clientSecret: String,
     @Value("\${licencereclaim.oauth.redirect-uri}") private val redirectUri: String,
     private val tokenEndpoint: String = "https://oauth2.googleapis.com/token",
+    private val adminBaseUrl: String = GoogleAdminHost.DEFAULT_BASE_URL,
 ) {
     private val json = ObjectMapper()
 
@@ -99,12 +109,13 @@ class GoogleOAuthService(
         val idToken = body.requiredText("id_token")
         val grantedScopes = body["scope"].textOrNull()?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
         val claims = decodeIdTokenClaims(idToken)
+        val googleCustomerId = fetchGoogleCustomerId(accessToken, claims.email)
         return TokenResponse(
             accessToken = accessToken,
             refreshToken = refreshToken,
-            googleCustomerId = claims.tenantKey,
+            googleCustomerId = googleCustomerId,
             adminEmail = claims.email,
-            primaryDomain = claims.tenantKey,
+            primaryDomain = claims.primaryDomain,
             grantedScopes = grantedScopes,
         )
     }
@@ -144,7 +155,10 @@ class GoogleOAuthService(
     }
 
     private data class IdTokenClaims(val email: String, val hostedDomain: String?) {
-        val tenantKey: String get() = hostedDomain ?: email.substringAfter("@")
+        /** Falls back to the email's own domain only if `hd` is absent -- unusual for a
+         *  Workspace admin, but degrades gracefully rather than throwing on a claim Google
+         *  does not guarantee for every account type. */
+        val primaryDomain: String get() = hostedDomain ?: email.substringAfter("@")
     }
 
     private fun decodeIdTokenClaims(idToken: String): IdTokenClaims {
@@ -157,6 +171,37 @@ class GoogleOAuthService(
         }
         val email = payload["email"].textOrNull() ?: throw IllegalStateException("id token missing 'email' claim")
         return IdTokenClaims(email = email, hostedDomain = payload["hd"].textOrNull())
+    }
+
+    /**
+     * Resolves Google's real customer id from the consenting admin's own Directory record --
+     * the one field [HttpGoogleWorkspaceClient]'s `?customer=`/`?customerId=` calls actually
+     * need. Uses the freshly minted access token, not a stored one, since this only ever runs
+     * as part of [exchange]. A non-2xx or an unparseable/missing `customerId` fails loudly
+     * rather than letting [exchange] fall back to a domain -- see the class KDoc.
+     */
+    private fun fetchGoogleCustomerId(accessToken: String, adminEmail: String): String {
+        // A URI template variable, not a pre-encoded string concatenated in -- RestClient's
+        // uri(String, Any...) percent-encodes each expanded variable exactly once. Building
+        // the '@' encoding by hand and splicing it into the template string double-encodes it
+        // ("%40" -> "%2540"), because .uri(String) treats its argument as a template and
+        // encodes it again regardless of what it already contains.
+        val (status, responseBody) = restClient.get()
+            .uri("$adminBaseUrl/admin/directory/v1/users/{email}", adminEmail)
+            .header("Authorization", "Bearer $accessToken")
+            .exchange { _, response ->
+                response.statusCode.value() to response.body.readBytes().toString(Charsets.UTF_8)
+            } ?: (0 to "")
+        if (status !in 200..299) {
+            throw IllegalStateException("Google Directory API returned HTTP $status while resolving the customer id")
+        }
+        val node = try {
+            json.readTree(responseBody)
+        } catch (e: Exception) {
+            throw IllegalStateException("Google Directory API returned an unparseable response", e)
+        }
+        return node["customerId"].textOrNull()
+            ?: throw IllegalStateException("Google Directory API response missing 'customerId'")
     }
 
     private fun base64UrlDecode(value: String): ByteArray {

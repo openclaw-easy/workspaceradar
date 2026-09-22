@@ -3,10 +3,14 @@ package com.licencereclaim.auth
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.licencereclaim.auth.OAuthTestFixtures.directoryUserBody
+import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
+import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
 import com.licencereclaim.persistence.CredentialRepository
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -17,13 +21,13 @@ import org.mockito.kotlin.whenever
 import org.slf4j.LoggerFactory
 import org.springframework.web.client.RestClient
 import org.springframework.web.util.UriComponentsBuilder
-import java.util.Base64
 import java.util.UUID
 
 /**
- * Exercises [GoogleOAuthService] against a local [MockWebServer] standing in for
- * `oauth2.googleapis.com` -- no test in this class, or anywhere else in the suite, reaches
- * the real Google.
+ * Exercises [GoogleOAuthService] against a local [MockWebServer] standing in for both
+ * `oauth2.googleapis.com` (token exchange) and `admin.googleapis.com` (the Directory
+ * `users.get` call that resolves the real Google customer id) -- no test in this class, or
+ * anywhere else in the suite, reaches real Google.
  */
 class GoogleOAuthServiceTest {
 
@@ -42,37 +46,18 @@ class GoogleOAuthServiceTest {
         server.shutdown()
     }
 
-    private fun service(tokenEndpoint: String = server.url("/token").toString()) = GoogleOAuthService(
+    private fun service(
+        tokenEndpoint: String = server.url("/token").toString(),
+        adminBaseUrl: String = server.url("").toString().trimEnd('/'),
+    ) = GoogleOAuthService(
         restClient = RestClient.builder().build(),
         credentials = credentials,
         clientId = "client-id-123",
         clientSecret = "super-secret-value",
         redirectUri = "https://app.example.com/oauth2/callback",
         tokenEndpoint = tokenEndpoint,
+        adminBaseUrl = adminBaseUrl,
     )
-
-    private fun fakeIdToken(email: String, hostedDomain: String?): String {
-        val header = base64Url("""{"alg":"none","typ":"JWT"}""")
-        val payloadJson = buildString {
-            append("""{"email":"$email"""")
-            if (hostedDomain != null) append(""","hd":"$hostedDomain"""")
-            append("}")
-        }
-        val payload = base64Url(payloadJson)
-        return "$header.$payload.unsigned"
-    }
-
-    private fun base64Url(value: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray())
-
-    private fun tokenResponseBody(
-        accessToken: String = "ya29.access-token-value",
-        refreshToken: String? = "1//refresh-token-value",
-        idToken: String = fakeIdToken("admin@example.com", "example.com"),
-        scope: String = GoogleOAuthService.SCOPES.joinToString(" "),
-    ): String {
-        val refreshField = if (refreshToken != null) """"refresh_token":"$refreshToken",""" else ""
-        return """{"access_token":"$accessToken",$refreshField"id_token":"$idToken","scope":"$scope","expires_in":3599,"token_type":"Bearer"}"""
-    }
 
     // ---- authorization URL ----
 
@@ -101,6 +86,7 @@ class GoogleOAuthServiceTest {
     @Test
     fun `an authorization code is exchanged for tokens`() {
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C01234567")))
 
         val token = service().exchange("auth-code-xyz")
 
@@ -108,14 +94,55 @@ class GoogleOAuthServiceTest {
         assertThat(token.refreshToken).isEqualTo("1//refresh-token-value")
         assertThat(token.adminEmail).isEqualTo("admin@example.com")
         assertThat(token.primaryDomain).isEqualTo("example.com")
-        assertThat(token.googleCustomerId).isEqualTo("example.com")
+        // The customer id is Google's real C-id from the Directory response, never the
+        // domain -- HttpGoogleWorkspaceClient passes this straight into ?customer=/
+        // ?customerId= on live Directory/Licensing calls, which reject a domain there.
+        assertThat(token.googleCustomerId).isEqualTo("C01234567")
+        assertThat(token.googleCustomerId).isNotEqualTo(token.primaryDomain)
         assertThat(token.grantedScopes).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES)
 
-        val request = server.takeRequest()
-        assertThat(request.method).isEqualTo("POST")
-        val requestBody = request.body.readUtf8()
-        assertThat(requestBody).contains("grant_type=authorization_code")
-        assertThat(requestBody).contains("code=auth-code-xyz")
+        val tokenRequest = server.takeRequest()
+        assertThat(tokenRequest.method).isEqualTo("POST")
+        val tokenRequestBody = tokenRequest.body.readUtf8()
+        assertThat(tokenRequestBody).contains("grant_type=authorization_code")
+        assertThat(tokenRequestBody).contains("code=auth-code-xyz")
+
+        val directoryRequest = server.takeRequest()
+        assertThat(directoryRequest.method).isEqualTo("GET")
+        assertThat(directoryRequest.path).contains("admin/directory/v1/users/")
+        assertThat(directoryRequest.path).contains("admin%40example.com")
+        assertThat(directoryRequest.getHeader("Authorization")).isEqualTo("Bearer ya29.access-token-value")
+    }
+
+    @Test
+    fun `exchange fails clearly rather than falling back to the domain when the Directory lookup fails`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"insufficient permission"}"""))
+
+        assertThatThrownBy { service().exchange("auth-code-xyz") }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("403")
+    }
+
+    @Test
+    fun `two admins from different domains of the same customer resolve to the same customer id`() {
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(tokenResponseBody(idToken = fakeIdToken("admin1@sales.example.com", "sales.example.com"))),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
+        val tokenA = service().exchange("code-a")
+
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(tokenResponseBody(idToken = fakeIdToken("admin2@marketing.example.com", "marketing.example.com"))),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
+        val tokenB = service().exchange("code-b")
+
+        assertThat(tokenA.googleCustomerId).isEqualTo("C-shared-customer")
+        assertThat(tokenB.googleCustomerId).isEqualTo("C-shared-customer")
+        assertThat(tokenA.primaryDomain).isNotEqualTo(tokenB.primaryDomain)
     }
 
     // ---- silent refresh ----
@@ -134,6 +161,8 @@ class GoogleOAuthServiceTest {
         assertThat(requestBody).contains("grant_type=refresh_token")
         assertThat(requestBody).contains("refresh_token=1%2F%2Fstored-refresh-token")
         verify(credentials).refreshToken(tenantId)
+        // A refresh must never repeat the Directory lookup -- it isn't a new consent.
+        assertThat(server.requestCount).isEqualTo(1)
     }
 
     // ---- no secret ever reaches a log line ----
@@ -147,6 +176,7 @@ class GoogleOAuthServiceTest {
         val tenantId = UUID.randomUUID()
         whenever(credentials.refreshToken(any())).thenReturn("1//stored-refresh-token")
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C0test999")))
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(accessToken = "ya29.second-token")))
 
         try {
@@ -170,7 +200,7 @@ class GoogleOAuthServiceTest {
         val token = TokenResponse(
             accessToken = "ya29.must-not-appear",
             refreshToken = "1//must-not-appear",
-            googleCustomerId = "example.com",
+            googleCustomerId = "C01234567",
             adminEmail = "admin@example.com",
             primaryDomain = "example.com",
             grantedScopes = GoogleOAuthService.SCOPES,
@@ -181,6 +211,6 @@ class GoogleOAuthServiceTest {
         assertThat(rendered).doesNotContain("ya29.must-not-appear")
         assertThat(rendered).doesNotContain("1//must-not-appear")
         assertThat(rendered).contains("<redacted>")
-        assertThat(rendered).contains("example.com")
+        assertThat(rendered).contains("C01234567")
     }
 }

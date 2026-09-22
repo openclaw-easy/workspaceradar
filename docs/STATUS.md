@@ -1,19 +1,30 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-09-21 · **Next session starts at:** §6 Resume here
+**Last worked:** 2026-09-22 · **Next session starts at:** §6 Resume here
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
 
 ## 1. Where this stands in one paragraph
 
-The repo was empty this morning. It now holds a complete, approved V1 design and **no code**.
-The session was spent on design, not implementation, because verifying the Google APIs turned
-up three constraints that would have broken a naive build — one of which makes a rule in
-CLAUDE.md impossible to implement as written. Those are resolved and recorded. The next
-session writes the implementation plan and then starts building.
+**Two of three batches are built and merged.** The backend is complete: a real admin can OAuth a
+real Google Workspace domain, the scan runs in two stages, persists every verdict with the Google
+responses behind it, and serves the fixture's **916.90 EUR** over HTTP from Postgres. **257 backend
+tests, 0 failures.** Batch 3 — the React frontend — is planned in full and its first task is
+running. One thing has been outstanding since day one and is still outstanding: **`sku_price` has
+no seed data**, and that is research, not engineering.
 
-**Nothing is blocked.** The only thing waiting on you is a read-through of the spec (§6).
+**Nothing is blocked.**
+
+| Batch | What it delivers | State |
+|---|---|---|
+| 1 | The three pure engines, the fake client, the fixture | ✅ merged, 71 tests |
+| 2 | Schema, OAuth, repositories, evidence, pipeline, REST, export | ✅ merged, 257 tests |
+| 3 | The admin-facing React app | 📋 planned, task 19 of 25 in flight |
+
+**Read the decision records before changing anything non-obvious:**
+[`decisions/2026-09-22-batch2-rulings.md`](decisions/2026-09-22-batch2-rulings.md) holds 61 rulings
+with their reasoning and what each costs if wrong.
 
 ---
 
@@ -21,12 +32,16 @@ session writes the implementation plan and then starts building.
 
 | Path | What it is |
 |---|---|
-| `CLAUDE.md` | The product contract. **Amended today** — see §5. |
+| `CLAUDE.md` | The product contract, amended 2026-09-21 — see §5. |
+| `backend/` | Kotlin + Spring Boot. 57 main sources, 38 test sources, 257 tests. |
+| `docs/superpowers/specs/…-design.md` | The V1 design, with the 2026-09-22 amendments to §6 and §14. |
+| `docs/FEATURES.md` | The 25-task breakdown across three batches. |
+| `docs/superpowers/plans/` | Three implementation plans, one per batch. |
+| `docs/decisions/` | Execution decision records — the rulings and their reasoning. |
 | `docs/IDEA.md` | Original research record. Untouched. |
-| `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` | **The V1 design.** The main artifact of this session. |
 | `docs/STATUS.md` | This file. |
 
-No source code, no build files, no dependencies installed yet.
+No frontend yet — Batch 3 creates `frontend/`.
 
 ---
 

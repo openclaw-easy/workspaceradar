@@ -1,0 +1,80 @@
+package com.licencereclaim.api
+
+import com.licencereclaim.api.dto.PlanUpdateRequestDto
+import com.licencereclaim.api.dto.PriceOverrideRequestDto
+import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.SavingsRecomputeService
+import jakarta.servlet.http.HttpSession
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RestController
+
+/**
+ * `PUT /api/v1/tenant/plan` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18). Deliberately the
+ * only two `@PutMapping`s in the application -- both write a fact the admin declared about
+ * themselves (their plan, a price they actually pay), never a Google-side mutation and never a
+ * delete (CLAUDE.md rule 8, "we read; we do not delete" -- see [ApiTest]'s
+ * `no destructive endpoint exists anywhere in the application` for the mechanical guard).
+ *
+ * [updatePlan] needs no follow-up recompute: [SavingsController] reads `tenant.plan_type`
+ * fresh on every request rather than from a value frozen into a persisted row, so the plan
+ * change is visible immediately. [updatePrice] is the opposite case -- see
+ * [SavingsRecomputeService]'s own KDoc for why declaring a price override must trigger a
+ * `savings_line` rebuild for the tenant's latest job to actually change what
+ * `GET /api/v1/scans/{id}/savings` serves, without a rescan.
+ */
+@RestController
+class TenantSettingsController(
+    private val tenants: TenantRepository,
+    private val credentials: CredentialRepository,
+    private val recompute: SavingsRecomputeService,
+) {
+
+    @PutMapping("/api/v1/tenant/plan")
+    fun updatePlan(@RequestBody body: PlanUpdateRequestDto, session: HttpSession): ResponseEntity<Void> {
+        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+
+        tenants.updatePlan(tenantId, body.planType, body.renewalDate)
+        return ResponseEntity.noContent().build()
+    }
+
+    @PutMapping("/api/v1/tenant/prices/{skuId}")
+    fun updatePrice(
+        @PathVariable skuId: String,
+        @RequestBody body: PriceOverrideRequestDto,
+        session: HttpSession,
+    ): ResponseEntity<Void> {
+        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+
+        // Item 2 of the batch-2 fix wave: without this check, a currency mismatch reached
+        // Money(...) successfully (Money has no currency-identity invariant of its own), was
+        // persisted, then silently dropped by PricingEngine's own currency guard -- the line
+        // fell back to LIST_PRICE_ESTIMATE and the admin got a 204 "success" for a price that
+        // never took effect, still labelled "estimate". Rejected here, at the one place that
+        // actually knows the tenant's currency, before the write ever happens.
+        if (body.currency != tenant.currency) {
+            throw BadRequestException(
+                "price override currency ${body.currency} does not match tenant currency ${tenant.currency}",
+            )
+        }
+        // Money.init already rejects a negative amount, but as an internal invariant it would
+        // surface through ApiExceptionHandler's default (uncaught IllegalArgumentException) as
+        // a bare 500 -- see that handler's own KDoc for why it deliberately does not echo an
+        // IllegalArgumentException's message as 400. A negative monthlyPriceMinor is client
+        // input, caught here, before it ever reaches Money.
+        if (body.monthlyPriceMinor < 0) {
+            throw BadRequestException("monthlyPriceMinor cannot be negative: ${body.monthlyPriceMinor}")
+        }
+
+        val declaredBy = credentials.adminEmail(tenantId) ?: "unknown"
+        recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
+
+        return ResponseEntity.noContent().build()
+    }
+}

@@ -1,0 +1,334 @@
+package com.licencereclaim.auth
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.licencereclaim.auth.OAuthTestFixtures.directoryUserBody
+import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
+import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
+import com.licencereclaim.google.GoogleCustomerIdResolver
+import com.licencereclaim.persistence.CredentialRepository
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.slf4j.LoggerFactory
+import org.springframework.web.client.RestClient
+import org.springframework.web.util.UriComponentsBuilder
+import java.util.UUID
+
+/**
+ * Exercises [GoogleOAuthService] against a local [MockWebServer] standing in for both
+ * `oauth2.googleapis.com` (token exchange) and `admin.googleapis.com` (the Directory
+ * `users.get` call that resolves the real Google customer id) -- no test in this class, or
+ * anywhere else in the suite, reaches real Google.
+ */
+class GoogleOAuthServiceTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var credentials: CredentialRepository
+
+    @BeforeEach
+    fun start() {
+        server = MockWebServer()
+        server.start()
+        credentials = mock()
+    }
+
+    @AfterEach
+    fun stop() {
+        server.shutdown()
+    }
+
+    private fun service(
+        tokenEndpoint: String = server.url("/token").toString(),
+        adminBaseUrl: String = server.url("").toString().trimEnd('/'),
+    ) = GoogleOAuthService(
+        restClient = RestClient.builder().build(),
+        credentials = credentials,
+        customerIdResolver = GoogleCustomerIdResolver(RestClient.builder().build(), adminBaseUrl),
+        clientId = "client-id-123",
+        clientSecret = "super-secret-value",
+        redirectUri = "https://app.example.com/oauth2/callback",
+        tokenEndpoint = tokenEndpoint,
+    )
+
+    // ---- authorization URL ----
+
+    @Test
+    fun `the authorization url requests offline access and forced consent`() {
+        val url = service().authorizationUrl("state-abc-123")
+
+        // The url is already percent-encoded (authorizationUrl calls .encode()), so this
+        // component parse must be told the query is encoded already -- build(true) -- and the
+        // retrieved values decoded back out, rather than left with "%20" as a literal in what
+        // should read as a space-delimited scope list.
+        val encodedParams = UriComponentsBuilder.fromUriString(url).build(true).queryParams
+        fun param(name: String) = encodedParams.getFirst(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        assertThat(url).startsWith("https://accounts.google.com/o/oauth2/v2/auth?")
+        assertThat(param("access_type")).isEqualTo("offline")
+        assertThat(param("prompt")).isEqualTo("consent")
+        assertThat(param("state")).isEqualTo("state-abc-123")
+        assertThat(param("client_id")).isEqualTo("client-id-123")
+        assertThat(param("redirect_uri")).isEqualTo("https://app.example.com/oauth2/callback")
+        assertThat(param("response_type")).isEqualTo("code")
+        assertThat(param("scope")).isEqualTo(GoogleOAuthService.SCOPES.joinToString(" "))
+    }
+
+    // ---- authorization-code exchange ----
+
+    @Test
+    fun `an authorization code is exchanged for tokens`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C01234567")))
+
+        val token = service().exchange("auth-code-xyz")
+
+        assertThat(token.accessToken).isEqualTo("ya29.access-token-value")
+        assertThat(token.refreshToken).isEqualTo("1//refresh-token-value")
+        assertThat(token.adminEmail).isEqualTo("admin@example.com")
+        assertThat(token.primaryDomain).isEqualTo("example.com")
+        // The customer id is Google's real C-id from the Directory response, never the
+        // domain -- HttpGoogleWorkspaceClient passes this straight into ?customer=/
+        // ?customerId= on live Directory/Licensing calls, which reject a domain there.
+        assertThat(token.googleCustomerId).isEqualTo("C01234567")
+        assertThat(token.googleCustomerId).isNotEqualTo(token.primaryDomain)
+        assertThat(token.grantedScopes).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES)
+
+        val tokenRequest = server.takeRequest()
+        assertThat(tokenRequest.method).isEqualTo("POST")
+        val tokenRequestBody = tokenRequest.body.readUtf8()
+        assertThat(tokenRequestBody).contains("grant_type=authorization_code")
+        assertThat(tokenRequestBody).contains("code=auth-code-xyz")
+
+        val directoryRequest = server.takeRequest()
+        assertThat(directoryRequest.method).isEqualTo("GET")
+        assertThat(directoryRequest.path).contains("admin/directory/v1/users/")
+        assertThat(directoryRequest.path).contains("admin%40example.com")
+        assertThat(directoryRequest.getHeader("Authorization")).isEqualTo("Bearer ya29.access-token-value")
+    }
+
+    @Test
+    fun `exchange fails clearly rather than falling back to the domain when the Directory lookup fails`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"insufficient permission"}"""))
+
+        assertThatThrownBy { service().exchange("auth-code-xyz") }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("403")
+    }
+
+    /**
+     * The case Finding (fix round 3) exists for: `admin.directory.user.readonly` is both the
+     * scope the Directory customer-id lookup itself needs and the single scope a cautious
+     * admin is most likely to decline. If the scope check ran only after `exchange` returned
+     * (its first shape), this exact grant would never reach that check -- the Directory GET
+     * would 403 first, deep inside `exchange`, before any caller had a chance to report a
+     * clear "missing: admin.directory.user.readonly" message. `server.requestCount` staying at
+     * 1 is the assertion that actually proves the ordering: the Directory endpoint is never
+     * called at all for a grant that's already short the scope it needs.
+     */
+    @Test
+    fun `a partial scope grant is caught before the Directory endpoint is ever called`() {
+        val partialScope = GoogleOAuthService.SCOPES
+            .filterNot { it == "https://www.googleapis.com/auth/admin.directory.user.readonly" }
+            .joinToString(" ")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = partialScope)))
+        // Deliberately no Directory response queued -- a regression that calls the resolver
+        // before checking scopes would either hang waiting on a response that was never
+        // enqueued, or be caught directly by the request-count assertion below.
+
+        var thrown: PartialScopeGrantException? = null
+        try {
+            service().exchange("auth-code-xyz")
+        } catch (e: PartialScopeGrantException) {
+            thrown = e
+        }
+
+        assertThat(thrown).isNotNull()
+        assertThat(thrown!!.missing).containsExactly("https://www.googleapis.com/auth/admin.directory.user.readonly")
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `two admins from different domains of the same customer resolve to the same customer id`() {
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(tokenResponseBody(idToken = fakeIdToken("admin1@sales.example.com", "sales.example.com"))),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
+        val tokenA = service().exchange("code-a")
+
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(tokenResponseBody(idToken = fakeIdToken("admin2@marketing.example.com", "marketing.example.com"))),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
+        val tokenB = service().exchange("code-b")
+
+        assertThat(tokenA.googleCustomerId).isEqualTo("C-shared-customer")
+        assertThat(tokenB.googleCustomerId).isEqualTo("C-shared-customer")
+        assertThat(tokenA.primaryDomain).isNotEqualTo(tokenB.primaryDomain)
+    }
+
+    // ---- silent refresh ----
+
+    @Test
+    fun `a refresh produces an access token without a second consent`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(accessToken = "ya29.refreshed-token")))
+
+        val accessToken = service().accessToken(tenantId)
+
+        assertThat(accessToken).isEqualTo("ya29.refreshed-token")
+        val request = server.takeRequest()
+        val requestBody = request.body.readUtf8()
+        assertThat(requestBody).contains("grant_type=refresh_token")
+        assertThat(requestBody).contains("refresh_token=1%2F%2Fstored-refresh-token")
+        verify(credentials).refreshToken(tenantId)
+        // A refresh must never repeat the Directory lookup -- it isn't a new consent.
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    // ---- no secret ever reaches a log line ----
+
+    @Test
+    fun `no token or secret reaches a log line`() {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        // Item 6 of the batch-2 fix wave: logback's default root level is INFO, which the
+        // appender never sees past -- a log.debug/trace call carrying a credential would pass
+        // this guard silently. Forcing TRACE for the duration of the test (restored below)
+        // means the guard actually observes every level a log statement could use.
+        val originalLevel = root.level
+        root.level = Level.TRACE
+        root.addAppender(appender)
+
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(any())).thenReturn("1//stored-refresh-token")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C0test999")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(accessToken = "ya29.second-token")))
+
+        try {
+            val oauth = service()
+            oauth.exchange("auth-code-xyz")
+            oauth.accessToken(tenantId)
+        } finally {
+            root.detachAppender(appender)
+            root.level = originalLevel
+        }
+
+        val loggedText = appender.list.joinToString("\n") { it.formattedMessage + it.throwableProxy?.message.orEmpty() }
+        assertThat(loggedText).doesNotContain("ya29.access-token-value")
+        assertThat(loggedText).doesNotContain("ya29.second-token")
+        assertThat(loggedText).doesNotContain("1//refresh-token-value")
+        assertThat(loggedText).doesNotContain("1//stored-refresh-token")
+        assertThat(loggedText).doesNotContain("super-secret-value")
+    }
+
+    /**
+     * The happy-path log test above never actually exercises a failure branch -- both calls
+     * under its appender return 200. The messages genuinely *built from server-controlled
+     * input* are the failure branches (`postForm`'s `status !in 200..299` throw), so this
+     * turns the "the body never is [included]" comment on that code into a verified claim
+     * rather than an untested assertion about it: a 400 body containing what look exactly
+     * like live tokens must never surface in the log or in the exception's own message chain.
+     */
+    @Test
+    fun `a failed exchange never lets the token endpoint's response body reach a log line or an exception message`() {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        // Item 6 of the batch-2 fix wave: logback's default root level is INFO, which the
+        // appender never sees past -- a log.debug/trace call carrying a credential would pass
+        // this guard silently. Forcing TRACE for the duration of the test (restored below)
+        // means the guard actually observes every level a log statement could use.
+        val originalLevel = root.level
+        root.level = Level.TRACE
+        root.addAppender(appender)
+
+        val suspiciousBody =
+            """{"error":"invalid_grant","access_token":"ya29.should-never-leak","refresh_token":"1//should-never-leak"}"""
+        server.enqueue(MockResponse().setResponseCode(400).setBody(suspiciousBody))
+
+        var thrown: Throwable? = null
+        try {
+            service().exchange("bad-code")
+        } catch (e: Throwable) {
+            thrown = e
+        } finally {
+            root.detachAppender(appender)
+            root.level = originalLevel
+        }
+
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        val loggedText = appender.list.joinToString("\n") { it.formattedMessage + it.throwableProxy?.message.orEmpty() }
+        assertThat(loggedText).doesNotContain("ya29.should-never-leak").doesNotContain("1//should-never-leak")
+        // Walk the whole cause chain's messages, not just the top one -- a wrapped exception
+        // could otherwise smuggle the body through a nested cause.
+        val messages = generateSequence(thrown) { it.cause }.map { it.message.orEmpty() }.joinToString("\n")
+        assertThat(messages).doesNotContain("ya29.should-never-leak").doesNotContain("1//should-never-leak")
+    }
+
+    @Test
+    fun `a failed refresh never lets the token endpoint's response body reach a log line or an exception message`() {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        // Item 6 of the batch-2 fix wave: logback's default root level is INFO, which the
+        // appender never sees past -- a log.debug/trace call carrying a credential would pass
+        // this guard silently. Forcing TRACE for the duration of the test (restored below)
+        // means the guard actually observes every level a log statement could use.
+        val originalLevel = root.level
+        root.level = Level.TRACE
+        root.addAppender(appender)
+
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        val suspiciousBody = """{"error":"invalid_grant","access_token":"ya29.should-never-leak-either"}"""
+        server.enqueue(MockResponse().setResponseCode(400).setBody(suspiciousBody))
+
+        var thrown: Throwable? = null
+        try {
+            service().accessToken(tenantId)
+        } catch (e: Throwable) {
+            thrown = e
+        } finally {
+            root.detachAppender(appender)
+            root.level = originalLevel
+        }
+
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        val loggedText = appender.list.joinToString("\n") { it.formattedMessage + it.throwableProxy?.message.orEmpty() }
+        assertThat(loggedText).doesNotContain("ya29.should-never-leak-either").doesNotContain("1//stored-refresh-token")
+        val messages = generateSequence(thrown) { it.cause }.map { it.message.orEmpty() }.joinToString("\n")
+        assertThat(messages).doesNotContain("ya29.should-never-leak-either").doesNotContain("1//stored-refresh-token")
+    }
+
+    @Test
+    fun `TokenResponse toString redacts the access and refresh tokens`() {
+        val token = TokenResponse(
+            accessToken = "ya29.must-not-appear",
+            refreshToken = "1//must-not-appear",
+            googleCustomerId = "C01234567",
+            adminEmail = "admin@example.com",
+            primaryDomain = "example.com",
+            grantedScopes = GoogleOAuthService.SCOPES,
+        )
+
+        val rendered = token.toString()
+
+        assertThat(rendered).doesNotContain("ya29.must-not-appear")
+        assertThat(rendered).doesNotContain("1//must-not-appear")
+        assertThat(rendered).contains("<redacted>")
+        assertThat(rendered).contains("C01234567")
+    }
+}

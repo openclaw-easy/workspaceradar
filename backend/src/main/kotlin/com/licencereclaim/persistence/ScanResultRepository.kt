@@ -1,0 +1,384 @@
+package com.licencereclaim.persistence
+
+import com.licencereclaim.dormancy.ActivitySignal
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.dormancy.DormancyVerdict
+import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.pricing.PricedLicence
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
+import java.sql.Date
+import java.sql.Timestamp
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Persists one scan job's pipeline stages. Every save method fully replaces this job's rows
+ * for its table (delete-then-insert, in one transaction) rather than merely upserting by key,
+ * so a re-run whose result set shrank -- fewer signals, a licence that disappeared -- does not
+ * leave stale rows behind. That is what "idempotent for its (scan_job_id, ...) key" means here.
+ *
+ * [saveActivity] uses [jdbcTemplate] for a real JDBC batch insert -- the fixture-scale row count
+ * (seats x sample dates x signals) makes one round-trip per row a critical-path cost the
+ * zero-friction onboarding promise cannot afford.
+ */
+@Repository
+class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
+
+    @Transactional
+    fun saveLicences(
+        tenantId: UUID,
+        jobId: UUID,
+        seatIdByUser: Map<String, UUID>,
+        assignments: List<LicenceAssignment>,
+    ) {
+        jdbc.sql("delete from seat_licence where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        assignments.forEach { assignment ->
+            val seatId = seatIdByUser[assignment.userId]
+                ?: error("no seat for user ${assignment.userId} -- roster must be saved before licences")
+            jdbc.sql(
+                """insert into seat_licence
+                   (id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name)
+                   values (?, ?, ?, ?, ?, ?, ?)""",
+            ).params(
+                UUID.randomUUID(), tenantId, jobId, seatId,
+                assignment.productId, assignment.skuId, assignment.skuName,
+            ).update()
+        }
+    }
+
+    @Transactional
+    fun saveActivity(tenantId: UUID, jobId: UUID, signalsBySeat: Map<UUID, List<ActivitySignal>>) {
+        jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        val batchArgs = signalsBySeat.flatMap { (seatId, signals) ->
+            signals.map { signal ->
+                arrayOf<Any?>(
+                    UUID.randomUUID(), tenantId, jobId, seatId,
+                    signal.signalKey, Date.valueOf(signal.reportDate),
+                    signal.lastActiveAt?.let(Timestamp::from),
+                )
+            }
+        }
+        if (batchArgs.isEmpty()) return
+        jdbcTemplate.batchUpdate(
+            """insert into seat_activity
+               (id, tenant_id, scan_job_id, seat_id, signal_key, report_date, last_active_at)
+               values (?, ?, ?, ?, ?, ?, ?)""",
+            batchArgs,
+        )
+    }
+
+    @Transactional
+    fun saveVerdicts(tenantId: UUID, jobId: UUID, verdicts: List<DormancyVerdict>) {
+        jdbc.sql("delete from dormancy_verdict where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        verdicts.forEach { verdict ->
+            jdbc.sql(
+                """insert into dormancy_verdict
+                   (scan_job_id, seat_id, tenant_id, state, last_activity_at, days_inactive,
+                    threshold_days, determining_signal, confidence, suspended)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ).params(
+                jobId, verdict.seatId, tenantId, verdict.state.name,
+                verdict.lastActivityAt?.let(Timestamp::from), verdict.daysInactive,
+                verdict.thresholdDays, verdict.determiningSignal, verdict.confidence.name,
+                verdict.suspended,
+            ).update()
+        }
+    }
+
+    /**
+     * `realisableNow` is a plan-level fact, not a per-licence one -- see the batch's ruling on
+     * `savings_line.realisable_now`: it means "the tenant's plan permits realising now"
+     * (planType != ANNUAL_COMMITMENT), decided once by the caller and applied to every line.
+     * Currency is not read off [PricedLicence] -- an UNPRICED line carries no [Money] at all --
+     * so it is taken from the tenant's own record instead, which every priced line must agree
+     * with anyway (PricingEngine never returns a price outside the tenant's currency).
+     */
+    @Transactional
+    fun saveSavingsLines(tenantId: UUID, jobId: UUID, lines: List<PricedLicence>, realisableNow: Boolean) {
+        jdbc.sql("delete from savings_line where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        if (lines.isEmpty()) return
+        val currency = jdbc.sql("select currency from tenant where id = ?")
+            .param(tenantId).query(String::class.java).single().trim()
+        lines.forEach { line ->
+            jdbc.sql(
+                """insert into savings_line
+                   (scan_job_id, seat_id, tenant_id, sku_id, monthly_amount_minor, currency,
+                    price_provenance, realisable_now)
+                   values (?, ?, ?, ?, ?, ?, ?, ?)""",
+            ).params(
+                jobId, line.seatId, tenantId, line.skuId, line.monthlyAmount?.minorUnits,
+                currency, line.provenance.name, realisableNow,
+            ).update()
+        }
+    }
+
+    /**
+     * The single transactional boundary for all of stage 2's writes ([saveActivity],
+     * [saveVerdicts], [saveSavingsLines]): either all three commit, or none do (Task 15 fix
+     * round 3, finding 2 -- corrected round 2's mistake of putting this boundary on
+     * `DormancyStage.run` instead, which pinned a pooled DB connection open for the entire
+     * Google fetch that method also performs; a scan's HTTP round trips can run tens of
+     * seconds, and with HikariCP's default pool of 10, ten concurrent scans would exhaust the
+     * pool and block every other request in the application behind them -- including the
+     * status polling the two-stage paint depends on).
+     *
+     * This method is the transactional entry point; [saveActivity]/[saveVerdicts]/
+     * [saveSavingsLines] each still carry their own `@Transactional`, but Spring's default
+     * `REQUIRED` propagation means a call arriving already inside a transaction (as these do,
+     * called from here) joins it rather than starting a new one -- so calling all three from
+     * this method produces exactly one physical transaction, not three. That only holds
+     * because Spring's transactional advice is a proxy around the *bean*: a call from outside
+     * this class into `saveScanResults` goes through the proxy and opens the transaction;
+     * calls this method then makes to `saveActivity` etc. are plain Kotlin method calls on
+     * `this` (self-invocation), which never go through the proxy and would normally bypass
+     * transactional advice entirely -- they only participate here because the OUTER call
+     * already opened a transaction before reaching them, and JDBC operations join whatever
+     * transaction is already active on the current thread regardless of how they were invoked.
+     * [DormancyStageAtomicityTest] proves this empirically: it stubs [saveSavingsLines] to
+     * throw and asserts the job ends up with zero rows in all three tables, which is only
+     * possible if the transaction opened by this method's own annotation is what's rolling
+     * everything back.
+     */
+    @Transactional
+    fun saveScanResults(
+        tenantId: UUID,
+        jobId: UUID,
+        signalsBySeat: Map<UUID, List<ActivitySignal>>,
+        verdicts: List<DormancyVerdict>,
+        lines: List<PricedLicence>,
+        realisableNow: Boolean,
+    ) {
+        saveActivity(tenantId, jobId, signalsBySeat)
+        saveVerdicts(tenantId, jobId, verdicts)
+        saveSavingsLines(tenantId, jobId, lines, realisableNow)
+    }
+
+    /**
+     * Clears stage 2's result rows for one job, in one transaction. The counterpart to
+     * [saveActivity]/[saveVerdicts]/[saveSavingsLines] for the failure path: `ScanOrchestrator`
+     * calls this before `markFailed` so a job the system calls FAILED never has a complete
+     * result set sitting behind it, regardless of whether the failure happened mid-save (a
+     * DormancyStage transaction rollback already handles that case) or afterwards, in the
+     * orchestrator's own status transition (`markFinished` throwing after a fully successful
+     * save does not -- this is the case this method exists for).
+     *
+     * Deliberately scoped to stage 2's tables only -- `seat_licence` and `scan_job`'s roster
+     * figures are stage 1's, and a stage-1-complete, stage-2-failed job legitimately keeps
+     * them: the committed-spend figure they represent was correctly computed, and Rule 8's
+     * "we read; we do not delete" governs Google licences, not our own stale result rows.
+     */
+    @Transactional
+    fun deleteResults(tenantId: UUID, jobId: UUID) {
+        jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        jdbc.sql("delete from dormancy_verdict where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        jdbc.sql("delete from savings_line where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+    }
+
+    fun verdicts(tenantId: UUID, jobId: UUID): List<DormancyVerdict> =
+        jdbc.sql(
+            """select seat_id, state, last_activity_at, days_inactive, threshold_days,
+                      determining_signal, confidence, suspended
+               from dormancy_verdict
+               where tenant_id = ? and scan_job_id = ?
+               order by seat_id""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            DormancyVerdict(
+                seatId = rs.getObject("seat_id", UUID::class.java),
+                state = DormancyState.valueOf(rs.getString("state")),
+                lastActivityAt = rs.getTimestamp("last_activity_at")?.toInstant(),
+                daysInactive = rs.getInt("days_inactive").let { if (rs.wasNull()) null else it },
+                thresholdDays = rs.getInt("threshold_days"),
+                determiningSignal = rs.getString("determining_signal"),
+                confidence = Confidence.valueOf(rs.getString("confidence")),
+                suspended = rs.getBoolean("suspended"),
+            )
+        }.list()
+
+    fun savingsLines(tenantId: UUID, jobId: UUID): List<PricedLicence> =
+        jdbc.sql(
+            """select seat_id, sku_id, monthly_amount_minor, currency, price_provenance
+               from savings_line
+               where tenant_id = ? and scan_job_id = ?
+               order by seat_id, sku_id""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            val minor = rs.getLong("monthly_amount_minor").let { if (rs.wasNull()) null else it }
+            PricedLicence(
+                seatId = rs.getObject("seat_id", UUID::class.java),
+                skuId = rs.getString("sku_id"),
+                monthlyAmount = minor?.let { Money(it, Currency.valueOf(rs.getString("currency").trim())) },
+                provenance = PriceProvenance.valueOf(rs.getString("price_provenance")),
+            )
+        }.list()
+
+    /**
+     * The most recent job for which this seat carries a dormancy verdict -- i.e. the run that
+     * actually judged this seat, as opposed to [ScanJobRepository.latest] which is the most
+     * recent job for the tenant regardless of whether that job ever reached stage 2. Used by
+     * `GET /api/v1/seats/{id}/evidence` (Rule 9): a seat scanned by an older job whose more
+     * recent rescan is still only ROSTER_READY must still resolve to the job that produced its
+     * current verdict, not to no evidence at all.
+     */
+    fun latestJobIdForSeat(tenantId: UUID, seatId: UUID): UUID? =
+        jdbc.sql(
+            """select dv.scan_job_id
+               from dormancy_verdict dv
+               join scan_job sj on sj.id = dv.scan_job_id and sj.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.seat_id = ?
+               order by sj.started_at desc
+               limit 1""",
+        ).params(tenantId, seatId).query(UUID::class.java).optional().orElse(null)
+
+    /**
+     * One row per seat judged by [jobId], joined to the seat's identity columns -- the reader
+     * [GET /api/v1/scans/{id}/seats] needs and that neither [verdicts] (no email/org unit) nor
+     * [SeatRepository] (no per-job state) can answer alone.
+     *
+     * Deterministically ordered by `primary_email, seat_id` -- an unordered paginated list
+     * would repeat and drop rows across pages under Postgres' undefined ordering guarantee for
+     * an ORDER-BY-less query.
+     *
+     * [skuIds] and the savings figure are looked up separately, scoped to [jobId] but not to
+     * the page's seat ids, and merged here in Kotlin rather than joined in one aggregating SQL
+     * query -- at this product's scale (a few hundred seats, the whole point of the
+     * zero-friction promise) that is one cheap extra read per page, not a query plan the admin
+     * would ever notice, and it avoids binding a Postgres array parameter through JdbcClient
+     * for a page-scoped `= any(?)` filter.
+     */
+    fun seatRows(tenantId: UUID, jobId: UUID, state: DormancyState?, limit: Int, offset: Int): List<SeatRow> {
+        val whereState = if (state != null) " and dv.state = ?" else ""
+        val params = buildList {
+            add(tenantId)
+            add(jobId)
+            if (state != null) add(state.name)
+            add(limit)
+            add(offset)
+        }
+        val base = jdbc.sql(
+            """select s.id as seat_id, s.primary_email, s.org_unit_path,
+                      dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at
+               from dormancy_verdict dv
+               join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState
+               order by s.primary_email, s.id
+               limit ? offset ?""",
+        ).params(*params.toTypedArray()).query { rs, _ ->
+            BaseSeatRow(
+                seatId = rs.getObject("seat_id", UUID::class.java),
+                primaryEmail = rs.getString("primary_email"),
+                orgUnitPath = rs.getString("org_unit_path"),
+                state = DormancyState.valueOf(rs.getString("state")),
+                confidence = Confidence.valueOf(rs.getString("confidence")),
+                suspended = rs.getBoolean("suspended"),
+                daysInactive = rs.getInt("days_inactive").let { if (rs.wasNull()) null else it },
+                lastActivityAt = rs.getTimestamp("last_activity_at")?.toInstant(),
+            )
+        }.list()
+        if (base.isEmpty()) return emptyList()
+
+        val skusBySeat = skuIdsByJob(tenantId, jobId)
+        val savingsBySeat = savingsAggByJob(tenantId, jobId)
+        return base.map { row ->
+            val savings = savingsBySeat[row.seatId]
+            SeatRow(
+                seatId = row.seatId,
+                primaryEmail = row.primaryEmail,
+                orgUnitPath = row.orgUnitPath,
+                state = row.state,
+                confidence = row.confidence,
+                suspended = row.suspended,
+                daysInactive = row.daysInactive,
+                lastActivityAt = row.lastActivityAt,
+                skuIds = skusBySeat[row.seatId].orEmpty(),
+                monthlyAmountMinor = savings?.totalMinor,
+                provenance = savings?.provenance,
+                // A seat with no savings_line rows at all (ACTIVE/UNKNOWN -- see this method's
+                // own KDoc) has nothing omitted to report, same as monthlyAmountMinor/
+                // provenance above being null for that case: 0, not a fabricated signal.
+                unpricedSkuCount = savings?.unpricedCount ?: 0,
+            )
+        }
+    }
+
+    fun seatRowCount(tenantId: UUID, jobId: UUID, state: DormancyState?): Int {
+        val whereState = if (state != null) " and state = ?" else ""
+        val params = if (state != null) arrayOf(tenantId, jobId, state.name) else arrayOf(tenantId, jobId)
+        return jdbc.sql(
+            "select count(*) from dormancy_verdict where tenant_id = ? and scan_job_id = ?$whereState",
+        ).params(*params).query(Int::class.java).single()
+    }
+
+    private data class BaseSeatRow(
+        val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
+        val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
+        val daysInactive: Int?, val lastActivityAt: Instant?,
+    )
+
+    /**
+     * Public entry point onto [skuIdsByJob] for
+     * [com.licencereclaim.savings.SavingsRecomputeService]: seat -> licensed SKU ids for
+     * [jobId], covering every seat on the job's roster (not just dormant ones -- the caller
+     * filters to dormant seats itself, same as [DormancyStage][com.licencereclaim.scan.DormancyStage]
+     * did when it first wrote these `savings_line` rows). Reused rather than re-fetched from
+     * Google, because a price override must not cost another round trip to Directory/Licensing
+     * to take effect.
+     */
+    fun seatLicenceSkus(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> = skuIdsByJob(tenantId, jobId)
+
+    private fun skuIdsByJob(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> =
+        jdbc.sql(
+            """select seat_id, sku_id from seat_licence
+               where tenant_id = ? and scan_job_id = ?
+               order by seat_id, sku_id""",
+        ).params(tenantId, jobId)
+            .query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getString("sku_id") }
+            .list()
+            .groupBy({ it.first }, { it.second })
+
+    /** [unpricedCount] is item 10 of the batch-2 fix wave: the count of this seat's licence
+     *  lines that resolved to [PriceProvenance.UNPRICED]. Before it existed, a seat with one
+     *  priced and one unpriced licence served [totalMinor]/[provenance] from the priced line
+     *  alone -- a real number, correctly attributed, but with no signal that a second licence
+     *  on the same seat was silently omitted from it. */
+    private data class SeatSavingsAgg(val totalMinor: Long?, val provenance: PriceProvenance?, val unpricedCount: Int)
+
+    /** Only lines with a non-null amount ever contribute to [SeatSavingsAgg.totalMinor] -- an
+     *  UNPRICED line has none to add. [SeatSavingsAgg.provenance] is reported only when every
+     *  priced line on the seat agrees; a seat with mixed provenance is ambiguous as a single
+     *  value and is left null rather than picking one arbitrarily. */
+    private fun savingsAggByJob(tenantId: UUID, jobId: UUID): Map<UUID, SeatSavingsAgg> =
+        savingsLines(tenantId, jobId).groupBy { it.seatId }.mapValues { (_, lines) ->
+            val priced = lines.filter { it.monthlyAmount != null }
+            val total = priced.map { it.monthlyAmount!!.minorUnits }.fold(0L) { a, b -> a + b }.takeIf { priced.isNotEmpty() }
+            val provenance = priced.map { it.provenance }.distinct().singleOrNull()
+            val unpricedCount = lines.size - priced.size
+            SeatSavingsAgg(total, provenance, unpricedCount)
+        }
+}
+
+data class SeatRow(
+    val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
+    val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
+    val daysInactive: Int?, val lastActivityAt: Instant?,
+    val skuIds: List<String>, val monthlyAmountMinor: Long?, val provenance: PriceProvenance?,
+    /** Item 10 of the batch-2 fix wave: the count of this seat's licences that resolved to
+     *  [PriceProvenance.UNPRICED] and so are NOT included in [monthlyAmountMinor] -- a seat
+     *  with one priced and one unpriced licence must be self-describing about the omission,
+     *  not present a [monthlyAmountMinor] that reads as the seat's whole cost. Zero for a
+     *  seat with no savings_line rows at all (ACTIVE/UNKNOWN), same as [monthlyAmountMinor]/
+     *  [provenance] being null for that case -- there is nothing to have omitted. */
+    val unpricedSkuCount: Int,
+)

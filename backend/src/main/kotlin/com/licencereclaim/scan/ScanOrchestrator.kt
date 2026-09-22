@@ -1,0 +1,263 @@
+package com.licencereclaim.scan
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.config.AsyncConfig
+import com.licencereclaim.dormancy.DormancyEngine
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.HttpGoogleWorkspaceClient
+import com.licencereclaim.google.NoUsageDataException
+import com.licencereclaim.google.RawResponseRecorder
+import com.licencereclaim.google.RecordingGoogleWorkspaceClient
+import com.licencereclaim.persistence.EvidenceRepository
+import com.licencereclaim.persistence.ScanJob
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.persistence.TenantRepository
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.core.task.TaskExecutor
+import org.springframework.stereotype.Component
+import org.springframework.web.client.RestClient
+import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.RejectedExecutionException
+
+/**
+ * Drives one scan end to end: create the job, run the roster stage, then the dormancy stage,
+ * and land the job in whatever terminal status the result earns.
+ *
+ * [start] and [runNow] both funnel through [runPipeline] -- the only difference between them
+ * is whether that call happens on [executor] (so the caller gets the QUEUED job back
+ * immediately and polls) or inline on the calling thread (so a test can assert on the
+ * finished job without racing a background thread). There is exactly one pipeline
+ * implementation; nothing about status transitions, error codes or persistence is
+ * duplicated between the two entry points.
+ *
+ * [runPipeline] hands [roster] and [dormancy] the same client instance -- Task 15 fix round 2,
+ * finding 1 -- so every Google call either stage makes, Directory/Licensing as much as
+ * Reports, lands in `scan_evidence`. [RosterStage.run]'s [RosterResult.roster] is then reused
+ * for [DormancyStage.run] rather than re-fetched, so a scan reads the roster from Google once.
+ *
+ * There are two ways evidence gets recorded, and [runPipeline] picks exactly one per call
+ * (never both -- that would double every evidence row):
+ *
+ *  - The production path ([start] with Google credentials, via [buildHttpClient]) constructs
+ *    an [HttpGoogleWorkspaceClient] with a [RawResponseRecorder] wired to [evidence] using the
+ *    job id that now exists. That recorder captures Google's literal response body and its
+ *    *real* HTTP status -- a 404 "not landed yet", a 429, a 500 -- once per HTTP response,
+ *    including every retried attempt. [runPipeline] recognises this case (`client is
+ *    HttpGoogleWorkspaceClient`) and does NOT additionally wrap it in
+ *    [RecordingGoogleWorkspaceClient]: that decorator only records the *parsed* domain object
+ *    on success and hardcodes `http_status = 200` for every row (it has no way to see the real
+ *    status -- [GoogleWorkspaceClient] never surfaces one). Wrapping both would duplicate every
+ *    row while making the raw one look redundant; recording only the raw one is strictly more
+ *    evidence, not less, so the parsed-view wrap is dropped for this path.
+ *  - Every other caller (fakes/fixtures in tests, and [start]/[runNow]'s `client:
+ *    GoogleWorkspaceClient` overload) has no raw HTTP response to hand over at all -- a
+ *    [com.licencereclaim.google.FakeGoogleWorkspaceClient] never made an HTTP call in the
+ *    first place. For that path [runPipeline] still wraps in [RecordingGoogleWorkspaceClient],
+ *    exactly as before, so the fixture/test path keeps recording *something* traceable rather
+ *    than nothing.
+ */
+@Component
+class ScanOrchestrator(
+    private val tenants: TenantRepository,
+    private val jobs: ScanJobRepository,
+    private val results: ScanResultRepository,
+    private val evidence: EvidenceRepository,
+    private val objectMapper: ObjectMapper,
+    private val roster: RosterStage,
+    private val dormancy: DormancyStage,
+    @Qualifier(AsyncConfig.BEAN_NAME) private val executor: TaskExecutor,
+) {
+    private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
+
+    /**
+     * Async: returns the QUEUED job immediately; the pipeline runs on [executor]. If the
+     * executor itself rejects the task -- the pool is bounded, so this can happen under load,
+     * and it happens *after* [jobs.create] has already persisted a QUEUED row -- the job is
+     * marked FAILED synchronously, right here, before returning, rather than being left
+     * QUEUED forever while a caller polls a job nothing will ever advance.
+     */
+    fun start(tenantId: UUID, thresholdDays: Int, client: GoogleWorkspaceClient): ScanJob {
+        requireValidThreshold(thresholdDays)
+        val tenant = requireTenant(tenantId)
+        val job = jobs.create(tenantId, thresholdDays)
+        try {
+            executor.execute { runPipeline(tenant, job, client, LocalDate.now()) }
+        } catch (e: RejectedExecutionException) {
+            log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
+            failJob(tenant, job, "SCAN_REJECTED", e.message)
+            return jobs.find(tenantId, job.id) ?: job
+        }
+        return job
+    }
+
+    /**
+     * The real entry point [com.licencereclaim.api.ScanController] calls: builds the
+     * [HttpGoogleWorkspaceClient] itself, here, rather than taking a pre-built one, because
+     * the job id its [RawResponseRecorder] needs to write real evidence does not exist until
+     * [jobs.create] has run -- [ScanController] has no job id to give it. See the class KDoc
+     * for why that recorder is wired here instead of the client being handed a no-op default
+     * (the bug this method exists to fix: it used to be built one layer up, in the controller,
+     * with no recorder at all, so `scan_evidence` held only [RecordingGoogleWorkspaceClient]'s
+     * parsed view -- and a hardcoded `200` -- of a live domain).
+     */
+    fun start(
+        tenantId: UUID,
+        thresholdDays: Int,
+        restClient: RestClient,
+        accessToken: () -> String,
+        customerId: String,
+        // Defaulted to null -- [HttpGoogleWorkspaceClient] then falls back to the real Google
+        // hosts, exactly as production wants. Only a test (pointing at MockWebServer instead
+        // of the network) ever supplies these.
+        adminBaseUrl: String? = null,
+        licensingBaseUrl: String? = null,
+    ): ScanJob {
+        requireValidThreshold(thresholdDays)
+        val tenant = requireTenant(tenantId)
+        val job = jobs.create(tenantId, thresholdDays)
+        val client = buildHttpClient(restClient, accessToken, customerId, tenant.id, job.id, adminBaseUrl, licensingBaseUrl)
+        try {
+            executor.execute { runPipeline(tenant, job, client, LocalDate.now()) }
+        } catch (e: RejectedExecutionException) {
+            log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
+            failJob(tenant, job, "SCAN_REJECTED", e.message)
+            return jobs.find(tenantId, job.id) ?: job
+        }
+        return job
+    }
+
+    /** Builds the one [HttpGoogleWorkspaceClient] a real scan uses, with its
+     *  [RawResponseRecorder] writing to [evidence] under this exact job -- see the class KDoc
+     *  for why this must happen after [jobs.create], not in [com.licencereclaim.api.ScanController]. */
+    private fun buildHttpClient(
+        restClient: RestClient,
+        accessToken: () -> String,
+        customerId: String,
+        tenantId: UUID,
+        jobId: UUID,
+        adminBaseUrl: String? = null,
+        licensingBaseUrl: String? = null,
+    ): HttpGoogleWorkspaceClient {
+        val rawRecorder = RawResponseRecorder { api, endpoint, params, body, status ->
+            evidence.record(tenantId, jobId, api, endpoint, params, body, status)
+        }
+        return HttpGoogleWorkspaceClient(
+            restClient = restClient,
+            accessToken = accessToken,
+            customerId = customerId,
+            rawRecorder = rawRecorder,
+            adminBaseUrl = adminBaseUrl ?: HttpGoogleWorkspaceClient.DEFAULT_ADMIN_BASE_URL,
+            licensingBaseUrl = licensingBaseUrl ?: HttpGoogleWorkspaceClient.DEFAULT_LICENSING_BASE_URL,
+        )
+    }
+
+    /** Synchronous: runs the whole pipeline inline and returns the job in its final status.
+     *  For tests, and for any caller that genuinely wants to block on the result. */
+    fun runNow(
+        tenantId: UUID,
+        thresholdDays: Int,
+        client: GoogleWorkspaceClient,
+        today: LocalDate = LocalDate.now(),
+    ): ScanJob {
+        requireValidThreshold(thresholdDays)
+        val tenant = requireTenant(tenantId)
+        val job = jobs.create(tenantId, thresholdDays)
+        runPipeline(tenant, job, client, today)
+        return jobs.find(tenantId, job.id)!!
+    }
+
+    private fun requireTenant(tenantId: UUID): Tenant =
+        tenants.find(tenantId) ?: error("no tenant $tenantId")
+
+    /**
+     * Rejects an out-of-range threshold before a job row -- or a single Google call -- ever
+     * exists (finding 4). The only other check on this value lives inside
+     * [DormancyEngine.judge], by which point a job would already have been created and a full
+     * roster already fetched, and the caller would see a generic SCAN_ERROR on a failed job
+     * rather than a synchronously rejected request.
+     */
+    private fun requireValidThreshold(thresholdDays: Int) {
+        require(thresholdDays in DormancyEngine.MIN_THRESHOLD_DAYS..DormancyEngine.MAX_THRESHOLD_DAYS) {
+            "thresholdDays must be between ${DormancyEngine.MIN_THRESHOLD_DAYS} and " +
+                "${DormancyEngine.MAX_THRESHOLD_DAYS}, was $thresholdDays"
+        }
+    }
+
+    private fun runPipeline(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate) {
+        try {
+            // See the class KDoc: an HttpGoogleWorkspaceClient already recorded its own raw
+            // evidence (built by buildHttpClient, wired to this exact job) as each HTTP call
+            // happened -- wrapping it again here would duplicate every row. Anything else
+            // (a fake, a fixture) has no raw response to have recorded, so it still gets
+            // wrapped in the parsed-view recorder, same as before this fix.
+            val recording = if (client is HttpGoogleWorkspaceClient) {
+                client
+            } else {
+                RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper)
+            }
+            val rosterResult = roster.run(tenant, job, recording, today)
+            val result = dormancy.run(tenant, job, recording, today, rosterResult.roster)
+
+            // COMPLETE requires every sampled date to have actually been fetched; any
+            // shortfall is PARTIAL, never silently promoted to COMPLETE. This is exactly the
+            // fetchedDates-vs-sampledDates comparison DormancyEngine itself uses to decide
+            // Confidence.DEGRADED per verdict, applied here at the job level.
+            val status = if (result.fetchedDates.containsAll(result.sampledDates)) {
+                ScanStatus.COMPLETE
+            } else {
+                ScanStatus.PARTIAL
+            }
+            jobs.markFinished(tenant.id, job.id, status, result.snapshotDate)
+        } catch (e: NoUsageDataException) {
+            // The single most dangerous failure mode this batch guards against: an empty
+            // report must never be read as "no activity". Fails the job outright and, because
+            // DormancyStage never reaches its persistence calls when calculate() throws, no
+            // dormancy_verdict row exists for this job either.
+            log.warn("scan {} for tenant {} failed: no usage data", job.id, tenant.id, e)
+            failJob(tenant, job, "NO_USAGE_DATA", e.message)
+        } catch (e: Exception) {
+            log.error("scan {} for tenant {} failed", job.id, tenant.id, e)
+            failJob(tenant, job, "SCAN_ERROR", e.message)
+        }
+    }
+
+    /**
+     * The single path that puts a job into FAILED. Two independent guarantees live here
+     * (finding 2 and finding 3):
+     *
+     * 1. [ScanResultRepository.deleteResults] runs before [ScanJobRepository.markFailed], so a
+     *    job the system calls FAILED never has a complete stage-2 result set sitting behind
+     *    it. [DormancyStage.run]'s own transaction already rolls back a mid-save failure, but
+     *    it cannot help the case this exists for: `markFinished` throwing (a `require` check,
+     *    a connection blip) *after* [DormancyStage.run] already committed successfully --
+     *    without this delete, that job would be FAILED with a fully correct, fully persisted
+     *    result set behind it.
+     * 2. Both steps are individually guarded. A failure to record a failure must not be
+     *    silent, but it also must not stop the other step from being attempted: if the delete
+     *    throws, `markFailed` is still tried; if `markFailed` itself throws, that is logged at
+     *    error level rather than escaping [runPipeline] -- which, on the [start] path, is a
+     *    background thread whose default uncaught-exception handling nobody is watching, and
+     *    would otherwise leave the job stranded at QUEUED or ROSTER_READY forever while a
+     *    caller polls it.
+     */
+    private fun failJob(tenant: Tenant, job: ScanJob, errorCode: String, detail: String?) {
+        try {
+            results.deleteResults(tenant.id, job.id)
+        } catch (e: Exception) {
+            log.error("failed to clear result rows for scan {} tenant {} before marking failed", job.id, tenant.id, e)
+        }
+        try {
+            jobs.markFailed(tenant.id, job.id, errorCode, detail)
+        } catch (e: Exception) {
+            log.error(
+                "failed to mark scan {} tenant {} as FAILED ({}) -- job may be stranded",
+                job.id, tenant.id, errorCode, e,
+            )
+        }
+    }
+}

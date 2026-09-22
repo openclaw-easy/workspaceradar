@@ -1,0 +1,306 @@
+package com.licencereclaim.scan
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.FakeGoogleWorkspaceClient
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.RetryableGoogleException
+import com.licencereclaim.google.UsageReport
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.EvidenceRepository
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.TenantRepository
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.core.task.TaskExecutor
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.time.LocalDate
+import java.util.concurrent.RejectedExecutionException
+
+/**
+ * Regression coverage for [ScanOrchestrator], and the batch's single most important guarantee:
+ * a scan that cannot fetch usage data FAILS, it never quietly reports a dormant domain. See
+ * CLAUDE.md's framing of this exact failure mode and [DormancyStage]'s KDoc for why no verdict
+ * can exist once [com.licencereclaim.google.NoUsageDataException] has been thrown.
+ */
+class ScanOrchestratorTest(
+    @Autowired val orchestrator: ScanOrchestrator,
+    @Autowired val rosterStage: RosterStage,
+    @Autowired val dormancyStage: DormancyStage,
+    @Autowired val tenants: TenantRepository,
+    @Autowired val jobs: ScanJobRepository,
+    @Autowired val results: ScanResultRepository,
+    @Autowired val evidence: EvidenceRepository,
+    @Autowired val objectMapper: ObjectMapper,
+    @Autowired val jdbc: JdbcClient,
+) : PostgresTestBase() {
+
+    private fun seedPrices() {
+        FixtureDomain.listPrices.forEach { price ->
+            jdbc.sql(
+                """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
+                   values (?, ?, ?, ?, ?)
+                   on conflict (sku_id, currency, effective_from, source) do nothing""",
+            ).params(
+                price.skuId, price.monthlyPrice.currency.name, price.monthlyPrice.minorUnits,
+                price.source, price.effectiveFrom,
+            ).update()
+        }
+    }
+
+    @Test
+    fun `a domain whose every sampled report is empty FAILS the scan, never reports mass dormancy`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-empty", "orch-empty.test")
+        val empty = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = emptyMap(),
+        )
+
+        orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("NO_USAGE_DATA")
+        assertThat(results.verdicts(tenant.id, job.id)).isEmpty()
+    }
+
+    /**
+     * Fix-wave regression 3: distinct from the test above. There, [com.licencereclaim.google.SnapshotDateResolver]'s
+     * own probe finds nothing, so it throws before the sample loop is ever reached. Here the
+     * probe succeeds (a real snapshot date resolves), but a 5xx burst spanning exactly the
+     * sample loop's window -- distinct dates and parameters from the probe -- makes every
+     * sampled fetch throw. Before this fix, [ReclamationCalculator.calculate]'s per-date
+     * `runCatching` dropped every one of them, `fetched` came back empty, nothing threw,
+     * every seat persisted as `UNKNOWN`, and the job landed `PARTIAL` -- a scan resting on
+     * zero usage evidence presented as a result instead of the outright failure it actually
+     * is. The floor this fix adds must restore the exact same [ScanStatus.FAILED] /
+     * `NO_USAGE_DATA` / no-verdicts-persisted guarantee as the resolver-fails case above.
+     */
+    @Test
+    fun `every sample date failing after the snapshot already resolved still FAILS the scan as NO_USAGE_DATA`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-all-samples-fail", "orch-all-samples-fail.test")
+        // The probe (SnapshotDateResolver) asks for exactly one parameter
+        // ("accounts:last_login_time"); the sample loop (ReclamationCalculator) asks for the
+        // full parameter list ActivitySignalMapper produces -- keying on that size difference
+        // lets the probe succeed normally (delegating to the real fixture client) while every
+        // sample-loop call fails, without needing to know either call's exact dates.
+        val allSamplesFail = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport =
+                if (parameters.size == 1) {
+                    FixtureDomain.client.getUserUsageReport(date, parameters)
+                } else {
+                    throw RetryableGoogleException("simulated 5xx burst for $date")
+                }
+        }
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, allSamplesFail, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("NO_USAGE_DATA")
+        assertThat(results.verdicts(tenant.id, job.id)).isEmpty()
+    }
+
+    @Test
+    fun `the fixture domain persists a 916_90 EUR figure end to end`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-fixture", "orch-fixture.test")
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+
+        val lines = results.savingsLines(tenant.id, job.id)
+        val dormantTotal = lines.filter { it.monthlyAmount != null }
+            .fold(Money.zero(Currency.EUR)) { acc, l -> acc + l.monthlyAmount!! }
+        assertThat(dormantTotal).isEqualTo(Money(FixtureDomain.EXPECTED_REALISABLE_MINOR, Currency.EUR))
+    }
+
+    /**
+     * The mid-scan window that used to be misleading: between `ROSTER_READY` and stage 2
+     * finishing, `savings_line` held every priced licence on the roster (stage 1's committed
+     * spend), so a reader polling mid-scan -- which is the whole point of the two-stage paint,
+     * per the coordinator's fix request -- would see every licensed seat listed as a
+     * "saving" and could tell an admin they can reclaim their entire Workspace bill. The fix
+     * moves the committed figures onto `scan_job` and makes `savings_line` stage 2's alone, so
+     * this window is now honest: no savings rows exist yet, and the committed-spend figures
+     * that DO exist live somewhere that cannot be mistaken for a saving.
+     */
+    @Test
+    fun `a job at ROSTER_READY exposes committed spend and no savings`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-roster-ready", "orch-roster-ready.test")
+        val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
+
+        rosterStage.run(tenant, job, FixtureDomain.client, FixtureDomain.TODAY)
+
+        val rosterReady = jobs.find(tenant.id, job.id)!!
+        assertThat(rosterReady.status).isEqualTo(ScanStatus.ROSTER_READY)
+        assertThat(rosterReady.seatCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(rosterReady.committedMonthlyMinor).isEqualTo(533_420L)
+        assertThat(rosterReady.unpricedSeatCount).isEqualTo(2)
+        assertThat(results.savingsLines(tenant.id, job.id)).isEmpty()
+    }
+
+    @Test
+    fun `a missed sample date finishes PARTIAL with degraded verdicts, not COMPLETE`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-partial", "orch-partial.test")
+
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
+            FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
+        }
+        val missingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val available = FixtureDomain.sampleDates.toSet() - missingDate
+        val degraded = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = usageByDate,
+            availableDates = available,
+        )
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+
+        val verdicts = results.verdicts(tenant.id, job.id)
+        assertThat(verdicts).isNotEmpty()
+        assertThat(verdicts).anySatisfy { assertThat(it.confidence).isEqualTo(Confidence.DEGRADED) }
+    }
+
+    @Test
+    fun `re-running a stage overwrites its own rows and nothing else`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-rerun", "orch-rerun.test")
+
+        val job1 = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val verdictCount1 = results.verdicts(tenant.id, job1.id).size
+        val activityCount1 = countActivity(job1.id)
+
+        val job2 = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val verdictCount2 = results.verdicts(tenant.id, job2.id).size
+        val activityCount2 = countActivity(job2.id)
+
+        // Two separate jobs, each with its own full, undoubled row set -- a rerun of the
+        // pipeline against the same tenant must not leak rows between job ids.
+        assertThat(verdictCount1).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(verdictCount2).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(activityCount2).isEqualTo(activityCount1)
+
+        // And running the SAME job's stage twice (the idempotency the batch actually cares
+        // about) does not double its own rows either.
+        val tenant2 = tenants.create("C-orch-rerun-samejob", "orch-rerun-samejob.test")
+        val job = jobs.create(tenant2.id, FixtureDomain.THRESHOLD_DAYS)
+        val rosterResult = rosterStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY)
+        dormancyStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY, rosterResult.roster)
+        val firstRun = results.verdicts(tenant2.id, job.id).size
+        dormancyStage.run(tenants.find(tenant2.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY, rosterResult.roster)
+        val secondRun = results.verdicts(tenant2.id, job.id).size
+        assertThat(secondRun).isEqualTo(firstRun)
+    }
+
+    /**
+     * [ScanOrchestrator.start] is the async entry point -- it must hand back the job in
+     * QUEUED status immediately, without waiting for the pipeline, and the pipeline must
+     * still reach the same terminal state [runNow] reaches inline. This is what "the async
+     * path shares the logic runNow exercises" means in practice: same [runPipeline], just
+     * fired onto the executor instead of called directly.
+     */
+    @Test
+    fun `start returns the QUEUED job immediately and the pipeline still completes on the executor`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-async", "orch-async.test")
+
+        val queued = orchestrator.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
+        assertThat(queued.status).isEqualTo(ScanStatus.QUEUED)
+
+        val terminal = setOf(ScanStatus.COMPLETE, ScanStatus.PARTIAL, ScanStatus.FAILED)
+        val deadline = System.currentTimeMillis() + 10_000
+        var finished = jobs.find(tenant.id, queued.id)!!
+        while (finished.status !in terminal && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50)
+            finished = jobs.find(tenant.id, queued.id)!!
+        }
+
+        assertThat(finished.status).isEqualTo(ScanStatus.COMPLETE)
+    }
+
+    /**
+     * The exact test the review's finding 1 said would have caught the bug: the shipped
+     * composition (`ScanOrchestrator.runPipeline`) must wrap the client once and hand that
+     * same wrapped instance to BOTH stages, so Directory and Licensing evidence -- the calls
+     * behind `committed_monthly_minor`, the first number an admin sees -- is recorded exactly
+     * as reliably as the usage-report calls behind the savings figure. Asserting only
+     * `"reports"` here previously let a version through where `RosterStage` received the raw,
+     * unwrapped client and wrote no evidence at all.
+     */
+    @Test
+    fun `evidence is recorded for the directory, licensing and usage report calls`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-evidence", "orch-evidence.test")
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+
+        val apis = evidence.all(tenant.id, job.id).map { it.api }
+        assertThat(apis).contains("directory", "licensing", "reports")
+    }
+
+    /**
+     * Finding 4: the only prior check on `thresholdDays` was inside `DormancyEngine.judge`,
+     * reached only after a job existed and a full roster had already been fetched from
+     * Google -- the caller then saw a generic SCAN_ERROR on a FAILED job rather than a
+     * rejected request. Validating up front means an out-of-range value never gets that far:
+     * no job row, no Google call, an exception the caller sees synchronously.
+     */
+    @Test
+    fun `an out-of-range threshold is rejected before any job is created`() {
+        val tenant = tenants.create("C-orch-bad-threshold", "orch-bad-threshold.test")
+
+        assertThatThrownBy { orchestrator.runNow(tenant.id, 10, FixtureDomain.client, FixtureDomain.TODAY) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { orchestrator.start(tenant.id, 400, FixtureDomain.client) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+
+        assertThat(jobs.latest(tenant.id)).isNull()
+    }
+
+    /**
+     * Finding 3: the real [AsyncConfig] executor is bounded (core 2 / max 4 / queue 50), and
+     * under load `executor.execute` can throw [RejectedExecutionException] -- after
+     * `jobs.create` has already persisted a QUEUED row the pipeline will now never advance.
+     * Rather than shrinking the real pool to force a rejection (which would leak into every
+     * other test sharing this Spring context), this constructs a second, unmanaged
+     * [ScanOrchestrator] directly with the real autowired dependencies plus a trivial
+     * [TaskExecutor] test double that always rejects -- the real pool config is untouched.
+     */
+    @Test
+    fun `start marks the job SCAN_REJECTED when the executor rejects the task`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-rejected", "orch-rejected.test")
+        val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
+        val orchestratorWithRejectingExecutor = ScanOrchestrator(
+            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
+        )
+
+        val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
+
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("SCAN_REJECTED")
+    }
+
+    private fun countActivity(jobId: java.util.UUID): Int =
+        jdbc.sql("select count(*) from seat_activity where scan_job_id = ?")
+            .param(jobId).query(Int::class.java).single()
+}

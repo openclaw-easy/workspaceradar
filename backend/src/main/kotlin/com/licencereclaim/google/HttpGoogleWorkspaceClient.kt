@@ -1,0 +1,297 @@
+package com.licencereclaim.google
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.web.client.ResourceAccessException
+import org.springframework.web.client.RestClient
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+/**
+ * Receives Google's literal, unparsed response body for every HTTP response this client
+ * gets -- success or failure, and once per page on a paginated call. This is separate from
+ * the domain objects [GoogleWorkspaceClient] hands back: if the parser below is wrong, the
+ * raw body is still there to show it, rather than corroborating the parser's own mistake
+ * (Rule 9, "evidence before claims"). A later task wires this to [com.licencereclaim.persistence.EvidenceRepository].
+ */
+fun interface RawResponseRecorder {
+    fun record(api: String, endpoint: String, requestParamsJson: String, rawBody: String, httpStatus: Int)
+}
+
+/**
+ * Talks to the three real Google endpoints this product ever reads from. Read-only: every
+ * request is a GET, and [com.licencereclaim.ArchitectureTest] fails the build if that stops
+ * being true.
+ *
+ * [adminBaseUrl] and [licensingBaseUrl] default to the real Google hosts but are constructor
+ * parameters -- not hardcoded -- so tests can point them at a local MockWebServer instead.
+ * [maxAttempts] and [baseBackoffMs] forward to [GoogleRetry.withBackoff]; tests shrink them
+ * to keep retry/backoff tests fast without changing the retry logic itself.
+ */
+class HttpGoogleWorkspaceClient(
+    private val restClient: RestClient,
+    private val accessToken: () -> String,
+    private val customerId: String,
+    private val rawRecorder: RawResponseRecorder = RawResponseRecorder { _, _, _, _, _ -> },
+    private val adminBaseUrl: String = DEFAULT_ADMIN_BASE_URL,
+    private val licensingBaseUrl: String = DEFAULT_LICENSING_BASE_URL,
+    private val maxAttempts: Int = 5,
+    private val baseBackoffMs: Long = 250L,
+) : GoogleWorkspaceClient {
+
+    private val json = ObjectMapper()
+
+    override fun listUsers(): List<GoogleUser> {
+        val users = mutableListOf<GoogleUser>()
+        var pageToken: String? = null
+        while (true) {
+            val url = buildString {
+                append("$adminBaseUrl/admin/directory/v1/users?customer=$customerId&maxResults=500&projection=full")
+                if (pageToken != null) append("&pageToken=$pageToken")
+            }
+            val requestParams = requestParamsOf("customer" to customerId, "pageToken" to pageToken)
+            val body = fetch("directory", "users.list", requestParams, url)
+            val page = parsePage("directory.users.list", body, "users", ::parseUser)
+            users += page.items
+            pageToken = page.nextPageToken
+            if (pageToken == null) return users
+        }
+    }
+
+    override fun listLicenceAssignments(): List<LicenceAssignment> {
+        val assignments = mutableListOf<LicenceAssignment>()
+        for (productId in WORKSPACE_PRODUCT_IDS) {
+            var pageToken: String? = null
+            while (true) {
+                val url = buildString {
+                    append("$licensingBaseUrl/apps/licensing/v1/product/$productId/users?customerId=$customerId&maxResults=100")
+                    if (pageToken != null) append("&pageToken=$pageToken")
+                }
+                val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
+                val body = fetch("licensing", "licenseAssignments.listForProduct", requestParams, url)
+                val page = parsePage("licensing.licenseAssignments.listForProduct", body, "items", ::parseLicenceAssignment)
+                assignments += page.items
+                pageToken = page.nextPageToken
+                if (pageToken == null) break
+            }
+        }
+        return assignments
+    }
+
+    override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
+        val rows = mutableListOf<UsageReportRow>()
+        var pageToken: String? = null
+        val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val paramsCsv = parameters.joinToString(",")
+        while (true) {
+            // Only the FIRST page of a date may legitimately 404 ("data not landed yet") --
+            // see fetchReportPage's isFirstPage handling (Review Focus 4 / fix round 1, Finding 1).
+            val isFirstPage = pageToken == null
+            val url = buildString {
+                append("$adminBaseUrl/admin/reports/v1/usage/users/all/dates/$dateStr?parameters=$paramsCsv&maxResults=1000")
+                if (pageToken != null) append("&pageToken=$pageToken")
+            }
+            val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "pageToken" to pageToken)
+            when (val reportPage = fetchReportPage(requestParams, url, isFirstPage)) {
+                is ReportPage.NotFound -> return UsageReport(date, rows)
+                is ReportPage.Data -> {
+                    val page = parsePage("reports.userUsageReport.get", reportPage.body, "usageReports", ::parseUsageRow)
+                    rows += page.items
+                    pageToken = page.nextPageToken
+                    if (pageToken == null) return UsageReport(date, rows)
+                }
+            }
+        }
+    }
+
+    // ---- HTTP + retry plumbing ----
+
+    private fun fetch(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): String =
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs) {
+            val raw = performGet(url)
+            recordRaw(api, endpoint, requestParams, raw)
+            classify(api, endpoint, raw)
+        }
+
+    private sealed interface ReportPage {
+        data class Data(val body: String) : ReportPage
+        data object NotFound : ReportPage
+    }
+
+    private fun fetchReportPage(requestParams: Map<String, Any?>, url: String, isFirstPage: Boolean): ReportPage =
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs) {
+            val raw = performGet(url)
+            recordRaw("reports", "userUsageReport.get", requestParams, raw)
+            when {
+                raw.status in 200..299 -> ReportPage.Data(raw.body)
+                // Google returns 404 for a date whose usage data has not landed yet -- that is
+                // the "data has not landed" case SnapshotDateResolver depends on, and it must
+                // never be allowed to look like an error (it isn't retried either: the date
+                // won't suddenly exist a moment later). But that meaning only holds on page 1:
+                // a 404 on page 2+ is only reachable because page 1 already returned a
+                // nextPageToken, which proves the date DOES have data. Treating that 404 as
+                // "not landed" would silently truncate the report into a partial one that
+                // looks complete -- the same false-dormancy failure this task exists to
+                // prevent, through a different door (fix round 1, Finding 1).
+                raw.status == 404 && isFirstPage -> ReportPage.NotFound
+                raw.status == 429 || raw.status >= 500 ->
+                    throw RetryableGoogleException("Google reports.userUsageReport.get returned ${raw.status}")
+                else ->
+                    throw PermanentGoogleException("Google reports.userUsageReport.get returned ${raw.status}: ${raw.body}")
+            }
+        }
+
+    private fun classify(api: String, endpoint: String, raw: RawResponse): String = when {
+        raw.status in 200..299 -> raw.body
+        raw.status == 429 || raw.status >= 500 ->
+            throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}")
+        else ->
+            throw PermanentGoogleException("Google $api.$endpoint returned ${raw.status}: ${raw.body}")
+    }
+
+    private data class RawResponse(val status: Int, val body: String)
+
+    /**
+     * A connection reset, read timeout or other socket-level failure surfaces from
+     * [RestClient] as [ResourceAccessException], not an HTTP status -- so it can't reach
+     * [classify]/[fetchReportPage]'s status-based branching at all. Left unclassified, it
+     * would abort the call on the first blip instead of retrying, even though transient IO is
+     * the most common failure in a long paginated Reports scan (fix round 1, Finding 2).
+     * Re-thrown as [RetryableGoogleException] here so it enters the same retry path as a 5xx.
+     */
+    private fun performGet(url: String): RawResponse =
+        try {
+            restClient.get()
+                .uri(url)
+                .header("Authorization", "Bearer ${accessToken()}")
+                .exchange { _, response ->
+                    RawResponse(response.statusCode.value(), response.body.readBytes().toString(Charsets.UTF_8))
+                } ?: RawResponse(0, "")
+        } catch (e: ResourceAccessException) {
+            throw RetryableGoogleException("Google request failed: ${e.message}", e)
+        }
+
+    /** Never swallowed: a recorder failure propagates out of the call that triggered it. */
+    private fun recordRaw(api: String, endpoint: String, requestParams: Map<String, Any?>, raw: RawResponse) {
+        rawRecorder.record(api, endpoint, json.writeValueAsString(requestParams), asRecordableJson(raw.body), raw.status)
+    }
+
+    /**
+     * `scan_evidence.response_body` is `jsonb not null`, and every insert casts the recorded
+     * string with `?::jsonb` -- but Google's literal body is not always valid JSON. A 502/503
+     * from Google's front end is routinely an HTML error page, and [performGet]'s `?:
+     * RawResponse(0, "")` fallback for a null exchange result yields the empty string; either
+     * one, recorded as-is, fails that `::jsonb` cast with a [org.springframework.dao.DataAccessException].
+     * That exception is not a [RetryableGoogleException], so [GoogleRetry] does not retry it --
+     * turning exactly the transient failure the retry logic exists for into a hard `SCAN_ERROR`,
+     * and losing the evidence row Rule 9 wants for it in the process. If [body] does not parse
+     * as JSON, it is wrapped as `{"raw": "<body>"}` instead (Jackson escapes it correctly) --
+     * still the real, literal evidence an operator needs for a 502, now safe to insert. The
+     * real HTTP status is always recorded either way; only this JSON-safety wrapping is new.
+     */
+    private fun asRecordableJson(body: String): String {
+        // Jackson's readTree does NOT throw for blank/empty input -- it returns a
+        // MissingNode, not Kotlin/Java null and not a parse exception, so the empty-body case
+        // (performGet's `?: RawResponse(0, "")` fallback, or simply a 5xx with no body at
+        // all) must be checked via isMissingNode explicitly. An empty string is not valid
+        // JSON either way (`''::jsonb` fails the same as an HTML body does) -- both paths
+        // must route through the same wrapping below.
+        val parsed = try {
+            json.readTree(body)
+        } catch (e: Exception) {
+            null
+        }
+        return if (parsed != null && !parsed.isMissingNode) body else json.writeValueAsString(mapOf("raw" to body))
+    }
+
+    private fun requestParamsOf(vararg pairs: Pair<String, Any?>): Map<String, Any?> =
+        pairs.filter { it.second != null }.toMap()
+
+    // ---- response parsing ----
+
+    private data class ParsedPage<T>(val items: List<T>, val nextPageToken: String?)
+
+    /**
+     * Parses one page's array field into domain objects, guarded against two separate
+     * failure modes (fix round 1, Findings 2 and 6):
+     *
+     *  - [arrayField] present but not a JSON array (an unexpected response shape) is treated
+     *    as an empty page, the same way the usage-report path already treated a non-array
+     *    `usageReports` -- rather than iterating an object's values and crashing with an
+     *    unclassified NPE.
+     *  - Anything else that goes wrong while parsing -- an unparseable body, a required field
+     *    missing, a timestamp that doesn't parse -- is caught and reported as
+     *    [PermanentGoogleException] rather than escaping as a raw [NullPointerException],
+     *    [com.fasterxml.jackson.core.JsonProcessingException] or
+     *    [java.time.format.DateTimeParseException]. It is never retried: retrying the same
+     *    malformed body would just fail the same way again.
+     */
+    private fun <T> parsePage(context: String, body: String, arrayField: String, parseItem: (JsonNode) -> T): ParsedPage<T> =
+        try {
+            val node = json.readTree(body)
+            val arrayNode = node[arrayField]
+            val items = if (arrayNode != null && arrayNode.isArray) arrayNode.map(parseItem) else emptyList()
+            ParsedPage(items, node["nextPageToken"].textOrNull())
+        } catch (e: RetryableGoogleException) {
+            throw e
+        } catch (e: PermanentGoogleException) {
+            throw e
+        } catch (e: Exception) {
+            throw PermanentGoogleException("Failed to parse Google response for $context: ${e.message}", e)
+        }
+
+    private fun parseUser(node: JsonNode): GoogleUser =
+        GoogleUser(
+            id = node["id"].asText(),
+            primaryEmail = node["primaryEmail"].asText(),
+            suspended = node["suspended"]?.takeIf { !it.isNull }?.asBoolean() ?: false,
+            archived = node["archived"]?.takeIf { !it.isNull }?.asBoolean() ?: false,
+            orgUnitPath = node["orgUnitPath"].textOrNull() ?: "/",
+            creationTime = Instant.parse(node["creationTime"].asText()),
+            lastLoginTime = node["lastLoginTime"].textOrNull()?.let { Instant.parse(it) },
+        )
+
+    private fun parseLicenceAssignment(node: JsonNode): LicenceAssignment =
+        LicenceAssignment(
+            userId = node["userId"].asText(),
+            productId = node["productId"].asText(),
+            skuId = node["skuId"].asText(),
+            skuName = node["skuName"].textOrNull() ?: node["skuId"].asText(),
+        )
+
+    private fun parseUsageRow(node: JsonNode): UsageReportRow {
+        val entity = node["entity"]
+        val userId = entity?.get("profileId").textOrNull() ?: entity?.get("userEmail").textOrNull() ?: ""
+        val params = linkedMapOf<String, String?>()
+        node["parameters"]?.forEach { p ->
+            val name = p["name"].textOrNull() ?: return@forEach
+            params[name] = p["datetimeValue"].textOrNull()
+                ?: p["intValue"].textOrNull()
+                ?: p["stringValue"].textOrNull()
+                ?: p["boolValue"].textOrNull()
+        }
+        return UsageReportRow(userId, params)
+    }
+
+    private fun JsonNode?.textOrNull(): String? = this?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
+
+    companion object {
+        /**
+         * The Enterprise License Manager exposes exactly one Google Workspace product --
+         * every edition (Business Standard, Business Plus, Enterprise Standard, ...) is a
+         * SKU under this single product id, not a separate product (this is why
+         * [FixtureDomain] assigns "Google-Apps" as the productId for every seat regardless
+         * of SKU). The loop in [listLicenceAssignments] exists because the API is shaped
+         * "per product", not because there is a second product id to add here.
+         */
+        private val WORKSPACE_PRODUCT_IDS = listOf("Google-Apps")
+
+        /** Real Google hosts -- the defaults every production caller gets. Exposed so
+         *  [com.licencereclaim.scan.ScanOrchestrator.buildHttpClient] can fall back to the
+         *  same values explicitly, rather than duplicating these literals, when its own
+         *  caller doesn't override them (only a test pointed at a local server does). */
+        const val DEFAULT_ADMIN_BASE_URL = "https://admin.googleapis.com"
+        const val DEFAULT_LICENSING_BASE_URL = "https://licensing.googleapis.com"
+    }
+}

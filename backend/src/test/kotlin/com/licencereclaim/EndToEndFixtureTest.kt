@@ -3,6 +3,8 @@ package com.licencereclaim
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.google.SnapshotDateResolver
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
@@ -15,10 +17,16 @@ import com.licencereclaim.scan.ReclamationCalculator
 import com.licencereclaim.scan.ScanConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
+import java.util.UUID
 
 class EndToEndFixtureTest {
 
     private val client = FixtureDomain.client
+
+    // No database here, so any stable UUID identifies the fixture's one tenant -- seatIdFor
+    // just needs a consistent tenant id across the calls in a single test.
+    private val tenantId: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001")
 
     private val calculator = ReclamationCalculator(
         client = client,
@@ -33,6 +41,7 @@ class EndToEndFixtureTest {
         planType: PlanType = PlanType.FLEXIBLE,
         overrides: Map<String, PriceOverride> = emptyMap(),
     ) = ScanConfig(
+        tenantId = tenantId,
         thresholdDays = FixtureDomain.THRESHOLD_DAYS,
         currency = Currency.EUR,
         planType = planType,
@@ -87,6 +96,77 @@ class EndToEndFixtureTest {
     fun `every sampled date was fetched, so confidence is not degraded`() {
         val result = calculator.calculate(FixtureDomain.TODAY, config())
         assertThat(result.fetchedDates).containsExactlyInAnyOrderElementsOf(result.sampledDates)
+    }
+
+    /**
+     * Item 4 of the batch-2 fix wave: a sample date whose fetch exhausts its retries (a
+     * persistent 429/5xx, modelled here as [RetryableGoogleException] escaping
+     * [client.getUserUsageReport]) must be dropped -- absent from [ReclamationResult.fetchedDates]
+     * while still present in [ReclamationResult.sampledDates] -- rather than throwing out of
+     * [ReclamationCalculator.calculate] and failing the whole job. Before this fix, `calculate`
+     * had no `runCatching` around the per-date fetch, so this exact scenario would propagate
+     * all the way to [com.licencereclaim.scan.ScanOrchestrator], which has no catch for
+     * anything but [com.licencereclaim.google.NoUsageDataException] -- one flaky retry on one
+     * of four sample dates would discard a scan with three-quarters of its evidence intact.
+     *
+     * [throwingDate] is a sampled date ([FixtureDomain.SNAPSHOT_DATE] minus 30), never one of
+     * [SnapshotDateResolver]'s own probe dates (which walk back from [FixtureDomain.TODAY], five
+     * days later) -- so [SnapshotDateResolver.resolve] itself is untouched and this test
+     * exercises only the sampled-date fetch loop the fix actually changed.
+     */
+    @Test
+    fun `a sample date whose fetch exhausts retries is dropped -- PARTIAL, never a failed job`() {
+        val throwingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(30)
+        val flaky = object : GoogleWorkspaceClient by client {
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
+                if (date == throwingDate) {
+                    throw RetryableGoogleException("simulated exhausted retry for $date")
+                } else {
+                    client.getUserUsageReport(date, parameters)
+                }
+        }
+        val flakyCalculator = ReclamationCalculator(
+            client = flaky,
+            resolver = SnapshotDateResolver(flaky),
+            mapper = ActivitySignalMapper(),
+            dormancyEngine = DormancyEngine(),
+            pricingEngine = PricingEngine(),
+            savingsEngine = SavingsEngine(),
+        )
+
+        val result = flakyCalculator.calculate(FixtureDomain.TODAY, config())
+
+        assertThat(result.sampledDates).contains(throwingDate)
+        assertThat(result.fetchedDates).doesNotContain(throwingDate)
+        assertThat(result.fetchedDates.containsAll(result.sampledDates)).isFalse()
+    }
+
+    /**
+     * The companion guarantee item 4 insists must not move: a domain whose SnapshotDateResolver
+     * probe itself never lands on data (every recent date is empty, not merely one sampled date
+     * throwing) must still fail outright via [com.licencereclaim.google.NoUsageDataException] --
+     * the `runCatching` this fix added wraps only the sampled-date loop inside `calculate`, never
+     * [SnapshotDateResolver.resolve]'s own call. [com.licencereclaim.scan.ScanOrchestratorTest]
+     * and [com.licencereclaim.scan.DormancyStageTest] already cover this end to end; this is the
+     * calculator-level companion pinning the same invariant at the layer this fix touched.
+     */
+    @Test
+    fun `a resolver that can find no recent data still throws, is not swallowed by the sample-date fix`() {
+        val neverLands = object : GoogleWorkspaceClient by client {
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
+                com.licencereclaim.google.UsageReport(date, emptyList())
+        }
+        val noDataCalculator = ReclamationCalculator(
+            client = neverLands,
+            resolver = SnapshotDateResolver(neverLands),
+            mapper = ActivitySignalMapper(),
+            dormancyEngine = DormancyEngine(),
+            pricingEngine = PricingEngine(),
+            savingsEngine = SavingsEngine(),
+        )
+
+        org.assertj.core.api.Assertions.assertThatThrownBy { noDataCalculator.calculate(FixtureDomain.TODAY, config()) }
+            .isInstanceOf(com.licencereclaim.google.NoUsageDataException::class.java)
     }
 
     @Test

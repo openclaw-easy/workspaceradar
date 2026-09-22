@@ -1,0 +1,18 @@
+package com.licencereclaim.api.dto
+
+import com.licencereclaim.money.Currency
+import com.licencereclaim.savings.PlanType
+import java.time.LocalDate
+import java.util.UUID
+
+/** `GET /api/v1/session` -- the current admin, tenant and plan. [adminEmail] is null only in
+ *  the narrow window between tenant provisioning and the credential row landing; every
+ *  authenticated session otherwise has one. */
+data class SessionDto(
+    val tenantId: UUID,
+    val adminEmail: String?,
+    val primaryDomain: String,
+    val currency: Currency,
+    val planType: PlanType,
+    val renewalDate: LocalDate?,
+)

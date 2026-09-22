@@ -30,10 +30,32 @@ class SavingsEngine {
             seat.licences.isNotEmpty() && seat.licences.all { it.provenance == PriceProvenance.UNPRICED }
         }
 
+        // Item 5 of the batch-2 fix wave: on a fresh deploy with no sku_price rows seeded
+        // (Rule 3 forbids seeding a guessed rate -- see CLAUDE.md and RetentionScheduler's
+        // sibling caveat), every SKU resolves to UNPRICED and `total` above folds to
+        // Money.zero -- indistinguishable, on the wire, from "we checked and there is
+        // genuinely nothing to save". Those are not the same claim: one is "no dormant seats",
+        // the other is "we could not price any of the dormant seats we found" -- and only the
+        // first one is safe to show as `{minorUnits: 0}`. `null` is structurally distinct from
+        // a real zero, the same way SavingsSummary already has no unqualified total field (see
+        // that class's own KDoc) -- this is that same principle applied to the "we have no
+        // price data at all" case specifically.
+        //
+        // Fix-wave minor finding: `priced.isEmpty()` alone also fires when every dormant seat
+        // simply holds no licences at all -- that is the exact case [unpriced] above (one
+        // paragraph up) deliberately does NOT count as unpriced, "there was nothing to price".
+        // A domain of licence-less dormant seats is correctly a real zero, not "we could not
+        // price anything" -- so the two rules must agree: `nothingPriced` requires at least one
+        // dormant seat to actually hold a licence (`dormant.any { it.licences.isNotEmpty() }`)
+        // as well as nothing having priced. A domain with no dormant seats at all keeps
+        // reporting Money.zero too, for the same underlying reason (see `an empty domain
+        // produces zero, not an error` in SavingsEngineTest).
+        val nothingPriced = dormant.any { it.licences.isNotEmpty() } && priced.isEmpty()
+
         return SavingsSummary(
             currency = currency,
-            realisableNow = if (planType != PlanType.ANNUAL_COMMITMENT) total else null,
-            realisableAtRenewal = if (planType != PlanType.FLEXIBLE) total else null,
+            realisableNow = if (nothingPriced || planType == PlanType.ANNUAL_COMMITMENT) null else total,
+            realisableAtRenewal = if (nothingPriced || planType == PlanType.FLEXIBLE) null else total,
             renewalDate = renewalDate,
             planType = planType,
             dormantSeatCount = dormant.size,

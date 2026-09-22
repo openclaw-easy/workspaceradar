@@ -99,8 +99,8 @@ Observed output: `dist/index.html` (1.11 kB), `dist/assets/index-*.css` (11.14 k
 **Known gap, not one of the two named below but found while verifying this step:** nothing in
 `backend/build.gradle.kts` or `backend/src/main/resources` currently copies `frontend/dist` into
 a location Spring Boot serves as static content (there is no `src/main/resources/static`
-directory). The `vite.config.ts` comment describing "production serves the built frontend and
-the backend from the SAME origin" is the intended end state, not something wired up yet — for
+directory). `vite.config.ts` used to assert that same-origin production serving as fact; its
+comment now says plainly that the proxy is a dev-only story and points back at this gap — for
 now, running the built frontend against the backend means serving `frontend/dist` with a
 separate static file server (e.g. `vite preview`, or any static host) and relying on that
 server's own means of forwarding `/api` and `/oauth2` to the backend (there is no dev-proxy
@@ -112,8 +112,8 @@ Frontend test suite:
 npx vitest run --coverage
 ```
 
-134 tests, all passing; line coverage 99.45% (statements 96.26%, branches 88.73%, functions
-98.94%), enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
+156 tests, all passing; line coverage 99.45% (statements 96.31%, branches 89.65%, functions
+98.97%), enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
 
 ## Driving the whole path
 
@@ -199,6 +199,13 @@ This is a release note, not a marketing page — these are the things that are g
    *looks* real. Compiling real Workspace list prices per SKU per currency (including the
    Jan 2025 Gemini bundling, ~+$2/seat) is research, not engineering, and is launch-gating.
 
+   **The documented workaround now works end to end.** An admin can declare a real rate per SKU
+   on the Settings screen (`PUT /api/v1/tenant/prices/{skuId}`), which marks that SKU
+   `ADMIN_DECLARED` everywhere its cost is shown. That flow told the admin to take "the SKU id
+   from your seat list" while the seat table rendered no SKU id anywhere — so the only route
+   around this gap was itself broken. The seats table now has a SKU id column, and the two
+   halves meet.
+
 2. **The parked `StaleJobReaper` race.** `StaleJobReaper.reapStaleJobs()` (backend, `scan/
    StaleJobReaper.kt`) deletes a job's `scan_evidence`/result rows *before* it marks the job
    `FAILED`, guarded by `ScanJobRepository.markFailed`'s conditional `UPDATE ... where status in
@@ -215,11 +222,21 @@ This is a release note, not a marketing page — these are the things that are g
    `docs/STATUS.md` §5b, going into this batch.
 
 3. **Frontend production bundle is not wired to be served by the backend.** See "Frontend" above
-   — `vite.config.ts`'s same-origin-in-production comment describes an intended end state that
-   nothing in `backend/build.gradle.kts` currently builds. Found while verifying this task, not
-   one of the two gaps named in the task brief, but worth carrying forward.
+   — nothing in `backend/build.gradle.kts` copies `frontend/dist` into a location Spring Boot
+   serves as static content. Found while verifying Task 27, not one of the two gaps named in
+   that task's brief, but worth carrying forward.
 
-4. **No live Google OAuth round trip has been performed against this code.** The redirect leg
+4. **Every page load starts a fresh full-domain scan.** `App` POSTs `/api/v1/scans` on mount
+   and `ScanController.createScan` has no idempotency of any kind, so every reload and every
+   new tab kicks off another full scan against Google's Directory, Reports and Licensing APIs
+   for the same domain. That is real quota exposure on a large tenant. It is left parked
+   deliberately, not overlooked: resuming or de-duplicating a scan needs design decisions this
+   codebase has not made — what counts as "the same scan" (same tenant? same threshold? within
+   what window?), how long a completed scan stays viewable before a new one is warranted, and
+   what a second tab should see while the first tab's scan is still running. That is a feature,
+   not a merge-time patch.
+
+5. **No live Google OAuth round trip has been performed against this code.** The redirect leg
    is verified on the wire (above); the callback, token exchange and a real scan against a real
    Workspace domain are not — see "Driving the whole path" above for exactly what was and
    wasn't exercised instead.

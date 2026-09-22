@@ -9,9 +9,11 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricedLicence
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
+import java.sql.Date
 import java.sql.Timestamp
 import java.util.UUID
 
@@ -20,9 +22,13 @@ import java.util.UUID
  * for its table (delete-then-insert, in one transaction) rather than merely upserting by key,
  * so a re-run whose result set shrank -- fewer signals, a licence that disappeared -- does not
  * leave stale rows behind. That is what "idempotent for its (scan_job_id, ...) key" means here.
+ *
+ * [saveActivity] uses [jdbcTemplate] for a real JDBC batch insert -- the fixture-scale row count
+ * (seats x sample dates x signals) makes one round-trip per row a critical-path cost the
+ * zero-friction onboarding promise cannot afford.
  */
 @Repository
-class ScanResultRepository(private val jdbc: JdbcClient) {
+class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
 
     @Transactional
     fun saveLicences(
@@ -51,18 +57,22 @@ class ScanResultRepository(private val jdbc: JdbcClient) {
     fun saveActivity(tenantId: UUID, jobId: UUID, signalsBySeat: Map<UUID, List<ActivitySignal>>) {
         jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
-        signalsBySeat.forEach { (seatId, signals) ->
-            signals.forEach { signal ->
-                jdbc.sql(
-                    """insert into seat_activity
-                       (id, tenant_id, scan_job_id, seat_id, signal_key, report_date, last_active_at)
-                       values (?, ?, ?, ?, ?, ?, ?)""",
-                ).params(
+        val batchArgs = signalsBySeat.flatMap { (seatId, signals) ->
+            signals.map { signal ->
+                arrayOf<Any?>(
                     UUID.randomUUID(), tenantId, jobId, seatId,
-                    signal.signalKey, signal.reportDate, signal.lastActiveAt?.let(Timestamp::from),
-                ).update()
+                    signal.signalKey, Date.valueOf(signal.reportDate),
+                    signal.lastActiveAt?.let(Timestamp::from),
+                )
             }
         }
+        if (batchArgs.isEmpty()) return
+        jdbcTemplate.batchUpdate(
+            """insert into seat_activity
+               (id, tenant_id, scan_job_id, seat_id, signal_key, report_date, last_active_at)
+               values (?, ?, ?, ?, ?, ?, ?)""",
+            batchArgs,
+        )
     }
 
     @Transactional
@@ -96,15 +106,18 @@ class ScanResultRepository(private val jdbc: JdbcClient) {
     fun saveSavingsLines(tenantId: UUID, jobId: UUID, lines: List<PricedLicence>, realisableNow: Boolean) {
         jdbc.sql("delete from savings_line where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
+        if (lines.isEmpty()) return
+        val currency = jdbc.sql("select currency from tenant where id = ?")
+            .param(tenantId).query(String::class.java).single().trim()
         lines.forEach { line ->
             jdbc.sql(
                 """insert into savings_line
                    (scan_job_id, seat_id, tenant_id, sku_id, monthly_amount_minor, currency,
                     price_provenance, realisable_now)
-                   values (?, ?, ?, ?, ?, (select currency from tenant where id = ?), ?, ?)""",
+                   values (?, ?, ?, ?, ?, ?, ?, ?)""",
             ).params(
                 jobId, line.seatId, tenantId, line.skuId, line.monthlyAmount?.minorUnits,
-                tenantId, line.provenance.name, realisableNow,
+                currency, line.provenance.name, realisableNow,
             ).update()
         }
     }

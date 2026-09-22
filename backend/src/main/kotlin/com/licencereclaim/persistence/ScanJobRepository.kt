@@ -40,24 +40,33 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? order by started_at desc limit 1")
             .param(tenantId).query(::map).optional().orElse(null)
 
-    fun markRosterReady(jobId: UUID) {
-        jdbc.sql(
-            """update scan_job set status = ?, roster_ready_at = now() where id = ?""",
-        ).params(ScanStatus.ROSTER_READY.name, jobId).update()
+    /**
+     * All three status mutations are tenant-scoped in the UPDATE itself, and check the
+     * affected-row count -- a caller that passes a [jobId] it has not proven belongs to
+     * [tenantId] must fail loudly, not silently do nothing to another tenant's row.
+     */
+    fun markRosterReady(tenantId: UUID, jobId: UUID) {
+        val updated = jdbc.sql(
+            """update scan_job set status = ?, roster_ready_at = now()
+               where id = ? and tenant_id = ?""",
+        ).params(ScanStatus.ROSTER_READY.name, jobId, tenantId).update()
+        require(updated == 1) { "scan job $jobId does not belong to tenant $tenantId" }
     }
 
-    fun markFinished(jobId: UUID, status: ScanStatus, snapshotDate: LocalDate?) {
-        jdbc.sql(
+    fun markFinished(tenantId: UUID, jobId: UUID, status: ScanStatus, snapshotDate: LocalDate?) {
+        val updated = jdbc.sql(
             """update scan_job set status = ?, usage_snapshot_date = ?, finished_at = now()
-               where id = ?""",
-        ).params(status.name, snapshotDate, jobId).update()
+               where id = ? and tenant_id = ?""",
+        ).params(status.name, snapshotDate, jobId, tenantId).update()
+        require(updated == 1) { "scan job $jobId does not belong to tenant $tenantId" }
     }
 
-    fun markFailed(jobId: UUID, errorCode: String, detail: String?) {
-        jdbc.sql(
+    fun markFailed(tenantId: UUID, jobId: UUID, errorCode: String, detail: String?) {
+        val updated = jdbc.sql(
             """update scan_job set status = ?, error_code = ?, error_detail = ?, finished_at = now()
-               where id = ?""",
-        ).params(ScanStatus.FAILED.name, errorCode, detail, jobId).update()
+               where id = ? and tenant_id = ?""",
+        ).params(ScanStatus.FAILED.name, errorCode, detail, jobId, tenantId).update()
+        require(updated == 1) { "scan job $jobId does not belong to tenant $tenantId" }
     }
 
     private fun map(rs: java.sql.ResultSet, @Suppress("UNUSED_PARAMETER") rowNum: Int) = ScanJob(

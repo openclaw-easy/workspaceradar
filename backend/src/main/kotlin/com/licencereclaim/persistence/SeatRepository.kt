@@ -4,6 +4,7 @@ import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.scan.ReclamationCalculator
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
 import java.sql.Timestamp
 import java.util.UUID
 
@@ -16,6 +17,7 @@ import java.util.UUID
 @Repository
 class SeatRepository(private val jdbc: JdbcClient) {
 
+    @Transactional
     fun upsertAll(tenantId: UUID, users: List<GoogleUser>): Map<String, UUID> {
         users.forEach { user ->
             jdbc.sql(

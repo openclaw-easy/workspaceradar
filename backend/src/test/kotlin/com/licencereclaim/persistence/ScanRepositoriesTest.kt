@@ -5,6 +5,7 @@ import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -78,11 +79,27 @@ class ScanRepositoriesTest(
         val tenant = tenants.create("C-status", "status.test")
         val job = jobs.create(tenant.id, 90)
         assertThat(job.status).isEqualTo(ScanStatus.QUEUED)
-        jobs.markRosterReady(job.id)
+        jobs.markRosterReady(tenant.id, job.id)
         assertThat(jobs.find(tenant.id, job.id)!!.status).isEqualTo(ScanStatus.ROSTER_READY)
-        jobs.markFinished(job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16))
+        jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16))
         val done = jobs.find(tenant.id, job.id)!!
         assertThat(done.status).isEqualTo(ScanStatus.COMPLETE)
         assertThat(done.usageSnapshotDate).isEqualTo(LocalDate.of(2026, 9, 16))
+    }
+
+    @Test
+    fun `a tenant cannot mark another tenant's job ready, finished or failed`() {
+        val a = tenants.create("C-status-a", "status-a.test")
+        val b = tenants.create("C-status-b", "status-b.test")
+        val job = jobs.create(a.id, 90)
+
+        assertThatThrownBy { jobs.markRosterReady(b.id, job.id) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { jobs.markFinished(b.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { jobs.markFailed(b.id, job.id, "NO_USAGE_DATA", null) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+
+        assertThat(jobs.find(a.id, job.id)!!.status).isEqualTo(ScanStatus.QUEUED)
     }
 }

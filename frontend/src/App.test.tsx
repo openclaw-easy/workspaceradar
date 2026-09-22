@@ -14,6 +14,7 @@
  * assertion is POSITIVE -- a real, working Dashboard element -- not an absence.
  */
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
@@ -92,5 +93,76 @@ describe("App", () => {
     expect(await screen.findByRole("columnheader", { name: "USD" })).toBeVisible();
     expect(await screen.findByText("2,500.00")).toBeVisible();
     expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+  });
+
+  it("reaches the Seats screen through the nav switch, using the same job the Dashboard sees", async () => {
+    // Task 21 flagged an unwired screen as a real defect; Task 23's ruling closes it for Seats.
+    // The job id must be the SAME one Dashboard polls -- App creates it once and passes it to
+    // both, rather than each screen creating its own.
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-1/seats": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "COMPLETE",
+          snapshotDate: "2026-09-16",
+          degradedVerdictCount: 0,
+          planType: "FLEXIBLE",
+          renewalDate: null,
+          page: 0,
+          size: 50,
+          totalCount: 1,
+          seats: [
+            {
+              seatId: "seat-1",
+              primaryEmail: "dormant.person@example.com",
+              orgUnitPath: "/Sales",
+              state: "DORMANT",
+              confidence: "HIGH",
+              suspended: false,
+              daysInactive: 120,
+              lastActivityAt: "2026-05-20T09:00:00Z",
+              skuIds: ["1010020020"],
+              monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
+              provenance: "LIST_PRICE_ESTIMATE",
+              unpricedSkuCount: 0,
+            },
+          ],
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 316,
+          committedMonthly: { minorUnits: 250000, currency: "EUR" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await screen.findByRole("columnheader", { name: "EUR" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^seats$/i }));
+
+    expect(await screen.findByRole("rowheader", { name: "dormant.person@example.com" })).toBeVisible();
+    // Only one job was ever created -- Seats did not start a second scan of its own.
+    const scanCreationCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter((call) => call[0] === "/api/v1/scans" && call[1]?.method === "POST");
+    expect(scanCreationCalls).toHaveLength(1);
   });
 });

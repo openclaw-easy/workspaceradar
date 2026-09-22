@@ -1,0 +1,165 @@
+/**
+ * Seats -- the container that fetches one page of `GET /api/v1/scans/{id}/seats` at a time and
+ * hands it to `SeatTable` (Task 23 brief). Covers the edge cases the brief calls out beyond
+ * `SeatTable`'s own rendering tests: the `state` filter changing the request, and pagination
+ * boundaries (first page, last page, a single page where paging controls would mislead).
+ */
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Seats from "./Seats";
+import type { SeatPageDto } from "../api/types";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function emptyResponse(status: number): Response {
+  return new Response(null, { status });
+}
+
+function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
+  return {
+    jobId: "job-1",
+    status: "COMPLETE",
+    snapshotDate: "2026-09-16",
+    degradedVerdictCount: 0,
+    planType: "FLEXIBLE",
+    renewalDate: null,
+    page: 0,
+    size: 50,
+    totalCount: 1,
+    seats: [
+      {
+        seatId: "seat-1",
+        primaryEmail: "a.person@example.com",
+        orgUnitPath: "/Sales",
+        state: "DORMANT",
+        confidence: "HIGH",
+        suspended: false,
+        daysInactive: 120,
+        lastActivityAt: "2026-05-20T09:00:00Z",
+        skuIds: ["1010020020"],
+        monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
+        provenance: "LIST_PRICE_ESTIMATE",
+        unpricedSkuCount: 0,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("Seats", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("fetches the first page for the given job on mount", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({})));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("rowheader", { name: "a.person@example.com" })).toBeVisible();
+    const calledUrl = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(calledUrl).toContain("/api/v1/scans/job-1/seats");
+    expect(calledUrl).toContain("page=0");
+    expect(calledUrl).toContain("size=50");
+  });
+
+  it("changes the request when the state filter changes", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText(/show/i), "DORMANT");
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("state=DORMANT");
+    expect(lastUrl).toContain("page=0");
+  });
+
+  it("hides pagination controls entirely when everything fits on one page", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 0, size: 50, totalCount: 1 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    expect(screen.queryByRole("navigation", { name: /seats pages/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /previous/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
+  });
+
+  it("disables Previous on the first page of a multi-page result, without hiding Next", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 0, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    expect(screen.getByRole("button", { name: /previous/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /next/i })).toBeEnabled();
+    expect(screen.getByText(/page 1 of 3/i)).toBeVisible();
+  });
+
+  it("disables Next on the last page of a multi-page result, without hiding Previous", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 2, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    expect(screen.getByRole("button", { name: /next/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /previous/i })).toBeEnabled();
+    expect(screen.getByText(/page 3 of 3/i)).toBeVisible();
+  });
+
+  it("requests the next page when Next is clicked", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ page: 0, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /next/i }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("page=1");
+  });
+
+  it("shows a notice rather than a blank screen when the seats request fails", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
+  });
+});

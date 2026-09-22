@@ -18,6 +18,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 data class ScanConfig(
+    val tenantId: UUID,
     val thresholdDays: Int,
     val currency: Currency,
     val planType: PlanType,
@@ -71,7 +72,7 @@ class ReclamationCalculator(
         val licencesByUser = client.listLicenceAssignments().groupBy { it.userId }
 
         val seats = client.listUsers().map { user ->
-            val seatId = seatIdFor(user.id)
+            val seatId = seatIdFor(config.tenantId, user.id)
             val verdict = dormancyEngine.judge(
                 SeatActivityInput(
                     seatId = seatId,
@@ -108,9 +109,19 @@ class ReclamationCalculator(
          *  window inside the limit, so its own 30-day window still reaches the retention edge. */
         private const val MAX_SAMPLE_OFFSET_DAYS = 150
 
-        /** Stable seat id derived from the Google user id, so repeated scans agree. */
-        fun seatIdFor(googleUserId: String): UUID =
-            UUID.nameUUIDFromBytes("google-user:$googleUserId".toByteArray())
+        /**
+         * Stable seat id derived from the tenant and the Google user id, so repeated scans
+         * agree (deterministic: the same tenant and user always yield the same seat id, which
+         * is what lets a rescan update a seat row rather than duplicate it).
+         *
+         * The tenant is part of the hash not because two tenants' Google user ids can
+         * actually collide -- they can't, Google user ids are globally unique -- but so the
+         * `seat` table's own primary-key uniqueness does not quietly depend on that external
+         * system's guarantee. Without it, `seat.id` uniqueness would rest entirely on a fact
+         * that appears nowhere in this schema.
+         */
+        fun seatIdFor(tenantId: UUID, googleUserId: String): UUID =
+            UUID.nameUUIDFromBytes("google-user:$tenantId:$googleUserId".toByteArray())
 
         /**
          * Sample dates tiling the threshold period, newest first. One extra window beyond the

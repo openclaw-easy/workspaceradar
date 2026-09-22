@@ -15,10 +15,15 @@ import com.licencereclaim.scan.ReclamationCalculator
 import com.licencereclaim.scan.ScanConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.util.UUID
 
 class EndToEndFixtureTest {
 
     private val client = FixtureDomain.client
+
+    // No database here, so any stable UUID identifies the fixture's one tenant -- seatIdFor
+    // just needs a consistent tenant id across the calls in a single test.
+    private val tenantId: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001")
 
     private val calculator = ReclamationCalculator(
         client = client,
@@ -33,6 +38,7 @@ class EndToEndFixtureTest {
         planType: PlanType = PlanType.FLEXIBLE,
         overrides: Map<String, PriceOverride> = emptyMap(),
     ) = ScanConfig(
+        tenantId = tenantId,
         thresholdDays = FixtureDomain.THRESHOLD_DAYS,
         currency = Currency.EUR,
         planType = planType,

@@ -2,10 +2,7 @@ package com.licencereclaim.scan
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.PostgresTestBase
-import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
-import com.licencereclaim.google.GoogleUser
-import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.RecordingGoogleWorkspaceClient
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
@@ -21,7 +18,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
-import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -69,24 +65,6 @@ class RosterStageTest(
     private fun realisableNowValues(tenantId: UUID, jobId: UUID): List<Boolean> =
         jdbc.sql("select distinct realisable_now from savings_line where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).query(Boolean::class.java).list()
-
-    /**
-     * A single-seat client, distinct per [prefix]. `RosterStage`/`SeatRepository` derive a
-     * seat's id deterministically from the Google user id alone (`ReclamationCalculator
-     * .seatIdFor`), with no tenant component -- harmless in production, where Google user ids
-     * are globally unique, but it means reusing [FixtureDomain.client] verbatim across several
-     * *synthetic* tenants in one test collides on `seat.id`. A distinct prefix per tenant
-     * keeps each tenant's seat ids disjoint, the same way every other test in this suite gives
-     * each tenant its own user ids.
-     */
-    private fun singleUserClient(prefix: String): FakeGoogleWorkspaceClient {
-        val user = GoogleUser(
-            id = "$prefix-u1", primaryEmail = "$prefix-u1@t.test", suspended = false, archived = false,
-            orgUnitPath = "/", creationTime = Instant.parse("2024-01-01T00:00:00Z"), lastLoginTime = null,
-        )
-        val licence = LicenceAssignment(user.id, "Google-Apps", STANDARD_SKU, STANDARD_SKU)
-        return FakeGoogleWorkspaceClient(listOf(user), listOf(licence), emptyMap())
-    }
 
     @Test
     fun `publishes a real committed figure before any dormancy work`() {
@@ -163,23 +141,47 @@ class RosterStageTest(
         val flexible = tenants.create("C-flex", "flex.test")
         tenants.updatePlan(flexible.id, PlanType.FLEXIBLE, null)
         val flexJob = jobs.create(flexible.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenants.find(flexible.id)!!, flexJob, singleUserClient("flex"), asOf)
+        rosterStage.run(tenants.find(flexible.id)!!, flexJob, FixtureDomain.client, asOf)
 
         val committed = tenants.create("C-annual", "annual.test")
         tenants.updatePlan(committed.id, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 31))
         val annualJob = jobs.create(committed.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenants.find(committed.id)!!, annualJob, singleUserClient("annual"), asOf)
+        rosterStage.run(tenants.find(committed.id)!!, annualJob, FixtureDomain.client, asOf)
 
         val unknown = tenants.create("C-unknown", "unknown.test")
         val unknownJob = jobs.create(unknown.id, FixtureDomain.THRESHOLD_DAYS)
-        rosterStage.run(tenants.find(unknown.id)!!, unknownJob, singleUserClient("unknown"), asOf)
+        rosterStage.run(tenants.find(unknown.id)!!, unknownJob, FixtureDomain.client, asOf)
 
         assertThat(realisableNowValues(flexible.id, flexJob.id)).containsOnly(true)
         assertThat(realisableNowValues(committed.id, annualJob.id)).containsOnly(false)
         assertThat(realisableNowValues(unknown.id, unknownJob.id)).containsOnly(true)
     }
 
-    private companion object {
-        const val STANDARD_SKU = "1010020027"
+    /**
+     * Proves the tenant-scoped seat id fix (`ReclamationCalculator.seatIdFor(tenantId,
+     * googleUserId)`): two tenants scanning the exact same [FixtureDomain.client] -- same
+     * Google user ids, same everything -- must not collide on `seat.id`. Before the fix, the
+     * second `rosterStage.run` below would throw a `DuplicateKeyException` on `seat_pkey`,
+     * because the seat id was derived from the Google user id alone.
+     */
+    @Test
+    fun `two tenants scanning the same fixture keep separate, non-colliding seat rows`() {
+        seedPrices()
+        val tenantA = tenants.create("C-roster-multi-a", "roster-multi-a.test")
+        val tenantB = tenants.create("C-roster-multi-b", "roster-multi-b.test")
+        val jobA = jobs.create(tenantA.id, FixtureDomain.THRESHOLD_DAYS)
+        val jobB = jobs.create(tenantB.id, FixtureDomain.THRESHOLD_DAYS)
+
+        rosterStage.run(tenantA, jobA, FixtureDomain.client, FixtureDomain.TODAY)
+        rosterStage.run(tenantB, jobB, FixtureDomain.client, FixtureDomain.TODAY)
+
+        assertThat(seats.count(tenantA.id)).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(seats.count(tenantB.id)).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+
+        val totalSeats = jdbc.sql("select count(*) from seat").query(Int::class.java).single()
+        assertThat(totalSeats).isEqualTo(2 * FixtureDomain.EXPECTED_TOTAL_SEATS)
+
+        val distinctIds = jdbc.sql("select count(distinct id) from seat").query(Int::class.java).single()
+        assertThat(distinctIds).isEqualTo(totalSeats)
     }
 }

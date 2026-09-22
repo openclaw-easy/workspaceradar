@@ -10,9 +10,9 @@ import java.util.UUID
 
 /**
  * A seat's identity is stable across scans (spec section 6 amendment): the id is derived
- * deterministically from the Google user id, so a rescan updates the row rather than
- * inserting a duplicate. Mutable attributes are the CURRENT values; whatever was true
- * during a given scan is preserved in that scan's dormancy_verdict and seat_licence rows.
+ * deterministically from the tenant and the Google user id, so a rescan updates the row
+ * rather than inserting a duplicate. Mutable attributes are the CURRENT values; whatever was
+ * true during a given scan is preserved in that scan's dormancy_verdict and seat_licence rows.
  */
 @Repository
 class SeatRepository(private val jdbc: JdbcClient) {
@@ -32,12 +32,12 @@ class SeatRepository(private val jdbc: JdbcClient) {
                      last_login_time = excluded.last_login_time,
                      last_seen_at = now()""",
             ).params(
-                ReclamationCalculator.seatIdFor(user.id), tenantId, user.id, user.primaryEmail,
+                ReclamationCalculator.seatIdFor(tenantId, user.id), tenantId, user.id, user.primaryEmail,
                 user.suspended, user.archived, user.orgUnitPath,
                 Timestamp.from(user.creationTime), user.lastLoginTime?.let(Timestamp::from),
             ).update()
         }
-        return users.associate { it.id to ReclamationCalculator.seatIdFor(it.id) }
+        return users.associate { it.id to ReclamationCalculator.seatIdFor(tenantId, it.id) }
     }
 
     fun count(tenantId: UUID): Int =

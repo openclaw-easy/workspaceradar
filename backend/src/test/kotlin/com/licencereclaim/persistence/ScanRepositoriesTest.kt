@@ -42,7 +42,7 @@ class ScanRepositoriesTest(
         val tenant = tenants.create("C-det", "det.test")
         val ids = seats.upsertAll(tenant.id, listOf(user("u-stable")))
         assertThat(ids["u-stable"])
-            .isEqualTo(com.licencereclaim.scan.ReclamationCalculator.seatIdFor("u-stable"))
+            .isEqualTo(com.licencereclaim.scan.ReclamationCalculator.seatIdFor(tenant.id, "u-stable"))
     }
 
     @Test

@@ -12,7 +12,7 @@ than predicted.
 | Batch | Delivers | Plan | Tasks |
 |---|---|---|---|
 | 1 | The euro figure, computed end to end from fixtures | [full plan](superpowers/plans/2026-09-21-batch1-core-engines.md) | 1–8 |
-| 2 | Real Google data, persisted, behind a REST API | [full plan](superpowers/plans/2026-09-22-batch2-persistence-pipeline-api.md) | 9–18 |
+| 2 | Real Google data, persisted, behind a REST API | [full plan](superpowers/plans/2026-09-22-batch2-persistence-pipeline-api.md) ✅ **built and merged** | 9–18 |
 | 3 | The admin-facing React app | to be written | 19–24 |
 
 **Dependency rule:** batches are strictly sequential; tasks inside a batch are mostly sequential
@@ -41,7 +41,7 @@ code in the product and the cheapest to test.
 
 ---
 
-## Batch 2 — Persistence, pipeline, OAuth, API
+## Batch 2 — Persistence, pipeline, OAuth, API ✅ **built and merged** (257 tests)
 
 Turns the engines into a service that reads a real Google tenant and serves JSON.
 **Done when** an admin can OAuth a real Workspace domain and `GET /api/v1/scans/{id}/savings`

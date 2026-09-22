@@ -157,6 +157,51 @@ Branch `batch1-core-engines`, 11 commits, each task individually reviewed plus a
 
 ---
 
+## 5b. Batch 2 is built (2026-09-22)
+
+257 tests. A real admin can OAuth a real Workspace domain; the scan persists, records its evidence,
+and the fixture's **916.90 EUR** is served over HTTP from Postgres. Committed spend (**533,420**
+minor units) publishes at roster-ready, before dormancy runs.
+
+**The 61 execution rulings are in [`decisions/2026-09-22-batch2-rulings.md`](decisions/2026-09-22-batch2-rulings.md)** —
+read that before changing anything non-obvious, particularly around `savings_line`, seat identity,
+the architecture guards, or the transaction boundaries.
+
+**What the reviews caught that the tests did not:**
+
+1. **A live credential leak.** Spring's `DefaultRestClient` logs the full form body at DEBUG —
+   client secret and refresh token — on every token exchange. It surfaced only when the log-leak
+   guard was strengthened from INFO to TRACE. That guard had been deferred twice as "merely a
+   coverage gap"; it was a blindfold.
+2. **CSV formula injection** in an export explicitly designed to be opened in a spreadsheet.
+   RFC 4180 quoting looks like a defence and is not.
+3. **`savings_line` meant two things at two times** — committed spend after stage 1, reclaimable
+   after stage 2 — across the window the UI polls. A reader there would be told they could save
+   their whole bill.
+4. **A raw evidence recorder built and never wired**, leaving Rule 9 unbacked on the only path
+   that matters. No test could catch it: unit tests injected a recorder, the end-to-end test used
+   the fake.
+
+### Known issues carried into Batch 3
+
+- **Parked race:** `StaleJobReaper` deletes results before its guarded mark, so a millisecond
+  interleave against a 30-minute-old running job could strip a `COMPLETE` job's results. Far
+  narrower than the bug it replaced. Fix: mark first, delete only on a successful guarded update —
+  but that inverts the delete-before-mark invariant used elsewhere, so decide deliberately.
+- **`sku_price` has no seed data.** Still launch-gating, still research. A fresh deploy now returns
+  `null` rather than a fabricated €0.00, but real list prices must not be invented (Rule 3).
+- **`/seats/{id}/evidence` serves a job-level bundle**, not per-seat rows — `scan_evidence` has no
+  `seat_id`. Spec §11's evidence drawer promises per-seat. Decide the component shape before
+  building it: rename the route, or give `seat_activity` a reader.
+- **No `pricedAt` on `SavingsDto`**, and only the tenant's *latest* job is recomputed after a price
+  override. A dashboard left open across an override cannot tell a recomputed figure from a stale
+  one. One field now, a redesign later.
+- **`SeatDto.unpricedSkuCount` exists but nothing renders it.** Batch 3 decides how a partly-priced
+  seat should look.
+- The polling hook should carry its own client-side timeout regardless of the reaper.
+
+---
+
 ## 6. Resume here
 
 **Step 0 — you:** read `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md`,

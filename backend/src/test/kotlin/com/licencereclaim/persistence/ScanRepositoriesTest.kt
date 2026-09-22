@@ -6,6 +6,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -106,6 +107,14 @@ class ScanRepositoriesTest(
         assertThat(done.seatCount).isEqualTo(2)
     }
 
+    /**
+     * A cross-tenant mutation must throw [TenantMismatchException] specifically, never a bare
+     * [IllegalArgumentException] -- [com.licencereclaim.api.ApiExceptionHandler] maps the two
+     * to different HTTP outcomes (404 vs. 400) by exception *type*, not by matching this
+     * exception's message, precisely so a later, entirely reasonable rewording of that message
+     * cannot silently turn a cross-tenant mutation into a leaking 400. See
+     * [TenantMismatchException]'s own KDoc.
+     */
     @Test
     fun `a tenant cannot mark another tenant's job ready, finished or failed`() {
         val a = tenants.create("C-status-a", "status-a.test")
@@ -114,11 +123,17 @@ class ScanRepositoriesTest(
 
         assertThatThrownBy {
             jobs.markRosterReady(b.id, job.id, seatCount = 1, committedMonthlyMinor = 0, unpricedSeatCount = 0)
-        }.isInstanceOf(IllegalArgumentException::class.java)
+        }.isInstanceOf(TenantMismatchException::class.java).isNotInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { jobs.markFinished(b.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16)) }
-            .isInstanceOf(IllegalArgumentException::class.java)
+            .isInstanceOf(TenantMismatchException::class.java).isNotInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { jobs.markFailed(b.id, job.id, "NO_USAGE_DATA", null) }
-            .isInstanceOf(IllegalArgumentException::class.java)
+            .isInstanceOf(TenantMismatchException::class.java).isNotInstanceOf(IllegalArgumentException::class.java)
+
+        val thrown = catchThrowable { jobs.markFinished(b.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16)) }
+        assertThat(thrown).isInstanceOf(TenantMismatchException::class.java)
+        val mismatch = thrown as TenantMismatchException
+        assertThat(mismatch.jobId).isEqualTo(job.id)
+        assertThat(mismatch.tenantId).isEqualTo(b.id)
 
         assertThat(jobs.find(a.id, job.id)!!.status).isEqualTo(ScanStatus.QUEUED)
     }

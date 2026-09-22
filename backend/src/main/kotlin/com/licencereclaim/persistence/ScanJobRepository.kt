@@ -7,6 +7,23 @@ import java.util.UUID
 
 enum class ScanStatus { QUEUED, ROSTER_READY, COMPLETE, PARTIAL, FAILED }
 
+/**
+ * A caller supplied a job id that does not belong to the tenant it supplied alongside it.
+ * Thrown by [ScanJobRepository]'s mutators, which are the layer that knows the mismatch
+ * happened -- mapped to 404 (not 403) at the API boundary
+ * ([com.licencereclaim.api.ApiExceptionHandler]) so a response never confirms the id exists
+ * under another tenant.
+ *
+ * Deliberately a plain [RuntimeException], not an [IllegalArgumentException]: this is an
+ * authorization outcome, not a malformed request, and the two must stay distinguishable by
+ * *type* at the API boundary rather than by matching a string against the exception's message
+ * -- a coupling that a later, entirely reasonable-looking rewording of that message would
+ * silently break, turning a cross-tenant mutation into a leaking 400 instead of a 404 with no
+ * test going red to catch it.
+ */
+class TenantMismatchException(val jobId: UUID, val tenantId: UUID) :
+    RuntimeException("scan job $jobId does not belong to tenant $tenantId")
+
 data class ScanJob(
     val id: UUID,
     val tenantId: UUID,
@@ -52,7 +69,9 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
     /**
      * All status mutations are tenant-scoped in the UPDATE itself, and check the
      * affected-row count -- a caller that passes a [jobId] it has not proven belongs to
-     * [tenantId] must fail loudly, not silently do nothing to another tenant's row.
+     * [tenantId] must fail loudly, not silently do nothing to another tenant's row. See
+     * [TenantMismatchException]'s KDoc for why that failure is a distinct exception type
+     * rather than an [IllegalArgumentException] with a matched message.
      *
      * Status and the roster figures land in the same UPDATE, so a reader can never observe
      * `ROSTER_READY` without [seatCount]/[committedMonthlyMinor]/[unpricedSeatCount] already
@@ -66,7 +85,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         ).params(
             ScanStatus.ROSTER_READY.name, seatCount, committedMonthlyMinor, unpricedSeatCount, jobId, tenantId,
         ).update()
-        require(updated == 1) { "scan job $jobId does not belong to tenant $tenantId" }
+        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
 
     fun markFinished(tenantId: UUID, jobId: UUID, status: ScanStatus, snapshotDate: LocalDate?) {
@@ -74,7 +93,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             """update scan_job set status = ?, usage_snapshot_date = ?, finished_at = now()
                where id = ? and tenant_id = ?""",
         ).params(status.name, snapshotDate, jobId, tenantId).update()
-        require(updated == 1) { "scan job $jobId does not belong to tenant $tenantId" }
+        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
 
     fun markFailed(tenantId: UUID, jobId: UUID, errorCode: String, detail: String?) {
@@ -82,7 +101,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             """update scan_job set status = ?, error_code = ?, error_detail = ?, finished_at = now()
                where id = ? and tenant_id = ?""",
         ).params(ScanStatus.FAILED.name, errorCode, detail, jobId, tenantId).update()
-        require(updated == 1) { "scan job $jobId does not belong to tenant $tenantId" }
+        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
 
     private fun map(rs: java.sql.ResultSet, @Suppress("UNUSED_PARAMETER") rowNum: Int) = ScanJob(

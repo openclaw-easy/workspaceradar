@@ -2,6 +2,7 @@ package com.licencereclaim.api
 
 import com.licencereclaim.api.dto.ScanFailedDto
 import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.TenantMismatchException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -26,18 +27,15 @@ class ScanFailedException(val jobId: UUID, val errorCode: String?) :
  *
  * 1. [ScanFailedException] -> 409 Conflict, carrying the job's error code, never a bare 200
  *    with a savings figure that looks empty rather than absent.
- * 2. [IllegalArgumentException] whose message matches [ScanJobRepository]'s tenant-mismatch
- *    `require` -- `"... does not belong to tenant ..."`, thrown by every one of its mutators
- *    (`markRosterReady`/`markFinished`/`markFailed`) when a caller mutates a job id that does
- *    not belong to the tenant supplied alongside it -- maps to 404, not 403: 403 would confirm
- *    the job id exists at all, under someone else's tenant, which is exactly the cross-tenant
- *    leak this whole API is built to prevent. A default Spring resolver would otherwise surface
- *    this as 400 Bad Request, which is wrong for a different reason -- it is an authorization
- *    outcome, not a malformed request. Every *other* [IllegalArgumentException] (an
- *    out-of-range `thresholdDays`, say) is a genuine bad request and is mapped to 400 here
- *    explicitly, rather than left to whatever Spring's fallback error handling would otherwise
- *    do with an unhandled exception -- this advice, not the framework default, decides both
- *    outcomes.
+ * 2. [TenantMismatchException] -> 404, not 403: 403 would confirm the job id exists at all,
+ *    under someone else's tenant, which is exactly the cross-tenant leak this whole API is
+ *    built to prevent. Matched **by type**, not by inspecting a message -- see that class's own
+ *    KDoc for why: it is a distinct exception precisely so this handler cannot be broken by an
+ *    unrelated rewording of a `require` message elsewhere. A genuine [IllegalArgumentException]
+ *    (an out-of-range `thresholdDays`, say) is a real bad request and is mapped to 400 by its
+ *    own handler below, rather than left to whatever Spring's fallback error handling would
+ *    otherwise do with an unhandled exception -- this advice, not the framework default, decides
+ *    both outcomes, and the two stay distinguishable by exception type, never by string content.
  */
 @RestControllerAdvice
 class ApiExceptionHandler {
@@ -49,13 +47,13 @@ class ApiExceptionHandler {
         ResponseEntity.status(HttpStatus.CONFLICT)
             .body(ScanFailedDto(jobId = e.jobId, status = ScanStatus.FAILED, errorCode = e.errorCode))
 
-    @ExceptionHandler(IllegalArgumentException::class)
-    fun handleIllegalArgument(e: IllegalArgumentException): ResponseEntity<Map<String, String?>> {
-        val isTenantMismatch = e.message?.contains("does not belong to tenant") == true
-        if (isTenantMismatch) {
-            log.warn("rejected a cross-tenant mutation as 404: {}", e.message)
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("error" to "not_found"))
-        }
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(mapOf("error" to (e.message ?: "bad request")))
+    @ExceptionHandler(TenantMismatchException::class)
+    fun handleTenantMismatch(e: TenantMismatchException): ResponseEntity<Map<String, String?>> {
+        log.warn("rejected a cross-tenant mutation as 404: {}", e.message)
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("error" to "not_found"))
     }
+
+    @ExceptionHandler(IllegalArgumentException::class)
+    fun handleIllegalArgument(e: IllegalArgumentException): ResponseEntity<Map<String, String?>> =
+        ResponseEntity.status(HttpStatus.BAD_REQUEST).body(mapOf("error" to (e.message ?: "bad request")))
 }

@@ -58,6 +58,12 @@ class RosterStage(
         val overrides = prices.overrides(tenant.id)
 
         val pricedLicences = assignments.map { assignment ->
+            // A licence naming a user absent from the roster (a deprovisioned account whose
+            // licence assignment lingers, say) fails the whole stage rather than being
+            // skipped. The alternative considered -- drop the row, note it in evidence, keep
+            // going -- was rejected: a dropped licence would silently understate committed
+            // spend, and a wrong money figure the admin cannot detect is worse than a scan
+            // that visibly fails. A loud failure here is recoverable; a quiet one is not.
             val seatId = seatIdByUser[assignment.userId]
                 ?: error("no seat for user ${assignment.userId} -- roster must be saved before pricing")
             pricingEngine.price(seatId, assignment.skuId, tenant.currency, overrides, listPrices, asOf)

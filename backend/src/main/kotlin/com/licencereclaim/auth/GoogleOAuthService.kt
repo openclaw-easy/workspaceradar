@@ -68,6 +68,14 @@ data class TokenResponse(
  * If the Directory lookup fails, [exchange] throws rather than falling back to the domain: a
  * tenant keyed on the wrong value is worse than a failed connect, since it would look fine
  * right up until its first scan.
+ *
+ * [exchange] also checks the granted scopes against [SCOPES] and throws
+ * [PartialScopeGrantException] on a shortfall -- deliberately *before* calling
+ * [customerIdResolver], not afterward in [OAuthController]. `admin.directory.user.readonly` is
+ * both the scope [customerIdResolver] itself needs and the one a cautious admin is most likely
+ * to decline; checking only after `exchange` returns would mean that exact case never reaches
+ * the check, because the Directory lookup fails first with an unrelated error. See
+ * [PartialScopeGrantException]'s KDoc.
  */
 @Service
 class GoogleOAuthService(
@@ -112,6 +120,15 @@ class GoogleOAuthService(
         val refreshToken = body["refresh_token"].textOrNull()
         val idToken = body.requiredText("id_token")
         val grantedScopes = body["scope"].textOrNull()?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
+
+        // Before anything else touches Google again: admin.directory.user.readonly is the
+        // scope customerIdResolver itself depends on, and the single scope a cautious admin
+        // is most likely to decline ("see all your users"). Checking here, before that call,
+        // is what lets a partial grant surface as a clear message rather than as a 403 from
+        // deep inside the resolver -- see PartialScopeGrantException's KDoc.
+        val missingScopes = SCOPES.toSet() - grantedScopes.toSet()
+        if (missingScopes.isNotEmpty()) throw PartialScopeGrantException(missingScopes)
+
         val claims = decodeIdTokenClaims(idToken)
         val googleCustomerId = customerIdResolver.resolve(accessToken, claims.email)
         return TokenResponse(

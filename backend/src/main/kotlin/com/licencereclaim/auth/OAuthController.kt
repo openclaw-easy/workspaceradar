@@ -33,8 +33,10 @@ import java.util.UUID
  *
  * Google can grant a *subset* of [GoogleOAuthService.SCOPES] (a partial consent). Provisioning
  * that anyway would create a tenant that looks connected right up until its first scan hits a
- * 403 far from this cause, so a callback with a granted set short of [GoogleOAuthService.SCOPES]
- * is rejected, naming what's missing, before [TenantProvisioner.provision] is ever called.
+ * 403 far from this cause. [GoogleOAuthService.exchange] itself detects this and throws
+ * [PartialScopeGrantException] -- this controller only catches it and reports its message, it
+ * does not recompute the missing set; see that exception's KDoc for why the check has to live
+ * inside `exchange`, before the Directory customer-id lookup, rather than out here afterward.
  */
 @RestController
 class OAuthController(private val oauth: GoogleOAuthService, private val provisioner: TenantProvisioner) {
@@ -72,15 +74,11 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
             return
         }
 
-        val token = oauth.exchange(code)
-
-        val missingScopes = GoogleOAuthService.SCOPES.toSet() - token.grantedScopes.toSet()
-        if (missingScopes.isNotEmpty()) {
-            log.warn("OAuth callback rejected: Google granted only a partial scope set, missing $missingScopes")
-            response.sendError(
-                HttpServletResponse.SC_BAD_REQUEST,
-                "Google granted only partial access; missing: ${missingScopes.joinToString(", ")}",
-            )
+        val token = try {
+            oauth.exchange(code)
+        } catch (e: PartialScopeGrantException) {
+            log.warn("OAuth callback rejected: ${e.message}")
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST, e.message ?: "Google granted only partial access")
             return
         }
 

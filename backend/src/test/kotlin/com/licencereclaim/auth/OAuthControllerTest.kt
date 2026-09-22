@@ -108,13 +108,21 @@ class OAuthControllerTest {
         assertThat(response.errorMessage).doesNotContainIgnoringCase("invalid or expired")
     }
 
+    /**
+     * [GoogleOAuthService.exchange] is the one that detects a partial grant and throws
+     * [PartialScopeGrantException] -- see that exception's KDoc for why the check has to live
+     * there rather than out here on a returned [TokenResponse] (the earlier shape of this
+     * test, before that finding). This test only exercises the controller's own
+     * responsibility: catch that specific type and report its message, without provisioning.
+     * [GoogleOAuthServiceTest] covers the real detection path end to end against MockWebServer.
+     */
     @Test
-    fun `the callback rejects a partial scope grant rather than provisioning it`() {
+    fun `the callback catches a partial scope grant and reports it rather than provisioning`() {
         val session = MockHttpSession()
         session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
         val response = MockHttpServletResponse()
-        val partialToken = fullyGrantedToken().copy(grantedScopes = listOf("openid", "email", "profile"))
-        whenever(oauth.exchange("real-code")).thenReturn(partialToken)
+        val missing = setOf("https://www.googleapis.com/auth/admin.directory.user.readonly")
+        whenever(oauth.exchange("real-code")).thenThrow(PartialScopeGrantException(missing))
 
         controller.callback("the-real-state", "real-code", null, requestWithSession(session), session, response)
 

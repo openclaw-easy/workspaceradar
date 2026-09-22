@@ -125,6 +125,38 @@ class GoogleOAuthServiceTest {
             .hasMessageContaining("403")
     }
 
+    /**
+     * The case Finding (fix round 3) exists for: `admin.directory.user.readonly` is both the
+     * scope the Directory customer-id lookup itself needs and the single scope a cautious
+     * admin is most likely to decline. If the scope check ran only after `exchange` returned
+     * (its first shape), this exact grant would never reach that check -- the Directory GET
+     * would 403 first, deep inside `exchange`, before any caller had a chance to report a
+     * clear "missing: admin.directory.user.readonly" message. `server.requestCount` staying at
+     * 1 is the assertion that actually proves the ordering: the Directory endpoint is never
+     * called at all for a grant that's already short the scope it needs.
+     */
+    @Test
+    fun `a partial scope grant is caught before the Directory endpoint is ever called`() {
+        val partialScope = GoogleOAuthService.SCOPES
+            .filterNot { it == "https://www.googleapis.com/auth/admin.directory.user.readonly" }
+            .joinToString(" ")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = partialScope)))
+        // Deliberately no Directory response queued -- a regression that calls the resolver
+        // before checking scopes would either hang waiting on a response that was never
+        // enqueued, or be caught directly by the request-count assertion below.
+
+        var thrown: PartialScopeGrantException? = null
+        try {
+            service().exchange("auth-code-xyz")
+        } catch (e: PartialScopeGrantException) {
+            thrown = e
+        }
+
+        assertThat(thrown).isNotNull()
+        assertThat(thrown!!.missing).containsExactly("https://www.googleapis.com/auth/admin.directory.user.readonly")
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
     @Test
     fun `two admins from different domains of the same customer resolve to the same customer id`() {
         server.enqueue(

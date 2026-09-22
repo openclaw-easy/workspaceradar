@@ -227,11 +227,27 @@ describe("EvidenceDrawer", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog.contains(document.activeElement)).toBe(true);
 
-    // Tabbing from the last focusable element inside the dialog must not escape it.
-    const focusables = within(dialog).getAllByRole("button");
-    focusables[focusables.length - 1].focus();
+    // Both directions, against the dialog's REAL focusable order rather than its buttons alone:
+    // the evidence-bundle link is focusable too and sorts after every button, so a
+    // getAllByRole("button") list would have put the wrap test on the wrong element and passed
+    // whether or not the trap fired. Assert the exact landing element, not merely that focus
+    // stayed inside -- "still somewhere in the dialog" is true even when the trap does nothing.
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    expect(focusables.length).toBeGreaterThan(1);
+    const firstFocusable = focusables[0];
+    const lastFocusable = focusables[focusables.length - 1];
+
+    lastFocusable.focus();
     await user.tab();
-    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(firstFocusable);
+
+    firstFocusable.focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(lastFocusable);
 
     await user.keyboard("{Escape}");
 

@@ -12,6 +12,10 @@ function emptyResponse(status: number): Response {
   return new Response(null, { status });
 }
 
+function textResponse(status: number, body: string): Response {
+  return new Response(body, { status, headers: { "Content-Type": "text/html" } });
+}
+
 describe("fetchJson", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -53,6 +57,32 @@ describe("fetchJson", () => {
     const result = await fetchJson("/api/v1/scans/abc/savings");
 
     expect(result).toEqual({ kind: "scanFailed", errorCode: "QUOTA_EXCEEDED" });
+  });
+
+  it("maps an unmapped status (500) to an error result carrying the status", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
+
+    const result = await fetchJson("/api/v1/scans/abc/savings");
+
+    expect(result).toEqual({ kind: "error", status: 500 });
+  });
+
+  it("resolves rather than throwing when a 2xx body is not valid JSON (e.g. a proxy's HTML error page)", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      textResponse(200, "<html><body>502 Bad Gateway</body></html>"),
+    );
+
+    const result = await fetchJson("/api/v1/scans/abc");
+
+    expect(result).toEqual({ kind: "error", status: 200 });
+  });
+
+  it("resolves rather than throwing when a 409 body is truncated JSON", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(textResponse(409, '{"jobId":"abc","status":"FAI'));
+
+    const result = await fetchJson("/api/v1/scans/abc/savings");
+
+    expect(result).toEqual({ kind: "error", status: 409 });
   });
 
   it("a caller cannot read .value without narrowing kind first (compile-time check)", async () => {

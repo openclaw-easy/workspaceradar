@@ -10,8 +10,15 @@
  *   - 409 -> `{ kind: "scanFailed", errorCode }` (a `FAILED` job's savings/status read --
  *     see `ApiExceptionHandler.handleScanFailed`, body is `ScanFailedDto`)
  *   - 2xx -> `{ kind: "ok", value }`
- *   - anything else -> `{ kind: "error", status }`, so an unexpected 500 doesn't silently
- *     masquerade as one of the above
+ *   - anything else, OR a 2xx/409 whose body is not valid JSON -> `{ kind: "error", status }`
+ *
+ * `fetchJson` never throws for a malformed body. A discriminated union only protects callers
+ * that receive a *settled* promise -- an unhandled `SyntaxError` from `JSON.parse` on an HTML
+ * error page or a truncated response would bypass the whole design, and every caller in Tasks
+ * 21-25 is written assuming this promise always resolves to one of `FetchResult<T>`'s members.
+ * `readJsonBody` below returns a result type of its own rather than throwing; a parse failure on
+ * any status that reads a body -- 2xx or 409 -- resolves as `{ kind: "error", status }`, the
+ * same shape an unmapped status yields, never a rejected promise.
  */
 
 export type FetchResult<T> =
@@ -37,21 +44,33 @@ export async function fetchJson<T>(input: string, init?: RequestInit): Promise<F
   }
 
   if (response.status === 409) {
-    const body = (await readJsonBody<ScanFailedBody>(response)) ?? { errorCode: null };
-    return { kind: "scanFailed", errorCode: body.errorCode ?? null };
+    const body = await readJsonBody<ScanFailedBody>(response);
+    if (!body.ok) return { kind: "error", status: response.status };
+    return { kind: "scanFailed", errorCode: body.value?.errorCode ?? null };
   }
 
   if (response.ok) {
-    const value = (await readJsonBody<T>(response)) as T;
-    return { kind: "ok", value };
+    const body = await readJsonBody<T>(response);
+    if (!body.ok) return { kind: "error", status: response.status };
+    return { kind: "ok", value: body.value as T };
   }
 
   return { kind: "error", status: response.status };
 }
 
-/** Reads a response body as JSON, tolerating an empty body (e.g. a 401 with nothing behind it). */
-async function readJsonBody<T>(response: Response): Promise<T | null> {
+type BodyReadResult<T> = { ok: true; value: T | null } | { ok: false };
+
+/**
+ * Reads a response body as JSON. An empty body (e.g. a 401 with nothing behind it) resolves as
+ * `{ ok: true, value: null }`; a body that fails to parse as JSON resolves as `{ ok: false }`
+ * rather than letting `JSON.parse`'s `SyntaxError` escape -- see the module doc comment.
+ */
+async function readJsonBody<T>(response: Response): Promise<BodyReadResult<T>> {
   const text = await response.text();
-  if (text.length === 0) return null;
-  return JSON.parse(text) as T;
+  if (text.length === 0) return { ok: true, value: null };
+  try {
+    return { ok: true, value: JSON.parse(text) as T };
+  } catch {
+    return { ok: false };
+  }
 }

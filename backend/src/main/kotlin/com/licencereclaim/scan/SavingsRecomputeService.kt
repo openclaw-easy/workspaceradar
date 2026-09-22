@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -9,6 +10,7 @@ import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PricingEngine
 import com.licencereclaim.savings.PlanType
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 
 /**
@@ -38,6 +40,25 @@ class SavingsRecomputeService(
     private val prices: SkuPriceRepository,
     private val pricingEngine: PricingEngine,
 ) {
+
+    /**
+     * The entry point [com.licencereclaim.api.TenantSettingsController.updatePrice] calls --
+     * the write and its recompute are one [Transactional] unit (fix round finding 2), so a
+     * throw partway through the recompute rolls the just-declared override back too. Without
+     * this boundary, [SkuPriceRepository.upsertOverride] auto-commits on its own statement and
+     * a later failure in [recomputeLatestJob] would leave the admin's declared price durably
+     * stored while `savings_line` kept serving the stale figure it was supposed to replace --
+     * a declared price and a served figure that silently disagree, with no rollback and no
+     * repair path, discoverable only as a bare 500 with no indication anything was left
+     * inconsistent. Batch 2 already paid down exactly this class of risk for stage 2's own
+     * persistence (see [ScanResultRepository.saveScanResults]'s KDoc); the settings path gets
+     * the same treatment here.
+     */
+    @Transactional
+    fun applyPriceOverride(tenant: Tenant, skuId: String, price: Money, declaredBy: String, asOf: LocalDate = LocalDate.now()) {
+        prices.upsertOverride(tenant.id, skuId, price, declaredBy)
+        recomputeLatestJob(tenant, asOf)
+    }
 
     fun recomputeLatestJob(tenant: Tenant, asOf: LocalDate = LocalDate.now()) {
         val job = jobs.latest(tenant.id) ?: return

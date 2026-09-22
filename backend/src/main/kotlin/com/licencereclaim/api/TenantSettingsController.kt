@@ -4,7 +4,6 @@ import com.licencereclaim.api.dto.PlanUpdateRequestDto
 import com.licencereclaim.api.dto.PriceOverrideRequestDto
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
-import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.SavingsRecomputeService
 import jakarta.servlet.http.HttpSession
@@ -31,7 +30,6 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 class TenantSettingsController(
     private val tenants: TenantRepository,
-    private val prices: SkuPriceRepository,
     private val credentials: CredentialRepository,
     private val recompute: SavingsRecomputeService,
 ) {
@@ -55,8 +53,7 @@ class TenantSettingsController(
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
 
         val declaredBy = credentials.adminEmail(tenantId) ?: "unknown"
-        prices.upsertOverride(tenantId, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
-        recompute.recomputeLatestJob(tenant)
+        recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
 
         return ResponseEntity.noContent().build()
     }

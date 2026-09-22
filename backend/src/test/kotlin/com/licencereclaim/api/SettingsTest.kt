@@ -5,13 +5,20 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.ScanOrchestrator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.test.mock.mockito.SpyBean
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.web.servlet.MockMvc
@@ -33,10 +40,18 @@ class SettingsTest(
     @Autowired val mockMvc: MockMvc,
     @Autowired val objectMapper: ObjectMapper,
     @Autowired val tenants: TenantRepository,
+    @Autowired val prices: SkuPriceRepository,
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val jdbc: JdbcClient,
     @Autowired val handlerMapping: RequestMappingHandlerMapping,
 ) : PostgresTestBase() {
+
+    /** Fix round finding 2's regression test forces a throw partway through the recompute --
+     *  see [DormancyStageAtomicityTest][com.licencereclaim.scan.DormancyStageAtomicityTest] for
+     *  the precedent this follows: a Mockito spy on the real, autowired bean is the only way to
+     *  reach this deterministically from outside. */
+    @SpyBean
+    lateinit var results: ScanResultRepository
 
     private fun seedPrices() {
         FixtureDomain.listPrices.forEach { price ->
@@ -158,6 +173,43 @@ class SettingsTest(
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
+    }
+
+    /**
+     * Fix round finding 2 (Important): the override write and its recompute must be one
+     * transaction. Forces `saveSavingsLines` -- the last step of the recompute -- to throw,
+     * and asserts the just-declared override was rolled back too, rather than left durably
+     * stored while `savings_line` kept serving the stale figure it was supposed to replace.
+     */
+    @Test
+    fun `a recompute failure rolls back the price override too, leaving nothing inconsistent`() {
+        val (tenantId, jobId) = runFixtureScan("override-rollback")
+        val before = savings(tenantId, jobId)
+
+        doThrow(RuntimeException("boom -- forced failure during recompute"))
+            .whenever(results).saveSavingsLines(any(), any(), any(), any())
+
+        // Nothing in ApiExceptionHandler maps a bare RuntimeException, so it propagates out of
+        // the whole MockMvc dispatch rather than resolving to a response -- the assertion that
+        // matters is what happened to the data, not the exact transport-level shape of the
+        // failure.
+        assertThrows<Exception> {
+            mockMvc.put("/api/v1/tenant/prices/1010020027") {
+                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+            }
+        }
+
+        // The override itself must not be durably stored -- the whole write rolled back with
+        // the recompute step that failed after it.
+        assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
+
+        // And the served figure is untouched, exactly as if the request had never happened.
+        val after = savings(tenantId, jobId)
+        assertThat(after["realisableNow"]["minorUnits"].asLong())
+            .isEqualTo(before["realisableNow"]["minorUnits"].asLong())
+        assertThat(after["byProvenance"].has("ADMIN_DECLARED")).isFalse()
     }
 
     @Test

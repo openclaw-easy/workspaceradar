@@ -2,8 +2,10 @@ package com.licencereclaim.api
 
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
@@ -76,6 +78,47 @@ class ExportTest(
         }
         fields += current.toString()
         return fields
+    }
+
+    /**
+     * Parses a full CSV document into rows of fields, honouring RFC 4180 quoting *across*
+     * newlines -- unlike a naive `content.split("\n")`, a quoted field's embedded newline does
+     * not start a new row here. [parseCsvLine] above is line-scoped and cannot be used to
+     * verify the newline-in-a-field case for exactly that reason.
+     */
+    private fun parseCsvDocument(content: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        val fields = mutableListOf<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < content.length) {
+            val c = content[i]
+            when {
+                inQuotes && c == '"' && i + 1 < content.length && content[i + 1] == '"' -> {
+                    current.append('"')
+                    i++
+                }
+                c == '"' -> inQuotes = !inQuotes
+                c == ',' && !inQuotes -> {
+                    fields += current.toString()
+                    current.clear()
+                }
+                c == '\n' && !inQuotes -> {
+                    fields += current.toString()
+                    rows += fields.toList()
+                    fields.clear()
+                    current.clear()
+                }
+                else -> current.append(c)
+            }
+            i++
+        }
+        if (current.isNotEmpty() || fields.isNotEmpty()) {
+            fields += current.toString()
+            rows += fields.toList()
+        }
+        return rows
     }
 
     @Test
@@ -158,6 +201,112 @@ class ExportTest(
         assertThat(fields[1]).isEqualTo("/Sales, EMEA \"HQ\"")
         assertThat(fields[2]).isEqualTo("DORMANT")
         assertThat(fields[8]).isEqualTo("1380")
+    }
+
+    /**
+     * Fix round finding 1 (Critical): RFC 4180 quoting alone does not stop CSV/formula
+     * injection -- a field need contain no comma, quote or newline to be dangerous, only start
+     * with a character a spreadsheet reads as "this cell is a formula". `primary_email` and
+     * `org_unit_path` are both Directory-sourced and therefore attacker-influenceable (anyone
+     * who can create/rename a user or OU). Asserts on the *parsed* field, not the raw line
+     * shape, so the test states the property -- "this field, once parsed, is text-safe" --
+     * rather than a string layout that could pass without actually neutralising anything.
+     */
+    @Test
+    fun `a field beginning with a formula-trigger character is neutralised with a leading apostrophe`() {
+        val (tenantId, jobId) = runFixtureScan("injection")
+        val seatId = jdbc.sql(
+            "select id from seat where tenant_id = ? and primary_email = 'bs-dormant-0@fixture.example'",
+        ).param(tenantId).query(UUID::class.java).single()
+
+        val maliciousEmail = "=cmd|'/c calc'!A1"
+        val maliciousOrgUnit = "+1;DROP TABLE seat"
+        jdbc.sql("update seat set primary_email = ?, org_unit_path = ? where tenant_id = ? and id = ?")
+            .params(maliciousEmail, maliciousOrgUnit, tenantId, seatId).update()
+
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }
+            .andReturn()
+
+        val documentRows = parseCsvDocument(result.response.contentAsString)
+        val row = documentRows.first { it.isNotEmpty() && it[0].endsWith(maliciousEmail) }
+
+        // The parsed field carries the neutralising apostrophe and the original value intact
+        // after it -- a spreadsheet reads this as text, never opens it as a formula.
+        assertThat(row[0]).isEqualTo("'$maliciousEmail")
+        assertThat(row[1]).isEqualTo("'$maliciousOrgUnit")
+        assertThat(row[0]).startsWith("'=")
+        assertThat(row[1]).startsWith("'+")
+    }
+
+    /** Fix round finding 3 (minor): `csvEscape` checks for `\n`/`\r` but nothing exercised it. */
+    @Test
+    fun `an org unit path with an embedded newline is quoted and the newline survives inside the field`() {
+        val (tenantId, jobId) = runFixtureScan("newline")
+        val seatId = jdbc.sql(
+            "select id from seat where tenant_id = ? and primary_email = 'bs-dormant-0@fixture.example'",
+        ).param(tenantId).query(UUID::class.java).single()
+        val orgUnitWithNewline = "/Sales\nEMEA"
+        jdbc.sql("update seat set org_unit_path = ? where tenant_id = ? and id = ?")
+            .params(orgUnitWithNewline, tenantId, seatId).update()
+
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }
+            .andReturn()
+        val content = result.response.contentAsString
+
+        // Raw content: the field is quoted, and the newline inside it is the literal
+        // character, not escaped away or dropped.
+        assertThat(content).contains("\"/Sales\nEMEA\"")
+
+        val documentRows = parseCsvDocument(content)
+        // Comment header + column header + one row per seat -- the embedded newline did not
+        // spawn an extra row when parsed correctly.
+        assertThat(documentRows).hasSize(2 + FixtureDomain.EXPECTED_TOTAL_SEATS)
+        val row = documentRows.first { it[0] == "bs-dormant-0@fixture.example" }
+        assertThat(row[1]).isEqualTo(orgUnitWithNewline)
+    }
+
+    /**
+     * Fix round finding 4 (minor): `sku_ids` builds its own internal comma via
+     * `joinToString(",")` whenever a seat carries two or more SKUs. Nothing seeded a
+     * multi-SKU seat to confirm that comma is caught by the same quoting pass as any other --
+     * this is the case most likely to silently corrupt a real export, since it needs no
+     * unusual Directory data, just a seat with more than one licence.
+     */
+    @Test
+    fun `a seat with two SKUs has a comma-bearing sku_ids field that is quoted, not split into extra columns`() {
+        seedPrices()
+        val tenant = tenants.create("C-export-multisku", "export-multisku.test")
+
+        val extraLicence = LicenceAssignment("bs-dormant-0", "Google-Apps", "1010020020", "1010020020")
+        val licencesWithExtra = FixtureDomain.client.listLicenceAssignments() + extraLicence
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
+            FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
+        }
+        val client = FakeGoogleWorkspaceClient(FixtureDomain.client.listUsers(), licencesWithExtra, usageByDate)
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+
+        val result = mockMvc.get("/api/v1/scans/${job.id}/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isOk() } }
+            .andReturn()
+
+        val documentRows = parseCsvDocument(result.response.contentAsString)
+        val row = documentRows.first { it[0] == "bs-dormant-0@fixture.example" }
+
+        // Exactly 11 columns survive parsing -- the sku_ids field's own internal comma never
+        // shifted the later columns.
+        assertThat(row).hasSize(11)
+        assertThat(row[7]).isEqualTo("1010020020,1010020027")
+        // The raw line quotes the whole multi-value field.
+        assertThat(result.response.contentAsString).contains("\"1010020020,1010020027\"")
+        // Both SKUs priced at list rate: Business Plus (2200) + Business Standard (1380).
+        assertThat(row[8]).isEqualTo("3580")
+        assertThat(row[9]).isEqualTo("EUR")
+        assertThat(row[10]).isEqualTo("LIST_PRICE_ESTIMATE")
     }
 
     @Test

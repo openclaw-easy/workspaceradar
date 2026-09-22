@@ -1,6 +1,7 @@
 package com.licencereclaim.api
 
 import com.licencereclaim.api.dto.JobEvidenceDto
+import com.licencereclaim.api.dto.SampledDateDto
 import com.licencereclaim.api.dto.SeatPageDto
 import com.licencereclaim.api.dto.SeatSignalsDto
 import com.licencereclaim.api.dto.SignalDto
@@ -132,12 +133,16 @@ class SeatController(
      * [com.licencereclaim.persistence.ScanJob.usageSnapshotDate] and
      * [com.licencereclaim.persistence.ScanJob.thresholdDays], and the function is pure and
      * already public, so recomputing it here is cheaper than persisting a second copy of
-     * something fully determined by two columns this job already has. Every sampled date with
-     * no [com.licencereclaim.persistence.ScanResultRepository.signalsForSeat] rows is rendered
-     * with `fetched = false` and `lastActiveAt = null` -- never silently omitted, and never
-     * indistinguishable from a fetched date that showed no interaction (see
-     * [com.licencereclaim.api.dto.SignalDto]'s KDoc -- this is the one place in the response
-     * shape that guarantee has to actually hold).
+     * something fully determined by two columns this job already has. `.sorted()` re-orders
+     * its newest-first result to oldest-first -- see
+     * [com.licencereclaim.api.dto.SeatSignalsDto.sampledDates]'s KDoc for why.
+     *
+     * Every sampled date is rendered as one [com.licencereclaim.api.dto.SampledDateDto] no
+     * matter whether [com.licencereclaim.persistence.ScanResultRepository.signalsForSeat]
+     * returned rows for it: `fetched = false` with an EMPTY `signals` list for a date with no
+     * rows, `fetched = true` with a non-empty list otherwise -- the two cases are different
+     * shapes, never collapsed into one flag or one fabricated placeholder value (see that
+     * type's KDoc for why an earlier, rejected version of this endpoint got that wrong).
      */
     @GetMapping("/api/v1/seats/{id}/signals")
     fun signalsForSeat(@PathVariable id: UUID, session: HttpSession): ResponseEntity<SeatSignalsDto> {
@@ -151,18 +156,16 @@ class SeatController(
         val verdict = results.verdicts(tenantId, jobId).firstOrNull { it.seatId == id }
             ?: return ResponseEntity.notFound().build()
 
-        val sampledDates = ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays)
+        val sampledDatesOldestFirst = ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays).sorted()
         val rowsByDate = results.signalsForSeat(tenantId, id, jobId).groupBy { it.reportDate }
-        val signals = sampledDates
-            .flatMap { date ->
-                val fetchedRows = rowsByDate[date]
-                if (fetchedRows.isNullOrEmpty()) {
-                    listOf(SignalDto(NOT_FETCHED_SIGNAL_KEY, date, lastActiveAt = null, sampled = true, fetched = false))
-                } else {
-                    fetchedRows.map { SignalDto(it.signalKey, it.reportDate, it.lastActiveAt, sampled = true, fetched = true) }
-                }
-            }
-            .sortedWith(compareBy({ it.reportDate }, { it.signalKey }))
+        val sampledDates = sampledDatesOldestFirst.map { date ->
+            val rows = rowsByDate[date].orEmpty()
+            SampledDateDto(
+                reportDate = date,
+                fetched = rows.isNotEmpty(),
+                signals = rows.map { SignalDto(it.signalKey, it.lastActiveAt) },
+            )
+        }
 
         return ResponseEntity.ok(
             SeatSignalsDto(
@@ -174,18 +177,8 @@ class SeatController(
                 daysInactive = verdict.daysInactive,
                 lastActivityAt = verdict.lastActivityAt,
                 determiningSignal = verdict.determiningSignal,
-                signals = signals,
+                sampledDates = sampledDates,
             ),
         )
-    }
-
-    private companion object {
-        /** Placeholder [com.licencereclaim.api.dto.SignalDto.signalKey] for a sampled date
-         *  [ScanResultRepository.signalsForSeat] returned no rows for -- never a real signal
-         *  key. A client must key off [com.licencereclaim.api.dto.SignalDto.fetched], never
-         *  this value, to tell an unfetched date apart from a fetched one -- see
-         *  [SignalDto]'s own KDoc. Kept non-null only so [SignalDto.signalKey] never has to be
-         *  nullable on the wire. */
-        const val NOT_FETCHED_SIGNAL_KEY = "not_fetched"
     }
 }

@@ -89,29 +89,47 @@ data class SeatPageDto(
 )
 
 /**
- * One row of `GET /api/v1/seats/{id}/signals` -- Rule 9's evidence drawer (Task 19). [sampled]
- * and [fetched] are deliberately two separate booleans, not one: a date the scan intended to
- * sample but never actually retrieved (a persistent 429/5xx dropped after retries -- see
- * [com.licencereclaim.scan.ReclamationCalculator.calculate]) must never render the same as a
- * date that was retrieved and genuinely showed no interaction. Collapsing them back into one
- * flag, or folding the distinction into [lastActiveAt] alone (e.g. treating both cases as
- * simply "null"), is exactly the mistake this type exists to prevent -- "absence of data is not
- * absence of activity" is the product's governing rule
- * ([com.licencereclaim.dormancy.DormancyEngine]'s own KDoc), and the API boundary is where a
- * client last has the chance to honour it.
- *
- * A row with `sampled = true, fetched = false` carries no real [signalKey] -- nothing was ever
- * retrieved for it -- so [signalKey] is a placeholder in that case
- * ([com.licencereclaim.api.SeatController]'s `NOT_FETCHED_SIGNAL_KEY`), kept non-null only so
- * this type never has to distinguish "no signal key" from "absent field" on the wire. A client
- * must key off [fetched], never [signalKey], to tell the two cases apart.
+ * One activity signal read from one fetched report, as `GET /api/v1/seats/{id}/signals` (Task
+ * 19) serves it. [lastActiveAt] null means the report covered this seat and showed no
+ * interaction -- see [com.licencereclaim.dormancy.ActivitySignal]'s own KDoc, the same meaning
+ * carried through unchanged from write to wire. This type only ever appears inside a
+ * [SampledDateDto] whose [SampledDateDto.fetched] is `true` -- see that type's KDoc for why a
+ * signal-shaped placeholder is deliberately never fabricated for an unfetched date.
  */
 data class SignalDto(
     val signalKey: String,
-    val reportDate: LocalDate,
     val lastActiveAt: Instant?,
-    val sampled: Boolean,
+)
+
+/**
+ * One date `GET /api/v1/seats/{id}/signals` (Task 19) sampled for this seat. Every entry in
+ * [SeatSignalsDto.sampledDates] is, by construction, a date the scan intended to sample --
+ * that is what put it in the list -- so there is no separate "sampled" flag here to carry a
+ * distinction that never varies.
+ *
+ * [fetched] and [signals] are deliberately two different SHAPES for the two cases the
+ * product's governing rule exists to keep apart -- "absence of data is not absence of
+ * activity" ([com.licencereclaim.dormancy.DormancyEngine]'s own KDoc):
+ *
+ *  - **Never fetched** (a persistent 429/5xx dropped after retries -- see
+ *    [com.licencereclaim.scan.ReclamationCalculator.calculate]): `fetched = false`,
+ *    [signals] is EMPTY. There is nothing to report, and nothing is fabricated to fill the gap.
+ *  - **Fetched, no interaction shown**: `fetched = true`, [signals] is NON-EMPTY, with every
+ *    entry's [SignalDto.lastActiveAt] `null`.
+ *
+ * An earlier version of this type carried one flat list of signal rows with a `fetched`
+ * boolean on each row, using a sentinel `signalKey` ("not_fetched") to stand in for a row with
+ * nothing real to report. That was rejected on review: a sentinel string is the weakest way to
+ * carry this distinction -- it cannot be typed against, it invites a `signalKey ===
+ * "not_fetched"` check in a consumer instead of a `fetched` check, and the rule protecting it
+ * lived in a comment rather than in the shape. Structuring the two cases as different shapes
+ * (empty list vs. populated list) means a consumer cannot conflate them by reading the wrong
+ * field -- there is no field to misread.
+ */
+data class SampledDateDto(
+    val reportDate: LocalDate,
     val fetched: Boolean,
+    val signals: List<SignalDto>,
 )
 
 /**
@@ -121,6 +139,11 @@ data class SignalDto(
  * ([state]/[confidence]/[daysInactive]/[lastActivityAt]/[determiningSignal]) mirror
  * [com.licencereclaim.dormancy.DormancyVerdict] so a client never has to reconcile this
  * response against a separately-fetched seat row to know what the verdict actually was.
+ *
+ * [sampledDates] is ordered oldest to newest, so a drawer can render it as a timeline with no
+ * re-sorting -- the reverse of
+ * [com.licencereclaim.scan.ReclamationCalculator.sampleDates]'s own newest-first order, which
+ * exists for that function's own purpose (walking backward from the snapshot).
  */
 data class SeatSignalsDto(
     val seatId: UUID,
@@ -131,5 +154,5 @@ data class SeatSignalsDto(
     val daysInactive: Int?,
     val lastActivityAt: Instant?,
     val determiningSignal: String?,
-    val signals: List<SignalDto>,
+    val sampledDates: List<SampledDateDto>,
 )

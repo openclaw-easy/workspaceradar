@@ -556,16 +556,19 @@ class ApiTest(
         val (tenantId, jobId) = runFixtureScan("signals")
         val dormantSeatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
 
-        mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.jobId") { value(jobId.toString()) }
                 jsonPath("$.state") { value("DORMANT") }
-                jsonPath("$.signals") { isNotEmpty() }
-                jsonPath("$.signals[0].signalKey") { exists() }
-                jsonPath("$.signals[0].sampled") { value(true) }
-                jsonPath("$.signals[0].fetched") { value(true) }
-            }
+                jsonPath("$.sampledDates") { isNotEmpty() }
+            }.andReturn()
+
+        val sampledDates = objectMapper.readTree(result.response.contentAsString)["sampledDates"].toList()
+        val fetchedDate = sampledDates.first { it["fetched"].asBoolean() }
+        val fetchedSignals = fetchedDate["signals"].toList()
+        assertThat(fetchedSignals).isNotEmpty()
+        assertThat(fetchedSignals[0]["signalKey"].asText()).isNotBlank()
     }
 
     @Test
@@ -587,14 +590,23 @@ class ApiTest(
 
     /**
      * The point of the whole endpoint: a date the pipeline sampled but never actually fetched
-     * must never be mistaken for a fetched date that simply showed no interaction. Built the
-     * same way [ScanOrchestratorTest][com.licencereclaim.scan.ScanOrchestratorTest]'s and this
-     * file's own PARTIAL tests are -- a [FakeGoogleWorkspaceClient] whose `availableDates`
-     * drops one sample date, so every seat's report for that date comes back empty rather than
-     * missing outright.
+     * must never be mistaken for a fetched date that simply showed no interaction. The two
+     * cases are different SHAPES on the wire (empty `signals` vs. a populated one), not
+     * different values of one flag -- see [com.licencereclaim.api.dto.SampledDateDto]'s KDoc.
+     * Built the same way [ScanOrchestratorTest][com.licencereclaim.scan.ScanOrchestratorTest]'s
+     * and this file's own PARTIAL tests are -- a [FakeGoogleWorkspaceClient] whose
+     * `availableDates` drops one sample date, so every seat's report for that date comes back
+     * empty rather than missing outright.
+     *
+     * Targets a `bp-dormant-*` seat rather than `bs-dormant-*`: FixtureDomain gives Business
+     * Plus dormant seats no `accounts:last_login_time` or `gmail:timestamp_last_interaction`
+     * value at all (both null), so every *fetched* date for this seat is genuinely "report
+     * covered the seat, showed nothing" -- the exact case that must stay visually distinct
+     * from "never fetched". A `bs-dormant-*` seat's `accounts:last_login_time` carries a real
+     * (if stale) timestamp on every fetched date, which would not exercise that distinction.
      */
     @Test
-    fun `a sampled-but-unfetched date appears as fetched = false, not as a fetched date with no activity`() {
+    fun `a sampled-but-unfetched date carries an empty signals list, not a fetched date with no activity`() {
         seedPrices()
         val tenant = tenants.create("C-signals-partial", "signals-partial.test")
 
@@ -612,23 +624,34 @@ class ApiTest(
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
 
-        val dormantSeatId = seatIdByEmailPrefix(tenant.id, "bs-dormant-")
+        val dormantSeatId = seatIdByEmailPrefix(tenant.id, "bp-dormant-")
 
         val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
             .andExpect { status { isOk() } }
             .andReturn()
 
-        val signals = objectMapper.readTree(result.response.contentAsString)["signals"].toList()
-        val missingRows = signals.filter { it["reportDate"].asText() == missingDate.toString() }
-        assertThat(missingRows).hasSize(1)
-        val missingRow = missingRows.single()
-        assertThat(missingRow["sampled"].asBoolean()).isTrue()
-        assertThat(missingRow["fetched"].asBoolean()).isFalse()
-        assertThat(missingRow["lastActiveAt"].isNull).isTrue()
+        val sampledDates = objectMapper.readTree(result.response.contentAsString)["sampledDates"].toList()
 
-        val fetchedRows = signals.filter { it["reportDate"].asText() != missingDate.toString() }
-        assertThat(fetchedRows).isNotEmpty()
-        assertThat(fetchedRows).allSatisfy { assertThat(it["fetched"].asBoolean()).isTrue() }
+        // Oldest-to-newest ordering, asserted directly rather than assumed.
+        val reportDates = sampledDates.map { LocalDate.parse(it["reportDate"].asText()) }
+        assertThat(reportDates).isSorted()
+        assertThat(reportDates).contains(missingDate)
+
+        val unfetched = sampledDates.single { !it["fetched"].asBoolean() }
+        assertThat(unfetched["reportDate"].asText()).isEqualTo(missingDate.toString())
+        assertThat(unfetched["signals"].toList()).isEmpty()
+
+        val fetchedNoActivity = sampledDates.first { it["fetched"].asBoolean() }
+        val fetchedSignals = fetchedNoActivity["signals"].toList()
+        assertThat(fetchedSignals).isNotEmpty()
+        assertThat(fetchedSignals).allSatisfy { assertThat(it["lastActiveAt"].isNull).isTrue() }
+
+        // Guards against a sentinel signalKey ever standing in for "nothing was fetched" --
+        // every key anywhere in the response must be a real Reports API parameter name.
+        val realSignalKeys = ActivitySignalMapper.DEFAULT_SIGNALS.map { it.key }
+        val allSignalKeys = sampledDates.flatMap { it["signals"].toList() }.map { it["signalKey"].asText() }
+        assertThat(allSignalKeys).isNotEmpty()
+        assertThat(allSignalKeys).allMatch { it in realSignalKeys }
     }
 
     // ---- GET scans/{id}/savings pricedAt (Task 19) ----

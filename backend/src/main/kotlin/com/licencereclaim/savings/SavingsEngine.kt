@@ -39,11 +39,18 @@ class SavingsEngine {
         // first one is safe to show as `{minorUnits: 0}`. `null` is structurally distinct from
         // a real zero, the same way SavingsSummary already has no unqualified total field (see
         // that class's own KDoc) -- this is that same principle applied to the "we have no
-        // price data at all" case specifically. Gated on `dormant.isNotEmpty()`: a domain with
-        // no dormant seats at all is correctly a real
-        // zero, not an unpriced one, and must keep reporting Money.zero, not null (see
-        // `an empty domain produces zero, not an error` in SavingsEngineTest).
-        val nothingPriced = dormant.isNotEmpty() && priced.isEmpty()
+        // price data at all" case specifically.
+        //
+        // Fix-wave minor finding: `priced.isEmpty()` alone also fires when every dormant seat
+        // simply holds no licences at all -- that is the exact case [unpriced] above (one
+        // paragraph up) deliberately does NOT count as unpriced, "there was nothing to price".
+        // A domain of licence-less dormant seats is correctly a real zero, not "we could not
+        // price anything" -- so the two rules must agree: `nothingPriced` requires at least one
+        // dormant seat to actually hold a licence (`dormant.any { it.licences.isNotEmpty() }`)
+        // as well as nothing having priced. A domain with no dormant seats at all keeps
+        // reporting Money.zero too, for the same underlying reason (see `an empty domain
+        // produces zero, not an error` in SavingsEngineTest).
+        val nothingPriced = dormant.any { it.licences.isNotEmpty() } && priced.isEmpty()
 
         return SavingsSummary(
             currency = currency,

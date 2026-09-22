@@ -174,7 +174,35 @@ class HttpGoogleWorkspaceClient(
 
     /** Never swallowed: a recorder failure propagates out of the call that triggered it. */
     private fun recordRaw(api: String, endpoint: String, requestParams: Map<String, Any?>, raw: RawResponse) {
-        rawRecorder.record(api, endpoint, json.writeValueAsString(requestParams), raw.body, raw.status)
+        rawRecorder.record(api, endpoint, json.writeValueAsString(requestParams), asRecordableJson(raw.body), raw.status)
+    }
+
+    /**
+     * `scan_evidence.response_body` is `jsonb not null`, and every insert casts the recorded
+     * string with `?::jsonb` -- but Google's literal body is not always valid JSON. A 502/503
+     * from Google's front end is routinely an HTML error page, and [performGet]'s `?:
+     * RawResponse(0, "")` fallback for a null exchange result yields the empty string; either
+     * one, recorded as-is, fails that `::jsonb` cast with a [org.springframework.dao.DataAccessException].
+     * That exception is not a [RetryableGoogleException], so [GoogleRetry] does not retry it --
+     * turning exactly the transient failure the retry logic exists for into a hard `SCAN_ERROR`,
+     * and losing the evidence row Rule 9 wants for it in the process. If [body] does not parse
+     * as JSON, it is wrapped as `{"raw": "<body>"}` instead (Jackson escapes it correctly) --
+     * still the real, literal evidence an operator needs for a 502, now safe to insert. The
+     * real HTTP status is always recorded either way; only this JSON-safety wrapping is new.
+     */
+    private fun asRecordableJson(body: String): String {
+        // Jackson's readTree does NOT throw for blank/empty input -- it returns a
+        // MissingNode, not Kotlin/Java null and not a parse exception, so the empty-body case
+        // (performGet's `?: RawResponse(0, "")` fallback, or simply a 5xx with no body at
+        // all) must be checked via isMissingNode explicitly. An empty string is not valid
+        // JSON either way (`''::jsonb` fails the same as an HTML body does) -- both paths
+        // must route through the same wrapping below.
+        val parsed = try {
+            json.readTree(body)
+        } catch (e: Exception) {
+            null
+        }
+        return if (parsed != null && !parsed.isMissingNode) body else json.writeValueAsString(mapOf("raw" to body))
     }
 
     private fun requestParamsOf(vararg pairs: Pair<String, Any?>): Map<String, Any?> =

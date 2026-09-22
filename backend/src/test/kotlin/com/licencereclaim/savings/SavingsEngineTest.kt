@@ -161,6 +161,31 @@ class SavingsEngineTest {
         assertThat(s.realisableAtRenewal).isNull()
     }
 
+    /**
+     * Fix-wave minor finding: `priced.isEmpty()` alone (the original item 5 condition) also
+     * fires when every dormant seat simply holds no licences at all -- `dormant.flatMap {
+     * it.licences }` is empty either way. But a licence-less dormant seat is explicitly NOT
+     * "unpriced" by [unpricedDormantSeatCount]'s own rule two tests up
+     * (`a dormant seat holding no licence at all is not counted as unpriced` -- "there was
+     * nothing to price"), so a domain entirely made of such seats must stay a real zero, not
+     * flip to null as if pricing had failed. The two rules must agree.
+     */
+    @Test
+    fun `a domain of dormant seats holding no licences at all is a real zero, not treated as unpriced`() {
+        val v1 = verdict(DormancyState.DORMANT)
+        val v2 = verdict(DormancyState.DORMANT)
+        // PlanType.UNKNOWN, not FLEXIBLE/ANNUAL_COMMITMENT, so neither money field is null for
+        // a plan-type reason -- isolating the assertion to the nothingPriced fix under test.
+        val s = engine.summarise(
+            listOf(SeatSavings(v1, emptyList()), SeatSavings(v2, emptyList())),
+            PlanType.UNKNOWN, null, Currency.EUR,
+        )
+        assertThat(s.realisableNow).isEqualTo(Money.zero(Currency.EUR))
+        assertThat(s.realisableAtRenewal).isEqualTo(Money.zero(Currency.EUR))
+        assertThat(s.dormantSeatCount).isEqualTo(2)
+        assertThat(s.unpricedDormantSeatCount).isZero()
+    }
+
     @Test
     fun `the summary exposes no unqualified total`() {
         val names = SavingsSummary::class.memberProperties.map { it.name }

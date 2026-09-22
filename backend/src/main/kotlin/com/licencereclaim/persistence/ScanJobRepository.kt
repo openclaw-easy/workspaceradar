@@ -78,24 +78,48 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      * Status and the roster figures land in the same UPDATE, so a reader can never observe
      * `ROSTER_READY` without [seatCount]/[committedMonthlyMinor]/[unpricedSeatCount] already
      * populated alongside it.
+     *
+     * Fix-wave regression 2: the UPDATE is now also predicated on the row still being
+     * [ScanStatus.QUEUED] -- the only status roster completion can legitimately transition
+     * from. Without this, [com.licencereclaim.scan.StaleJobReaper] reaping a job to `FAILED`
+     * moments before a genuinely-still-running [com.licencereclaim.scan.RosterStage] finishes
+     * would have this call silently resurrect it back to `ROSTER_READY`, the same shape of bug
+     * [markFinished] had. See [requireTransitionOrIgnore] for what a lost race then does.
      */
     fun markRosterReady(tenantId: UUID, jobId: UUID, seatCount: Int, committedMonthlyMinor: Long, unpricedSeatCount: Int) {
         val updated = jdbc.sql(
             """update scan_job set status = ?, roster_ready_at = now(),
                                    seat_count = ?, committed_monthly_minor = ?, unpriced_seat_count = ?
-               where id = ? and tenant_id = ?""",
+               where id = ? and tenant_id = ? and status = ?""",
         ).params(
-            ScanStatus.ROSTER_READY.name, seatCount, committedMonthlyMinor, unpricedSeatCount, jobId, tenantId,
+            ScanStatus.ROSTER_READY.name, seatCount, committedMonthlyMinor, unpricedSeatCount,
+            jobId, tenantId, ScanStatus.QUEUED.name,
         ).update()
-        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
+        requireTransitionOrIgnore(tenantId, jobId, updated)
     }
 
+    /**
+     * Fix-wave regression 2: before this fix, this UPDATE was unconditional on the row's
+     * current status, so [com.licencereclaim.scan.StaleJobReaper] reaping a job to
+     * `FAILED`/`SCAN_ABANDONED` -- entirely legitimately, because it really had been stuck
+     * past the staleness threshold -- did not stop the pipeline that had, in fact, finally
+     * started making progress from calling this method afterwards and silently flipping the
+     * row straight back to `COMPLETE` (or `PARTIAL`), with the dormancy verdicts and savings
+     * lines the reaper had already deleted never re-created. That is a `COMPLETE` job serving
+     * `{minorUnits: 0}` -- the exact failure item 5 of this batch existed to prevent,
+     * reintroduced by item 9 of the same batch. The UPDATE now only applies from
+     * [ScanStatus.QUEUED] or [ScanStatus.ROSTER_READY] -- the only statuses a live pipeline
+     * can legitimately be finishing from -- so a job the reaper already moved to `FAILED`
+     * cannot be overwritten by a late-arriving `markFinished` call.
+     */
     fun markFinished(tenantId: UUID, jobId: UUID, status: ScanStatus, snapshotDate: LocalDate?) {
         val updated = jdbc.sql(
             """update scan_job set status = ?, usage_snapshot_date = ?, finished_at = now()
-               where id = ? and tenant_id = ?""",
-        ).params(status.name, snapshotDate, jobId, tenantId).update()
-        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
+               where id = ? and tenant_id = ? and status in (?, ?)""",
+        ).params(
+            status.name, snapshotDate, jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
+        ).update()
+        requireTransitionOrIgnore(tenantId, jobId, updated)
     }
 
     /**
@@ -124,12 +148,49 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             .params(Timestamp.from(startedAt), jobId).update()
     }
 
+    /**
+     * Fix-wave regression 2: same predicate, same reason as [markFinished] -- but here it cuts
+     * both ways. It stops [com.licencereclaim.scan.ScanOrchestrator]'s own failure path from
+     * clobbering a job the reaper (or the live pipeline itself) already moved to a terminal
+     * status, AND -- the more dangerous direction -- it stops [com.licencereclaim.scan.StaleJobReaper]
+     * itself from reaping a job that raced to genuinely finish (`COMPLETE`/`PARTIAL`) between
+     * [staleJobs] listing it and this UPDATE running: without the predicate, the reaper could
+     * flip an honestly-completed job to `FAILED`, which is worse than the regression this fix
+     * exists for -- destroying a correct result rather than merely failing to protect one.
+     */
     fun markFailed(tenantId: UUID, jobId: UUID, errorCode: String, detail: String?) {
         val updated = jdbc.sql(
             """update scan_job set status = ?, error_code = ?, error_detail = ?, finished_at = now()
-               where id = ? and tenant_id = ?""",
-        ).params(ScanStatus.FAILED.name, errorCode, detail, jobId, tenantId).update()
-        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
+               where id = ? and tenant_id = ? and status in (?, ?)""",
+        ).params(
+            ScanStatus.FAILED.name, errorCode, detail, jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
+        ).update()
+        requireTransitionOrIgnore(tenantId, jobId, updated)
+    }
+
+    /**
+     * Shared tail for every status-transitioning method above. [updated] is the row count the
+     * UPDATE actually touched -- already predicated on the row starting from the status the
+     * transition expects. Zero rows updated is ambiguous by itself: either [jobId] genuinely
+     * does not belong to [tenantId] at all (the original [TenantMismatchException] case), or
+     * it does, but something else already moved it out of the expected starting status first
+     * (lost a race -- [com.licencereclaim.scan.StaleJobReaper] against the live pipeline, in
+     * either direction).
+     *
+     * **Decision:** a lost race is ignored, not thrown. Only "this (tenantId, jobId) pair does
+     * not exist" throws. Whichever writer won the race already recorded a status this row will
+     * now permanently keep (nothing here ever transitions a terminal status back out of
+     * itself); a caller that lost the race silently doing nothing is correct, since the
+     * alternative -- throwing -- would turn an expected, harmless race into a loud failure
+     * that would itself need to be swallowed by every caller (see
+     * [com.licencereclaim.scan.ScanOrchestrator.runPipeline], which has no code path today
+     * that could sensibly react to "my own status update was declined").
+     */
+    private fun requireTransitionOrIgnore(tenantId: UUID, jobId: UUID, updated: Int) {
+        if (updated == 1) return
+        if (find(tenantId, jobId) == null) throw TenantMismatchException(jobId, tenantId)
+        // else: the row exists under this tenant but already left the expected starting
+        // status -- a lost race, ignored by design (see this method's KDoc).
     }
 
     private fun map(rs: java.sql.ResultSet, @Suppress("UNUSED_PARAMETER") rowNum: Int) = ScanJob(

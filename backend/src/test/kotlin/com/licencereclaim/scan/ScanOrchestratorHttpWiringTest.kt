@@ -124,6 +124,79 @@ class ScanOrchestratorHttpWiringTest(
         assertThat(reportsRows.map { it.httpStatus }).contains(404)
     }
 
+    /**
+     * Fix-wave regression 1, proved end to end against real Postgres (not just at
+     * [com.licencereclaim.google.HttpGoogleWorkspaceClientTest]'s unit level): before the fix,
+     * a 5xx whose body is HTML (Google's front end, not the API itself, returning the error)
+     * would have its literal body handed straight to `evidence.record`, which casts it
+     * `?::jsonb` -- failing with a [org.springframework.dao.DataAccessException] that
+     * [com.licencereclaim.google.GoogleRetry] does not retry (it isn't a
+     * [com.licencereclaim.google.RetryableGoogleException]), turning exactly the transient
+     * failure the retry logic exists for into a hard `SCAN_ERROR`, with no evidence row for
+     * the failed attempt either. This test forces one HTML 502 on the very first Reports call,
+     * succeeding on the automatic retry, and asserts the scan still reaches a real terminal
+     * status with the 502 attempt's evidence intact.
+     */
+    @Test
+    fun `a transient 5xx with an HTML body does not abort the scan as SCAN_ERROR, and its evidence row is still written`() {
+        val tenant = tenants.create("C-http-wiring-502", "http-wiring-502.test")
+        val notLandedStr = notLandedDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        var reportsAttempts = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path.startsWith("/admin/directory/v1/users") ->
+                        MockResponse().setResponseCode(200).setBody(USERS_BODY)
+                    path.startsWith("/apps/licensing/v1/product/") ->
+                        MockResponse().setResponseCode(200).setBody(LICENCES_BODY)
+                    path.startsWith("/admin/reports/v1/usage/users/all/dates/$notLandedStr") -> {
+                        reportsAttempts++
+                        if (reportsAttempts == 1) {
+                            MockResponse().setResponseCode(502).setBody("<html><body>Bad Gateway</body></html>")
+                        } else {
+                            MockResponse().setResponseCode(200).setBody(usageWithDataBody())
+                        }
+                    }
+                    path.startsWith("/admin/reports/v1/usage/users/all/dates/") ->
+                        MockResponse().setResponseCode(200).setBody(usageWithDataBody())
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val baseUrl = server.url("").toString().trimEnd('/')
+        val restClient = RestClient.builder().build()
+
+        val queued = orchestrator.start(
+            tenantId = tenant.id,
+            thresholdDays = 30,
+            restClient = restClient,
+            accessToken = { "test-access-token" },
+            customerId = "C123",
+            adminBaseUrl = baseUrl,
+            licensingBaseUrl = baseUrl,
+        )
+
+        val terminal = setOf(ScanStatus.COMPLETE, ScanStatus.PARTIAL, ScanStatus.FAILED)
+        val deadline = System.currentTimeMillis() + 20_000
+        var finished = jobs.find(tenant.id, queued.id)!!
+        while (finished.status !in terminal && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50)
+            finished = jobs.find(tenant.id, queued.id)!!
+        }
+
+        // The transient HTML 502 must never surface as SCAN_ERROR -- it recovered on retry,
+        // exactly like a JSON 503 already did before this fix.
+        assertThat(finished.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        assertThat(finished.errorCode).isNull()
+
+        val reportsRows = evidence.all(tenant.id, finished.id).filter { it.api == "reports" }
+        val failedRow = reportsRows.first { it.httpStatus == 502 }
+        // The row exists at all (proving the insert didn't throw) and its body is the
+        // wrapped, still-traceable HTML, not silently dropped.
+        assertThat(failedRow.responseBody).contains("Bad Gateway")
+    }
+
     companion object {
         private val USERS_BODY = """
             {

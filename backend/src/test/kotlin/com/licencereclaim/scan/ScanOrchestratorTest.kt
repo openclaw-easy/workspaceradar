@@ -6,6 +6,9 @@ import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.RetryableGoogleException
+import com.licencereclaim.google.UsageReport
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.EvidenceRepository
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.task.TaskExecutor
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.time.LocalDate
 import java.util.concurrent.RejectedExecutionException
 
 /**
@@ -62,6 +66,44 @@ class ScanOrchestratorTest(
         )
 
         orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("NO_USAGE_DATA")
+        assertThat(results.verdicts(tenant.id, job.id)).isEmpty()
+    }
+
+    /**
+     * Fix-wave regression 3: distinct from the test above. There, [com.licencereclaim.google.SnapshotDateResolver]'s
+     * own probe finds nothing, so it throws before the sample loop is ever reached. Here the
+     * probe succeeds (a real snapshot date resolves), but a 5xx burst spanning exactly the
+     * sample loop's window -- distinct dates and parameters from the probe -- makes every
+     * sampled fetch throw. Before this fix, [ReclamationCalculator.calculate]'s per-date
+     * `runCatching` dropped every one of them, `fetched` came back empty, nothing threw,
+     * every seat persisted as `UNKNOWN`, and the job landed `PARTIAL` -- a scan resting on
+     * zero usage evidence presented as a result instead of the outright failure it actually
+     * is. The floor this fix adds must restore the exact same [ScanStatus.FAILED] /
+     * `NO_USAGE_DATA` / no-verdicts-persisted guarantee as the resolver-fails case above.
+     */
+    @Test
+    fun `every sample date failing after the snapshot already resolved still FAILS the scan as NO_USAGE_DATA`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-all-samples-fail", "orch-all-samples-fail.test")
+        // The probe (SnapshotDateResolver) asks for exactly one parameter
+        // ("accounts:last_login_time"); the sample loop (ReclamationCalculator) asks for the
+        // full parameter list ActivitySignalMapper produces -- keying on that size difference
+        // lets the probe succeed normally (delegating to the real fixture client) while every
+        // sample-loop call fails, without needing to know either call's exact dates.
+        val allSamplesFail = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport =
+                if (parameters.size == 1) {
+                    FixtureDomain.client.getUserUsageReport(date, parameters)
+                } else {
+                    throw RetryableGoogleException("simulated 5xx burst for $date")
+                }
+        }
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, allSamplesFail, FixtureDomain.TODAY)
 
         val job = jobs.latest(tenant.id)!!
         assertThat(job.status).isEqualTo(ScanStatus.FAILED)

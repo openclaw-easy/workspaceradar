@@ -1,5 +1,6 @@
 package com.licencereclaim.google
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -285,6 +286,81 @@ class HttpGoogleWorkspaceClientTest {
 
         assertThat(calls.map { it.status }).containsExactly(429, 200)
         assertThat(calls).allSatisfy { assertThat(it.api).isEqualTo("reports") }
+    }
+
+    /**
+     * Fix-wave regression 1: `scan_evidence.response_body` is `jsonb not null`, and Google's
+     * literal body for a 502/503 from its own front end is routinely an HTML error page, not
+     * JSON. Recording that as-is would fail the repository's `?::jsonb` cast with a
+     * [org.springframework.dao.DataAccessException] -- not a [RetryableGoogleException], so
+     * [GoogleRetry] would not retry it, turning the exact transient this retry logic exists
+     * for into a hard failure, and losing the evidence row in the process. The recorded body
+     * must always be valid JSON, wrapped as `{"raw": "..."}` when the literal body isn't --
+     * and the retry/eventual-success path must be completely unaffected by that wrapping.
+     */
+    @Test
+    fun `a non-JSON 5xx body -- an HTML error page -- is still recorded as valid JSON, and the call is still retried`() {
+        val calls = mutableListOf<RawCall>()
+        val recorder = RawResponseRecorder { api, endpoint, params, body, status ->
+            calls += RawCall(api, endpoint, params, body, status)
+        }
+        server.enqueue(
+            MockResponse().setResponseCode(502)
+                .setBody("<html><body><h1>502 Bad Gateway</h1></body></html>"),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"kind":"admin#directory#users","users":[]}"""))
+
+        client(rawRecorder = recorder).listUsers()
+
+        assertThat(calls).hasSize(2)
+        val failedCall = calls.first { it.status == 502 }
+        // Must parse as JSON -- this is exactly what a real ?::jsonb insert requires.
+        val parsed = ObjectMapper().readTree(failedCall.body)
+        assertThat(parsed["raw"].asText()).contains("502 Bad Gateway")
+    }
+
+    @Test
+    fun `an empty body -- readTree returns null rather than throwing -- is also wrapped as valid JSON`() {
+        val calls = mutableListOf<RawCall>()
+        val recorder = RawResponseRecorder { api, endpoint, params, body, status ->
+            calls += RawCall(api, endpoint, params, body, status)
+        }
+        // A 500 with no body at all -- MockWebServer's default body is empty -- exercises the
+        // same fallback performGet's `?: RawResponse(0, "")` covers for a null exchange result.
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"kind":"admin#directory#users","users":[]}"""))
+
+        client(rawRecorder = recorder).listUsers()
+
+        val failedCall = calls.first { it.status == 500 }
+        // readTree("") returns null rather than throwing -- the fix must check for that null
+        // result explicitly, not just a caught exception, or an empty body slips through
+        // unwrapped and still fails a real ?::jsonb cast.
+        val parsed = ObjectMapper().readTree(failedCall.body)
+        assertThat(parsed["raw"].asText()).isEmpty()
+    }
+
+    @Test
+    fun `retries exhausted against a persistently non-JSON 5xx body still classifies as retryable, evidence intact`() {
+        repeat(5) {
+            server.enqueue(MockResponse().setResponseCode(503).setBody("<html>upstream error</html>"))
+        }
+        val calls = mutableListOf<RawCall>()
+        val recorder = RawResponseRecorder { api, endpoint, params, body, status ->
+            calls += RawCall(api, endpoint, params, body, status)
+        }
+
+        assertThatThrownBy {
+            client(rawRecorder = recorder, maxAttempts = 3).listUsers()
+        }.isInstanceOf(RetryableGoogleException::class.java)
+
+        // Every attempt recorded, every one valid JSON -- the JSON-safety fix does not change
+        // 503's retryable classification at all.
+        assertThat(calls).hasSize(3)
+        assertThat(calls).allSatisfy {
+            assertThat(it.status).isEqualTo(503)
+            ObjectMapper().readTree(it.body) // does not throw
+        }
     }
 
     @Test

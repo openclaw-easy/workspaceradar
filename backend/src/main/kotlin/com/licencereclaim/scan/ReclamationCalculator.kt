@@ -7,6 +7,8 @@ import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.google.NoUsageDataException
+import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.google.SnapshotDateResolver
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceOverride
@@ -16,6 +18,7 @@ import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsEngine
 import com.licencereclaim.savings.SavingsSummary
 import com.licencereclaim.savings.SeatSavings
+import org.slf4j.LoggerFactory
 import java.time.LocalDate
 import java.util.UUID
 
@@ -72,6 +75,7 @@ class ReclamationCalculator(
     private val pricingEngine: PricingEngine,
     private val savingsEngine: SavingsEngine,
 ) {
+    private val log = LoggerFactory.getLogger(ReclamationCalculator::class.java)
 
     /** Self-fetching path: fetches its own roster via [client]. Batch 1's
      *  [com.licencereclaim.EndToEndFixtureTest] drives the calculator directly with no
@@ -86,17 +90,28 @@ class ReclamationCalculator(
         val parameters = mapper.parameterNames()
 
         // A date whose fetch ultimately fails (retries exhausted -- a persistent 429/5xx, or
-        // an unclassified IO failure) must be DROPPED, not allowed to fail the whole job: it
-        // stays in `sampled` but never enters `fetched`, which is exactly what degrades the
-        // affected seats' confidence to DEGRADED (see DormancyEngine) and the job to PARTIAL
-        // (see ScanOrchestrator) -- rather than discarding four-fifths of a scan's evidence
-        // over one transient date. The one thing that must never happen is a failed date
-        // silently looking like an empty-but-successfully-fetched one: `runCatching` here
-        // only ever removes a date from `fetched`, it never fabricates a report for it, so
-        // `sampled` (unaffected) still proves the gap when DormancyEngine/ScanOrchestrator
-        // compare the two sets. A date that plainly has no data (an empty 200, or Google's
-        // first-page 404 "not landed") is unaffected by this -- it already comes back as a
-        // normal, non-throwing `UsageReport(date, emptyList())` with `hasData == false`.
+        // an unclassified IO failure, both surfacing as RetryableGoogleException) must be
+        // DROPPED, not allowed to fail the whole job: it stays in `sampled` but never enters
+        // `fetched`, which is exactly what degrades the affected seats' confidence to
+        // DEGRADED (see DormancyEngine) and the job to PARTIAL (see ScanOrchestrator) --
+        // rather than discarding four-fifths of a scan's evidence over one transient date. The
+        // one thing that must never happen is a failed date silently looking like an
+        // empty-but-successfully-fetched one: catching here only ever removes a date from
+        // `fetched`, it never fabricates a report for it, so `sampled` (unaffected) still
+        // proves the gap when DormancyEngine/ScanOrchestrator compare the two sets. A date
+        // that plainly has no data (an empty 200, or Google's first-page 404 "not landed") is
+        // unaffected by this -- it already comes back as a normal, non-throwing
+        // `UsageReport(date, emptyList())` with `hasData == false`.
+        //
+        // Only RetryableGoogleException is caught -- deliberately narrower than a blanket
+        // `runCatching`, which would also swallow a raw Error and a genuine parser bug
+        // surfacing as PermanentGoogleException (thrown by HttpGoogleWorkspaceClient.parsePage
+        // for a malformed body, or for a non-retryable 4xx such as a revoked scope mid-scan).
+        // Neither of those is "Google was briefly unavailable" -- degrading confidence and
+        // moving on would hide a real bug or a real permission problem behind what looks like
+        // an ordinary transient blip. Both now propagate out of calculate() uncaught, which
+        // ScanOrchestrator's catch-all still turns into SCAN_ERROR -- the honest outcome for a
+        // failure that isn't "retry and it'll probably work".
         //
         // This must not be confused with SnapshotDateResolver.resolve's own probe above,
         // which is deliberately NOT wrapped: if not even one recent date can be resolved at
@@ -104,9 +119,28 @@ class ReclamationCalculator(
         // job outright -- reporting mass dormancy from a domain nothing could be fetched for
         // is the single most dangerous failure mode this product guards against.
         val reports = sampled.mapNotNull { date ->
-            runCatching { client.getUserUsageReport(date, parameters) }.getOrNull()
+            try {
+                client.getUserUsageReport(date, parameters)
+            } catch (e: RetryableGoogleException) {
+                log.warn("dropping sample date {} -- fetch failed after retries were exhausted: {}", date, e.message)
+                null
+            }
         }.filter { it.hasData }
         val fetched = reports.map { it.date }.toSet()
+
+        // The floor SnapshotDateResolver's own probe cannot provide by itself: its probe
+        // dates and parameters differ from the sample loop above, so a 5xx burst spanning
+        // exactly the sample loop's window (but not the probe's) can leave `fetched` entirely
+        // empty even though `resolve` above succeeded. Every seat would then be UNKNOWN --
+        // not fabricated dormancy, but a scan resting on zero usage evidence presented as a
+        // real result (PARTIAL) rather than the outright failure it actually is. Restores the
+        // guarantee the per-date `runCatching`/try-catch above deliberately traded away:
+        // "no usage data at all" still fails the job, exactly as it did before that fix.
+        if (fetched.isEmpty()) {
+            throw NoUsageDataException(
+                "every sampled date ($sampled) failed to fetch or came back empty -- refusing to report dormancy from missing data",
+            )
+        }
 
         val signalsByUser = mutableMapOf<String, MutableList<ActivitySignal>>()
         val present = mutableSetOf<String>()

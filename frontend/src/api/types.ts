@@ -1,0 +1,250 @@
+/**
+ * TypeScript mirrors of every DTO served under `/api/v1/**` -- read from
+ * `backend/src/main/kotlin/com/licencereclaim/api/dto/*.kt` directly rather than guessed, per
+ * the Task 20 dispatch note ("the code is the truth").
+ *
+ * The load-bearing rule throughout this file: **where the Kotlin type is nullable, the
+ * TypeScript type is nullable.** Widening a `Money?` to `Money` here is how a `null` -- "not
+ * computed" -- silently becomes a rendered zero three screens later (see `src/format/money.ts`).
+ * Every field below carries `| null` exactly where its Kotlin counterpart carries `?`, no more
+ * and no less.
+ */
+
+// ---------------------------------------------------------------------------
+// Enums (Kotlin `enum class`, serialised by Jackson as their bare name)
+// ---------------------------------------------------------------------------
+
+/** money/Money.kt: `enum class Currency { EUR, USD, GBP }` */
+export type Currency = "EUR" | "USD" | "GBP";
+
+/** dormancy/DormancyModel.kt: `enum class DormancyState { DORMANT, ACTIVE, UNKNOWN }` */
+export type DormancyState = "DORMANT" | "ACTIVE" | "UNKNOWN";
+
+/** dormancy/DormancyModel.kt: `enum class Confidence { HIGH, DEGRADED }` */
+export type Confidence = "HIGH" | "DEGRADED";
+
+/** persistence/ScanJobRepository.kt: `enum class ScanStatus { QUEUED, ROSTER_READY, COMPLETE, PARTIAL, FAILED }` */
+export type ScanStatus = "QUEUED" | "ROSTER_READY" | "COMPLETE" | "PARTIAL" | "FAILED";
+
+/** pricing/PricingModel.kt: `enum class PriceProvenance { ADMIN_DECLARED, LIST_PRICE_ESTIMATE, UNPRICED }` */
+export type PriceProvenance = "ADMIN_DECLARED" | "LIST_PRICE_ESTIMATE" | "UNPRICED";
+
+/** savings/SavingsModel.kt: `enum class PlanType { FLEXIBLE, ANNUAL_COMMITMENT, UNKNOWN }` */
+export type PlanType = "FLEXIBLE" | "ANNUAL_COMMITMENT" | "UNKNOWN";
+
+// ---------------------------------------------------------------------------
+// MoneyDto.kt
+// ---------------------------------------------------------------------------
+
+/**
+ * `MoneyDto(minorUnits: Long, currency: Currency)` -- money on the wire, and the only shape it
+ * is ever allowed to take: integer minor units plus an explicit currency. Never a decimal
+ * number, never a formatted string. A `Money`-typed field in a DTO below is `Money | null`
+ * exactly where the Kotlin field is `MoneyDto?`.
+ */
+export interface Money {
+  minorUnits: number;
+  currency: Currency;
+}
+
+// ---------------------------------------------------------------------------
+// ScanDto.kt
+// ---------------------------------------------------------------------------
+
+/** `POST /api/v1/scans` request body. */
+export interface ScanCreateRequestDto {
+  thresholdDays?: number | null;
+}
+
+/** `POST /api/v1/scans` response body -- 202 Accepted. */
+export interface ScanCreatedDto {
+  jobId: string;
+}
+
+/** `GET /api/v1/scans/{id}` -- status, stage, snapshot date, confidence. */
+export interface ScanStatusDto {
+  jobId: string;
+  status: ScanStatus;
+  thresholdDays: number;
+  snapshotDate: string | null;
+  seatCount: number | null;
+  committedMonthly: Money | null;
+  unpricedSeatCount: number | null;
+  degradedVerdictCount: number;
+  errorCode: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// SavingsDto.kt
+// ---------------------------------------------------------------------------
+
+/**
+ * `GET /api/v1/scans/{id}/savings` -- the headline figure and its provenance breakdown. Carries
+ * no unqualified money field: `realisableNow` and `realisableAtRenewal` are both qualified by
+ * realisability, and both nullable -- see the Kotlin KDoc on `SavingsDto.notYetComputed`: a
+ * `null` here must never be rendered as "EUR 0.00 saved".
+ */
+export interface SavingsDto {
+  jobId: string;
+  status: ScanStatus;
+  snapshotDate: string | null;
+  currency: Currency;
+  realisableNow: Money | null;
+  realisableAtRenewal: Money | null;
+  renewalDate: string | null;
+  planType: PlanType;
+  dormantSeatCount: number;
+  unpricedDormantSeatCount: number;
+  suspendedDormantSeatCount: number;
+  unknownSeatCount: number;
+  activeSeatCount: number;
+  byProvenance: Partial<Record<PriceProvenance, Money>>;
+  degradedVerdictCount: number;
+  pricedAt: string | null;
+}
+
+/** Body for the 409 a `FAILED` job's savings request gets instead of a `SavingsDto`. */
+export interface ScanFailedDto {
+  jobId: string;
+  status: ScanStatus;
+  errorCode: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// SeatDto.kt
+// ---------------------------------------------------------------------------
+
+/**
+ * One row of `GET /api/v1/scans/{id}/seats`. `monthlyLicenceCost` is present only when this
+ * seat's licences resolved to a single, priced total -- `null` for an ACTIVE/UNKNOWN seat, which
+ * has no `savings_line` row at all. Deliberately not framed as a saving here: whether it can
+ * actually be released this month depends on the envelope's `planType`, not this row.
+ */
+export interface SeatDto {
+  seatId: string;
+  primaryEmail: string;
+  orgUnitPath: string;
+  state: DormancyState;
+  confidence: Confidence;
+  suspended: boolean;
+  daysInactive: number | null;
+  lastActivityAt: string | null;
+  skuIds: string[];
+  monthlyLicenceCost: Money | null;
+  provenance: PriceProvenance | null;
+  unpricedSkuCount: number;
+}
+
+/** Paginated response envelope for `GET /api/v1/scans/{id}/seats`. `page` is 0-based. */
+export interface SeatPageDto {
+  jobId: string;
+  status: ScanStatus;
+  snapshotDate: string | null;
+  degradedVerdictCount: number;
+  planType: PlanType;
+  renewalDate: string | null;
+  page: number;
+  size: number;
+  totalCount: number;
+  seats: SeatDto[];
+}
+
+/**
+ * One activity signal read from one fetched report, as `GET /api/v1/seats/{id}/signals` serves
+ * it. `lastActiveAt` null means the report covered this seat and showed no interaction. This
+ * type only ever appears inside a `SampledDateDto` whose `fetched` is `true`.
+ */
+export interface SignalDto {
+  signalKey: string;
+  lastActiveAt: string | null;
+}
+
+/**
+ * One date `GET /api/v1/seats/{id}/signals` sampled for this seat. `fetched`/`signals` are
+ * deliberately two different SHAPES for "never fetched" (fetched=false, signals=[]) versus
+ * "fetched, no interaction shown" (fetched=true, every signal's lastActiveAt null) -- see the
+ * Kotlin KDoc: "absence of data is not absence of activity". Do not collapse these into a
+ * sentinel; render off `fetched`, never off `signals.length === 0` alone.
+ */
+export interface SampledDateDto {
+  reportDate: string;
+  fetched: boolean;
+  signals: SignalDto[];
+}
+
+/**
+ * `GET /api/v1/seats/{id}/signals` -- the full per-seat evidence trail behind one verdict.
+ * `sampledDates` is ordered oldest to newest.
+ */
+export interface SeatSignalsDto {
+  seatId: string;
+  jobId: string;
+  primaryEmail: string;
+  state: DormancyState;
+  confidence: Confidence;
+  daysInactive: number | null;
+  lastActivityAt: string | null;
+  determiningSignal: string | null;
+  sampledDates: SampledDateDto[];
+}
+
+// ---------------------------------------------------------------------------
+// EvidenceDto.kt
+// ---------------------------------------------------------------------------
+
+/** One row of a job's evidence bundle -- a raw request/response Google returned for one call. */
+export interface EvidenceRowDto {
+  id: string;
+  api: string;
+  endpoint: string;
+  requestParams: unknown;
+  responseBody: unknown;
+  httpStatus: number;
+  fetchedAt: string;
+}
+
+/**
+ * `GET /api/v1/seats/{id}/evidence` -- the job's evidence bundle, paginated. `jobId` is `null`,
+ * and `rows` empty, when this seat has never been judged by any scan yet.
+ */
+export interface JobEvidenceDto {
+  seatId: string;
+  jobId: string | null;
+  page: number;
+  size: number;
+  totalCount: number;
+  rows: EvidenceRowDto[];
+}
+
+// ---------------------------------------------------------------------------
+// SessionDto.kt
+// ---------------------------------------------------------------------------
+
+/**
+ * `GET /api/v1/session` -- the current admin, tenant and plan. `adminEmail` is null only in the
+ * narrow window between tenant provisioning and the credential row landing.
+ */
+export interface SessionDto {
+  tenantId: string;
+  adminEmail: string | null;
+  primaryDomain: string;
+  currency: Currency;
+  planType: PlanType;
+  renewalDate: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// SettingsDto.kt
+// ---------------------------------------------------------------------------
+
+/** `PUT /api/v1/tenant/plan` request body -- the admin's declared plan. */
+export interface PlanUpdateRequestDto {
+  planType: PlanType;
+  renewalDate: string | null;
+}
+
+/** `PUT /api/v1/tenant/prices/{skuId}` request body -- a rate the admin told us they actually pay. */
+export interface PriceOverrideRequestDto {
+  monthlyPriceMinor: number;
+  currency: Currency;
+}

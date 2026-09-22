@@ -41,6 +41,20 @@
  * The money-parsing rule (Task 25 dispatch note): an admin typing "12.34" becomes `1234` minor
  * units by `parseMoneyInputMinorUnits` (`src/format/money.ts`) -- string/integer handling only,
  * never `parseFloat(x) * 100`.
+ *
+ * Review-round fix: this screen previously carried a second, read-only "Currently declared
+ * renewal date: {session.renewalDate}" line below the plan form. It read straight off the
+ * `session` PROP -- the value from the initial session load, frozen at mount -- so a successful
+ * save sat, in the very same paint as "Saved.", next to a sentence still asserting the OLD
+ * renewal date. That is a same-screen, same-render self-contradiction, not the (separately
+ * disclosed, harmless) cross-screen staleness where `Reconciliation` on another screen still
+ * reads the pre-save session until reload -- this screen's whole purpose is to make the
+ * contract-lock promise trustworthy, so it cannot itself assert a fact it knows is stale in the
+ * same instant it confirms that fact changed. Fixed by DELETING the line rather than wiring it
+ * to local state: the form's own date input is already a live, single source of truth for "what
+ * is currently declared" (it is a controlled input on the `renewalDate` state the save flow
+ * writes to on success), so a second read-only echo of the same value was the redundancy that
+ * created the bug in the first place, not a feature worth preserving in a corrected form.
  */
 import { type FormEvent, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -51,7 +65,6 @@ import type {
   PriceOverrideRequestDto,
   SessionDto,
 } from "../api/types";
-import { formatLongDate } from "../format/date";
 import { parseMoneyInputMinorUnits } from "../format/money";
 import { ESTIMATE_SOURCE } from "./Reconciliation";
 import "./Settings.css";
@@ -222,12 +235,6 @@ function Settings({ session, jobId }: SettingsProps) {
 
           <SaveNotice state={planSaveState} />
         </form>
-
-        {session.renewalDate && (
-          <p className="settings__current">
-            Currently declared renewal date: {formatLongDate(session.renewalDate)}
-          </p>
-        )}
       </section>
 
       <section className="settings__section" aria-labelledby="settings-price-heading">

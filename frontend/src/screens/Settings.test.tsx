@@ -14,13 +14,18 @@
  *     a POSITIVE assertion first (the heading, the CSV link) so the absence assertion means
  *     something -- an absence assertion alone would pass on a screen that rendered nothing at
  *     all (see the Task 25 dispatch note on six previously-shipped tests structurally unable to
- *     fail).
+ *     fail). Review-round fix: Rule 8 is about MEANING, not the three literal words
+ *     `remove|delete|reclaim` -- a real UI reaches for "release", "revoke", "suspend",
+ *     "unassign" or "free up" long before "reclaim", so the guard's regex covers all of them,
+ *     the same lesson as this project's own log-leak guard that watched INFO while the leak
+ *     happened at DEBUG.
  *
  * The remaining tests cover the edge cases the brief calls out by name: a failing PUT, an
- * unchanged plan re-submitted, and the renewal-date requirement flipping between
- * `ANNUAL_COMMITMENT` and `FLEXIBLE`.
+ * unchanged plan re-submitted, the renewal-date requirement flipping between
+ * `ANNUAL_COMMITMENT` and `FLEXIBLE`, and (review-round fix) that a saved renewal date is never
+ * shadowed by a stale echo of the value the admin just replaced.
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Settings from "./Settings";
@@ -96,7 +101,16 @@ describe("Settings", () => {
     expect(link).toBeVisible();
     expect(link).toHaveAttribute("href", "/api/v1/scans/job-1/seats.csv");
 
-    expect(screen.queryByRole("button", { name: /remove|delete|reclaim/i })).toBeNull();
+    // Widened past the three literal words the brief's own snippet used -- Rule 8 is about
+    // meaning, and a real UI reaches for "release", "revoke", "suspend", "unassign" or "free
+    // up" long before "reclaim". None of these appear as a button's accessible name anywhere
+    // on this screen: the plan-consequence copy uses "release" in a sentence, but never as a
+    // control's name.
+    expect(
+      screen.queryByRole("button", {
+        name: /remove|delete|reclaim|release|revoke|suspend|unassign|free up/i,
+      }),
+    ).toBeNull();
   });
 
   it("shows an alert when a plan save fails, and does not claim success", async () => {
@@ -135,6 +149,38 @@ describe("Settings", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/renewal date/i);
     expect(putCalls()).toHaveLength(1); // unchanged -- the second click never reached fetch
+  });
+
+  it("never shows the old renewal date once a new one has been saved", async () => {
+    // Review-round regression test. Reproduces the bug in the shape it actually takes: the
+    // initial session must already carry a DECLARED renewal date (every other test in this
+    // file starts from `renewalDate: null`, which never exercises this at all -- the bug lived
+    // in a paragraph that only rendered when a date was already declared).
+    render(
+      <Settings
+        session={session({ planType: "ANNUAL_COMMITMENT", renewalDate: "2026-01-01" })}
+        jobId="job-1"
+      />,
+    );
+    const user = userEvent.setup();
+
+    const dateInput = screen.getByLabelText(/renewal date/i) as HTMLInputElement;
+    expect(dateInput.value).toBe("2026-01-01");
+
+    // `userEvent.type` does not reliably drive a native <input type="date">; fireEvent.change
+    // is the standard Testing Library way to set one.
+    fireEvent.change(dateInput, { target: { value: "2027-06-30" } });
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+
+    await waitFor(() => expect(putCalls()).toHaveLength(1));
+    expect(screen.getByText(/^saved\.?$/i)).toBeVisible();
+
+    // The old date -- "1 January 2026" is what `formatLongDate("2026-01-01")` renders -- must
+    // not appear anywhere once the new one has been saved. The buggy version read straight off
+    // the initial `session` prop, so "Saved." rendered in the very same paint as a sentence
+    // still naming the date the admin had just replaced.
+    expect(screen.queryByText(/1 january 2026/i)).toBeNull();
+    expect(dateInput.value).toBe("2027-06-30");
   });
 
   it("shows current provenance and what a price override becomes", () => {

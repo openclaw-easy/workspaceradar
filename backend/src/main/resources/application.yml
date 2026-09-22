@@ -6,3 +6,6 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+
+licencereclaim:
+  token-key: ${LR_TOKEN_KEY:}

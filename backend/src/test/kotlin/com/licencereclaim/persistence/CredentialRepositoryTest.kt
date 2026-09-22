@@ -1,0 +1,63 @@
+package com.licencereclaim.persistence
+
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.licencereclaim.PostgresTestBase
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.simple.JdbcClient
+
+class CredentialRepositoryTest(
+    @Autowired val credentials: CredentialRepository,
+    @Autowired val tenants: TenantRepository,
+    @Autowired val jdbc: JdbcClient,
+) : PostgresTestBase() {
+
+    private val token = "1//0eXaMpLe-refresh-token-value"
+
+    @Test
+    fun `round trips a refresh token`() {
+        val tenant = tenants.create("C-round", "round.test")
+        credentials.save(tenant.id, "admin@round.test", token, listOf("scope-a"))
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo(token)
+    }
+
+    @Test
+    fun `the stored bytes are not the plaintext token`() {
+        val tenant = tenants.create("C-bytes", "bytes.test")
+        credentials.save(tenant.id, "admin@bytes.test", token, listOf("scope-a"))
+        val stored = jdbc.sql("select refresh_token_encrypted from oauth_credential where tenant_id = ?")
+            .param(tenant.id).query(ByteArray::class.java).single()
+        assertThat(String(stored, Charsets.ISO_8859_1)).doesNotContain(token)
+    }
+
+    @Test
+    fun `re-consent replaces the token rather than creating a second row`() {
+        val tenant = tenants.create("C-again", "again.test")
+        credentials.save(tenant.id, "admin@again.test", token, listOf("scope-a"))
+        credentials.save(tenant.id, "admin@again.test", "1//second-token", listOf("scope-a", "scope-b"))
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//second-token")
+        val rows = jdbc.sql("select count(*) from oauth_credential where tenant_id = ?")
+            .param(tenant.id).query(Int::class.java).single()
+        assertThat(rows).isEqualTo(1)
+    }
+
+    @Test
+    fun `no refresh token reaches a log line`() {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        root.addAppender(appender)
+        try {
+            val tenant = tenants.create("C-log", "log.test")
+            credentials.save(tenant.id, "admin@log.test", token, listOf("scope-a"))
+            credentials.refreshToken(tenant.id)
+        } finally {
+            root.detachAppender(appender)
+        }
+        assertThat(appender.list.map { it.formattedMessage + it.throwableProxy?.message.orEmpty() })
+            .noneMatch { it.contains(token) }
+    }
+}

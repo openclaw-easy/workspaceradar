@@ -1,7 +1,30 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-09-23 · **Next session starts at:** §6 Resume here
+**Last worked:** 2026-09-23 · **Next session starts at:** §0 Tomorrow, in order
+**State:** V1 built, merged and pushed (`e99b138`). One verification is open — §5d.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
+
+---
+
+## 0. Tomorrow, in order
+
+Everything below this section is reference. These four steps are the work.
+
+1. **Start Docker Desktop**, then `cd backend && ./gradlew check`.
+   The last run on the merged tree failed five `ApiTest` tests and nobody has seen a clean run
+   since. Almost certainly environmental — Docker wedged mid-run — but unproven. **§5d has the
+   detail and both outcomes.** Nothing else is trustworthy until this is green.
+2. **`cd frontend && npx vitest run`** — expected 156 passing. Cheap confirmation the other half
+   is intact.
+3. **Then pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
+   not by effort: `sku_price` seed data → a Workspace test domain and a real OAuth round trip →
+   the Marketplace listing. The first is research, not engineering, and it gates every honest
+   figure the product shows.
+4. **Before changing anything non-obvious, read the matching ruling** in `docs/decisions/`.
+   Several guards look wrong until you read why they are that way.
+
+**To run the thing:** `README.md` has the prerequisites, the env vars and what happens without
+them. `docker-compose.yml` brings up Postgres.
 
 ---
 
@@ -12,7 +35,7 @@ pipeline with its REST surface, and the six frontend screens. The backend boots 
 the frontend builds and serves, and the whole path — session → scan → two-stage paint → seats →
 evidence drawer → CSV — has been driven end to end against the fixture domain. Coverage is
 **enforced** by both builds at 80% (backend 98.81% lines / 285 tests, frontend 99.45% lines /
-156 tests). The OAuth authorize redirect carries exactly six sensitive scopes and **zero
+156 tests) — though the backend figure is **pending re-confirmation on the merged tree, see §5d**. The OAuth authorize redirect carries exactly six sensitive scopes and **zero
 restricted scopes**, verified on the wire, which is what keeps annual CASA cost at zero.
 
 **What is NOT done is the thing that gates launch, and it is research, not engineering:**
@@ -153,7 +176,7 @@ Branch `batch1-core-engines`, 11 commits, each task individually reviewed plus a
 4. `thresholdDays = 180` — the spec's own maximum — sampled past Google's ~6-month retention, which
    would have stamped every seat in every domain `DEGRADED`. Sampling is now capped at 150 days.
 
-### Carry into Batch 2 — decisions and traps, not suggestions
+### Carry into Batch 2 — decisions and traps (HISTORICAL: all consumed by Batch 2; kept for the reasoning)
 
 - **`seatIdFor` vs the `seat` primary key.** `UUID.nameUUIDFromBytes` gives a seat the same id on
   every scan, while spec §6 scopes `seat` by `scan_job_id`. **The second scan will collide.** The
@@ -207,7 +230,7 @@ the architecture guards, or the transaction boundaries.
    that matters. No test could catch it: unit tests injected a recorder, the end-to-end test used
    the fake.
 
-### Known issues carried into Batch 3
+### Known issues carried into Batch 3 (HISTORICAL: addressed in Batch 3 except where §5c repeats them)
 
 - **Parked race:** `StaleJobReaper` deletes results before its guarded mark, so a millisecond
   interleave against a 30-minute-old running job could strip a `COMPLETE` job's results. Far

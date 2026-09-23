@@ -14,6 +14,7 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ScanOrchestrator
 import jakarta.servlet.http.HttpSession
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -23,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.client.RestClient
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -56,6 +59,7 @@ class ScanController(
     private val results: ScanResultRepository,
     private val oauth: GoogleOAuthService,
     private val restClient: RestClient,
+    @Value("\${scan.reuse-window:PT30M}") private val reuseWindow: Duration,
 ) {
 
     @PostMapping
@@ -66,6 +70,17 @@ class ScanController(
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val thresholdDays = validatedThresholdDays(request?.thresholdDays)
+
+        // Quota guard, not a cache: the threshold is validated *first*, so a bad threshold is
+        // still a 400 even when a reusable job exists -- reuse must never turn an invalid
+        // request into a successful-looking one.
+        if (request?.force != true) {
+            val reusable = jobs.reusableJob(tenantId, thresholdDays, Instant.now().minus(reuseWindow))
+            if (reusable != null) {
+                return ResponseEntity.status(HttpStatus.ACCEPTED)
+                    .body(ScanCreatedDto(reusable.id, reused = true))
+            }
+        }
 
         val job = orchestrator.start(
             tenantId = tenantId,

@@ -5,11 +5,26 @@ import java.time.LocalDate
 import java.util.UUID
 
 /** `POST /api/v1/scans` request body. [thresholdDays] is optional; the controller applies
- *  [com.licencereclaim.dormancy.DormancyEngine.DEFAULT_THRESHOLD_DAYS] when it is absent. */
-data class ScanCreateRequestDto(val thresholdDays: Int? = null)
+ *  [com.licencereclaim.dormancy.DormancyEngine.DEFAULT_THRESHOLD_DAYS] when it is absent.
+ *
+ *  [force] opts out of the reuse rule in
+ *  [com.licencereclaim.persistence.ScanJobRepository.reusableJob] and always starts a new scan.
+ *  It exists because reuse is the right default but the wrong answer sometimes: an admin who
+ *  has just fixed a licence assignment in the Admin console wants to see that change, not the
+ *  answer from six minutes ago. Absent means false -- a client that knows nothing about this
+ *  flag gets the quota-safe behaviour. */
+data class ScanCreateRequestDto(val thresholdDays: Int? = null, val force: Boolean = false)
 
-/** `POST /api/v1/scans` response body -- 202 Accepted, {jobId}. */
-data class ScanCreatedDto(val jobId: UUID)
+/**
+ * `POST /api/v1/scans` response body -- 202 Accepted, {jobId, reused}.
+ *
+ * [reused] is true when no new scan was started and [jobId] names one the tenant already had
+ * (see [com.licencereclaim.persistence.ScanJobRepository.reusableJob]). The status code is 202
+ * either way: from the caller's side the contract is identical -- poll this job id -- and a
+ * client that ignores [reused] entirely still behaves correctly. It is reported rather than
+ * hidden so a UI can say "showing your scan from 16:42" instead of implying it just ran, which
+ * would be the same class of quiet dishonesty as an unqualified savings total. */
+data class ScanCreatedDto(val jobId: UUID, val reused: Boolean = false)
 
 /**
  * `GET /api/v1/scans/{id}` -- status, stage, snapshot date, confidence (spec section 10).

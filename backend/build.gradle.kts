@@ -76,3 +76,68 @@ tasks.jacocoTestCoverageVerification {
 }
 
 tasks.check { dependsOn(tasks.jacocoTestCoverageVerification) }
+
+// ---------------------------------------------------------------------------------------
+// Frontend bundle -> the Spring Boot jar (README known gap 3, closed).
+//
+// Until now `npm run build` produced `frontend/dist` and nothing ever copied it anywhere the
+// backend serves, so the product had no single runnable artifact: `bootRun` served the API and
+// the UI only existed behind Vite's dev server. This wires `frontend/dist` into the jar's
+// `static/` directory, which Spring Boot serves at `/` with no controller and no new
+// dependency.
+//
+// Deliberately attached to `bootJar`/`bootRun` ONLY, never to `processResources` or `check`.
+// Wiring it into `processResources` would make `./gradlew test` -- and therefore CI, and every
+// backend-only edit -- depend on Node being installed and on a full npm build running first.
+// The release artifact needs the UI; the test run does not.
+//
+// `-PskipFrontend` opts out for a backend-only jar (e.g. a machine with no Node).
+// ---------------------------------------------------------------------------------------
+val frontendDir = rootProject.layout.projectDirectory.dir("../frontend")
+val skipFrontend = providers.gradleProperty("skipFrontend").isPresent
+
+val npmCommand = if (System.getProperty("os.name").lowercase().contains("windows")) "npm.cmd" else "npm"
+
+val buildFrontend by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Runs the frontend production build (npm ci && npm run build)."
+    workingDir = frontendDir.asFile
+    commandLine(npmCommand, "run", "build")
+    // Inputs/outputs so Gradle can skip this entirely when nothing changed. node_modules is
+    // excluded from the input set: it is an install artifact, not source, and including it
+    // would make every `npm install` invalidate the build.
+    inputs.files(frontendDir.file("package.json"), frontendDir.file("package-lock.json"))
+    inputs.dir(frontendDir.dir("src"))
+    inputs.file(frontendDir.file("index.html"))
+    inputs.file(frontendDir.file("vite.config.ts"))
+    outputs.dir(frontendDir.dir("dist"))
+    onlyIf { !skipFrontend }
+    doFirst {
+        if (!frontendDir.dir("node_modules").asFile.exists()) {
+            exec { workingDir = frontendDir.asFile; commandLine(npmCommand, "ci") }
+        }
+    }
+}
+
+val copyFrontend by tasks.registering(Copy::class) {
+    group = "build"
+    description = "Copies the built frontend into the jar's static/ directory."
+    dependsOn(buildFrontend)
+    from(frontendDir.dir("dist"))
+    into(layout.buildDirectory.dir("frontend-static/static"))
+    onlyIf { !skipFrontend }
+}
+
+tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    if (!skipFrontend) {
+        dependsOn(copyFrontend)
+        from(layout.buildDirectory.dir("frontend-static")) { into("BOOT-INF/classes") }
+    }
+}
+
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    if (!skipFrontend) {
+        dependsOn(copyFrontend)
+        classpath += files(layout.buildDirectory.dir("frontend-static"))
+    }
+}

@@ -54,11 +54,21 @@ export interface Money {
 /** `POST /api/v1/scans` request body. */
 export interface ScanCreateRequestDto {
   thresholdDays?: number | null;
+  /** Opts out of scan reuse and always starts a fresh scan. Absent means false, so a caller
+   *  that knows nothing about this flag gets the quota-safe behaviour. */
+  force?: boolean;
 }
 
-/** `POST /api/v1/scans` response body -- 202 Accepted. */
+/** `POST /api/v1/scans` response body -- 202 Accepted.
+ *
+ *  `reused` is true when the backend handed back a scan this tenant already had rather than
+ *  starting a new one (see `ScanJobRepository.reusableJob`). The status code is 202 either
+ *  way and the polling contract is identical, so a caller may ignore it -- but it is the
+ *  difference between "we just scanned your domain" and "this is your scan from earlier",
+ *  and the UI must not imply the first when the second is true. */
 export interface ScanCreatedDto {
   jobId: string;
+  reused: boolean;
 }
 
 /** `GET /api/v1/scans/{id}` -- status, stage, snapshot date, confidence. */

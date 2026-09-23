@@ -165,6 +165,104 @@ class ApiTest(
         awaitTerminal(tenant.id, jobId)
     }
 
+    /** Scan rows this tenant has, however they were created -- the number a duplicate POST
+     *  must not move. Counting rows is the falsifiable part: asserting only that the same
+     *  jobId comes back would still pass if the controller started a second scan and simply
+     *  reported the first one's id. */
+    private fun jobCount(tenantId: UUID): Int =
+        jdbc.sql("select count(*) from scan_job where tenant_id = ?")
+            .param(tenantId).query(Int::class.java).single()
+
+    @Test
+    fun `a second POST reuses the in-flight scan instead of starting another`() {
+        val tenant = tenants.create("C-scan-reuse", "scan-reuse.test")
+
+        val first = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isAccepted() } }
+            .andExpect { jsonPath("$.reused") { value(false) } }
+            .andReturn()
+        val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
+        assertThat(jobCount(tenant.id)).isEqualTo(1)
+
+        val second = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isAccepted() } }
+            .andExpect { jsonPath("$.reused") { value(true) } }
+            .andReturn()
+        val secondId = UUID.fromString(objectMapper.readTree(second.response.contentAsString)["jobId"].asText())
+
+        assertThat(secondId).isEqualTo(firstId)
+        assertThat(jobCount(tenant.id))
+            .describedAs("the reload must not have burned another full domain scan")
+            .isEqualTo(1)
+        awaitTerminal(tenant.id, firstId)
+    }
+
+    @Test
+    fun `force starts a new scan even when a reusable one exists`() {
+        val tenant = tenants.create("C-scan-force", "scan-force.test")
+
+        val first = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isAccepted() } }.andReturn()
+        val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
+
+        val forced = mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(force = true))
+        }.andExpect { status { isAccepted() } }
+            .andExpect { jsonPath("$.reused") { value(false) } }
+            .andReturn()
+        val forcedId = UUID.fromString(objectMapper.readTree(forced.response.contentAsString)["jobId"].asText())
+
+        assertThat(forcedId).isNotEqualTo(firstId)
+        assertThat(jobCount(tenant.id)).isEqualTo(2)
+        awaitTerminal(tenant.id, firstId)
+        awaitTerminal(tenant.id, forcedId)
+    }
+
+    @Test
+    fun `a different threshold is a different question and starts its own scan`() {
+        val tenant = tenants.create("C-scan-threshold", "scan-threshold.test")
+
+        val first = mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 90))
+        }.andExpect { status { isAccepted() } }.andReturn()
+        val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
+
+        val second = mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 30))
+        }.andExpect { status { isAccepted() } }
+            .andExpect { jsonPath("$.reused") { value(false) } }
+            .andReturn()
+        val secondId = UUID.fromString(objectMapper.readTree(second.response.contentAsString)["jobId"].asText())
+
+        assertThat(secondId).isNotEqualTo(firstId)
+        assertThat(jobCount(tenant.id)).isEqualTo(2)
+        awaitTerminal(tenant.id, firstId)
+        awaitTerminal(tenant.id, secondId)
+    }
+
+    @Test
+    fun `an invalid threshold is still a 400 even when a reusable job exists`() {
+        val tenant = tenants.create("C-scan-reuse-bad", "scan-reuse-bad.test")
+        val first = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isAccepted() } }.andReturn()
+        val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
+
+        mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 10))
+        }.andExpect {
+            status { isBadRequest() }
+        }
+        awaitTerminal(tenant.id, firstId)
+    }
+
     @Test
     fun `creating a scan with an out-of-range threshold is a 400, not a 404`() {
         val tenant = tenants.create("C-create-scan-bad", "create-scan-bad.test")

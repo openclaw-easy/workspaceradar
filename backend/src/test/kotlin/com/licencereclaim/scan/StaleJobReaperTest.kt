@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.reset
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
@@ -166,14 +167,19 @@ class StaleJobReaperTest(
     }
 
     /**
-     * [StaleJobReaper.reapStaleJobs] runs on a `@Scheduled` thread nobody is watching for an
-     * uncaught exception -- if clearing one stale job's result rows throws (a connection blip,
-     * a lock), the KDoc's guarantee is that `markFailed` is "still tried", not skipped. Forces
-     * exactly that with a spy, and the job still lands FAILED to prove the second try block
-     * genuinely ran rather than the whole iteration having silently aborted after the first.
+     * **Contract changed with [ScanFailureWriter]** (README known gap 2). This previously
+     * asserted that a job whose result-row delete threw was still left FAILED -- which is the
+     * FAILED-with-orphaned-results state the ordering exists to prevent. The mark and the
+     * delete now share a transaction, so a throwing delete rolls the mark back and the job
+     * stays in flight for the next sweep to retry: self-healing, rather than permanently
+     * inconsistent.
+     *
+     * The original point of the test survives and is asserted separately below: one job's
+     * failure must not abort the sweep for every job after it in
+     * [ScanJobRepository.staleJobs]'s list.
      */
     @Test
-    fun `a failure clearing result rows does not stop the same job from still being marked FAILED`() {
+    fun `a failure clearing result rows rolls the mark back and leaves the job for the next sweep`() {
         val tenant = tenants.create("C-stale-delete-throws", "stale-delete-throws.test")
         val job = jobs.create(tenant.id, 90)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
@@ -182,9 +188,42 @@ class StaleJobReaperTest(
 
         assertThatCode { reaper.reapStaleJobs() }.doesNotThrowAnyException()
 
-        val reaped = jobs.find(tenant.id, job.id)!!
-        assertThat(reaped.status).isEqualTo(ScanStatus.FAILED)
-        assertThat(reaped.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
+        val afterFailedSweep = jobs.find(tenant.id, job.id)!!
+        assertThat(afterFailedSweep.status)
+            .describedAs("rolled back, not half-applied")
+            .isEqualTo(ScanStatus.QUEUED)
+        assertThat(afterFailedSweep.errorCode).isNull()
+
+        // Self-healing: with the delete working again, the very next sweep reaps it.
+        reset(results)
+        reaper.reapStaleJobs()
+        val afterHealthySweep = jobs.find(tenant.id, job.id)!!
+        assertThat(afterHealthySweep.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(afterHealthySweep.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
+    }
+
+    /**
+     * The reason the original delete-throws test existed, kept as its own assertion now that
+     * the job in question is no longer reaped: one stale job failing must not abort the sweep
+     * for every job after it in [ScanJobRepository.staleJobs]'s list.
+     */
+    @Test
+    fun `one job failing to reap does not abort the rest of the sweep`() {
+        val tenant = tenants.create("C-stale-sweep-continues", "stale-sweep-continues.test")
+        val doomed = jobs.create(tenant.id, 90)
+        val other = jobs.create(tenant.id, 120)
+        listOf(doomed, other).forEach {
+            jobs.backdateStartedAt(it.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
+        }
+        doThrow(RuntimeException("boom -- only this job's delete fails"))
+            .whenever(results).deleteResults(eq(tenant.id), eq(doomed.id))
+
+        assertThatCode { reaper.reapStaleJobs() }.doesNotThrowAnyException()
+
+        assertThat(jobs.find(tenant.id, doomed.id)!!.status).isEqualTo(ScanStatus.QUEUED)
+        assertThat(jobs.find(tenant.id, other.id)!!.status)
+            .describedAs("the sweep must carry on past the job that threw")
+            .isEqualTo(ScanStatus.FAILED)
     }
 
     /**

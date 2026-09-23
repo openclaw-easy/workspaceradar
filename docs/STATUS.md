@@ -11,7 +11,7 @@
 Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (285 tests, ~2 min) and `cd frontend && npx vitest run`
+   `cd backend && ./gradlew check` (300 tests, ~2 min) and `cd frontend && npx vitest run`
    (156 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
@@ -296,6 +296,36 @@ Kept because the failure mode is worth recognising: **a dead container daemon pr
 that look exactly like real regressions**, named after real product behaviour ("the fixture
 domain's savings figure is served over HTTP as 916_90 EUR"). Check the daemon before debugging the
 test. The tell was that all five were the container-backed ones and no other test failed.
+
+---
+
+## 5e. Release hardening — three gaps closed (2026-09-23)
+
+Branch `release-hardening`. Of the four recorded known gaps, the three that were engineering are
+closed; the one that is research is not, and cannot be closed by writing code.
+
+| Gap | State | What changed |
+|---|---|---|
+| 1. `sku_price` has no seed data | **STILL OPEN** | Nothing. Inventing prices would violate Rule 3; this is research and it still gates launch. |
+| 2. `StaleJobReaper` race | **CLOSED** | `scan/ScanFailureWriter.kt` — mark first, delete only on a claimed row, one transaction. |
+| 3. Frontend not served by the backend | **CLOSED** | `bootJar` now packages `frontend/dist` into `static/`. One runnable artifact. |
+| 4. Every page load re-scans the domain | **CLOSED** | `POST /scans` reuses an in-flight or recent job for the same threshold; `force` opts out. |
+
+**Backend 300 tests** (was 285), 0 failures, `check` green including the coverage gate.
+**Frontend 156**, 99.45% lines. Every new guard carries mutation evidence — the reuse rule's
+threshold, status and window filters, the `force` flag, and the reaper's mark-before-delete
+ordering each fail their own test and only their own when broken.
+
+**One contract was deliberately inverted, and it is the thing to know here.** Three existing
+tests asserted that a failing result-row delete still left a job `FAILED`. That produces exactly
+the `FAILED`-with-orphaned-results state the ordering exists to prevent — the guarantee was
+self-contradictory, not merely different. It now rolls back and the next sweep retries. README
+gap 2 records the reasoning.
+
+**A verification worth repeating.** The first check that the jar serves the UI returned
+`200 text/html` — from an unrelated app already holding port 8080. The page title is what caught
+it. When verifying a server by hand, assert on something only the right app could return; a
+status code alone confirms that *something* answered.
 
 ---
 

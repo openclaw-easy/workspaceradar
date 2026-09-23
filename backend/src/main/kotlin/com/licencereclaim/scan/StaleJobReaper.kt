@@ -1,7 +1,6 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.persistence.ScanJobRepository
-import com.licencereclaim.persistence.ScanResultRepository
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -20,15 +19,15 @@ import java.time.Instant
  *
  * This is deliberately NOT a full reaper -- no attempt to detect a hung call mid-flight, no
  * per-job heartbeat, no cancellation of a thread actually still running. It is a sweep that
- * gives a job old enough to be implausible a terminal status, reusing exactly the ordering
- * [ScanOrchestrator]'s own `failJob` uses: delete stage-2 result rows before marking the job
- * failed, so a swept job never has a complete result set sitting behind a FAILED status (same
- * invariant, same reason -- see that method's KDoc).
+ * gives a job old enough to be implausible a terminal status. The mark and the result-row
+ * delete both go through [ScanFailureWriter], which performs them in one transaction and in
+ * that order -- closing the race where this sweep deleted a job's results a millisecond before
+ * discovering it had already finished. See that class's KDoc for the full shape of the bug.
  */
 @Component
 class StaleJobReaper(
     private val jobs: ScanJobRepository,
-    private val results: ScanResultRepository,
+    private val failures: ScanFailureWriter,
 ) {
 
     private val log = LoggerFactory.getLogger(StaleJobReaper::class.java)
@@ -39,15 +38,19 @@ class StaleJobReaper(
         val stale = jobs.staleJobs(cutoff)
         stale.forEach { job ->
             try {
-                results.deleteResults(job.tenantId, job.id)
+                val reaped = failures.failAndClear(
+                    job.tenantId, job.id, ERROR_CODE,
+                    "no progress since ${job.id} was created; swept as abandoned",
+                )
+                if (reaped) {
+                    log.warn("reaped stale scan {} for tenant {} ({}) -- stuck at its last status since before {}", job.id, job.tenantId, ERROR_CODE, cutoff)
+                } else {
+                    // Not an error: the job finished between this sweep's read and its write.
+                    // Its results are deliberately untouched -- see [ScanFailureWriter].
+                    log.info("stale scan {} for tenant {} reached a terminal status before the sweep could reap it; left alone", job.id, job.tenantId)
+                }
             } catch (e: Exception) {
-                log.error("failed to clear result rows for stale scan {} tenant {} before reaping", job.id, job.tenantId, e)
-            }
-            try {
-                jobs.markFailed(job.tenantId, job.id, ERROR_CODE, "no progress since ${job.id} was created; swept as abandoned")
-                log.warn("reaped stale scan {} for tenant {} ({}) -- stuck at its last status since before {}", job.id, job.tenantId, ERROR_CODE, cutoff)
-            } catch (e: Exception) {
-                log.error("failed to mark stale scan {} tenant {} as FAILED ({}) -- job may remain stranded", job.id, job.tenantId, ERROR_CODE, e)
+                log.error("failed to reap stale scan {} tenant {} ({}) -- job may remain stranded", job.id, job.tenantId, ERROR_CODE, e)
             }
         }
     }

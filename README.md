@@ -206,35 +206,57 @@ This is a release note, not a marketing page — these are the things that are g
    around this gap was itself broken. The seats table now has a SKU id column, and the two
    halves meet.
 
-2. **The parked `StaleJobReaper` race.** `StaleJobReaper.reapStaleJobs()` (backend, `scan/
-   StaleJobReaper.kt`) deletes a job's `scan_evidence`/result rows *before* it marks the job
-   `FAILED`, guarded by `ScanJobRepository.markFailed`'s conditional `UPDATE ... where status in
-   (QUEUED, ROSTER_READY)`. That guard stops the reaper from ever *flipping* a job that
-   genuinely finished in the same window — but it does not stop the delete that already ran a
-   moment earlier: a millisecond interleave against a 30-minute-old still-running job could
-   strip a `COMPLETE` job's result rows even though the job itself is correctly left `COMPLETE`
-   (the status update is correctly rejected; the deletion that preceded it is not undone). This
-   is far narrower than the bug the batch-2 fix wave replaced (an unconditional mark), but it is
-   real. The fix — mark first, delete only after a successful guarded update — inverts the
-   delete-before-mark ordering used everywhere else in this codebase for a different, load-
-   bearing reason (never leaving a `FAILED` job with a stray complete-looking result set behind
-   it), so it needs a deliberate decision, not a quick patch. Left parked, as recorded in
-   `docs/STATUS.md` §5b, going into this batch.
+2. ~~**The parked `StaleJobReaper` race.**~~ **CLOSED 2026-09-23.** Both failure paths -- the
+   reaper's sweep and `ScanOrchestrator.failJob` -- now go through `scan/ScanFailureWriter.kt`,
+   which marks the job `FAILED` *first* and deletes its `scan_evidence`/result rows only once
+   the guarded `UPDATE` has actually claimed the row, both inside one `@Transactional` unit.
+   The invariant the old ordering protected still holds: if the delete throws, the mark rolls
+   back with it and the job is left in flight for the next sweep, so neither half is ever
+   observable alone.
 
-3. **Frontend production bundle is not wired to be served by the backend.** See "Frontend" above
-   — nothing in `backend/build.gradle.kts` copies `frontend/dist` into a location Spring Boot
-   serves as static content. Found while verifying Task 27, not one of the two gaps named in
-   that task's brief, but worth carrying forward.
+   Worth naming plainly, because it changed a documented guarantee: three existing tests
+   asserted that a *failing delete* still left the job `FAILED`. That is precisely the
+   `FAILED`-with-orphaned-results state the ordering exists to prevent, so the guarantee they
+   encoded was self-contradictory rather than merely different. They now assert the rollback,
+   and the reason they existed -- one job's failure must not abort the sweep for every job
+   after it -- is kept as a test of its own. `ScanFailureWriterTest` pins the outcome of the
+   interleave directly: an already-terminal job keeps every one of its evidence rows.
 
-4. **Every page load starts a fresh full-domain scan.** `App` POSTs `/api/v1/scans` on mount
-   and `ScanController.createScan` has no idempotency of any kind, so every reload and every
-   new tab kicks off another full scan against Google's Directory, Reports and Licensing APIs
-   for the same domain. That is real quota exposure on a large tenant. It is left parked
-   deliberately, not overlooked: resuming or de-duplicating a scan needs design decisions this
-   codebase has not made — what counts as "the same scan" (same tenant? same threshold? within
-   what window?), how long a completed scan stays viewable before a new one is warranted, and
-   what a second tab should see while the first tab's scan is still running. That is a feature,
-   not a merge-time patch.
+3. ~~**Frontend production bundle is not wired to be served by the backend.**~~
+   **CLOSED 2026-09-23.** `backend/build.gradle.kts` now builds `frontend/dist` and copies it
+   into the jar's `static/` directory, which Spring Boot serves at `/` with no controller and
+   no new dependency. There is now a single runnable artifact.
+
+   Attached to `bootJar`/`bootRun` **only**, never to `processResources` or `check`: wiring it
+   into the resource step would make `./gradlew test` -- and therefore CI, and every
+   backend-only edit -- depend on Node being installed and a full npm build running first. The
+   release artifact needs the UI; the test run does not. `-PskipFrontend` produces a
+   backend-only jar.
+
+   Verified by running it, not by trusting the build: `java -jar` on the packaged jar serves
+   `GET /` as 200 `text/html` with `<title>Licence Reclamation</title>`, its hashed JS and CSS
+   assets as 200, `GET /api/v1/session` as 401 and `GET /oauth2/authorize` as 302 -- UI, API
+   and OAuth on one origin. (The first attempt at this check produced a 200 from an unrelated
+   app already holding port 8080; the title is what caught it. A status code alone would have
+   confirmed the wrong thing.)
+
+4. ~~**Every page load starts a fresh full-domain scan.**~~ **CLOSED 2026-09-23.**
+   `POST /api/v1/scans` now reuses the tenant's most recent job for the **same
+   `thresholdDays`** when that job is either still in flight, or finished successfully
+   (`COMPLETE`/`PARTIAL`) within a 30-minute window -- `scan.reuse-window`, configurable. The
+   response carries `reused: true` when it did, so a UI can say "your scan from 16:42" rather
+   than implying it just ran.
+
+   The design questions this gap was parked on, answered explicitly rather than by default:
+   - *What counts as the same scan?* Same tenant, same threshold. A different threshold is a
+     different question and always earns a new scan.
+   - *How long does a completed scan stay viewable before a new one is warranted?* 30 minutes,
+     matching `StaleJobReaper.STALE_AFTER` so the two windows cannot disagree.
+   - *What should a second tab see while the first tab's scan is still running?* The same job
+     id, polling the same run -- never a second scan racing the first.
+   - **`FAILED` is never reused**, so a retry after a failure actually retries.
+   - **`force: true`** opts out entirely: an admin who has just corrected a licence assignment
+     in the Admin console wants to see that change, not the answer from six minutes ago.
 
 5. **No live Google OAuth round trip has been performed against this code.** The redirect leg
    is verified on the wire (above); the callback, token exchange and a real scan against a real

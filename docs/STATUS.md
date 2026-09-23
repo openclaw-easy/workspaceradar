@@ -11,7 +11,7 @@
 Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (300 tests, ~2 min) and `cd frontend && npx vitest run`
+   `cd backend && ./gradlew check` (307 tests, ~2 min) and `cd frontend && npx vitest run`
    (156 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
@@ -306,12 +306,30 @@ closed; the one that is research is not, and cannot be closed by writing code.
 
 | Gap | State | What changed |
 |---|---|---|
-| 1. `sku_price` has no seed data | **STILL OPEN** | Nothing. Inventing prices would violate Rule 3; this is research and it still gates launch. |
+| 1. `sku_price` has no seed data | **NARROWED** | `ListPriceSeeder` + a traceable price file. 3 SKUs, EUR, flexible plan. See below — what is left is commercial, not code. |
 | 2. `StaleJobReaper` race | **CLOSED** | `scan/ScanFailureWriter.kt` — mark first, delete only on a claimed row, one transaction. |
 | 3. Frontend not served by the backend | **CLOSED** | `bootJar` now packages `frontend/dist` into `static/`. One runnable artifact. |
 | 4. Every page load re-scans the domain | **CLOSED** | `POST /scans` reuses an in-flight or recent job for the same threshold; `force` opts out. |
 
-**Backend 300 tests** (was 285), 0 failures, `check` green including the coverage gate.
+**Gap 1 is narrowed, not closed, and the difference matters.** `ListPriceSeeder` loads a
+maintained, idempotent, fully-traceable price table; Google's published standard flexible-plan
+EUR rates for Business Starter/Standard/Plus are seeded, each row carrying its source page and
+capture date. What is *not* covered, and cannot be fixed by writing code:
+
+- **Enterprise and Frontline have no published per-seat price** — Google says "contact sales".
+  Those seats stay `UNPRICED`, an honest "we don't know" rather than a guess.
+- **EUR only.** Google's pricing page is geo-localised; a second source disagreed on
+  promotional detail, which is what confirmed these pages are volatile and regional.
+- **These are flexible (monthly) rates; annual commitment is ~16% cheaper**, so for an
+  `ANNUAL_COMMITMENT` tenant the seeded figure **overstates** cost. The admin override exists
+  for exactly this and takes precedence.
+
+**Someone commercial should check the three numbers against a real Google invoice before
+launch.** They were researched from primary sources, not invented — but a published list price
+and what a customer actually pays are different things, and only the second makes the savings
+figure true for that customer.
+
+**Backend 307 tests, 0 failures, 98.49% lines**, `check` green including the coverage gate.
 **Frontend 156**, 99.45% lines. Every new guard carries mutation evidence — the reuse rule's
 threshold, status and window filters, the `force` flag, and the reaper's mark-before-delete
 ordering each fail their own test and only their own when broken.

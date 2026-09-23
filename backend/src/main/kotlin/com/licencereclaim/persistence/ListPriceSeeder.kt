@@ -1,0 +1,118 @@
+package com.licencereclaim.persistence
+
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.ApplicationArguments
+import org.springframework.boot.ApplicationRunner
+import org.springframework.core.io.ClassPathResource
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Component
+import java.time.LocalDate
+
+/**
+ * Loads the maintained list-price table (README known gap 1) into `sku_price` at startup.
+ *
+ * **Why a loader and not a Flyway migration.** A price is data that changes on Google's
+ * schedule, not schema that changes on ours. Putting it in a migration would mean a new
+ * versioned migration every time Google repriced, and -- because [ListPriceSeeder] runs
+ * against a table the test suite truncates after every test -- would make seeded rows appear
+ * and vanish depending on test order. A loader that is explicitly invoked is honest about
+ * being data.
+ *
+ * **Idempotent by primary key.** `on conflict do nothing` against
+ * `(sku_id, currency, effective_from, source)`, so a restart re-seeds nothing and an operator
+ * who has hand-corrected a row keeps their correction. A reprice is a NEW row with a later
+ * `effective_from`, never an edit to an existing one: [SkuPriceRepository.listPrices] resolves
+ * `effective_from <= asOf`, so keeping history is what lets a scan from last month still
+ * explain the figure it showed (Rule 9).
+ *
+ * **Provenance is the `source` column and it is part of the key.** Every row records the page
+ * it came from, the plan it describes and the date it was captured, so any figure on screen
+ * can be walked back to a published number. This is what makes
+ * [com.licencereclaim.pricing.PriceProvenance.LIST_PRICE_ESTIMATE] an honest tag, not a shrug.
+ *
+ * **Lives in `persistence`, not `pricing`, and that is not filing.** `pricing` holds a pure
+ * decision engine -- no I/O, no Spring -- and `ArchitectureTest` enforces it. This class reads
+ * a classpath resource and writes to Postgres: infrastructure that *supplies* the engine,
+ * never part of it. It was written into `pricing` first and the guard caught it, which is
+ * precisely the invisible trade that test's KDoc warns about.
+ *
+ * **These prices are estimates and the product says so.** They are Google's standard *flexible*
+ * (monthly-billed) EUR rates. An ANNUAL_COMMITMENT tenant pays roughly 16% less, so for that
+ * tenant these rows overstate cost -- which is exactly why an admin override exists and takes
+ * precedence over anything here. The data file carries the full caveat list; read it before
+ * adding a row.
+ */
+@Component
+class ListPriceSeeder(
+    private val jdbc: JdbcClient,
+    @Value("\${licencereclaim.list-prices.seed-on-startup:true}") private val seedOnStartup: Boolean,
+) : ApplicationRunner {
+
+    private val log = LoggerFactory.getLogger(ListPriceSeeder::class.java)
+
+    override fun run(args: ApplicationArguments?) {
+        if (!seedOnStartup) {
+            log.info("list-price seeding disabled (licencereclaim.list-prices.seed-on-startup=false)")
+            return
+        }
+        val inserted = seed()
+        log.info("list-price seed complete: {} new row(s) from {}", inserted, RESOURCE)
+    }
+
+    /** Returns the number of rows actually inserted -- zero when everything is already present. */
+    fun seed(): Int {
+        val rows = parse(ClassPathResource(RESOURCE).inputStream.bufferedReader().readText())
+        if (rows.isEmpty()) {
+            // Not an error: an empty table is the honest state before real prices exist, and
+            // the product renders an em dash rather than a fabricated figure for every seat.
+            log.warn("no list prices found in {} -- every seat will be UNPRICED", RESOURCE)
+            return 0
+        }
+        return rows.sumOf { row ->
+            jdbc.sql(
+                """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
+                   values (?, ?, ?, ?, ?)
+                   on conflict (sku_id, currency, effective_from, source) do nothing""",
+            ).params(row.skuId, row.currency, row.monthlyMinor, row.source, row.effectiveFrom).update()
+        }
+    }
+
+    internal data class Row(
+        val skuId: String,
+        val currency: String,
+        val monthlyMinor: Long,
+        val source: String,
+        val effectiveFrom: LocalDate,
+    )
+
+    internal companion object {
+        const val RESOURCE = "pricing/google-workspace-list-prices.csv"
+
+        /**
+         * The `source` every seeded row carries. It names the page, the plan and the capture
+         * date, because "where did this number come from" must be answerable from the database
+         * alone -- not from whoever happens to remember. Changing this string makes every row a
+         * NEW row (it is part of the primary key), which is correct: a different provenance is
+         * a different price claim, even at the same amount.
+         */
+        const val SOURCE = "workspace.google.com/pricing.html:flexible-standard:EUR:2026-09-23"
+
+        internal fun parse(text: String): List<Row> =
+            text.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("#") }
+                .map { line ->
+                    val parts = line.split(",").map(String::trim)
+                    require(parts.size == 5) { "malformed list-price row: $line" }
+                    Row(
+                        skuId = parts[0],
+                        currency = parts[2],
+                        monthlyMinor = parts[3].toLong(),
+                        source = SOURCE,
+                        effectiveFrom = LocalDate.parse(parts[4]),
+                    )
+                }
+                .toList()
+    }
+}

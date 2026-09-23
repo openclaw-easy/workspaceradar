@@ -44,6 +44,14 @@ abstract class PostgresTestBase {
             // Task 10 onwards needs a cipher bean for the OAuth refresh-token column;
             // Task 9 owns PostgresTestBase, so it owns registering this key. See task-9 brief amendment.
             registry.add("licencereclaim.token-key") { java.util.Base64.getEncoder().encodeToString(ByteArray(32)) }
+            // Startup list-price seeding OFF for the suite. Two reasons, both about honesty of
+            // test results rather than convenience: this base class truncates every table after
+            // each test, so seeded rows would exist for some tests and not others depending on
+            // ordering; and the fixture domain seeds its OWN prices for the same real SKU ids
+            // under `source = "fixture"`, so a second row per SKU would make the 916.90 EUR
+            // expectation depend on the price tie-break rather than on the fixture.
+            // ListPriceSeederTest drives the seeder explicitly instead.
+            registry.add("licencereclaim.list-prices.seed-on-startup") { "false" }
         }
     }
 }

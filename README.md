@@ -190,17 +190,41 @@ decision.
 
 This is a release note, not a marketing page — these are the things that are genuinely not done.
 
-1. **`sku_price` has no seed data.** The migration creates the table; nothing populates it. A
-   fresh deploy returns `null` (rendered as an em dash, never a fabricated 0.00) for every
-   figure until real list prices exist. This is deliberate, not an oversight: CLAUDE.md Rule 3
-   requires every price to be a real, traceable number (`MEASURED` / `LIST_PRICE_ESTIMATE` /
-   `ADMIN_DECLARED`), never an assumed flat per-seat rate — inventing plausible-looking prices
-   here would be worse than leaving the table empty, because it would produce a number that
-   *looks* real. Compiling real Workspace list prices per SKU per currency (including the
-   Jan 2025 Gemini bundling, ~+$2/seat) is research, not engineering, and is launch-gating.
+1. **`sku_price` now ships a seeded list-price table — but only for three SKUs, in one
+   currency, on one plan.** This gap is *narrowed*, not closed, and the remaining shape of it
+   matters more than the part that is done.
 
-   **The documented workaround now works end to end.** An admin can declare a real rate per SKU
-   on the Settings screen (`PUT /api/v1/tenant/prices/{skuId}`), which marks that SKU
+   **What now works.** `ListPriceSeeder` loads
+   `backend/src/main/resources/pricing/google-workspace-list-prices.csv` into `sku_price` at
+   startup, idempotently. Google's published **standard, flexible-plan, EUR** rates for
+   Business Starter, Business Standard and Business Plus are in that file, captured from
+   `workspace.google.com/pricing.html` on 2026-09-23. Every row carries that page, plan and
+   capture date in its `source` column, so any figure on screen can be walked back to a
+   published number (Rule 9). Disable with
+   `licencereclaim.list-prices.seed-on-startup=false`.
+
+   **What is still missing, and none of it is a coding task:**
+   - **Enterprise and Frontline SKUs have no published per-seat price at all** — Google says
+     "contact sales". Seats on them stay `UNPRICED`, which the product counts and displays as
+     its own category. That is deliberate: a guess here would produce a number that *looks*
+     real, which Rule 3 exists to prevent.
+   - **EUR only.** Google's pricing page is geo-localised; a figure seen from one region does
+     not hold in another. A second currency must come from that region's own published page.
+   - **These are flexible (monthly-billed) rates.** A 1-year commitment is roughly 16%
+     cheaper, so for an `ANNUAL_COMMITMENT` tenant **these rows overstate the real cost**. The
+     admin's per-SKU override (Settings → `ADMIN_DECLARED`) takes precedence and is the right
+     fix; the product tags everything from this table `LIST_PRICE_ESTIMATE` precisely because
+     of gaps like this one.
+   - **Google reprices.** Re-capture and add a row with a later `effective_from` rather than
+     editing one in place, so a historical scan still explains the figure it showed.
+
+   **Before launch, someone with commercial knowledge should check these three numbers against
+   a real Google invoice.** They were researched, not invented — but a published list price and
+   what a given customer actually pays are different things, and only the second one makes the
+   savings figure true for that customer.
+
+   **The admin override works end to end.** An admin can declare a real rate per SKU on the
+   Settings screen (`PUT /api/v1/tenant/prices/{skuId}`), which marks that SKU
    `ADMIN_DECLARED` everywhere its cost is shown. That flow told the admin to take "the SKU id
    from your seat list" while the seat table rendered no SKU id anywhere — so the only route
    around this gap was itself broken. The seats table now has a SKU id column, and the two

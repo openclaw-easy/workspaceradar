@@ -1,0 +1,39 @@
+# Google Workspace list prices -- the maintained table CLAUDE.md Rule 3 requires.
+#
+# EVERY ROW MUST BE TRACEABLE. No figure belongs here that cannot be pointed at a published
+# Google page; a plausible-looking invented price is worse than no row at all, because the
+# product renders an em dash for a missing price and a confident number for a wrong one.
+#
+# What these prices ARE:
+#   - Google's published STANDARD list price, in EUR, for the FLEXIBLE (monthly-billed) plan.
+#   - Captured from https://workspace.google.com/pricing.html on 2026-09-23.
+#   - Already inclusive of the Jan 2025 Gemini bundling -- that rise is in today's published
+#     figure, so do NOT add the ~+$2/seat adjustment mentioned in CLAUDE.md on top of these.
+#
+# What these prices are NOT, and every one of these is a reason the product tags them
+# LIST_PRICE_ESTIMATE rather than a measured fact:
+#   - NOT the annual/fixed-term rate. A 1-year commitment is ~16% cheaper, so for an
+#     ANNUAL_COMMITMENT tenant these rows OVERSTATE the real cost. The admin's per-SKU
+#     override (Settings -> ADMIN_DECLARED) is the correct fix and takes precedence.
+#   - NOT promotional. Google was running introductory discounts at capture time; those expire
+#     and are deliberately excluded.
+#   - NOT currency-general. EUR only. Google's pricing page is geo-localised, and a figure
+#     seen in one region does not hold in another. Add other currencies only from that
+#     region's own published page.
+#   - NOT stable. Google reprices; re-capture and add a new row with a later effective_from
+#     rather than editing one in place, so a historical scan still explains its own figure.
+#
+# Deliberately ABSENT, and they must stay absent until a real published figure exists:
+#   - Enterprise Standard/Plus (1010020026, 1010020020): Google publishes "contact sales", no
+#     public number at all.
+#   - Frontline Starter/Standard/Plus (1010020030/31/34): no published per-seat price found.
+#   A seat on these SKUs is UNPRICED, which the product already shows as a first-class
+#   category with its own count -- an honest "we do not know" rather than a guess.
+#
+# SKU ids are the Licensing API's own, from
+# https://developers.google.com/workspace/admin/licensing/v1/how-tos/products
+#
+# sku_id,sku_name,currency,monthly_minor,effective_from
+1010020027,Business Starter,EUR,680,2026-09-23
+1010020028,Business Standard,EUR,1360,2026-09-23
+1010020025,Business Plus,EUR,2110,2026-09-23

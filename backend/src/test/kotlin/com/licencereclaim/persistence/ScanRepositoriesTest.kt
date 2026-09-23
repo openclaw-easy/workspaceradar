@@ -155,4 +155,89 @@ class ScanRepositoriesTest(
 
         assertThat(jobs.find(a.id, job.id)!!.status).isEqualTo(ScanStatus.QUEUED)
     }
+
+    // ---- reusableJob: the quota guard behind POST /api/v1/scans ----
+
+    private fun ScanJobRepository.reusableNow(tenantId: java.util.UUID, thresholdDays: Int = 90) =
+        reusableJob(tenantId, thresholdDays, Instant.now().minusSeconds(1800))
+
+    @Test
+    fun `an in-flight job is reused rather than scanned again`() {
+        val tenant = tenants.create("C-reuse-inflight", "reuse-inflight.test")
+        val job = jobs.create(tenant.id, 90)
+
+        assertThat(jobs.reusableNow(tenant.id)?.id).isEqualTo(job.id)
+
+        jobs.markRosterReady(tenant.id, job.id, seatCount = 2, committedMonthlyMinor = 100, unpricedSeatCount = 0)
+        assertThat(jobs.reusableNow(tenant.id)?.id)
+            .describedAs("ROSTER_READY is still in flight, so still reusable")
+            .isEqualTo(job.id)
+    }
+
+    @Test
+    fun `a different threshold is a different question and is never reused`() {
+        val tenant = tenants.create("C-reuse-threshold", "reuse-threshold.test")
+        jobs.create(tenant.id, 90)
+        assertThat(jobs.reusableNow(tenant.id, thresholdDays = 30)).isNull()
+        assertThat(jobs.reusableNow(tenant.id, thresholdDays = 90)).isNotNull()
+    }
+
+    @Test
+    fun `a failed job is never reused, so a retry actually retries`() {
+        val tenant = tenants.create("C-reuse-failed", "reuse-failed.test")
+        val job = jobs.create(tenant.id, 90)
+        jobs.markFailed(tenant.id, job.id, "SCAN_REJECTED", null)
+
+        assertThat(jobs.find(tenant.id, job.id)!!.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(jobs.reusableNow(tenant.id)).isNull()
+    }
+
+    @Test
+    fun `a complete job inside the window is reused and outside it is not`() {
+        val tenant = tenants.create("C-reuse-window", "reuse-window.test")
+        val job = jobs.create(tenant.id, 90)
+        jobs.markRosterReady(tenant.id, job.id, seatCount = 1, committedMonthlyMinor = 0, unpricedSeatCount = 0)
+        jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16))
+
+        assertThat(jobs.reusableNow(tenant.id)?.id)
+            .describedAs("finished seconds ago -- inside any sane window")
+            .isEqualTo(job.id)
+
+        jobs.backdateStartedAt(job.id, Instant.now().minusSeconds(3600))
+        assertThat(jobs.reusableNow(tenant.id))
+            .describedAs("an hour old, window is 30 minutes -- the tenant earns a fresh scan")
+            .isNull()
+    }
+
+    @Test
+    fun `a partial job is reused -- re-scanning does not bring the missing days back`() {
+        val tenant = tenants.create("C-reuse-partial", "reuse-partial.test")
+        val job = jobs.create(tenant.id, 90)
+        jobs.markRosterReady(tenant.id, job.id, seatCount = 1, committedMonthlyMinor = 0, unpricedSeatCount = 0)
+        jobs.markFinished(tenant.id, job.id, ScanStatus.PARTIAL, LocalDate.of(2026, 9, 16))
+
+        assertThat(jobs.reusableNow(tenant.id)?.id).isEqualTo(job.id)
+    }
+
+    @Test
+    fun `reuse never crosses a tenant boundary`() {
+        val a = tenants.create("C-reuse-a", "reuse-a.test")
+        val b = tenants.create("C-reuse-b", "reuse-b.test")
+        jobs.create(a.id, 90)
+
+        assertThat(jobs.reusableNow(a.id)).isNotNull()
+        assertThat(jobs.reusableNow(b.id))
+            .describedAs("tenant B has no job of its own and must never be handed tenant A's")
+            .isNull()
+    }
+
+    @Test
+    fun `the most recent reusable job wins when a tenant has several`() {
+        val tenant = tenants.create("C-reuse-recent", "reuse-recent.test")
+        val older = jobs.create(tenant.id, 90)
+        jobs.backdateStartedAt(older.id, Instant.now().minusSeconds(600))
+        val newer = jobs.create(tenant.id, 90)
+
+        assertThat(jobs.reusableNow(tenant.id)?.id).isEqualTo(newer.id)
+    }
 }

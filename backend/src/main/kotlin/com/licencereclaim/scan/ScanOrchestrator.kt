@@ -71,6 +71,7 @@ class ScanOrchestrator(
     private val roster: RosterStage,
     private val dormancy: DormancyStage,
     @Qualifier(AsyncConfig.BEAN_NAME) private val executor: TaskExecutor,
+    private val failures: ScanFailureWriter,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -250,14 +251,16 @@ class ScanOrchestrator(
      *    would otherwise leave the job stranded at QUEUED or ROSTER_READY forever while a
      *    caller polls it.
      */
+    /**
+     * Marks this job FAILED and clears its stage-2 rows through [ScanFailureWriter], which does
+     * both in one transaction, marking first. The previous delete-then-mark ordering here had
+     * the same race as the reaper's (README known gap 2): the guarded UPDATE could decline
+     * after the delete had already run, leaving a job that reports success with no evidence
+     * behind it. See [ScanFailureWriter]'s KDoc.
+     */
     private fun failJob(tenant: Tenant, job: ScanJob, errorCode: String, detail: String?) {
         try {
-            results.deleteResults(tenant.id, job.id)
-        } catch (e: Exception) {
-            log.error("failed to clear result rows for scan {} tenant {} before marking failed", job.id, tenant.id, e)
-        }
-        try {
-            jobs.markFailed(tenant.id, job.id, errorCode, detail)
+            failures.failAndClear(tenant.id, job.id, errorCode, detail)
         } catch (e: Exception) {
             log.error(
                 "failed to mark scan {} tenant {} as FAILED ({}) -- job may be stranded",

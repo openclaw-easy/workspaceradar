@@ -163,6 +163,48 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             .query(::map).list()
 
     /**
+     * The most recent job this tenant already has that a new `POST /api/v1/scans` should reuse
+     * instead of starting another full-domain scan, or null when there is none.
+     *
+     * **Why this exists.** `App` POSTs a scan on every mount, so a reload, a second tab or a
+     * back-navigation each used to kick off a fresh scan of the entire domain against Google's
+     * Directory, Reports and Licensing APIs. On a 300-seat tenant that is real quota burn for
+     * an answer the tenant already has.
+     *
+     * **What counts as reusable**, decided here rather than left to each caller:
+     * - **Same [thresholdDays].** A different threshold is a genuinely different question --
+     *   "dormant for 90 days" and "dormant for 30 days" are not the same scan, so a threshold
+     *   change always earns a new one.
+     * - **In flight** ([ScanStatus.QUEUED] or [ScanStatus.ROSTER_READY]) -- the caller should
+     *   poll the run already going, never race a second one against it.
+     * - **Or finished successfully** ([ScanStatus.COMPLETE] or [ScanStatus.PARTIAL]) and
+     *   started no earlier than [notStartedBefore]. A [ScanStatus.PARTIAL] job counts: it is a
+     *   real answer that carries its own degraded-confidence qualifier, and re-scanning does
+     *   not make the Reports API's missing days reappear.
+     * - **Never [ScanStatus.FAILED].** A retry after a failure must actually retry; reusing a
+     *   failure would strand the tenant on it with no way forward but the `force` flag.
+     *
+     * The window bounds both cases, not just the finished one. An in-flight job older than the
+     * window is one [com.licencereclaim.scan.StaleJobReaper] is about to mark
+     * [ScanStatus.FAILED] anyway, and pinning new callers to a job that is already being reaped
+     * would hand them a job id that turns terminal-failed under them.
+     */
+    fun reusableJob(tenantId: UUID, thresholdDays: Int, notStartedBefore: Instant): ScanJob? =
+        jdbc.sql(
+            """$SELECT where tenant_id = ? and threshold_days = ? and started_at >= ?
+                 and status in (?, ?, ?, ?)
+               order by started_at desc limit 1""",
+        ).params(
+            tenantId,
+            thresholdDays,
+            Timestamp.from(notStartedBefore),
+            ScanStatus.QUEUED.name,
+            ScanStatus.ROSTER_READY.name,
+            ScanStatus.COMPLETE.name,
+            ScanStatus.PARTIAL.name,
+        ).query(::map).optional().orElse(null)
+
+    /**
      * Test support only -- same shape as [EvidenceRepository.backdate]: ages a job's
      * `started_at` so [StaleJobReaper][com.licencereclaim.scan.StaleJobReaper] tests can
      * exercise the 30-minute staleness boundary without actually waiting 30 minutes.
@@ -184,7 +226,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      * flip an honestly-completed job to `FAILED`, which is worse than the regression this fix
      * exists for -- destroying a correct result rather than merely failing to protect one.
      */
-    fun markFailed(tenantId: UUID, jobId: UUID, errorCode: String, detail: String?) {
+    fun markFailed(tenantId: UUID, jobId: UUID, errorCode: String, detail: String?): Boolean {
         val updated = jdbc.sql(
             """update scan_job set status = ?, error_code = ?, error_detail = ?, finished_at = now()
                where id = ? and tenant_id = ? and status in (?, ?)""",
@@ -192,6 +234,11 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             ScanStatus.FAILED.name, errorCode, detail, jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
         ).update()
         requireTransitionOrIgnore(tenantId, jobId, updated)
+        // The row count, not just the absence of a throw: `requireTransitionOrIgnore` treats a
+        // lost race as a no-op on purpose (see its KDoc), so "did not throw" says nothing about
+        // whether this job is now FAILED. [ScanFailureWriter] needs that distinction to decide
+        // whether deleting the job's results is safe.
+        return updated > 0
     }
 
     /**

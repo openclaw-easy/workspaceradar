@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
@@ -47,6 +48,7 @@ class ScanOrchestratorTest(
     @Autowired val evidence: EvidenceRepository,
     @Autowired val objectMapper: ObjectMapper,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val failures: ScanFailureWriter,
 ) : PostgresTestBase() {
 
     // @SpyBean rather than @Autowired -- forced to throw in the failJob tests below, the same
@@ -338,6 +340,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
+            failures,
         )
 
         val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
@@ -362,6 +365,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
+            failures,
         )
 
         val job = orchestratorWithRejectingExecutor.start(
@@ -377,14 +381,21 @@ class ScanOrchestratorTest(
     }
 
     /**
-     * [ScanOrchestrator.failJob] is the single path that puts a job into FAILED, and its own
-     * KDoc states the guarantee directly: "if the delete throws, markFailed is still tried".
-     * Forces exactly that with a spy on [results] and drives it through the cheapest real path
-     * to `failJob` -- an empty-usage domain, same as the first test in this class -- and the
-     * job still lands FAILED to prove the second try block genuinely ran.
+     * **Contract changed with [ScanFailureWriter]** (README known gap 2). This test previously
+     * asserted the opposite: that a failing delete still left the job FAILED. That behaviour
+     * produced precisely the state the ordering was supposed to prevent -- a FAILED job with a
+     * complete-looking result set still sitting behind it -- so the guarantee it encoded was
+     * self-contradictory, not merely different.
+     *
+     * The mark and the delete now share one transaction, so a failing delete rolls the mark
+     * back with it and the job is left in flight. That is deliberately the weaker-looking
+     * outcome: an admin polls a little longer and [StaleJobReaper] sweeps the job within
+     * [StaleJobReaper.STALE_AFTER], where the old behaviour left a permanently inconsistent
+     * row that nothing would ever revisit. No exception escapes either way -- `runPipeline`
+     * runs on a background thread nobody is watching.
      */
     @Test
-    fun `failJob still marks the job FAILED when clearing its result rows throws`() {
+    fun `failJob rolls the FAILED mark back rather than stranding a job with orphaned results`() {
         seedPrices()
         val tenant = tenants.create("C-orch-failjob-delete-throws", "orch-failjob-delete-throws.test")
         val empty = FakeGoogleWorkspaceClient(
@@ -397,8 +408,11 @@ class ScanOrchestratorTest(
         assertThatCode { orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY) }.doesNotThrowAnyException()
 
         val job = jobs.latest(tenant.id)!!
-        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
-        assertThat(job.errorCode).isEqualTo("NO_USAGE_DATA")
+        assertThat(job.status)
+            .describedAs("the mark must roll back with the delete, leaving the job for the reaper")
+            .isNotEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isNull()
+        verify(results).deleteResults(tenant.id, job.id)
     }
 
     /**
@@ -407,8 +421,9 @@ class ScanOrchestratorTest(
      * path, runs on a background thread whose default uncaught-exception handling nobody is
      * watching. There is no FAILED end state to assert (the mark genuinely never landed, so
      * the job is left wherever [RosterStage.run] left it -- ROSTER_READY, since that stage
-     * completes before [DormancyStage.run] throws); what this test proves is that both steps
-     * were still attempted and neither exception escaped the call.
+     * completes before [DormancyStage.run] throws); what this test proves is that the mark was
+     * attempted, that the delete was correctly NOT attempted after it threw, and that neither
+     * exception escaped the call.
      */
     @Test
     fun `failJob does not let a failure marking the job FAILED escape the pipeline`() {
@@ -424,8 +439,11 @@ class ScanOrchestratorTest(
         assertThatCode { orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY) }.doesNotThrowAnyException()
 
         val job = jobs.latest(tenant.id)!!
-        verify(results).deleteResults(tenant.id, job.id)
         verify(jobs).markFailed(eq(tenant.id), eq(job.id), eq("NO_USAGE_DATA"), any())
+        // The delete is no longer reached: [ScanFailureWriter] marks first and deletes only
+        // once the guarded UPDATE has claimed the row, so a throwing mark stops the sequence
+        // before any evidence is touched. That ordering is the whole point of gap 2's fix.
+        verify(results, never()).deleteResults(any(), any())
         assertThat(job.status).isNotEqualTo(ScanStatus.FAILED)
     }
 

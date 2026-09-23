@@ -12,6 +12,7 @@ import com.licencereclaim.money.Money
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricedLicence
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -326,5 +327,56 @@ class ScanResultRepositoryTest(
         val tenant = tenants.create("C-no-verdict-seat", "no-verdict-seat.test")
         val seatId = seats.upsertAll(tenant.id, listOf(user("a"))).getValue("a")
         assertThat(results.latestJobIdForSeat(tenant.id, seatId)).isNull()
+    }
+
+    // ---- saveSampleDates (Task 19 fix round 3) ----
+
+    @Test
+    fun `sampled and fetched dates round trip through scan_job`() {
+        val tenant = tenants.create("C-sample-dates-round", "sample-dates-round.test")
+        val job = jobs.create(tenant.id, 90)
+
+        val sampled = listOf(
+            LocalDate.of(2026, 9, 16), LocalDate.of(2026, 8, 17),
+            LocalDate.of(2026, 7, 18), LocalDate.of(2026, 6, 19),
+        )
+        val fetched = sampled - LocalDate.of(2026, 7, 18)
+        results.saveSampleDates(tenant.id, job.id, sampled, fetched)
+
+        val reloaded = jobs.find(tenant.id, job.id)!!
+        assertThat(reloaded.sampledDates).containsExactlyInAnyOrderElementsOf(sampled)
+        assertThat(reloaded.fetchedDates).containsExactlyInAnyOrderElementsOf(fetched)
+    }
+
+    @Test
+    fun `a tenant cannot record sample dates on another tenant's job`() {
+        val a = tenants.create("C-sample-dates-a", "sample-dates-a.test")
+        val b = tenants.create("C-sample-dates-b", "sample-dates-b.test")
+        val job = jobs.create(a.id, 90)
+
+        assertThatThrownBy {
+            results.saveSampleDates(b.id, job.id, listOf(LocalDate.of(2026, 9, 16)), listOf(LocalDate.of(2026, 9, 16)))
+        }.isInstanceOf(TenantMismatchException::class.java)
+
+        assertThat(jobs.find(a.id, job.id)!!.sampledDates).isNull()
+    }
+
+    /** `fetched ⊆ sampled` is what `PARTIAL` means -- see [DormancyEngine][com.licencereclaim.dormancy.DormancyEngine]'s
+     *  own `complete = fetchedDates.containsAll(sampledDates)` check. Guarded here so a future
+     *  second caller of [ScanResultRepository.saveSampleDates] cannot violate that relationship
+     *  silently; today [com.licencereclaim.scan.DormancyStage] is the only caller and always
+     *  passes a subset, but the guard does not depend on that staying true. */
+    @Test
+    fun `saveSampleDates rejects a fetchedDates entry absent from sampledDates`() {
+        val tenant = tenants.create("C-sample-dates-subset", "sample-dates-subset.test")
+        val job = jobs.create(tenant.id, 90)
+        val sampled = listOf(LocalDate.of(2026, 9, 16), LocalDate.of(2026, 8, 17))
+        val fetchedWithExtra = sampled + LocalDate.of(2026, 7, 18)
+
+        assertThatThrownBy { results.saveSampleDates(tenant.id, job.id, sampled, fetchedWithExtra) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+
+        // Rejected before any write -- the row stays untouched, not partially written.
+        assertThat(jobs.find(tenant.id, job.id)!!.sampledDates).isNull()
     }
 }

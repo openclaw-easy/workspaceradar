@@ -17,11 +17,19 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.mock.mockito.SpyBean
 import org.springframework.core.task.TaskExecutor
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.web.client.RestClient
 import java.time.LocalDate
 import java.util.concurrent.RejectedExecutionException
 
@@ -36,12 +44,19 @@ class ScanOrchestratorTest(
     @Autowired val rosterStage: RosterStage,
     @Autowired val dormancyStage: DormancyStage,
     @Autowired val tenants: TenantRepository,
-    @Autowired val jobs: ScanJobRepository,
-    @Autowired val results: ScanResultRepository,
     @Autowired val evidence: EvidenceRepository,
     @Autowired val objectMapper: ObjectMapper,
     @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
+
+    // @SpyBean rather than @Autowired -- forced to throw in the failJob tests below, the same
+    // technique DormancyStageAtomicityTest uses on `results`. Every other test in this class
+    // uses these completely normally; unstubbed, a spy just delegates to the real bean.
+    @SpyBean
+    lateinit var jobs: ScanJobRepository
+
+    @SpyBean
+    lateinit var results: ScanResultRepository
 
     private fun seedPrices() {
         FixtureDomain.listPrices.forEach { price ->
@@ -128,6 +143,27 @@ class ScanOrchestratorTest(
     }
 
     /**
+     * Task 19 fix round 2: a COMPLETE job persists both `scan_job.sampled_dates` and
+     * `fetched_dates`, and they agree with what [ReclamationCalculator] itself computed --
+     * [ReclamationCalculator.sampleDates] for the former, and every one of
+     * [FixtureDomain.sampleDates] for the latter, since nothing was dropped on this run.
+     */
+    @Test
+    fun `a completed scan persists the sampled and fetched dates ReclamationCalculator actually computed`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-sample-dates", "orch-sample-dates.test")
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(job.sampledDates).containsExactlyInAnyOrderElementsOf(
+            ReclamationCalculator.sampleDates(FixtureDomain.SNAPSHOT_DATE, FixtureDomain.THRESHOLD_DAYS),
+        )
+        assertThat(job.fetchedDates).containsExactlyInAnyOrderElementsOf(FixtureDomain.sampleDates)
+    }
+
+    /**
      * The mid-scan window that used to be misleading: between `ROSTER_READY` and stage 2
      * finishing, `savings_line` held every priced licence on the roster (stage 1's committed
      * spend), so a reader polling mid-scan -- which is the whole point of the two-stage paint,
@@ -178,6 +214,16 @@ class ScanOrchestratorTest(
         val verdicts = results.verdicts(tenant.id, job.id)
         assertThat(verdicts).isNotEmpty()
         assertThat(verdicts).anySatisfy { assertThat(it.confidence).isEqualTo(Confidence.DEGRADED) }
+
+        // Task 19 fix round 2: PARTIAL's whole meaning is that fetchedDates fell short of
+        // sampledDates -- asserted here directly against the persisted arrays, not just via
+        // the DEGRADED confidence they produced downstream.
+        assertThat(job.sampledDates).isNotNull()
+        assertThat(job.fetchedDates).isNotNull()
+        assertThat(job.sampledDates).contains(missingDate)
+        assertThat(job.fetchedDates).doesNotContain(missingDate)
+        assertThat(job.sampledDates).containsAll(job.fetchedDates)
+        assertThat(job.fetchedDates!!.size).isLessThan(job.sampledDates!!.size)
     }
 
     @Test
@@ -298,6 +344,89 @@ class ScanOrchestratorTest(
 
         assertThat(job.status).isEqualTo(ScanStatus.FAILED)
         assertThat(job.errorCode).isEqualTo("SCAN_REJECTED")
+    }
+
+    /**
+     * The finding above covers the simpler `start(tenantId, thresholdDays, client)` overload
+     * (used only by tests); [com.licencereclaim.api.ScanController.createScan] calls the OTHER
+     * `start` overload -- the one that builds its own [com.licencereclaim.google.HttpGoogleWorkspaceClient]
+     * via [ScanOrchestrator.buildHttpClient] -- which has its own, separate try/catch around
+     * `executor.execute`. Same guarantee, the actual production entry point. The rejection
+     * fires before [buildHttpClient]'s result is ever used to make a call, so the dummy
+     * [RestClient]/token/customer-id arguments are never exercised.
+     */
+    @Test
+    fun `the real client-building start overload also marks the job SCAN_REJECTED when the executor rejects`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-rejected-real", "orch-rejected-real.test")
+        val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
+        val orchestratorWithRejectingExecutor = ScanOrchestrator(
+            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
+        )
+
+        val job = orchestratorWithRejectingExecutor.start(
+            tenantId = tenant.id,
+            thresholdDays = FixtureDomain.THRESHOLD_DAYS,
+            restClient = RestClient.builder().build(),
+            accessToken = { "unused-token" },
+            customerId = "C00000000",
+        )
+
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("SCAN_REJECTED")
+    }
+
+    /**
+     * [ScanOrchestrator.failJob] is the single path that puts a job into FAILED, and its own
+     * KDoc states the guarantee directly: "if the delete throws, markFailed is still tried".
+     * Forces exactly that with a spy on [results] and drives it through the cheapest real path
+     * to `failJob` -- an empty-usage domain, same as the first test in this class -- and the
+     * job still lands FAILED to prove the second try block genuinely ran.
+     */
+    @Test
+    fun `failJob still marks the job FAILED when clearing its result rows throws`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-failjob-delete-throws", "orch-failjob-delete-throws.test")
+        val empty = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = emptyMap(),
+        )
+        doThrow(RuntimeException("boom -- forced failure clearing result rows"))
+            .whenever(results).deleteResults(any(), any())
+
+        assertThatCode { orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY) }.doesNotThrowAnyException()
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo("NO_USAGE_DATA")
+    }
+
+    /**
+     * The other half of the same guarantee: a failure recording FAILED itself must be logged,
+     * not left to escape [ScanOrchestrator.runPipeline] -- which, on the [ScanOrchestrator.start]
+     * path, runs on a background thread whose default uncaught-exception handling nobody is
+     * watching. There is no FAILED end state to assert (the mark genuinely never landed, so
+     * the job is left wherever [RosterStage.run] left it -- ROSTER_READY, since that stage
+     * completes before [DormancyStage.run] throws); what this test proves is that both steps
+     * were still attempted and neither exception escaped the call.
+     */
+    @Test
+    fun `failJob does not let a failure marking the job FAILED escape the pipeline`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-failjob-mark-throws", "orch-failjob-mark-throws.test")
+        val empty = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = emptyMap(),
+        )
+        doThrow(RuntimeException("boom -- forced failure marking FAILED"))
+            .whenever(jobs).markFailed(any(), any(), any(), any())
+
+        assertThatCode { orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY) }.doesNotThrowAnyException()
+
+        val job = jobs.latest(tenant.id)!!
+        verify(results).deleteResults(tenant.id, job.id)
+        verify(jobs).markFailed(eq(tenant.id), eq(job.id), eq("NO_USAGE_DATA"), any())
+        assertThat(job.status).isNotEqualTo(ScanStatus.FAILED)
     }
 
     private fun countActivity(jobId: java.util.UUID): Int =

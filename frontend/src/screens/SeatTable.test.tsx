@@ -1,0 +1,347 @@
+/**
+ * SeatTable -- the seat-by-seat ledger behind the Dashboard's reconciliation (Task 23 brief).
+ * The four tests below are the brief's exact names; the values inside them are this task's own,
+ * built to exercise the guards the brief calls out: an `UNKNOWN`/unpriced seat is a first-class
+ * row (never hidden), the money column is a "licence cost" (never a "saving" -- CLAUDE.md rule
+ * 2, Batch 2's `monthlyLicenceCost` rename), a partly-priced seat's `unpricedSkuCount` is
+ * visible on its own row, and the envelope's `status`/`snapshotDate` sit above the table even
+ * when the scan is `PARTIAL`.
+ *
+ * The last two tests are Task 24's: `onSelectSeat` is the activation hook `Seats` wires to
+ * `EvidenceDrawer`, and both click and keyboard (Enter/Space) activation are covered, since a
+ * row is reachable but not a native `<button>`.
+ */
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import SeatTable from "./SeatTable";
+import { atRenewalQualifier, degradedEvidenceNote } from "../lib/copy";
+import { ESTIMATE_SOURCE } from "../lib/copy";
+import type { SeatDto, SeatPageDto } from "../api/types";
+
+function seat(overrides: Partial<SeatDto>): SeatDto {
+  return {
+    seatId: "seat-1",
+    primaryEmail: "a.person@example.com",
+    orgUnitPath: "/Sales",
+    state: "DORMANT",
+    confidence: "HIGH",
+    suspended: false,
+    daysInactive: 120,
+    lastActivityAt: "2026-05-20T09:00:00Z",
+    skuIds: ["1010020020"],
+    monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
+    provenance: "LIST_PRICE_ESTIMATE",
+    unpricedSkuCount: 0,
+    ...overrides,
+  };
+}
+
+function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
+  return {
+    jobId: "job-1",
+    status: "COMPLETE",
+    snapshotDate: "2026-09-16",
+    degradedVerdictCount: 0,
+    planType: "FLEXIBLE",
+    renewalDate: null,
+    page: 0,
+    size: 50,
+    totalCount: 1,
+    seats: [seat({})],
+    ...overrides,
+  };
+}
+
+describe("SeatTable", () => {
+  it("shows unknown and unpriced seats as first-class rows, not hidden", () => {
+    const page = seatPage({
+      totalCount: 2,
+      seats: [
+        seat({ seatId: "seat-unknown", primaryEmail: "unknown@example.com", state: "UNKNOWN", monthlyLicenceCost: null, provenance: null }),
+        seat({ seatId: "seat-unpriced", primaryEmail: "unpriced@example.com", state: "DORMANT", unpricedSkuCount: 2 }),
+      ],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByRole("rowheader", { name: "unknown@example.com" })).toBeVisible();
+    expect(screen.getByRole("rowheader", { name: "unpriced@example.com" })).toBeVisible();
+  });
+
+  it("labels the money column as a licence cost, never as a saving", () => {
+    const page = seatPage({});
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByRole("columnheader", { name: /licence cost/i })).toBeVisible();
+    expect(screen.queryByRole("columnheader", { name: /saving/i })).toBeNull();
+  });
+
+  it("flags a seat whose licences are only partly priced", () => {
+    const page = seatPage({
+      seats: [seat({ unpricedSkuCount: 3 })],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByText(/3 skus unpriced/i)).toBeVisible();
+  });
+
+  it("carries the scan's status and snapshot date above the table", () => {
+    const page = seatPage({ status: "PARTIAL", snapshotDate: "2026-09-16" });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByText(/Partial scan/)).toBeVisible();
+    expect(screen.getByText(/16 Sept/)).toBeVisible();
+  });
+
+  it("renders a message rather than an empty table shell when the page has no seats", () => {
+    const page = seatPage({ totalCount: 0, seats: [] });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText(/no seats/i)).toBeVisible();
+  });
+
+  it("never marks an UNKNOWN row with the alert token, only muted styling and an em dash", () => {
+    // Final whole-branch review, critical 2. This test used to assert only that the state
+    // cell's class did NOT match /alert/i and that SOME em dash was on screen -- deleting the
+    // `state === "UNKNOWN"` branch in `stateCellClassName` left both assertions passing, because
+    // the remaining class string contains no "alert" either and the em dash it found came from
+    // the COST column (`monthlyLicenceCost === null`), a different column entirely. Both halves
+    // are now positive and aimed at the cell they belong to.
+    const page = seatPage({
+      seats: [seat({ state: "UNKNOWN", monthlyLicenceCost: null, provenance: null })],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const stateCell = screen.getByText("Unknown");
+    expect(stateCell).toHaveClass("seat-table__state--unknown");
+    expect(stateCell.className).not.toMatch(/alert/i);
+
+    // The em dash belongs to the money column on this row, not to the state column -- assert it
+    // where it actually lives.
+    const row = stateCell.closest("tr") as HTMLElement;
+    const costFigure = row.querySelector(".seat-table__cost-figure") as HTMLElement;
+    expect(costFigure).not.toBeNull();
+    expect(costFigure.textContent).toBe("—");
+    expect(costFigure).toHaveClass("seat-table__cost-figure--incomplete");
+    expect(costFigure.className).not.toMatch(/alert/i);
+  });
+
+  it("carries an accessible description on a LIST_PRICE_ESTIMATE figure -- title and aria-description, not colour or underline alone", () => {
+    // Task 23 fix round, Important 1: `Reconciliation.tsx` establishes this convention (its own
+    // doc comment explains why both attributes are needed -- `aria-description` is ARIA 1.3 and
+    // not reliably announced by every screen reader, so `title` is the fallback, not decoration).
+    // The first pass of this table applied only the visual dotted-underline class and dropped
+    // both attributes.
+    const page = seatPage({
+      seats: [seat({ provenance: "LIST_PRICE_ESTIMATE", monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" } })],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const figure = screen.getByText("12.00");
+    expect(figure).toHaveAttribute("aria-description", ESTIMATE_SOURCE);
+    expect(figure).toHaveAttribute("title", ESTIMATE_SOURCE);
+  });
+
+  it("does not carry the estimate description on an ADMIN_DECLARED (measured) figure", () => {
+    const page = seatPage({
+      seats: [
+        seat({
+          provenance: "ADMIN_DECLARED",
+          monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
+        }),
+      ],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const figure = screen.getByText("12.00");
+    expect(figure).not.toHaveAttribute("aria-description");
+    expect(figure).not.toHaveAttribute("title");
+  });
+
+  it("gives every body row correct table semantics and keyboard reachability", () => {
+    const page = seatPage({});
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const columnHeaders = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(columnHeaders).toEqual([
+      "Seat",
+      "Org unit",
+      "State",
+      "Days inactive",
+      "Last activity",
+      "SKU id",
+      "Licence cost (EUR)",
+    ]);
+
+    const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr");
+    expect(row).not.toBeNull();
+    expect(row).toHaveAttribute("tabindex", "0");
+    expect(row).toHaveAttribute("data-seat-id", "seat-1");
+  });
+
+  it("carries the at-renewal qualifier on the money column under an ANNUAL_COMMITMENT plan", () => {
+    // Final whole-branch review, important 1. `SeatPageDto`'s own KDoc: "an ANNUAL_COMMITMENT
+    // tenant's seat list must not be rendered as a table of money the admin can release this
+    // month." `planType`/`renewalDate` were consumed by nothing here until this fix.
+    const page = seatPage({ planType: "ANNUAL_COMMITMENT", renewalDate: "2027-06-30" });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const header = screen.getByRole("columnheader", { name: /licence cost/i });
+    expect(header).toHaveTextContent(/releasable at renewal/i);
+    expect(header).toHaveTextContent(/30 June 2027/);
+    // Reconciliation's own vocabulary, not a second one invented here.
+    expect(header.textContent).toContain(atRenewalQualifier("2027-06-30"));
+  });
+
+  it("says the renewal date is unknown rather than omitting the qualifier when it has none", () => {
+    const page = seatPage({ planType: "ANNUAL_COMMITMENT", renewalDate: null });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const header = screen.getByRole("columnheader", { name: /licence cost/i });
+    expect(header).toHaveTextContent(/releasable at renewal \(renewal date unknown\)/i);
+  });
+
+  it("leaves the money column unqualified on a FLEXIBLE plan -- there is nothing to defer", () => {
+    const page = seatPage({ planType: "FLEXIBLE", renewalDate: null });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const header = screen.getByRole("columnheader", { name: /licence cost/i });
+    expect(header).toHaveTextContent("Licence cost (EUR)");
+    expect(header).not.toHaveTextContent(/at renewal/i);
+  });
+
+  it("says how many verdicts rest on incomplete evidence on a PARTIAL page", () => {
+    const page = seatPage({ status: "PARTIAL", degradedVerdictCount: 12 });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByText(degradedEvidenceNote(12))).toBeVisible();
+    expect(screen.getByText(/12 seats are judged on incomplete evidence/i)).toBeVisible();
+  });
+
+  it("says it in the singular when exactly one verdict rests on incomplete evidence", () => {
+    const page = seatPage({ status: "PARTIAL", degradedVerdictCount: 1 });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByText(/1 seat is judged on incomplete evidence/i)).toBeVisible();
+    expect(screen.queryByText(/seats are judged/i)).toBeNull();
+  });
+
+  it("says nothing about incomplete evidence on a COMPLETE page", () => {
+    const page = seatPage({ status: "COMPLETE", degradedVerdictCount: 0 });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.queryByText(/incomplete evidence/i)).toBeNull();
+    expect(screen.getByText(/Complete scan/)).toBeVisible();
+  });
+
+  it("renders the scan status as copy, never as the raw wire enum", () => {
+    const page = seatPage({ status: "PARTIAL", degradedVerdictCount: 3 });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const caption = document.querySelector(".seat-table__caption") as HTMLElement;
+    expect(caption).not.toBeNull();
+    expect(caption.textContent).toContain("Partial scan");
+    expect(caption.textContent).not.toMatch(/\bPARTIAL\b/);
+    // The wire value is still carried as data, for anything that needs the enum itself.
+    expect(caption).toHaveAttribute("data-scan-status", "PARTIAL");
+  });
+
+  it("renders each seat's SKU ids, which is where Settings tells the admin to find them", () => {
+    // Final whole-branch review, important 4: the price-override flow (the only route to
+    // ADMIN_DECLARED provenance) tells the admin to take "the SKU id from your seat list", and
+    // this table rendered no SKU id at all.
+    const page = seatPage({
+      totalCount: 2,
+      seats: [
+        seat({ seatId: "seat-a", primaryEmail: "a@example.com", skuIds: ["1010020020", "1010060001"] }),
+        seat({ seatId: "seat-b", primaryEmail: "b@example.com", skuIds: [] }),
+      ],
+    });
+
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByRole("columnheader", { name: "SKU id" })).toBeVisible();
+    expect(screen.getByText("1010020020, 1010060001")).toBeVisible();
+
+    // A seat holding no licence at all gets an em dash, never an empty cell that reads as a
+    // rendering failure.
+    const emptyRow = screen.getByRole("rowheader", { name: "b@example.com" }).closest("tr") as HTMLElement;
+    const skuCell = emptyRow.querySelector(".seat-table__skus") as HTMLElement;
+    expect(skuCell.textContent).toBe("—");
+  });
+
+  it("calls onSelectSeat with the seat's id when its row is clicked", async () => {
+    const page = seatPage({});
+    const onSelectSeat = vi.fn();
+    const user = userEvent.setup();
+
+    render(<SeatTable page={page} currency="EUR" onSelectSeat={onSelectSeat} />);
+
+    const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr");
+    expect(row).not.toBeNull();
+    await user.click(row as HTMLElement);
+
+    expect(onSelectSeat).toHaveBeenCalledWith("seat-1");
+  });
+
+  it("calls onSelectSeat when Enter or Space is pressed on a focused row", async () => {
+    const page = seatPage({});
+    const onSelectSeat = vi.fn();
+    const user = userEvent.setup();
+
+    render(<SeatTable page={page} currency="EUR" onSelectSeat={onSelectSeat} />);
+
+    const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr") as HTMLElement;
+    row.focus();
+    await user.keyboard("{Enter}");
+    expect(onSelectSeat).toHaveBeenCalledWith("seat-1");
+
+    onSelectSeat.mockClear();
+    await user.keyboard(" ");
+    expect(onSelectSeat).toHaveBeenCalledWith("seat-1");
+  });
+
+  it("does nothing at all when a row is activated without onSelectSeat wired up", async () => {
+    // Final whole-branch review, critical 3. This assertion used to be
+    // `await expect(user.click(row)).resolves.not.toThrow()`, which under `.resolves` receives
+    // `undefined` and is therefore satisfied by construction -- it asserted nothing whatsoever.
+    // The real intent is that the table itself never acts on a row: a row is focusable so the
+    // drawer's OWNER (`Seats`) can open from it, but `SeatTable` with no `onSelectSeat` must
+    // neither navigate nor change a single thing it renders.
+    const page = seatPage({});
+    const user = userEvent.setup();
+
+    const { container } = render(<SeatTable page={page} currency="EUR" />);
+
+    const row = screen.getByRole("rowheader", { name: "a.person@example.com" }).closest("tr") as HTMLElement;
+    const before = container.innerHTML;
+    const hrefBefore = window.location.href;
+
+    await user.click(row);
+    row.focus();
+    await user.keyboard("{Enter}");
+
+    expect(container.innerHTML).toBe(before);
+    expect(window.location.href).toBe(hrefBefore);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // And the row is still a plain table row -- it never advertises itself as a control.
+    expect(row.getAttribute("role")).toBeNull();
+  });
+});

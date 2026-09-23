@@ -109,6 +109,11 @@ class DormancyStage(
             verdicts = result.seats.map { it.verdict },
             lines = dormantLicences,
             realisableNow = tenant.planType != PlanType.ANNUAL_COMMITMENT,
+            // Task 19 fix round 3: written inside saveScanResults's own transaction, alongside
+            // the verdicts they describe -- see that method's KDoc for why a separate, later
+            // write (this class's own prior fix round) was a bug.
+            sampledDates = result.sampledDates.toList(),
+            fetchedDates = result.fetchedDates.toList(),
         )
 
         return result

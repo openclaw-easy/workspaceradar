@@ -1,7 +1,10 @@
 package com.licencereclaim.api
 
 import com.licencereclaim.api.dto.JobEvidenceDto
+import com.licencereclaim.api.dto.SampledDateDto
 import com.licencereclaim.api.dto.SeatPageDto
+import com.licencereclaim.api.dto.SeatSignalsDto
+import com.licencereclaim.api.dto.SignalDto
 import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
@@ -11,6 +14,7 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.ReclamationCalculator
 import jakarta.servlet.http.HttpSession
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -110,6 +114,96 @@ class SeatController(
         val rows = evidence.page(tenantId, jobId, limit = pageSize, offset = pageNumber * pageSize).map { it.toDto() }
         return ResponseEntity.ok(
             JobEvidenceDto(seatId = id, jobId = jobId, page = pageNumber, size = pageSize, totalCount = total, rows = rows),
+        )
+    }
+
+    /**
+     * `GET /api/v1/seats/{id}/signals` (Rule 9's evidence drawer, Task 19) -- the full per-seat
+     * activity trail behind [com.licencereclaim.api.dto.SeatSignalsDto]'s verdict summary.
+     * Batch 2 left `seat_activity` write-only; this is what ends that. Same guard order and
+     * job resolution as [evidenceForSeat]: 401 on a stale session, 404 for a seat that does not
+     * belong to this tenant, resolved to the most recent job that actually judged this seat
+     * ([com.licencereclaim.persistence.ScanResultRepository.latestJobIdForSeat]) -- unlike
+     * [evidenceForSeat], a seat with no such job 404s outright rather than serving an empty
+     * body, because [com.licencereclaim.api.dto.SeatSignalsDto.jobId] is not nullable: there is
+     * no verdict to describe without one.
+     *
+     * Reads [com.licencereclaim.persistence.ScanJob.sampledDates] and
+     * [com.licencereclaim.persistence.ScanJob.fetchedDates] -- the facts
+     * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed, persisted by
+     * [com.licencereclaim.persistence.ScanResultRepository.saveSampleDates] inside the same
+     * transaction as the verdicts they describe -- rather than re-deriving or inferring either.
+     * Two separate bugs that approach had, both closed by reading the persisted facts instead:
+     *
+     *  - Re-deriving `sampledDates` from
+     *    [com.licencereclaim.scan.ReclamationCalculator.sampleDates] only stays correct for a
+     *    historical job as long as that formula's constants never change; a later change would
+     *    silently reconstruct a past job's evidence under a different rule than the one that
+     *    actually ran it.
+     *  - Inferring `fetched` from whether
+     *    [com.licencereclaim.persistence.ScanResultRepository.signalsForSeat] returned rows is
+     *    wrong for a seat a fetched report simply said nothing about --
+     *    [com.licencereclaim.google.ActivitySignalMapper.map] skips a signal entirely when
+     *    Google's response omits that parameter key, so such a seat has zero `seat_activity`
+     *    rows for a date the scan genuinely fetched. The old inference rendered that as "never
+     *    fetched" -- a false statement about what the scan did, and the exact sampled/fetched
+     *    conflation this endpoint exists to prevent, returning through a back door.
+     *
+     * Falls back to the old derive/infer behaviour only for a job scanned before this column
+     * existed (`sampledDates`/`fetchedDates` null on [job]) -- the best available approximation
+     * when the real facts were never recorded, not the default path for anything scanned after
+     * this fix. **Named limit, not left implicit:** for such a pre-fix job, this fallback
+     * cannot tell "never checked" apart from "checked, and this report said nothing about this
+     * seat" -- both render `fetched = false` from row presence alone, which is exactly
+     * inference-2's conflation, unavoidable here because the real fact was never recorded for
+     * that job. Any job scanned after this fix does not have this limitation: `fetched` comes
+     * from [com.licencereclaim.persistence.ScanJob.fetchedDates] directly, so the two cases are
+     * always distinguishable.
+     *
+     * Every sampled date is rendered as one [com.licencereclaim.api.dto.SampledDateDto]: an
+     * EMPTY `signals` list when `fetched = false`, a non-empty one otherwise -- the two cases
+     * are different shapes, never collapsed into one flag or one fabricated placeholder value
+     * (see that type's KDoc for why an earlier, rejected version of this endpoint got that
+     * wrong). `.sorted()` re-orders [com.licencereclaim.persistence.ScanJob.sampledDates] (or
+     * the derived fallback) to oldest-first -- see
+     * [com.licencereclaim.api.dto.SeatSignalsDto.sampledDates]'s KDoc for why.
+     */
+    @GetMapping("/api/v1/seats/{id}/signals")
+    fun signalsForSeat(@PathVariable id: UUID, session: HttpSession): ResponseEntity<SeatSignalsDto> {
+        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        val seat = seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
+
+        val jobId = results.latestJobIdForSeat(tenantId, id) ?: return ResponseEntity.notFound().build()
+        val job = jobs.find(tenantId, jobId) ?: return ResponseEntity.notFound().build()
+        val snapshotDate = job.usageSnapshotDate ?: return ResponseEntity.notFound().build()
+        val verdict = results.verdicts(tenantId, jobId).firstOrNull { it.seatId == id }
+            ?: return ResponseEntity.notFound().build()
+
+        val rowsByDate = results.signalsForSeat(tenantId, id, jobId).groupBy { it.reportDate }
+        val sampledDatesOldestFirst =
+            (job.sampledDates ?: ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays)).sorted()
+        val fetchedDatesSet = job.fetchedDates?.toSet() ?: rowsByDate.keys
+        val sampledDates = sampledDatesOldestFirst.map { date ->
+            SampledDateDto(
+                reportDate = date,
+                fetched = date in fetchedDatesSet,
+                signals = rowsByDate[date].orEmpty().map { SignalDto(it.signalKey, it.lastActiveAt) },
+            )
+        }
+
+        return ResponseEntity.ok(
+            SeatSignalsDto(
+                seatId = id,
+                jobId = jobId,
+                primaryEmail = seat.primaryEmail,
+                state = verdict.state,
+                confidence = verdict.confidence,
+                daysInactive = verdict.daysInactive,
+                lastActivityAt = verdict.lastActivityAt,
+                determiningSignal = verdict.determiningSignal,
+                sampledDates = sampledDates,
+            ),
         )
     }
 }

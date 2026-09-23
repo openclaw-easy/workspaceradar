@@ -1,0 +1,179 @@
+/**
+ * Seats -- the fourth screen (Task 23, batch-3 plan). `Dashboard` shows the headline
+ * reconciliation; this is the seat-by-seat ledger behind it, fetching one page of
+ * `GET /api/v1/scans/{id}/seats` at a time and handing it to `SeatTable`, the same split
+ * `Dashboard`/`Reconciliation` use: this component owns fetching, filtering and paging; the
+ * table owns rendering the page it is given.
+ *
+ * `jobId` is a required prop rather than self-creating the way `Dashboard` can: Task 23's
+ * ruling on the batch-3 brief lifts job creation to `App`, so both screens the admin can reach
+ * from the nav switch always look at the same scan. `Dashboard`'s own self-creating fallback is
+ * untouched -- it still exists for the case where nothing has created a job yet at all, which is
+ * exactly the case `App` now covers once for both screens instead of leaving `Dashboard` to do
+ * it alone.
+ *
+ * Rule 8 (CLAUDE.md, "we read; we do not delete"): nothing on this screen or in `SeatTable`
+ * removes, suspends, or bulk-selects anything. There is no checkbox column.
+ *
+ * Task 24 adds the evidence drawer: activating a row (click, Enter, or Space, via `SeatTable`'s
+ * `onSelectSeat`) sets `selectedSeatId`, and the drawer is rendered conditionally on that id being
+ * non-null -- mounting/unmounting it, rather than an internal `open` flag, is what lets
+ * `EvidenceDrawer`'s own mount-time `document.activeElement` capture always see the row that was
+ * just activated. Closing it (`onClose`) clears the id, unmounting the drawer and, per its own
+ * focus-restore contract, handing focus back to that row.
+ */
+import { useEffect, useState } from "react";
+import { fetchJson } from "../api/client";
+import type { Currency, DormancyState, SeatPageDto } from "../api/types";
+import EvidenceDrawer from "./EvidenceDrawer";
+import SeatTable from "./SeatTable";
+import "./Seats.css";
+
+export interface SeatsProps {
+  jobId: string;
+  /** The tenant's own currency (`SessionDto.currency`) -- see `SeatTable`'s doc comment for why
+   *  this is threaded all the way down rather than assumed. */
+  sessionCurrency: Currency;
+}
+
+const PAGE_SIZE = 50;
+
+type StateFilterValue = DormancyState | "";
+
+const STATE_OPTIONS: Array<{ value: StateFilterValue; label: string }> = [
+  { value: "", label: "All" },
+  { value: "DORMANT", label: "Dormant" },
+  { value: "ACTIVE", label: "Active" },
+  { value: "UNKNOWN", label: "Unknown" },
+];
+
+type SeatsError = "unauthenticated" | "notFound" | "scanFailed" | "error" | null;
+
+function buildSeatsUrl(jobId: string, page: number, size: number, state: StateFilterValue): string {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (state !== "") params.set("state", state);
+  return `/api/v1/scans/${jobId}/seats?${params.toString()}`;
+}
+
+function noticeFor(error: SeatsError): string {
+  switch (error) {
+    case "unauthenticated":
+      return "Your session expired. Reconnect to see the seat list.";
+    case "notFound":
+      return "We can't find that scan any more. Reload the page to start a new one.";
+    case "scanFailed":
+      return "This scan didn't finish, so there's no seat list to show.";
+    default:
+      return "We couldn't load the seat list. Reload to try again.";
+  }
+}
+
+function Seats({ jobId, sessionCurrency }: SeatsProps) {
+  // The page we ask for. Rendering (the "Page X of Y" text, the Previous/Next disabled state)
+  // trusts `data.page` -- the server's own echo of the page it actually returned, after its own
+  // clamping (`SeatController.normalizedPage`) -- rather than this local request value, so the
+  // two can never silently drift the way `useScanPoll` avoids trusting anything but its own last
+  // fetched `ScanStatusDto`.
+  const [requestedPage, setRequestedPage] = useState(0);
+  const [stateFilter, setStateFilter] = useState<StateFilterValue>("");
+  const [data, setData] = useState<SeatPageDto | null>(null);
+  const [error, setError] = useState<SeatsError>(null);
+  const [selectedSeatId, setSelectedSeatId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    // `setError` is only ever called from inside this async continuation, never synchronously
+    // at the top of the effect -- clearing it eagerly on every dependency change would fire a
+    // second render before the fetch has even started, for no visible benefit (the "loading"
+    // paragraph below already covers that gap while `data` is stale from a previous page/filter).
+    fetchJson<SeatPageDto>(buildSeatsUrl(jobId, requestedPage, PAGE_SIZE, stateFilter)).then((result) => {
+      if (cancelled) return;
+      if (result.kind === "ok" && result.value) {
+        setData(result.value);
+        setError(null);
+        return;
+      }
+      if (result.kind === "unauthenticated" || result.kind === "notFound" || result.kind === "scanFailed") {
+        setError(result.kind);
+        return;
+      }
+      setError("error");
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, requestedPage, stateFilter]);
+
+  function handleStateFilterChange(next: StateFilterValue) {
+    setStateFilter(next);
+    setRequestedPage(0);
+  }
+
+  const currentPage = data?.page ?? requestedPage;
+  const totalPages = data ? Math.max(1, Math.ceil(data.totalCount / data.size)) : 1;
+
+  return (
+    <main className="seats">
+      <h1 className="seats__heading">Seats</h1>
+
+      <div className="seats__filter">
+        <label htmlFor="seats-state-filter">Show</label>
+        <select
+          id="seats-state-filter"
+          value={stateFilter}
+          onChange={(event) => handleStateFilterChange(event.target.value as StateFilterValue)}
+        >
+          {STATE_OPTIONS.map((option) => (
+            <option key={option.value || "ALL"} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {error && (
+        <p className="seats__notice" role="alert">
+          {noticeFor(error)}
+        </p>
+      )}
+
+      {!error && data === null && <p className="seats__notice">Loading seats…</p>}
+
+      {!error && data !== null && (
+        <>
+          <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} />
+
+          {selectedSeatId !== null && (
+            <EvidenceDrawer seatId={selectedSeatId} onClose={() => setSelectedSeatId(null)} />
+          )}
+
+          {totalPages > 1 && (
+            <nav className="seats__pagination" aria-label="Seats pages">
+              <button
+                type="button"
+                onClick={() => setRequestedPage(currentPage - 1)}
+                disabled={currentPage === 0}
+              >
+                Previous
+              </button>
+              <span className="seats__pagination-status">
+                Page {currentPage + 1} of {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setRequestedPage(currentPage + 1)}
+                disabled={currentPage >= totalPages - 1}
+              >
+                Next
+              </button>
+            </nav>
+          )}
+        </>
+      )}
+    </main>
+  );
+}
+
+export default Seats;

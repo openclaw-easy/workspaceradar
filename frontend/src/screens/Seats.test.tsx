@@ -1,0 +1,282 @@
+/**
+ * Seats -- the container that fetches one page of `GET /api/v1/scans/{id}/seats` at a time and
+ * hands it to `SeatTable` (Task 23 brief). Covers the edge cases the brief calls out beyond
+ * `SeatTable`'s own rendering tests: the `state` filter changing the request, and pagination
+ * boundaries (first page, last page, a single page where paging controls would mislead).
+ *
+ * The last test is Task 24's wiring proof: activating a row opens `EvidenceDrawer` for that
+ * seat, and closing it (Escape) hands focus back to the row -- `EvidenceDrawer`'s own test file
+ * covers the drawer's content and focus-trap behaviour in isolation; this only proves the two
+ * are actually connected end to end.
+ */
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Seats from "./Seats";
+import type { SeatPageDto } from "../api/types";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function emptyResponse(status: number): Response {
+  return new Response(null, { status });
+}
+
+function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
+  return {
+    jobId: "job-1",
+    status: "COMPLETE",
+    snapshotDate: "2026-09-16",
+    degradedVerdictCount: 0,
+    planType: "FLEXIBLE",
+    renewalDate: null,
+    page: 0,
+    size: 50,
+    totalCount: 1,
+    seats: [
+      {
+        seatId: "seat-1",
+        primaryEmail: "a.person@example.com",
+        orgUnitPath: "/Sales",
+        state: "DORMANT",
+        confidence: "HIGH",
+        suspended: false,
+        daysInactive: 120,
+        lastActivityAt: "2026-05-20T09:00:00Z",
+        skuIds: ["1010020020"],
+        monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
+        provenance: "LIST_PRICE_ESTIMATE",
+        unpricedSkuCount: 0,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("Seats", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("fetches the first page for the given job on mount", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({})));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("rowheader", { name: "a.person@example.com" })).toBeVisible();
+    const calledUrl = vi.mocked(fetch).mock.calls[0][0] as string;
+    expect(calledUrl).toContain("/api/v1/scans/job-1/seats");
+    expect(calledUrl).toContain("page=0");
+    expect(calledUrl).toContain("size=50");
+  });
+
+  it("changes the request when the state filter changes, resetting an already-advanced page back to 0", async () => {
+    // Task 23 fix round, Important 2: the first version of this test started at page 0 and
+    // never advanced, so it passed identically whether or not `handleStateFilterChange` actually
+    // reset the page -- the assertion could not distinguish "reset happened" from "was already
+    // 0". This version moves to page 1 first (via a real Next click, echoed back by the mock the
+    // same way the real server echoes `page` post-clamping), confirms that request really did
+    // carry `page=1`, and only then changes the filter and asserts the reset back to `page=0`.
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const requestedPage = Number(new URL(url, "http://localhost").searchParams.get("page") ?? "0");
+      return jsonResponse(200, seatPage({ page: requestedPage, size: 1, totalCount: 3 }));
+    });
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await screen.findByText(/page 2 of 3/i);
+
+    const midUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(midUrl).toContain("page=1");
+
+    await user.selectOptions(screen.getByLabelText(/show/i), "DORMANT");
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("state=DORMANT");
+    expect(lastUrl).toContain("page=0");
+  });
+
+  it("hides pagination controls entirely when everything fits on one page", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 0, size: 50, totalCount: 1 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    expect(screen.queryByRole("navigation", { name: /seats pages/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /previous/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
+  });
+
+  it("disables Previous on the first page of a multi-page result, without hiding Next", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 0, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    expect(screen.getByRole("button", { name: /previous/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /next/i })).toBeEnabled();
+    expect(screen.getByText(/page 1 of 3/i)).toBeVisible();
+  });
+
+  it("disables Next on the last page of a multi-page result, without hiding Previous", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 2, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    expect(screen.getByRole("button", { name: /next/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /previous/i })).toBeEnabled();
+    expect(screen.getByText(/page 3 of 3/i)).toBeVisible();
+  });
+
+  it("requests the previous page when Previous is clicked", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ page: 1, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /previous/i }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("page=0");
+  });
+
+  it("requests the next page when Next is clicked", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ page: 0, size: 1, totalCount: 3 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /next/i }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("page=1");
+  });
+
+  it("shows a notice rather than a blank screen when the seats request fails", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
+  });
+
+  /**
+   * `noticeFor` carries four distinct messages, but only the generic `error` default case
+   * (the test above) was ever exercised -- the other three are real, differently-worded copy
+   * (the same discipline `Dashboard`'s own state handling gets) that no test verified actually
+   * renders for the status code it names.
+   */
+  it("shows the session-expired notice, not the generic one, on a 401", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/session expired/i);
+  });
+
+  it("shows the scan-vanished notice, not the generic one, on a 404", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(404));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't find that scan/i);
+  });
+
+  it("shows the scan-failed notice, not the generic one, on a 409", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { errorCode: "NO_USAGE_DATA" }));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/didn't finish/i);
+  });
+
+  it("opens the evidence drawer for a row and returns focus to it on close", async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/seats?")) return jsonResponse(200, seatPage({}));
+      if (url.includes("/signals")) {
+        return jsonResponse(200, {
+          seatId: "seat-1",
+          jobId: "job-1",
+          primaryEmail: "a.person@example.com",
+          state: "DORMANT",
+          confidence: "HIGH",
+          daysInactive: 120,
+          lastActivityAt: "2026-05-20T09:00:00Z",
+          determiningSignal: "gmail:timestamp_last_interaction",
+          sampledDates: [],
+        });
+      }
+      if (url.includes("/evidence")) {
+        return jsonResponse(200, { seatId: "seat-1", jobId: null, page: 0, size: 20, totalCount: 0, rows: [] });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    const row = await screen.findByRole("rowheader", { name: "a.person@example.com" });
+    const rowElement = row.closest("tr") as HTMLElement;
+    await user.click(rowElement);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toBeVisible();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rowElement).toHaveFocus();
+  });
+});

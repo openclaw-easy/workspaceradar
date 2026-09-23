@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test
 class OAuthScopeTest {
 
     @Test
-    fun `requests exactly the four sensitive scopes and no restricted scope`() {
+    fun `requests exactly the six sensitive scopes and no restricted scope`() {
         assertThat(GoogleOAuthService.SCOPES).containsExactlyInAnyOrder(
             "https://www.googleapis.com/auth/admin.directory.user.readonly",
             "https://www.googleapis.com/auth/admin.reports.usage.readonly",

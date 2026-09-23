@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.Date
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
@@ -42,6 +43,31 @@ data class ScanJob(
     val seatCount: Int?,
     val committedMonthlyMinor: Long?,
     val unpricedSeatCount: Int?,
+    /**
+     * The facts [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed
+     * for this job -- every date it intended to sample, and every one of those it actually
+     * fetched. Written once by
+     * [com.licencereclaim.persistence.ScanResultRepository.saveSampleDates], called from
+     * [com.licencereclaim.persistence.ScanResultRepository.saveScanResults] in the same
+     * transaction as the verdicts they describe (Task 19 fix round 3 -- an earlier round wrote
+     * these from a separate, later `ScanJobRepository` mutator, which left a window where a
+     * request could observe committed verdicts sitting behind still-null date columns; see
+     * `saveScanResults`'s own KDoc). Null until then -- QUEUED/ROSTER_READY, a job that never
+     * reached stage 2, or (Task 15) a job stage 2 failed on, whose result rows were deleted.
+     *
+     * `GET /api/v1/seats/{id}/signals` ([com.licencereclaim.api.SeatController.signalsForSeat])
+     * reads these instead of re-deriving [sampledDates] from
+     * [com.licencereclaim.scan.ReclamationCalculator.sampleDates] (which only stays correct
+     * for a historical job as long as that formula never changes) or inferring [fetchedDates]
+     * from `seat_activity` row presence (which is wrong for a seat a fetched report simply
+     * said nothing about). For a job scanned before this column existed, both are null and
+     * that endpoint falls back to the old derive/infer behaviour -- an honest limit worth
+     * naming directly: for such a job, "never checked" and "checked but this report said
+     * nothing about this seat" are genuinely indistinguishable from the persisted data alone,
+     * not merely unlabelled. See that handler's own KDoc.
+     */
+    val sampledDates: List<LocalDate>?,
+    val fetchedDates: List<LocalDate>?,
 )
 
 /**
@@ -203,12 +229,27 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         seatCount = rs.getInt("seat_count").let { if (rs.wasNull()) null else it },
         committedMonthlyMinor = rs.getLong("committed_monthly_minor").let { if (rs.wasNull()) null else it },
         unpricedSeatCount = rs.getInt("unpriced_seat_count").let { if (rs.wasNull()) null else it },
+        sampledDates = readDateArray(rs, "sampled_dates"),
+        fetchedDates = readDateArray(rs, "fetched_dates"),
     )
+
+    /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
+     *  when the column itself is null (see [ScanJob.sampledDates]/[ScanJob.fetchedDates]'s own
+     *  KDoc for when that is). [java.sql.Array.getArray] hands back `Array<java.sql.Date>` for
+     *  a `date[]` column, mirroring [Date.valueOf] used to write it in
+     *  [com.licencereclaim.persistence.ScanResultRepository.saveSampleDates]. */
+    private fun readDateArray(rs: java.sql.ResultSet, column: String): List<LocalDate>? {
+        val array = rs.getArray(column) ?: return null
+        @Suppress("UNCHECKED_CAST")
+        val elements = array.array as Array<Date>
+        return elements.map { it.toLocalDate() }
+    }
 
     private companion object {
         const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
                                      threshold_days, error_code,
-                                     seat_count, committed_monthly_minor, unpriced_seat_count
+                                     seat_count, committed_monthly_minor, unpriced_seat_count,
+                                     sampled_dates, fetched_dates
                               from scan_job"""
     }
 }

@@ -1,0 +1,39 @@
+/*
+ * The nav switch between screens (Task 23's ruling: Dashboard/Seats, Task 25 adds Settings to
+ * the same switch). Deliberately plain -- two buttons, no icons, no active-tab underline
+ * animation. All colour and spacing values come from `src/styles/tokens.css`.
+ */
+
+.app__nav {
+  display: flex;
+  gap: var(--step-0);
+  align-items: center;
+  max-inline-size: var(--measure);
+  margin-inline: auto;
+  padding-block-start: var(--step-1);
+  padding-inline: var(--step-0);
+  border-block-end: 1px solid var(--hairline);
+}
+
+.app__nav button {
+  background: none;
+  border: none;
+  padding-block: 0.75em;
+  padding-inline: 0;
+  color: var(--ink-muted);
+  font-weight: 500;
+  cursor: pointer;
+  border-block-end: 2px solid transparent;
+}
+
+.app__nav button[aria-current="page"] {
+  color: var(--ink);
+  border-block-end-color: var(--accent);
+}
+
+.app__notice-page {
+  max-inline-size: var(--measure);
+  margin-inline: auto;
+  padding-block: var(--step-3) var(--step-2);
+  padding-inline: var(--step-0);
+}

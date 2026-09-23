@@ -1,0 +1,160 @@
+/*
+ * EvidenceDrawer -- Rule 9's surface (Task 24). A right-edge panel over the Seats ledger, not a
+ * full-page takeover: the evidence is a detail on one row, not a new screen. Same restrained
+ * register as the rest of this app -- one hairline border, no card-shadow flourish, all colour
+ * and spacing from `src/styles/tokens.css`. `base.css`'s global `prefers-reduced-motion` block
+ * already collapses any transition declared here, so no separate query is needed in this file.
+ */
+
+.evidence-drawer__backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 200;
+}
+
+.evidence-drawer {
+  background: var(--surface);
+  color: var(--ink);
+  border-inline-start: 1px solid var(--hairline);
+  block-size: 100%;
+  inline-size: min(32rem, 92vw);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--step-1);
+}
+
+/* The dialog container itself is a focus container, not an interactive control -- its first
+   real focusable descendant (the Close button) carries the visible ring instead. */
+.evidence-drawer:focus-visible {
+  outline: none;
+}
+
+.evidence-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  margin-block-end: var(--step-1);
+}
+
+.evidence-drawer__heading {
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+.evidence-drawer__close {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: 0.25em;
+  padding-block: 0.35em;
+  padding-inline: 0.75em;
+  cursor: pointer;
+}
+
+.evidence-drawer__seat {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  margin-block-end: var(--step-1);
+}
+
+.evidence-drawer__notice {
+  color: var(--ink-muted);
+}
+
+.evidence-drawer__summary dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35em 0.75em;
+  margin-block-end: var(--step-1);
+}
+
+.evidence-drawer__summary-row {
+  display: contents;
+}
+
+.evidence-drawer__summary dt {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.evidence-drawer__summary dd {
+  margin: 0;
+}
+
+.evidence-drawer__signals,
+.evidence-drawer__evidence {
+  margin-block-start: var(--step-1);
+  padding-block-start: var(--step-1);
+  border-block-start: 1px solid var(--hairline);
+}
+
+.evidence-drawer__signals h3,
+.evidence-drawer__evidence h3 {
+  font-size: var(--step-0);
+  font-weight: 600;
+  margin-block-end: 0.5em;
+}
+
+.evidence-drawer__date {
+  margin-block-end: 0.85em;
+}
+
+.evidence-drawer__date-heading {
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+/* Both an unfetched date and a fetched-but-empty date read as incomplete, not bad -- muted ink
+   only, same CLAUDE.md rule 3 convention `SeatTable`/`Reconciliation` already use. Never the
+   `--alert` token here: a missing report is evidence of a gap, not a failure this row caused. */
+.evidence-drawer__date-unfetched,
+.evidence-drawer__date-empty {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.evidence-drawer__signal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15em;
+}
+
+.evidence-drawer__signal {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  font-size: var(--step--1);
+}
+
+.evidence-drawer__signal-key {
+  color: var(--ink-muted);
+}
+
+.evidence-drawer__evidence-count {
+  font-size: var(--step--1);
+  margin-block-end: 0.5em;
+}
+
+.evidence-drawer__evidence-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
+  margin-block-end: 0.75em;
+}
+
+.evidence-drawer__evidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+}
+
+.evidence-drawer__evidence-link {
+  display: inline-block;
+  color: var(--accent);
+}

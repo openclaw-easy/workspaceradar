@@ -87,6 +87,24 @@ class ScanRepositoriesTest(
         assertThat(prices.overrides(tenant.id)["sku"]?.monthlyPrice).isEqualTo(Money(1000, Currency.EUR))
     }
 
+    /**
+     * Task 19 fix round 3: `scan_job.sampled_dates`/`fetched_dates` are null until
+     * [ScanResultRepository.saveSampleDates] writes them, inside the same transaction as the
+     * verdicts they describe -- see that method's KDoc, and
+     * [com.licencereclaim.scan.DormancyStageAtomicityTest] for the round-trip and atomicity
+     * coverage now that the write lives there rather than on this repository. An earlier round
+     * of this fix put a `ScanJobRepository.saveSampleDates` mutator here, as a second, later,
+     * independent commit -- removed, not deprecated, once that was identified as reopening the
+     * exact bug this task closes (see the task report's fix-3 section).
+     */
+    @Test
+    fun `sampled and fetched dates are null until a scan actually records them`() {
+        val tenant = tenants.create("C-sample-dates", "sample-dates.test")
+        val job = jobs.create(tenant.id, 90)
+        assertThat(job.sampledDates).isNull()
+        assertThat(job.fetchedDates).isNull()
+    }
+
     @Test
     fun `job status transitions are recorded`() {
         val tenant = tenants.create("C-status", "status.test")

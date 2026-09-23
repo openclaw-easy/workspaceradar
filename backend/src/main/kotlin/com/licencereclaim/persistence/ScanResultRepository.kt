@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.sql.Date
 import java.sql.Timestamp
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -125,30 +126,44 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
 
     /**
      * The single transactional boundary for all of stage 2's writes ([saveActivity],
-     * [saveVerdicts], [saveSavingsLines]): either all three commit, or none do (Task 15 fix
-     * round 3, finding 2 -- corrected round 2's mistake of putting this boundary on
-     * `DormancyStage.run` instead, which pinned a pooled DB connection open for the entire
-     * Google fetch that method also performs; a scan's HTTP round trips can run tens of
+     * [saveVerdicts], [saveSavingsLines], [saveSampleDates]): either all four commit, or none
+     * do (Task 15 fix round 3, finding 2 -- corrected round 2's mistake of putting this
+     * boundary on `DormancyStage.run` instead, which pinned a pooled DB connection open for the
+     * entire Google fetch that method also performs; a scan's HTTP round trips can run tens of
      * seconds, and with HikariCP's default pool of 10, ten concurrent scans would exhaust the
      * pool and block every other request in the application behind them -- including the
      * status polling the two-stage paint depends on).
      *
+     * [sampledDates]/[fetchedDates] joined this call in Task 19 fix round 3. An earlier round
+     * of that fix wrote them via a separate `ScanJobRepository` mutator, called from
+     * `ScanOrchestrator` *after* this method had already committed -- a second, later,
+     * independent transaction. That reopened the exact bug the fix was meant to close, in a
+     * narrower window: `GET /api/v1/seats/{id}/signals` resolves a seat's job purely by
+     * whether a `dormancy_verdict` row exists (see
+     * [com.licencereclaim.persistence.ScanResultRepository.latestJobIdForSeat]), not by status
+     * -- so a request landing between the two commits saw committed verdicts sitting behind
+     * still-null date columns, silently took the pre-fix fallback, and re-inferred `fetched`
+     * from row presence for that request. Folding the write into this same transaction removes
+     * that window entirely: the dates are part of what stage 2 learned, exactly as much as the
+     * verdicts they describe, so they commit or roll back with them.
+     *
      * This method is the transactional entry point; [saveActivity]/[saveVerdicts]/
-     * [saveSavingsLines] each still carry their own `@Transactional`, but Spring's default
-     * `REQUIRED` propagation means a call arriving already inside a transaction (as these do,
-     * called from here) joins it rather than starting a new one -- so calling all three from
-     * this method produces exactly one physical transaction, not three. That only holds
-     * because Spring's transactional advice is a proxy around the *bean*: a call from outside
-     * this class into `saveScanResults` goes through the proxy and opens the transaction;
-     * calls this method then makes to `saveActivity` etc. are plain Kotlin method calls on
-     * `this` (self-invocation), which never go through the proxy and would normally bypass
-     * transactional advice entirely -- they only participate here because the OUTER call
-     * already opened a transaction before reaching them, and JDBC operations join whatever
-     * transaction is already active on the current thread regardless of how they were invoked.
-     * [DormancyStageAtomicityTest] proves this empirically: it stubs [saveSavingsLines] to
-     * throw and asserts the job ends up with zero rows in all three tables, which is only
-     * possible if the transaction opened by this method's own annotation is what's rolling
-     * everything back.
+     * [saveSavingsLines]/[saveSampleDates] each still carry their own `@Transactional`, but
+     * Spring's default `REQUIRED` propagation means a call arriving already inside a
+     * transaction (as these do, called from here) joins it rather than starting a new one --
+     * so calling all four from this method produces exactly one physical transaction, not
+     * four. That only holds because Spring's transactional advice is a proxy around the
+     * *bean*: a call from outside this class into `saveScanResults` goes through the proxy and
+     * opens the transaction; calls this method then makes to `saveActivity` etc. are plain
+     * Kotlin method calls on `this` (self-invocation), which never go through the proxy and
+     * would normally bypass transactional advice entirely -- they only participate here
+     * because the OUTER call already opened a transaction before reaching them, and JDBC
+     * operations join whatever transaction is already active on the current thread regardless
+     * of how they were invoked. [DormancyStageAtomicityTest] proves this empirically: it stubs
+     * [saveSavingsLines] (and, since fix round 3, [saveSampleDates]) to throw and asserts the
+     * job ends up with zero rows across every table this method writes, which is only possible
+     * if the transaction opened by this method's own annotation is what's rolling everything
+     * back.
      */
     @Transactional
     fun saveScanResults(
@@ -158,10 +173,60 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         verdicts: List<DormancyVerdict>,
         lines: List<PricedLicence>,
         realisableNow: Boolean,
+        sampledDates: List<LocalDate>,
+        fetchedDates: List<LocalDate>,
     ) {
         saveActivity(tenantId, jobId, signalsBySeat)
         saveVerdicts(tenantId, jobId, verdicts)
         saveSavingsLines(tenantId, jobId, lines, realisableNow)
+        saveSampleDates(tenantId, jobId, sampledDates, fetchedDates)
+    }
+
+    /**
+     * Task 19 fix round 3: persists the facts
+     * [com.licencereclaim.scan.ReclamationCalculator.calculate] actually computed for this job
+     * -- every date it intended to sample, and every one of those it actually fetched. Called
+     * last from [saveScanResults], inside that method's transaction, deliberately -- see
+     * [saveScanResults]'s own KDoc for why an earlier version calling this from a separate,
+     * later transaction was a bug, not a simplification.
+     *
+     * `GET /api/v1/seats/{id}/signals` ([com.licencereclaim.api.SeatController.signalsForSeat])
+     * reads these instead of re-deriving [sampledDates] from
+     * [com.licencereclaim.scan.ReclamationCalculator.sampleDates] (which only stays correct
+     * for a historical job as long as that formula never changes) or inferring [fetchedDates]
+     * from `seat_activity` row presence (which is wrong for a seat a fetched report simply
+     * said nothing about).
+     *
+     * [require] guards the one invariant this data must hold -- `fetchedDates` is always a
+     * subset of `sampledDates`; that containment *is* what
+     * [com.licencereclaim.persistence.ScanStatus.PARTIAL] means (see
+     * [com.licencereclaim.dormancy.DormancyEngine]'s own `fetchedDates.containsAll(sampledDates)`
+     * check). It holds today only because [com.licencereclaim.scan.DormancyStage] is this
+     * method's one caller and always passes a subset; the guard exists so a future second
+     * caller cannot violate it silently.
+     *
+     * Carries no status predicate of its own (unlike [markFinished][ScanJobRepository.markFinished]/
+     * [markRosterReady][ScanJobRepository.markRosterReady]/[markFailed][ScanJobRepository.markFailed]
+     * on [ScanJobRepository]) because it only ever needs to happen once, as part of
+     * [saveScanResults], with no lost-race case to ignore the way a status transition has. An
+     * affected-row count other than 1 is therefore unambiguous -- the row does not belong to
+     * [tenantId] at all -- so this throws [TenantMismatchException] directly.
+     */
+    @Transactional
+    fun saveSampleDates(tenantId: UUID, jobId: UUID, sampledDates: List<LocalDate>, fetchedDates: List<LocalDate>) {
+        require(sampledDates.containsAll(fetchedDates)) {
+            "fetchedDates must be a subset of sampledDates -- fetchedDates contained " +
+                "${fetchedDates - sampledDates.toSet()} which sampledDates did not"
+        }
+        val updated = jdbc.sql(
+            """update scan_job set sampled_dates = ?, fetched_dates = ?
+               where id = ? and tenant_id = ?""",
+        ).params(
+            sampledDates.map(Date::valueOf).toTypedArray(),
+            fetchedDates.map(Date::valueOf).toTypedArray(),
+            jobId, tenantId,
+        ).update()
+        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
 
     /**
@@ -221,6 +286,56 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 skuId = rs.getString("sku_id"),
                 monthlyAmount = minor?.let { Money(it, Currency.valueOf(rs.getString("currency").trim())) },
                 provenance = PriceProvenance.valueOf(rs.getString("price_provenance")),
+            )
+        }.list()
+
+    /** Most recent `priced_at` across [jobId]'s `savings_line` rows -- null when the job has
+     *  none yet (QUEUED/ROSTER_READY, or a COMPLETE/PARTIAL job whose dormant seats produced
+     *  zero savings lines). Surfaces on [com.licencereclaim.api.dto.SavingsDto.pricedAt] so a
+     *  dashboard left open across a price override
+     *  ([com.licencereclaim.scan.SavingsRecomputeService]) can tell a recomputed figure from a
+     *  stale one. Every recompute replaces the job's entire `savings_line` set (delete-then-
+     *  insert -- see [saveSavingsLines]), so every row's `priced_at` -- and therefore this max
+     *  -- moves forward on every override, whether or not it touched the seat/SKU in question. */
+    fun maxPricedAt(tenantId: UUID, jobId: UUID): Instant? =
+        jdbc.sql("select max(priced_at) as max_priced_at from savings_line where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId)
+            .query { rs, _ -> rs.getTimestamp("max_priced_at")?.toInstant() }
+            .list()
+            .firstOrNull()
+
+    /**
+     * This seat's own `seat_activity` rows for [jobId] -- the reader behind
+     * `GET /api/v1/seats/{id}/signals` (Rule 9's evidence drawer, Task 19). Batch 2 left
+     * `seat_activity` write-only; this is what ends that.
+     *
+     * Joined to `dormancy_verdict` so a row is only ever returned for a seat this job actually
+     * judged -- [saveScanResults] writes both tables in the same transaction, so in practice
+     * the two never diverge, but the join makes that invariant explicit rather than assumed.
+     *
+     * `seat_activity` holds a row only for a `(seat, date)` pair the pipeline actually fetched
+     * and where the seat appeared in that report (see
+     * [com.licencereclaim.scan.ReclamationCalculator]'s `fetched` set and
+     * [com.licencereclaim.google.ActivitySignalMapper.map]) -- a sampled date with no rows here
+     * is therefore never fetched, or fetched but this seat was absent from it. Reconciling that
+     * against the job's full sample-date set, and rendering the gap honestly as `fetched =
+     * false` rather than as a fetched-but-empty date, is
+     * [com.licencereclaim.api.SeatController.signalsForSeat]'s job, not this method's -- it
+     * returns exactly the rows that exist, ordered by `report_date, signal_key`.
+     */
+    fun signalsForSeat(tenantId: UUID, seatId: UUID, jobId: UUID): List<SeatSignalRow> =
+        jdbc.sql(
+            """select sa.signal_key, sa.report_date, sa.last_active_at
+               from seat_activity sa
+               join dormancy_verdict dv
+                 on dv.tenant_id = sa.tenant_id and dv.scan_job_id = sa.scan_job_id and dv.seat_id = sa.seat_id
+               where sa.tenant_id = ? and sa.scan_job_id = ? and sa.seat_id = ?
+               order by sa.report_date, sa.signal_key""",
+        ).params(tenantId, jobId, seatId).query { rs, _ ->
+            SeatSignalRow(
+                signalKey = rs.getString("signal_key"),
+                reportDate = rs.getDate("report_date").toLocalDate(),
+                lastActiveAt = rs.getTimestamp("last_active_at")?.toInstant(),
             )
         }.list()
 
@@ -382,3 +497,8 @@ data class SeatRow(
      *  [provenance] being null for that case -- there is nothing to have omitted. */
     val unpricedSkuCount: Int,
 )
+
+/** One `seat_activity` row, as [ScanResultRepository.signalsForSeat] reads it back. [lastActiveAt]
+ *  null means the report covered this seat but showed no interaction -- see [ActivitySignal]'s
+ *  own KDoc; the same meaning carries through unchanged from write to read. */
+data class SeatSignalRow(val signalKey: String, val reportDate: LocalDate, val lastActiveAt: Instant?)

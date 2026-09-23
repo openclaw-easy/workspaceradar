@@ -1,0 +1,113 @@
+/*
+ * Base styles for the licence-reclamation dashboard. Built on the tokens in `tokens.css` --
+ * see the plan's "design system" section (docs/superpowers/plans/2026-09-22-batch3-frontend.md)
+ * for the vocabulary this stays inside: accounting, not analytics; a reconciliation whose
+ * figures carry their source, not a KPI tile.
+ *
+ * Accessibility floor (plan §"Accessibility floor"): visible keyboard focus, `prefers-reduced-
+ * motion` respected, colour never the sole carrier of meaning, works down to 360px wide.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Fluid by default: no fixed widths anywhere in this file, so the layout keeps working at
+     360px without a separate breakpoint doing the work. */
+  block-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-block-size: 100%;
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-size: var(--step-0);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, p, figure, blockquote, dl, dd {
+  margin: 0;
+}
+
+ul, ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+img, svg {
+  display: block;
+  max-inline-size: 100%;
+}
+
+a {
+  color: inherit;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/*
+ * Figures only. IBM Plex Serif reads as *statement* in a financial context -- see the plan's
+ * "Type" section. `tabular-nums lining-nums` keeps every digit the same width so a money
+ * column's decimal points line up without the layout doing anything special.
+ */
+.figure {
+  font-family: "IBM Plex Serif", Georgia, serif;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/*
+ * Provenance is carried by weight and a dotted underline, never by colour (plan: "Certainty is
+ * not sentiment, so no green and no red"). A figure priced from a list-price estimate gets this
+ * class plus a `title`/`aria-description` naming the source; a figure from a rate the admin
+ * declared stays solid ink with no underline at all.
+ */
+.figure--estimated {
+  border-bottom: 1px dotted var(--ink-muted);
+}
+
+/* Visible keyboard focus everywhere, using the one accent colour -- never suppressed. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* prefers-reduced-motion: every animation and transition collapses to instant, final-state
+   rendering. The two-stage paint (committed spend, then dormant rows) is implemented in
+   component code to skip its animation under this same query -- this is the CSS-side half of
+   that contract, and the safety net for anything that later adds a transition without checking. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Skip-to-content: keyboard-reachable, visually hidden until focused. */
+.skip-link {
+  position: absolute;
+  inset-block-start: -100%;
+  inset-inline-start: 0;
+  z-index: 100;
+  padding: 0.5em 1em;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+}
+
+.skip-link:focus-visible {
+  inset-block-start: 0;
+}

@@ -6,8 +6,15 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.mock.mockito.SpyBean
 import java.time.Instant
 import java.time.LocalDate
 
@@ -20,10 +27,18 @@ import java.time.LocalDate
  */
 class StaleJobReaperTest(
     @Autowired val reaper: StaleJobReaper,
-    @Autowired val jobs: ScanJobRepository,
-    @Autowired val results: ScanResultRepository,
     @Autowired val tenants: TenantRepository,
 ) : PostgresTestBase() {
+
+    // @SpyBean rather than @Autowired -- these two need to be forced to throw for the
+    // "the sweep survives its own cleanup failing" tests below, the same technique
+    // DormancyStageAtomicityTest uses. Every other test in this class uses them completely
+    // normally; a spy with nothing stubbed just delegates to the real, Postgres-backed bean.
+    @SpyBean
+    lateinit var jobs: ScanJobRepository
+
+    @SpyBean
+    lateinit var results: ScanResultRepository
 
     @Test
     fun `a QUEUED job older than the staleness threshold is marked FAILED with SCAN_ABANDONED`() {
@@ -148,5 +163,53 @@ class StaleJobReaperTest(
         val stillFailed = jobs.find(tenant.id, job.id)!!
         assertThat(stillFailed.status).isEqualTo(ScanStatus.FAILED)
         assertThat(stillFailed.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
+    }
+
+    /**
+     * [StaleJobReaper.reapStaleJobs] runs on a `@Scheduled` thread nobody is watching for an
+     * uncaught exception -- if clearing one stale job's result rows throws (a connection blip,
+     * a lock), the KDoc's guarantee is that `markFailed` is "still tried", not skipped. Forces
+     * exactly that with a spy, and the job still lands FAILED to prove the second try block
+     * genuinely ran rather than the whole iteration having silently aborted after the first.
+     */
+    @Test
+    fun `a failure clearing result rows does not stop the same job from still being marked FAILED`() {
+        val tenant = tenants.create("C-stale-delete-throws", "stale-delete-throws.test")
+        val job = jobs.create(tenant.id, 90)
+        jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
+        doThrow(RuntimeException("boom -- forced failure clearing result rows"))
+            .whenever(results).deleteResults(any(), any())
+
+        assertThatCode { reaper.reapStaleJobs() }.doesNotThrowAnyException()
+
+        val reaped = jobs.find(tenant.id, job.id)!!
+        assertThat(reaped.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(reaped.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
+    }
+
+    /**
+     * The other half of the same guarantee: if `markFailed` itself throws, that must be
+     * logged, not left to escape [StaleJobReaper.reapStaleJobs] and take down the whole sweep
+     * (and every job after this one in [ScanJobRepository.staleJobs]'s list) with it. There is
+     * The job is left QUEUED, since the mark genuinely never landed. That absence is the
+     * assertion: `doesNotThrowAnyException` alone would stay green if the `markFailed` call were
+     * deleted from the sweep outright, because the stub that throws only fires when the call is
+     * actually made -- the exact regression this test is named for would pass. So verify the
+     * call happened AND that its effect did not land (Task 26 review finding).
+     */
+    @Test
+    fun `a failure marking the job FAILED does not escape the sweep`() {
+        val tenant = tenants.create("C-stale-mark-throws", "stale-mark-throws.test")
+        val job = jobs.create(tenant.id, 90)
+        jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
+        doThrow(RuntimeException("boom -- forced failure marking FAILED"))
+            .whenever(jobs).markFailed(any(), any(), any(), any())
+
+        assertThatCode { reaper.reapStaleJobs() }.doesNotThrowAnyException()
+
+        verify(jobs).markFailed(eq(tenant.id), eq(job.id), eq(StaleJobReaper.ERROR_CODE), any())
+        val unmarked = jobs.find(tenant.id, job.id)!!
+        assertThat(unmarked.status).isEqualTo(ScanStatus.QUEUED)
+        assertThat(unmarked.errorCode).isNull()
     }
 }

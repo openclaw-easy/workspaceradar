@@ -7,6 +7,7 @@ import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsSummary
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -59,9 +60,18 @@ data class SavingsDto(
      *  confidence -- the carried-forward PARTIAL-vs-COMPLETE signal (see the class KDoc). Zero
      *  on a COMPLETE job or on a job that has not reached dormancy yet. */
     val degradedVerdictCount: Int,
+    /**
+     * Most recent [com.licencereclaim.persistence.ScanResultRepository.maxPricedAt] across this
+     * job's `savings_line` rows -- when these figures were last computed. `null` only when the
+     * job has none yet ([notYetComputed]'s QUEUED/ROSTER_READY case, or a COMPLETE/PARTIAL job
+     * with zero dormant seats). Task 19: without this, a dashboard left open across a price
+     * override ([com.licencereclaim.scan.SavingsRecomputeService]) has no way to tell a
+     * recomputed figure from a stale one it is still displaying.
+     */
+    val pricedAt: Instant?,
 ) {
     companion object {
-        fun from(job: ScanJob, summary: SavingsSummary, degradedVerdictCount: Int) = SavingsDto(
+        fun from(job: ScanJob, summary: SavingsSummary, degradedVerdictCount: Int, pricedAt: Instant?) = SavingsDto(
             jobId = job.id,
             status = job.status,
             snapshotDate = job.usageSnapshotDate,
@@ -77,6 +87,7 @@ data class SavingsDto(
             activeSeatCount = summary.activeSeatCount,
             byProvenance = summary.byProvenance.mapValues { it.value.toDto() },
             degradedVerdictCount = degradedVerdictCount,
+            pricedAt = pricedAt,
         )
 
         /**
@@ -84,7 +95,8 @@ data class SavingsDto(
          * exist for this job. [realisableNow]/[realisableAtRenewal] are `null` here -- never a
          * computed [com.licencereclaim.money.Money.zero] -- because a null cannot be
          * misrendered as "EUR 0.00 saved"; a real zero-dormant-seats COMPLETE job is the only
-         * state allowed to say that.
+         * state allowed to say that. [pricedAt] is `null` for the same reason -- no
+         * `savings_line` row exists yet to have a `priced_at`.
          */
         fun notYetComputed(job: ScanJob, tenant: Tenant, degradedVerdictCount: Int) = SavingsDto(
             jobId = job.id,
@@ -102,6 +114,7 @@ data class SavingsDto(
             activeSeatCount = 0,
             byProvenance = emptyMap(),
             degradedVerdictCount = degradedVerdictCount,
+            pricedAt = null,
         )
     }
 }

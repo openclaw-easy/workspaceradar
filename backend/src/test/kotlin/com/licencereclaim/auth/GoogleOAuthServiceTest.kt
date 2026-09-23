@@ -127,6 +127,45 @@ class GoogleOAuthServiceTest {
     }
 
     /**
+     * [GoogleOAuthService.postForm] reads the status first and the body never leaks into the
+     * exception message ("the body never is -- a failed grant can echo back request fields
+     * Google chooses to include, and this class takes no chances with that") -- but a 2xx
+     * response whose body genuinely is not JSON (a proxy error page, a truncated response) is
+     * a distinct failure from a non-2xx status, and hits a different branch entirely.
+     */
+    @Test
+    fun `exchange fails clearly when the token endpoint returns a 2xx with an unparseable body`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("<html>not json</html>"))
+
+        assertThatThrownBy { service().exchange("auth-code-xyz") }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("unparseable response")
+        // Only the token endpoint was ever called -- decodeIdTokenClaims and the Directory
+        // lookup are both downstream of a token response this class could not even parse.
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    /**
+     * The id token's middle segment is base64url-decoded then parsed as JSON separately from
+     * the token response body itself -- a segment that decodes to bytes but not to valid JSON
+     * (as opposed to [decodeIdTokenClaims]'s `parts.size == 3` check, which rejects a token
+     * with the wrong shape entirely) is the one path [GoogleOAuthServiceTest] had not reached.
+     */
+    @Test
+    fun `exchange fails clearly when the id token's payload segment does not decode to JSON`() {
+        val malformedIdToken = "header." + java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("not json".toByteArray()) + ".sig"
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(idToken = malformedIdToken)))
+
+        assertThatThrownBy { service().exchange("auth-code-xyz") }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("id token payload could not be parsed")
+        // The malformed id token is caught before the Directory customer-id lookup is ever
+        // attempted -- only the token endpoint request was made.
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    /**
      * The case Finding (fix round 3) exists for: `admin.directory.user.readonly` is both the
      * scope the Directory customer-id lookup itself needs and the single scope a cautious
      * admin is most likely to decline. If the scope check ran only after `exchange` returned

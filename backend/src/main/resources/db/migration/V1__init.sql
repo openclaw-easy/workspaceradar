@@ -38,6 +38,19 @@ create table scan_job (
     seat_count               int,
     committed_monthly_minor  bigint check (committed_monthly_minor >= 0),
     unpriced_seat_count      int,
+    -- Task 19 fix round 2: the facts ReclamationCalculator.calculate actually computed --
+    -- which dates it sampled and which it actually fetched -- persisted rather than left for
+    -- a reader to re-derive or infer. Nullable because they do not exist until the dormancy
+    -- stage completes (written from the same ReclamationResult inside the verdicts transaction;
+    -- see ScanResultRepository.saveScanResults). Without this, GET /api/v1/seats/{id}/signals had to
+    -- (a) re-derive sampled dates from ReclamationCalculator.sampleDates, which only stays
+    -- correct for a historical job as long as that formula never changes, and (b) infer
+    -- "fetched" from seat_activity row presence, which is wrong for any seat a fetched report
+    -- simply said nothing about (ActivitySignalMapper.map skips a signal entirely when a
+    -- parameter key is absent from Google's response) -- rendering a genuinely-fetched, empty
+    -- report as "never fetched", the exact conflation this endpoint exists to prevent.
+    sampled_dates            date[],
+    fetched_dates            date[],
     constraint scan_job_status_ck check (status in ('QUEUED','ROSTER_READY','COMPLETE','PARTIAL','FAILED'))
 );
 create index scan_job_tenant_idx on scan_job (tenant_id, started_at desc);
@@ -139,6 +152,11 @@ create table savings_line (
     currency             char(3) not null,
     price_provenance     text    not null,
     realisable_now       boolean not null,
+    -- Task 19: when this line was (re)computed. Defaulted rather than caller-supplied -- every
+    -- insert (initial scan or SavingsRecomputeService's delete-then-insert on a price override)
+    -- gets a fresh timestamp with no extra plumbing, which is what lets a dashboard left open
+    -- across an override tell a recomputed figure from a stale one via SavingsDto.pricedAt.
+    priced_at            timestamptz not null default now(),
     primary key (scan_job_id, seat_id, sku_id),
     constraint savings_provenance_ck check (price_provenance in ('ADMIN_DECLARED','LIST_PRICE_ESTIMATE','UNPRICED')),
     -- An amount is present exactly when the licence is priced. Mirrors PricedLicence's

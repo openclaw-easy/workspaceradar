@@ -1,19 +1,27 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-09-21 · **Next session starts at:** §6 Resume here
+**Last worked:** 2026-09-23 · **Next session starts at:** §6 Resume here
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
 
 ## 1. Where this stands in one paragraph
 
-The repo was empty this morning. It now holds a complete, approved V1 design and **no code**.
-The session was spent on design, not implementation, because verifying the Google APIs turned
-up three constraints that would have broken a naive build — one of which makes a rule in
-CLAUDE.md impossible to implement as written. Those are resolved and recorded. The next
-session writes the implementation plan and then starts building.
+**The V1 is built.** All three batches are complete: the pure engines, the persistence and scan
+pipeline with its REST surface, and the six frontend screens. The backend boots against Postgres,
+the frontend builds and serves, and the whole path — session → scan → two-stage paint → seats →
+evidence drawer → CSV — has been driven end to end against the fixture domain. Coverage is
+**enforced** by both builds at 80% (backend 98.81% lines / 285 tests, frontend 99.45% lines /
+156 tests). The OAuth authorize redirect carries exactly six sensitive scopes and **zero
+restricted scopes**, verified on the wire, which is what keeps annual CASA cost at zero.
 
-**Nothing is blocked.** The only thing waiting on you is a read-through of the spec (§6).
+**What is NOT done is the thing that gates launch, and it is research, not engineering:**
+`sku_price` has no seed data. A fresh deploy renders em dashes, never a fabricated figure — that
+is Rule 3 working as designed, not a bug. See §7.
+
+**No live Google OAuth round trip has ever been performed.** There is no Workspace test domain and
+no consenting admin, so every Google interaction to date is against the fixture. That is the
+single largest unknown in the project.
 
 ---
 
@@ -21,16 +29,21 @@ session writes the implementation plan and then starts building.
 
 | Path | What it is |
 |---|---|
-| `CLAUDE.md` | The product contract. **Amended today** — see §5. |
+| `CLAUDE.md` | The product contract. Rule 3 amended 2026-09-21 — see §5. |
 | `docs/IDEA.md` | Original research record. Untouched. |
-| `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` | **The V1 design.** The main artifact of this session. |
+| `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` | **The V1 design.** |
+| `docs/FEATURES.md` | The 27-task breakdown across three batches. |
+| `docs/superpowers/plans/` | The three batch implementation plans. |
+| `docs/decisions/` | Controller rulings preserved per batch — **read these before changing a guard or a copy string**. |
+| `README.md` | How to run it, the environment variables, and the four known gaps. |
+| `docker-compose.yml` | Local Postgres. |
+| `backend/` | Kotlin + Spring Boot. 285 tests, JaCoCo gate at 0.80 lines wired into `check`. |
+| `frontend/` | React + TypeScript + Vite. 156 tests, Vitest coverage gate at 80 on four metrics. |
 | `docs/STATUS.md` | This file. |
-
-No source code, no build files, no dependencies installed yet.
 
 ---
 
-## 3. Decisions taken today
+## 3. Decisions taken at design time (2026-09-21)
 
 Four questions were settled at the start of the session, and they shape everything downstream:
 
@@ -91,7 +104,7 @@ reports every seat as dormant** — the spec spends a dedicated guard test on it
 
 ---
 
-## 5. Changes made to CLAUDE.md today
+## 5. Changes made to CLAUDE.md at design time
 
 CLAUDE.md asserted two things that turned out to be false. Both are now corrected in place,
 with the original intent preserved:
@@ -202,31 +215,64 @@ the architecture guards, or the transaction boundaries.
 
 ---
 
+## 5c. Batch 3 is built (2026-09-22/23) — the V1 is complete
+
+Six frontend surfaces, coverage enforcement on both builds, and a release-readiness pass.
+Tasks 19–27. Full rulings in `docs/decisions/2026-09-23-batch3-rulings.md`.
+
+| Screen | What it does |
+|---|---|
+| Connect | The zero-friction entry point; answers the "just use the Admin console" objection on the page. |
+| Dashboard | The reconciliation, the two-stage paint, the scan poller. Realisable-now vs at-renewal, never an unqualified total. |
+| Seats | The seat-by-seat ledger. Licence **cost**, never a "saving" — realisability belongs to the envelope, not the row. |
+| Evidence drawer | The Rule 9 surface. Distinguishes *never fetched* from *fetched but silent*. |
+| Settings | Plan declaration, per-SKU price override, CSV export. No control implies removal. |
+
+**Two lessons worth more than the code**, both recorded in the rulings doc:
+
+1. **Nine tests shipped in this project that were structurally unable to fail when the thing they
+   named broke** — one hid inside the test written to catch an earlier one, and one inside the
+   coverage work written to raise the number. Absence-only assertions, literal-word blocklists, and
+   `expect(...).not.toThrow()` on an `undefined` value are the shapes. Mutation evidence is now
+   required for any test written to close a guard finding.
+2. **The same rule on two screens drifts**, and only a whole-branch view catches it. It happened
+   twice: an estimated figure carried its accessible description on one screen but not another, and
+   the seats screen ignored the contract-lock qualifier the dashboard honoured — against the KDoc of
+   the DTO that carried the fields for exactly that purpose. Shared product copy now lives in
+   `frontend/src/lib/copy.ts` so two screens cannot word one fact two ways.
+
+### Known issues carried out of Batch 3
+
+- **Every page load starts a new full-domain scan.** `App` POSTs `/api/v1/scans` on mount and
+  `ScanController.createScan` has no idempotency, so a reload or a second tab re-scans. Real Google
+  quota exposure at a 300-seat tenant. Parked deliberately: resume/dedupe is a feature with design
+  questions (what counts as the same scan; how long a completed one stays viewable), not a merge fix.
+- The reaper race, the evidence-route shape and the `pricedAt` staleness from §5b are unchanged.
+- `backend/.../api/ApiTest.kt` is 812 lines and wants splitting when an API task next touches it.
+
+---
+
 ## 6. Resume here
 
-**Step 0 — you:** read `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md`,
-especially **§8 (dormancy decision table)** and **§9 (realisability)**. Those two sections encode
-the product promise and are the expensive things to change after code exists. Everything below
-is gated on your sign-off.
+The build is done. What remains is not more code — it is the three things that stand between a
+working V1 and a released one, in this order:
 
-**Step 1 — verify the unverified parameter names.** The Drive / Calendar / Meet usage parameter
-names in §8 of the spec are *not confirmed*. Community reports show at least one commonly cited
-name (`drive:last_active_usage_time`) is rejected by the API. Hit live API discovery with the
-existing GCP project and pin down the real names. Signals are configuration rather than
-hardcoded strings, so a wrong name degrades one signal instead of breaking the engine.
+**Step 1 — compile `sku_price` seed data.** Launch-gating. Real Workspace list prices per SKU per
+currency, including the Jan 2025 Gemini bundling (~+$2/seat). Rule 3 forbids inventing these: a
+plausible-looking price is worse than an empty table, because it produces a number that looks real.
+Until this exists the product renders em dashes and is honest but useless.
 
-**Step 2 — implementation plan.** Invoke the `writing-plans` skill against the approved spec.
-This is the required next step and was deliberately not done today (the spec gate comes first).
+**Step 2 — get a Workspace test domain and perform a real OAuth round trip.** Everything to date is
+fixture-driven. The first live connect is where response-shape mismatches surface, and a free trial
+domain de-risks it cheaply. Until then, treat "it works" as "it works against our own fixture".
 
-**Step 3 — build, test-first, in this order:**
-1. The three **pure** modules — `dormancy`, `pricing`, `savings`. No I/O, exhaustively unit
-   tested, including every row of the spec's §8 table. The entire differentiator lives here.
-2. `GoogleWorkspaceClient` interface + `FakeGoogleWorkspaceClient` + the fixture domain
-   (312 seats, 4 SKUs, planted dormant/active/unknown/too-new/suspended cases, expected savings
-   asserted to the cent).
-3. Persistence (Flyway + Postgres), then the scan pipeline, then the REST surface.
-4. `HttpGoogleWorkspaceClient` against the shared contract test suite.
-5. React frontend.
+**Step 3 — the Marketplace listing.** Needs the demo video matching the consent screen (free
+sensitive-scope review, ~10 days), and the "just use the Admin console" objection copy, which is
+drafted on the Connect screen but not yet in listing form.
+
+**Before any of that, if you are picking this up cold:** read `README.md` for how to run it, then
+`docs/decisions/` for why the guards look the way they do. The rulings are not commentary — several
+record a decision that will look wrong until you read the reason.
 
 ---
 
@@ -246,7 +292,8 @@ This is the required next step and was deliberately not done today (the spec gat
 ## 8. Environment facts
 
 - GitHub: `OWNER/workspace-licence-reclamation`, **private**, default branch `master`
-  (offered to rename to `main`; not done)
-- GCP project: exists, APIs presumed enabled — **not yet verified**
-- Workspace test domain: **none**
-- Local toolchain (Kotlin/JDK/Node/Postgres): **not yet checked** — verify before Step 3
+- GCP project: exists; OAuth client configured, authorize redirect verified on the wire
+- Workspace test domain: **none** — the largest remaining unknown
+- Toolchain, verified working: JDK 21, Kotlin 2.0.21, Gradle 8.10, Node + Vite 6, Postgres via
+  `docker-compose.yml`. Backend tests need Docker running (Testcontainers).
+- Both coverage gates fail the build below 80%; do not lower them to make a build pass.

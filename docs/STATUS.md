@@ -264,6 +264,42 @@ Tasks 19–27. Full rulings in `docs/decisions/2026-09-23-batch3-rulings.md`.
 
 ---
 
+## 5d. ONE THING IS UNVERIFIED — start here (2026-09-23)
+
+The V1 is merged to `master` and pushed (`8a11e35`). Everything in §5c stands **except** one open
+question that was never closed, and it must be closed before anything else is trusted.
+
+**The last backend run on the merged tree failed five `ApiTest` tests:**
+
+```
+ApiTest > the fixture domain's savings figure is served over HTTP as 916_90 EUR()  FAILED
+ApiTest > seat pagination is stable -- every seat appears exactly once across pages()  FAILED
+ApiTest > a price override moves pricedAt forward()  FAILED
+ApiTest > evidence for a seat that exists but has never been scanned is 200 ...  FAILED
+ApiTest > signals for a seat that exists but has never been scanned is 404 ...  FAILED
+```
+
+**What is known:** all five are the Testcontainers-backed HTTP tests — the ones that need a live
+Postgres container. The Docker daemon wedged during that run (the host disk had filled earlier, and
+`docker ps` itself hung), and the run never printed `BUILD SUCCESSFUL` or `BUILD FAILED` because the
+process was killed. The same five tests passed on the branch tree, and `git diff batch3-frontend
+master` is **12 lines in `docs/STATUS.md` only** — backend and frontend sources are byte-identical.
+
+**What is NOT known:** whether those failures are environmental or real. Nobody has seen a clean
+backend run on the merged tree. Docker was restarted and a fresh `./gradlew check` was starting when
+work stopped.
+
+**First action next session:**
+
+```bash
+cd backend && ./gradlew check        # Docker must be running
+```
+
+Green → delete this section; §5c was right. Red → the failures are real, and they are in the HTTP
+surface that serves the product's headline figure, so fix them before anything else.
+
+---
+
 ## 6. Resume here
 
 The build is done. What remains is not more code — it is the three things that stand between a

@@ -1,6 +1,9 @@
 # Google Workspace Licence Reclamation — Implementation Reference
 
-> **Status: GREENFIELD in code; V1 design approved 2026-09-21.** Nothing is built yet.
+> **Status: V1 BUILT, merged to `master` 2026-09-23.** Backend + frontend + schema all exist and
+> are tested (285 backend / 156 frontend, coverage gates at 80% enforced by both builds). What is
+> *not* done is `sku_price` seed data and a single live Google OAuth round trip — see §9 and
+> [docs/STATUS.md](docs/STATUS.md) §0.
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
 > listing copy and security page were "drafted in prior work" — **they never existed** and were
 > designed fresh in [the V1 spec](docs/superpowers/specs/2026-09-21-licence-reclamation-design.md).
@@ -28,7 +31,7 @@ admin the **exact euro savings** from removing them.
 | Layer | Technology |
 |---|---|
 | Backend | Kotlin + Spring Boot |
-| DB | PostgreSQL (schema already drafted — reuse it, don't redesign) |
+| DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
 | Frontend | React + TypeScript |
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
 | Hosting | EU region |
@@ -131,7 +134,9 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   **Answered 2026-09-21:** all plan types. `tenant.plan_type` is modelled and admin-declared (no API
   exposes it), and the UI shows *realisable now* vs *realisable at renewal* separately rather than
   narrowing the market. See spec §9.
-- **Still open:** draft the "just use the Admin console" objection copy before the listing goes live.
-  Needed for the Connect screen and the landing page.
+- **Partly closed 2026-09-23:** the "just use the Admin console" objection copy is written and
+  shipped on the **Connect screen** (`frontend/src/screens/Connect.tsx`). **Still open:** the
+  landing-page version — there is no landing page in this repo yet, and the listing needs one
+  before it goes live.
 - **Still open:** compile real `sku_price` seed data per SKU per currency, including the Jan 2025
   Gemini bundling (~+$2/seat). Research, not engineering — it gates any honest savings figure.

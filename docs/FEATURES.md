@@ -99,34 +99,50 @@ returns a provenance-tagged figure, with the evidence endpoint showing the API r
 
 ---
 
-## Batch 3 — React frontend
+## Batch 3 — React frontend ✅ **built and merged** (285 backend + 156 frontend tests)
 
 **Done when** an admin can connect, watch the figure appear in two stages, drill into a seat's
-evidence, and correct a price.
+evidence, and correct a price. — **Met.** Merged to `master` in `8a11e35`.
 
-### Task 19 — Scaffold and typed API client
-- **Files:** `frontend/` (Vite + React + TS), `frontend/src/api/client.ts`, `frontend/src/api/types.ts`
-- **Acceptance:** types mirror Batch 2's DTOs, including the absence of a plain total.
+> ⚠️ **Numbering:** this section previously listed the frontend work as Tasks 19–24. The batch-3
+> plan numbers the same work **19–27** — it opens with a backend task, and adds two tasks after
+> Settings that did not exist when this file was written. The plan's numbering is authoritative
+> and is what the commit messages and task reports use; this section now matches it.
 
-### Task 20 — Connect screen
-- **Delivers:** one button; the requested scopes in plain language; the **"just use the Admin console"** objection answered inline (spec Risk 3 — still unwritten, see `CLAUDE.md` section 9).
-- **Acceptance:** no email capture, no card, no demo booking anywhere in the flow (Rule 4, Rule 5).
+| # | Task | Delivers |
+|---|---|---|
+| 19 | Backend — the two readers the UI needs | `GET /seats` pagination and the per-seat evidence read the screens depend on |
+| 20 | Scaffold, tokens and the typed API client | Vite + React + TS; types mirror Batch 2's DTOs, **including the absence of a plain total** |
+| 21 | Connect screen | One action; the scopes in plain language; the "just use the Admin console" objection answered inline. No email capture, no card, no demo booking (Rules 4, 5) |
+| 22 | Dashboard — the reconciliation and two-stage paint | Hero figure at `ROSTER_READY`, refined at `COMPLETE`; snapshot date, confidence and provenance always visible; the realisability qualifier |
+| 23 | Seats table | Sortable, filterable; `UNKNOWN` and unpriced seats are first-class categories, never hidden; counts reconcile with the summary |
+| 24 | Evidence drawer — the Rule 9 surface | Per seat, the actual API responses behind its verdict; distinguishes *never fetched* from *fetched but silent* |
+| 25 | Settings and export | Plan type, renewal date, per-SKU price override, CSV export. Declaring a plan changes the dashboard qualifier and is never a gate on seeing the number |
+| 26 | Coverage instrumentation and gap closure | JaCoCo and Vitest gates wired into both builds at 80%, and the gaps they exposed closed |
+| 27 | Release readiness — run the whole thing | The system booted and driven end to end, rather than inferred from a green suite |
 
-### Task 21 — Dashboard, two-stage paint
-- **Delivers:** the hero figure appearing at `ROSTER_READY` and refining at `COMPLETE`; snapshot date and confidence always visible; provenance legend; the realisability qualifier.
-- **Acceptance:** an `ANNUAL_COMMITMENT` tenant can never see a bare "save X now" — the qualifier is structural, inherited from the DTO having no unqualified total.
+**What the reviews caught that the tests did not** — the full record is in
+[`decisions/2026-09-23-batch3-rulings.md`](decisions/2026-09-23-batch3-rulings.md):
 
-### Task 22 — Seats table
-- **Delivers:** sortable, filterable by state, with `UNKNOWN` and unpriced seats shown as first-class categories rather than hidden.
-- **Acceptance:** counts reconcile exactly with the savings summary.
+- **Nine tests shipped in this project that could not fail** when the thing they named broke —
+  one inside a test written to catch an earlier one, one inside the coverage work written to raise
+  the number. Absence-only assertions, literal-word blocklists and `expect(...).not.toThrow()` on
+  an `undefined` value are the shapes to recognise.
+- **The same rule drifted between screens twice**, caught only by a whole-branch view. Shared
+  product copy now lives in `frontend/src/lib/copy.ts` so two screens cannot word one fact two ways.
 
-### Task 23 — Evidence drawer
-- **Delivers:** per seat, the actual API responses that produced its verdict.
-- **Acceptance:** a figure shown in a demo can be traced to its responses in two clicks (Rule 9).
+### Known gaps carried out of Batch 3
 
-### Task 24 — Settings
-- **Delivers:** plan type, renewal date, per-SKU price overrides.
-- **Acceptance:** declaring a plan type immediately changes the dashboard's qualifier; it is never a gate on seeing the number.
+Recorded in `README.md`, not glossed:
+
+1. **`sku_price` has no seed data** — cross-batch item 1 below. Renders em dashes, never a
+   fabricated figure.
+2. **Every page load starts a new full-domain scan** — `App` POSTs `/api/v1/scans` on mount and
+   `ScanController.createScan` has no idempotency. Real Google quota exposure at a 300-seat tenant.
+   Parked deliberately: resume/dedupe is a feature with design questions, not a merge fix.
+3. **The built frontend is not wired into the backend's static serving** — the Vite proxy is a
+   dev-only story.
+4. **`/seats/{id}/evidence` serves a job-level bundle**, not per-seat rows.
 
 ---
 
@@ -135,7 +151,13 @@ evidence, and correct a price.
 These gate launch, not implementation, and nobody should discover them late:
 
 1. **`sku_price` seed data** — real Workspace list prices per SKU per currency, including the Jan 2025 Gemini bundling (~+$2/seat). Research. **No honest figure ships without it.**
-2. **The "just use the Admin console" objection copy** — needed by Task 20.
+2. **The "just use the Admin console" objection copy** — **PARTLY CLOSED 2026-09-23.**
+   Written and shipped on the Connect screen (`frontend/src/screens/Connect.tsx`), where it
+   concedes the true part first ("Partly. The console shows last sign-in…") before naming what the
+   console structurally cannot do: price a seat. It is a genuine heading and paragraph, not an
+   accordion — hiding the answer behind a disclosure would be the opposite of answering it.
+   **Still open:** the landing-page version. There is no landing page in this repo yet, so this
+   stays open until there is one. `CLAUDE.md` §9 carries the same split.
 3. **A Workspace test domain** — until one exists the fixture is the only safety net, and the first real connect may surface response-shape mismatches.
 4. ~~Drive/Calendar/Meet parameter verification~~ — **CLOSED 2026-09-22.**
    `drive:timestamp_last_active_usage` was correct; Calendar and Meet turned out not to be

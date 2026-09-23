@@ -1,26 +1,24 @@
 # Project Status — pick-up notes
 
 **Last worked:** 2026-09-23 · **Next session starts at:** §0 Tomorrow, in order
-**State:** V1 built, merged and pushed (`e99b138`). One verification is open — §5d.
+**State:** V1 built, merged and pushed. Both suites verified green on the merged tree (2026-09-23).
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
 
 ## 0. Tomorrow, in order
 
-Everything below this section is reference. These four steps are the work.
+Everything below this section is reference. These three steps are the work.
 
-1. **Start Docker Desktop**, then `cd backend && ./gradlew check`.
-   The last run on the merged tree failed five `ApiTest` tests and nobody has seen a clean run
-   since. Almost certainly environmental — Docker wedged mid-run — but unproven. **§5d has the
-   detail and both outcomes.** Nothing else is trustworthy until this is green.
-2. **`cd frontend && npx vitest run`** — expected 156 passing. Cheap confirmation the other half
-   is intact.
-3. **Then pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
-   not by effort: `sku_price` seed data → a Workspace test domain and a real OAuth round trip →
-   the Marketplace listing. The first is research, not engineering, and it gates every honest
-   figure the product shows.
-4. **Before changing anything non-obvious, read the matching ruling** in `docs/decisions/`.
+1. **Confirm the build is still green** — Docker Desktop must be running first:
+   `cd backend && ./gradlew check` (285 tests, ~2 min) and `cd frontend && npx vitest run`
+   (156 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   dramatic, **check the Docker daemon before debugging the test** — see §5d.
+2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
+   not by effort: `sku_price` seed data → a Workspace
+   test domain and a real OAuth round trip → the Marketplace listing. The first is research, not
+   engineering, and it gates every honest figure the product shows.
+3. **Before changing anything non-obvious, read the matching ruling** in `docs/decisions/`.
    Several guards look wrong until you read why they are that way.
 
 **To run the thing:** `README.md` has the prerequisites, the env vars and what happens without
@@ -35,7 +33,7 @@ pipeline with its REST surface, and the six frontend screens. The backend boots 
 the frontend builds and serves, and the whole path — session → scan → two-stage paint → seats →
 evidence drawer → CSV — has been driven end to end against the fixture domain. Coverage is
 **enforced** by both builds at 80% (backend 98.81% lines / 285 tests, frontend 99.45% lines /
-156 tests) — though the backend figure is **pending re-confirmation on the merged tree, see §5d**. The OAuth authorize redirect carries exactly six sensitive scopes and **zero
+156 tests), both re-confirmed on the merged tree on 2026-09-23. The OAuth authorize redirect carries exactly six sensitive scopes and **zero
 restricted scopes**, verified on the wire, which is what keeps annual CASA cost at zero.
 
 **What is NOT done is the thing that gates launch, and it is research, not engineering:**
@@ -287,39 +285,17 @@ Tasks 19–27. Full rulings in `docs/decisions/2026-09-23-batch3-rulings.md`.
 
 ---
 
-## 5d. ONE THING IS UNVERIFIED — start here (2026-09-23)
+## 5d. The unverified backend run — RESOLVED 2026-09-23
 
-The V1 is merged to `master` and pushed (`8a11e35`). Everything in §5c stands **except** one open
-question that was never closed, and it must be closed before anything else is trusted.
+Five `ApiTest` tests failed on the merged tree and it was genuinely unknown whether that was real
+or environmental. **Re-run on a restarted Docker daemon: `BUILD SUCCESSFUL`, 285 tests, 0 failures,
+0 errors, 98.81% lines.** Environmental, as suspected — the daemon had wedged mid-run after the
+host disk filled, and Testcontainers took every container-backed test down with it.
 
-**The last backend run on the merged tree failed five `ApiTest` tests:**
-
-```
-ApiTest > the fixture domain's savings figure is served over HTTP as 916_90 EUR()  FAILED
-ApiTest > seat pagination is stable -- every seat appears exactly once across pages()  FAILED
-ApiTest > a price override moves pricedAt forward()  FAILED
-ApiTest > evidence for a seat that exists but has never been scanned is 200 ...  FAILED
-ApiTest > signals for a seat that exists but has never been scanned is 404 ...  FAILED
-```
-
-**What is known:** all five are the Testcontainers-backed HTTP tests — the ones that need a live
-Postgres container. The Docker daemon wedged during that run (the host disk had filled earlier, and
-`docker ps` itself hung), and the run never printed `BUILD SUCCESSFUL` or `BUILD FAILED` because the
-process was killed. The same five tests passed on the branch tree, and `git diff batch3-frontend
-master` is **12 lines in `docs/STATUS.md` only** — backend and frontend sources are byte-identical.
-
-**What is NOT known:** whether those failures are environmental or real. Nobody has seen a clean
-backend run on the merged tree. Docker was restarted and a fresh `./gradlew check` was starting when
-work stopped.
-
-**First action next session:**
-
-```bash
-cd backend && ./gradlew check        # Docker must be running
-```
-
-Green → delete this section; §5c was right. Red → the failures are real, and they are in the HTTP
-surface that serves the product's headline figure, so fix them before anything else.
+Kept because the failure mode is worth recognising: **a dead container daemon produces failures
+that look exactly like real regressions**, named after real product behaviour ("the fixture
+domain's savings figure is served over HTTP as 916_90 EUR"). Check the daemon before debugging the
+test. The tell was that all five were the container-backed ones and no other test failed.
 
 ---
 

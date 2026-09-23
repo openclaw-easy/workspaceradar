@@ -63,23 +63,56 @@ it is the whole wedge against the incumbents, who all gate the number behind som
 
 ## 5. Competitive landscape (why the wedge exists)
 
-- **Workspace Audit (AppsEDU)** — markets "Zombie Accounts" and "save on license costs", but its listed
-  OAuth permissions cover only Cloud Identity policies, org units, groups and basic profile:
-  **no Admin SDK reports/usage scope and no licensing scope.** It appears structurally unable to price a
-  licence. This is the clearest open wedge.
-- **Inactive User Inventory** (1.02M+ seats, free, 10+ years old) — configurable threshold, per-OU scan,
-  **no cost/savings framing.**
-- **Reach Seats** (reachseats.com) — closest direct competitor, essentially shipped: OAuth, 24h scan,
-  30-day inactivity flag, monthly cost per seat, 7-day no-card trial, published pricing. Two openings:
-  it keys on **last-login only** (the exact accuracy complaint G2 reviewers make about Torii), and it is
-  **not listed in the Workspace Marketplace** — that channel is unoccupied. It runs the same SEO play we
-  would need, so treat it as a real channel risk, not just a feature comparison.
-- Full admin platforms (Patronum, Florbs, gPanel, CloudM, GAT Labs, BetterCloud, Torii) are a crowded
-  different category — we are not competing on suite breadth.
+> **Re-verified 2026-09-23** against live listings and sites. The wedge still holds, but two
+> things changed and one of them is a risk that was not on this list before.
 
-**Calibration point for year one:** Workspace Audit reached ~20K seats / ~33 ratings in ~7 months —
-i.e. a few hundred customer domains for a competent single-purpose app. Marketplace **seat** counts are
-not customer counts; only the developer sees domain installs (Marketplace SDK → Analytics).
+**The wedge, stated precisely.** No competitor found joins *Reports API activity* to *per-SKU
+cost*. But the two halves are not equally unoccupied, and the old framing blurred that:
+
+- **Cost-per-seat is NOT differentiating.** Reach Seats already shows a monthly cost per flagged
+  seat. Anyone claiming "we show you the money" is claiming something already on the market.
+- **Activity-based dormancy IS.** Every product checked decides inactivity from `lastLoginTime`.
+  That is the whole differentiator, and it is CLAUDE.md Rule 2 — cut it and nothing is left.
+
+### Direct and near-direct
+
+- **Workspace Audit (AppsEDU)** — *claim re-verified, still true.* Its listed OAuth permissions
+  are exactly: Cloud Identity policies, org units, groups, primary email, personal info.
+  **No Admin SDK Reports scope, no licensing scope** — structurally unable to price a licence or
+  see real usage. It also positions as a *security* audit (100+ settings, shadow IT, a compliance
+  score), with "Zombie Accounts >90 days" one feature among many, not the product.
+- **G License Manager** — **NEW to this list, and the one to watch.** A free Sheets add-on with
+  **1M+ installs**. It holds the licensing scope (`View and manage Google Workspace licenses`)
+  *and* a provisioning write scope, and already ships a "cost saving opportunities" module. What
+  it does not have: **no Reports API scope** (its inactivity signal is "hasn't logged in") and
+  **no currency figure anywhere**.
+  → **The risk this creates:** it is one scope and one price table away from closing our wedge,
+  and it starts with distribution we do not have. Our defensible ground is the activity join and
+  the evidence trail (Rule 9), not the existence of a savings number.
+  → **Also a contrast worth using:** it requests *write* scopes. We are read-only by rule
+  (Rule 8), which is a genuine trust difference to state plainly rather than a limitation.
+- **Inactive User Inventory** — unchanged: threshold + per-OU scan, **no cost framing**.
+- **Reach Seats** (reachseats.com) — *confirmed:* OAuth, 24h scan, 30-day inactivity flag,
+  **monthly cost per flagged seat**, keyed on **last-login only**. Still not in the Marketplace.
+  Its SEO operation has broadened beyond Workspace (e.g. unused GitHub seats), so treat it as a
+  content competitor across SaaS licence waste generally, not just our niche.
+- **Terrier** (terrierops.com) — new but **adjacent, not direct**: matches Workspace
+  suspension/inactivity against *corporate card transactions* to find third-party SaaS still
+  billing for departed staff. Early-access, not self-serve, not on the Marketplace. Different
+  problem (external SaaS spend), overlapping vocabulary.
+
+### Different category, confirmed crowded
+
+Full admin / SaaS-management platforms — Patronum, Florbs, gPanel, CloudM, GAT Labs, BetterCloud,
+Torii, Zylo, CloudEagle, NinjaOne, CloudFuze. All publish "reclaim unused Google licences"
+content. We are not competing on suite breadth; they are a **SEO** competitor set more than a
+product one.
+
+**Calibration point, updated.** Workspace Audit was ~20K seats / 33 ratings in ~7 months at the
+2026-09-21 check; it is now **35,000+ seats and still 33 ratings**. Seats grew ~75%, reviews did
+not move at all. Read that as a warning about the metric, not as encouragement: Marketplace seat
+counts are not customers and not engagement, and only the developer sees domain installs
+(Marketplace SDK → Analytics).
 
 ---
 

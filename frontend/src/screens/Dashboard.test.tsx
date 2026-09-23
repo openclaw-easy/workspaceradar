@@ -60,6 +60,7 @@ function savingsDto(overrides: Partial<SavingsDto>): SavingsDto {
     },
     degradedVerdictCount: 0,
     pricedAt: "2026-09-16T08:00:00Z",
+    lastLoginMisleadingCount: 0,
     ...overrides,
   };
 }

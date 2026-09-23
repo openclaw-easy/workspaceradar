@@ -44,7 +44,7 @@
 import type { Currency, Money, PlanType, SavingsDto } from "../api/types";
 import { formatLongDate, formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
-import { degradedEvidenceNote, ESTIMATE_SOURCE } from "../lib/copy";
+import { ESTIMATE_SOURCE, degradedEvidenceNote, lastLoginMisleadingNote } from "../lib/copy";
 
 export interface ReconciliationProps {
   committedMonthly: Money | null;
@@ -255,6 +255,12 @@ function Reconciliation({
             Tell us your plan
           </button>{" "}
           and we will show one figure.
+        </p>
+      )}
+
+      {savings && savings.lastLoginMisleadingCount > 0 && (
+        <p className="dashboard__reconciliation__accuracy-note" data-testid="last-login-note">
+          {lastLoginMisleadingNote(savings.lastLoginMisleadingCount)}
         </p>
       )}
 

@@ -57,3 +57,23 @@ export function degradedEvidenceNote(count: number): string {
     count === 1 ? "is" : "are"
   } judged on incomplete evidence.`;
 }
+
+/**
+ * The line that states what this product's method is for, in seats rather than euros.
+ *
+ * Deliberately phrased as what a *different* method would have done, not as a boast about
+ * ours: "would have told you to reclaim" is checkable against the seat list, whereas "more
+ * accurate" is not. It names the consequence -- a working account taken from someone using
+ * it -- because that, not the euro difference, is what a wrong reclamation actually costs.
+ *
+ * Never rendered at zero -- "0 seats would have been wrong" invites the reading that the
+ * distinction does not matter, when it means this domain simply has no such seats today.
+ */
+export function lastLoginMisleadingNote(count: number): string {
+  const seats = count === 1 ? "1 seat is" : `${count} seats are`;
+  const them = count === 1 ? "it" : "them";
+  return (
+    `${seats} in use but have not signed in recently — a tool that judged by last sign-in ` +
+    `alone would have told you to reclaim ${them}.`
+  );
+}

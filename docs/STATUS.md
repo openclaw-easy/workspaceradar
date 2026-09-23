@@ -11,8 +11,8 @@
 Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (307 tests, ~2 min) and `cd frontend && npx vitest run`
-   (156 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (310 tests, ~2 min) and `cd frontend && npx vitest run`
+   (160 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace
@@ -344,6 +344,39 @@ gap 2 records the reasoning.
 `200 text/html` — from an unrelated app already holding port 8080. The page title is what caught
 it. When verifying a server by hand, assert on something only the right app could return; a
 status code alone confirms that *something* answered.
+
+---
+
+## 5f. The last-login divergence count (2026-09-23)
+
+Built in response to the competitive re-check (`CLAUDE.md` §5): the wedge is **not** "we show
+euros" — Reach Seats already does — it is that everyone else decides dormancy from
+`lastLoginTime`. That difference was a claim in a README and nowhere on the screen.
+
+`SavingsDto.lastLoginMisleadingCount` counts seats this scan judged ACTIVE, **with a recorded
+activity signal behind that verdict**, whose last sign-in alone would have put them outside the
+window. The dashboard renders one line: *"4 seats are in use but have not signed in recently — a
+tool that judged by last sign-in alone would have told you to reclaim them."*
+
+**Why it is worth more than a bigger savings total.** Two tools showing different totals look
+like two opinions and the bigger number tends to win. This reframes the question from *whose
+number is larger* to *whose number is correct*, and it indicts every last-login competitor using
+their own method, on the admin's own domain.
+
+**Two exclusions that each cost us a bigger number, on purpose:**
+- **`UNKNOWN` seats** — absence of data. Calling a rival wrong about a seat we cannot judge is
+  the same dishonesty in reverse.
+- **Too-new seats** — ACTIVE only because they are younger than the window, no activity signal
+  at all. In the fixture this is the difference between **7 and 4**. A last-login tool really
+  would flag a ten-day-old new hire, and that is a real harm — but "this seat is in use" is not
+  a claim we can evidence for them (Rule 9). If that case is worth surfacing it deserves its own
+  line, not a quiet inflation of this one.
+
+**A process note worth keeping.** One mutation test in this batch silently did nothing — the
+string replacement never matched, the file was unchanged, the suite passed, and it was one step
+from being recorded as proof. A mutation test that no-ops is the same false-confidence shape as
+the nine blind guards this project has already found. **Assert the mutation target exists before
+applying it.**
 
 ---
 

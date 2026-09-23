@@ -111,6 +111,15 @@ export interface SavingsDto {
   byProvenance: Partial<Record<PriceProvenance, Money>>;
   degradedVerdictCount: number;
   pricedAt: string | null;
+  /**
+   * Seats this scan judged ACTIVE, with a real activity signal behind that verdict, whose
+   * `lastLoginTime` alone would have put them outside the window -- i.e. seats a last-login
+   * tool would have told the admin to reclaim.
+   *
+   * The only figure on this screen that is not money, and the only one that says what the
+   * product's method is actually *for*. Zero is a legitimate answer and renders nothing.
+   */
+  lastLoginMisleadingCount: number;
 }
 
 /** Body for the 409 a `FAILED` job's savings request gets instead of a `SavingsDto`. */

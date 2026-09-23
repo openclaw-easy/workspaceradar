@@ -69,9 +69,28 @@ data class SavingsDto(
      * recomputed figure from a stale one it is still displaying.
      */
     val pricedAt: Instant?,
+    /**
+     * Seats this scan judged ACTIVE that a last-login-only tool would have told the admin to
+     * reclaim -- see
+     * [com.licencereclaim.persistence.ScanResultRepository.lastLoginMisleadingCount] for the
+     * exact definition and why `UNKNOWN` seats are excluded.
+     *
+     * This is the one figure on the dashboard that is not about money. It exists because the
+     * product's differentiator (Rule 2: activity, not last-login) is otherwise invisible: two
+     * tools showing different savings totals look like two opinions, and the bigger number
+     * tends to win. This says what the difference actually costs -- accounts that still work,
+     * taken away from people still using them.
+     */
+    val lastLoginMisleadingCount: Int,
 ) {
     companion object {
-        fun from(job: ScanJob, summary: SavingsSummary, degradedVerdictCount: Int, pricedAt: Instant?) = SavingsDto(
+        fun from(
+            job: ScanJob,
+            summary: SavingsSummary,
+            degradedVerdictCount: Int,
+            pricedAt: Instant?,
+            lastLoginMisleadingCount: Int,
+        ) = SavingsDto(
             jobId = job.id,
             status = job.status,
             snapshotDate = job.usageSnapshotDate,
@@ -88,6 +107,7 @@ data class SavingsDto(
             byProvenance = summary.byProvenance.mapValues { it.value.toDto() },
             degradedVerdictCount = degradedVerdictCount,
             pricedAt = pricedAt,
+            lastLoginMisleadingCount = lastLoginMisleadingCount,
         )
 
         /**
@@ -115,6 +135,9 @@ data class SavingsDto(
             byProvenance = emptyMap(),
             degradedVerdictCount = degradedVerdictCount,
             pricedAt = null,
+            // Zero, not a claim: dormancy has not run, so no verdict exists to disagree with
+            // last-login about. The dashboard renders the line only when this is non-zero.
+            lastLoginMisleadingCount = 0,
         )
     }
 }

@@ -253,6 +253,58 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             .params(tenantId, jobId).update()
     }
 
+    /**
+     * How many seats this scan judged **ACTIVE** that a last-login-only tool would have called
+     * dormant and told the admin to reclaim.
+     *
+     * **This is the product's central claim, expressed as a number instead of a slogan.**
+     * CLAUDE.md Rule 2 says dormancy is Reports API activity, not last-login; every competitor
+     * checked (G License Manager, Reach Seats, Inactive User Inventory) decides from
+     * `lastLoginTime` alone. That difference is invisible in a savings total -- a rival can
+     * always claim a bigger one -- but it is perfectly visible here: these are seats their
+     * method gets **wrong**, and reclaiming one takes a working account away from someone who
+     * is using it.
+     *
+     * **The definition, deliberately conservative.** A seat counts only when *both* hold:
+     * - this scan's verdict is [com.licencereclaim.dormancy.DormancyState.ACTIVE] **and it has
+     *   a recorded `last_activity_at`** -- i.e. we hold an actual signal showing use, not merely
+     *   an absence of grounds to call it dormant; and
+     * - its `last_login_time` is null, or older than its own verdict's threshold measured back
+     *   from the usage snapshot date -- i.e. last-login alone would have placed it outside the
+     *   window.
+     *
+     * A null `last_login_time` counts because that is the strongest form of the case: a seat
+     * with no recorded login at all, kept alive by a phone that never signs out again, is one
+     * a last-login tool cannot help but flag.
+     *
+     * **Two categories are deliberately excluded, and both exclusions cost us a bigger number.**
+     * - `UNKNOWN` seats: absence of data. We do not know they are in use, and calling a rival
+     *   wrong about a seat we cannot judge is the same dishonesty in reverse.
+     * - **Too-new seats** -- ACTIVE only because they are younger than the window, with no
+     *   activity signal at all. A last-login tool genuinely would flag a ten-day-old new hire
+     *   who has not signed in yet, and that is a real harm, but "this seat is in use" is not a
+     *   claim we can evidence for them (Rule 9). In the fixture this is the difference between
+     *   7 and 4; the honest number is 4. If the new-hire case is worth surfacing, it deserves
+     *   its own line with its own wording, not a quiet inflation of this one.
+     *
+     * Returns 0 when [snapshotDate] is null -- a job that has not reached stage 2 has no
+     * verdicts to compare, and 0 there means "nothing to say yet", which is what the caller
+     * renders as absent rather than as a claim of zero divergence.
+     */
+    fun lastLoginMisleadingCount(tenantId: UUID, jobId: UUID, snapshotDate: LocalDate?): Int {
+        if (snapshotDate == null) return 0
+        return jdbc.sql(
+            """select count(*)
+               from dormancy_verdict v
+               join seat s on s.id = v.seat_id and s.tenant_id = v.tenant_id
+               where v.tenant_id = ? and v.scan_job_id = ? and v.state = ?
+                 and v.last_activity_at is not null
+                 and (s.last_login_time is null
+                      or s.last_login_time < (cast(? as date) - make_interval(days => v.threshold_days)))""",
+        ).params(tenantId, jobId, DormancyState.ACTIVE.name, snapshotDate)
+            .query(Int::class.java).single()
+    }
+
     fun verdicts(tenantId: UUID, jobId: UUID): List<DormancyVerdict> =
         jdbc.sql(
             """select seat_id, state, last_activity_at, days_inactive, threshold_days,

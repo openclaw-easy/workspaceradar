@@ -34,6 +34,7 @@ const baseSavings: SavingsDto = {
   },
   degradedVerdictCount: 0,
   pricedAt: "2026-09-16T08:00:00Z",
+  lastLoginMisleadingCount: 0,
 };
 
 const committedMonthly = { minorUnits: 533420, currency: "EUR" as const };
@@ -399,5 +400,67 @@ describe("Reconciliation", () => {
       expect(screen.queryByRole("columnheader", { name: "GBP" })).toBeNull();
       expect(screen.getAllByText("916.90")).toHaveLength(2);
     });
+  });
+});
+
+describe("the last-login accuracy note", () => {
+  it("states how many seats a last-login tool would have got wrong", () => {
+    render(
+      <Reconciliation
+        savings={{ ...baseSavings, lastLoginMisleadingCount: 4 }}
+        committedMonthly={committedMonthly}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    const note = screen.getByTestId("last-login-note");
+    expect(note).toHaveTextContent(/4 seats are in use but have not signed in recently/i);
+    // The consequence, not just the count -- this is the sentence that makes the number mean
+    // something to an admin, and it is the part a competitor cannot copy without the data.
+    expect(note).toHaveTextContent(/would have told you to reclaim them/i);
+  });
+
+  it("says nothing at all when no seat diverges", () => {
+    render(
+      <Reconciliation
+        savings={{ ...baseSavings, lastLoginMisleadingCount: 0 }}
+        committedMonthly={committedMonthly}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    // "0 seats would have been wrong" reads as "this distinction does not matter", which is
+    // the opposite of what a zero here means.
+    expect(screen.queryByTestId("last-login-note")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/would have told you to reclaim/i);
+  });
+
+  it("reads as singular for exactly one seat", () => {
+    render(
+      <Reconciliation
+        savings={{ ...baseSavings, lastLoginMisleadingCount: 1 }}
+        committedMonthly={committedMonthly}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    const note = screen.getByTestId("last-login-note");
+    expect(note).toHaveTextContent(/1 seat is in use/i);
+    expect(note).toHaveTextContent(/to reclaim it\./i);
+    expect(note).not.toHaveTextContent(/seats are/i);
+  });
+
+  it("is not dressed as an alert -- it is a fact about the domain, not a problem", () => {
+    render(
+      <Reconciliation
+        savings={{ ...baseSavings, lastLoginMisleadingCount: 4 }}
+        committedMonthly={committedMonthly}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    const note = screen.getByTestId("last-login-note");
+    expect(note.className).not.toMatch(/partial-note/);
+    expect(note).not.toHaveAttribute("role", "alert");
   });
 });

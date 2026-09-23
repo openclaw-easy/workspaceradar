@@ -9,6 +9,7 @@ import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
@@ -52,6 +53,7 @@ class ApiTest(
     @Autowired val rosterStage: RosterStage,
     @Autowired val jdbc: JdbcClient,
     @Autowired val seats: SeatRepository,
+    @Autowired val results: ScanResultRepository,
 ) : PostgresTestBase() {
 
     private fun seedPrices() {
@@ -276,6 +278,51 @@ class ApiTest(
     @Test
     fun `creating a scan with no authenticated tenant is 401`() {
         mockMvc.post("/api/v1/scans").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `the savings response counts the seats a last-login tool would get wrong`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-divergence")
+
+        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }
+            // The fixture plants exactly four ACTIVE seats whose entire evidence of use is a
+            // non-accounts signal and which carry NO accounts:last_login_time at all -- the
+            // three gmail-only seats and the one emails-sent-only seat (see FixtureDomain's
+            // KDoc). A last-login tool sees nothing for any of them and calls all four dormant.
+            // That is the product's whole differentiator, asserted as a number.
+            .andExpect { jsonPath("$.lastLoginMisleadingCount") { value(4) } }
+            // Not the same thing as the UNKNOWN seats, and the two must never be conflated:
+            // UNKNOWN is absence of data, this is evidence of use that last-login misses.
+            .andExpect { jsonPath("$.unknownSeatCount") { value(4) } }
+    }
+
+    @Test
+    fun `an unknown seat is never counted as one a last-login tool would get wrong`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-unknown-excluded")
+        val verdictStates = jdbc.sql(
+            "select state, count(*) from dormancy_verdict where tenant_id = ? and scan_job_id = ? group by state",
+        ).params(tenantId, jobId).query { rs, _ -> rs.getString("state") to rs.getInt("count") }.list().toMap()
+
+        // Guard the guard: if the fixture ever stopped producing UNKNOWN verdicts, the
+        // assertion below would pass for the wrong reason.
+        assertThat(verdictStates["UNKNOWN"]).describedAs("fixture must still plant UNKNOWN seats").isNotNull()
+
+        val misleading = results.lastLoginMisleadingCount(tenantId, jobId, FixtureDomain.SNAPSHOT_DATE)
+        assertThat(misleading)
+            .describedAs("claiming a rival is wrong about a seat we cannot judge is the same dishonesty in reverse")
+            .isLessThan(verdictStates.values.sum())
+        assertThat(misleading).isEqualTo(4)
+    }
+
+    @Test
+    fun `a job that has not reached dormancy claims no divergence at all`() {
+        val tenant = tenants.create("C-lastlogin-early", "lastlogin-early.test")
+        val job = jobs.create(tenant.id, 90)
+
+        assertThat(results.lastLoginMisleadingCount(tenant.id, job.id, null))
+            .describedAs("no snapshot date means no verdicts to compare -- say nothing, not zero divergence")
+            .isZero()
     }
 
     // ---- GET scans-{id} ----

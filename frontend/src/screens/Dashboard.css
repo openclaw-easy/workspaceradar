@@ -160,3 +160,16 @@
   padding-inline-start: 0.75em;
   border-inline-start: 3px solid var(--alert);
 }
+
+/* The accuracy note -- how many seats a last-login-only tool would have got wrong.
+   Deliberately NOT styled like `--partial-note`, which carries an `--alert` rule because it
+   is a warning about this scan's own confidence. This is not a warning: it is a statement of
+   fact about the domain, and giving it alert styling would make the product look like it is
+   flagging a problem with itself. A neutral rule in the muted border colour keeps it in the
+   same quiet register as the rest of the reconciliation's supporting text. */
+.dashboard__reconciliation__accuracy-note {
+  margin-block-start: 0.75em;
+  padding-inline-start: 0.75em;
+  border-inline-start: 3px solid var(--border);
+  max-width: 60ch;
+}

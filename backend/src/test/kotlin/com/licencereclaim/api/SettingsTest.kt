@@ -268,12 +268,22 @@ class SettingsTest(
      * "We read; we do not delete" (CLAUDE.md rule 8), asserted against the live handler
      * mapping rather than a source grep -- this covers anything Spring actually routes, not
      * just what a text search happens to find.
+     *
+     * **One exception since 2026-09-24, and it is exact.** `DELETE /api/v1/tenant` on
+     * [DisconnectController] deletes *this app's copy* of the customer's data -- which a customer
+     * is entitled to ask for, and which no privacy policy could promise before it existed. It
+     * makes no call to Directory, Licensing or Reports and cannot touch a user or licence in
+     * their Workspace; Rule 8 is about the customer's Workspace. So the guard now allows exactly
+     * that one mapping, identified by path AND controller, and nothing else: a second DELETE, the
+     * same controller at another path, or another controller at this path all still fail.
      */
     @Test
-    fun `no destructive endpoint exists anywhere in the application`() {
-        val mappings: List<RequestMethod> = handlerMapping.handlerMethods.keys
-            .flatMap { it.methodsCondition.methods }
-        assertThat(mappings).doesNotContain(RequestMethod.DELETE)
+    fun `the only destructive endpoint is disconnect, which deletes our data and never theirs`() {
+        val deletes = handlerMapping.handlerMethods.entries
+            .filter { (info, _) -> RequestMethod.DELETE in info.methodsCondition.methods }
+            .map { (info, handler) -> handler.beanType.simpleName to info.patternValues }
+
+        assertThat(deletes).containsExactly("DisconnectController" to setOf("/api/v1/tenant"))
     }
 
     /** Guards the other half of "no destructive endpoint": only the two settings writes in

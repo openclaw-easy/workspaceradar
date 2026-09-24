@@ -50,6 +50,19 @@ class TenantRepository(private val jdbc: JdbcClient) {
         renewalDate = rs.getDate("renewal_date")?.toLocalDate(),
     )
 
+    /**
+     * Deletes the tenant and -- through `on delete cascade` on every tenant-scoped table -- every
+     * row this product holds about that domain: the encrypted refresh token, the roster, every
+     * seat's activity and verdict, the savings lines, the raw evidence and the price overrides.
+     * `docs/DATA-INVENTORY.md` lists those tables; `DisconnectTest` checks each one is empty
+     * afterwards rather than trusting the cascade declarations to have been written everywhere.
+     *
+     * Returns whether a row was deleted, so a second call is a harmless no-op rather than an
+     * error -- a double-submitted disconnect must not look like a failure to the admin.
+     */
+    fun delete(tenantId: UUID): Boolean =
+        jdbc.sql("delete from tenant where id = ?").param(tenantId).update() > 0
+
     private companion object {
         const val SELECT = """select id, google_customer_id, primary_domain, currency,
                                      plan_type, renewal_date from tenant"""

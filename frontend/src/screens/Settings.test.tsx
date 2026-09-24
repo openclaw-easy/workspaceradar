@@ -29,6 +29,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Settings from "./Settings";
+import { DELETE_CONTROL_LABEL } from "./DisconnectSection";
 import type { SessionDto } from "../api/types";
 
 function emptyResponse(status: number): Response {
@@ -181,7 +182,26 @@ describe("Settings", () => {
     const named = [...screen.queryAllByRole("button"), ...screen.queryAllByRole("link")]
       .map((element) => element.textContent?.trim())
       .sort();
-    expect(named).toEqual(["Download seats as CSV", "Save plan", "Save price"]);
+    // 2026-09-24: "Disconnect this domain…" joined this set deliberately. It opens an
+    // explanation and deletes nothing, and it carries none of REMOVAL_WORDS. The one control
+    // that does delete (our copy of the data, never anything in Workspace) appears only inside
+    // that explanation and is pinned separately below as the single exception.
+    expect(named).toEqual(["Disconnect this domain…", "Download seats as CSV", "Save plan", "Save price"]);
+  });
+
+  it("the only removal-worded control anywhere on the screen is the exact data-deletion button", async () => {
+    // Rule 8 is about the customer's Workspace. Deleting OUR copy of their data is a different
+    // act -- and one a customer is entitled to ask for -- but in a licence tool an unexplained
+    // "delete" is the ambiguity Rule 8 exists to prevent. So the exception is as narrow as it can
+    // be: one exact label, reachable only after the explanation, which must say nothing in
+    // Workspace changes. Any OTHER removal-worded control, or a second one, still fails here.
+    const user = userEvent.setup();
+    render(<Settings session={session()} jobId="job-1" />);
+    await user.click(screen.getByRole("button", { name: /disconnect this domain/i }));
+
+    const removalWorded = INTERACTIVE_ROLES.flatMap((role) => screen.queryAllByRole(role, { name: REMOVAL_WORDS }));
+    expect(removalWorded.map((el) => el.textContent?.trim())).toEqual([DELETE_CONTROL_LABEL]);
+    expect(screen.getByText(/no user, licence or file is removed or altered/i)).toBeVisible();
   });
 
   it("withholds the export, with a reason, when the scan it belongs to failed", () => {

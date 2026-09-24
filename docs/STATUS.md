@@ -11,8 +11,8 @@
 Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (318 tests, ~2 min) and `cd frontend && npx vitest run`
-   (183 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (328 tests, ~2 min) and `cd frontend && npx vitest run`
+   (192 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace
@@ -446,6 +446,34 @@ id `1234` is a substring of `12345`. It now fails when the quotes are dropped.
 
 ---
 
+## 5i. Disconnect, and why two Rule 8 guards now allow one exception each (2026-09-24)
+
+**Customers can now have their data deleted.** Before this, nothing ever deleted a tenant's data
+except raw evidence after 30 days, so no privacy policy could honestly promise erasure. Settings →
+*Disconnect this domain…* explains exactly what happens, including that **nothing in Workspace
+changes**, and only then offers the one button that acts. It revokes our Google grant first,
+because deleting first would destroy the token revocation needs, and then deletes the tenant.
+Every table cascades from that row. `DisconnectTest` asks the database for every table with a
+`tenant_id` column and checks each is empty afterwards, so a table added later without a cascade
+fails automatically. A failed revoke doesn't stop the deletion; the admin is told to finish the
+job in their Admin console.
+
+**Two hard-won Rule 8 guards fired, which is what they're for, and both now allow one exact
+exception.** Rule 8 is about the customer's *Workspace*. Deleting *our copy* of their data is a
+different act, but in a licence tool an unexplained "delete" is exactly the ambiguity the rule
+exists to prevent. So:
+- **Backend:** exactly one DELETE mapping may exist, `DisconnectController` at
+  `/api/v1/tenant`. A `DELETE /api/v1/seats/{id}` added to the same controller still fails.
+- **Frontend:** exactly one removal-worded control may exist, with an exact label, reachable only
+  after the explanation. A smuggled *"Also remove unused licences"* button still fails.
+
+The rejected alternative: a synonym the guards don't list ("erase", "wipe"). The frontend guard's
+own comment names that as the failure it exists to catch.
+
+**Backend 328, frontend 192**, both gates green.
+
+---
+
 ## 6. Resume here
 
 The build is done. What remains is not more code — it is the three things that stand between a
@@ -480,6 +508,8 @@ account or a person.
   launch.** They need the operating entity, a contact address, governing law and a support
   channel, none of which should be invented. `docs/DATA-INVENTORY.md` has the factual input for
   the privacy policy (what is stored, where, for how long, and why), traced to the code.
+  Erasure is now real (§5i), so the policy *can* promise it. One retention choice is yours:
+  should data from an account that's abandoned without disconnecting expire on its own?
 - **A Workspace test domain, and one live OAuth round trip.** Nothing has run against a real
   Google tenant. This is the largest technical unknown, and a free trial domain de-risks it.
 - **The three seeded list prices, checked against a real Google invoice.** They're researched,

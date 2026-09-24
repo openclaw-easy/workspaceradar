@@ -59,6 +59,7 @@ class GoogleOAuthServiceTest {
         clientSecret = "super-secret-value",
         redirectUri = "https://app.example.com/oauth2/callback",
         tokenEndpoint = tokenEndpoint,
+        revokeEndpoint = server.url("/revoke").toString(),
     )
 
     // ---- authorization URL ----
@@ -369,5 +370,53 @@ class GoogleOAuthServiceTest {
         assertThat(rendered).doesNotContain("1//must-not-appear")
         assertThat(rendered).contains("<redacted>")
         assertThat(rendered).contains("C01234567")
+    }
+
+    // ---- revoke (disconnect) ----
+
+    @Test
+    fun `revoke sends the stored refresh token to Google's revoke endpoint and reports success`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("refresh-token/with+odd=chars")
+        server.enqueue(MockResponse().setResponseCode(200))
+
+        assertThat(service().revoke(tenantId)).isTrue()
+
+        val request = server.takeRequest()
+        assertThat(request.method).isEqualTo("POST")
+        assertThat(request.path).isEqualTo("/revoke")
+        // Form-encoded, so a token containing '+', '/' or '=' arrives intact rather than being
+        // truncated at the first '='.
+        assertThat(request.body.readUtf8()).isEqualTo("token=refresh-token%2Fwith%2Bodd%3Dchars")
+    }
+
+    @Test
+    fun `a revoke Google declines is reported as not revoked, never as success`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("already-dead-token")
+        // Google answers an already-invalid token with 400 invalid_token.
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid_token"}"""))
+
+        assertThat(service().revoke(tenantId)).isFalse()
+    }
+
+    @Test
+    fun `an unreachable Google is reported as not revoked, and does not throw`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("some-token")
+        server.shutdown() // nothing is listening any more
+
+        // Must not throw: the caller still has to delete the data, and an exception here would
+        // strand it against the customer's request.
+        assertThat(service().revoke(tenantId)).isFalse()
+    }
+
+    @Test
+    fun `revoke with no stored token makes no call at all`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn(null)
+
+        assertThat(service().revoke(tenantId)).isFalse()
+        assertThat(server.requestCount).isZero()
     }
 }

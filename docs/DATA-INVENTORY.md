@@ -63,13 +63,22 @@ callbacks; and afterwards the tenant id. Its cookie is `HttpOnly`, `Secure` and
 
 | Data | Kept for | Where that is enforced |
 |---|---|---|
-| `scan_evidence` (raw responses) | **30 days** | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
-| Everything else in §2 | **Indefinitely. There is no deletion path.** | Nothing deletes a tenant, its seats, its credential or its verdicts |
+| `scan_evidence` (raw responses) | **30 days**, or until disconnect, whichever is sooner | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
+| Everything else in §2 | **Until the admin disconnects** | `auth/DisconnectService.kt` |
 
-**The second row is a gap, not a policy.** A privacy policy can't honestly promise deletion on
-request or on uninstall, because the product has no code that performs it. Until it does, the
-only true retention statement for most of this data is "kept until manually removed by the
-operator." See §5.
+**Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
+first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades
+from it. `DisconnectTest` doesn't rely on the cascade declarations: it asks the database for
+every table with a `tenant_id` column and checks each one is empty afterwards. A table added
+later without a cascade fails that test.
+
+A failed revoke doesn't stop the deletion. The admin is told to remove the app's access in their
+Admin console themselves, because Google didn't confirm it.
+
+**Still no automatic deletion without disconnect.** A customer who stops using the product without
+disconnecting keeps their data here. Whether to add an inactivity expiry is a policy decision:
+the privacy policy has to state *some* retention period, and "until you disconnect" is true
+today.
 
 ---
 
@@ -89,8 +98,10 @@ operator." See §5.
 
 ## 5. Gaps a privacy policy cannot paper over
 
-1. **No deletion path** (§3). Right to erasure, and uninstall handling, need code that doesn't
-   exist yet.
+1. ~~**No deletion path**~~ **Closed 2026-09-24** by disconnect (§3). What remains is a policy
+   choice: whether data from an abandoned account expires on its own. Also, a Marketplace
+   *uninstall* isn't wired to disconnect; the product isn't Marketplace-installed yet, so there's
+   no uninstall event to receive.
 2. **Hosting region is intended, not deployed.** CLAUDE.md says EU. Nothing is deployed yet, so
    nothing is hosted anywhere yet.
 3. **Third-party font loading** (§4). Small, but a real disclosure item.

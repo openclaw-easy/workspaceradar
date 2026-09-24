@@ -274,3 +274,11 @@ export interface PriceOverrideRequestDto {
   monthlyPriceMinor: number;
   currency: Currency;
 }
+
+/** `DELETE /api/v1/tenant` response. `revokedAtGoogle` is false when Google did not confirm the
+ *  revocation -- the data is deleted either way, but the admin must then withdraw the app's access
+ *  in their Admin console themselves, and the UI has to say so. */
+export interface DisconnectResultDto {
+  revokedAtGoogle: boolean;
+  dataDeleted: boolean;
+}

@@ -86,6 +86,7 @@ class GoogleOAuthService(
     @Value("\${licencereclaim.oauth.client-secret}") private val clientSecret: String,
     @Value("\${licencereclaim.oauth.redirect-uri}") private val redirectUri: String,
     private val tokenEndpoint: String = "https://oauth2.googleapis.com/token",
+    private val revokeEndpoint: String = "https://oauth2.googleapis.com/revoke",
 ) {
     private val json = ObjectMapper()
 
@@ -165,6 +166,39 @@ class GoogleOAuthService(
             "client_secret" to clientSecret,
         )
         return body.requiredText("access_token")
+    }
+
+    /**
+     * Revokes this tenant's grant at Google, so the stored refresh token -- and every access
+     * token derived from it -- stops working. Used by disconnect, before the tenant's data is
+     * deleted: deleting only our copy would leave the app still authorised in the customer's
+     * Admin console, which is not what "disconnect" means to them.
+     *
+     * **This withdraws OUR access; it changes nothing in the customer's Workspace.** It posts to
+     * `oauth2.googleapis.com`, the one Google host `ArchitectureTest`'s mutating-call guard
+     * deliberately permits (the token exchange already lives there). No Directory, Licensing or
+     * Reports endpoint is touched.
+     *
+     * Returns false rather than throwing when Google declines or is unreachable, because the
+     * caller must still delete the data -- a failed revoke must never strand a customer's data
+     * here against their request. The caller reports the outcome, so the admin knows to remove
+     * the app in their Admin console if Google did not confirm. Google answers an
+     * already-invalid token with 400, which is also false: nothing was confirmed revoked by
+     * this call, and saying otherwise would be a claim we cannot evidence.
+     */
+    fun revoke(tenantId: UUID): Boolean {
+        val refreshToken = credentials.refreshToken(tenantId) ?: return false
+        return try {
+            val status = restClient.post()
+                .uri(revokeEndpoint)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body("token=${URLEncoder.encode(refreshToken, StandardCharsets.UTF_8)}")
+                .exchange { _, response -> response.statusCode.value() } ?: 0
+            status in 200..299
+        } catch (e: Exception) {
+            // Deliberately no message detail: a transport exception can carry the request.
+            false
+        }
     }
 
     // ---- token endpoint plumbing ----

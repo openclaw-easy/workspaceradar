@@ -68,6 +68,7 @@ import type {
 } from "../api/types";
 import { parseMoneyInputMinorUnits } from "../format/money";
 import { ESTIMATE_SOURCE } from "../lib/copy";
+import DisconnectSection from "./DisconnectSection";
 import "./Settings.css";
 
 export interface SettingsProps {
@@ -335,6 +336,8 @@ function Settings({ session, jobId, scanStatus = null }: SettingsProps) {
           </a>
         )}
       </section>
+
+      <DisconnectSection primaryDomain={session.primaryDomain} />
     </main>
   );
 }

@@ -1,0 +1,101 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  licence-reclamation -- static frontend only (S3 + CloudFront), for testing access from
+  outside before a domain exists. No backend, no database: the landing page renders, and the
+  "Connect Google Workspace" action has nothing to reach yet. The backend can be added later
+  as a second origin behind this same distribution.
+
+Resources:
+  # Private bucket. It is never public: only this distribution can read it (see BucketPolicy).
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - { Key: project, Value: licence-reclamation }
+
+  # Origin Access Control -- the current mechanism for letting CloudFront (and only CloudFront)
+  # read a private bucket. Replaces the legacy Origin Access Identity.
+  OriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: licence-reclamation static frontend
+        Enabled: true
+        HttpVersion: http2and3
+        DefaultRootObject: index.html
+        # Cheapest tier that still serves Europe and North America -- the buyer is an EU admin.
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: site
+            # The REGIONAL name, not the global s3.amazonaws.com one: with OAC the global name
+            # can answer with a redirect to the regional endpoint for a new bucket.
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt OriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          AllowedMethods: [GET, HEAD]
+          # AWS managed "CachingOptimized". index.html is uploaded with Cache-Control: no-cache
+          # and invalidated on every deploy, so a redeploy is visible immediately; hashed assets
+          # are immutable and cache for a year.
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          # AWS managed "SecurityHeadersPolicy": HSTS, X-Content-Type-Options, X-Frame-Options,
+          # Referrer-Policy, X-XSS-Protection.
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+        # Deliberately NO "404 -> /index.html" SPA fallback. The app has no router, and that
+        # rule would answer the frontend's /api/v1/session call with HTML and a 200. Without it,
+        # that call gets a 403, which App.tsx treats like any failed session -- it shows the
+        # Connect screen, which is the right page for a visitor with no backend behind it.
+      Tags:
+        - { Key: project, Value: licence-reclamation }
+
+  # Grants read to this ONE distribution, by ARN -- not to CloudFront in general.
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowThisDistributionOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+
+Outputs:
+  Url:
+    Description: The public HTTPS address -- no domain needed.
+    Value: !Sub "https://${Distribution.DomainName}"
+  DistributionId:
+    Value: !Ref Distribution
+  BucketName:
+    Value: !Ref SiteBucket

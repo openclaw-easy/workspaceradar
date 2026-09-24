@@ -90,8 +90,16 @@ cost*. But the two halves are not equally unoccupied, and the old framing blurre
   → **The risk this creates:** it is one scope and one price table away from closing our wedge,
   and it starts with distribution we do not have. Our defensible ground is the activity join and
   the evidence trail (Rule 9), not the existence of a savings number.
-  → **Also a contrast worth using:** it requests *write* scopes. We are read-only by rule
-  (Rule 8), which is a genuine trust difference to state plainly rather than a limitation.
+  → **Scope contrast, corrected 2026-09-24. The first version of this line overstated it.**
+  It said G License Manager holds *write* scopes and we are read-only. Half of that was wrong.
+  `apps.licensing` is the **only** licensing scope Google offers, and Google documents it as
+  "read/write". **We hold the same one**, so our consent screen also says *"View and manage
+  Google Workspace licenses."* The real differences are narrower but true: its directory scope
+  is **write** (provisioning users) and ours is `admin.directory.user.readonly`; and our code
+  never calls a mutating Google endpoint, which `ArchitectureTest` enforces at build time. So
+  "read-only" is a claim about **what we do**, not about the permission Google shows. The
+  Connect screen now says so before the admin reaches Google's screen, so the first thing they
+  read from Google doesn't contradict us.
 - **Inactive User Inventory** — unchanged: threshold + per-OU scan, **no cost framing**.
 - **Reach Seats** (reachseats.com) — *confirmed:* OAuth, 24h scan, 30-day inactivity flag,
   **monthly cost per flagged seat**, keyed on **last-login only**. Still not in the Marketplace.
@@ -168,10 +176,18 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   **Answered 2026-09-21:** all plan types. `tenant.plan_type` is modelled and admin-declared (no API
   exposes it), and the UI shows *realisable now* vs *realisable at renewal* separately rather than
   narrowing the market. See spec §9.
-- **Partly closed 2026-09-23:** the "just use the Admin console" objection copy is written and
-  shipped on the **Connect screen** (`frontend/src/screens/Connect.tsx`). **Still open:** the
-  landing-page version — there is no landing page in this repo yet, and the listing needs one
-  before it goes live.
+- **Closed 2026-09-24:** the "just use the Admin console" objection copy ships on the **Connect
+  screen** *and* as crawlable static HTML in `frontend/index.html`, which a crawler that runs no
+  JavaScript now reads as the product's homepage (it previously saw an empty `<div>`).
+  `src/landing.test.tsx` fails if the two copies differ by a word. Not built: a separate marketing
+  site or SEO content. That is a distribution project, not a missing page.
+- **Newly identified 2026-09-24, launch-blocking, needs you:** Google requires three URLs for
+  any Marketplace listing: **Terms of service**, **Privacy policy** and **Support** (confirmed
+  against Google's listing docs). None exists. The first two are legal documents that need the
+  operating entity, a contact address and governing law, and the third needs a real support
+  channel. Those are your decisions, so they're not drafted here with invented details. The
+  factual input a privacy policy needs, meaning what data is stored, where, for how long and why,
+  can be derived from the code; see `docs/STATUS.md` §7.
 - **Narrowed 2026-09-23, not closed:** `sku_price` is seeded by `ListPriceSeeder` from
   `backend/src/main/resources/pricing/google-workspace-list-prices.csv` — Google's published
   standard **flexible-plan EUR** rates for Business Starter/Standard/Plus, each row traceable to

@@ -53,3 +53,19 @@ describe("Connect", () => {
     expect(body).not.toMatch(/\d[\d,]*\.\d\d/);
   });
 });
+
+describe("Connect -- the licence permission disclosure", () => {
+  it("warns that Google's screen will say 'manage' for licences, before the admin sees it there", () => {
+    // apps.licensing is the only licensing scope Google offers and is read/write, so the consent
+    // screen asks to "view and manage" licences one click after this page says "we only read".
+    // Deleting this paragraph from both Connect and index.html would still pass the landing sync
+    // test -- so its presence is pinned here on its own.
+    render(<Connect />);
+
+    const text = document.body.textContent ?? "";
+    expect(text).toMatch(/Google offers no read-only permission for licences/i);
+    expect(text).toMatch(/view and manage/i);
+    // ...and the claim that makes it acceptable must travel with it.
+    expect(text).toMatch(/makes no call that could change a licence/i);
+  });
+});

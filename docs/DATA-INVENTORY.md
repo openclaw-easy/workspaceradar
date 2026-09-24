@@ -1,0 +1,96 @@
+# Data inventory: what this product stores, where, for how long, and why
+
+This is the **factual input for a privacy policy**, derived from the code and the schema. It is
+**not** a privacy policy. A privacy policy also needs the operating entity, a contact address,
+a legal basis for each purpose and governing law. Those are business and legal decisions, and
+none of them is made here.
+
+Every row below points at the code or migration that makes it true. If you change one of those
+files, this document is out of date until you update it. A privacy policy built on a stale
+inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
+
+*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below.*
+
+---
+
+## 1. What we ask Google for
+
+Requested in `auth/OAuthScopes.kt`. All are **sensitive**; none is a restricted content scope,
+which `ArchitectureTest` enforces at build time.
+
+| Scope | What it lets us read | Read-only? |
+|---|---|---|
+| `admin.directory.user.readonly` | The user list: email, org unit, suspension, creation and last sign-in time | **Yes** |
+| `admin.reports.usage.readonly` | Per-user usage reports: when each app was last used | **Yes** |
+| `apps.licensing` | Which licence (SKU) each user holds | **No. Google offers no read-only licensing scope.** Documented by Google as "read/write". |
+| `openid`, `email`, `profile` | The signing-in admin's identity | n/a |
+
+**About `apps.licensing`.** The permission Google shows is "view and manage", but the product
+never uses the manage half. `google/HttpGoogleWorkspaceClient.kt` only issues `GET` requests, and
+`ArchitectureTest` ("no source performs a mutating HTTP call to a Google host") fails the build
+if any source file pairs a mutating HTTP call with a Google host. The Connect screen says this
+before the admin reaches Google's consent screen.
+
+**Never requested:** the contents of Gmail, Drive, Calendar or any other user content.
+
+---
+
+## 2. What we store
+
+Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete cascade`).
+
+| Table | Personal data in it | Why |
+|---|---|---|
+| `tenant` | Google customer id, primary domain | Identify the connected Workspace domain |
+| `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`)**; granted scopes | Scan the domain again without a new sign-in |
+| `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
+| `seat_licence` | Which SKU each user held, per scan | Price each seat |
+| `seat_activity` | Per user, per sampled date, per signal: **when they last used that app** | The dormancy evidence (Rule 2) |
+| `dormancy_verdict` | Per user: the verdict, days inactive, and the signal that decided it | The result |
+| `savings_line` | Per dormant user: the cost of their licence | The savings figure |
+| `scan_evidence` | **Raw Google API responses**, which contain everything above for every user in them | Rule 9: a figure traceable to the responses that produced it |
+| `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution |
+| `sku_price` | None. Public list prices only. | Estimated pricing |
+
+The server-side session holds two values (`auth/OAuthController.kt`): a random OAuth `state`,
+held only between the redirect to Google and the callback, which removes it, to reject forged
+callbacks; and afterwards the tenant id. Its cookie is `HttpOnly`, `Secure` and
+`SameSite=Strict` (`application.yml`).
+
+---
+
+## 3. How long we keep it
+
+| Data | Kept for | Where that is enforced |
+|---|---|---|
+| `scan_evidence` (raw responses) | **30 days** | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
+| Everything else in §2 | **Indefinitely. There is no deletion path.** | Nothing deletes a tenant, its seats, its credential or its verdicts |
+
+**The second row is a gap, not a policy.** A privacy policy can't honestly promise deletion on
+request or on uninstall, because the product has no code that performs it. Until it does, the
+only true retention statement for most of this data is "kept until manually removed by the
+operator." See §5.
+
+---
+
+## 4. Who it goes to
+
+- **Google.** Only the read calls in §1, made with the tenant's own OAuth token.
+- **Nobody else.** Checked, not assumed: the frontend's only runtime dependencies are `react`
+  and `react-dom`, there is no analytics SDK, and every outbound host in the backend's source is
+  a Google host. (`http://evil.example` also appears in `api/ExportController.kt`, but only in a
+  comment illustrating a CSV-injection payload, not in a request.) The only export is the
+  admin's own CSV download (`api/ExportController.kt`).
+- **Fonts.** `frontend/index.html` loads IBM Plex from Google Fonts, so a visitor's browser
+  contacts Google's font servers. That's a disclosure item under EU interpretations of GDPR. It
+  can be removed by self-hosting the fonts.
+
+---
+
+## 5. Gaps a privacy policy cannot paper over
+
+1. **No deletion path** (§3). Right to erasure, and uninstall handling, need code that doesn't
+   exist yet.
+2. **Hosting region is intended, not deployed.** CLAUDE.md says EU. Nothing is deployed yet, so
+   nothing is hosted anywhere yet.
+3. **Third-party font loading** (§4). Small, but a real disclosure item.

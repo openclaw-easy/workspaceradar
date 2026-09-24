@@ -1,0 +1,93 @@
+/**
+ * index.html carries a static, crawlable copy of the Connect screen (see the comment inside its
+ * #root). That is a second copy of product copy, and this project has twice shipped the same
+ * rule worded two ways on two screens -- so the copy is not trusted to stay in sync, it is
+ * checked.
+ *
+ * The comparison is on text, block by block and in order, not on markup: the static copy may
+ * use different attributes (`class` vs `className`), but every heading, paragraph and list item
+ * a crawler reads must be word-for-word what a signed-out visitor sees once React renders.
+ */
+import { render } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import Connect from "./screens/Connect";
+
+const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
+
+function parsed(): Document {
+  return new DOMParser().parseFromString(INDEX_HTML, "text/html");
+}
+
+/** Every heading, paragraph and list item under [root], whitespace-normalised, in order. */
+function textBlocks(root: ParentNode): string[] {
+  return [...root.querySelectorAll("h1, h2, h3, p, li")].map((el) =>
+    (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+  );
+}
+
+function staticLanding(): Element {
+  const landing = parsed().querySelector("#root .static-landing");
+  if (!landing) throw new Error("index.html has no .static-landing inside #root");
+  return landing;
+}
+
+describe("the static landing copy in index.html", () => {
+  it("says exactly what the Connect screen says, block for block", () => {
+    const { container } = render(<Connect />);
+
+    const fromReact = textBlocks(container);
+    const fromHtml = textBlocks(staticLanding());
+
+    // Guard the guard: an empty list on both sides would compare equal and prove nothing.
+    expect(fromReact.length).toBeGreaterThan(4);
+    expect(fromHtml).toEqual(fromReact);
+  });
+
+  it("works without JavaScript: the action is a real link to the OAuth route Connect uses", () => {
+    const { container } = render(<Connect />);
+    const reactHref = container.querySelector("a.connect__action")?.getAttribute("href");
+    const htmlHref = staticLanding().querySelector("a.connect__action")?.getAttribute("href");
+
+    expect(reactHref).toBe("/oauth2/authorize");
+    expect(htmlHref).toBe(reactHref);
+  });
+
+  it("captures nothing -- no form, no input (zero-friction onboarding, CLAUDE.md rule 4)", () => {
+    expect(staticLanding().querySelector("form, input, textarea, select")).toBeNull();
+  });
+
+  it("is hidden before first paint once JavaScript runs, so a signed-in admin never sees it flash", () => {
+    const doc = parsed();
+    const headScripts = [...doc.head.querySelectorAll("script:not([type])")].map((s) => s.textContent ?? "");
+    const headStyles = [...doc.head.querySelectorAll("style")].map((s) => s.textContent ?? "");
+
+    expect(headScripts.some((t) => t.includes('classList.add("js")'))).toBe(true);
+    expect(headStyles.some((t) => /\.js\s+\.static-landing\s*\{\s*display:\s*none/.test(t))).toBe(true);
+  });
+});
+
+describe("the page's machine-readable description", () => {
+  it("has a real description and a title that says what the product does", () => {
+    const doc = parsed();
+    expect(doc.title).toMatch(/Google Workspace licences/i);
+    const description = doc.querySelector('meta[name="description"]')?.getAttribute("content") ?? "";
+    // The differentiator has to be in the one sentence a search result shows.
+    expect(description).toMatch(/Reports API/);
+    expect(description).toMatch(/not last sign-in|rather than last sign-in/i);
+  });
+
+  it("ships JSON-LD that parses, and invents no price, URL or image", () => {
+    const raw = parsed().querySelector('script[type="application/ld+json"]')?.textContent;
+    expect(raw).toBeTruthy();
+    const ld = JSON.parse(raw!);
+
+    expect(ld["@type"]).toBe("SoftwareApplication");
+    // None of these exist yet. A fabricated one would be a false claim served to every crawler
+    // and every AI answer engine that reads this page -- the Rule 9 problem, in metadata.
+    expect(ld).not.toHaveProperty("offers");
+    expect(ld).not.toHaveProperty("url");
+    expect(ld).not.toHaveProperty("aggregateRating");
+  });
+});

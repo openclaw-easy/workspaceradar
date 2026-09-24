@@ -4,7 +4,37 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Licence Reclamation</title>
+    <title>Find unused Google Workspace licences, and what they cost — Licence Reclamation</title>
+    <meta
+      name="description"
+      content="Connect your Google Workspace domain and see which licences nobody is using, judged by real activity from the Reports API rather than last sign-in, and what each idle seat costs. Read-only. No email, no card, no sales call."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Find the Google Workspace licences nobody is using" />
+    <meta
+      property="og:description"
+      content="Dormancy judged by real Workspace activity, not last sign-in, joined to what each licence costs. Read-only by design."
+    />
+    <!-- Deliberately absent until they exist: og:url, canonical and og:image all need the
+         production domain, and a pricing `offers` block needs a decided price. Inventing any of
+         them would put a false claim in front of every crawler. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Licence Reclamation",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web",
+        "description": "Finds Google Workspace licences nobody is using, judged by Admin SDK Reports API activity rather than last sign-in, and shows what each idle seat costs. Read-only: it cannot remove a licence."
+      }
+    </script>
+
+    <!-- Hide the static fallback below the moment JavaScript is known to run, BEFORE first
+         paint, so a signed-in admin never sees a flash of the Connect copy ahead of their
+         dashboard. Inline and in <head> on purpose: a rule in an external stylesheet would
+         apply only after that file loaded, which is exactly the flash this prevents. -->
+    <script>document.documentElement.classList.add("js");</script>
+    <style>.js .static-landing { display: none; }</style>
 
     <!-- IBM Plex Sans (everything but figures) and IBM Plex Serif (figures only, tabular
          numerals) -- see the design system: "Two faces from one superfamily". `display=swap`
@@ -18,7 +48,65 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!--
+        Static, crawlable copy of the Connect screen. React's createRoot().render() replaces
+        everything inside #root, so with JavaScript this is never seen -- but most AI crawlers and
+        some search crawlers do not execute JavaScript, and to them the SPA shell was an empty
+        <div>. Distribution is SEO/GEO + Marketplace only (CLAUDE.md rule 6), so the one page
+        that has to be readable was the one page that wasn't.
+
+        It is also a working page without JavaScript: the action is a plain link to the same
+        OAuth route Connect.tsx uses.
+
+        KEEP THIS IN SYNC WITH src/screens/Connect.tsx. src/landing.test.ts fails if a heading,
+        paragraph or list item here differs from what Connect renders, so it cannot drift silently.
+      -->
+      <main class="static-landing connect">
+        <h1>Find the licences nobody is using</h1>
+
+        <p>
+          Connect your Google Workspace domain and see what your dormant seats cost. Usually under
+          a minute. We only read: this app cannot remove a licence, and does not offer to.
+        </p>
+
+        <a class="connect__action" href="/oauth2/authorize">Connect Google Workspace</a>
+
+        <h2>Can't I just use the Admin console?</h2>
+
+        <p>
+          Partly. The console shows last sign-in and will export a user list. What it won't tell
+          you is whether someone has actually <em>used</em> Gmail or Drive since that sign-in — a
+          mailbox left open on a phone keeps a login fresh for months — or what each idle seat
+          costs, because the user list carries no price.
+        </p>
+
+        <p>
+          This joins the two: real activity from the Reports API, against the licence each seat
+          actually holds.
+        </p>
+
+        <h2>What we ask for</h2>
+
+        <ul class="connect__scopes">
+          <li>See your users and which org unit they sit in</li>
+          <li>See which Workspace apps each user has actually used</li>
+          <li>See which licence each user holds</li>
+        </ul>
+
+        <p>
+          One of these will look broader on Google's own screen. Google offers no read-only
+          permission for licences, so it will ask you to let us view <em>and manage</em> them. We
+          only ever read them: this app makes no call that could change a licence, and its build
+          fails if one is ever added.
+        </p>
+
+        <p>
+          We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
+          removing a licence is something you do in the Admin console, never here.
+        </p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -12,6 +12,14 @@
  * console structurally cannot do (price a seat). It is a genuine heading and paragraph, not an
  * accordion -- hiding the answer behind a disclosure would be the opposite of answering it.
  *
+ * The "view and manage" paragraph exists because the consent screen would otherwise contradict
+ * this one. `apps.licensing` is the ONLY licensing scope Google offers and is documented as
+ * read/write, so Google's own screen asks to "view and manage" licences one click after this page
+ * says "we only read". Stating that up front, with the reason and the evidence (the build fails on
+ * any mutating Google call -- see `ArchitectureTest`), turns a trust-breaking surprise at the
+ * moment of consent into a point in our favour. Leaving it for the admin to discover would be
+ * the exact dishonesty the rest of this product is built to avoid.
+ *
  * No savings figure appears anywhere on this screen: the product's credibility rests on never
  * showing a number it cannot evidence, and nothing has been scanned yet.
  */
@@ -52,6 +60,13 @@ function Connect() {
         <li>See which Workspace apps each user has actually used</li>
         <li>See which licence each user holds</li>
       </ul>
+
+      <p>
+        One of these will look broader on Google's own screen. Google offers no read-only
+        permission for licences, so it will ask you to let us view <em>and manage</em> them. We
+        only ever read them: this app makes no call that could change a licence, and its build
+        fails if one is ever added.
+      </p>
 
       <p>
         We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —

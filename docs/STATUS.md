@@ -12,7 +12,7 @@ Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
    `cd backend && ./gradlew check` (318 tests, ~2 min) and `cd frontend && npx vitest run`
-   (176 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   (183 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace
@@ -472,14 +472,22 @@ record a decision that will look wrong until you read the reason.
 
 ## 7. Still open — needs you, not code
 
-- **`sku_price` seed data.** Someone has to compile real Workspace list prices per SKU per
-  currency before launch, including the Jan 2025 Gemini bundling (~+$2/seat). This is research,
-  not engineering, and it gates any honest savings figure.
-- **A Workspace test domain.** Until one exists, the fixture domain is the only safety net and
-  the first real connect may surface response-shape mismatches. A free trial domain would
-  de-risk this cheaply.
-- **Objection copy** for "just use the Admin console" (CLAUDE.md Risk 3) — needed for the Connect
-  screen and the landing page. Not yet drafted.
+Current as of 2026-09-24. Everything that can be built has been. What's below needs a decision, an
+account or a person.
+
+- **Terms of service, Privacy policy, Support: three URLs Google requires for any Marketplace
+  listing.** Confirmed against Google's listing documentation. None exists, and **this blocks
+  launch.** They need the operating entity, a contact address, governing law and a support
+  channel, none of which should be invented. `docs/DATA-INVENTORY.md` has the factual input for
+  the privacy policy (what is stored, where, for how long, and why), traced to the code.
+- **A Workspace test domain, and one live OAuth round trip.** Nothing has run against a real
+  Google tenant. This is the largest technical unknown, and a free trial domain de-risks it.
+- **The three seeded list prices, checked against a real Google invoice.** They're researched,
+  not invented (§5d–5e), but a published list price isn't what a given customer pays.
+  Enterprise and Frontline have no published price at all and stay `UNPRICED`.
+- **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
+  canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
+  `index.html` until these exist.
 
 ---
 

@@ -1,0 +1,105 @@
+# Progress log
+
+A dated record of what was done each day and why. For **where things stand now**, read
+[`STATUS.md`](STATUS.md) §0; that file is kept current, this one is history.
+
+---
+
+## 2026-09-24
+
+**Starting point:** `604147a`, where the dashboard counts the seats a last-login tool would get
+wrong. **End point:** everything below, pushed to `master`. **Tests:** backend 314 → **328**,
+frontend 172 → **192**; both coverage gates at 80% are green.
+
+### What was built
+
+| Commit | What | Why it mattered |
+|---|---|---|
+| `0566d86` | **"Show these seats" drill-down** from the dashboard's last-login sentence into the Seats list, with each flagged row marked *"Active · not signed in recently"* | Makes the product's differentiator (Rule 2: activity, not last sign-in) something an admin can check one seat at a time. The count, the filter and the row flag all come from one SQL predicate, so they can't disagree. |
+| `63926c0` | **Per-seat evidence.** The drawer shows only the Google responses that *name the seat*. | It used to show the whole job's responses under the claim "behind this verdict". For a seat we couldn't judge, it now shows the literal record: no usage report mentions it (Rule 9). |
+| `41a64d4` | **Crawlable homepage.** `index.html` now carries the Connect screen as static HTML, with a description and JSON-LD. | Crawlers that don't run JavaScript (most AI crawlers) saw an empty `<div>`, even though distribution is SEO/GEO plus the Marketplace (Rule 6). It now serves 179 readable words. |
+| `41a64d4` | **Licence-permission disclosure** on Connect | Google's consent screen says "view and manage" licences one click after we say "we only read". Connect now explains that before the admin gets there. |
+| `41a64d4` | **`docs/DATA-INVENTORY.md`** | The factual input for a privacy policy: what's stored, where, for how long, why. Every claim is checked against the code. |
+| `cf1e49d` | **Disconnect and delete**: revoke our Google access, then delete everything held about the domain | Nothing used to delete a customer's data, so no privacy policy could promise erasure. |
+| `3a42364` | **AWS static deploy** (S3 + CloudFront, eu-central-1), with deploy and teardown scripts | An outside-access test before a domain exists. See below. |
+
+### Corrections to earlier claims
+
+Recorded because each one changed a conclusion that had already been stated to you.
+
+- **G License Manager's "write scopes" vs. our "read-only".** Half wrong. `apps.licensing` is
+  the only licensing scope Google offers, and Google documents it as read/write. We hold it too,
+  so our consent screen also says "view and manage" licences. The real difference: their
+  directory scope is write and ours is read-only, and our code never calls a mutating Google
+  endpoint (`ArchitectureTest` fails the build if it does). `CLAUDE.md` §5 is corrected.
+- **"Every stored response names users by email."** Wrong. The parsed view names them by Google
+  user id. The per-seat evidence filter matches either, and a test comparing it to an
+  independent oracle caught the mistake.
+
+### Bugs and blind spots found and fixed
+
+- **A date time bomb.** `ScanOrchestrator.start()` sampled usage from the real calendar
+  against a fixture pinned to 2026-09-16. It passed until today, then failed on every run
+  (3 out of 3). `start()` now takes `today`, the same pattern `runNow` already used.
+- **A race in my own scan-reuse test**, which passed only when the second request beat an
+  async failure. It now seeds the in-flight job directly.
+- **An undefined CSS token.** `var(--border)` doesn't exist, so the browser silently dropped the
+  rule. The new `tokens.test.ts` fails on any `var()` that names an undefined token.
+- **The tenth blind guard in this project**, and I wrote it: a substring-collision test that
+  passed even with the quoting removed. It now plants a response that names only the colliding
+  seat.
+- **A test oracle that could pass on nothing.** It searched for escaped quotes that never occur,
+  so an empty expected set could have matched an empty result. It now asserts that it's
+  non-empty and selective.
+
+### Guards deliberately changed
+
+Two Rule 8 guards fired on *disconnect*, which is exactly what they're for. Each now allows
+**one exact exception**. On the backend that's one `DELETE` mapping, `DisconnectController` at
+`/api/v1/tenant`. On the frontend it's one exact button label, reachable only after an
+explanation that nothing in Workspace changes. A smuggled `DELETE /api/v1/seats/{id}` or an
+"Also remove unused licences" button still fails. I rejected the alternative, using a synonym
+the guards don't list, because the frontend guard's own comment names that as the failure it
+exists to catch.
+
+### Process note worth keeping
+
+Every mutation test now **asserts its target text exists before editing**. One mutation today
+silently did nothing, because its string replacement never matched, and was one step from being
+recorded as proof. A later one hit a line-wrapped target, and the assertion made it refuse to
+run instead of reporting a false pass.
+
+### AWS
+
+Deployed, tested from outside, and **fully torn down the same day at your request.**
+
+- **Deployed** `3a42364` to account `123456789012`, `eu-central-1`, as one CloudFormation stack
+  `licence-reclamation-static`: a private S3 bucket, a CloudFront distribution, an Origin Access
+  Control and a bucket policy, all tagged `project=licence-reclamation`.
+- **Verified before handing over** that it served *our* page, not merely a 200: the `<h1>` and
+  title were present, assets returned 200, `http://` redirected to `https://` (301), the
+  security headers were set, the bucket returned 403 when accessed directly, and `/api/*`
+  returned 403 as expected with no backend.
+- **You tested it from outside:** it looked fine.
+- **Torn down** with `infra/aws-static/teardown.sh default`: the stack reached `DELETE_COMPLETE`
+  at 20:49:51 UTC. Each resource was then checked on its own. The stack, bucket, distribution and
+  OAC each return a genuine *not found* (not a permission error, which would only mean "couldn't
+  check"). The tagging API finds nothing tagged `project=licence-reclamation` in `eu-central-1`
+  or `us-east-1`, and the URL no longer resolves. **Nothing is left running and nothing is
+  costing money.**
+- **Redeploying** takes one command: `infra/aws-static/deploy.sh default`. It creates a *new*
+  `*.cloudfront.net` address; the old one is gone for good.
+
+**Worth acting on:** scope the local AWS credential to this project (details kept out of the public repository).
+
+### Still open, and all of it needs you rather than code
+
+1. **Terms of service, Privacy policy and Support URLs.** Google requires all three for any
+   Marketplace listing. They need an operating entity and contact details, which shouldn't be
+   invented.
+2. **A retention decision.** Should data from an account that's abandoned without
+   disconnecting expire on its own?
+3. **A Workspace test domain and a first live OAuth round trip.** Nothing has run against a
+   real Google tenant yet.
+4. **A product name and a domain.**
+5. **The three seeded list prices, checked against a real Google invoice.**

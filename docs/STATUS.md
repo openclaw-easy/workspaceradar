@@ -21,6 +21,9 @@ Everything below this section is reference. These three steps are the work.
 3. **Before changing anything non-obvious, read the matching ruling** in `docs/decisions/`.
    Several guards look wrong until you read why they are that way.
 
+**What happened each day:** [`progress.md`](progress.md) is the dated history. This file is
+the current state.
+
 **To run the thing:** `README.md` has the prerequisites, the env vars and what happens without
 them. `docker-compose.yml` brings up Postgres.
 

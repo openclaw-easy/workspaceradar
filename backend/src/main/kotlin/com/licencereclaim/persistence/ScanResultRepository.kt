@@ -287,23 +287,23 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      *   7 and 4; the honest number is 4. If the new-hire case is worth surfacing, it deserves
      *   its own line with its own wording, not a quiet inflation of this one.
      *
-     * Returns 0 when [snapshotDate] is null -- a job that has not reached stage 2 has no
-     * verdicts to compare, and 0 there means "nothing to say yet", which is what the caller
+     * Returns 0 for a job with no `usage_snapshot_date` -- one that has not reached stage 2
+     * has no verdicts to compare, and 0 there means "nothing to say yet", which the dashboard
      * renders as absent rather than as a claim of zero divergence.
+     *
+     * The predicate itself lives in [LAST_LOGIN_MISLEADING] and is shared, verbatim, with
+     * [seatRows]/[seatRowCount]'s filter and per-row flag. That is the point: the dashboard's
+     * "4 seats" and the seat list's filtered rows are the same SQL, so they cannot drift apart
+     * the way this project's cross-screen rules have twice before.
      */
-    fun lastLoginMisleadingCount(tenantId: UUID, jobId: UUID, snapshotDate: LocalDate?): Int {
-        if (snapshotDate == null) return 0
-        return jdbc.sql(
+    fun lastLoginMisleadingCount(tenantId: UUID, jobId: UUID): Int =
+        jdbc.sql(
             """select count(*)
-               from dormancy_verdict v
-               join seat s on s.id = v.seat_id and s.tenant_id = v.tenant_id
-               where v.tenant_id = ? and v.scan_job_id = ? and v.state = ?
-                 and v.last_activity_at is not null
-                 and (s.last_login_time is null
-                      or s.last_login_time < (cast(? as date) - make_interval(days => v.threshold_days)))""",
-        ).params(tenantId, jobId, DormancyState.ACTIVE.name, snapshotDate)
-            .query(Int::class.java).single()
-    }
+               from dormancy_verdict dv
+               join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
+               join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ? and $LAST_LOGIN_MISLEADING""",
+        ).params(tenantId, jobId).query(Int::class.java).single()
 
     fun verdicts(tenantId: UUID, jobId: UUID): List<DormancyVerdict> =
         jdbc.sql(
@@ -425,8 +425,16 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      * would ever notice, and it avoids binding a Postgres array parameter through JdbcClient
      * for a page-scoped `= any(?)` filter.
      */
-    fun seatRows(tenantId: UUID, jobId: UUID, state: DormancyState?, limit: Int, offset: Int): List<SeatRow> {
+    fun seatRows(
+        tenantId: UUID,
+        jobId: UUID,
+        state: DormancyState?,
+        limit: Int,
+        offset: Int,
+        lastLoginMisleadingOnly: Boolean = false,
+    ): List<SeatRow> {
         val whereState = if (state != null) " and dv.state = ?" else ""
+        val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
         val params = buildList {
             add(tenantId)
             add(jobId)
@@ -436,10 +444,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         }
         val base = jdbc.sql(
             """select s.id as seat_id, s.primary_email, s.org_unit_path,
-                      dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at
+                      dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at,
+                      coalesce($LAST_LOGIN_MISLEADING, false) as last_login_misleading
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState
+               join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading
                order by s.primary_email, s.id
                limit ? offset ?""",
         ).params(*params.toTypedArray()).query { rs, _ ->
@@ -452,6 +462,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 suspended = rs.getBoolean("suspended"),
                 daysInactive = rs.getInt("days_inactive").let { if (rs.wasNull()) null else it },
                 lastActivityAt = rs.getTimestamp("last_activity_at")?.toInstant(),
+                lastLoginMisleading = rs.getBoolean("last_login_misleading"),
             )
         }.list()
         if (base.isEmpty()) return emptyList()
@@ -476,22 +487,33 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 // own KDoc) has nothing omitted to report, same as monthlyAmountMinor/
                 // provenance above being null for that case: 0, not a fabricated signal.
                 unpricedSkuCount = savings?.unpricedCount ?: 0,
+                lastLoginMisleading = row.lastLoginMisleading,
             )
         }
     }
 
-    fun seatRowCount(tenantId: UUID, jobId: UUID, state: DormancyState?): Int {
-        val whereState = if (state != null) " and state = ?" else ""
+    fun seatRowCount(
+        tenantId: UUID,
+        jobId: UUID,
+        state: DormancyState?,
+        lastLoginMisleadingOnly: Boolean = false,
+    ): Int {
+        val whereState = if (state != null) " and dv.state = ?" else ""
+        val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
         val params = if (state != null) arrayOf(tenantId, jobId, state.name) else arrayOf(tenantId, jobId)
         return jdbc.sql(
-            "select count(*) from dormancy_verdict where tenant_id = ? and scan_job_id = ?$whereState",
+            """select count(*)
+               from dormancy_verdict dv
+               join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
+               join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading""",
         ).params(*params).query(Int::class.java).single()
     }
 
     private data class BaseSeatRow(
         val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
         val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
-        val daysInactive: Int?, val lastActivityAt: Instant?,
+        val daysInactive: Int?, val lastActivityAt: Instant?, val lastLoginMisleading: Boolean,
     )
 
     /**
@@ -534,6 +556,26 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             val unpricedCount = lines.size - priced.size
             SeatSavingsAgg(total, provenance, unpricedCount)
         }
+
+    private companion object {
+        /**
+         * The ONE definition of "a seat a last-login-only tool would have got wrong", as a SQL
+         * boolean expression over the aliases `dv` (dormancy_verdict), `s` (seat) and `j`
+         * (scan_job). Used verbatim by [lastLoginMisleadingCount], by [seatRows]'s per-row flag
+         * and filter, and by [seatRowCount] -- so the dashboard's count and the seat list's
+         * filtered length are the same query and cannot disagree. See
+         * [lastLoginMisleadingCount]'s KDoc for why each clause is there, including the two
+         * deliberate exclusions (UNKNOWN seats, and too-new seats with no activity signal).
+         *
+         * A job with no snapshot date yields `null` for the date arithmetic; the explicit
+         * `is not null` guard keeps that a clean `false` rather than a three-valued `null`.
+         */
+        const val LAST_LOGIN_MISLEADING = """(dv.state = 'ACTIVE'
+                 and dv.last_activity_at is not null
+                 and j.usage_snapshot_date is not null
+                 and (s.last_login_time is null
+                      or s.last_login_time < (j.usage_snapshot_date - make_interval(days => dv.threshold_days))))"""
+    }
 }
 
 data class SeatRow(
@@ -548,6 +590,9 @@ data class SeatRow(
      *  seat with no savings_line rows at all (ACTIVE/UNKNOWN), same as [monthlyAmountMinor]/
      *  [provenance] being null for that case -- there is nothing to have omitted. */
     val unpricedSkuCount: Int,
+    /** True when this seat is one [ScanResultRepository.lastLoginMisleadingCount] counts --
+     *  computed by the same shared predicate, never re-derived. */
+    val lastLoginMisleading: Boolean,
 )
 
 /** One `seat_activity` row, as [ScanResultRepository.signalsForSeat] reads it back. [lastActiveAt]

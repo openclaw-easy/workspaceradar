@@ -464,3 +464,47 @@ describe("the last-login accuracy note", () => {
     expect(note).not.toHaveAttribute("role", "alert");
   });
 });
+
+describe("the last-login note's drill-down", () => {
+  it("offers to show the seats, and says which ones by calling back", async () => {
+    const onShowMissedSeats = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Reconciliation
+        savings={{ ...baseSavings, lastLoginMisleadingCount: 4 }}
+        committedMonthly={committedMonthly}
+        sessionCurrency="EUR"
+        onShowMissedSeats={onShowMissedSeats}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Show these seats" }));
+    expect(onShowMissedSeats).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the singular for one seat", () => {
+    render(
+      <Reconciliation
+        savings={{ ...baseSavings, lastLoginMisleadingCount: 1 }}
+        committedMonthly={committedMonthly}
+        sessionCurrency="EUR"
+        onShowMissedSeats={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Show this seat" })).toBeVisible();
+  });
+
+  it("renders the sentence but no dead button when nothing can handle the click", () => {
+    render(
+      <Reconciliation
+        savings={{ ...baseSavings, lastLoginMisleadingCount: 4 }}
+        committedMonthly={committedMonthly}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    expect(screen.getByTestId("last-login-note")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /show th/i })).toBeNull();
+  });
+});

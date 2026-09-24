@@ -11,8 +11,8 @@
 Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (310 tests, ~2 min) and `cd frontend && npx vitest run`
-   (160 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (314 tests, ~2 min) and `cd frontend && npx vitest run`
+   (172 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace
@@ -377,6 +377,38 @@ string replacement never matched, the file was unchanged, the suite passed, and 
 from being recorded as proof. A mutation test that no-ops is the same false-confidence shape as
 the nine blind guards this project has already found. **Assert the mutation target exists before
 applying it.**
+
+---
+
+## 5g. The drill-down, and a time bomb that went off overnight (2026-09-24)
+
+**The divergence sentence is now verifiable seat by seat.** *"Show these seats"* opens Seats on
+exactly the seats the dashboard counted, and those rows read *"Active · not signed in
+recently."* The count, the filter and the per-row flag share one SQL constant,
+`LAST_LOGIN_MISLEADING`. That was verified, not just designed: loosening only the filter made the
+consistency test fail. The nav's own Seats button clears the filter. Without that, one click on
+the sentence would leave every later visit showing four rows.
+
+**A test that passed yesterday failed today, and nothing in the code had changed.**
+`ScanOrchestratorTest`'s async test called `start()`, which sampled usage dates from
+`LocalDate.now()` against a fixture pinned to 2026-09-16. It worked until the calendar moved the
+sample window past the fixture's data, and on 2026-09-24 it failed on every run with
+`NO_USAGE_DATA`, which is a correct refusal to judge dormancy from missing data. `start()` now
+takes `today` with a wall-clock default, the same pattern `runNow` already used. The assertion now
+reports the error code: a bare "expected COMPLETE but was FAILED" doesn't say why.
+
+**While hunting for others, I found one of my own.** The scan-reuse test from 5e POSTed twice and
+relied on the second request arriving before the first job's async pipeline failed. With no
+stored credentials that happens within milliseconds, and a FAILED job is correctly never reused.
+It passed only because the timing happened to go its way. It now seeds the in-flight job directly,
+and it still fails when reuse is disabled.
+
+**A permanent CSS guard.** `tokens.test.ts` fails on any `var()` that names an undefined token.
+The dashboard's accuracy note had shipped with `var(--border)`, which doesn't exist. Browsers drop
+such declarations without any error, so the border never rendered, and jsdom couldn't have
+detected it.
+
+**Backend 314, frontend 172**, both gates green.
 
 ---
 

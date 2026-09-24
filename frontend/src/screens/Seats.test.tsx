@@ -51,6 +51,7 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
         monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
         provenance: "LIST_PRICE_ESTIMATE",
         unpricedSkuCount: 0,
+        lastLoginMisleading: false,
       },
     ],
     ...overrides,
@@ -278,5 +279,66 @@ describe("Seats", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(rowElement).toHaveFocus();
+  });
+});
+
+describe("Seats -- the last-login drill-down", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function urlOf(call: number): URL {
+    return new URL(vi.mocked(fetch).mock.calls[call][0] as string, "http://localhost");
+  }
+
+  it("opening on the drill-down filter asks for exactly those seats, not a dormancy state", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({})));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" initialFilter="MISSED_BY_LAST_LOGIN" />);
+    });
+
+    const url = urlOf(0);
+    expect(url.searchParams.get("lastLoginMisleading")).toBe("true");
+    // It is a subset of ACTIVE, not a state. Sending it as `state=` would be a 400 from the
+    // backend's enum binding -- and sending nothing would silently show every seat.
+    expect(url.searchParams.has("state")).toBe(false);
+    expect(screen.getByLabelText("Show")).toHaveValue("MISSED_BY_LAST_LOGIN");
+  });
+
+  it("choosing it from the menu sends the same request", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, seatPage({})));
+    const user = userEvent.setup();
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    expect(urlOf(0).searchParams.has("lastLoginMisleading")).toBe(false);
+
+    await user.selectOptions(screen.getByLabelText("Show"), "MISSED_BY_LAST_LOGIN");
+
+    const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
+    expect(last.searchParams.get("lastLoginMisleading")).toBe("true");
+    expect(last.searchParams.has("state")).toBe(false);
+  });
+
+  it("switching back to a real state drops the drill-down parameter", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, seatPage({})));
+    const user = userEvent.setup();
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" initialFilter="MISSED_BY_LAST_LOGIN" />);
+    });
+    await user.selectOptions(screen.getByLabelText("Show"), "DORMANT");
+
+    const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
+    expect(last.searchParams.get("state")).toBe("DORMANT");
+    // A leftover lastLoginMisleading=true would intersect to zero rows (a divergent seat is
+    // ACTIVE by definition) and the admin would see an empty "Dormant" list.
+    expect(last.searchParams.has("lastLoginMisleading")).toBe(false);
   });
 });

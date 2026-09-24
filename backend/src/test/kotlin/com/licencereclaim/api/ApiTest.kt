@@ -8,6 +8,7 @@ import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleUser
+import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -178,25 +179,37 @@ class ApiTest(
     @Test
     fun `a second POST reuses the in-flight scan instead of starting another`() {
         val tenant = tenants.create("C-scan-reuse", "scan-reuse.test")
-
-        val first = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
-            .andExpect { status { isAccepted() } }
-            .andExpect { jsonPath("$.reused") { value(false) } }
-            .andReturn()
-        val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
+        // The in-flight job is created directly, with no pipeline behind it, so it stays QUEUED
+        // for as long as the test needs. The first version of this test POSTed twice and relied
+        // on the second request beating the first job's async pipeline: with no stored
+        // credentials that pipeline fails within milliseconds, and a FAILED job is -- correctly
+        // -- never reused, so the test passed only while the race went its way.
+        val inFlight = jobs.create(tenant.id, DormancyEngine.DEFAULT_THRESHOLD_DAYS)
         assertThat(jobCount(tenant.id)).isEqualTo(1)
 
-        val second = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
             .andExpect { status { isAccepted() } }
             .andExpect { jsonPath("$.reused") { value(true) } }
             .andReturn()
-        val secondId = UUID.fromString(objectMapper.readTree(second.response.contentAsString)["jobId"].asText())
+        val returnedId = UUID.fromString(objectMapper.readTree(result.response.contentAsString)["jobId"].asText())
 
-        assertThat(secondId).isEqualTo(firstId)
+        assertThat(returnedId).isEqualTo(inFlight.id)
         assertThat(jobCount(tenant.id))
             .describedAs("the reload must not have burned another full domain scan")
             .isEqualTo(1)
-        awaitTerminal(tenant.id, firstId)
+    }
+
+    @Test
+    fun `the first POST for a tenant with no reusable job starts one and says so`() {
+        val tenant = tenants.create("C-scan-first", "scan-first.test")
+
+        val result = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isAccepted() } }
+            .andExpect { jsonPath("$.reused") { value(false) } }
+            .andReturn()
+
+        assertThat(jobCount(tenant.id)).isEqualTo(1)
+        awaitTerminal(tenant.id, UUID.fromString(objectMapper.readTree(result.response.contentAsString)["jobId"].asText()))
     }
 
     @Test
@@ -308,7 +321,7 @@ class ApiTest(
         // assertion below would pass for the wrong reason.
         assertThat(verdictStates["UNKNOWN"]).describedAs("fixture must still plant UNKNOWN seats").isNotNull()
 
-        val misleading = results.lastLoginMisleadingCount(tenantId, jobId, FixtureDomain.SNAPSHOT_DATE)
+        val misleading = results.lastLoginMisleadingCount(tenantId, jobId)
         assertThat(misleading)
             .describedAs("claiming a rival is wrong about a seat we cannot judge is the same dishonesty in reverse")
             .isLessThan(verdictStates.values.sum())
@@ -320,9 +333,86 @@ class ApiTest(
         val tenant = tenants.create("C-lastlogin-early", "lastlogin-early.test")
         val job = jobs.create(tenant.id, 90)
 
-        assertThat(results.lastLoginMisleadingCount(tenant.id, job.id, null))
+        assertThat(results.lastLoginMisleadingCount(tenant.id, job.id))
             .describedAs("no snapshot date means no verdicts to compare -- say nothing, not zero divergence")
             .isZero()
+    }
+
+    /** Every seat on every page of `GET /scans/{id}/seats`, following the server's own paging,
+     *  so no assertion here depends on the fixture fitting inside one page. */
+    private fun allSeats(tenantId: UUID, jobId: UUID, query: String = ""): List<com.fasterxml.jackson.databind.JsonNode> {
+        val out = mutableListOf<com.fasterxml.jackson.databind.JsonNode>()
+        var page = 0
+        while (true) {
+            val body = mockMvc.get("/api/v1/scans/$jobId/seats?size=200&page=$page$query") {
+                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            }.andExpect { status { isOk() } }.andReturn().response.contentAsString
+            val node = objectMapper.readTree(body)
+            node["seats"].forEach { out.add(it) }
+            if ((page + 1) * node["size"].asInt() >= node["totalCount"].asInt()) return out
+            page++
+        }
+    }
+
+    @Test
+    fun `the dashboard count and the filtered seat list are exactly the same seats`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-drilldown")
+
+        val count = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )["lastLoginMisleadingCount"].asInt()
+        assertThat(count).describedAs("fixture must plant divergent seats, or this proves nothing").isEqualTo(4)
+
+        val filtered = allSeats(tenantId, jobId, "&lastLoginMisleading=true")
+        val filteredTotal = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/$jobId/seats?lastLoginMisleading=true") {
+                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            }.andReturn().response.contentAsString,
+        )["totalCount"].asInt()
+
+        // The whole point of the shared predicate: "4 seats" on the dashboard must open onto
+        // exactly 4 rows. A mismatch is the cross-screen drift this project has hit twice.
+        assertThat(filteredTotal).isEqualTo(count)
+        assertThat(filtered).hasSize(count)
+        assertThat(filtered).allSatisfy {
+            assertThat(it["lastLoginMisleading"].asBoolean()).isTrue()
+            assertThat(it["state"].asText()).isEqualTo("ACTIVE")
+        }
+        // The planted cohorts, by name -- so a wrong-but-same-sized set cannot pass.
+        assertThat(filtered.map { it["primaryEmail"].asText().substringBefore("-active") }.toSet())
+            .containsExactlyInAnyOrder("bs-gmail", "bs-count")
+    }
+
+    @Test
+    fun `the unfiltered list flags exactly the seats the count counts`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-flag")
+
+        val all = allSeats(tenantId, jobId)
+        val flagged = all.filter { it["lastLoginMisleading"].asBoolean() }
+
+        assertThat(all.size).describedAs("sanity: the fixture has hundreds of seats").isGreaterThan(200)
+        assertThat(flagged).hasSize(results.lastLoginMisleadingCount(tenantId, jobId))
+        // The two exclusions, checked from the admin's side of the API: a too-new seat and an
+        // UNKNOWN seat must never carry the flag.
+        assertThat(all.filter { it["primaryEmail"].asText().startsWith("ent-new-") })
+            .isNotEmpty.noneSatisfy { assertThat(it["lastLoginMisleading"].asBoolean()).isTrue() }
+        assertThat(all.filter { it["state"].asText() == "UNKNOWN" })
+            .isNotEmpty.noneSatisfy { assertThat(it["lastLoginMisleading"].asBoolean()).isTrue() }
+    }
+
+    @Test
+    fun `the filter composes with the state filter rather than overriding it`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-compose")
+
+        mockMvc.get("/api/v1/scans/$jobId/seats?lastLoginMisleading=true&state=DORMANT") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+        }.andExpect {
+            status { isOk() }
+            // A divergent seat is ACTIVE by definition, so the intersection is empty. If the
+            // second filter silently replaced the first, this would return dormant seats.
+            jsonPath("$.totalCount") { value(0) }
+        }
     }
 
     // ---- GET scans-{id} ----

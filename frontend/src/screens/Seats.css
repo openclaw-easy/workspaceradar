@@ -187,3 +187,12 @@
   font-size: var(--step--1);
   color: var(--ink-muted);
 }
+
+/* The last-login qualifier on an ACTIVE seat. Secondary text, not a badge: the seat's state is
+   still ACTIVE, and this is supporting context for why that verdict matters, not a second
+   verdict competing with it. */
+.seat-table__state-note {
+  color: var(--ink-muted);
+  font-size: 0.9em;
+  white-space: nowrap;
+}

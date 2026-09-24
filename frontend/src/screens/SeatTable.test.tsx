@@ -33,6 +33,7 @@ function seat(overrides: Partial<SeatDto>): SeatDto {
     monthlyLicenceCost: { minorUnits: 1200, currency: "EUR" },
     provenance: "LIST_PRICE_ESTIMATE",
     unpricedSkuCount: 0,
+    lastLoginMisleading: false,
     ...overrides,
   };
 }
@@ -343,5 +344,32 @@ describe("SeatTable", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     // And the row is still a plain table row -- it never advertises itself as a control.
     expect(row.getAttribute("role")).toBeNull();
+  });
+});
+
+describe("SeatTable -- the last-login qualifier", () => {
+  it("marks an active seat that last sign-in alone would have called dormant", () => {
+    const page = seatPage({
+      seats: [seat({ seatId: "s-missed", primaryEmail: "missed@example.com", state: "ACTIVE", lastLoginMisleading: true })],
+    });
+    render(<SeatTable page={page} currency="EUR" />);
+
+    const row = screen.getByRole("rowheader", { name: "missed@example.com" }).closest("tr")!;
+    // The state stays ACTIVE -- the qualifier adds the reason to care, it does not replace
+    // the verdict with a second one.
+    expect(row).toHaveTextContent(/Active/);
+    expect(row).toHaveTextContent(/not signed in recently/i);
+  });
+
+  it("leaves every other seat unqualified", () => {
+    const page = seatPage({
+      seats: [
+        seat({ seatId: "s-plain", primaryEmail: "plain@example.com", state: "ACTIVE", lastLoginMisleading: false }),
+        seat({ seatId: "s-dormant", primaryEmail: "idle@example.com", state: "DORMANT", lastLoginMisleading: false }),
+      ],
+    });
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(document.body.textContent).not.toMatch(/not signed in recently/i);
   });
 });

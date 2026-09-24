@@ -40,6 +40,11 @@ data class SeatDto(
      *  so are excluded from [monthlyLicenceCost] -- see [SeatRow.unpricedSkuCount]'s own KDoc.
      *  A partly-priced seat must carry this signal itself; Batch 3 decides how to render it. */
     val unpricedSkuCount: Int,
+    /** True for a seat the dashboard's last-login divergence count includes -- in use, with an
+     *  activity signal to show for it, but outside the window by last sign-in alone. Lets the
+     *  seat list mark exactly the seats that sentence is about, so an admin can check the
+     *  claim one seat at a time instead of taking the number on trust (Rule 9). */
+    val lastLoginMisleading: Boolean,
 )
 
 fun SeatRow.toDto(currency: Currency) = SeatDto(
@@ -55,6 +60,7 @@ fun SeatRow.toDto(currency: Currency) = SeatDto(
     monthlyLicenceCost = monthlyAmountMinor?.let { MoneyDto(it, currency) },
     provenance = provenance,
     unpricedSkuCount = unpricedSkuCount,
+    lastLoginMisleading = lastLoginMisleading,
 )
 
 /**

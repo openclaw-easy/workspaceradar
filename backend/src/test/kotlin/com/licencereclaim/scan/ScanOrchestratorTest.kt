@@ -271,7 +271,10 @@ class ScanOrchestratorTest(
         seedPrices()
         val tenant = tenants.create("C-orch-async", "orch-async.test")
 
-        val queued = orchestrator.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
+        // Pinned to the fixture's own date. Unpinned, this test sampled from the real calendar
+        // and broke on 2026-09-24 -- the first day the window no longer overlapped the
+        // fixture's usage data -- with NO_USAGE_DATA, a correct refusal on missing data.
+        val queued = orchestrator.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
         assertThat(queued.status).isEqualTo(ScanStatus.QUEUED)
 
         val terminal = setOf(ScanStatus.COMPLETE, ScanStatus.PARTIAL, ScanStatus.FAILED)
@@ -282,7 +285,12 @@ class ScanOrchestratorTest(
             finished = jobs.find(tenant.id, queued.id)!!
         }
 
-        assertThat(finished.status).isEqualTo(ScanStatus.COMPLETE)
+        // Names the error code on failure. A bare "expected COMPLETE but was FAILED" says the
+        // pipeline threw and nothing about where -- which is exactly the question anyone
+        // reading this failure needs answered first.
+        assertThat(finished.status)
+            .describedAs("pipeline ended with errorCode=%s", finished.errorCode)
+            .isEqualTo(ScanStatus.COMPLETE)
     }
 
     /**

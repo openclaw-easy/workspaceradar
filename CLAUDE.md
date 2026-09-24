@@ -1,9 +1,10 @@
 # Google Workspace Licence Reclamation — Implementation Reference
 
-> **Status: V1 BUILT, merged to `master` 2026-09-23.** Backend + frontend + schema all exist and
-> are tested (285 backend / 156 frontend, coverage gates at 80% enforced by both builds). What is
-> *not* done is `sku_price` seed data and a single live Google OAuth round trip — see §9 and
-> [docs/STATUS.md](docs/STATUS.md) §0.
+> **Status: V1 BUILT and hardened, on `master`.** Backend + frontend + schema exist and are
+> tested, with coverage gates at 80% enforced by both builds — see
+> [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here. Not
+> done: **no live Google OAuth round trip has ever run**, and list prices are seeded for only
+> three SKUs in EUR on the flexible plan (§9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
 > listing copy and security page were "drafted in prior work" — **they never existed** and were
 > designed fresh in [the V1 spec](docs/superpowers/specs/2026-09-21-licence-reclamation-design.md).
@@ -171,5 +172,11 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   shipped on the **Connect screen** (`frontend/src/screens/Connect.tsx`). **Still open:** the
   landing-page version — there is no landing page in this repo yet, and the listing needs one
   before it goes live.
-- **Still open:** compile real `sku_price` seed data per SKU per currency, including the Jan 2025
-  Gemini bundling (~+$2/seat). Research, not engineering — it gates any honest savings figure.
+- **Narrowed 2026-09-23, not closed:** `sku_price` is seeded by `ListPriceSeeder` from
+  `backend/src/main/resources/pricing/google-workspace-list-prices.csv` — Google's published
+  standard **flexible-plan EUR** rates for Business Starter/Standard/Plus, each row traceable to
+  its source page and capture date. Current published prices already include the Jan 2025
+  Gemini bundling. **Still open:** Enterprise and Frontline (Google publishes no per-seat price),
+  every currency but EUR, and annual-plan rates (~16% below flexible, so the seeded figure
+  *overstates* cost for an `ANNUAL_COMMITMENT` tenant). Someone commercial should check the
+  three numbers against a real invoice before launch.

@@ -261,6 +261,155 @@ describe("App", () => {
     );
   });
 
+  it("the last-login sentence opens the seat list on exactly the seats it counted", async () => {
+    // The same seam as the plan invitation above, and tested here for the same reason: the
+    // per-screen tests prove the button calls back and that Seats honours `initialFilter`, but
+    // only the App can prove the two are actually connected -- that clicking the sentence lands
+    // on Seats, with the drill-down filter really sent to the backend.
+    const seatRequests: string[] = [];
+    const session = {
+      tenantId: "tenant-1",
+      adminEmail: "admin@example.com",
+      primaryDomain: "example.com",
+      currency: "EUR",
+      planType: "FLEXIBLE",
+      renewalDate: null,
+    };
+    mockFetchByUrl({
+      "/api/v1/session": () => jsonResponse(200, session),
+      "/api/v1/scans/job-1/savings": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "COMPLETE",
+          snapshotDate: "2026-09-16",
+          currency: "EUR",
+          realisableNow: { minorUnits: 91690, currency: "EUR" },
+          realisableAtRenewal: null,
+          renewalDate: null,
+          planType: "FLEXIBLE",
+          dormantSeatCount: 60,
+          unpricedDormantSeatCount: 0,
+          suspendedDormantSeatCount: 0,
+          unknownSeatCount: 4,
+          activeSeatCount: 252,
+          byProvenance: { LIST_PRICE_ESTIMATE: { minorUnits: 91690, currency: "EUR" } },
+          degradedVerdictCount: 0,
+          pricedAt: "2026-09-16T08:00:00Z",
+          lastLoginMisleadingCount: 4,
+        }),
+      // Must precede the bare "/api/v1/scans/job-1" prefix below -- mockFetchByUrl matches the
+      // first prefix that fits.
+      "/api/v1/scans/job-1/seats": () => {
+        seatRequests.push(String(vi.mocked(fetch).mock.calls.at(-1)?.[0]));
+        return jsonResponse(200, {
+          jobId: "job-1",
+          status: "COMPLETE",
+          snapshotDate: "2026-09-16",
+          degradedVerdictCount: 0,
+          planType: "FLEXIBLE",
+          renewalDate: null,
+          page: 0,
+          size: 50,
+          totalCount: 1,
+          seats: [
+            {
+              seatId: "seat-gmail-0",
+              primaryEmail: "bs-gmail-active-0@example.com",
+              orgUnitPath: "/",
+              state: "ACTIVE",
+              confidence: "HIGH",
+              suspended: false,
+              daysInactive: 0,
+              lastActivityAt: "2026-09-16T00:00:00Z",
+              skuIds: ["1010020028"],
+              monthlyLicenceCost: null,
+              provenance: null,
+              unpricedSkuCount: 0,
+              lastLoginMisleading: true,
+            },
+          ],
+        });
+      },
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "COMPLETE",
+          thresholdDays: 90,
+          snapshotDate: "2026-09-16",
+          seatCount: 316,
+          committedMonthly: { minorUnits: 533420, currency: "EUR" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1", reused: false }),
+    });
+
+    render(<App />);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Show these seats" }));
+
+    // Landed on Seats, and the nav agrees.
+    expect(await screen.findByRole("heading", { name: /^seats$/i, level: 1 })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^seats$/i })).toHaveAttribute("aria-current", "page");
+    // The filter was really sent -- not merely selected in the menu.
+    expect(await screen.findByRole("rowheader", { name: "bs-gmail-active-0@example.com" })).toBeVisible();
+    const sent = new URL(seatRequests.at(-1)!, "http://localhost");
+    expect(sent.searchParams.get("lastLoginMisleading")).toBe("true");
+    expect(screen.getByLabelText("Show")).toHaveValue("MISSED_BY_LAST_LOGIN");
+  });
+
+  it("the nav's own Seats button does not inherit the drill-down filter", async () => {
+    // Without the reset in App, following the sentence once would leave every later visit to
+    // Seats silently filtered to four rows -- an admin would read it as "we only have 4 seats".
+    const seatRequests: string[] = [];
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1", adminEmail: "admin@example.com", primaryDomain: "example.com",
+          currency: "EUR", planType: "FLEXIBLE", renewalDate: null,
+        }),
+      "/api/v1/scans/job-1/savings": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "COMPLETE", snapshotDate: "2026-09-16", currency: "EUR",
+          realisableNow: { minorUnits: 91690, currency: "EUR" }, realisableAtRenewal: null,
+          renewalDate: null, planType: "FLEXIBLE", dormantSeatCount: 60,
+          unpricedDormantSeatCount: 0, suspendedDormantSeatCount: 0, unknownSeatCount: 4,
+          activeSeatCount: 252,
+          byProvenance: { LIST_PRICE_ESTIMATE: { minorUnits: 91690, currency: "EUR" } },
+          degradedVerdictCount: 0, pricedAt: "2026-09-16T08:00:00Z", lastLoginMisleadingCount: 4,
+        }),
+      "/api/v1/scans/job-1/seats": () => {
+        seatRequests.push(String(vi.mocked(fetch).mock.calls.at(-1)?.[0]));
+        return jsonResponse(200, {
+          jobId: "job-1", status: "COMPLETE", snapshotDate: "2026-09-16", degradedVerdictCount: 0,
+          planType: "FLEXIBLE", renewalDate: null, page: 0, size: 50, totalCount: 0, seats: [],
+        });
+      },
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "COMPLETE", thresholdDays: 90, snapshotDate: "2026-09-16",
+          seatCount: 316, committedMonthly: { minorUnits: 533420, currency: "EUR" },
+          unpricedSeatCount: 0, degradedVerdictCount: 0, errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1", reused: false }),
+    });
+
+    render(<App />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Show these seats" }));
+    await screen.findByRole("heading", { name: /^seats$/i, level: 1 });
+    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+    await user.click(screen.getByRole("button", { name: /^seats$/i }));
+
+    await screen.findByRole("heading", { name: /^seats$/i, level: 1 });
+    const last = new URL(seatRequests.at(-1)!, "http://localhost");
+    expect(last.searchParams.has("lastLoginMisleading")).toBe(false);
+    expect(screen.getByLabelText("Show")).toHaveValue("");
+  });
+
   it("renders a skip link ahead of the nav, pointing at the screen content", async () => {
     // `.skip-link` was fully styled in `base.css` and rendered by nothing -- with a three-button
     // nav ahead of every screen, that is the exact case a skip link exists for.

@@ -34,24 +34,39 @@ export interface SeatsProps {
   /** The tenant's own currency (`SessionDto.currency`) -- see `SeatTable`'s doc comment for why
    *  this is threaded all the way down rather than assumed. */
   sessionCurrency: Currency;
+  /** Which filter the list opens on. `App` passes `"MISSED_BY_LAST_LOGIN"` when the admin
+   *  follows the dashboard's divergence sentence, so that sentence opens onto exactly the seats
+   *  it counted instead of an unfiltered list they would have to search. Defaults to all. */
+  initialFilter?: SeatsFilterValue;
 }
 
 const PAGE_SIZE = 50;
 
-type StateFilterValue = DormancyState | "";
+/**
+ * The filter menu. Three of these are dormancy states; `MISSED_BY_LAST_LOGIN` is not -- it is a
+ * subset of ACTIVE (seats in use that last sign-in alone would call dormant), sent to the backend
+ * as its own query parameter rather than as a state. Kept in one menu anyway because to an admin
+ * it is simply another way of asking "which seats?".
+ */
+export type SeatsFilterValue = DormancyState | "" | "MISSED_BY_LAST_LOGIN";
 
-const STATE_OPTIONS: Array<{ value: StateFilterValue; label: string }> = [
+const FILTER_OPTIONS: Array<{ value: SeatsFilterValue; label: string }> = [
   { value: "", label: "All" },
   { value: "DORMANT", label: "Dormant" },
   { value: "ACTIVE", label: "Active" },
   { value: "UNKNOWN", label: "Unknown" },
+  { value: "MISSED_BY_LAST_LOGIN", label: "In use, but not signed in recently" },
 ];
 
 type SeatsError = "unauthenticated" | "notFound" | "scanFailed" | "error" | null;
 
-function buildSeatsUrl(jobId: string, page: number, size: number, state: StateFilterValue): string {
+function buildSeatsUrl(jobId: string, page: number, size: number, filter: SeatsFilterValue): string {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
-  if (state !== "") params.set("state", state);
+  if (filter === "MISSED_BY_LAST_LOGIN") {
+    params.set("lastLoginMisleading", "true");
+  } else if (filter !== "") {
+    params.set("state", filter);
+  }
   return `/api/v1/scans/${jobId}/seats?${params.toString()}`;
 }
 
@@ -68,14 +83,14 @@ function noticeFor(error: SeatsError): string {
   }
 }
 
-function Seats({ jobId, sessionCurrency }: SeatsProps) {
+function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
   // The page we ask for. Rendering (the "Page X of Y" text, the Previous/Next disabled state)
   // trusts `data.page` -- the server's own echo of the page it actually returned, after its own
   // clamping (`SeatController.normalizedPage`) -- rather than this local request value, so the
   // two can never silently drift the way `useScanPoll` avoids trusting anything but its own last
   // fetched `ScanStatusDto`.
   const [requestedPage, setRequestedPage] = useState(0);
-  const [stateFilter, setStateFilter] = useState<StateFilterValue>("");
+  const [stateFilter, setStateFilter] = useState<SeatsFilterValue>(initialFilter);
   const [data, setData] = useState<SeatPageDto | null>(null);
   const [error, setError] = useState<SeatsError>(null);
   const [selectedSeatId, setSelectedSeatId] = useState<string | null>(null);
@@ -106,7 +121,7 @@ function Seats({ jobId, sessionCurrency }: SeatsProps) {
     };
   }, [jobId, requestedPage, stateFilter]);
 
-  function handleStateFilterChange(next: StateFilterValue) {
+  function handleStateFilterChange(next: SeatsFilterValue) {
     setStateFilter(next);
     setRequestedPage(0);
   }
@@ -123,9 +138,9 @@ function Seats({ jobId, sessionCurrency }: SeatsProps) {
         <select
           id="seats-state-filter"
           value={stateFilter}
-          onChange={(event) => handleStateFilterChange(event.target.value as StateFilterValue)}
+          onChange={(event) => handleStateFilterChange(event.target.value as SeatsFilterValue)}
         >
-          {STATE_OPTIONS.map((option) => (
+          {FILTER_OPTIONS.map((option) => (
             <option key={option.value || "ALL"} value={option.value}>
               {option.label}
             </option>

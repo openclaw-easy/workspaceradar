@@ -66,6 +66,10 @@ export interface ReconciliationProps {
    * inert: an invitation with nowhere to send the admin is the bug this prop exists to fix.
    */
   onDeclarePlan?: () => void;
+  /** Opens the seat list filtered to exactly the seats the last-login sentence counts. Same
+   *  pattern as `onDeclarePlan`: `App` binds it to its own view switch, and it is optional so a
+   *  caller rendering this on its own gets a plain sentence rather than a dead button. */
+  onShowMissedSeats?: () => void;
 }
 
 /** Sums money already known to share `currency` (the envelope's, e.g. `savings.currency`) --
@@ -92,6 +96,7 @@ function Reconciliation({
   sessionCurrency,
   animateDormant = true,
   onDeclarePlan,
+  onShowMissedSeats,
 }: ReconciliationProps) {
   const rowClass = (...parts: Array<string | false>): string =>
     ["dashboard__reconciliation__row", ...parts].filter(Boolean).join(" ");
@@ -261,6 +266,21 @@ function Reconciliation({
       {savings && savings.lastLoginMisleadingCount > 0 && (
         <p className="dashboard__reconciliation__accuracy-note" data-testid="last-login-note">
           {lastLoginMisleadingNote(savings.lastLoginMisleadingCount)}
+          {onShowMissedSeats && (
+            <>
+              {" "}
+              {/* The claim is only worth making if it can be checked. This opens the seat list
+                  on exactly the seats counted -- same backend predicate, same number of rows --
+                  so an admin can verify it one seat at a time instead of taking it on trust. */}
+              <button
+                type="button"
+                className="dashboard__reconciliation__invite-action"
+                onClick={onShowMissedSeats}
+              >
+                {savings.lastLoginMisleadingCount === 1 ? "Show this seat" : "Show these seats"}
+              </button>
+            </>
+          )}
         </p>
       )}
 

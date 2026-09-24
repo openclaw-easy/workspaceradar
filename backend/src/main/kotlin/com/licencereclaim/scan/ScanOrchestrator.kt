@@ -82,12 +82,22 @@ class ScanOrchestrator(
      * marked FAILED synchronously, right here, before returning, rather than being left
      * QUEUED forever while a caller polls a job nothing will ever advance.
      */
-    fun start(tenantId: UUID, thresholdDays: Int, client: GoogleWorkspaceClient): ScanJob {
+    fun start(
+        tenantId: UUID,
+        thresholdDays: Int,
+        client: GoogleWorkspaceClient,
+        // Defaulted to the wall clock, exactly as production wants, and the same idiom
+        // [runNow] and [SavingsRecomputeService] already use. It exists so a caller can pin
+        // the date: without it this was the ONLY path whose sample window could not be fixed,
+        // and a test driving it against a date-pinned fixture passed until the calendar moved
+        // past the fixture's data and then failed every run -- a time bomb, not a flake.
+        today: LocalDate = LocalDate.now(),
+    ): ScanJob {
         requireValidThreshold(thresholdDays)
         val tenant = requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
         try {
-            executor.execute { runPipeline(tenant, job, client, LocalDate.now()) }
+            executor.execute { runPipeline(tenant, job, client, today) }
         } catch (e: RejectedExecutionException) {
             log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
             failJob(tenant, job, "SCAN_REJECTED", e.message)
@@ -117,13 +127,15 @@ class ScanOrchestrator(
         // of the network) ever supplies these.
         adminBaseUrl: String? = null,
         licensingBaseUrl: String? = null,
+        // Same reason as the other overload's `today`.
+        today: LocalDate = LocalDate.now(),
     ): ScanJob {
         requireValidThreshold(thresholdDays)
         val tenant = requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
         val client = buildHttpClient(restClient, accessToken, customerId, tenant.id, job.id, adminBaseUrl, licensingBaseUrl)
         try {
-            executor.execute { runPipeline(tenant, job, client, LocalDate.now()) }
+            executor.execute { runPipeline(tenant, job, client, today) }
         } catch (e: RejectedExecutionException) {
             log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
             failJob(tenant, job, "SCAN_REJECTED", e.message)

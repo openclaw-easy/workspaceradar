@@ -43,9 +43,11 @@ export interface DashboardProps {
    *  `view` switch, since there is no router to give the invitation a URL. Optional, so a
    *  caller rendering `Dashboard` on its own gets no invitation rather than a dead one. */
   onDeclarePlan?: () => void;
+  /** Threaded straight through to `Reconciliation.onShowMissedSeats`. */
+  onShowMissedSeats?: () => void;
 }
 
-function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan }: DashboardProps) {
+function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMissedSeats }: DashboardProps) {
   const [ownJobId, setOwnJobId] = useState<string | null>(null);
   const [creationFailed, setCreationFailed] = useState(false);
   const jobId = jobIdProp ?? ownJobId;
@@ -187,6 +189,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan }: Dashboa
         sessionCurrency={sessionCurrency}
         animateDormant={!prefersReducedMotion}
         onDeclarePlan={onDeclarePlan}
+        onShowMissedSeats={onShowMissedSeats}
       />
       {status === "ROSTER_READY" && (
         <p className="dashboard__stage-note">

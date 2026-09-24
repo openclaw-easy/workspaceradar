@@ -152,6 +152,10 @@ export interface SeatDto {
   monthlyLicenceCost: Money | null;
   provenance: PriceProvenance | null;
   unpricedSkuCount: number;
+  /** True for a seat the dashboard's last-login divergence count includes. Computed by the same
+   *  backend predicate as that count, so a filtered list of these seats always has exactly as
+   *  many rows as the dashboard sentence claims. */
+  lastLoginMisleading: boolean;
 }
 
 /** Paginated response envelope for `GET /api/v1/scans/{id}/seats`. `page` is 0-based. */

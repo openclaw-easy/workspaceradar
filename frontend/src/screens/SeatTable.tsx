@@ -122,6 +122,13 @@ function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId
       <td className="seat-table__cell seat-table__org-unit">{seat.orgUnitPath}</td>
       <td className={`seat-table__cell ${stateCellClassName(seat.state)}`}>
         {STATE_LABEL[seat.state]}
+        {seat.lastLoginMisleading && (
+          // A qualifier on ACTIVE, not a separate state: the seat IS active. What this adds is
+          // the reason an admin should care -- a last-sign-in tool would have called it dormant.
+          // Plain text rather than an icon so it reads the same to a screen reader as it does on
+          // screen, and so the claim is stated rather than implied.
+          <span className="seat-table__state-note"> · not signed in recently</span>
+        )}
         {seat.suspended ? " (suspended)" : ""}
       </td>
       <td className="seat-table__cell seat-table__days figure">

@@ -60,7 +60,7 @@ class SavingsController(
         val seats = verdicts.map { SeatSavings(it, licencesBySeat[it.seatId].orEmpty()) }
         val summary = savingsEngine.summarise(seats, tenant.planType, tenant.renewalDate, tenant.currency)
         val pricedAt = results.maxPricedAt(tenantId, id)
-        val lastLoginMisleading = results.lastLoginMisleadingCount(tenantId, id, job.usageSnapshotDate)
+        val lastLoginMisleading = results.lastLoginMisleadingCount(tenantId, id)
 
         return ResponseEntity.ok(
             SavingsDto.from(job, summary, degradedCount, pricedAt, lastLoginMisleading),

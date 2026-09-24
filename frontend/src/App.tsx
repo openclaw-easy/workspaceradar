@@ -21,7 +21,7 @@ import type { ScanCreatedDto, SessionDto } from "./api/types";
 import { useScanPoll } from "./hooks/useScanPoll";
 import Connect from "./screens/Connect";
 import Dashboard from "./screens/Dashboard";
-import Seats from "./screens/Seats";
+import Seats, { type SeatsFilterValue } from "./screens/Seats";
 import Settings from "./screens/Settings";
 import "./App.css";
 
@@ -37,6 +37,10 @@ function App() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobCreationFailed, setJobCreationFailed] = useState(false);
   const [view, setView] = useState<View>("dashboard");
+  // The filter the Seats view opens on. Only the dashboard's divergence sentence sets it to
+  // anything but "All"; the nav's own Seats button resets it, so arriving at Seats the ordinary
+  // way never silently inherits a filter from an earlier click.
+  const [seatsFilter, setSeatsFilter] = useState<SeatsFilterValue>("");
 
   // Settings gates its CSV export on the scan's own state: `ExportController` throws a 409 on a
   // FAILED job, so an always-live link navigates the browser straight to a raw JSON error body
@@ -125,7 +129,10 @@ function App() {
         </button>
         <button
           type="button"
-          onClick={() => setView("seats")}
+          onClick={() => {
+            setSeatsFilter("");
+            setView("seats");
+          }}
           aria-current={view === "seats" ? "page" : undefined}
         >
           Seats
@@ -144,9 +151,15 @@ function App() {
             jobId={jobId}
             sessionCurrency={state.session.currency}
             onDeclarePlan={() => setView("settings")}
+            onShowMissedSeats={() => {
+              setSeatsFilter("MISSED_BY_LAST_LOGIN");
+              setView("seats");
+            }}
           />
         )}
-        {view === "seats" && <Seats jobId={jobId} sessionCurrency={state.session.currency} />}
+        {view === "seats" && (
+          <Seats jobId={jobId} sessionCurrency={state.session.currency} initialFilter={seatsFilter} />
+        )}
         {view === "settings" && (
           <Settings
             session={state.session}

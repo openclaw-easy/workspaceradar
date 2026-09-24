@@ -52,6 +52,7 @@ class SeatController(
     fun seatsForScan(
         @PathVariable id: UUID,
         @RequestParam(required = false) state: DormancyState?,
+        @RequestParam(defaultValue = "false") lastLoginMisleading: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
         session: HttpSession,
@@ -63,8 +64,12 @@ class SeatController(
 
         val pageNumber = normalizedPage(page)
         val pageSize = normalizedSize(size)
-        val total = results.seatRowCount(tenantId, job.id, state)
-        val rows = results.seatRows(tenantId, job.id, state, limit = pageSize, offset = pageNumber * pageSize)
+        val total = results.seatRowCount(tenantId, job.id, state, lastLoginMisleadingOnly = lastLoginMisleading)
+        val rows = results.seatRows(
+            tenantId, job.id, state,
+            limit = pageSize, offset = pageNumber * pageSize,
+            lastLoginMisleadingOnly = lastLoginMisleading,
+        )
         val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }
 
         return ResponseEntity.ok(

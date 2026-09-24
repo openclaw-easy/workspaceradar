@@ -7,10 +7,11 @@
  * `SeatSignalsDto`/`JobEvidenceDto` each carry their own `jobId` (the scan that judged this seat,
  * or `null` if none ever has):
  *  - `GET /api/v1/seats/{id}/signals` -- the per-report-date signal trail behind the verdict.
- *  - `GET /api/v1/seats/{id}/evidence` -- the job's raw Google request/response bundle. The rows
- *    carry a real payload (`requestParams`/`responseBody`) that can run to megabytes; this drawer
- *    never renders that payload inline, only each row's lightweight metadata (api, endpoint,
- *    status, fetch time) plus a link to the bundle endpoint itself.
+ *  - `GET /api/v1/seats/{id}/evidence` -- the raw Google responses that name this seat (the
+ *    endpoint's default scope; `?scope=job` is the whole scan's bundle, linked separately). The
+ *    rows carry a real payload (`requestParams`/`responseBody`) that can run to megabytes; this
+ *    drawer never renders that payload inline, only each row's lightweight metadata (api,
+ *    endpoint, status, fetch time) plus links to the endpoint itself.
  *
  * The governing rule of the whole dormancy engine, and the reason this file exists: **absence of
  * data is not absence of activity.** `SampledDateDto.fetched`/`.signals` are two different SHAPES
@@ -61,8 +62,8 @@ const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), [tabindex]:not([tab
 
 type LoadState<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error" };
 
-function evidenceBundleUrl(seatId: string): string {
-  return `/api/v1/seats/${seatId}/evidence?page=0&size=${EVIDENCE_PAGE_SIZE}`;
+function evidenceBundleUrl(seatId: string, scope: "seat" | "job" = "seat"): string {
+  return `/api/v1/seats/${seatId}/evidence?page=0&size=${EVIDENCE_PAGE_SIZE}&scope=${scope}`;
 }
 
 function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
@@ -287,6 +288,17 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
   );
 }
 
+/** True only when the list is complete AND contains no usage report -- see the call site. */
+function noUsageReportNamesThisSeat(evidence: JobEvidenceDto): boolean {
+  const complete = evidence.rows.length >= evidence.totalCount;
+  return (
+    evidence.scopedToSeat &&
+    complete &&
+    evidence.totalCount > 0 &&
+    evidence.rows.every((row) => row.api !== "reports")
+  );
+}
+
 function EvidenceSection({ seatId, state }: { seatId: string; state: LoadState<JobEvidenceDto> }) {
   return (
     <section className="evidence-drawer__evidence" aria-labelledby="evidence-drawer-evidence-heading">
@@ -304,9 +316,20 @@ function EvidenceSection({ seatId, state }: { seatId: string; state: LoadState<J
       {state.kind === "ok" && state.value.jobId !== null && (
         <>
           <p className="evidence-drawer__evidence-count">
-            {state.value.totalCount} raw Google API call{state.value.totalCount === 1 ? "" : "s"} behind this
-            verdict.
+            {state.value.totalCount} Google response{state.value.totalCount === 1 ? "" : "s"}{" "}
+            {state.value.totalCount === 1 ? "names" : "name"} this seat.
           </p>
+          {noUsageReportNamesThisSeat(state.value) && (
+            // The Rule 9 payoff for an UNKNOWN seat: not "we have no opinion", but the literal
+            // record -- every response Google sent that mentions this person is listed, and
+            // none of them is a usage report. Only said when the whole list is on screen: a
+            // partial page cannot prove an absence, and claiming one from it would be exactly
+            // the "no data means no activity" conflation this drawer exists to prevent.
+            <p className="evidence-drawer__evidence-absence">
+              No usage report from Google mentions this seat. It is on the roster and holds a
+              licence, but there is no record of it using Workspace in the period we checked.
+            </p>
+          )}
           {state.value.rows.length > 0 && (
             // Metadata only -- `requestParams`/`responseBody` are the megabyte-scale payload the
             // task brief says to link to, never inline. This list carries only what identifies
@@ -328,7 +351,15 @@ function EvidenceSection({ seatId, state }: { seatId: string; state: LoadState<J
             target="_blank"
             rel="noopener noreferrer"
           >
-            View the raw evidence bundle
+            View these responses in full
+          </a>{" "}
+          <a
+            className="evidence-drawer__evidence-link"
+            href={evidenceBundleUrl(seatId, "job")}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View every response from this scan
           </a>
         </>
       )}

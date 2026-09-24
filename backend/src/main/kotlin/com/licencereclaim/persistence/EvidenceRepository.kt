@@ -79,14 +79,60 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
      * uncapped, fully in heap, if read in one shot; this bounds it the same way
      * [ScanResultRepository.seatRows] bounds the seat list.
      */
-    fun page(tenantId: UUID, scanJobId: UUID, limit: Int, offset: Int): List<EvidenceRow> =
-        jdbc.sql(
+    /**
+     * [mentioningEmail] narrows the page to responses that name that user -- the per-seat view
+     * `GET /api/v1/seats/{id}/evidence` exists to give (Rule 9: a figure traceable to the API
+     * responses that produced it). Null returns the whole job, unchanged.
+     *
+     * **Why a text match and not a JSON path.** `scan_evidence` holds two different body shapes:
+     * [com.licencereclaim.google.RecordingGoogleWorkspaceClient] stores the *parsed* view (a JSON
+     * array of users, a `UsageReport` with `rows`), while the live HTTP client's recorder stores
+     * Google's *raw* JSON (`{"users":[...]}`, `{"usageReports":[{"entity":{"userEmail":...}}]}`).
+     * A path filter would have to know both shapes and would silently stop matching the day
+     * either one changed -- the worst failure for an evidence view, because an empty result
+     * reads as "Google said nothing about this seat".
+     *
+     * **It matches EITHER identifier, and that is not belt-and-braces.** The two shapes name a
+     * user differently: raw Google JSON uses the email (Licensing's `userId` *is* the address;
+     * Reports carries `entity.userEmail`), while the parsed view's `LicenceAssignment.userId` and
+     * `UsageReportRow.userId` are Google's own user id. An email-only match -- the first version
+     * of this, on the stated belief that "every shape carries the email" -- returned only the
+     * Directory row for every seat in the fixture, so every seat looked as if Google had never
+     * reported on it. `ApiTest` caught it by checking the filter against an independent oracle.
+     *
+     * Both are matched quoted, so `bob@x.com` cannot match inside `ebob@x.com` and user id
+     * `u-1` cannot match inside `u-10`, and case-folded, because Directory and Reports are not
+     * contractually consistent about the case of an address.
+     *
+     * Cost: a text scan of each of the job's rows. At this product's scale (a few hundred seats,
+     * a few dozen responses per job) that is nothing an admin will notice; it would not be the
+     * right query for a 50,000-seat domain, which is not this product's buyer (CLAUDE.md §1).
+     */
+    fun page(
+        tenantId: UUID,
+        scanJobId: UUID,
+        limit: Int,
+        offset: Int,
+        mentioning: SeatRecord? = null,
+    ): List<EvidenceRow> {
+        val mention = if (mentioning != null) " and $MENTIONS" else ""
+        val params = buildList<Any> {
+            add(tenantId)
+            add(scanJobId)
+            if (mentioning != null) {
+                add(quoted(mentioning.primaryEmail))
+                add(quoted(mentioning.googleUserId))
+            }
+            add(limit)
+            add(offset)
+        }
+        return jdbc.sql(
             """select id, api, endpoint, request_params, response_body, http_status, fetched_at
                from scan_evidence
-               where tenant_id = ? and scan_job_id = ?
+               where tenant_id = ? and scan_job_id = ?$mention
                order by fetched_at, id
                limit ? offset ?""",
-        ).params(tenantId, scanJobId, limit, offset).query { rs, _ ->
+        ).params(*params.toTypedArray()).query { rs, _ ->
             EvidenceRow(
                 id = rs.getObject("id", UUID::class.java),
                 api = rs.getString("api"),
@@ -97,10 +143,27 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
                 fetchedAt = rs.getTimestamp("fetched_at").toInstant(),
             )
         }.list()
+    }
 
-    fun count(tenantId: UUID, scanJobId: UUID): Int =
-        jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ?")
-            .params(tenantId, scanJobId).query(Int::class.java).single()
+    fun count(tenantId: UUID, scanJobId: UUID, mentioning: SeatRecord? = null): Int =
+        if (mentioning == null) {
+            jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ?")
+                .params(tenantId, scanJobId).query(Int::class.java).single()
+        } else {
+            jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ? and $MENTIONS")
+                .params(tenantId, scanJobId, quoted(mentioning.primaryEmail), quoted(mentioning.googleUserId))
+                .query(Int::class.java).single()
+        }
+
+    private companion object {
+        /** Shared by [page] and [count] so the page and its total can never disagree about
+         *  which rows "mention" a seat. See [page]'s KDoc for why this is a text match. */
+        const val MENTIONS =
+            "(position(lower(?) in lower(response_body::text)) > 0" +
+                " or position(lower(?) in lower(response_body::text)) > 0)"
+
+        fun quoted(identifier: String) = "\"" + identifier + "\""
+    }
 
     /** Global retention sweep, run on a schedule rather than per tenant -- evidence is kept
      *  30 days (spec section 6). Returns the number of rows removed. */

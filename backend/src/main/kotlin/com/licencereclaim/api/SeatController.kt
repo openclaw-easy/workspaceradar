@@ -102,23 +102,41 @@ class SeatController(
         @PathVariable id: UUID,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
+        // "seat" (default): only the Google responses that name this seat. "job": the whole
+        // scan's bundle, which is what this route used to return for every seat -- see
+        // [com.licencereclaim.persistence.EvidenceRepository.page]'s KDoc.
+        @RequestParam(defaultValue = "seat") scope: String,
         session: HttpSession,
     ): ResponseEntity<JobEvidenceDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
-        seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
+        val seat = seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
+        val scopedToSeat = when (scope) {
+            "seat" -> true
+            "job" -> false
+            else -> throw BadRequestException("scope must be 'seat' or 'job'")
+        }
+        val mentioning = if (scopedToSeat) seat else null
 
         val pageNumber = normalizedPage(page)
         val pageSize = normalizedSize(size)
         val jobId = results.latestJobIdForSeat(tenantId, id)
             ?: return ResponseEntity.ok(
-                JobEvidenceDto(seatId = id, jobId = null, page = pageNumber, size = pageSize, totalCount = 0, rows = emptyList()),
+                JobEvidenceDto(
+                    seatId = id, jobId = null, page = pageNumber, size = pageSize, totalCount = 0,
+                    rows = emptyList(), scopedToSeat = scopedToSeat,
+                ),
             )
 
-        val total = evidence.count(tenantId, jobId)
-        val rows = evidence.page(tenantId, jobId, limit = pageSize, offset = pageNumber * pageSize).map { it.toDto() }
+        val total = evidence.count(tenantId, jobId, mentioning)
+        val rows = evidence.page(
+            tenantId, jobId, limit = pageSize, offset = pageNumber * pageSize, mentioning = mentioning,
+        ).map { it.toDto() }
         return ResponseEntity.ok(
-            JobEvidenceDto(seatId = id, jobId = jobId, page = pageNumber, size = pageSize, totalCount = total, rows = rows),
+            JobEvidenceDto(
+                seatId = id, jobId = jobId, page = pageNumber, size = pageSize, totalCount = total,
+                rows = rows, scopedToSeat = scopedToSeat,
+            ),
         )
     }
 

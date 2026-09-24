@@ -49,6 +49,7 @@ function jobEvidence(overrides: Partial<JobEvidenceDto>): JobEvidenceDto {
     page: 0,
     size: 20,
     totalCount: 2,
+    scopedToSeat: true,
     rows: [
       {
         id: "row-1",
@@ -265,11 +266,77 @@ describe("EvidenceDrawer", () => {
       render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
     });
 
-    const link = await screen.findByRole("link", { name: /raw evidence/i });
-    expect(link.getAttribute("href")).toContain("/api/v1/seats/seat-1/evidence");
+    // Two links, and they must not be confused: the default shows only the responses that name
+    // this seat; the second is the whole scan's bundle, labelled as such.
+    const mine = await screen.findByRole("link", { name: /view these responses in full/i });
+    const whole = screen.getByRole("link", { name: /every response from this scan/i });
+    expect(new URL(mine.getAttribute("href")!, "http://localhost").searchParams.get("scope")).toBe("seat");
+    expect(new URL(whole.getAttribute("href")!, "http://localhost").searchParams.get("scope")).toBe("job");
+    expect(mine.getAttribute("href")).toContain("/api/v1/seats/seat-1/evidence");
     // The bundle's own payload (potentially megabytes) never lands in the DOM as text.
     expect(screen.queryByText(JSON.stringify(evidence.rows[0].responseBody))).toBeNull();
     expect(screen.queryByText(JSON.stringify(evidence.rows[0].requestParams))).toBeNull();
+  });
+
+  it("counts the responses that name this seat, not every call the scan made", async () => {
+    mockFetchResponses(seatSignals({}), jobEvidence({ totalCount: 3 }));
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    expect(await screen.findByText(/3 Google responses name this seat/i)).toBeVisible();
+    // The old sentence claimed a whole-job count was "behind this verdict", which was not true.
+    expect(document.body.textContent).not.toMatch(/behind this verdict/i);
+  });
+
+  it("states plainly when no usage report mentions the seat", async () => {
+    const onlyRoster = jobEvidence({
+      totalCount: 2,
+      rows: [
+        { id: "d", api: "directory", endpoint: "users.list", requestParams: {}, responseBody: {}, httpStatus: 200, fetchedAt: "2026-09-16T02:00:00Z" },
+        { id: "l", api: "licensing", endpoint: "licenseAssignments.listForProduct", requestParams: {}, responseBody: {}, httpStatus: 200, fetchedAt: "2026-09-16T02:00:00Z" },
+      ],
+    });
+    mockFetchResponses(seatSignals({}), onlyRoster);
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    expect(await screen.findByText(/no usage report from google mentions this seat/i)).toBeVisible();
+  });
+
+  it("does not claim an absence from a partial page", async () => {
+    // Two rows on screen, neither a usage report -- but the total says there are 30. The rest
+    // could well include one, so saying "no usage report mentions this seat" would be a claim
+    // made from missing data. That conflation is the one this whole drawer exists to refuse.
+    const partial = jobEvidence({
+      totalCount: 30,
+      rows: [
+        { id: "d", api: "directory", endpoint: "users.list", requestParams: {}, responseBody: {}, httpStatus: 200, fetchedAt: "2026-09-16T02:00:00Z" },
+        { id: "l", api: "licensing", endpoint: "licenseAssignments.listForProduct", requestParams: {}, responseBody: {}, httpStatus: 200, fetchedAt: "2026-09-16T02:00:00Z" },
+      ],
+    });
+    mockFetchResponses(seatSignals({}), partial);
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    await screen.findByText(/30 Google responses name this seat/i);
+    expect(screen.queryByText(/no usage report from google mentions this seat/i)).toBeNull();
+  });
+
+  it("does not claim an absence when a usage report is present", async () => {
+    mockFetchResponses(seatSignals({}), jobEvidence({}));
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    await screen.findByText(/Google responses? names? this seat/i);
+    expect(screen.queryByText(/no usage report from google mentions this seat/i)).toBeNull();
   });
 
   /**

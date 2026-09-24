@@ -158,3 +158,10 @@
   display: inline-block;
   color: var(--accent);
 }
+
+/* The explicit absence statement for a seat no usage report mentions. Ink-muted and plain: it is
+   a finding, stated flatly, not a warning -- the same register as the signal trail above it. */
+.evidence-drawer__evidence-absence {
+  color: var(--ink-muted);
+  margin-block: 0.5em;
+}

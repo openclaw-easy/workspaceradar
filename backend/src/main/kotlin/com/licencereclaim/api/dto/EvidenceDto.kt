@@ -29,13 +29,19 @@ fun EvidenceRow.toDto() = EvidenceRowDto(
 )
 
 /**
- * `GET /api/v1/seats/{id}/evidence` -- the **job's** evidence bundle, paginated. Despite the
- * URL, [rows] is not filtered to this seat: `scan_evidence` has no `seat_id` column, so it
- * cannot be narrowed past "the responses that produced this job's verdicts" -- which
- * necessarily includes this seat's, since a scan judges every seat from the same handful of
- * bulk Directory/Licensing/Reports calls. [seatId] records which seat's ownership gated this
- * request (the caller still has to own that seat to see anything at all), not a claim that
- * [rows] was filtered by it.
+ * `GET /api/v1/seats/{id}/evidence` -- the raw Google responses behind this seat's verdict,
+ * paginated. By default ([scopedToSeat] true) [rows] is only the responses that **name this
+ * seat**: the Directory and Licensing pages it appears on, and each sampled usage report that
+ * mentions it. That is the Rule 9 trace -- a figure on screen, back to the exact responses that
+ * produced it -- and it is also what makes an *absence* legible: an UNKNOWN seat's evidence has
+ * no usage-report rows at all, which is the literal record of Google never reporting on it.
+ *
+ * `scan_evidence` has no `seat_id` column (a scan judges every seat from the same handful of
+ * bulk calls, so one response serves many seats), which is why this is a match on the seat's
+ * email within each stored body rather than a join -- see
+ * [com.licencereclaim.persistence.EvidenceRepository.page]'s KDoc for why a text match and not
+ * a JSON path. `?scope=job` returns the whole scan's bundle ([scopedToSeat] false), which is
+ * what this route returned for every seat until 2026-09-24.
  *
  * [page]/[size]/[totalCount] mirror [SeatPageDto]'s pagination shape and the same
  * [com.licencereclaim.api.MAX_PAGE_SIZE] cap -- inlining every recorded response for a job in
@@ -54,4 +60,11 @@ data class JobEvidenceDto(
     val size: Int,
     val totalCount: Int,
     val rows: List<EvidenceRowDto>,
+    /**
+     * True when [rows] are only the responses that name this seat -- the default, and the view
+     * Rule 9 asks for. False for `?scope=job`, the whole scan's bundle. Carried in the body so
+     * a client can say which one it is showing instead of presenting a whole-domain bundle as
+     * if every row were about this person.
+     */
+    val scopedToSeat: Boolean,
 )

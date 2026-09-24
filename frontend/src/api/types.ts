@@ -237,6 +237,9 @@ export interface JobEvidenceDto {
   size: number;
   totalCount: number;
   rows: EvidenceRowDto[];
+  /** True when `rows` are only the Google responses that name this seat (the default); false
+   *  for `?scope=job`, the whole scan's bundle. */
+  scopedToSeat: boolean;
 }
 
 // ---------------------------------------------------------------------------

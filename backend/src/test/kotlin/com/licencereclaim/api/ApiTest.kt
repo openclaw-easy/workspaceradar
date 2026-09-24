@@ -741,7 +741,7 @@ class ApiTest(
      * and the pagination are each verified rather than merely "non-empty".
      */
     @Test
-    fun `evidence for a seat returns the job's paginated evidence bundle, covering every API kind`() {
+    fun `evidence with scope=job returns the whole scan's paginated bundle, covering every API kind`() {
         val (tenantId, _) = runFixtureScan("evidence")
         val seatId = anySeatId(tenantId)
         val pageSize = 2
@@ -755,10 +755,12 @@ class ApiTest(
                 sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
                 param("page", page.toString())
                 param("size", pageSize.toString())
+                param("scope", "job")
             }.andExpect { status { isOk() } }.andReturn()
 
             val body = objectMapper.readTree(result.response.contentAsString)
             assertThat(body["seatId"].asText()).isEqualTo(seatId.toString())
+            assertThat(body["scopedToSeat"].asBoolean()).isFalse()
             totalCount = body["totalCount"].asInt()
             val rows = body["rows"].toList()
             if (rows.isEmpty()) break
@@ -779,6 +781,124 @@ class ApiTest(
         assertThat(seenApis.count { it == "licensing" }).isEqualTo(1)
         assertThat(seenApis.count { it == "reports" }).isGreaterThanOrEqualTo(FixtureDomain.sampleDates.size)
         assertThat(seenIds).hasSize(totalCount)
+    }
+
+    /** Every evidence row for [seatId], following paging, at the given scope. */
+    private fun evidenceRows(tenantId: UUID, seatId: UUID, scope: String): List<com.fasterxml.jackson.databind.JsonNode> {
+        val out = mutableListOf<com.fasterxml.jackson.databind.JsonNode>()
+        var page = 0
+        while (true) {
+            val body = objectMapper.readTree(
+                mockMvc.get("/api/v1/seats/$seatId/evidence") {
+                    sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                    param("page", page.toString())
+                    param("size", "200")
+                    param("scope", scope)
+                }.andExpect { status { isOk() } }.andReturn().response.contentAsString,
+            )
+            val rows = body["rows"].toList()
+            if (rows.isEmpty()) return out
+            out.addAll(rows)
+            page++
+        }
+    }
+
+    private fun emailOf(tenantId: UUID, seatId: UUID): String =
+        jdbc.sql("select primary_email from seat where tenant_id = ? and id = ?")
+            .params(tenantId, seatId).query(String::class.java).single()
+
+    private fun googleIdOf(tenantId: UUID, seatId: UUID): String =
+        jdbc.sql("select google_user_id from seat where tenant_id = ? and id = ?")
+            .params(tenantId, seatId).query(String::class.java).single()
+
+    /** The oracle: does this evidence row name the seat, by either identifier? Deliberately
+     *  written in Kotlin against the JSON the API returned, not in SQL -- a filter checked only
+     *  against its own query can only ever agree with itself. */
+    private fun names(row: com.fasterxml.jackson.databind.JsonNode, email: String, googleId: String): Boolean {
+        // responseBody is @JsonRawValue, so it arrives as real nested JSON and addresses appear
+        // as plain "quoted" strings -- not backslash-escaped. An oracle searching for the
+        // escaped form would match nothing, and an empty expected set is exactly the vacuous
+        // pass this project keeps finding.
+        val text = row.toString().lowercase()
+        return text.contains("\"${email.lowercase()}\"") || text.contains("\"${googleId.lowercase()}\"")
+    }
+
+    @Test
+    fun `an unknown seat's evidence has no usage report in it -- the literal record of Google never reporting on it`() {
+        val (tenantId, _) = runFixtureScan("evidence-unknown")
+        val seatId = seatIdByEmailPrefix(tenantId, "bs-unknown-")
+
+        val mine = evidenceRows(tenantId, seatId, "seat")
+        val whole = evidenceRows(tenantId, seatId, "job")
+
+        // It is on the roster and holds a licence, so those two responses name it...
+        assertThat(mine.map { it["api"].asText() }).containsExactlyInAnyOrder("directory", "licensing")
+        // ...and not one usage report does. This is the difference that matters: under the old
+        // whole-job view an admin saw dozens of report rows here and could not tell that none of
+        // them mentioned this person.
+        assertThat(mine.none { it["api"].asText() == "reports" }).isTrue()
+        assertThat(whole.count { it["api"].asText() == "reports" }).isGreaterThan(0)
+        assertThat(mine.size).isLessThan(whole.size)
+    }
+
+    @Test
+    fun `an active seat's evidence is exactly the responses that name it, and every one of them does`() {
+        val (tenantId, _) = runFixtureScan("evidence-active")
+        val seatId = seatIdByEmailPrefix(tenantId, "bp-active-")
+        val email = emailOf(tenantId, seatId)
+
+        val mine = evidenceRows(tenantId, seatId, "seat")
+        val whole = evidenceRows(tenantId, seatId, "job")
+
+        assertThat(mine.map { it["api"].asText() }.toSet()).containsExactlyInAnyOrder("directory", "licensing", "reports")
+        // Exactly the subset of the whole bundle that mentions this address -- computed here
+        // independently of the SQL, so the filter is checked against an oracle rather than
+        // against itself.
+        val googleId = googleIdOf(tenantId, seatId)
+        val expected = whole.filter { names(it, email, googleId) }.map { it["id"].asText() }.toSet()
+        // Guard the oracle: it must actually find rows, or "equals expected" passes vacuously.
+        assertThat(expected).describedAs("oracle matched nothing -- it is broken, not the filter").isNotEmpty()
+        assertThat(expected.size).describedAs("oracle must be selective, not match every row").isLessThan(whole.size)
+        assertThat(mine.map { it["id"].asText() }.toSet()).isEqualTo(expected)
+    }
+
+    @Test
+    fun `one seat's identifiers never match inside another's`() {
+        // The first version of this test ran only against the fixture's bulk responses -- and
+        // every one of those names BOTH bp-active-1 and bp-active-10, so a substring false
+        // positive changed nothing and the test passed with the quoting removed entirely. It
+        // could not fail when the thing it was named for broke.
+        //
+        // So this plants a response that names ONLY bp-active-10. The collision it guards is the
+        // id, not the address: "bp-active-1@" is not a substring of "bp-active-10@", but the id
+        // "bp-active-1" is a substring of "bp-active-10" -- exactly as a real numeric Google id
+        // 1234 sits inside 12345.
+        val (tenantId, jobId) = runFixtureScan("evidence-substring")
+        val one = seatIdByEmailPrefix(tenantId, "bp-active-1@")
+        val ten = seatIdByEmailPrefix(tenantId, "bp-active-10@")
+        val onlyTen = UUID.randomUUID()
+        jdbc.sql(
+            """insert into scan_evidence (id, tenant_id, scan_job_id, api, endpoint, request_params, response_body, http_status)
+               values (?, ?, ?, 'directory', 'users.get', '{}'::jsonb, cast(? as jsonb), 200)""",
+        ).params(
+            onlyTen, tenantId, jobId,
+            """{"id": "${googleIdOf(tenantId, ten)}", "primaryEmail": "${emailOf(tenantId, ten)}"}""",
+        ).update()
+
+        val idsOne = evidenceRows(tenantId, one, "seat").map { it["id"].asText() }
+        val idsTen = evidenceRows(tenantId, ten, "seat").map { it["id"].asText() }
+
+        assertThat(idsTen).describedAs("the planted row names bp-active-10, so it must be there").contains(onlyTen.toString())
+        assertThat(idsOne).describedAs("bp-active-1 must not match inside bp-active-10").doesNotContain(onlyTen.toString())
+    }
+
+    @Test
+    fun `an unrecognised scope is a 400, not a silent fallback to the whole job`() {
+        val (tenantId, _) = runFixtureScan("evidence-badscope")
+        mockMvc.get("/api/v1/seats/${anySeatId(tenantId)}/evidence") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            param("scope", "everything")
+        }.andExpect { status { isBadRequest() } }
     }
 
     @Test

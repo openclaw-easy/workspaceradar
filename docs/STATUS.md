@@ -11,8 +11,8 @@
 Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (314 tests, ~2 min) and `cd frontend && npx vitest run`
-   (172 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (318 tests, ~2 min) and `cd frontend && npx vitest run`
+   (176 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace
@@ -409,6 +409,40 @@ such declarations without any error, so the border never rendered, and jsdom cou
 detected it.
 
 **Backend 314, frontend 172**, both gates green.
+
+---
+
+## 5h. Per-seat evidence, and a tenth blind guard (2026-09-24)
+
+**Rule 9 is now delivered per seat.** `/seats/{id}/evidence` used to return the whole job's raw
+responses. The seat id only chose which job, so the drawer's *"N raw Google API calls behind
+this verdict"* was a job-wide count presented as if it were about one seat. It now returns only
+the Google responses that **name this seat** by default. `?scope=job` still gives the whole
+scan's bundle. The payoff is clearest on an UNKNOWN seat: its evidence is the Directory and
+Licensing rows and **no usage report at all**, which is the literal record of Google never
+reporting on it. The drawer now says so, but only when the complete list is on screen, because a
+partial page can't prove an absence.
+
+`scan_evidence` has no `seat_id`, since one bulk response serves many seats, so the filter is a
+quoted text match on the stored body. **It matches either the email or the Google user id.** The
+first version matched email only, on my stated belief that every stored shape carries the email.
+It doesn't: the parsed view names users by Google id. That version returned only the Directory
+row for every seat, so every seat looked as if Google had never reported on it. The test caught
+it by comparing the filter to an independent oracle rather than to its own SQL.
+
+**Then the oracle itself was wrong**, in the vacuous direction. The response body is
+`@JsonRawValue`, so addresses arrive as plain quoted strings, and the oracle searched for the
+backslash-escaped form. It would have matched nothing, and "equals an empty expected set" can
+pass vacuously. The oracle is now fixed and asserts that it is non-empty and selective.
+
+**The tenth blind guard in this project, and I wrote it.** A test named *"one seat's address
+never matches inside another's"* still passed with the quoting removed. Every bulk fixture
+response names both `bp-active-1` and `bp-active-10`, so a false substring match changed
+nothing. It now plants a response that names only `bp-active-10`. The collision it guards
+against is the id: `bp-active-1` is a substring of `bp-active-10`, just as a real numeric Google
+id `1234` is a substring of `12345`. It now fails when the quotes are dropped.
+
+**Backend 318, frontend 176**, both gates green.
 
 ---
 

@@ -181,7 +181,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
 | # | Feature | Status | In one line |
 |---|---|---|---|
 | 1 | AI seat utilisation | **DONE** 2026-09-25 | Who holds a paid AI add-on (~$20/user/month since 2026-03-01) and whether they use Gemini |
-| 2 | Continuous monitoring and history | **TODO** | Scheduled rescans, what changed since the last scan, and licences released since joining |
+| 2 | Continuous monitoring and history | **DONE** 2026-09-25 | Scheduled rescans, what changed since the last scan, and licences released since joining |
 | 3 | Renewal planner | **TODO** | For annual-plan tenants: days to renewal and which seats to release first |
 | 4 | Security hygiene | **TODO** | 2SV, admin roles, third-party apps and password strength, from data we already read |
 | 5 | Per-user edition downgrade | **RECONSIDERING** | Not actionable: Business editions cannot be mixed in one organisation |
@@ -220,7 +220,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
   until the admin declares a rate in Settings. The no-activity cost is its own figure and is
   never added to licence savings.
 
-### 2. Continuous monitoring and history — TODO
+### 2. Continuous monitoring and history — DONE 2026-09-25
 
 - **Delivers:** a scheduled background rescan per tenant, using the stored refresh token; a
   "what changed since the last scan" view (seats that became dormant, returned to activity, or
@@ -230,6 +230,27 @@ now, for the recorded reason; revisit only if that reason stops being true.
 - **Acceptance:** a failed scheduled scan never produces a change set; the release total is
   computed only from pairs of completed scans; scheduling respects the reuse window and never runs
   two scans for a tenant at once.
+- **As built:**
+  - `scan/MonitoringScheduler.kt` sweeps hourly. It rescans a tenant when all of these hold:
+    - monitoring is on;
+    - there is a stored credential;
+    - the tenant has scanned before;
+    - nothing is in flight;
+    - the last scan of any outcome started more than `monitoring.interval` (default 7 days) ago.
+
+    A failed scan counts as "last", so a revoked token is retried weekly, not hourly. The rescan
+    reuses the threshold of the last finished scan.
+  - Scheduled scans start only through `ScanJobRepository.createIfIdle`, a check-then-insert
+    under a per-tenant Postgres advisory lock. `create` (the admin's path) takes the same lock.
+  - **Deliberate limit:** an admin's own click still starts a scan even while one is running.
+    `force` and a different threshold were existing, tested decisions to allow exactly that, so
+    "never two at once" is guaranteed for the *sweep*, not for a deliberate click.
+  - `history/ChangeEngine.kt` is pure. It compares consecutive COMPLETE scans only. A
+    threshold change suppresses dormancy transitions but not releases. UNKNOWN is never a
+    transition.
+  - `GET /api/v1/history`, `PUT /api/v1/tenant/monitoring` (on `TenantSettingsController`, so
+    the closed set of PUT endpoints stays in one controller), `scan_job.trigger`
+    (`MANUAL`/`SCHEDULED`), and the **History** screen.
 
 ### 3. Renewal planner — TODO
 

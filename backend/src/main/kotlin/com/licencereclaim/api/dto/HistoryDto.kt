@@ -1,0 +1,70 @@
+package com.licencereclaim.api.dto
+
+import com.fasterxml.jackson.annotation.JsonCreator
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.ScanTrigger
+import com.licencereclaim.pricing.PriceProvenance
+import java.time.Instant
+import java.util.UUID
+
+data class HistoryScanDto(
+    val jobId: UUID,
+    val startedAt: Instant,
+    val status: ScanStatus,
+    val trigger: ScanTrigger,
+    val thresholdDays: Int,
+)
+
+data class SeatRefDto(val seatId: UUID, val primaryEmail: String)
+
+data class ReleasedLicenceDto(
+    val seatId: UUID,
+    val primaryEmail: String,
+    val skuId: String,
+    /** What the licence cost at the scan that last saw it on a dormant seat. Null when unpriced. */
+    val monthlyCost: MoneyDto?,
+    val provenance: PriceProvenance,
+    /** The start of the first scan that no longer saw it. */
+    val releasedBy: Instant,
+)
+
+data class ChangeSetDto(
+    val fromJobId: UUID,
+    val toJobId: UUID,
+    val fromStartedAt: Instant,
+    val toStartedAt: Instant,
+    val thresholdChanged: Boolean,
+    val becameDormant: List<SeatRefDto>,
+    val returnedToActivity: List<SeatRefDto>,
+    val released: List<ReleasedLicenceDto>,
+)
+
+data class ReleasedSummaryDto(
+    /** Start of the first COMPLETE scan: "since" in "released since you connected". Null before any. */
+    val since: Instant?,
+    val count: Int,
+    /** Sum of the priced releases; null when none is priced. */
+    val monthlyValue: MoneyDto?,
+    val unpricedCount: Int,
+    val items: List<ReleasedLicenceDto>,
+)
+
+/** `GET /api/v1/history` -- docs/FEATURES.md, Batch 4 feature 2. */
+data class HistoryDto(
+    val monitoringEnabled: Boolean,
+    val intervalDays: Long,
+    /** When the weekly sweep will next rescan; null when monitoring is off or nothing has run. */
+    val nextScanDueAfter: Instant?,
+    val scans: List<HistoryScanDto>,
+    val completedScanCount: Int,
+    /** Between the two most recent COMPLETE scans; null with fewer than two. */
+    val latestChange: ChangeSetDto?,
+    val released: ReleasedSummaryDto,
+)
+
+/** `PUT /api/v1/tenant/monitoring`. A one-property class is ambiguous to Jackson (it could be a
+ *  bare `true`), so it is declared a properties creator: the body is `{"enabled": false}`. */
+data class MonitoringUpdateRequestDto @JsonCreator(mode = JsonCreator.Mode.PROPERTIES) constructor(
+    @param:JsonProperty("enabled") val enabled: Boolean,
+)

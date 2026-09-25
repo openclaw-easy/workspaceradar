@@ -40,6 +40,12 @@ class SeatRepository(private val jdbc: JdbcClient) {
         return users.associate { it.id to ReclamationCalculator.seatIdFor(tenantId, it.id) }
     }
 
+    /** Every seat's primary email for this tenant, by seat id. */
+    fun emails(tenantId: UUID): Map<UUID, String> =
+        jdbc.sql("select id, primary_email from seat where tenant_id = ?").param(tenantId)
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }
+            .list().toMap()
+
     fun count(tenantId: UUID): Int =
         jdbc.sql("select count(*) from seat where tenant_id = ?").param(tenantId)
             .query(Int::class.java).single()

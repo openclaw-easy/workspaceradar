@@ -542,4 +542,49 @@ describe("App", () => {
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/v1/scans/job-1/ai-seats");
   });
+
+  it("reaches the History screen through the nav switch", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "GBP",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/history": () =>
+        jsonResponse(200, {
+          monitoringEnabled: true, intervalDays: 7, nextScanDueAfter: null, scans: [],
+          completedScanCount: 0, latestChange: null,
+          released: { since: null, count: 0, monthlyValue: null, unpricedCount: 0, items: [] },
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 316,
+          committedMonthly: { minorUnits: 250000, currency: "GBP" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await screen.findByRole("columnheader", { name: "GBP" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^history$/i }));
+
+    expect(await screen.findByRole("heading", { name: /what changed/i, level: 1 })).toBeVisible();
+    expect(await screen.findByText(/history starts with your second complete scan/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: /^history$/i })).toHaveAttribute("aria-current", "page");
+    const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+    expect(urls).toContain("/api/v1/history");
+  });
 });

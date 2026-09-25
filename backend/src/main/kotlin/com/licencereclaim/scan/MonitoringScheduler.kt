@@ -1,0 +1,81 @@
+package com.licencereclaim.scan
+
+import com.licencereclaim.auth.GoogleOAuthService
+import com.licencereclaim.dormancy.DormancyEngine
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.persistence.ScanJob
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanTrigger
+import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.persistence.TenantRepository
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import org.springframework.web.client.RestClient
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/** Builds the Google client a scheduled scan uses. An interface so tests can scan the fixture
+ *  domain instead of Google. */
+fun interface MonitoringClientFactory {
+    fun clientFor(tenant: Tenant): (ScanJob) -> GoogleWorkspaceClient
+}
+
+@Component
+class HttpMonitoringClientFactory(
+    private val orchestrator: ScanOrchestrator,
+    private val oauth: GoogleOAuthService,
+    private val restClient: RestClient,
+) : MonitoringClientFactory {
+    override fun clientFor(tenant: Tenant) =
+        orchestrator.httpClientFor(restClient, { oauth.accessToken(tenant.id) }, tenant.googleCustomerId)
+}
+
+/**
+ * Continuous monitoring (docs/FEATURES.md, Batch 4 feature 2): rescans each connected tenant
+ * once per [interval] with its stored refresh token, so the history has something to compare.
+ *
+ * Which tenants are due is [TenantRepository.dueForMonitoring]'s decision. Every start goes
+ * through [ScanOrchestrator.startIfIdle], so a sweep that races an admin's click still never runs
+ * two scans for one tenant. One tenant failing to start never stops the sweep for the rest.
+ */
+@Component
+class MonitoringScheduler(
+    private val tenants: TenantRepository,
+    private val jobs: ScanJobRepository,
+    private val orchestrator: ScanOrchestrator,
+    private val clients: MonitoringClientFactory,
+    @Value("\${monitoring.interval:P7D}") private val interval: Duration,
+) {
+    private val log = LoggerFactory.getLogger(MonitoringScheduler::class.java)
+
+    @Scheduled(fixedDelayString = "\${monitoring.sweep-interval-ms:3600000}", initialDelayString = "\${monitoring.sweep-interval-ms:3600000}")
+    fun sweep() {
+        runDue(Instant.now(), LocalDate.now())
+    }
+
+    /** Starts a scheduled scan for every due tenant; returns the tenants a scan was started for. */
+    fun runDue(now: Instant, today: LocalDate): List<UUID> =
+        tenants.dueForMonitoring(now.minus(interval)).mapNotNull { tenantId ->
+            try {
+                val tenant = tenants.find(tenantId) ?: return@mapNotNull null
+                // Rescan with the threshold the admin last used, so consecutive scans compare.
+                val threshold = jobs.latestFinished(tenantId)?.thresholdDays ?: DormancyEngine.DEFAULT_THRESHOLD_DAYS
+                when (orchestrator.startIfIdle(tenantId, threshold, ScanTrigger.SCHEDULED, clients.clientFor(tenant), today)) {
+                    is ScanOrchestrator.StartOutcome.Started -> tenantId
+                    is ScanOrchestrator.StartOutcome.Busy -> null
+                }
+            } catch (e: Exception) {
+                log.warn("scheduled scan for tenant {} could not start", tenantId, e)
+                null
+            }
+        }
+
+    /** When the next scheduled scan becomes due for a tenant whose latest scan started at [lastStartedAt]. */
+    fun nextDueAfter(lastStartedAt: Instant): Instant = lastStartedAt.plus(interval)
+
+    val intervalDays: Long get() = interval.toDays()
+}

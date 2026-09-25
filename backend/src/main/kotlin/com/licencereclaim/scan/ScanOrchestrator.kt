@@ -10,6 +10,7 @@ import com.licencereclaim.google.RawResponseRecorder
 import com.licencereclaim.google.RecordingGoogleWorkspaceClient
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJob
+import com.licencereclaim.persistence.ScanTrigger
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -143,6 +144,54 @@ class ScanOrchestrator(
             return jobs.find(tenantId, job.id) ?: job
         }
         return job
+    }
+
+    /** What [startIfIdle] did: started a new job, or found one already running for the tenant. */
+    sealed interface StartOutcome {
+        data class Started(val job: ScanJob) : StartOutcome
+        data class Busy(val inFlight: ScanJob) : StartOutcome
+    }
+
+    /**
+     * Starts a scan unless one is already running for this tenant. The monitoring sweep comes
+     * through here, so it never adds a second concurrent scan (docs/FEATURES.md, Batch 4
+     * feature 2). An admin's own click still goes through [start]: `force` and a different
+     * threshold are deliberate requests for a scan of their own. [clientFor] receives the new job, because a real
+     * client's evidence recorder needs the job id -- see [httpClientFor].
+     */
+    fun startIfIdle(
+        tenantId: UUID,
+        thresholdDays: Int,
+        trigger: ScanTrigger,
+        clientFor: (ScanJob) -> GoogleWorkspaceClient,
+        today: LocalDate = LocalDate.now(),
+    ): StartOutcome {
+        requireValidThreshold(thresholdDays)
+        val tenant = requireTenant(tenantId)
+        // A running scan can finish between "busy" and "which one": if it has, try once more.
+        val job = jobs.createIfIdle(tenantId, thresholdDays, trigger)
+            ?: jobs.inFlight(tenantId)?.let { return StartOutcome.Busy(it) }
+            ?: jobs.createIfIdle(tenantId, thresholdDays, trigger)
+            ?: return StartOutcome.Busy(jobs.inFlight(tenantId) ?: error("tenant $tenantId stayed busy with no scan in flight"))
+        try {
+            val client = clientFor(job)
+            executor.execute { runPipeline(tenant, job, client, today) }
+        } catch (e: RejectedExecutionException) {
+            log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
+            failJob(tenant, job, "SCAN_REJECTED", e.message)
+            return StartOutcome.Started(jobs.find(tenantId, job.id) ?: job)
+        }
+        return StartOutcome.Started(job)
+    }
+
+    /** The production client factory for [startIfIdle]: a real Google client whose raw
+     *  evidence is recorded under the job it is given. */
+    fun httpClientFor(
+        restClient: RestClient,
+        accessToken: () -> String,
+        customerId: String,
+    ): (ScanJob) -> GoogleWorkspaceClient = { job ->
+        buildHttpClient(restClient, accessToken, customerId, job.tenantId, job.id)
     }
 
     /** Builds the one [HttpGoogleWorkspaceClient] a real scan uses, with its

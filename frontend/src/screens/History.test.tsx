@@ -1,0 +1,199 @@
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HistoryDto, ReleasedLicenceDto } from "../api/types";
+import { act, render, screen, within } from "../test/render";
+import History from "./History";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function released(overrides: Partial<ReleasedLicenceDto>): ReleasedLicenceDto {
+  return {
+    seatId: "s1",
+    primaryEmail: "gone@example.com",
+    skuId: "1010020027",
+    monthlyCost: { minorUnits: 1380, currency: "EUR" },
+    provenance: "LIST_PRICE_ESTIMATE",
+    releasedBy: "2026-09-21T08:00:00Z",
+    ...overrides,
+  };
+}
+
+function history(overrides: Partial<HistoryDto>): HistoryDto {
+  return {
+    monitoringEnabled: true,
+    intervalDays: 7,
+    nextScanDueAfter: "2026-09-28T08:00:00Z",
+    scans: [
+      { jobId: "j2", startedAt: "2026-09-21T08:00:00Z", status: "COMPLETE", trigger: "SCHEDULED", thresholdDays: 90 },
+      { jobId: "j1", startedAt: "2026-09-14T08:00:00Z", status: "COMPLETE", trigger: "MANUAL", thresholdDays: 90 },
+    ],
+    completedScanCount: 2,
+    latestChange: {
+      fromJobId: "j1",
+      toJobId: "j2",
+      fromStartedAt: "2026-09-14T08:00:00Z",
+      toStartedAt: "2026-09-21T08:00:00Z",
+      thresholdChanged: false,
+      becameDormant: [{ seatId: "s2", primaryEmail: "quiet@example.com" }],
+      returnedToActivity: [],
+      released: [released({}), released({ seatId: "s3", primaryEmail: "unpriced@example.com", monthlyCost: null, provenance: "UNPRICED" })],
+    },
+    released: {
+      since: "2026-09-14T08:00:00Z",
+      count: 2,
+      monthlyValue: { minorUnits: 1380, currency: "EUR" },
+      unpricedCount: 1,
+      items: [],
+    },
+    ...overrides,
+  };
+}
+
+async function renderWith(response: Response) {
+  vi.mocked(fetch).mockResolvedValueOnce(response);
+  await act(async () => {
+    render(<History />);
+  });
+}
+
+describe("History", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows licences released since the first scan, with their value and the unpriced count", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/history");
+    expect(screen.getByText("2 licences")).toBeVisible();
+    expect(screen.getByText(/released since 14 september 2026/i)).toBeVisible();
+    expect(screen.getByText("13.80 EUR a month")).toBeVisible();
+    expect(screen.getByText(/1 more had no price/i)).toBeVisible();
+    // Rule 9: we say what we saw, and that we don't know who did it.
+    expect(screen.getByText(/we don't know who removed it or why/i)).toBeVisible();
+  });
+
+  it("lists the latest change in three columns, with each release's cost or its absence", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    const releasedList = within(screen.getByRole("list", { name: "Released" }));
+    expect(releasedList.getByText("gone@example.com")).toBeVisible();
+    expect(releasedList.getByText(/13\.80 EUR a month/)).toBeVisible();
+    expect(releasedList.getByText(/no price/)).toBeVisible();
+    expect(within(screen.getByRole("list", { name: "Became dormant" })).getByText("quiet@example.com")).toBeVisible();
+    expect(screen.queryByRole("list", { name: "In use again" })).toBeNull();
+    expect(screen.getByText(/comparing 14 sept with 21 sept/i)).toBeVisible();
+  });
+
+  it("says when two scans used different thresholds", async () => {
+    const base = history({});
+    await renderWith(jsonResponse(200, history({ latestChange: { ...base.latestChange!, thresholdChanged: true } })));
+    expect(screen.getByText(/different inactivity thresholds/i)).toBeVisible();
+  });
+
+  it("says nothing changed rather than showing three empty lists", async () => {
+    const base = history({});
+    await renderWith(
+      jsonResponse(
+        200,
+        history({ latestChange: { ...base.latestChange!, released: [], becameDormant: [], returnedToActivity: [] } }),
+      ),
+    );
+    expect(screen.getByText("Nothing changed.")).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Released" })).toBeNull();
+  });
+
+  it("with fewer than two complete scans, explains there is nothing to compare -- never a zero", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        history({
+          completedScanCount: 1,
+          latestChange: null,
+          released: { since: "2026-09-14T08:00:00Z", count: 0, monthlyValue: null, unpricedCount: 0, items: [] },
+        }),
+      ),
+    );
+    expect(screen.getByText(/history starts with your second complete scan/i)).toBeVisible();
+    expect(screen.queryByText(/0 licences/)).toBeNull();
+    expect(screen.queryByText(/0\.00/)).toBeNull();
+  });
+
+  it("says when released licences had no price at all", async () => {
+    await renderWith(
+      jsonResponse(200, history({ released: { since: "2026-09-14T08:00:00Z", count: 1, monthlyValue: null, unpricedCount: 1, items: [] } })),
+    );
+    expect(screen.getByText(/none of them had a price/i)).toBeVisible();
+  });
+
+  it("lists recent scans with who started them", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    const table = within(screen.getByRole("table", { name: "Recent scans" }));
+    expect(table.getByText("Weekly rescan")).toBeVisible();
+    expect(table.getByText("You")).toBeVisible();
+    expect(table.getAllByText("Complete scan")).toHaveLength(2);
+  });
+
+  it("names the next weekly rescan, and turning it off saves and says nothing will be scanned", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    expect(screen.getByText(/next rescan after 28 september 2026/i)).toBeVisible();
+
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const toggle = screen.getByRole("switch", { name: /rescan every 7 days/i });
+    expect(toggle).toBeChecked();
+    await userEvent.setup().click(toggle);
+
+    const [url, init] = vi.mocked(fetch).mock.calls[1];
+    expect(url).toBe("/api/v1/tenant/monitoring");
+    expect(init?.method).toBe("PUT");
+    expect(JSON.parse(String(init?.body))).toEqual({ enabled: false });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText(/nothing is scanned unless you start it/i)).toBeVisible();
+  });
+
+  it("puts the switch back when the save fails", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }));
+    const toggle = screen.getByRole("switch", { name: /rescan every 7 days/i });
+    await userEvent.setup().click(toggle);
+
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/we couldn't save that/i)).toBeVisible();
+  });
+
+  it.each([
+    [401, /session expired/i],
+    [500, /couldn't load your scan history/i],
+  ])("a %s response has its own message", async (status, copy) => {
+    await renderWith(jsonResponse(status, {}));
+    expect(screen.getByText(copy)).toBeVisible();
+  });
+
+  it("has no control that touches the Workspace (Rule 8): the one switch is our own rescan", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    // Guard the guard: the full view rendered.
+    expect(screen.getByRole("table", { name: "Recent scans" })).toBeVisible();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(document.body.textContent?.toLowerCase()).not.toMatch(/\b(delete|revoke|unassign|remove (it|them|licen))/);
+  });
+
+  it("refetches when the scan status moves on", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse(200, history({ completedScanCount: 1, latestChange: null })))
+      .mockResolvedValueOnce(jsonResponse(200, history({})));
+    let rerender!: ReturnType<typeof render>["rerender"];
+    await act(async () => {
+      rerender = render(<History scanStatus="ROSTER_READY" />).rerender;
+    });
+    expect(screen.getByText(/history starts with your second complete scan/i)).toBeVisible();
+    await act(async () => {
+      rerender(<History scanStatus="COMPLETE" />);
+    });
+    expect(screen.getByText("2 licences")).toBeVisible();
+  });
+});

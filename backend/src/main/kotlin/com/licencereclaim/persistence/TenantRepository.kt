@@ -4,6 +4,8 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.savings.PlanType
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.Timestamp
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -14,6 +16,8 @@ data class Tenant(
     val currency: Currency,
     val planType: PlanType,
     val renewalDate: LocalDate?,
+    /** Scheduled weekly rescans (docs/FEATURES.md, Batch 4 feature 2). On by default. */
+    val monitoringEnabled: Boolean = true,
 )
 
 @Repository
@@ -48,7 +52,34 @@ class TenantRepository(private val jdbc: JdbcClient) {
         currency = Currency.valueOf(rs.getString("currency").trim()),
         planType = PlanType.valueOf(rs.getString("plan_type")),
         renewalDate = rs.getDate("renewal_date")?.toLocalDate(),
+        monitoringEnabled = rs.getBoolean("monitoring_enabled"),
     )
+
+    fun setMonitoring(tenantId: UUID, enabled: Boolean) {
+        jdbc.sql("update tenant set monitoring_enabled = ? where id = ?").params(enabled, tenantId).update()
+    }
+
+    /**
+     * Tenants the monitoring sweep should rescan now. All of these must hold:
+     *  - monitoring is on;
+     *  - there is a stored credential to scan with;
+     *  - the tenant has scanned at least once, so the sweep only continues what an admin started;
+     *  - no scan is in flight;
+     *  - the most recent scan of any outcome started before [lastStartedBefore].
+     *
+     * A failed scan counts as "most recent" on purpose. A revoked token then fails once a week,
+     * not once an hour.
+     */
+    fun dueForMonitoring(lastStartedBefore: Instant): List<UUID> =
+        jdbc.sql(
+            """select t.id from tenant t
+               join oauth_credential c on c.tenant_id = t.id
+               where t.monitoring_enabled
+                 and not exists (select 1 from scan_job j
+                                 where j.tenant_id = t.id and j.status in ('QUEUED', 'ROSTER_READY'))
+                 and (select max(j.started_at) from scan_job j where j.tenant_id = t.id) < ?
+               order by t.id""",
+        ).param(Timestamp.from(lastStartedBefore)).query(UUID::class.java).list()
 
     /**
      * Deletes the tenant and -- through `on delete cascade` on every tenant-scoped table -- every
@@ -65,6 +96,6 @@ class TenantRepository(private val jdbc: JdbcClient) {
 
     private companion object {
         const val SELECT = """select id, google_customer_id, primary_domain, currency,
-                                     plan_type, renewal_date from tenant"""
+                                     plan_type, renewal_date, monitoring_enabled from tenant"""
     }
 }

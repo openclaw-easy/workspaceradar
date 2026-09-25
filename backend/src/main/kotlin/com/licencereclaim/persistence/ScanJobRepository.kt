@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
 import java.sql.Date
 import java.sql.Timestamp
 import java.time.Instant
@@ -9,6 +10,9 @@ import java.time.LocalDate
 import java.util.UUID
 
 enum class ScanStatus { QUEUED, ROSTER_READY, COMPLETE, PARTIAL, FAILED }
+
+/** Who started a scan: the admin, or the weekly monitoring sweep. */
+enum class ScanTrigger { MANUAL, SCHEDULED }
 
 /**
  * A caller supplied a job id that does not belong to the tenant it supplied alongside it.
@@ -68,6 +72,8 @@ data class ScanJob(
      */
     val sampledDates: List<LocalDate>?,
     val fetchedDates: List<LocalDate>?,
+    val startedAt: Instant? = null,
+    val trigger: ScanTrigger = ScanTrigger.MANUAL,
 )
 
 /**
@@ -77,7 +83,12 @@ data class ScanJob(
 @Repository
 class ScanJobRepository(private val jdbc: JdbcClient) {
 
+    /** An admin's scan, started unconditionally (`force` and a different threshold are both
+     *  meant to start their own). It still takes the per-tenant lock, so the monitoring sweep's
+     *  check-then-insert in [createIfIdle] can never interleave with it. */
+    @Transactional
     fun create(tenantId: UUID, thresholdDays: Int): ScanJob {
+        lockTenant(tenantId)
         val id = UUID.randomUUID()
         jdbc.sql(
             """insert into scan_job (id, tenant_id, status, threshold_days)
@@ -85,6 +96,54 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         ).params(id, tenantId, ScanStatus.QUEUED.name, thresholdDays).update()
         return find(tenantId, id)!!
     }
+
+    /**
+     * Creates a QUEUED job unless one is already in flight for this tenant, in which case it
+     * returns null. The monitoring sweep starts scans only through this, so it never starts a
+     * scan while any other -- scheduled or the admin's -- is running. The check and the insert run under a per-tenant transaction
+     * advisory lock: without it, two callers could both see "nothing in flight" and both insert.
+     */
+    @Transactional
+    fun createIfIdle(tenantId: UUID, thresholdDays: Int, trigger: ScanTrigger): ScanJob? {
+        lockTenant(tenantId)
+        if (inFlight(tenantId) != null) return null
+        val id = UUID.randomUUID()
+        jdbc.sql(
+            """insert into scan_job (id, tenant_id, status, threshold_days, trigger)
+               values (?, ?, ?, ?, ?)""",
+        ).params(id, tenantId, ScanStatus.QUEUED.name, thresholdDays, trigger.name).update()
+        return find(tenantId, id)!!
+    }
+
+    /** Held until the surrounding transaction ends. Keyed on the tenant id folded to 64 bits. */
+    private fun lockTenant(tenantId: UUID) {
+        jdbc.sql("select pg_advisory_xact_lock(?)")
+            .param(tenantId.mostSignificantBits xor tenantId.leastSignificantBits)
+            .query { _, _ -> Unit }.list()
+    }
+
+    /** The tenant's scan that is still running, if any. */
+    fun inFlight(tenantId: UUID): ScanJob? =
+        jdbc.sql("$SELECT where tenant_id = ? and status in (?, ?) order by started_at desc limit 1")
+            .params(tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name)
+            .query(::map).optional().orElse(null)
+
+    /** The tenant's most recent [limit] scans of any outcome, newest first. */
+    fun recent(tenantId: UUID, limit: Int): List<ScanJob> =
+        jdbc.sql("$SELECT where tenant_id = ? order by started_at desc limit ?")
+            .params(tenantId, limit).query(::map).list()
+
+    /** COMPLETE scans only, oldest first. The history is built from these alone: nothing is
+     *  inferred from a failed or partial scan (docs/FEATURES.md, Batch 4 feature 2). */
+    fun completed(tenantId: UUID): List<ScanJob> =
+        jdbc.sql("$SELECT where tenant_id = ? and status = ? order by started_at asc")
+            .params(tenantId, ScanStatus.COMPLETE.name).query(::map).list()
+
+    /** The threshold of the tenant's most recent finished scan, which a scheduled rescan reuses. */
+    fun latestFinished(tenantId: UUID): ScanJob? =
+        jdbc.sql("$SELECT where tenant_id = ? and status in (?, ?) order by started_at desc limit 1")
+            .params(tenantId, ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name)
+            .query(::map).optional().orElse(null)
 
     fun find(tenantId: UUID, jobId: UUID): ScanJob? =
         jdbc.sql("$SELECT where tenant_id = ? and id = ?")
@@ -278,6 +337,8 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         unpricedSeatCount = rs.getInt("unpriced_seat_count").let { if (rs.wasNull()) null else it },
         sampledDates = readDateArray(rs, "sampled_dates"),
         fetchedDates = readDateArray(rs, "fetched_dates"),
+        startedAt = rs.getTimestamp("started_at").toInstant(),
+        trigger = ScanTrigger.valueOf(rs.getString("trigger")),
     )
 
     /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
@@ -296,7 +357,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
                                      threshold_days, error_code,
                                      seat_count, committed_monthly_minor, unpriced_seat_count,
-                                     sampled_dates, fetched_dates
+                                     sampled_dates, fetched_dates, started_at, trigger
                               from scan_job"""
     }
 }

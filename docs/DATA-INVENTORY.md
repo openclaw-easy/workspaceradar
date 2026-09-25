@@ -43,7 +43,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | Table | Personal data in it | Why |
 |---|---|---|
 | `tenant` | Google customer id, primary domain | Identify the connected Workspace domain |
-| `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`)**; granted scopes | Scan the domain again without a new sign-in |
+| `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
 | `seat_activity` | Per user, per sampled date, per signal: **when they last used that app** | The dormancy evidence (Rule 2) |

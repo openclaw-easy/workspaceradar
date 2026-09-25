@@ -328,3 +328,67 @@ export interface AiSeatsDto {
   noActivityUnpricedCount: number;
   seats: AiSeatDto[];
 }
+
+// ---------------------------------------------------------------------------
+// HistoryDto.kt
+// ---------------------------------------------------------------------------
+
+export type ScanTrigger = "MANUAL" | "SCHEDULED";
+
+export interface HistoryScanDto {
+  jobId: string;
+  startedAt: string;
+  status: ScanStatus;
+  trigger: ScanTrigger;
+  thresholdDays: number;
+}
+
+export interface SeatRefDto {
+  seatId: string;
+  primaryEmail: string;
+}
+
+export interface ReleasedLicenceDto {
+  seatId: string;
+  primaryEmail: string;
+  skuId: string;
+  /** What the licence cost at the last scan that saw it on a dormant seat; null when unpriced. */
+  monthlyCost: Money | null;
+  provenance: PriceProvenance;
+  releasedBy: string;
+}
+
+export interface ChangeSetDto {
+  fromJobId: string;
+  toJobId: string;
+  fromStartedAt: string;
+  toStartedAt: string;
+  thresholdChanged: boolean;
+  becameDormant: SeatRefDto[];
+  returnedToActivity: SeatRefDto[];
+  released: ReleasedLicenceDto[];
+}
+
+export interface ReleasedSummaryDto {
+  since: string | null;
+  count: number;
+  monthlyValue: Money | null;
+  unpricedCount: number;
+  items: ReleasedLicenceDto[];
+}
+
+/** `GET /api/v1/history`. */
+export interface HistoryDto {
+  monitoringEnabled: boolean;
+  intervalDays: number;
+  nextScanDueAfter: string | null;
+  scans: HistoryScanDto[];
+  completedScanCount: number;
+  latestChange: ChangeSetDto | null;
+  released: ReleasedSummaryDto;
+}
+
+/** `PUT /api/v1/tenant/monitoring` request body. */
+export interface MonitoringUpdateRequestDto {
+  enabled: boolean;
+}

@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.MonitoringUpdateRequestDto
 import com.licencereclaim.api.dto.PlanUpdateRequestDto
 import com.licencereclaim.api.dto.PriceOverrideRequestDto
 import com.licencereclaim.money.Money
@@ -75,6 +76,16 @@ class TenantSettingsController(
         val declaredBy = credentials.adminEmail(tenantId) ?: "unknown"
         recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
 
+        return ResponseEntity.noContent().build()
+    }
+
+    /** Turns the weekly monitoring rescan on or off (docs/FEATURES.md, Batch 4 feature 2). Off
+     *  means no scan runs unless the admin starts one. */
+    @PutMapping("/api/v1/tenant/monitoring")
+    fun updateMonitoring(@RequestBody body: MonitoringUpdateRequestDto, session: HttpSession): ResponseEntity<Void> {
+        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        tenants.setMonitoring(tenantId, body.enabled)
         return ResponseEntity.noContent().build()
     }
 }

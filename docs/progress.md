@@ -9,6 +9,40 @@ A dated record of what was done each day and why. For **where things stand now**
 
 **Tests:** frontend 192 → 199 → **197** (two token tests retired with the CSS they guarded); backend unchanged at 328. Both gates are green.
 
+### Growth feature 2: continuous monitoring and history
+
+**Tests:** backend 358 → **378**, frontend 216 → **230**. Both gates green (backend 97.8% line /
+84.2% branch).
+
+- **Weekly rescan, on by default, switchable on the History screen.**
+  - It never starts while any scan is in flight: a check-then-insert under a per-tenant
+    advisory lock. A test fires 8 simultaneous starts and gets exactly one job.
+- **History is built from COMPLETE scans only.**
+  - A test makes a scan FAIL *after* its roster already saw two licences disappear. That scan
+    produces no change set and no release.
+  - A later COMPLETE scan is compared with the last complete scan, skipping the failure.
+- **A contract I nearly overturned.** I first routed the admin's POST through the same "busy"
+  check. Two existing tests failed:
+  - `force` starts a new scan;
+  - a different threshold starts its own scan.
+
+  Both were deliberate decisions, so the admin's path is unchanged. Only the sweep is
+  guaranteed never to add a second concurrent scan. The same run exposed a real race: a job
+  finishing between "busy" and "which one". `startIfIdle` now retries once.
+- **The PUT-endpoint guard** was changed on purpose. It now names all three settings writes by
+  path, which is stricter than the old "two, on this controller" count.
+- **Mutation checks:** 8 backend and 7 frontend mutations, all caught.
+  - H7 ("latest change = first two scans") survived at first, because no test had three
+    complete scans. A test was added.
+  - **Process slip, fixed:** the first mutation script ran under zsh, which does not word-split
+    `$FILES`. So no backups were taken and none of the eight mutations was reverted. All eight
+    were reversed by hand and diff-checked. The script now runs under bash, verifies each
+    restore with `cmp`, and checks Docker before each run.
+  - Docker also died mid-run (12 uniform failures, equal to the container-backed test count).
+    Those results were discarded and re-run.
+- **Nav:** five items no longer fit a phone. It is icons only below `sm` (the label stays as a
+  visually hidden accessible name), labels only on tablets, and both from `md`.
+
 ### Growth feature 1: AI seat utilisation (branch `growth-features`)
 
 **Tests:** backend 328 → **358**, frontend 197 → **216**. Both gates green (backend 98.5% line /

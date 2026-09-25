@@ -1,0 +1,100 @@
+package com.licencereclaim.history
+
+import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.pricing.PriceProvenance
+import java.time.Instant
+import java.util.UUID
+
+/** What one COMPLETE scan found, reduced to what the history compares. */
+data class ScanSnapshot(
+    val jobId: UUID,
+    val startedAt: Instant,
+    val thresholdDays: Int,
+    val stateBySeat: Map<UUID, DormancyState>,
+    val skusBySeat: Map<UUID, Set<String>>,
+    /** The savings line for a dormant seat's licence at this scan, keyed by (seat, sku). */
+    val costBySeatSku: Map<Pair<UUID, String>, LineCost>,
+)
+
+data class LineCost(val monthlyMinor: Long?, val provenance: PriceProvenance)
+
+/**
+ * A licence held by a DORMANT seat in [fromJobId] and no longer assigned to that seat in
+ * [toJobId]. Valued at the earlier scan's savings line: what that licence cost while it sat idle.
+ * We do not know who removed it or why, only that it is gone.
+ */
+data class ReleasedLicence(
+    val seatId: UUID,
+    val skuId: String,
+    val monthlyMinor: Long?,
+    val provenance: PriceProvenance,
+    val fromJobId: UUID,
+    val toJobId: UUID,
+    val releasedBy: Instant,
+)
+
+data class ChangeSet(
+    val from: ScanSnapshot,
+    val to: ScanSnapshot,
+    /** The two scans used different thresholds, so their verdicts are not comparable and no
+     *  dormancy transition is reported. Releases still are: they do not depend on the threshold
+     *  of the later scan. */
+    val thresholdChanged: Boolean,
+    val becameDormant: List<UUID>,
+    val returnedToActivity: List<UUID>,
+    val released: List<ReleasedLicence>,
+)
+
+/**
+ * Pure: compares COMPLETE scans (docs/FEATURES.md, Batch 4 feature 2). Rule 9 applies. Every
+ * change is read off two scans we ran ourselves. An UNKNOWN verdict on either side is never a
+ * transition, and a seat missing from a scan is not a transition either.
+ */
+class ChangeEngine {
+
+    fun compare(from: ScanSnapshot, to: ScanSnapshot): ChangeSet {
+        require(from.startedAt <= to.startedAt) { "scans must be compared oldest first" }
+        val thresholdChanged = from.thresholdDays != to.thresholdDays
+
+        fun transitions(fromState: DormancyState, toState: DormancyState): List<UUID> =
+            if (thresholdChanged) {
+                emptyList()
+            } else {
+                from.stateBySeat.filter { (seat, state) -> state == fromState && to.stateBySeat[seat] == toState }
+                    .keys.sorted()
+            }
+
+        val released = from.skusBySeat
+            .filter { (seat, _) -> from.stateBySeat[seat] == DormancyState.DORMANT }
+            .flatMap { (seat, skus) ->
+                val stillHeld = to.skusBySeat[seat].orEmpty()
+                (skus - stillHeld).sorted().map { sku ->
+                    val cost = from.costBySeatSku[seat to sku]
+                    ReleasedLicence(
+                        seatId = seat,
+                        skuId = sku,
+                        monthlyMinor = cost?.monthlyMinor,
+                        provenance = cost?.provenance ?: PriceProvenance.UNPRICED,
+                        fromJobId = from.jobId,
+                        toJobId = to.jobId,
+                        releasedBy = to.startedAt,
+                    )
+                }
+            }
+            .sortedWith(compareBy({ it.seatId }, { it.skuId }))
+
+        return ChangeSet(
+            from = from,
+            to = to,
+            thresholdChanged = thresholdChanged,
+            becameDormant = transitions(DormancyState.ACTIVE, DormancyState.DORMANT),
+            returnedToActivity = transitions(DormancyState.DORMANT, DormancyState.ACTIVE),
+            released = released,
+        )
+    }
+
+    /** Every licence released across consecutive pairs of [completedOldestFirst]. Fewer than two
+     *  scans means there is nothing to compare, which is an empty list, not a zero claim. */
+    fun releasedSinceFirst(completedOldestFirst: List<ScanSnapshot>): List<ReleasedLicence> =
+        completedOldestFirst.zipWithNext { a, b -> compare(a, b).released }.flatten()
+}

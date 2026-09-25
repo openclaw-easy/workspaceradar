@@ -21,4 +21,5 @@ class EngineConfig {
     @Bean fun savingsEngine() = SavingsEngine()
     @Bean fun activitySignalMapper() = ActivitySignalMapper()
     @Bean fun aiSeatEngine() = AiSeatEngine()
+    @Bean fun changeEngine() = com.licencereclaim.history.ChangeEngine()
 }

@@ -286,14 +286,19 @@ class SettingsTest(
         assertThat(deletes).containsExactly("DisconnectController" to setOf("/api/v1/tenant"))
     }
 
-    /** Guards the other half of "no destructive endpoint": only the two settings writes in
-     *  this class are `@PutMapping`s -- nothing else in the application mutates. */
+    /** Guards the other half of "no destructive endpoint": the settings writes on
+     *  [TenantSettingsController] are the only `@PutMapping`s, named here by path so a new one
+     *  is a deliberate edit. The third (monitoring, 2026-09-25) switches our own weekly rescan
+     *  on or off; like the other two it writes only this app's settings, never the Workspace. */
     @Test
-    fun `exactly two PUT handler methods exist, both on TenantSettingsController`() {
+    fun `exactly three PUT handler methods exist, all settings writes on TenantSettingsController`() {
         val putHandlers = handlerMapping.handlerMethods.entries
             .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
-            .map { (_, handler) -> handler.beanType.simpleName }
-        assertThat(putHandlers).hasSize(2)
-        assertThat(putHandlers).allMatch { it == "TenantSettingsController" }
+            .map { (info, handler) -> handler.beanType.simpleName to info.patternValues.single() }
+        assertThat(putHandlers).containsExactlyInAnyOrder(
+            "TenantSettingsController" to "/api/v1/tenant/plan",
+            "TenantSettingsController" to "/api/v1/tenant/prices/{skuId}",
+            "TenantSettingsController" to "/api/v1/tenant/monitoring",
+        )
     }
 }

@@ -56,7 +56,7 @@
  * writes to on success), so a second read-only echo of the same value was the redundancy that
  * created the bug in the first place, not a feature worth preserving in a corrected form.
  */
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { fetchJson } from "../api/client";
 import type {
   Currency,
@@ -69,7 +69,23 @@ import type {
 import { parseMoneyInputMinorUnits } from "../format/money";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import DisconnectSection from "./DisconnectSection";
-import "./Settings.css";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  FormControl,
+  FormControlLabel,
+  FormLabel,
+  Radio,
+  RadioGroup,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
 
 export interface SettingsProps {
   session: SessionDto;
@@ -102,15 +118,46 @@ function exportUrl(jobId: string): string {
 }
 
 function SaveNotice({ state }: { state: SaveState }) {
-  if (state === "saved") return <p className="settings__success">Saved.</p>;
+  if (state === "saved") {
+    return (
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", color: "success.main" }}>
+        <CheckCircleRoundedIcon fontSize="small" aria-hidden />
+        <Typography component="p" variant="body2" sx={{ fontWeight: 500 }}>
+          Saved.
+        </Typography>
+      </Stack>
+    );
+  }
   if (state === "error") {
     return (
-      <p className="settings__error" role="alert">
+      <Alert severity="error" variant="outlined">
         We couldn't save that. Try again.
-      </p>
+      </Alert>
     );
   }
   return null;
+}
+
+/** One settings area: a titled card. `aria-labelledby` ties the section to its heading. */
+function SettingsCard({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <Card component="section" aria-labelledby={id}>
+      <CardContent sx={{ p: { xs: 2.5, md: 3.5 }, "&:last-child": { pb: { xs: 2.5, md: 3.5 } } }}>
+        <Typography id={id} variant="h3" component="h2" sx={{ mb: 1 }}>
+          {title}
+        </Typography>
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Hint({ children }: { children: ReactNode }) {
+  return (
+    <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2.5, maxWidth: "70ch" }}>
+      {children}
+    </Typography>
+  );
 }
 
 function Settings({ session, jobId, scanStatus = null }: SettingsProps) {
@@ -187,158 +234,164 @@ function Settings({ session, jobId, scanStatus = null }: SettingsProps) {
   }
 
   return (
-    <main className="settings">
-      <h1>Settings</h1>
+    <Box component="main">
+      <Box sx={{ mb: { xs: 2.5, md: 3.5 } }}>
+        <Typography variant="overline" component="p" sx={{ color: "primary.main" }}>
+          Your workspace
+        </Typography>
+        <Typography variant="h2" component="h1">
+          Settings
+        </Typography>
+      </Box>
 
-      <section className="settings__section" aria-labelledby="settings-plan-heading">
-        <h2 id="settings-plan-heading">Your Workspace plan</h2>
-        <p className="settings__hint">
-          No Google API tells us which billing plan you're on, so we ask. Your answer changes
-          which savings figure the rest of this app is allowed to show: on a flexible plan we
-          show what you can release this month; on an annual or multi-year commitment, licences
-          usually can't be reduced until renewal, so we show what you can release then instead.
-        </p>
+      <Stack spacing={3}>
+        <SettingsCard id="settings-plan-heading" title="Your Workspace plan">
+          <Hint>
+            No Google API tells us which billing plan you're on, so we ask. Your answer changes
+            which savings figure the rest of this app is allowed to show: on a flexible plan we
+            show what you can release this month; on an annual or multi-year commitment, licences
+            usually can't be reduced until renewal, so we show what you can release then instead.
+          </Hint>
 
-        <form onSubmit={handleSavePlan} className="settings__form">
-          <fieldset className="settings__fieldset">
-            <legend>Which plan are you on?</legend>
-            {PLAN_OPTIONS.map((option) => (
-              <label key={option.value} className="settings__radio">
-                <input
-                  type="radio"
-                  name="planType"
-                  value={option.value}
-                  checked={planType === option.value}
-                  onChange={() => setPlanType(option.value)}
+          <Stack component="form" onSubmit={handleSavePlan} spacing={2.5} sx={{ maxWidth: 520 }}>
+            <FormControl component="fieldset">
+              <FormLabel component="legend" sx={{ fontWeight: 600, color: "text.primary", mb: 0.5 }}>
+                Which plan are you on?
+              </FormLabel>
+              <RadioGroup name="planType" value={planType} onChange={(event) => setPlanType(event.target.value as PlanType)}>
+                {PLAN_OPTIONS.map((option) => (
+                  <FormControlLabel key={option.value} value={option.value} control={<Radio />} label={option.label} />
+                ))}
+              </RadioGroup>
+            </FormControl>
+
+            {/* Rendered off the currently-selected, not-yet-saved radio value -- the point is
+                that this appears BEFORE Save is ever clicked. */}
+            {planType === "ANNUAL_COMMITMENT" && (
+              <Typography component="p" variant="body2" sx={{ borderLeft: 3, borderColor: "primary.main", pl: 1.5 }}>
+                On an annual plan we'll show what you can release at renewal instead of this month.
+              </Typography>
+            )}
+
+            <TextField
+              id="settings-renewal-date"
+              type="date"
+              label={`Renewal date${renewalRequired ? "" : " (optional)"}`}
+              value={renewalDate}
+              onChange={(event) => setRenewalDate(event.target.value)}
+              // A date input always shows its own placeholder pattern, so the label must stay
+              // raised or the two overlap.
+              slotProps={{ inputLabel: { shrink: true } }}
+              sx={{ maxWidth: 260 }}
+            />
+
+            {planValidationError && (
+              <Alert severity="error" variant="outlined">
+                {planValidationError}
+              </Alert>
+            )}
+
+            <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+              <Button type="submit" variant="contained" disabled={planSaveState === "saving"}>
+                Save plan
+              </Button>
+              <SaveNotice state={planSaveState} />
+            </Stack>
+          </Stack>
+        </SettingsCard>
+
+        <SettingsCard id="settings-price-heading" title="Price overrides">
+          <Hint>
+            Google's licensing API tells us which SKU a seat holds, not what you pay for it. Until
+            you declare a rate,{" "}
+            <Box
+              component="span"
+              data-provenance="estimated"
+              title={ESTIMATE_SOURCE}
+              aria-description={ESTIMATE_SOURCE}
+              sx={{ textDecorationLine: "underline", textDecorationStyle: "dotted", textUnderlineOffset: "0.2em" }}
+            >
+              we estimate a SKU's price from Google's published list price
+            </Box>
+            . Saving a rate here marks that SKU <strong>admin-declared</strong> everywhere its cost
+            is shown.
+          </Hint>
+
+          <Stack component="form" onSubmit={handleSavePrice} spacing={2.5} sx={{ maxWidth: 520 }}>
+            <TextField
+              id="settings-sku-id"
+              label="SKU id"
+              value={skuId}
+              onChange={(event) => setSkuId(event.target.value)}
+            />
+            <Box>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                <TextField
+                  id="settings-price-input"
+                  label="Monthly price you actually pay"
+                  placeholder="12.34"
+                  value={priceInput}
+                  onChange={(event) => setPriceInput(event.target.value)}
+                  slotProps={{ htmlInput: { inputMode: "decimal" }, inputLabel: { shrink: true } }}
+                  sx={{ flexGrow: 1 }}
                 />
-                {option.label}
-              </label>
-            ))}
-          </fieldset>
+                {/* Native, like the seat filter: the browser's own control. */}
+                <TextField
+                  select
+                  id="settings-price-currency"
+                  label="Currency"
+                  value={priceCurrency}
+                  onChange={(event) => setPriceCurrency(event.target.value as Currency)}
+                  slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+                  sx={{ minWidth: 130 }}
+                >
+                  {CURRENCY_OPTIONS.map((currency) => (
+                    <option key={currency} value={currency}>
+                      {currency}
+                    </option>
+                  ))}
+                </TextField>
+              </Stack>
+              <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.75 }}>
+                This tenant bills in {session.currency}.
+              </Typography>
+            </Box>
 
-          {/* Rendered off the currently-selected, not-yet-saved radio value -- the whole point
-              of the brief's second test is that this appears BEFORE Save is ever clicked. */}
-          {planType === "ANNUAL_COMMITMENT" && (
-            <p className="settings__consequence">
-              On an annual plan we'll show what you can release at renewal instead of this month.
-            </p>
+            {priceValidationError && (
+              <Alert severity="error" variant="outlined">
+                {priceValidationError}
+              </Alert>
+            )}
+
+            <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+              <Button type="submit" variant="contained" disabled={priceSaveState === "saving"}>
+                Save price
+              </Button>
+              <SaveNotice state={priceSaveState} />
+            </Stack>
+          </Stack>
+        </SettingsCard>
+
+        <SettingsCard id="settings-export-heading" title="Export">
+          <Hint>
+            A spreadsheet of every seat this scan judged, with its state, licence cost and
+            provenance — for keeping or forwarding, not for acting on here.
+          </Hint>
+          {scanStatus === "FAILED" ? (
+            <Typography component="p" variant="body2" sx={{ borderLeft: 3, borderColor: "warning.main", pl: 1.5 }}>
+              This scan didn't finish, so there's no seat list to export. Reload the page to start
+              a new one.
+            </Typography>
+          ) : (
+            <Button href={exportUrl(jobId)} variant="outlined" startIcon={<DownloadRoundedIcon />}>
+              Download seats as CSV
+            </Button>
           )}
+        </SettingsCard>
 
-          <label className="settings__field-label" htmlFor="settings-renewal-date">
-            Renewal date{renewalRequired ? "" : " (optional)"}
-          </label>
-          <input
-            id="settings-renewal-date"
-            type="date"
-            value={renewalDate}
-            onChange={(event) => setRenewalDate(event.target.value)}
-          />
-
-          {planValidationError && (
-            <p className="settings__error" role="alert">
-              {planValidationError}
-            </p>
-          )}
-
-          <button type="submit" disabled={planSaveState === "saving"}>
-            Save plan
-          </button>
-
-          <SaveNotice state={planSaveState} />
-        </form>
-      </section>
-
-      <section className="settings__section" aria-labelledby="settings-price-heading">
-        <h2 id="settings-price-heading">Price overrides</h2>
-        <p className="settings__hint">
-          Google's licensing API tells us which SKU a seat holds, not what you pay for it. Until
-          you declare a rate,{" "}
-          <span
-            className="settings__provenance-current figure--estimated"
-            title={ESTIMATE_SOURCE}
-            aria-description={ESTIMATE_SOURCE}
-          >
-            we estimate a SKU's price from Google's published list price
-          </span>
-          . Saving a rate here marks that SKU <strong>admin-declared</strong> everywhere its cost
-          is shown.
-        </p>
-
-        <form onSubmit={handleSavePrice} className="settings__form">
-          <label className="settings__field-label" htmlFor="settings-sku-id">
-            SKU id
-          </label>
-          <input
-            id="settings-sku-id"
-            type="text"
-            value={skuId}
-            onChange={(event) => setSkuId(event.target.value)}
-          />
-
-          <label className="settings__field-label" htmlFor="settings-price-input">
-            Monthly price you actually pay
-          </label>
-          <input
-            id="settings-price-input"
-            type="text"
-            inputMode="decimal"
-            placeholder="12.34"
-            value={priceInput}
-            onChange={(event) => setPriceInput(event.target.value)}
-          />
-
-          <label className="settings__field-label" htmlFor="settings-price-currency">
-            Currency
-          </label>
-          <select
-            id="settings-price-currency"
-            value={priceCurrency}
-            onChange={(event) => setPriceCurrency(event.target.value as Currency)}
-          >
-            {CURRENCY_OPTIONS.map((currency) => (
-              <option key={currency} value={currency}>
-                {currency}
-              </option>
-            ))}
-          </select>
-          <p className="settings__hint settings__hint--tight">
-            This tenant bills in {session.currency}.
-          </p>
-
-          {priceValidationError && (
-            <p className="settings__error" role="alert">
-              {priceValidationError}
-            </p>
-          )}
-
-          <button type="submit" disabled={priceSaveState === "saving"}>
-            Save price
-          </button>
-
-          <SaveNotice state={priceSaveState} />
-        </form>
-      </section>
-
-      <section className="settings__section" aria-labelledby="settings-export-heading">
-        <h2 id="settings-export-heading">Export</h2>
-        <p className="settings__hint">
-          A spreadsheet of every seat this scan judged, with its state, licence cost and
-          provenance — for keeping or forwarding, not for acting on here.
-        </p>
-        {scanStatus === "FAILED" ? (
-          <p className="settings__export-unavailable">
-            This scan didn't finish, so there's no seat list to export. Reload the page to start
-            a new one.
-          </p>
-        ) : (
-          <a className="settings__export" href={exportUrl(jobId)}>
-            Download seats as CSV
-          </a>
-        )}
-      </section>
-
-      <DisconnectSection primaryDomain={session.primaryDomain} />
-    </main>
+        <DisconnectSection primaryDomain={session.primaryDomain} />
+      </Stack>
+    </Box>
   );
 }
 

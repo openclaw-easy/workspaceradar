@@ -190,7 +190,7 @@ function Connect(): ReactNode {
                 <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
                   What we ask for
                 </Typography>
-                <List className="connect__scopes" disablePadding sx={{ mb: 2 }}>
+                <List disablePadding sx={{ mb: 2 }}>
                   {SCOPES.map((scope) => (
                     <ListItem key={scope} disableGutters sx={{ py: 0.75 }}>
                       <ListItemIcon sx={{ minWidth: 36, color: "success.main" }}>

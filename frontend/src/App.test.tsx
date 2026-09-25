@@ -253,7 +253,12 @@ describe("App", () => {
 
     // Positive: the Settings screen is really on screen, reached without any navigation.
     expect(await screen.findByRole("heading", { name: /settings/i, level: 1 })).toBeVisible();
-    expect(screen.getByRole("radio", { name: /annual or multi-year commitment/i })).toBeVisible();
+    // MUI draws the radio as an SVG and keeps the native <input> at opacity 0, which jest-dom's
+    // toBeVisible() treats as hidden even though it is focusable, labelled and usable. What the
+    // admin actually sees is the label around it -- so assert that, and that the radio is live.
+    const annualRadio = screen.getByRole("radio", { name: /annual or multi-year commitment/i });
+    expect(annualRadio.closest("label")).toBeVisible();
+    expect(annualRadio).toBeEnabled();
     // And the nav reflects where we actually are.
     expect(screen.getByRole("button", { name: /^settings$/i })).toHaveAttribute(
       "aria-current",

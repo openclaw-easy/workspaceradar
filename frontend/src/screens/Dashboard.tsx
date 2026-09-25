@@ -130,7 +130,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
           severity="warning"
           variant="outlined"
           action={
-            <Button className="dashboard__reconnect" href="/oauth2/authorize" size="small">
+            <Button href="/oauth2/authorize" size="small">
               Connect Google Workspace
             </Button>
           }

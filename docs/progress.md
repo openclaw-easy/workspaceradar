@@ -7,7 +7,45 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ## 2026-09-25
 
-**Tests:** frontend 192 → **199**; backend unchanged at 328. Both gates are green.
+**Tests:** frontend 192 → 199 → **197** (two token tests retired with the CSS they guarded); backend unchanged at 328. Both gates are green.
+
+### The frontend, rebuilt on MUI
+
+At your request, every screen now uses **MUI v9**: the landing page, app shell, dashboard,
+seats, evidence drawer, settings and disconnect. Branch `mui-migration`. Screenshots of every
+screen at desktop and phone width, plus the no-JavaScript landing, are in `docs/screenshots/`.
+
+- **One typed theme** (`frontend/src/theme.ts`) replaces all eight hand-written stylesheets. An
+  indigo-to-violet brand gradient where it counts, and restraint elsewhere. Money uses IBM Plex
+  Serif with tabular figures. A mistyped token is now a compile error; in CSS it was silently
+  dropped, which is how an invisible border shipped on 2026-09-24. That made
+  `tokens.test.ts` redundant, so it was retired (199 → 197 tests).
+- **Fonts stay IBM Plex, self-hosted.** MUI's default Roboto comes from Google Fonts and would
+  have brought back the GDPR issue fixed the same morning.
+- **The dashboard's statement is the hero.** It's a card with the headline total on a
+  brand-tinted band. No figure is repeated in a separate "hero number" card, since one fact in
+  two places is the drift this project has hit before.
+- **Every guarantee survived, and each was re-checked with a deliberate break, not assumed.**
+  Both Rule 8 guards still catch a smuggled licence-removal button inside MUI-rendered controls.
+  The Evidence drawer is now MUI's `Drawer` instead of a hand-written focus trap, and it passes
+  the same exact-landing-element Tab test. Unknown seats render as a muted chip, never a warning
+  or error colour: the test asserts the chip's real colour, because a `data-state` attribute
+  would have been true by construction.
+- **Behaviour kept where MUI's defaults would have changed it:** native `<select>`s (the
+  browser's own control is better on mobile and with assistive tech), the Previous/Next
+  pagination rather than `TablePagination`, and nav buttons with `aria-current` rather than
+  `Tabs`.
+- **The accessibility floor moved into the theme.** A visible keyboard focus ring everywhere,
+  and `prefers-reduced-motion` collapsing all motion, which matters more now that MUI adds its
+  own.
+- **Screenshots found bugs that tests couldn't**, all fixed: a filter label overlapping "All";
+  a tinted band with a seam where two cells met; addresses breaking mid-word on phones; cards
+  36 px round because `borderRadius: 3` multiplies the theme's 12 px; and a no-JavaScript
+  visitor getting unstyled HTML, since MUI's styles are injected by JavaScript.
+- **The honest cost is bundle size.** The first download for a new visitor went from **78 KB to
+  130 KB gzipped**. It would have been 169 KB. Lazy-loading the signed-in screens keeps the
+  tables, drawer and forms out of the landing page's download.
+- **Coverage went up:** 100% lines, 97.27% statements, 92.59% branches, 99.2% functions.
 
 ### Split the API tests
 

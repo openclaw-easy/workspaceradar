@@ -20,6 +20,9 @@
  * Every claim in the copy is one the inventory backs. It says "email addresses", not "names",
  * because no name is stored.
  */
+import LinkOffRoundedIcon from "@mui/icons-material/LinkOffRounded";
+import { Alert, Box, Button, Card, CardContent, Link, Stack, Typography } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { DisconnectResultDto } from "../api/types";
@@ -59,83 +62,119 @@ function DisconnectSection({ primaryDomain }: DisconnectSectionProps) {
   }
 
   return (
-    <section className="settings__section" aria-labelledby="settings-disconnect-heading">
-      <h2 id="settings-disconnect-heading">Disconnect</h2>
+    <Card
+      component="section"
+      aria-labelledby="settings-disconnect-heading"
+      // Set apart as the one irreversible action on the screen, without shouting: a tinted edge,
+      // not a red card. It deletes OUR copy of the data, and must not look like an alarm about
+      // the customer's Workspace.
+      sx={{ borderColor: (t) => alpha(t.palette.error.main, 0.3) }}
+    >
+      <CardContent sx={{ p: { xs: 2.5, md: 3.5 }, "&:last-child": { pb: { xs: 2.5, md: 3.5 } } }}>
+        <Typography id="settings-disconnect-heading" variant="h3" component="h2" sx={{ mb: 1 }}>
+          Disconnect
+        </Typography>
 
-      {phase.kind === "idle" && (
-        <>
-          <p className="settings__hint">
-            Stop this app reading your domain, and remove everything it has stored about it.
-          </p>
-          <button type="button" className="settings__disconnect" onClick={() => setPhase({ kind: "confirming" })}>
-            Disconnect this domain…
-          </button>
-        </>
-      )}
-
-      {(phase.kind === "confirming" || phase.kind === "pending") && (
-        <div className="settings__disconnect-confirm" role="group" aria-labelledby="settings-disconnect-confirm-heading">
-          <h3 id="settings-disconnect-confirm-heading">Disconnect {primaryDomain}?</h3>
-          <p>This will:</p>
-          <ul>
-            <li>withdraw this app&apos;s access to your Google Workspace, and</li>
-            <li>
-              delete everything it has stored about your domain: every user&apos;s email address and
-              org unit, their activity record, each scan&apos;s results and the raw Google responses
-              behind them, and any prices you declared.
-            </li>
-          </ul>
-          <p className="settings__disconnect-safe">
-            Nothing in your Google Workspace changes. No user, licence or file is removed or altered.
-          </p>
-          <p>This can&apos;t be undone. To use the app again you would connect afresh.</p>
-          <div className="settings__disconnect-actions">
-            <button type="button" ref={keepRef} onClick={() => setPhase({ kind: "idle" })} disabled={phase.kind === "pending"}>
-              Keep connected
-            </button>
-            <button
+        {phase.kind === "idle" && (
+          <>
+            <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2.5 }}>
+              Stop this app reading your domain, and remove everything it has stored about it.
+            </Typography>
+            <Button
               type="button"
-              className="settings__disconnect-go"
-              onClick={disconnect}
-              disabled={phase.kind === "pending"}
+              variant="outlined"
+              color="error"
+              startIcon={<LinkOffRoundedIcon />}
+              onClick={() => setPhase({ kind: "confirming" })}
             >
-              {DELETE_CONTROL_LABEL}
-            </button>
-          </div>
-        </div>
-      )}
+              Disconnect this domain…
+            </Button>
+          </>
+        )}
 
-      {phase.kind === "done" && (
-        <div role="status">
-          {phase.revokedAtGoogle ? (
-            <p>
-              Disconnected. This app no longer has access to {primaryDomain}, and everything it stored
-              about it has been deleted.
-            </p>
-          ) : (
-            <p>
-              Everything this app stored about {primaryDomain} has been deleted, but Google did not
-              confirm that its access was withdrawn. To be certain, remove this app&apos;s access in your
-              Google Admin console.
-            </p>
-          )}
-          <a href="/">Return to the start</a>
-        </div>
-      )}
+        {(phase.kind === "confirming" || phase.kind === "pending") && (
+          <Box
+            role="group"
+            aria-labelledby="settings-disconnect-confirm-heading"
+            sx={{ mt: 1, p: { xs: 2, md: 2.5 }, borderRadius: 1, bgcolor: (t) => alpha(t.palette.error.main, 0.04), border: 1, borderColor: (t) => alpha(t.palette.error.main, 0.2) }}
+          >
+            <Typography id="settings-disconnect-confirm-heading" variant="h4" component="h3" sx={{ mb: 1 }}>
+              Disconnect {primaryDomain}?
+            </Typography>
+            <Typography component="p" variant="body2">
+              This will:
+            </Typography>
+            <Box component="ul" sx={{ typography: "body2", pl: 2.5, my: 1 }}>
+              <li>withdraw this app&apos;s access to your Google Workspace, and</li>
+              <li>
+                delete everything it has stored about your domain: every user&apos;s email address and
+                org unit, their activity record, each scan&apos;s results and the raw Google responses
+                behind them, and any prices you declared.
+              </li>
+            </Box>
+            <Typography component="p" variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+              Nothing in your Google Workspace changes. No user, licence or file is removed or altered.
+            </Typography>
+            <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
+              This can&apos;t be undone. To use the app again you would connect afresh.
+            </Typography>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+              <Button
+                type="button"
+                variant="outlined"
+                ref={keepRef}
+                onClick={() => setPhase({ kind: "idle" })}
+                disabled={phase.kind === "pending"}
+              >
+                Keep connected
+              </Button>
+              <Button
+                type="button"
+                variant="contained"
+                color="error"
+                onClick={disconnect}
+                disabled={phase.kind === "pending"}
+              >
+                {DELETE_CONTROL_LABEL}
+              </Button>
+            </Stack>
+          </Box>
+        )}
 
-      {phase.kind === "expired" && (
-        <p role="alert">Your session has expired. Sign in again to disconnect.</p>
-      )}
+        {phase.kind === "done" && (
+          <Alert severity={phase.revokedAtGoogle ? "success" : "warning"} variant="outlined" role="status">
+            {phase.revokedAtGoogle ? (
+              <>
+                Disconnected. This app no longer has access to {primaryDomain}, and everything it stored
+                about it has been deleted.
+              </>
+            ) : (
+              <>
+                Everything this app stored about {primaryDomain} has been deleted, but Google did not
+                confirm that its access was withdrawn. To be certain, remove this app&apos;s access in your
+                Google Admin console.
+              </>
+            )}{" "}
+            <Link href="/">Return to the start</Link>
+          </Alert>
+        )}
 
-      {phase.kind === "error" && (
-        // Deliberately not "nothing was deleted": a failure can come after the delete, and this
-        // screen cannot tell which. It says only what it knows.
-        <p role="alert">
-          Disconnecting didn&apos;t complete. Reload the page to check whether you are still
-          connected, then try again.
-        </p>
-      )}
-    </section>
+        {phase.kind === "expired" && (
+          <Alert severity="warning" variant="outlined">
+            Your session has expired. Sign in again to disconnect.
+          </Alert>
+        )}
+
+        {phase.kind === "error" && (
+          // Deliberately not "nothing was deleted": a failure can come after the delete, and this
+          // screen cannot tell which. It says only what it knows.
+          <Alert severity="error" variant="outlined">
+            Disconnecting didn&apos;t complete. Reload the page to check whether you are still
+            connected, then try again.
+          </Alert>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

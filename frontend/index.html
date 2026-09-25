@@ -34,7 +34,21 @@
          dashboard. Inline and in <head> on purpose: a rule in an external stylesheet would
          apply only after that file loaded, which is exactly the flash this prevents. -->
     <script>document.documentElement.classList.add("js");</script>
-    <style>.js .static-landing { display: none; }</style>
+    <style>
+      .js .static-landing { display: none; }
+      /* The static landing's own look, for the rare visitor who has JavaScript off. The app's
+         styles are injected by JavaScript (MUI/Emotion), so without this that visitor would get
+         bare browser defaults. Crawlers read the text either way; this is for people. Kept
+         deliberately small, and in the same palette as the theme. */
+      .static-landing { font-family: "IBM Plex Sans", system-ui, sans-serif; color: #0f172a;
+        max-width: 720px; margin: 0 auto; padding: 48px 20px; line-height: 1.6; }
+      .static-landing h1 { font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 16px; }
+      .static-landing h2 { font-size: 1.375rem; margin: 40px 0 8px; }
+      .static-landing p, .static-landing li { color: #334155; }
+      .static-landing .connect__action { display: inline-block; margin: 8px 0 24px; padding: 12px 24px;
+        border-radius: 10px; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff;
+        font-weight: 600; text-decoration: none; }
+    </style>
 
     <!-- IBM Plex is self-hosted (src/styles/fonts.css, files in public/fonts/). It used to load
          from Google Fonts, which made every visitor's browser contact Google before they had
@@ -95,7 +109,7 @@
 
         <h2>What we ask for</h2>
 
-        <ul class="connect__scopes">
+        <ul>
           <li>See your users and which org unit they sit in</li>
           <li>See which Workspace apps each user has actually used</li>
           <li>See which licence each user holds</li>

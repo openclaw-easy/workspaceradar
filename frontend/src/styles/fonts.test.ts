@@ -71,12 +71,12 @@ describe("self-hosted fonts", () => {
     for (const face of faces) expect(face).toMatch(/font-display:\s*swap/);
   });
 
-  it("declares every family the stylesheets actually use", () => {
-    const used = new Set(
-      filesUnder(SRC, /\.css$/)
-        .filter((f) => !f.endsWith("fonts.css"))
-        .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/font-family:\s*"([^"]+)"/g)].map((m) => m[1])),
-    );
+  it("declares every family the theme actually uses", () => {
+    // Since the MUI migration the font families live in the typed theme, not in stylesheets.
+    // A family the theme names but fonts.css never declares would silently fall back to a
+    // system font -- or, worse, tempt someone to "fix" it with a Google Fonts link.
+    const themeSource = readFileSync(join(SRC, "theme.ts"), "utf8");
+    const used = new Set([...themeSource.matchAll(/'"([^"]+)"/g)].map((m) => m[1]).filter((f) => f.startsWith("IBM Plex")));
     const declared = new Set([...FONTS_CSS.matchAll(/font-family:\s*"([^"]+)"/g)].map((m) => m[1]));
 
     expect(used.size).toBeGreaterThan(0);

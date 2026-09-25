@@ -33,7 +33,7 @@ admin the **exact euro savings** from removing them.
 |---|---|
 | Backend | Kotlin + Spring Boot |
 | DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
-| Frontend | React + TypeScript |
+| Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, fonts self-hosted |
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
 | Hosting | EU region |
 

@@ -15,14 +15,20 @@
  * `Dashboard.test.tsx`. Here, `App` always has a real `jobId` by the time it renders the nav, so
  * it passes it down as a prop and neither screen's own creation path ever fires.
  */
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { fetchJson } from "./api/client";
 import type { ScanCreatedDto, SessionDto } from "./api/types";
 import { useScanPoll } from "./hooks/useScanPoll";
 import Connect from "./screens/Connect";
-import Dashboard from "./screens/Dashboard";
-import Seats, { type SeatsFilterValue } from "./screens/Seats";
-import Settings from "./screens/Settings";
+import type { SeatsFilterValue } from "./screens/Seats";
+
+// The signed-in screens load on demand. A visitor arriving from the Marketplace or a search
+// result only needs Connect, and until the bundle arrives they see nothing at all (the static
+// fallback is hidden before first paint to avoid a flash) -- so the tables, drawer and forms
+// behind sign-in must not ride along in the first download.
+const Dashboard = lazy(() => import("./screens/Dashboard"));
+const Seats = lazy(() => import("./screens/Seats"));
+const Settings = lazy(() => import("./screens/Settings"));
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
@@ -35,6 +41,7 @@ import {
   Chip,
   CircularProgress,
   Container,
+  LinearProgress,
   Link,
   Stack,
   Toolbar,
@@ -229,23 +236,25 @@ function App() {
       </AppBar>
       <Box id="app-main" tabIndex={-1} sx={{ outline: "none" }}>
         <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
-          {view === "dashboard" && (
-            <Dashboard
-              jobId={jobId}
-              sessionCurrency={state.session.currency}
-              onDeclarePlan={() => setView("settings")}
-              onShowMissedSeats={() => {
-                setSeatsFilter("MISSED_BY_LAST_LOGIN");
-                setView("seats");
-              }}
-            />
-          )}
-          {view === "seats" && (
-            <Seats jobId={jobId} sessionCurrency={state.session.currency} initialFilter={seatsFilter} />
-          )}
-          {view === "settings" && (
-            <Settings session={state.session} jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />
-          )}
+          <Suspense fallback={<LinearProgress aria-label="Loading" />}>
+            {view === "dashboard" && (
+              <Dashboard
+                jobId={jobId}
+                sessionCurrency={state.session.currency}
+                onDeclarePlan={() => setView("settings")}
+                onShowMissedSeats={() => {
+                  setSeatsFilter("MISSED_BY_LAST_LOGIN");
+                  setView("seats");
+                }}
+              />
+            )}
+            {view === "seats" && (
+              <Seats jobId={jobId} sessionCurrency={state.session.currency} initialFilter={seatsFilter} />
+            )}
+            {view === "settings" && (
+              <Settings session={state.session} jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />
+            )}
+          </Suspense>
         </Container>
       </Box>
     </>

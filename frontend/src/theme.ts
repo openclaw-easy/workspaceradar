@@ -100,6 +100,25 @@ export const theme = createTheme({
       styleOverrides: {
         body: { WebkitFontSmoothing: "antialiased", MozOsxFontSmoothing: "grayscale" },
         "::selection": { background: alpha(indigo, 0.18) },
+        // Accessibility floor, carried over from the old base.css when the hand-written styles
+        // were retired: visible keyboard focus everywhere, in the accent colour, never
+        // suppressed...
+        ":focus-visible": { outline: `2px solid ${indigo}`, outlineOffset: 2 },
+        // ...except inside MUI text fields, whose outlined border already turns the accent colour
+        // on focus -- a second ring there would just be noise.
+        ".MuiInputBase-input:focus-visible": { outline: "none" },
+        // prefers-reduced-motion: every animation and transition collapses to its final state.
+        // More important now than before the migration, since MUI adds motion of its own (the
+        // drawer's slide, button ripples). The dashboard's write-in animation is also skipped in
+        // component code under this same query; this is the safety net for anything else.
+        "@media (prefers-reduced-motion: reduce)": {
+          "*, *::before, *::after": {
+            animationDuration: "0.001ms !important",
+            animationIterationCount: "1 !important",
+            transitionDuration: "0.001ms !important",
+            scrollBehavior: "auto !important",
+          },
+        },
       },
     },
     MuiButton: {

@@ -183,7 +183,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
 | 1 | AI seat utilisation | **DONE** 2026-09-25 | Who holds a paid AI add-on (~$20/user/month since 2026-03-01) and whether they use Gemini |
 | 2 | Continuous monitoring and history | **DONE** 2026-09-25 | Scheduled rescans, what changed since the last scan, and licences released since joining |
 | 3 | Renewal planner | **DONE** 2026-09-25 | For annual-plan tenants: days to renewal and which seats to release first |
-| 4 | Security hygiene | **TODO** | 2SV, admin roles, third-party apps and password strength, from data we already read |
+| 4 | Security hygiene | **DONE** 2026-09-25 | 2SV, admin roles, third-party apps and password strength, from data we already read |
 | 5 | Per-user edition downgrade | **RECONSIDERING** | Not actionable: Business editions cannot be mixed in one organisation |
 | 6 | Recovering "shadow AI" purchases | **RECONSIDERING** | Not company spend: employees pay with their own card |
 | 7 | Gmail/Drive content features (sharing audit, DLP) | **RECONSIDERING** | Restricted scopes: annual CASA cost, and GAT's home ground |
@@ -275,7 +275,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
   - **List-price caveat:** seeded prices are flexible-plan rates, which overstate an annual
     plan (CLAUDE.md §9). The plan says so whenever a list price is in it.
 
-### 4. Security hygiene — TODO
+### 4. Security hygiene — DONE 2026-09-25
 
 - **Delivers:** per seat and in aggregate: 2-step verification enrolled/enforced, number of admin
   roles, number of third-party apps authorised, password strength and length compliance, and
@@ -285,6 +285,25 @@ now, for the recorded reason; revisit only if that reason stops being true.
   suite.
 - **Acceptance:** absence of a parameter in the report is shown as unknown, never as compliant or
   non-compliant. No new scope.
+- **As built:**
+  - **Parameters.** Seven Accounts parameters, names checked against Google's raw reference
+    page on 2026-09-25: `is_2sv_enrolled`, `is_2sv_enforced`, `num_roles_assigned`,
+    `num_authorized_apps`, `password_strength`, `password_length_compliance` and
+    `is_less_secure_apps_access_allowed`.
+    - Google does not enumerate the two password fields' values. Only `STRONG`/`WEAK` and
+      `COMPLIANT`/`NON_COMPLIANT` are interpreted.
+    - Any other label is stored verbatim and shown as "Unknown (Google: …)".
+  - **Engine.** `hygiene/HygieneEngine.kt` is pure. Each fact is tri-state, and every count is
+    yes / no / unknown.
+  - **Stage.** `scan/HygieneStage.kt` makes one extra report call on the scan's snapshot date,
+    isolated like the AI stage. An empty report is `UNAVAILABLE`, never a clean result.
+  - **Storage and API.** Tables `hygiene_scan` / `seat_hygiene` (V4) and
+    `GET /api/v1/scans/{id}/hygiene`.
+  - **UI.** The **Security** screen states counts as "X of Y people Google reported on" and has
+    no alarm vocabulary; a test forbids it.
+- **Nav:** with six items, the nav is icons only on a phone, labels only up to `lg`, and icons
+  plus labels from `lg`. It was checked with no overflow at 390, 600, 768, 900, 1024, 1200 and
+  1280 px.
 
 ### 5–9. Reconsidering
 

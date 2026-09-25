@@ -91,7 +91,8 @@ class ArchitectureTest {
                 it.path.contains("/savings/") || it.path.contains("/money/") ||
                 it.path.contains("/ai/") ||
                 it.path.contains("/history/") ||
-                it.path.contains("/renewal/")
+                it.path.contains("/renewal/") ||
+                it.path.contains("/hygiene/")
         }
         assertThat(engineSources).describedAs("engine source scan").isNotEmpty()
         val offenders = engineSources.filter { "org.springframework" in it.readText() }

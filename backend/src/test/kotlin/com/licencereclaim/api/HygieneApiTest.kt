@@ -1,0 +1,171 @@
+package com.licencereclaim.api
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.UsageReport
+import com.licencereclaim.google.UsageReportRow
+import com.licencereclaim.hygiene.HygieneEngine
+import com.licencereclaim.hygiene.HygieneEngine.Companion.ADMIN_ROLES
+import com.licencereclaim.hygiene.HygieneEngine.Companion.AUTHORIZED_APPS
+import com.licencereclaim.hygiene.HygieneEngine.Companion.LESS_SECURE_APPS
+import com.licencereclaim.hygiene.HygieneEngine.Companion.PASSWORD_LENGTH_COMPLIANCE
+import com.licencereclaim.hygiene.HygieneEngine.Companion.PASSWORD_STRENGTH
+import com.licencereclaim.hygiene.HygieneEngine.Companion.TWO_SV_ENFORCED
+import com.licencereclaim.hygiene.HygieneEngine.Companion.TWO_SV_ENROLLED
+import com.licencereclaim.persistence.ScanStatus
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.test.web.servlet.get
+import java.time.LocalDate
+import java.util.UUID
+
+/** `GET /api/v1/scans/{id}/hygiene` (docs/FEATURES.md, Batch 4 feature 4), end to end. */
+class HygieneApiTest : ApiTestBase() {
+
+    private fun row(id: String, vararg facts: Pair<String, String>) = UsageReportRow(id, mapOf(*facts))
+
+    private val hygieneRows = listOf(
+        row("bp-active-0", ADMIN_ROLES to "2", TWO_SV_ENROLLED to "false", TWO_SV_ENFORCED to "false", AUTHORIZED_APPS to "4",
+            PASSWORD_STRENGTH to "WEAK", PASSWORD_LENGTH_COMPLIANCE to "NON_COMPLIANT", LESS_SECURE_APPS to "true"),
+        row("ent-active-0", ADMIN_ROLES to "1", TWO_SV_ENROLLED to "true", TWO_SV_ENFORCED to "true", AUTHORIZED_APPS to "0",
+            PASSWORD_STRENGTH to "STRONG", PASSWORD_LENGTH_COMPLIANCE to "COMPLIANT", LESS_SECURE_APPS to "false"),
+        row("bs-active-0", ADMIN_ROLES to "0", TWO_SV_ENROLLED to "true", PASSWORD_STRENGTH to "STRONG"),
+        // Reported, but with a label Google's docs never promised: kept verbatim, counted unknown.
+        row("bs-active-1", ADMIN_ROLES to "0", PASSWORD_STRENGTH to "MEDIUM"),
+    )
+
+    private inner class HygieneClient(
+        private val rows: List<UsageReportRow> = hygieneRows,
+        private val throwOnHygiene: Boolean = false,
+    ) : GoogleWorkspaceClient by FixtureDomain.client {
+        val hygieneRequests = mutableListOf<Pair<LocalDate, List<String>>>()
+
+        override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
+            if (parameters != HygieneEngine.PARAMETERS) return FixtureDomain.client.getUserUsageReport(date, parameters)
+            hygieneRequests += date to parameters
+            if (throwOnHygiene) throw IllegalStateException("simulated bug in the hygiene stage")
+            return UsageReport(date, rows)
+        }
+    }
+
+    private fun scan(tag: String, client: GoogleWorkspaceClient): Pair<UUID, UUID> {
+        seedPrices()
+        val tenant = tenants.create("C-hyg-$tag", "hyg-$tag.test")
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        return tenant.id to job.id
+    }
+
+    private fun view(tenantId: UUID, jobId: UUID): JsonNode = objectMapper.readTree(
+        mockMvc.get("/api/v1/scans/$jobId/hygiene") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+    )
+
+    private fun JsonNode.seat(prefix: String) = this["seats"].single { it["primaryEmail"].asText().startsWith(prefix) }
+
+    private fun tally(node: JsonNode) = Triple(node["yes"].asInt(), node["no"].asInt(), node["unknown"].asInt())
+
+    private fun assertSavingsUnchanged(tenantId: UUID, jobId: UUID) {
+        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { jsonPath("$.realisableNow.minorUnits") { value(FixtureDomain.EXPECTED_REALISABLE_MINOR.toInt()) } }
+    }
+
+    @Test
+    fun `each seat's facts are read on the scan's snapshot date, with admins and their 2SV counted`() {
+        val client = HygieneClient()
+        val (tenantId, jobId) = scan("facts", client)
+        val body = view(tenantId, jobId)
+        val snapshot = jobs.find(tenantId, jobId)!!.usageSnapshotDate!!
+
+        // One request, for exactly the seven parameters, on the date the verdicts were measured.
+        assertThat(client.hygieneRequests).containsExactly(snapshot to HygieneEngine.PARAMETERS)
+        assertThat(body["state"].asText()).isEqualTo("READY")
+        assertThat(body["reportDate"].asText()).isEqualTo(snapshot.toString())
+        assertThat(body["seats"]).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+
+        val summary = body["summary"]
+        assertThat(summary["seatCount"].asInt()).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(tally(summary["admins"])).isEqualTo(Triple(2, 2, FixtureDomain.EXPECTED_TOTAL_SEATS - 4))
+        assertThat(tally(summary["adminsTwoSvEnrolled"])).isEqualTo(Triple(1, 1, 0))
+        assertThat(tally(summary["twoSvEnrolled"])).isEqualTo(Triple(2, 1, FixtureDomain.EXPECTED_TOTAL_SEATS - 3))
+        assertThat(tally(summary["strongPassword"])).isEqualTo(Triple(2, 1, FixtureDomain.EXPECTED_TOTAL_SEATS - 3))
+        assertThat(tally(summary["lessSecureAppsAllowed"])).isEqualTo(Triple(1, 1, FixtureDomain.EXPECTED_TOTAL_SEATS - 2))
+        assertThat(summary["totalAuthorizedApps"].asInt()).isEqualTo(4)
+
+        val admin = body.seat("bp-active-0@")
+        assertThat(admin["adminRoles"].asInt()).isEqualTo(2)
+        assertThat(admin["twoSvEnrolled"].asBoolean()).isFalse()
+        assertThat(admin["passwordStrength"].asText()).isEqualTo("WEAK")
+        assertThat(admin["passwordLengthCompliant"].asBoolean()).isFalse()
+        assertThat(admin["lessSecureAppsAllowed"].asBoolean()).isTrue()
+
+        val odd = body.seat("bs-active-1@")
+        assertThat(odd["passwordStrength"].isNull).isTrue()
+        assertThat(odd["passwordStrengthRaw"].asText()).isEqualTo("MEDIUM")
+
+        val absent = body.seat("bs-dormant-0@")
+        assertThat(absent["inReport"].asBoolean()).isFalse()
+        assertThat(absent["twoSvEnrolled"].isNull).describedAs("unknown, never compliant").isTrue()
+        assertThat(absent["adminRoles"].isNull).isTrue()
+    }
+
+    @Test
+    fun `a report without the hygiene fields leaves every fact unknown, never compliant`() {
+        // The plain fixture answers with its own activity parameters and none of the hygiene ones.
+        val (tenantId, jobId) = scan("absent", FixtureDomain.client)
+        val summary = view(tenantId, jobId)["summary"]
+        listOf("twoSvEnrolled", "twoSvEnforced", "admins", "strongPassword", "passwordLengthCompliant", "lessSecureAppsAllowed")
+            .forEach { fact ->
+                assertThat(tally(summary[fact])).describedAs(fact).isEqualTo(Triple(0, 0, FixtureDomain.EXPECTED_TOTAL_SEATS))
+            }
+    }
+
+    @Test
+    fun `an empty report is UNAVAILABLE, not a clean bill of health, and the scan still completes`() {
+        val (tenantId, jobId) = scan("empty", HygieneClient(rows = emptyList()))
+        val body = view(tenantId, jobId)
+        assertThat(body["status"].asText()).isEqualTo("COMPLETE")
+        assertThat(body["state"].asText()).isEqualTo("UNAVAILABLE")
+        assertThat(body["unavailableReason"].asText()).isEqualTo("NO_REPORT_DATA")
+        assertThat(body["summary"].isNull).isTrue()
+        assertThat(body["seats"]).isEmpty()
+        assertSavingsUnchanged(tenantId, jobId)
+    }
+
+    @Test
+    fun `a bug in the hygiene stage is recorded and cannot fail the licence scan`() {
+        val (tenantId, jobId) = scan("throws", HygieneClient(throwOnHygiene = true))
+        assertThat(jobs.find(tenantId, jobId)!!.status).isEqualTo(ScanStatus.COMPLETE)
+        val body = view(tenantId, jobId)
+        assertThat(body["state"].asText()).isEqualTo("UNAVAILABLE")
+        assertThat(body["unavailableReason"].asText()).isEqualTo("HYGIENE_STAGE_ERROR")
+        assertSavingsUnchanged(tenantId, jobId)
+    }
+
+    @Test
+    fun `a scan from before this view is NOT_RECORDED, and a running one is PENDING`() {
+        val (tenantId, jobId) = scan("legacy", HygieneClient())
+        jdbc.sql("delete from seat_hygiene where scan_job_id = ?").param(jobId).update()
+        jdbc.sql("delete from hygiene_scan where scan_job_id = ?").param(jobId).update()
+        assertThat(view(tenantId, jobId)["state"].asText()).isEqualTo("NOT_RECORDED")
+
+        val running = jobs.create(tenantId, FixtureDomain.THRESHOLD_DAYS)
+        assertThat(view(tenantId, running.id)["state"].asText()).isEqualTo("PENDING")
+    }
+
+    @Test
+    fun `a FAILED scan is a 409, an unknown session a 401, and another tenant's scan a 404`() {
+        val (tenantId, jobId) = scan("guards", HygieneClient())
+        mockMvc.get("/api/v1/scans/$jobId/hygiene").andExpect { status { isUnauthorized() } }
+
+        val other = tenants.create("C-hyg-other", "hyg-other.test")
+        mockMvc.get("/api/v1/scans/$jobId/hygiene") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, other.id) }
+            .andExpect { status { isNotFound() } }
+
+        val failed = jobs.create(tenantId, FixtureDomain.THRESHOLD_DAYS)
+        jobs.markFailed(tenantId, failed.id, "NO_USAGE_DATA", null)
+        mockMvc.get("/api/v1/scans/${failed.id}/hygiene") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isEqualTo(409) } }
+    }
+}

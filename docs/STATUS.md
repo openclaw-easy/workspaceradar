@@ -1,18 +1,28 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-09-23 · **Next session starts at:** §0 Tomorrow, in order
-**State:** V1 built, merged and pushed. Both suites verified green on the merged tree (2026-09-23).
+**Last worked:** 2026-09-25 · **Next session starts at:** §0 Tomorrow, in order
+**State:** V1 on `master`. The MUI frontend is on branch `mui-migration`, and the four growth
+features (AI seats, monitoring/history, renewal planner, account hygiene) are on
+`growth-features`, which was built from it. Both branches are pushed and **neither is merged**:
+merging is your call. Backend 404 tests, frontend 263, both green on `growth-features`.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
 
 ## 0. Tomorrow, in order
 
-Everything below this section is reference. These three steps are the work.
+Everything below this section is reference. These steps are the work.
 
+0. **Decide what to merge.**
+   - `growth-features` contains `mui-migration`, so merging the first brings both to `master`.
+   - The growth features add one OAuth scope, `admin.reports.audit.readonly` (Gemini activity).
+     Google's docs don't classify it. **Check it in the GCP console before launch.** If it is
+     restricted, Rule 1 says drop it, and the AI seat view then only lists add-on holders
+     (every seat is "not judged").
+   - See `FEATURES.md` Batch 4 for what each feature does and its deliberate limits.
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (328 tests, ~2 min) and `cd frontend && npx vitest run`
-   (197 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (404 tests on `growth-features`, ~3 min) and
+   `cd frontend && npx vitest run` (263 tests). If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace

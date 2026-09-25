@@ -1,0 +1,75 @@
+package com.licencereclaim.api
+
+import com.licencereclaim.api.dto.HygieneDto
+import com.licencereclaim.api.dto.HygieneViewState
+import com.licencereclaim.api.dto.SeatHygieneDto
+import com.licencereclaim.hygiene.HygieneEngine
+import com.licencereclaim.persistence.HygieneRepository
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.SeatRepository
+import com.licencereclaim.persistence.TenantRepository
+import jakarta.servlet.http.HttpSession
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
+
+/**
+ * `GET /api/v1/scans/{id}/hygiene` (docs/FEATURES.md, Batch 4 feature 4). Tenant-scoped like
+ * every read: 401 without a session, 404 across tenants, 409 on a FAILED scan.
+ */
+@RestController
+class HygieneController(
+    private val jobs: ScanJobRepository,
+    private val tenants: TenantRepository,
+    private val seats: SeatRepository,
+    private val hygiene: HygieneRepository,
+    private val engine: HygieneEngine,
+) {
+
+    @GetMapping("/api/v1/scans/{id}/hygiene")
+    fun hygiene(@PathVariable id: UUID, session: HttpSession): ResponseEntity<HygieneDto> {
+        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
+        if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
+
+        val finished = job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL
+        val scan = hygiene.scan(tenantId, id)
+        val state = when {
+            !finished -> HygieneViewState.PENDING
+            scan == null -> HygieneViewState.NOT_RECORDED
+            !scan.fetched -> HygieneViewState.UNAVAILABLE
+            else -> HygieneViewState.READY
+        }
+        val rows = if (state == HygieneViewState.READY) hygiene.seats(tenantId, id) else emptyList()
+        val emails = if (rows.isEmpty()) emptyMap() else seats.emails(tenantId)
+        return ResponseEntity.ok(
+            HygieneDto(
+                jobId = job.id,
+                status = job.status,
+                state = state,
+                unavailableReason = scan?.takeIf { !it.fetched }?.unavailableReason,
+                reportDate = scan?.reportDate,
+                summary = if (state == HygieneViewState.READY) engine.summarise(rows) else null,
+                seats = rows.map {
+                    SeatHygieneDto(
+                        seatId = it.seatId,
+                        primaryEmail = emails[it.seatId] ?: "",
+                        inReport = it.inReport,
+                        twoSvEnrolled = it.twoSvEnrolled,
+                        twoSvEnforced = it.twoSvEnforced,
+                        adminRoles = it.adminRoles,
+                        authorizedApps = it.authorizedApps,
+                        passwordStrength = it.passwordStrength,
+                        passwordStrengthRaw = it.passwordStrengthRaw,
+                        passwordLengthCompliant = it.passwordLengthCompliant,
+                        lessSecureAppsAllowed = it.lessSecureAppsAllowed,
+                    )
+                }.sortedBy { it.primaryEmail },
+            ),
+        )
+    }
+}

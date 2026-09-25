@@ -1,0 +1,195 @@
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HygieneDto, SeatHygieneDto, Tally } from "../api/types";
+import { act, render, screen, within } from "../test/render";
+import Security from "./Security";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function seat(n: number, overrides: Partial<SeatHygieneDto> = {}): SeatHygieneDto {
+  return {
+    seatId: `s${n}`,
+    primaryEmail: `person${n}@example.com`,
+    inReport: true,
+    twoSvEnrolled: true,
+    twoSvEnforced: false,
+    adminRoles: 0,
+    authorizedApps: 1,
+    passwordStrength: "STRONG",
+    passwordStrengthRaw: "STRONG",
+    passwordLengthCompliant: true,
+    lessSecureAppsAllowed: false,
+    ...overrides,
+  };
+}
+
+const t = (yes: number, no: number, unknown: number): Tally => ({ yes, no, unknown });
+
+function view(overrides: Partial<HygieneDto> = {}): HygieneDto {
+  return {
+    jobId: "job-1",
+    status: "COMPLETE",
+    state: "READY",
+    unavailableReason: null,
+    reportDate: "2026-09-16",
+    summary: {
+      seatCount: 4,
+      twoSvEnrolled: t(2, 1, 1),
+      twoSvEnforced: t(0, 3, 1),
+      admins: t(2, 1, 1),
+      adminsTwoSvEnrolled: t(1, 1, 0),
+      strongPassword: t(2, 1, 1),
+      passwordLengthCompliant: t(3, 0, 1),
+      lessSecureAppsAllowed: t(1, 2, 1),
+      seatsWithAuthorizedApps: t(3, 0, 1),
+      totalAuthorizedApps: 7,
+    },
+    seats: [
+      seat(1, { adminRoles: 2, twoSvEnrolled: false, passwordStrength: "WEAK", passwordStrengthRaw: "WEAK", lessSecureAppsAllowed: true, authorizedApps: 4 }),
+      seat(2, { adminRoles: 1 }),
+      seat(3, { passwordStrength: null, passwordStrengthRaw: "MEDIUM" }),
+      seat(4, {
+        inReport: false, twoSvEnrolled: null, twoSvEnforced: null, adminRoles: null, authorizedApps: null,
+        passwordStrength: null, passwordStrengthRaw: null, passwordLengthCompliant: null, lessSecureAppsAllowed: null,
+      }),
+    ],
+    ...overrides,
+  };
+}
+
+async function renderWith(response: Response) {
+  vi.mocked(fetch).mockResolvedValueOnce(response);
+  await act(async () => {
+    render(<Security jobId="job-1" />);
+  });
+}
+
+function rowFor(email: string) {
+  return within(screen.getByRole("rowheader", { name: new RegExp(`^${email}`) }).closest("tr") as HTMLElement);
+}
+
+function card(label: string) {
+  return within(screen.getByText(label).closest(".MuiPaper-root") as HTMLElement);
+}
+
+describe("Security", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("states each fact as yes out of known, with the unknown count beside it", async () => {
+    await renderWith(jsonResponse(200, view()));
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/hygiene");
+    expect(screen.getByText(/from google's account report for 16 september 2026/i)).toBeVisible();
+    expect(card("Admins with 2-step verification").getByText("1 of 2")).toBeVisible();
+    expect(card("Enrolled in 2-step verification").getByText("2 of 3")).toBeVisible();
+    expect(card("Enrolled in 2-step verification").getByText(/1 unknown/)).toBeVisible();
+    expect(card("Third-party app authorisations").getByText("7")).toBeVisible();
+    expect(card("Third-party app authorisations").getByText(/across 3 people; 1 unknown/)).toBeVisible();
+  });
+
+  it("says Unknown for a fact Google reported for nobody -- not 0 of 0", async () => {
+    const base = view();
+    await renderWith(jsonResponse(200, view({ summary: { ...base.summary!, twoSvEnforced: t(0, 0, 4) } })));
+    expect(card("2-step verification enforced").getByText("Unknown")).toBeVisible();
+    expect(screen.queryByText("0 of 0")).toBeNull();
+  });
+
+  it("opens on the admins, with each of their facts", async () => {
+    await renderWith(jsonResponse(200, view()));
+    expect(screen.getByText("2 people")).toBeVisible();
+    const admin = rowFor("person1@example.com");
+    expect(admin.getByText("2")).toBeVisible();
+    // Not enrolled in 2SV, and not enforced either.
+    expect(admin.getAllByText("No")).toHaveLength(2);
+    expect(admin.getByText("Weak")).toBeVisible();
+    expect(admin.getByText("Allowed")).toBeVisible();
+    expect(screen.queryByRole("rowheader", { name: /person3@/ })).toBeNull();
+  });
+
+  it("filters to people without 2-step verification, and to everyone", async () => {
+    await renderWith(jsonResponse(200, view()));
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Show"), "no2sv");
+    expect(screen.getAllByRole("rowheader").map((r) => r.textContent)).toEqual(["person1@example.com"]);
+    await user.selectOptions(screen.getByLabelText("Show"), "all");
+    expect(screen.getAllByRole("rowheader")).toHaveLength(4);
+  });
+
+  it("shows unknown as Unknown -- never as a pass -- for someone missing from the report", async () => {
+    await renderWith(jsonResponse(200, view()));
+    await userEvent.setup().selectOptions(screen.getByLabelText("Show"), "all");
+    const absent = rowFor("person4@example.com");
+    expect(absent.getByText("Not in Google's report")).toBeVisible();
+    expect(absent.getAllByText("Unknown")).toHaveLength(7);
+    expect(absent.queryByText(/^(Yes|No|Strong|Meets it|Not allowed)$/)).toBeNull();
+  });
+
+  it("shows a password label it doesn't recognise as Google's own word, marked unknown", async () => {
+    await renderWith(jsonResponse(200, view()));
+    await userEvent.setup().selectOptions(screen.getByLabelText("Show"), "all");
+    expect(rowFor("person3@example.com").getByText("Unknown (Google: MEDIUM)")).toBeVisible();
+  });
+
+  it("says so when no one is known to be an admin", async () => {
+    await renderWith(jsonResponse(200, view({ seats: [seat(1)] })));
+    expect(screen.getByText(/no one is known to hold an admin role/i)).toBeVisible();
+  });
+
+  it("pages a long list", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => seat(i + 1, { adminRoles: 1 }));
+    await renderWith(jsonResponse(200, view({ seats: many })));
+    expect(screen.getAllByRole("rowheader")).toHaveLength(50);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show all 60" }));
+    expect(screen.getAllByRole("rowheader")).toHaveLength(60);
+  });
+
+  it.each([
+    ["PENDING", /still running/i],
+    ["NOT_RECORDED", /ran before account facts were collected/i],
+    ["UNAVAILABLE", /couldn't be read on this scan/i],
+  ] as const)("%s is a sentence, never an empty clean-looking list", async (state, copy) => {
+    await renderWith(jsonResponse(200, view({ state, summary: null, seats: [] })));
+    expect(screen.getByText(copy)).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it.each([
+    [401, /session expired/i],
+    [409, /stopped before it finished/i],
+    [500, /couldn't load the account facts/i],
+  ])("a %s response has its own message", async (status, copy) => {
+    await renderWith(jsonResponse(status, status === 409 ? { errorCode: "NO_USAGE_DATA" } : {}));
+    expect(screen.getByText(copy)).toBeVisible();
+  });
+
+  it("states facts without alarm words, and has no control beyond the filter (Rule 8)", async () => {
+    await renderWith(jsonResponse(200, view()));
+    // Guard the guard: the full view rendered.
+    expect(screen.getByRole("table", { name: "Account hygiene" })).toBeVisible();
+    expect(document.body.textContent?.toLowerCase()).not.toMatch(/\b(critical|danger|risk|at risk|urgent|breach|vulnerable)\b/);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+  });
+
+  it("refetches when the scan status moves on", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse(200, view({ state: "PENDING", summary: null, seats: [] })))
+      .mockResolvedValueOnce(jsonResponse(200, view()));
+    let rerender!: ReturnType<typeof render>["rerender"];
+    await act(async () => {
+      rerender = render(<Security jobId="job-1" scanStatus="ROSTER_READY" />).rerender;
+    });
+    expect(screen.getByText(/still running/i)).toBeVisible();
+    await act(async () => {
+      rerender(<Security jobId="job-1" scanStatus="COMPLETE" />);
+    });
+    expect(screen.getByRole("table", { name: "Account hygiene" })).toBeVisible();
+  });
+});

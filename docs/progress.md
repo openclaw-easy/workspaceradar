@@ -9,6 +9,27 @@ A dated record of what was done each day and why. For **where things stand now**
 
 **Tests:** frontend 192 → 199 → **197** (two token tests retired with the CSS they guarded); backend unchanged at 328. Both gates are green.
 
+### Growth feature 4: account hygiene (Security screen)
+
+**Tests:** backend 392 → **404**, frontend 246 → **263**. Both gates green (backend 98.0% line /
+85.4% branch).
+
+- **Scope.** Seven Accounts-report facts under the scope we already hold. Parameter names were
+  checked against Google's raw reference page. The password-field values are not documented,
+  so unrecognised labels are kept verbatim and shown as unknown.
+- **Unknown is its own answer everywhere:**
+  - in the engine (tri-state);
+  - in the counts (yes / no / unknown);
+  - in the UI ("Unknown", never a pass).
+
+  An empty report makes the whole view `UNAVAILABLE`.
+- **Mutation checks:** 8 backend and 7 frontend.
+  - Y6 ("admins without 2SV" counting non-admins) survived at first, because in every test the
+    only seat without 2SV was an admin. The engine test now has a non-admin without 2SV.
+- **Nav at six items overflowed by 123 px at 900 px.** Icons plus labels now start at `lg`. It
+  was re-checked at seven widths, and every older screenshot was refreshed so the docs show the
+  current nav.
+
 ### Growth feature 3: renewal planner
 
 **Tests:** backend 378 → **392**, frontend 230 → **246**. Both gates green (backend 97.9% line /

@@ -423,3 +423,55 @@ export interface RenewalPlanDto {
   seats: RenewalSeatDto[];
   listPriceOnAnnualPlan: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// HygieneDto.kt
+// ---------------------------------------------------------------------------
+
+export type HygieneViewState = "PENDING" | "NOT_RECORDED" | "UNAVAILABLE" | "READY";
+
+/** Seats that are yes, no, and unknown (not reported by Google) for one fact. */
+export interface Tally {
+  yes: number;
+  no: number;
+  unknown: number;
+}
+
+export interface HygieneSummary {
+  seatCount: number;
+  twoSvEnrolled: Tally;
+  twoSvEnforced: Tally;
+  admins: Tally;
+  adminsTwoSvEnrolled: Tally;
+  strongPassword: Tally;
+  passwordLengthCompliant: Tally;
+  lessSecureAppsAllowed: Tally;
+  seatsWithAuthorizedApps: Tally;
+  totalAuthorizedApps: number;
+}
+
+/** Every null is unknown -- not reported -- never "fine". */
+export interface SeatHygieneDto {
+  seatId: string;
+  primaryEmail: string;
+  inReport: boolean;
+  twoSvEnrolled: boolean | null;
+  twoSvEnforced: boolean | null;
+  adminRoles: number | null;
+  authorizedApps: number | null;
+  passwordStrength: "STRONG" | "WEAK" | null;
+  passwordStrengthRaw: string | null;
+  passwordLengthCompliant: boolean | null;
+  lessSecureAppsAllowed: boolean | null;
+}
+
+/** `GET /api/v1/scans/{id}/hygiene`. */
+export interface HygieneDto {
+  jobId: string;
+  status: ScanStatus;
+  state: HygieneViewState;
+  unavailableReason: string | null;
+  reportDate: string | null;
+  summary: HygieneSummary | null;
+  seats: SeatHygieneDto[];
+}

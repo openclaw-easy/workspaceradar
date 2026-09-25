@@ -31,10 +31,12 @@ const Seats = lazy(() => import("./screens/Seats"));
 const Settings = lazy(() => import("./screens/Settings"));
 const AiSeats = lazy(() => import("./screens/AiSeats"));
 const History = lazy(() => import("./screens/History"));
+const Security = lazy(() => import("./screens/Security"));
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
+import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import {
@@ -58,7 +60,7 @@ type SessionState =
   | { kind: "unauthenticated" }
   | { kind: "authenticated"; session: SessionDto };
 
-type View = "dashboard" | "seats" | "ai" | "history" | "settings";
+type View = "dashboard" | "seats" | "ai" | "history" | "security" | "settings";
 
 function App() {
   const [state, setState] = useState<SessionState>({ kind: "loading" });
@@ -157,6 +159,7 @@ function App() {
     },
     { view: "ai", label: "AI seats", icon: <AutoAwesomeRoundedIcon />, onClick: () => setView("ai") },
     { view: "history", label: "History", icon: <HistoryRoundedIcon />, onClick: () => setView("history") },
+    { view: "security", label: "Security", icon: <ShieldRoundedIcon />, onClick: () => setView("security") },
     { view: "settings", label: "Settings", icon: <SettingsRoundedIcon />, onClick: () => setView("settings") },
   ];
 
@@ -200,7 +203,7 @@ function App() {
               >
                 <LockRoundedIcon sx={{ fontSize: 18 }} />
               </Box>
-              <Box component="span" sx={{ fontWeight: 600, display: { xs: "none", md: "inline" } }}>
+              <Box component="span" sx={{ fontWeight: 600, display: { xs: "none", lg: "inline" } }}>
                 Licence Reclamation
               </Box>
             </Stack>
@@ -220,17 +223,17 @@ function App() {
                     startIcon={item.icon}
                     sx={{
                       color: current ? "primary.main" : "text.secondary",
-                      // Five items must fit a 390px phone beside the logo without the bar
-                      // scrolling sideways: icons only on a phone, labels only on a tablet,
-                      // both from `md`. The label is always the button's accessible name.
+                      // Six items must fit beside the logo at every width without the bar
+                      // scrolling sideways: icons only on a phone, labels only up to a small
+                      // laptop, both from `lg`. The label is always the button's accessible name.
                       minWidth: 0,
-                      px: { xs: 1, sm: 1.25, md: 2 },
+                      px: { xs: 1, sm: 1.25, lg: 2 },
                       whiteSpace: "nowrap",
                       bgcolor: current ? "brand.soft" : "transparent",
                       "& .MuiButton-startIcon": {
-                        display: { xs: "inherit", sm: "none", md: "inherit" },
-                        ml: { xs: 0, md: -0.5 },
-                        mr: { xs: 0, md: 1 },
+                        display: { xs: "inherit", sm: "none", lg: "inherit" },
+                        ml: { xs: 0, lg: -0.5 },
+                        mr: { xs: 0, lg: 1 },
                       },
                       "&:hover": { bgcolor: "brand.soft" },
                     }}
@@ -271,6 +274,7 @@ function App() {
             )}
             {view === "ai" && <AiSeats jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
             {view === "history" && <History scanStatus={scanPoll.data?.status ?? null} />}
+            {view === "security" && <Security jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
             {view === "settings" && (
               <Settings session={state.session} jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />
             )}

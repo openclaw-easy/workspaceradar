@@ -21,7 +21,7 @@ which `ArchitectureTest` enforces at build time.
 | Scope | What it lets us read | Read-only? |
 |---|---|---|
 | `admin.directory.user.readonly` | The user list: email, org unit, suspension, creation and last sign-in time | **Yes** |
-| `admin.reports.usage.readonly` | Per-user usage reports: when each app was last used | **Yes** |
+| `admin.reports.usage.readonly` | Per-user usage reports: when each app was last used; and, for the Security screen, account facts (2-step verification, admin role count, third-party app count, password strength and length compliance, less secure app access) | **Yes** |
 | `admin.reports.audit.readonly` | The Gemini-in-Workspace-apps activity log: **when** each person used Gemini (event count, latest time). Never prompts or content. Only requested for a scan when someone holds a Gemini add-on. | **Yes** |
 | `apps.licensing` | Which licence (SKU) each user holds | **No. Google offers no read-only licensing scope.** Documented by Google as "read/write". |
 | `openid`, `email`, `profile` | The signing-in admin's identity | n/a |
@@ -52,6 +52,8 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `scan_evidence` | **Raw Google API responses**, which contain everything above for every user in them | Rule 9: a figure traceable to the responses that produced it |
 | `ai_scan` | None. Whether the AI add-on listing and activity log were read, and the window | Show "could not check" as unknown, never as "none" |
 | `ai_seat` | Per Gemini add-on holder (keyed to `seat`): the add-on SKU, the verdict, **Gemini event count and last-used time** | The AI seat view. Only counts and a timestamp are kept from the activity log; the per-event records are not stored outside `scan_evidence` |
+| `hygiene_scan` | None. Whether the account report was read, and its date | Show "could not check" as unknown |
+| `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access** | The Security screen. Never a password, only Google's label about it |
 | `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution |
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 

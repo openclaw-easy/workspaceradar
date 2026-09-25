@@ -74,6 +74,7 @@ class ScanOrchestrator(
     @Qualifier(AsyncConfig.BEAN_NAME) private val executor: TaskExecutor,
     private val failures: ScanFailureWriter,
     private val aiSeats: AiSeatStage,
+    private val hygiene: HygieneStage,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -281,6 +282,14 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("AI seat view for scan {} tenant {} could not be built", job.id, tenant.id, e)
                 runCatching { aiSeats.recordUnavailable(tenant, job, "AI_STAGE_ERROR") }
+            }
+
+            // Account hygiene: the same isolation, read on the date the verdicts were measured.
+            try {
+                hygiene.run(tenant, job, recording, result.snapshotDate, rosterResult.roster)
+            } catch (e: Exception) {
+                log.warn("hygiene view for scan {} tenant {} could not be built", job.id, tenant.id, e)
+                runCatching { hygiene.recordUnavailable(tenant, job, "HYGIENE_STAGE_ERROR", result.snapshotDate) }
             }
 
             // COMPLETE requires every sampled date to have actually been fetched; any

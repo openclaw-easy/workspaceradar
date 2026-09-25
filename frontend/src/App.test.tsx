@@ -587,4 +587,48 @@ describe("App", () => {
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/v1/history");
   });
+
+  it("reaches the Security screen through the nav switch, for the same job", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "GBP",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-1/hygiene": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "COMPLETE", state: "NOT_RECORDED", unavailableReason: null,
+          reportDate: null, summary: null, seats: [],
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 316,
+          committedMonthly: { minorUnits: 250000, currency: "GBP" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await screen.findByRole("columnheader", { name: "GBP" });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^security$/i }));
+
+    expect(await screen.findByRole("heading", { name: /account hygiene/i, level: 1 })).toBeVisible();
+    expect(await screen.findByText(/ran before account facts were collected/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: /^security$/i })).toHaveAttribute("aria-current", "page");
+    const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+    expect(urls).toContain("/api/v1/scans/job-1/hygiene");
+  });
 });

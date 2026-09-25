@@ -23,7 +23,24 @@ import Connect from "./screens/Connect";
 import Dashboard from "./screens/Dashboard";
 import Seats, { type SeatsFilterValue } from "./screens/Seats";
 import Settings from "./screens/Settings";
-import "./App.css";
+import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
+import LockRoundedIcon from "@mui/icons-material/LockRounded";
+import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
+import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
+import {
+  Alert,
+  AppBar,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Container,
+  Link,
+  Stack,
+  Toolbar,
+  Typography,
+} from "@mui/material";
+import type { ReactNode } from "react";
 
 type SessionState =
   | { kind: "loading" }
@@ -97,78 +114,150 @@ function App() {
 
   if (jobCreationFailed) {
     return (
-      <main className="app__notice-page">
-        <p role="alert">We could not start a scan. Reload the page to try again.</p>
-      </main>
+      <NoticePage>
+        <Alert severity="error" variant="outlined">
+          We could not start a scan. Reload the page to try again.
+        </Alert>
+      </NoticePage>
     );
   }
 
   if (jobId === null) {
     return (
-      <main className="app__notice-page">
-        <p>Reading your directory…</p>
-      </main>
+      <NoticePage>
+        <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+          <CircularProgress size={22} thickness={5} />
+          <Typography component="p">Reading your directory…</Typography>
+        </Stack>
+      </NoticePage>
     );
   }
 
+  const navItems: Array<{ view: View; label: string; icon: ReactNode; onClick: () => void }> = [
+    { view: "dashboard", label: "Dashboard", icon: <DashboardRoundedIcon />, onClick: () => setView("dashboard") },
+    {
+      view: "seats",
+      label: "Seats",
+      icon: <PeopleAltRoundedIcon />,
+      onClick: () => {
+        setSeatsFilter("");
+        setView("seats");
+      },
+    },
+    { view: "settings", label: "Settings", icon: <SettingsRoundedIcon />, onClick: () => setView("settings") },
+  ];
+
   return (
     <>
-      {/* Styled in `base.css` and rendered by nothing at all until the final whole-branch
-          review -- a three-button nav sits ahead of every screen's content, which is exactly
-          the case a skip link exists for. */}
-      <a className="skip-link" href="#app-main">
+      {/* The nav sits ahead of every screen's content, which is exactly the case a skip link
+          exists for. Visually hidden until it receives keyboard focus. */}
+      <Link
+        href="#app-main"
+        sx={{
+          position: "absolute",
+          left: 16,
+          // Far enough off-screen that its shadow cannot peek over the top edge.
+          top: -100,
+          zIndex: (t) => t.zIndex.tooltip,
+          px: 2,
+          py: 1,
+          borderRadius: 2,
+          bgcolor: "background.paper",
+          boxShadow: 3,
+          "&:focus": { top: 12 },
+        }}
+      >
         Skip to content
-      </a>
-      <nav className="app__nav" aria-label="Main">
-        <button
-          type="button"
-          onClick={() => setView("dashboard")}
-          aria-current={view === "dashboard" ? "page" : undefined}
-        >
-          Dashboard
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSeatsFilter("");
-            setView("seats");
-          }}
-          aria-current={view === "seats" ? "page" : undefined}
-        >
-          Seats
-        </button>
-        <button
-          type="button"
-          onClick={() => setView("settings")}
-          aria-current={view === "settings" ? "page" : undefined}
-        >
-          Settings
-        </button>
-      </nav>
-      <div id="app-main" tabIndex={-1}>
-        {view === "dashboard" && (
-          <Dashboard
-            jobId={jobId}
-            sessionCurrency={state.session.currency}
-            onDeclarePlan={() => setView("settings")}
-            onShowMissedSeats={() => {
-              setSeatsFilter("MISSED_BY_LAST_LOGIN");
-              setView("seats");
-            }}
-          />
-        )}
-        {view === "seats" && (
-          <Seats jobId={jobId} sessionCurrency={state.session.currency} initialFilter={seatsFilter} />
-        )}
-        {view === "settings" && (
-          <Settings
-            session={state.session}
-            jobId={jobId}
-            scanStatus={scanPoll.data?.status ?? null}
-          />
-        )}
-      </div>
+      </Link>
+      <AppBar position="sticky">
+        <Container maxWidth="lg">
+          <Toolbar disableGutters sx={{ gap: 2, minHeight: { xs: 60, md: 68 } }}>
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: "center", mr: { md: 3 } }}>
+              <Box
+                aria-hidden
+                sx={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 2,
+                  background: (t) => t.palette.brand.gradient,
+                  color: "common.white",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <LockRoundedIcon sx={{ fontSize: 18 }} />
+              </Box>
+              <Box component="span" sx={{ fontWeight: 600, display: { xs: "none", sm: "inline" } }}>
+                Licence Reclamation
+              </Box>
+            </Stack>
+
+            {/* Buttons with aria-current, not MUI Tabs: these switch the page, so they are
+                navigation, and aria-current="page" is how navigation announces where you are.
+                Tabs would announce "tab, selected" -- the semantics of a widget, not a site. */}
+            <Box component="nav" aria-label="Main" sx={{ display: "flex", gap: 0.5, flexGrow: 1 }}>
+              {navItems.map((item) => {
+                const current = view === item.view;
+                return (
+                  <Button
+                    key={item.view}
+                    type="button"
+                    onClick={item.onClick}
+                    aria-current={current ? "page" : undefined}
+                    startIcon={item.icon}
+                    sx={{
+                      color: current ? "primary.main" : "text.secondary",
+                      bgcolor: current ? "brand.soft" : "transparent",
+                      "& .MuiButton-startIcon": { display: { xs: "none", sm: "inherit" } },
+                      "&:hover": { bgcolor: "brand.soft" },
+                    }}
+                  >
+                    {item.label}
+                  </Button>
+                );
+              })}
+            </Box>
+
+            <Chip
+              label={state.session.primaryDomain}
+              variant="outlined"
+              size="small"
+              sx={{ display: { xs: "none", md: "inline-flex" } }}
+            />
+          </Toolbar>
+        </Container>
+      </AppBar>
+      <Box id="app-main" tabIndex={-1} sx={{ outline: "none" }}>
+        <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
+          {view === "dashboard" && (
+            <Dashboard
+              jobId={jobId}
+              sessionCurrency={state.session.currency}
+              onDeclarePlan={() => setView("settings")}
+              onShowMissedSeats={() => {
+                setSeatsFilter("MISSED_BY_LAST_LOGIN");
+                setView("seats");
+              }}
+            />
+          )}
+          {view === "seats" && (
+            <Seats jobId={jobId} sessionCurrency={state.session.currency} initialFilter={seatsFilter} />
+          )}
+          {view === "settings" && (
+            <Settings session={state.session} jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />
+          )}
+        </Container>
+      </Box>
     </>
+  );
+}
+
+/** Full-height centred page for the two states before a job exists. */
+function NoticePage({ children }: { children: ReactNode }) {
+  return (
+    <Box component="main" sx={{ minHeight: "100vh", display: "grid", placeItems: "center", px: 2 }}>
+      {children}
+    </Box>
   );
 }
 

@@ -27,8 +27,8 @@
  *     (final whole-branch review, critical 1).
  *
  * Provenance is carried by weight and a dotted underline, never by colour (plan: "certainty is
- * not sentiment"). A `LIST_PRICE_ESTIMATE` figure gets `.figure--estimated` (the dotted
- * underline from `base.css`) plus both an `aria-description` AND a `title` naming the source --
+ * not sentiment"). A `LIST_PRICE_ESTIMATE` figure gets `data-provenance="estimated"` (which the
+ * theme styles as a dotted underline) plus both an `aria-description` AND a `title` naming the source --
  * `aria-description` is ARIA 1.3 and not reliably announced by every screen reader (fix round
  * finding 5), so `title` (also a mouse tooltip) and the visible legend below the table are not
  * redundant, they are the fallback. Assert on `aria-description`/`title` directly rather than
@@ -41,6 +41,11 @@
  * `sessionCurrency` (the tenant's own currency, from `SessionDto`) is the stage-one fallback
  * while `savings` is still `null`, so the unit is never a hardcoded assumption.
  */
+import { keyframes } from "@emotion/react";
+import { Box, Button, Card, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import type { SxProps, Theme } from "@mui/material/styles";
+import type { SystemStyleObject } from "@mui/system";
+import type { ReactNode } from "react";
 import type { Currency, Money, PlanType, SavingsDto } from "../api/types";
 import { formatLongDate, formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
@@ -98,10 +103,7 @@ function Reconciliation({
   onDeclarePlan,
   onShowMissedSeats,
 }: ReconciliationProps) {
-  const rowClass = (...parts: Array<string | false>): string =>
-    ["dashboard__reconciliation__row", ...parts].filter(Boolean).join(" ");
-  const dormantAnimationClass = animateDormant ? "dashboard__reconciliation__row--write-in" : false;
-
+  const writeIn = animateDormant;
   const currency = savings?.currency ?? sessionCurrency;
 
   const totalSeats = savings
@@ -120,197 +122,280 @@ function Reconciliation({
   const equalWeight = thisMonth && atRenewal;
 
   return (
-    <div className="dashboard__reconciliation-wrap">
-      <table className="dashboard__reconciliation" aria-label="Savings reconciliation">
-        <thead>
-          <tr>
-            <th scope="col" className="dashboard__reconciliation__label" />
-            <th scope="col" className="dashboard__reconciliation__currency">
-              {currency}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr className={rowClass()}>
-            <th scope="row" className="dashboard__reconciliation__label">
-              Monthly licence spend
-            </th>
-            <td className="dashboard__reconciliation__value figure">
+    <Card sx={{ overflow: "hidden" }}>
+      {/* The brand accent: this card is the dashboard's hero, and the strip says so without a
+          single extra word competing with the figures. */}
+      <Box aria-hidden sx={{ height: 4, background: (t) => t.palette.brand.gradient }} />
+      <Box sx={{ px: { xs: 2.5, md: 4 }, pt: { xs: 2, md: 3 }, pb: { xs: 2.5, md: 3.5 } }}>
+        <Table aria-label="Savings reconciliation" sx={TABLE_SX}>
+          <TableHead>
+            <TableRow>
+              <TableCell component="th" scope="col" />
+              <TableCell component="th" scope="col" align="right" sx={{ color: "text.secondary", fontWeight: 600 }}>
+                {currency}
+              </TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            <Row kind="base" label="Monthly licence spend">
               {formatMoneyOrDash(committedMonthly)}
-            </td>
-          </tr>
+            </Row>
+
+            {savings && (
+              <>
+                <Row kind="base" ruleTop writeIn={writeIn} label={`Dormant seats (${savings.dormantSeatCount} of ${totalSeats})`}>
+                  {formatMoneyOrDash(dormantTotal)}
+                </Row>
+
+                {declared !== null && (
+                  <Row kind="sub" writeIn={writeIn} label="from rates you declared">
+                    {formatMoney(declared)}
+                  </Row>
+                )}
+
+                {listPrice !== null && (
+                  <Row kind="sub" writeIn={writeIn} label="from list prices" estimated>
+                    {formatMoney(listPrice)}
+                  </Row>
+                )}
+
+                {savings.suspendedDormantSeatCount > 0 && (
+                  <Row
+                    kind="sub"
+                    writeIn={writeIn}
+                    label={`${savings.suspendedDormantSeatCount} of these ${
+                      savings.suspendedDormantSeatCount === 1 ? "is a suspended seat" : "are suspended seats"
+                    }, which can still hold a licence`}
+                  >
+                    —
+                  </Row>
+                )}
+
+                {savings.unknownSeatCount > 0 && (
+                  <Row
+                    kind="sub"
+                    writeIn={writeIn}
+                    label={`${savings.unknownSeatCount} seat${
+                      savings.unknownSeatCount === 1 ? "" : "s"
+                    } we could not judge, counted as neither dormant nor active`}
+                  >
+                    —
+                  </Row>
+                )}
+
+                {savings.unpricedDormantSeatCount > 0 && (
+                  <Row
+                    kind="sub"
+                    writeIn={writeIn}
+                    label={`${savings.unpricedDormantSeatCount} seat${
+                      savings.unpricedDormantSeatCount === 1 ? "" : "s"
+                    } we could not price`}
+                  >
+                    —
+                  </Row>
+                )}
+
+                {thisMonth && (
+                  <Row kind="total" ruleTop writeIn={writeIn} label="Releasable this month">
+                    {formatMoneyOrDash(savings.realisableNow)}
+                  </Row>
+                )}
+
+                {atRenewal && (
+                  <Row
+                    kind="total"
+                    ruleTop={!equalWeight}
+                    writeIn={writeIn}
+                    label={`Releasable at renewal ${
+                      savings.renewalDate ? `(${formatLongDate(savings.renewalDate)})` : "(renewal date unknown)"
+                    }`}
+                  >
+                    {formatMoneyOrDash(savings.realisableAtRenewal)}
+                  </Row>
+                )}
+              </>
+            )}
+          </TableBody>
+        </Table>
+
+        <Box sx={{ display: "grid", gap: 1.5, mt: 2.5 }}>
+          {savings && savings.planType === "UNKNOWN" && onDeclarePlan && (
+            <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
+              Not sure which of these you can act on?{" "}
+              <Button type="button" size="small" onClick={onDeclarePlan} sx={INLINE_ACTION_SX}>
+                Tell us your plan
+              </Button>{" "}
+              and we will show one figure.
+            </Typography>
+          )}
+
+          {savings && savings.lastLoginMisleadingCount > 0 && (
+            // A fact about the domain, not a warning: a neutral hairline rule, never alert styling,
+            // which would make the product look like it is flagging a problem with itself.
+            <Typography
+              component="p"
+              variant="body2"
+              data-testid="last-login-note"
+              sx={{ borderLeft: 3, borderColor: "divider", pl: 1.5, maxWidth: "62ch" }}
+            >
+              {lastLoginMisleadingNote(savings.lastLoginMisleadingCount)}
+              {onShowMissedSeats && (
+                <>
+                  {" "}
+                  {/* The claim is only worth making if it can be checked. This opens the seat list
+                      on exactly the seats counted -- same backend predicate, same number of rows --
+                      so an admin can verify it one seat at a time instead of taking it on trust. */}
+                  <Button type="button" size="small" onClick={onShowMissedSeats} sx={INLINE_ACTION_SX}>
+                    {savings.lastLoginMisleadingCount === 1 ? "Show this seat" : "Show these seats"}
+                  </Button>
+                </>
+              )}
+            </Typography>
+          )}
+
+          {savings && savings.status === "PARTIAL" && (
+            <Typography
+              component="p"
+              variant="body2"
+              sx={{ borderLeft: 3, borderColor: "warning.main", pl: 1.5, maxWidth: "62ch" }}
+            >
+              {degradedEvidenceNote(savings.degradedVerdictCount)}
+            </Typography>
+          )}
+
+          {listPrice !== null && (
+            <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+              Figures with a dotted underline (like the one above) are estimated from Google's
+              published list price, not a rate you declared.
+            </Typography>
+          )}
 
           {savings && (
-            <>
-              <tr className={rowClass("dashboard__reconciliation__row--rule-top", dormantAnimationClass)}>
-                <th scope="row" className="dashboard__reconciliation__label">
-                  Dormant seats ({savings.dormantSeatCount} of {totalSeats})
-                </th>
-                <td className="dashboard__reconciliation__value figure">
-                  {formatMoneyOrDash(dormantTotal)}
-                </td>
-              </tr>
-
-              {declared !== null && (
-                <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
-                  <th scope="row" className="dashboard__reconciliation__label">
-                    from rates you declared
-                  </th>
-                  <td className="dashboard__reconciliation__value figure">{formatMoney(declared)}</td>
-                </tr>
-              )}
-
-              {listPrice !== null && (
-                <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
-                  <th scope="row" className="dashboard__reconciliation__label">
-                    from list prices
-                  </th>
-                  <td
-                    className="dashboard__reconciliation__value figure figure--estimated"
-                    aria-description={ESTIMATE_SOURCE}
-                    title={ESTIMATE_SOURCE}
-                  >
-                    {formatMoney(listPrice)}
-                  </td>
-                </tr>
-              )}
-
-              {savings.suspendedDormantSeatCount > 0 && (
-                <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
-                  <th scope="row" className="dashboard__reconciliation__label">
-                    {savings.suspendedDormantSeatCount}{" "}
-                    of these {savings.suspendedDormantSeatCount === 1 ? "is a suspended seat" : "are suspended seats"},
-                    which can still hold a licence
-                  </th>
-                  <td className="dashboard__reconciliation__value figure">—</td>
-                </tr>
-              )}
-
-              {savings.unknownSeatCount > 0 && (
-                <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
-                  <th scope="row" className="dashboard__reconciliation__label">
-                    {savings.unknownSeatCount}{" "}
-                    seat{savings.unknownSeatCount === 1 ? "" : "s"} we could not judge, counted as
-                    neither dormant nor active
-                  </th>
-                  <td className="dashboard__reconciliation__value figure">—</td>
-                </tr>
-              )}
-
-              {savings.unpricedDormantSeatCount > 0 && (
-                <tr className={rowClass("dashboard__reconciliation__row--sub", dormantAnimationClass)}>
-                  <th scope="row" className="dashboard__reconciliation__label">
-                    {savings.unpricedDormantSeatCount}{" "}
-                    seat{savings.unpricedDormantSeatCount === 1 ? "" : "s"} we could not price
-                  </th>
-                  <td className="dashboard__reconciliation__value figure">—</td>
-                </tr>
-              )}
-
-              {thisMonth && (
-                <tr
-                  className={rowClass(
-                    "dashboard__reconciliation__row--rule-top",
-                    "dashboard__reconciliation__row--total",
-                    dormantAnimationClass,
-                  )}
-                >
-                  <th scope="row" className="dashboard__reconciliation__label">
-                    Releasable this month
-                  </th>
-                  <td className="dashboard__reconciliation__value figure">
-                    {formatMoneyOrDash(savings.realisableNow)}
-                  </td>
-                </tr>
-              )}
-
-              {atRenewal && (
-                <tr
-                  className={rowClass(
-                    equalWeight
-                      ? "dashboard__reconciliation__row--total"
-                      : "dashboard__reconciliation__row--rule-top dashboard__reconciliation__row--total",
-                    dormantAnimationClass,
-                  )}
-                >
-                  <th scope="row" className="dashboard__reconciliation__label">
-                    Releasable at renewal{" "}
-                    {savings.renewalDate
-                      ? `(${formatLongDate(savings.renewalDate)})`
-                      : "(renewal date unknown)"}
-                  </th>
-                  <td className="dashboard__reconciliation__value figure">
-                    {formatMoneyOrDash(savings.realisableAtRenewal)}
-                  </td>
-                </tr>
-              )}
-            </>
+            <Typography
+              component="p"
+              variant="caption"
+              sx={{ color: "text.secondary" }}
+              data-scan-status={savings.status}
+              data-snapshot-date={savings.snapshotDate ?? ""}
+              data-degraded-verdict-count={savings.degradedVerdictCount}
+              data-priced-at={savings.pricedAt ?? ""}
+            >
+              {savings.snapshotDate ? `Measured ${formatShortDate(savings.snapshotDate)}` : "Not yet measured"}
+              {savings.pricedAt ? ` · priced ${formatShortDateTime(savings.pricedAt)}` : ""}
+            </Typography>
           )}
-        </tbody>
-      </table>
-
-      {savings && savings.planType === "UNKNOWN" && onDeclarePlan && (
-        <p className="dashboard__reconciliation__invite">
-          Not sure which of these you can act on?{" "}
-          <button
-            type="button"
-            className="dashboard__reconciliation__invite-action"
-            onClick={onDeclarePlan}
-          >
-            Tell us your plan
-          </button>{" "}
-          and we will show one figure.
-        </p>
-      )}
-
-      {savings && savings.lastLoginMisleadingCount > 0 && (
-        <p className="dashboard__reconciliation__accuracy-note" data-testid="last-login-note">
-          {lastLoginMisleadingNote(savings.lastLoginMisleadingCount)}
-          {onShowMissedSeats && (
-            <>
-              {" "}
-              {/* The claim is only worth making if it can be checked. This opens the seat list
-                  on exactly the seats counted -- same backend predicate, same number of rows --
-                  so an admin can verify it one seat at a time instead of taking it on trust. */}
-              <button
-                type="button"
-                className="dashboard__reconciliation__invite-action"
-                onClick={onShowMissedSeats}
-              >
-                {savings.lastLoginMisleadingCount === 1 ? "Show this seat" : "Show these seats"}
-              </button>
-            </>
-          )}
-        </p>
-      )}
-
-      {savings && savings.status === "PARTIAL" && (
-        <p className="dashboard__reconciliation__partial-note">
-          {degradedEvidenceNote(savings.degradedVerdictCount)}
-        </p>
-      )}
-
-      {listPrice !== null && (
-        <p className="dashboard__reconciliation__legend">
-          Figures with a dotted underline (like the one above) are estimated from Google's
-          published list price, not a rate you declared.
-        </p>
-      )}
-
-      {savings && (
-        <p
-          className="dashboard__reconciliation__caption"
-          data-scan-status={savings.status}
-          data-snapshot-date={savings.snapshotDate ?? ""}
-          data-degraded-verdict-count={savings.degradedVerdictCount}
-          data-priced-at={savings.pricedAt ?? ""}
-        >
-          {savings.snapshotDate ? `Measured ${formatShortDate(savings.snapshotDate)}` : "Not yet measured"}
-          {savings.pricedAt ? ` · priced ${formatShortDateTime(savings.pricedAt)}` : ""}
-        </p>
-      )}
-    </div>
+        </Box>
+      </Box>
+    </Card>
   );
 }
+
+/**
+ * One line of the statement. Its visual weight comes from `kind`, and that state is exposed as
+ * `data-row` rather than a class: it is what the tests assert on ("both totals carry equal
+ * weight"), so it is named for what it means rather than for how it happens to be styled.
+ */
+function Row({
+  kind,
+  label,
+  children,
+  ruleTop = false,
+  writeIn = false,
+  estimated = false,
+}: {
+  kind: "base" | "sub" | "total";
+  label: string;
+  children: ReactNode;
+  ruleTop?: boolean;
+  writeIn?: boolean;
+  estimated?: boolean;
+}) {
+  return (
+    <TableRow
+      data-row={kind}
+      data-rule-top={ruleTop || undefined}
+      data-write-in={writeIn || undefined}
+      sx={writeIn ? { animation: `${writeInKeyframes} 420ms ease-out both` } : undefined}
+    >
+      <TableCell component="th" scope="row" sx={LABEL_SX[kind]}>
+        {label}
+      </TableCell>
+      <TableCell
+        align="right"
+        data-cell="value"
+        data-provenance={estimated ? "estimated" : undefined}
+        aria-description={estimated ? ESTIMATE_SOURCE : undefined}
+        title={estimated ? ESTIMATE_SOURCE : undefined}
+        sx={[VALUE_SX[kind], estimated && ESTIMATED_SX]}
+      >
+        {/* The gradient lives on an inner span, not the cell: `background` on the cell would
+            override the total row's tinted band, which is exactly what happened first time. */}
+        {kind === "total" ? (
+          <Box component="span" sx={GRADIENT_TEXT_SX}>
+            {children}
+          </Box>
+        ) : (
+          children
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** The dormant movement "writes in" once when the second stage lands. `Dashboard` passes
+ *  `animateDormant={false}` under `prefers-reduced-motion`, so no row carries this then. */
+const writeInKeyframes = keyframes`
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+`;
+
+const TABLE_SX: SxProps<Theme> = {
+  // Separate borders with no spacing: in the collapsed model the rule above a tinted row drew a
+  // visible seam and notch between the two tinted cells.
+  borderCollapse: "separate",
+  borderSpacing: 0,
+  "& .MuiTableCell-root": { borderBottom: 0, px: 0, py: 1 },
+  // A statement, not a data grid: the header row holds only the currency, so it must not carry
+  // the theme's shaded table-header band.
+  "& .MuiTableCell-head": { bgcolor: "transparent", pb: 0.5 },
+  "& [data-rule-top] .MuiTableCell-root": { borderTop: 1, borderColor: "divider", pt: 1.75 },
+  // The headline total sits on a soft brand band -- the one focal point of the dashboard. The
+  // band is painted once on the ROW and rounded with clip-path, not per cell: two separately
+  // tinted cells left an anti-aliased seam where they met. It also separates the total from what
+  // is above it, so the row needs no rule of its own.
+  "& [data-row='total']": { bgcolor: "brand.soft", clipPath: "inset(0 round 10px)" },
+  "& [data-row='total'] .MuiTableCell-root": { py: 1.75, borderTop: 0 },
+  "& [data-row='total'] .MuiTableCell-root:first-of-type": { pl: 2 },
+  "& [data-row='total'] .MuiTableCell-root:last-of-type": { pr: 2 },
+};
+
+const LABEL_SX: Record<"base" | "sub" | "total", SxProps<Theme>> = {
+  base: { fontWeight: 500, color: "text.primary" },
+  sub: { pl: 2.5, color: "text.secondary", fontSize: "0.875rem" },
+  total: { fontWeight: 600, color: "text.primary", fontSize: "1.0625rem" },
+};
+
+const VALUE_SX: Record<"base" | "sub" | "total", SystemStyleObject<Theme>> = {
+  base: { typography: "figure", fontSize: "1.125rem", color: "text.primary" },
+  sub: { typography: "figure", fontSize: "0.9375rem", color: "text.secondary" },
+  total: { typography: "figureLarge", fontSize: { xs: "1.75rem", md: "2.25rem" } },
+};
+
+/** Gradient text: the one place the brand colour touches a figure, and only on the totals. */
+const GRADIENT_TEXT_SX: SystemStyleObject<Theme> = {
+  background: (t) => t.palette.brand.gradient,
+  WebkitBackgroundClip: "text",
+  backgroundClip: "text",
+  color: "transparent",
+};
+
+const ESTIMATED_SX: SystemStyleObject<Theme> = {
+  textDecorationLine: "underline",
+  textDecorationStyle: "dotted",
+  textUnderlineOffset: "0.2em",
+  textDecorationThickness: "1px",
+};
+
+const INLINE_ACTION_SX: SxProps<Theme> = { px: 0.75, py: 0, minWidth: 0, verticalAlign: "baseline" };
 
 export default Reconciliation;

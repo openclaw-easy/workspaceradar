@@ -164,7 +164,7 @@ describe("Dashboard", () => {
 
     const dormantRow = screen.getByText(/dormant seats/i).closest("tr");
     expect(dormantRow).not.toBeNull();
-    expect(dormantRow).toHaveClass("dashboard__reconciliation__row--write-in");
+    expect(dormantRow).toHaveAttribute("data-write-in", "true");
   });
 
   it("skips the write-in animation class under prefers-reduced-motion: reduce", async () => {
@@ -196,7 +196,7 @@ describe("Dashboard", () => {
     });
 
     const dormantRow = screen.getByText(/dormant seats/i).closest("tr");
-    expect(dormantRow).not.toHaveClass("dashboard__reconciliation__row--write-in");
+    expect(dormantRow).not.toHaveAttribute("data-write-in");
   });
 
   it("marks a PARTIAL scan as under-evidenced", async () => {

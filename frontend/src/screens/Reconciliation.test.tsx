@@ -43,7 +43,7 @@ const committedMonthly = { minorUnits: 533420, currency: "EUR" as const };
  *  the row they are about, not just find some em dash somewhere on the statement. */
 function valueOf(label: RegExp): string | undefined {
   const row = screen.getByText(label).closest("tr") as HTMLElement;
-  return row.querySelector(".dashboard__reconciliation__value")?.textContent ?? undefined;
+  return row.querySelector('[data-cell="value"]')?.textContent ?? undefined;
 }
 
 describe("Reconciliation", () => {
@@ -173,10 +173,10 @@ describe("Reconciliation", () => {
     );
     const thisMonthRow = screen.getByText(/releasable this month/i).closest("tr");
     const atRenewalRow = screen.getByText(/at renewal/i).closest("tr");
-    expect(thisMonthRow).toHaveClass("dashboard__reconciliation__row--total");
-    expect(atRenewalRow).toHaveClass("dashboard__reconciliation__row--total");
-    expect(thisMonthRow).not.toHaveClass("dashboard__reconciliation__row--sub");
-    expect(atRenewalRow).not.toHaveClass("dashboard__reconciliation__row--sub");
+    expect(thisMonthRow).toHaveAttribute("data-row", "total");
+    expect(atRenewalRow).toHaveAttribute("data-row", "total");
+    expect(thisMonthRow).not.toHaveAttribute("data-row", "sub");
+    expect(atRenewalRow).not.toHaveAttribute("data-row", "sub");
   });
 
   it("fires onDeclarePlan when the invitation is activated -- it is a control, not a URL", async () => {
@@ -301,7 +301,7 @@ describe("Reconciliation", () => {
       <Reconciliation committedMonthly={committedMonthly} savings={baseSavings} sessionCurrency="EUR" />,
     );
     const estimated = screen.getByText("466.90");
-    expect(estimated).toHaveClass("figure--estimated");
+    expect(estimated).toHaveAttribute("data-provenance", "estimated");
     // The blind spot: this content lives in aria-description/title, not textContent -- read the
     // attributes directly rather than scanning rendered text for them. aria-description is ARIA
     // 1.3 and not reliably announced everywhere, so title (also a mouse tooltip) must carry the
@@ -310,7 +310,7 @@ describe("Reconciliation", () => {
     expect(estimated.getAttribute("title")).toMatch(/list price/i);
 
     const declared = screen.getByText("450.00");
-    expect(declared).not.toHaveClass("figure--estimated");
+    expect(declared).not.toHaveAttribute("data-provenance");
     expect(declared.getAttribute("aria-description")).toBeNull();
     expect(declared.getAttribute("title")).toBeNull();
   });

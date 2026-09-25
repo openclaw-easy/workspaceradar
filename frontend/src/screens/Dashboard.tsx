@@ -32,7 +32,8 @@ import type { Currency, ScanCreatedDto, SavingsDto } from "../api/types";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useScanPoll } from "../hooks/useScanPoll";
 import Reconciliation from "./Reconciliation";
-import "./Dashboard.css";
+import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
+import type { ReactNode } from "react";
 
 export interface DashboardProps {
   jobId?: string;
@@ -100,11 +101,11 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
 
   if (creationFailed) {
     return (
-      <main className="dashboard">
-        <p className="dashboard__notice" role="alert">
+      <DashboardFrame>
+        <Alert severity="error" variant="outlined">
           We could not start a scan. Reload the page to try again.
-        </p>
-      </main>
+        </Alert>
+      </DashboardFrame>
     );
   }
 
@@ -114,24 +115,29 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
   // branch unreachable in exactly the case it exists for.
   if (poll.error === "timeout") {
     return (
-      <main className="dashboard">
-        <p className="dashboard__notice" role="alert">
+      <DashboardFrame>
+        <Alert severity="error" variant="outlined">
           This scan isn't responding. Try again in a few minutes.
-        </p>
-      </main>
+        </Alert>
+      </DashboardFrame>
     );
   }
 
   if (poll.error === "unauthenticated") {
     return (
-      <main className="dashboard">
-        <p className="dashboard__notice" role="alert">
+      <DashboardFrame>
+        <Alert
+          severity="warning"
+          variant="outlined"
+          action={
+            <Button className="dashboard__reconnect" href="/oauth2/authorize" size="small">
+              Connect Google Workspace
+            </Button>
+          }
+        >
           Your session expired. Reconnect to pick up where you left off.
-        </p>
-        <a className="dashboard__reconnect" href="/oauth2/authorize">
-          Connect Google Workspace
-        </a>
-      </main>
+        </Alert>
+      </DashboardFrame>
     );
   }
 
@@ -142,47 +148,50 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
   // still telling the truth until the deadline fires.
   if (poll.error === "notFound") {
     return (
-      <main className="dashboard">
-        <p className="dashboard__notice" role="alert">
+      <DashboardFrame>
+        <Alert severity="error" variant="outlined">
           We can't find that scan any more. Reload the page to start a new one.
-        </p>
-      </main>
+        </Alert>
+      </DashboardFrame>
     );
   }
 
   if (jobId === null || status === null || status === "QUEUED") {
     return (
-      <main className="dashboard">
-        <p className="dashboard__notice">Reading your directory…</p>
-      </main>
+      <DashboardFrame>
+        <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
+          <Typography component="p">Reading your directory…</Typography>
+          <LinearProgress aria-hidden />
+        </Stack>
+      </DashboardFrame>
     );
   }
 
   if (status === "FAILED") {
     const errorCode = poll.data?.errorCode ?? null;
     return (
-      <main className="dashboard">
-        <p className="dashboard__notice" role="alert">
+      <DashboardFrame>
+        <Alert severity="error" variant="outlined">
           {errorCode === "SCAN_ABANDONED"
             ? "This scan stopped before it finished. Start another."
             : "Google hasn't published usage data for the last few days, so we stopped rather than guess. Try again tomorrow."}
-        </p>
-      </main>
+        </Alert>
+      </DashboardFrame>
     );
   }
 
   if (savingsError) {
     return (
-      <main className="dashboard">
-        <p className="dashboard__notice" role="alert">
+      <DashboardFrame>
+        <Alert severity="error" variant="outlined">
           The scan finished, but we couldn't load its figures. Reload to try again.
-        </p>
-      </main>
+        </Alert>
+      </DashboardFrame>
     );
   }
 
   return (
-    <main className="dashboard">
+    <DashboardFrame>
       <Reconciliation
         committedMonthly={poll.data?.committedMonthly ?? null}
         savings={savings}
@@ -192,11 +201,34 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
         onShowMissedSeats={onShowMissedSeats}
       />
       {status === "ROSTER_READY" && (
-        <p className="dashboard__stage-note">
-          Checking which seats have actually been used. This part takes a minute.
-        </p>
+        <Stack spacing={1} sx={{ mt: 2.5 }}>
+          <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
+            Checking which seats have actually been used. This part takes a minute.
+          </Typography>
+          <LinearProgress aria-hidden sx={{ borderRadius: 1 }} />
+        </Stack>
       )}
-    </main>
+    </DashboardFrame>
+  );
+}
+
+/**
+ * Every dashboard state shares the same page heading, so the admin always knows where they are
+ * -- including in the loading and error states, which used to render a bare sentence.
+ */
+function DashboardFrame({ children }: { children: ReactNode }) {
+  return (
+    <Box component="main">
+      <Box sx={{ mb: { xs: 2.5, md: 3.5 } }}>
+        <Typography variant="overline" component="p" sx={{ color: "primary.main" }}>
+          Dashboard
+        </Typography>
+        <Typography variant="h2" component="h1">
+          Licence savings
+        </Typography>
+      </Box>
+      {children}
+    </Box>
   );
 }
 

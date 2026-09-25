@@ -163,3 +163,93 @@ These gate launch, not implementation, and nobody should discover them late:
    `drive:timestamp_last_active_usage` was correct; Calendar and Meet turned out not to be
    user-usage application types at all, so the `calendar:` key was removed before it could fail
    a live scan. See spec §14.
+
+---
+
+## Batch 4 — Growth features (post-V1)
+
+**Why this batch exists.** The V1's value is one-shot: an admin connects, sees the idle-seat
+figure, removes the seats, and has no reason to return or keep paying. The 2026-09-25 market
+research found that admins pay per seat, per year, for tools they use continuously (GAT Labs
+€16–48/user/year, Patronum $8/user/year), and that nobody charges much for a one-off report. So
+this batch adds value that recurs, and aims the product's differentiator (real activity joined to
+real price) at the newest and most expensive line on a Workspace bill.
+
+**Status legend:** `TODO` = decided, being built. `RECONSIDERING` = considered and not being built
+now, for the recorded reason; revisit only if that reason stops being true.
+
+| # | Feature | Status | In one line |
+|---|---|---|---|
+| 1 | AI seat utilisation | **TODO** | Who holds a paid AI add-on (~$20/user/month since 2026-03-01) and whether they use Gemini |
+| 2 | Continuous monitoring and history | **TODO** | Scheduled rescans, what changed since the last scan, and licences released since joining |
+| 3 | Renewal planner | **TODO** | For annual-plan tenants: days to renewal and which seats to release first |
+| 4 | Security hygiene | **TODO** | 2SV, admin roles, third-party apps and password strength, from data we already read |
+| 5 | Per-user edition downgrade | **RECONSIDERING** | Not actionable: Business editions cannot be mixed in one organisation |
+| 6 | Recovering "shadow AI" purchases | **RECONSIDERING** | Not company spend: employees pay with their own card |
+| 7 | Gmail/Drive content features (sharing audit, DLP) | **RECONSIDERING** | Restricted scopes: annual CASA cost, and GAT's home ground |
+| 8 | Automated licence removal / offboarding | **RECONSIDERING** | Needs write scopes and breaks Rule 8; crowded territory |
+| 9 | Other SaaS platforms (Microsoft 365, Slack, …) | **RECONSIDERING** | A different company; dilutes the Workspace Marketplace position |
+
+### 1. AI seat utilisation — TODO
+
+- **Delivers:** every seat holding a paid AI add-on, and whether that person used Gemini in
+  Workspace apps within the window, joined to the add-on's cost. The same verdict discipline as
+  licence dormancy: *no recorded Gemini activity* is only claimed when the activity log was
+  actually fetched for the window; if it was not, the seat is **UNKNOWN**, never "unused".
+- **Data:** add-on holders come from the Licensing API we already read (AI add-on SKUs are listed
+  under product `Google-Apps`). Activity comes from the Reports API **activity** log
+  `gemini_in_workspace_apps` (available from 2025-06-20, 180-day rolling history).
+- **Cost:** one new OAuth scope, `admin.reports.audit.readonly`. Its classification must be
+  confirmed as **sensitive, not restricted** in the Google Cloud console before launch (Rule 1).
+  Existing tenants must re-consent.
+- **Known limit, stated in the product:** the activity log covers Gemini *inside Workspace apps*.
+  If an add-on also unlocks products the log does not cover (e.g. NotebookLM, the Gemini app), a
+  seat with no in-app activity may still be in use elsewhere. The UI must say "no Gemini activity
+  in Workspace apps", never "unused".
+- **Acceptance:** no false "unused" when the log was not fetched; the claim's wording is limited
+  to what the log covers; costs follow the same provenance rules as licences (Rule 3).
+
+### 2. Continuous monitoring and history — TODO
+
+- **Delivers:** a scheduled background rescan per tenant, using the stored refresh token; a
+  "what changed since the last scan" view (seats that became dormant, returned to activity, or
+  were released); and **licences released since the first scan**, with their monthly value.
+- **Rule 9:** "released" is only claimed from our own data: a licence present on a dormant seat in
+  one completed scan and absent in the next. Nothing is inferred from a failed or partial scan.
+- **Acceptance:** a failed scheduled scan never produces a change set; the release total is
+  computed only from pairs of completed scans; scheduling respects the reuse window and never runs
+  two scans for a tenant at once.
+
+### 3. Renewal planner — TODO
+
+- **Delivers:** for an `ANNUAL_COMMITMENT` tenant with a renewal date, the days remaining and the
+  dormant seats ordered by what releasing them saves at renewal, with evidence confidence shown
+  per seat. An exportable list for the renewal conversation.
+- **Acceptance:** never shown to a tenant whose plan is not annual, and never shown without a
+  renewal date (it asks for one instead). No figure appears that is not already in the savings
+  envelope.
+
+### 4. Security hygiene — TODO
+
+- **Delivers:** per seat and in aggregate: 2-step verification enrolled/enforced, number of admin
+  roles, number of third-party apps authorised, password strength and length compliance, and
+  whether less-secure-app access is allowed. All from the Accounts usage report under the scope we
+  already hold.
+- **Framing:** hygiene facts, not alarms. It is a complement to the licence view, not a security
+  suite.
+- **Acceptance:** absence of a parameter in the report is shown as unknown, never as compliant or
+  non-compliant. No new scope.
+
+### 5–9. Reconsidering
+
+- **5. Per-user edition downgrade.** Google does not allow mixing Business editions within one
+  organisation: everyone gets the same subscription. A per-user "move to a cheaper edition"
+  recommendation could not be acted on.
+- **6. Shadow AI purchases.** User-initiated AI Expanded Access purchases (April 2026, US/Canada)
+  are paid with the employee's own payment method, so they are not company spend to recover.
+- **7. Content features.** Anything reading Gmail or Drive content (sharing audits, DLP) needs
+  restricted scopes and an annual CASA assessment ($500–4,500), and competes with GAT's full suite.
+- **8. Automated removal / offboarding.** Requires write scopes, contradicts Rule 8, and is
+  CloudM's, Patronum's and GAT Flow's territory.
+- **9. Other platforms.** Reach Seats' path (six platforms). A different product and company,
+  and it dilutes the Workspace Marketplace position.

@@ -32,6 +32,7 @@ import type { Currency, ScanCreatedDto, SavingsDto } from "../api/types";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useScanPoll } from "../hooks/useScanPoll";
 import Reconciliation from "./Reconciliation";
+import RenewalPlan from "./RenewalPlan";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
@@ -200,6 +201,10 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
         onDeclarePlan={onDeclarePlan}
         onShowMissedSeats={onShowMissedSeats}
       />
+      {/* Annual-commitment tenants only: the plan for their renewal (docs/FEATURES.md, feature 3). */}
+      {jobId !== null && savings?.planType === "ANNUAL_COMMITMENT" && (
+        <RenewalPlan jobId={jobId} onDeclarePlan={onDeclarePlan} />
+      )}
       {status === "ROSTER_READY" && (
         <Stack spacing={1} sx={{ mt: 2.5 }}>
           <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>

@@ -376,4 +376,40 @@ describe("Dashboard", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/could not start a scan/i);
     expect(screen.queryByText(/reading your directory/i)).toBeNull();
   });
+  it("shows the renewal plan under the figures for an annual-commitment tenant", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1/renewal-plan": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "COMPLETE", state: "NEEDS_RENEWAL_DATE", renewalDate: null,
+          daysToRenewal: null, atRenewalTotal: null, seats: [], listPriceOnAnnualPlan: false,
+        }),
+      "/api/v1/scans/job-1/savings": () =>
+        jsonResponse(200, savingsDto({ planType: "ANNUAL_COMMITMENT", realisableNow: null, realisableAtRenewal: { minorUnits: 91690, currency: "EUR" } })),
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/add your renewal date to see which seats to release/i)).toBeVisible();
+  });
+
+  it("never asks for a renewal plan on a flexible plan", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({})),
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // Guard the guard: the savings did load.
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1/savings");
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).not.toContain("/api/v1/scans/job-1/renewal-plan");
+    expect(screen.queryByText(/renewal plan|add your renewal date/i)).toBeNull();
+  });
 });

@@ -1,0 +1,171 @@
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RenewalPlanDto, RenewalSeatDto } from "../api/types";
+import { act, render, screen, within } from "../test/render";
+import RenewalPlan from "./RenewalPlan";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function seat(n: number, overrides: Partial<RenewalSeatDto> = {}): RenewalSeatDto {
+  return {
+    seatId: `s${n}`,
+    primaryEmail: `person${n}@example.com`,
+    skuIds: ["1010020027"],
+    monthlyAtRenewal: { minorUnits: 1380, currency: "EUR" },
+    provenance: "LIST_PRICE_ESTIMATE",
+    unpricedLicenceCount: 0,
+    confidence: "HIGH",
+    daysInactive: 120,
+    suspended: false,
+    ...overrides,
+  };
+}
+
+function plan(overrides: Partial<RenewalPlanDto> = {}): RenewalPlanDto {
+  return {
+    jobId: "job-1",
+    status: "COMPLETE",
+    state: "READY",
+    renewalDate: "2027-01-01",
+    daysToRenewal: 98,
+    atRenewalTotal: { minorUnits: 4960, currency: "EUR" },
+    seats: [
+      seat(1, { monthlyAtRenewal: { minorUnits: 2200, currency: "EUR" }, skuIds: ["1010020020"] }),
+      seat(2, { confidence: "DEGRADED", suspended: true }),
+      seat(3, { unpricedLicenceCount: 1 }),
+      seat(4, { monthlyAtRenewal: null, provenance: null, unpricedLicenceCount: 1, daysInactive: null }),
+    ],
+    listPriceOnAnnualPlan: true,
+    ...overrides,
+  };
+}
+
+async function renderWith(response: Response, onDeclarePlan?: () => void) {
+  vi.mocked(fetch).mockResolvedValueOnce(response);
+  await act(async () => {
+    render(<RenewalPlan jobId="job-1" onDeclarePlan={onDeclarePlan} />);
+  });
+}
+
+function rows(): HTMLElement[] {
+  return within(screen.getByRole("table", { name: "Renewal plan" })).getAllByRole("row").slice(1);
+}
+
+describe("RenewalPlan", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the renewal, the at-renewal total, and the seats in the server's order", async () => {
+    await renderWith(jsonResponse(200, plan()));
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/renewal-plan");
+    expect(screen.getByRole("heading", { name: "Renewal plan" })).toBeVisible();
+    expect(screen.getByText(/renews on 1 january 2027, in 98 days/i)).toBeVisible();
+    expect(screen.getByText("49.60 EUR a month")).toBeVisible();
+    expect(rows().map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
+      "person1@example.com",
+      "person2@example.comSuspended",
+      "person3@example.com",
+      "person4@example.com",
+    ]);
+  });
+
+  it("shows each seat's evidence and never shows a missing price as zero", async () => {
+    await renderWith(jsonResponse(200, plan()));
+    const [first, second, third, fourth] = rows();
+    expect(within(first).getByText("22.00 EUR")).toBeVisible();
+    expect(within(first).getByText("Complete")).toBeVisible();
+    expect(within(second).getByText("Some reports missing")).toBeVisible();
+    expect(within(third).getByText("+ 1 unpriced")).toBeVisible();
+    expect(within(fourth).getByText("No price")).toBeVisible();
+    expect(within(fourth).queryByText(/0\.00/)).toBeNull();
+  });
+
+  it("warns that list prices overstate an annual plan, only when list prices are used", async () => {
+    await renderWith(jsonResponse(200, plan()));
+    expect(screen.getByText(/flexible-plan list prices/i)).toBeVisible();
+  });
+
+  it("drops the list-price warning when every price is declared", async () => {
+    await renderWith(jsonResponse(200, plan({ listPriceOnAnnualPlan: false })));
+    expect(screen.queryByText(/flexible-plan list prices/i)).toBeNull();
+  });
+
+  it("offers the whole plan as a CSV", async () => {
+    await renderWith(jsonResponse(200, plan()));
+    expect(screen.getByRole("link", { name: /download plan/i })).toHaveAttribute(
+      "href",
+      "/api/v1/scans/job-1/renewal-plan.csv",
+    );
+  });
+
+  it("shows the top 10 first, and all of them on request", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => seat(i + 1));
+    await renderWith(jsonResponse(200, plan({ seats: many })));
+    expect(rows()).toHaveLength(10);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show all 12" }));
+    expect(rows()).toHaveLength(12);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show the top 10" }));
+    expect(rows()).toHaveLength(10);
+  });
+
+  it("says when there is nothing to release", async () => {
+    await renderWith(jsonResponse(200, plan({ seats: [], atRenewalTotal: null })));
+    expect(screen.getByText(/nothing to release at renewal/i)).toBeVisible();
+    expect(screen.queryByRole("link", { name: /download plan/i })).toBeNull();
+  });
+
+  it("says when no dormant seat is priced, without a figure", async () => {
+    await renderWith(jsonResponse(200, plan({ atRenewalTotal: null })));
+    expect(screen.getByText(/none of their licences has a price yet/i)).toBeVisible();
+  });
+
+  it("asks for a renewal date instead of guessing one", async () => {
+    const onDeclarePlan = vi.fn();
+    await renderWith(jsonResponse(200, plan({ state: "NEEDS_RENEWAL_DATE", renewalDate: null, seats: [] })), onDeclarePlan);
+    expect(screen.getByText(/add your renewal date/i)).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add renewal date" }));
+    expect(onDeclarePlan).toHaveBeenCalledOnce();
+  });
+
+  it("asks for the next date when the declared one has passed", async () => {
+    await renderWith(jsonResponse(200, plan({ state: "RENEWAL_PASSED", renewalDate: "2026-09-01", seats: [] })), vi.fn());
+    expect(screen.getByText(/the renewal date you gave \(1 september 2026\) has passed/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add renewal date" })).toBeVisible();
+  });
+
+  it("renders nothing for a tenant who is not on an annual plan", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, plan({ state: "NOT_ANNUAL", seats: [] })));
+    let container!: HTMLElement;
+    await act(async () => {
+      container = render(<RenewalPlan jobId="job-1" />).container;
+    });
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("reports a failed load", async () => {
+    await renderWith(jsonResponse(500, {}));
+    expect(screen.getByText(/couldn't load the renewal plan/i)).toBeVisible();
+  });
+
+  it("says today when the renewal is today", async () => {
+    await renderWith(jsonResponse(200, plan({ daysToRenewal: 0 })));
+    expect(screen.getByText(/renews on 1 january 2027, today/i)).toBeVisible();
+  });
+
+  it("has no control that releases a licence (Rule 8)", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => seat(i + 1));
+    await renderWith(jsonResponse(200, plan({ seats: many })));
+    // Guard the guard: the full plan rendered.
+    expect(rows()).toHaveLength(10);
+    const controls = [...screen.queryAllByRole("button"), ...screen.queryAllByRole("link")].map((el) => el.textContent);
+    expect(controls.sort()).toEqual(["Download plan (CSV)", "Show all 12"]);
+  });
+});

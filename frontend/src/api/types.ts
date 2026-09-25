@@ -392,3 +392,34 @@ export interface HistoryDto {
 export interface MonitoringUpdateRequestDto {
   enabled: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// RenewalPlanDto.kt
+// ---------------------------------------------------------------------------
+
+export type RenewalViewState = "PENDING" | "NOT_ANNUAL" | "NEEDS_RENEWAL_DATE" | "RENEWAL_PASSED" | "READY";
+
+export interface RenewalSeatDto {
+  seatId: string;
+  primaryEmail: string;
+  skuIds: string[];
+  monthlyAtRenewal: Money | null;
+  provenance: PriceProvenance | null;
+  unpricedLicenceCount: number;
+  confidence: Confidence;
+  daysInactive: number | null;
+  suspended: boolean;
+}
+
+/** `GET /api/v1/scans/{id}/renewal-plan`. */
+export interface RenewalPlanDto {
+  jobId: string;
+  status: ScanStatus;
+  state: RenewalViewState;
+  renewalDate: string | null;
+  daysToRenewal: number | null;
+  /** Identical to `SavingsDto.realisableAtRenewal` for the same scan. */
+  atRenewalTotal: Money | null;
+  seats: RenewalSeatDto[];
+  listPriceOnAnnualPlan: boolean;
+}

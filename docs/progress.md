@@ -9,6 +9,25 @@ A dated record of what was done each day and why. For **where things stand now**
 
 **Tests:** frontend 192 → 199 → **197** (two token tests retired with the CSS they guarded); backend unchanged at 328. Both gates are green.
 
+### Growth feature 3: renewal planner
+
+**Tests:** backend 378 → **392**, frontend 230 → **246**. Both gates green (backend 97.9% line /
+84.8% branch).
+
+- For annual-commitment tenants, the Dashboard shows the dormant seats ranked by what releasing
+  them saves at renewal: days to go, evidence confidence per seat, and a CSV.
+  - Without a renewal date, or with one in the past, it asks for the date instead.
+  - Other plans never see it.
+- The total is taken from `SavingsEngine`, not re-added. The API test checks it equals the
+  savings endpoint's `realisableAtRenewal` and the sum of the seats.
+- Because seeded list prices are flexible-plan rates, the plan warns that it likely overstates
+  an annual plan's saving.
+- **Mutation checks:** 9 backend and 6 frontend, all caught. The bash script with verified
+  restores worked as intended this time.
+- **Screenshot honesty:** the first renewal screenshot fixture showed 12 seats under a 916.90
+  total they didn't add up to. Fixed so the reconciliation and the plan agree (221.40), because a
+  doc screenshot is a claim too.
+
 ### Growth feature 2: continuous monitoring and history
 
 **Tests:** backend 358 → **378**, frontend 216 → **230**. Both gates green (backend 97.8% line /

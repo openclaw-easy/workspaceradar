@@ -182,7 +182,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
 |---|---|---|---|
 | 1 | AI seat utilisation | **DONE** 2026-09-25 | Who holds a paid AI add-on (~$20/user/month since 2026-03-01) and whether they use Gemini |
 | 2 | Continuous monitoring and history | **DONE** 2026-09-25 | Scheduled rescans, what changed since the last scan, and licences released since joining |
-| 3 | Renewal planner | **TODO** | For annual-plan tenants: days to renewal and which seats to release first |
+| 3 | Renewal planner | **DONE** 2026-09-25 | For annual-plan tenants: days to renewal and which seats to release first |
 | 4 | Security hygiene | **TODO** | 2SV, admin roles, third-party apps and password strength, from data we already read |
 | 5 | Per-user edition downgrade | **RECONSIDERING** | Not actionable: Business editions cannot be mixed in one organisation |
 | 6 | Recovering "shadow AI" purchases | **RECONSIDERING** | Not company spend: employees pay with their own card |
@@ -252,7 +252,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
     the closed set of PUT endpoints stays in one controller), `scan_job.trigger`
     (`MANUAL`/`SCHEDULED`), and the **History** screen.
 
-### 3. Renewal planner — TODO
+### 3. Renewal planner — DONE 2026-09-25
 
 - **Delivers:** for an `ANNUAL_COMMITMENT` tenant with a renewal date, the days remaining and the
   dormant seats ordered by what releasing them saves at renewal, with evidence confidence shown
@@ -260,6 +260,20 @@ now, for the recorded reason; revisit only if that reason stops being true.
 - **Acceptance:** never shown to a tenant whose plan is not annual, and never shown without a
   renewal date (it asks for one instead). No figure appears that is not already in the savings
   envelope.
+- **As built:**
+  - `renewal/RenewalPlanner.kt` is pure. Its states are `NOT_ANNUAL`, `NEEDS_RENEWAL_DATE`,
+    `RENEWAL_PASSED` and `READY`.
+  - Seat order: biggest monthly saving first; at equal price a HIGH-confidence verdict first;
+    unpriced seats last. Dormant seats that hold no licence are left out.
+  - Its total is `SavingsEngine`'s own `realisableAtRenewal`, so it matches the envelope by
+    construction. The API test asserts the equality, and that the seats sum to it.
+  - `GET /api/v1/scans/{id}/renewal-plan` and `.csv`. The CSV is a 409 unless the plan is
+    READY, and its first line carries the qualifiers. CSV escaping moved to `api/Csv.kt`, shared
+    with the seats export.
+  - The plan is rendered on the Dashboard, and only for `ANNUAL_COMMITMENT` (a test asserts a
+    flexible tenant never even requests it).
+  - **List-price caveat:** seeded prices are flexible-plan rates, which overstate an annual
+    plan (CLAUDE.md §9). The plan says so whenever a list price is in it.
 
 ### 4. Security hygiene — TODO
 

@@ -120,18 +120,23 @@ describe("SeatTable", () => {
 
     render(<SeatTable page={page} currency="EUR" />);
 
-    const stateCell = screen.getByText("Unknown");
-    expect(stateCell).toHaveClass("seat-table__state--unknown");
-    expect(stateCell.className).not.toMatch(/alert/i);
+    // Since the MUI migration the state is a chip, and the decision this test guards is its
+    // COLOUR: an unknown seat is muted (MUI's default colour), never a warning or error colour.
+    // Asserting a `data-state` attribute instead would be true by construction -- it equals the
+    // state whatever styling branch ran -- which is exactly the vacuous shape this test was
+    // rewritten once already to escape.
+    const chip = screen.getByText("Unknown").closest(".MuiChip-root") as HTMLElement;
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveClass("MuiChip-colorDefault");
+    expect(chip.className).not.toMatch(/colorError|colorWarning/);
 
     // The em dash belongs to the money column on this row, not to the state column -- assert it
     // where it actually lives.
-    const row = stateCell.closest("tr") as HTMLElement;
-    const costFigure = row.querySelector(".seat-table__cost-figure") as HTMLElement;
+    const row = chip.closest("tr") as HTMLElement;
+    const costFigure = row.querySelector('[data-cell="cost"]') as HTMLElement;
     expect(costFigure).not.toBeNull();
     expect(costFigure.textContent).toBe("—");
-    expect(costFigure).toHaveClass("seat-table__cost-figure--incomplete");
-    expect(costFigure.className).not.toMatch(/alert/i);
+    expect(costFigure).toHaveAttribute("data-incomplete", "true");
   });
 
   it("carries an accessible description on a LIST_PRICE_ESTIMATE figure -- title and aria-description, not colour or underline alone", () => {
@@ -256,7 +261,7 @@ describe("SeatTable", () => {
 
     render(<SeatTable page={page} currency="EUR" />);
 
-    const caption = document.querySelector(".seat-table__caption") as HTMLElement;
+    const caption = document.querySelector('[data-testid="seat-table-caption"]') as HTMLElement;
     expect(caption).not.toBeNull();
     expect(caption.textContent).toContain("Partial scan");
     expect(caption.textContent).not.toMatch(/\bPARTIAL\b/);
@@ -284,7 +289,7 @@ describe("SeatTable", () => {
     // A seat holding no licence at all gets an em dash, never an empty cell that reads as a
     // rendering failure.
     const emptyRow = screen.getByRole("rowheader", { name: "b@example.com" }).closest("tr") as HTMLElement;
-    const skuCell = emptyRow.querySelector(".seat-table__skus") as HTMLElement;
+    const skuCell = emptyRow.querySelector('[data-cell="skus"]') as HTMLElement;
     expect(skuCell.textContent).toBe("—");
   });
 

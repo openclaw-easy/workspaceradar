@@ -27,7 +27,9 @@ import { fetchJson } from "../api/client";
 import type { Currency, DormancyState, SeatPageDto } from "../api/types";
 import EvidenceDrawer from "./EvidenceDrawer";
 import SeatTable from "./SeatTable";
-import "./Seats.css";
+import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import { Alert, Box, Button, LinearProgress, Stack, TextField, Typography } from "@mui/material";
 
 export interface SeatsProps {
   jobId: string;
@@ -130,31 +132,55 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
   const totalPages = data ? Math.max(1, Math.ceil(data.totalCount / data.size)) : 1;
 
   return (
-    <main className="seats">
-      <h1 className="seats__heading">Seats</h1>
+    <Box component="main">
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        spacing={2}
+        sx={{ justifyContent: "space-between", alignItems: { xs: "stretch", sm: "flex-end" }, mb: { xs: 2.5, md: 3.5 } }}
+      >
+        <Box>
+          <Typography variant="overline" component="p" sx={{ color: "primary.main" }}>
+            Seat by seat
+          </Typography>
+          <Typography variant="h2" component="h1">
+            Seats
+          </Typography>
+        </Box>
 
-      <div className="seats__filter">
-        <label htmlFor="seats-state-filter">Show</label>
-        <select
+        {/* A native <select>, styled by MUI: the browser's own control is better on mobile and
+            with assistive technology than a hand-built listbox. */}
+        <TextField
+          select
           id="seats-state-filter"
+          label="Show"
+          size="small"
           value={stateFilter}
           onChange={(event) => handleStateFilterChange(event.target.value as SeatsFilterValue)}
+          // `shrink`: the "All" option's value is the empty string, which MUI reads as an empty
+          // field -- it would leave the label sitting inside the box, on top of the word "All".
+          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+          sx={{ minWidth: { sm: 300 }, bgcolor: "background.paper" }}
         >
           {FILTER_OPTIONS.map((option) => (
             <option key={option.value || "ALL"} value={option.value}>
               {option.label}
             </option>
           ))}
-        </select>
-      </div>
+        </TextField>
+      </Stack>
 
       {error && (
-        <p className="seats__notice" role="alert">
+        <Alert severity="error" variant="outlined">
           {noticeFor(error)}
-        </p>
+        </Alert>
       )}
 
-      {!error && data === null && <p className="seats__notice">Loading seats…</p>}
+      {!error && data === null && (
+        <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
+          <Typography component="p">Loading seats…</Typography>
+          <LinearProgress aria-hidden />
+        </Stack>
+      )}
 
       {!error && data !== null && (
         <>
@@ -165,29 +191,39 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
           )}
 
           {totalPages > 1 && (
-            <nav className="seats__pagination" aria-label="Seats pages">
-              <button
+            <Stack
+              component="nav"
+              aria-label="Seats pages"
+              direction="row"
+              spacing={2}
+              sx={{ justifyContent: "center", alignItems: "center", mt: 2.5 }}
+            >
+              <Button
                 type="button"
+                variant="outlined"
+                startIcon={<ChevronLeftRoundedIcon />}
                 onClick={() => setRequestedPage(currentPage - 1)}
                 disabled={currentPage === 0}
               >
                 Previous
-              </button>
-              <span className="seats__pagination-status">
+              </Button>
+              <Typography component="span" variant="body2" sx={{ color: "text.secondary" }}>
                 Page {currentPage + 1} of {totalPages}
-              </span>
-              <button
+              </Typography>
+              <Button
                 type="button"
+                variant="outlined"
+                endIcon={<ChevronRightRoundedIcon />}
                 onClick={() => setRequestedPage(currentPage + 1)}
                 disabled={currentPage >= totalPages - 1}
               >
                 Next
-              </button>
-            </nav>
+              </Button>
+            </Stack>
           )}
         </>
       )}
-    </main>
+    </Box>
   );
 }
 

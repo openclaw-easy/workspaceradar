@@ -53,6 +53,20 @@
  * opens from -- optional, so any caller/test that only exercises the ledger view, with no drawer
  * wiring at all, keeps working unchanged.
  */
+import {
+  Box,
+  Card,
+  Chip,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import type { Currency, DormancyState, SeatDto, SeatPageDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoneyOrDash } from "../format/money";
@@ -72,35 +86,41 @@ export interface SeatTableProps {
   onSelectSeat?: (seatId: string) => void;
 }
 
-const STATE_LABEL: Record<DormancyState, string> = {
-  DORMANT: "Dormant",
-  ACTIVE: "Active",
-  UNKNOWN: "Unknown",
+/**
+ * How each dormancy state is shown. UNKNOWN reads as incomplete, not bad: a muted, default-colour
+ * chip, never a warning or error colour (CLAUDE.md rule 3 -- absence of data is not a finding).
+ * DORMANT is the finding this product exists for, so it carries the brand colour; ACTIVE is calm.
+ * The money column, not the state column, is where a seat's cost genuinely differs.
+ */
+const STATE_CHIP: Record<DormancyState, { label: string; color: "primary" | "success" | "default" }> = {
+  DORMANT: { label: "Dormant", color: "primary" },
+  ACTIVE: { label: "Active", color: "success" },
+  UNKNOWN: { label: "Unknown", color: "default" },
 };
 
-function stateCellClassName(state: DormancyState): string {
-  const base = "seat-table__state";
-  // UNKNOWN reads as incomplete, not bad -- muted ink only, never the alert token (CLAUDE.md
-  // rule 3). DORMANT/ACTIVE stay plain ink; the money column, not the state column, is where a
-  // seat's cost genuinely differs.
-  return state === "UNKNOWN" ? `${base} ${base}--unknown` : base;
-}
+/**
+ * Below tablet width, the secondary columns step aside so the first screenful shows who, what
+ * state, and what it costs -- the three things an admin opened this screen for. Nothing is lost:
+ * org unit, last activity and SKU are all in the seat's evidence drawer, one tap away.
+ */
+const SECONDARY_COLUMN = { display: { xs: "none", md: "table-cell" } } as const;
 
-function costCellClassName(seat: SeatDto): string {
-  const parts = ["seat-table__cost-figure", "figure"];
-  if (seat.monthlyLicenceCost === null) parts.push("seat-table__cost-figure--incomplete");
-  // Provenance is carried by weight and a dotted underline, never colour -- the same convention
-  // `Reconciliation`/`base.css`'s `.figure--estimated` already establishes.
-  if (seat.provenance === "LIST_PRICE_ESTIMATE") parts.push("figure--estimated");
-  return parts.join(" ");
-}
+const DASH = (
+  <Box component="span" sx={{ color: "text.disabled" }}>
+    —
+  </Box>
+);
 
 function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId: string) => void }) {
   const unpriced = seat.unpricedSkuCount > 0;
+  const chip = STATE_CHIP[seat.state];
+  // A soft tint for the two meaningful states; UNKNOWN stays an uncoloured outline.
+  const tone = chip.color === "default" ? null : chip.color;
+  const estimated = seat.provenance === "LIST_PRICE_ESTIMATE";
 
   return (
-    <tr
-      className="seat-table__row"
+    <TableRow
+      hover={Boolean(onSelectSeat)}
       tabIndex={0}
       data-seat-id={seat.seatId}
       onClick={onSelectSeat ? () => onSelectSeat(seat.seatId) : undefined}
@@ -115,136 +135,160 @@ function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId
             }
           : undefined
       }
+      sx={{
+        cursor: onSelectSeat ? "pointer" : "default",
+        "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineOffset: -2 },
+      }}
     >
-      <th scope="row" className="seat-table__cell seat-table__seat">
+      <TableCell component="th" scope="row" sx={{ fontWeight: 500, color: "text.primary" }}>
         {seat.primaryEmail}
-      </th>
-      <td className="seat-table__cell seat-table__org-unit">{seat.orgUnitPath}</td>
-      <td className={`seat-table__cell ${stateCellClassName(seat.state)}`}>
-        {STATE_LABEL[seat.state]}
-        {seat.lastLoginMisleading && (
-          // A qualifier on ACTIVE, not a separate state: the seat IS active. What this adds is
-          // the reason an admin should care -- a last-sign-in tool would have called it dormant.
-          // Plain text rather than an icon so it reads the same to a screen reader as it does on
-          // screen, and so the claim is stated rather than implied.
-          <span className="seat-table__state-note"> · not signed in recently</span>
-        )}
-        {seat.suspended ? " (suspended)" : ""}
-      </td>
-      <td className="seat-table__cell seat-table__days figure">
-        {seat.daysInactive === null ? (
-          <span className="seat-table__dash">—</span>
-        ) : (
-          seat.daysInactive
-        )}
-      </td>
-      <td className="seat-table__cell seat-table__last-activity">
-        {seat.lastActivityAt ? (
-          formatShortDateTime(seat.lastActivityAt)
-        ) : (
-          <span className="seat-table__dash">—</span>
-        )}
-      </td>
-      <td className="seat-table__cell seat-table__skus">
-        {seat.skuIds.length === 0 ? (
-          <span className="seat-table__dash">—</span>
-        ) : (
-          seat.skuIds.join(", ")
-        )}
-      </td>
-      <td className="seat-table__cell seat-table__cost">
-        <span
-          className={costCellClassName(seat)}
-          // The dotted underline (`.figure--estimated`) is a sighted-only cue. `title` and
-          // `aria-description` carry the same explanation for a mouse tooltip and a screen
-          // reader respectively -- `aria-description` is ARIA 1.3 and not reliably announced by
-          // every screen reader (VoiceOver/Safari in particular), so `title` is not decoration,
-          // it is the fallback. Same convention `Reconciliation` uses for its own estimated
-          // figure (fix round finding 5 there; dropped here in the first pass -- Task 23 fix
-          // round, Important 1).
-          {...(seat.provenance === "LIST_PRICE_ESTIMATE"
-            ? { "aria-description": ESTIMATE_SOURCE, title: ESTIMATE_SOURCE }
-            : {})}
+      </TableCell>
+      <TableCell sx={{ color: "text.secondary", ...SECONDARY_COLUMN }}>{seat.orgUnitPath}</TableCell>
+      <TableCell data-state={seat.state}>
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
+          <Chip
+            label={chip.label}
+            color={chip.color}
+            size="small"
+            variant={tone ? "filled" : "outlined"}
+            sx={tone ? { bgcolor: (t) => alpha(t.palette[tone].main, 0.12), color: `${tone}.dark` } : undefined}
+          />
+          {seat.lastLoginMisleading && (
+            // A qualifier on ACTIVE, not a separate state: the seat IS active. What this adds is
+            // the reason an admin should care -- a last-sign-in tool would have called it dormant.
+            // Plain text rather than an icon so it reads the same to a screen reader as it does
+            // on screen, and so the claim is stated rather than implied.
+            <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
+              {" "}
+              · not signed in recently
+            </Typography>
+          )}
+          {seat.suspended && (
+            <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
+              {" "}
+              (suspended)
+            </Typography>
+          )}
+        </Stack>
+      </TableCell>
+      <TableCell align="right" sx={{ typography: "figure" }}>
+        {seat.daysInactive === null ? DASH : seat.daysInactive}
+      </TableCell>
+      <TableCell sx={{ color: "text.secondary", ...SECONDARY_COLUMN }}>
+        {seat.lastActivityAt ? formatShortDateTime(seat.lastActivityAt) : DASH}
+      </TableCell>
+      <TableCell
+        data-cell="skus"
+        sx={{ color: "text.secondary", fontFamily: "monospace", fontSize: "0.8125rem", ...SECONDARY_COLUMN }}
+      >
+        {seat.skuIds.length === 0 ? "—" : seat.skuIds.join(", ")}
+      </TableCell>
+      <TableCell align="right">
+        <Box
+          component="span"
+          data-cell="cost"
+          data-incomplete={seat.monthlyLicenceCost === null || undefined}
+          data-provenance={estimated ? "estimated" : undefined}
+          // The dotted underline is a sighted-only cue. `title` and `aria-description` carry the
+          // same explanation for a mouse tooltip and a screen reader respectively --
+          // `aria-description` is ARIA 1.3 and not reliably announced by every screen reader
+          // (VoiceOver/Safari in particular), so `title` is not decoration, it is the fallback.
+          {...(estimated ? { "aria-description": ESTIMATE_SOURCE, title: ESTIMATE_SOURCE } : {})}
+          sx={{
+            typography: "figure",
+            color: seat.monthlyLicenceCost === null ? "text.disabled" : "text.primary",
+            ...(estimated && {
+              textDecorationLine: "underline",
+              textDecorationStyle: "dotted",
+              textUnderlineOffset: "0.2em",
+            }),
+          }}
         >
           {formatMoneyOrDash(seat.monthlyLicenceCost)}
-        </span>
+        </Box>
         {unpriced && (
-          <span className="seat-table__unpriced-note">
+          <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
             {seat.unpricedSkuCount} SKU{seat.unpricedSkuCount === 1 ? "" : "s"} unpriced
-          </span>
+          </Typography>
         )}
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
 function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
   return (
-    <div className="seat-table-wrap">
+    <Card>
       {/*
        * The envelope's own qualifiers -- same convention as `Reconciliation`'s caption
        * (`data-scan-status`/`data-snapshot-date`) -- sit above the table itself, in visible
        * text, so a PARTIAL page never reads as confidently as a COMPLETE one (CLAUDE.md rule 3,
        * this DTO's own KDoc on `SeatPageDto`).
        */}
-      <p
-        className="seat-table__caption"
-        data-scan-status={page.status}
-        data-snapshot-date={page.snapshotDate ?? ""}
-        data-degraded-verdict-count={page.degradedVerdictCount}
-        data-plan-type={page.planType}
-        data-renewal-date={page.renewalDate ?? ""}
-      >
-        {SCAN_STATUS_LABEL[page.status]}
-        {page.snapshotDate ? ` · Measured ${formatShortDate(page.snapshotDate)}` : " · Not yet measured"}
-      </p>
+      <Box sx={{ px: { xs: 2, md: 3 }, pt: 2, pb: 1.5, display: "grid", gap: 1 }}>
+        <Typography
+          component="p"
+          variant="body2"
+          data-testid="seat-table-caption"
+          data-scan-status={page.status}
+          data-snapshot-date={page.snapshotDate ?? ""}
+          data-degraded-verdict-count={page.degradedVerdictCount}
+          data-plan-type={page.planType}
+          data-renewal-date={page.renewalDate ?? ""}
+          sx={{ color: "text.secondary" }}
+        >
+          {SCAN_STATUS_LABEL[page.status]}
+          {page.snapshotDate ? ` · Measured ${formatShortDate(page.snapshotDate)}` : " · Not yet measured"}
+        </Typography>
 
-      {page.status === "PARTIAL" && (
-        <p className="seat-table__partial-note">{degradedEvidenceNote(page.degradedVerdictCount)}</p>
-      )}
+        {page.status === "PARTIAL" && (
+          <Typography
+            component="p"
+            variant="body2"
+            sx={{ borderLeft: 3, borderColor: "warning.main", pl: 1.5 }}
+          >
+            {degradedEvidenceNote(page.degradedVerdictCount)}
+          </Typography>
+        )}
+      </Box>
 
       {page.seats.length === 0 ? (
-        <p className="seat-table__empty">No seats on this page.</p>
+        <Typography component="p" sx={{ px: { xs: 2, md: 3 }, pb: 3, color: "text.secondary" }}>
+          No seats on this page.
+        </Typography>
       ) : (
-        <table className="seat-table" aria-label="Seats">
-          <thead>
-            <tr>
-              <th scope="col" className="seat-table__cell seat-table__seat">
-                Seat
-              </th>
-              <th scope="col" className="seat-table__cell seat-table__org-unit">
-                Org unit
-              </th>
-              <th scope="col" className="seat-table__cell seat-table__state">
-                State
-              </th>
-              <th scope="col" className="seat-table__cell seat-table__days">
-                Days inactive
-              </th>
-              <th scope="col" className="seat-table__cell seat-table__last-activity">
-                Last activity
-              </th>
-              <th scope="col" className="seat-table__cell seat-table__skus">
-                SKU id
-              </th>
-              <th scope="col" className="seat-table__cell seat-table__cost">
-                Licence cost ({currency})
-                {page.planType === "ANNUAL_COMMITMENT" && (
-                  <span className="seat-table__cost-qualifier">
-                    {atRenewalQualifier(page.renewalDate)}
-                  </span>
-                )}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.seats.map((seat) => (
-              <SeatRow key={seat.seatId} seat={seat} onSelectSeat={onSelectSeat} />
-            ))}
-          </tbody>
-        </table>
+        // Scrolls sideways inside the card on a narrow screen, so the page itself never does.
+        <TableContainer>
+          {/* One line per cell: on a narrow screen the table scrolls sideways inside the card as
+              a whole, rather than breaking addresses mid-word and stacking headers into a band. */}
+          <Table aria-label="Seats" size="small" sx={{ "& .MuiTableCell-root": { py: 1.25, whiteSpace: "nowrap" } }}>
+            <TableHead>
+              <TableRow>
+                <TableCell component="th" scope="col">Seat</TableCell>
+                <TableCell component="th" scope="col" sx={SECONDARY_COLUMN}>Org unit</TableCell>
+                <TableCell component="th" scope="col">State</TableCell>
+                <TableCell component="th" scope="col" align="right">Days inactive</TableCell>
+                <TableCell component="th" scope="col" sx={SECONDARY_COLUMN}>Last activity</TableCell>
+                <TableCell component="th" scope="col" sx={SECONDARY_COLUMN}>SKU id</TableCell>
+                <TableCell component="th" scope="col" align="right">
+                  Licence cost ({currency})
+                  {page.planType === "ANNUAL_COMMITMENT" && (
+                    <Typography component="span" variant="caption" sx={{ display: "block", fontWeight: 400 }}>
+                      {atRenewalQualifier(page.renewalDate)}
+                    </Typography>
+                  )}
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {page.seats.map((seat) => (
+                <SeatRow key={seat.seatId} seat={seat} onSelectSeat={onSelectSeat} />
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
-    </div>
+    </Card>
   );
 }
 

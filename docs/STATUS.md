@@ -284,7 +284,7 @@ Tasks 19–27. Full rulings in `docs/decisions/2026-09-23-batch3-rulings.md`.
   quota exposure at a 300-seat tenant. Parked deliberately: resume/dedupe is a feature with design
   questions (what counts as the same scan; how long a completed one stays viewable), not a merge fix.
 - The reaper race, the evidence-route shape and the `pricedAt` staleness from §5b are unchanged.
-- `backend/.../api/ApiTest.kt` is 812 lines and wants splitting when an API task next touches it.
+- ~~`backend/.../api/ApiTest.kt` is 812 lines and wants splitting.~~ **Done 2026-09-25**: six files, one per endpoint, over a shared `ApiTestBase`. See `progress.md`.
 
 ---
 

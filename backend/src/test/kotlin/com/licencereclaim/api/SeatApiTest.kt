@@ -1,0 +1,271 @@
+package com.licencereclaim.api
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.api.dto.ScanCreateRequestDto
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.FakeGoogleWorkspaceClient
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleUser
+import com.licencereclaim.dormancy.DormancyEngine
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.SeatRepository
+import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.scan.RosterStage
+import com.licencereclaim.scan.ScanOrchestrator
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/** `GET /api/v1/scans/{id}/seats`: filtering, pagination, plan context, and the last-login drill-down that must match the dashboard's count. Shared setup and helpers: [ApiTestBase]. */
+class SeatApiTest : ApiTestBase() {
+
+    @Test
+    fun `the dashboard count and the filtered seat list are exactly the same seats`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-drilldown")
+
+        val count = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )["lastLoginMisleadingCount"].asInt()
+        assertThat(count).describedAs("fixture must plant divergent seats, or this proves nothing").isEqualTo(4)
+
+        val filtered = allSeats(tenantId, jobId, "&lastLoginMisleading=true")
+        val filteredTotal = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/$jobId/seats?lastLoginMisleading=true") {
+                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            }.andReturn().response.contentAsString,
+        )["totalCount"].asInt()
+
+        // The whole point of the shared predicate: "4 seats" on the dashboard must open onto
+        // exactly 4 rows. A mismatch is the cross-screen drift this project has hit twice.
+        assertThat(filteredTotal).isEqualTo(count)
+        assertThat(filtered).hasSize(count)
+        assertThat(filtered).allSatisfy {
+            assertThat(it["lastLoginMisleading"].asBoolean()).isTrue()
+            assertThat(it["state"].asText()).isEqualTo("ACTIVE")
+        }
+        // The planted cohorts, by name -- so a wrong-but-same-sized set cannot pass.
+        assertThat(filtered.map { it["primaryEmail"].asText().substringBefore("-active") }.toSet())
+            .containsExactlyInAnyOrder("bs-gmail", "bs-count")
+    }
+
+    @Test
+    fun `the unfiltered list flags exactly the seats the count counts`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-flag")
+
+        val all = allSeats(tenantId, jobId)
+        val flagged = all.filter { it["lastLoginMisleading"].asBoolean() }
+
+        assertThat(all.size).describedAs("sanity: the fixture has hundreds of seats").isGreaterThan(200)
+        assertThat(flagged).hasSize(results.lastLoginMisleadingCount(tenantId, jobId))
+        // The two exclusions, checked from the admin's side of the API: a too-new seat and an
+        // UNKNOWN seat must never carry the flag.
+        assertThat(all.filter { it["primaryEmail"].asText().startsWith("ent-new-") })
+            .isNotEmpty.noneSatisfy { assertThat(it["lastLoginMisleading"].asBoolean()).isTrue() }
+        assertThat(all.filter { it["state"].asText() == "UNKNOWN" })
+            .isNotEmpty.noneSatisfy { assertThat(it["lastLoginMisleading"].asBoolean()).isTrue() }
+    }
+
+    @Test
+    fun `the filter composes with the state filter rather than overriding it`() {
+        val (tenantId, jobId) = runFixtureScan("lastlogin-compose")
+
+        mockMvc.get("/api/v1/scans/$jobId/seats?lastLoginMisleading=true&state=DORMANT") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+        }.andExpect {
+            status { isOk() }
+            // A divergent seat is ACTIVE by definition, so the intersection is empty. If the
+            // second filter silently replaced the first, this would return dormant seats.
+            jsonPath("$.totalCount") { value(0) }
+        }
+    }
+
+    @Test
+    fun `the seat list is filterable by state, its total count matches the fixture, and it carries job and plan context`() {
+        val (tenantId, jobId) = runFixtureScan("seats")
+
+        mockMvc.get("/api/v1/scans/$jobId/seats") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            param("state", "DORMANT")
+            param("size", "200")
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("COMPLETE") }
+            jsonPath("$.snapshotDate") { value(FixtureDomain.SNAPSHOT_DATE.toString()) }
+            jsonPath("$.degradedVerdictCount") { value(0) }
+            jsonPath("$.planType") { value("UNKNOWN") }
+            jsonPath("$.totalCount") { value(FixtureDomain.EXPECTED_DORMANT_SEATS) }
+            jsonPath("$.seats.length()") { value(FixtureDomain.EXPECTED_DORMANT_SEATS) }
+            jsonPath("$.seats[0].monthlyLicenceCost") { exists() }
+            jsonPath("$.seats[0].unpricedSkuCount") { exists() }
+        }
+
+        mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.totalCount") { value(FixtureDomain.EXPECTED_TOTAL_SEATS) }
+            }
+    }
+
+    /**
+     * Item 10 of the batch-2 fix wave: `unpricedSkuCount` on the wire. FixtureDomain's
+     * Frontline Starter dormant seats carry one licence with no `sku_price` row at all --
+     * fully unpriced, `monthlyLicenceCost` null -- while a Business Standard dormant seat's
+     * one licence is fully priced. Neither exercises a seat with BOTH a priced and an
+     * unpriced licence on it (FixtureDomain assigns exactly one SKU per seat -- see its own
+     * KDoc); [com.licencereclaim.persistence.ScanResultRepositoryTest]'s
+     * `a seat with one priced and one unpriced licence...` test covers that mixed case
+     * directly at the repository layer this endpoint reads from.
+     */
+    @Test
+    fun `unpricedSkuCount on the wire matches whether the seat's licence actually priced`() {
+        val (tenantId, jobId) = runFixtureScan("unpriced-count")
+
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            param("state", "DORMANT")
+            param("size", "200")
+        }.andExpect { status { isOk() } }.andReturn()
+
+        val seats = objectMapper.readTree(result.response.contentAsString)["seats"]
+        val frontlineSeat = seats.first { it["primaryEmail"].asText().startsWith("fl-dormant-") }
+        assertThat(frontlineSeat["monthlyLicenceCost"].isNull).isTrue()
+        assertThat(frontlineSeat["unpricedSkuCount"].asInt()).isEqualTo(1)
+
+        val pricedSeat = seats.first { it["primaryEmail"].asText().startsWith("bs-dormant-") }
+        assertThat(pricedSeat["monthlyLicenceCost"]).isNotNull()
+        assertThat(pricedSeat["unpricedSkuCount"].asInt()).isZero()
+    }
+
+    /**
+     * Fix round 2, finding 1(a): before this test existed, a `PARTIAL` seat page was
+     * byte-identical in shape to a `COMPLETE` one -- only a per-row `confidence` field hinted
+     * at degradation, with no job-level signal a client summing the licence-cost column would
+     * ever see.
+     */
+    @Test
+    fun `a PARTIAL job's seat page carries the degraded signal too, not just per-row confidence`() {
+        seedPrices()
+        val tenant = tenants.create("C-seats-partial", "seats-partial.test")
+
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
+            FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
+        }
+        val missingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val available = FixtureDomain.sampleDates.toSet() - missingDate
+        val degraded = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = usageByDate, availableDates = available,
+        )
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+
+        val result = mockMvc.get("/api/v1/scans/${job.id}/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("PARTIAL") }
+            }.andReturn()
+
+        val body = objectMapper.readTree(result.response.contentAsString)
+        assertThat(body["degradedVerdictCount"].asInt()).isGreaterThan(0)
+    }
+
+    /**
+     * Fix round 2, finding 1(b): CLAUDE.md risk 1 verbatim -- the UI must never promise savings
+     * the customer's plan cannot realise this month. Every row's `monthlyLicenceCost` on an
+     * `ANNUAL_COMMITMENT` tenant is a real licence cost the admin cannot release now; the
+     * envelope must say so.
+     */
+    @Test
+    fun `an ANNUAL_COMMITMENT tenant's seat page carries plan context, so licence cost cannot be read as realisable now`() {
+        seedPrices()
+        val tenant = tenants.create("C-seats-annual", "seats-annual.test")
+        tenants.updatePlan(tenant.id, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+
+        mockMvc.get("/api/v1/scans/${job.id}/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.planType") { value("ANNUAL_COMMITMENT") }
+                jsonPath("$.renewalDate") { value("2027-03-01") }
+            }
+    }
+
+    /** Finding 5: the same treatment `savings` gets -- Task 15 deletes a FAILED job's result
+     *  rows, so a bare `200 {totalCount: 0, seats: []}` would be indistinguishable from "this
+     *  domain genuinely has no seats". */
+    @Test
+    fun `a FAILED job's seat list request returns the failure, not an empty-looking page`() {
+        seedPrices()
+        val tenant = tenants.create("C-seats-failed", "seats-failed.test")
+        val empty = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = emptyMap(),
+        )
+        val job = orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+
+        val result = mockMvc.get("/api/v1/scans/${job.id}/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isEqualTo(409) } }
+            .andReturn()
+
+        val body = objectMapper.readTree(result.response.contentAsString)
+        assertThat(body["status"].asText()).isEqualTo("FAILED")
+        assertThat(body.has("totalCount")).isFalse()
+    }
+
+    @Test
+    fun `seat pagination is stable -- every seat appears exactly once across all pages`() {
+        val (tenantId, jobId) = runFixtureScan("seats-page")
+        val pageSize = 50
+        val seenIds = mutableSetOf<String>()
+        var page = 0
+        var totalCount = -1
+
+        while (true) {
+            val result = mockMvc.get("/api/v1/scans/$jobId/seats") {
+                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                param("page", page.toString())
+                param("size", pageSize.toString())
+            }.andExpect { status { isOk() } }.andReturn()
+
+            val body = objectMapper.readTree(result.response.contentAsString)
+            totalCount = body["totalCount"].asInt()
+            val ids = body["seats"].map { it["seatId"].asText() }
+            if (ids.isEmpty()) break
+            assertThat(seenIds).doesNotContainAnyElementsOf(ids)
+            seenIds += ids
+            page++
+        }
+
+        assertThat(totalCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(seenIds).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+    }
+
+    @Test
+    fun `tenant B gets 404 for tenant A's seat list`() {
+        val (_, jobId) = runFixtureScan("seats-cross-a")
+        val tenantB = tenants.create("C-seats-cross-b", "seats-cross-b.test")
+
+        mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+            .andExpect { status { isNotFound() } }
+    }
+}

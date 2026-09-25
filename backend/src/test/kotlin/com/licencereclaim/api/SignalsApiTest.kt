@@ -1,0 +1,195 @@
+package com.licencereclaim.api
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.api.dto.ScanCreateRequestDto
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.FakeGoogleWorkspaceClient
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleUser
+import com.licencereclaim.dormancy.DormancyEngine
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.SeatRepository
+import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.scan.RosterStage
+import com.licencereclaim.scan.ScanOrchestrator
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/** `GET /api/v1/seats/{id}/signals`: the per-report-date signal trail, and the never-fetched vs fetched-but-silent distinction. Shared setup and helpers: [ApiTestBase]. */
+class SignalsApiTest : ApiTestBase() {
+
+    @Test
+    fun `the signals endpoint returns this seat's own activity signals`() {
+        val (tenantId, jobId) = runFixtureScan("signals")
+        val dormantSeatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
+
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.jobId") { value(jobId.toString()) }
+                jsonPath("$.state") { value("DORMANT") }
+                jsonPath("$.sampledDates") { isNotEmpty() }
+            }.andReturn()
+
+        val sampledDates = objectMapper.readTree(result.response.contentAsString)["sampledDates"].toList()
+        val fetchedDate = sampledDates.first { it["fetched"].asBoolean() }
+        val fetchedSignals = fetchedDate["signals"].toList()
+        assertThat(fetchedSignals).isNotEmpty()
+        assertThat(fetchedSignals[0]["signalKey"].asText()).isNotBlank()
+    }
+
+    @Test
+    fun `tenant B gets 404 for tenant A's seat signals`() {
+        val (tenantId, _) = runFixtureScan("signals-cross-a")
+        val seatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
+        val tenantB = tenants.create("C-signals-cross-b", "signals-cross-b.test")
+
+        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `signals for an unknown seat id is 404`() {
+        val tenant = tenants.create("C-signals-unknown", "signals-unknown.test")
+        mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    /**
+     * The deliberate other half of the asymmetry above: [SeatController.signalsForSeat] 404s
+     * outright for the identical "seat exists, never scanned" case, because
+     * [com.licencereclaim.api.dto.SeatSignalsDto.jobId] is not nullable -- there is no verdict
+     * to describe without a job, so there is no empty-but-valid body this endpoint could
+     * return instead. Same seat-construction helper as the evidence test above; only the
+     * expected status differs, which is the entire point of asserting both.
+     */
+    @Test
+    fun `signals for a seat that exists but has never been scanned is 404, unlike the evidence endpoint`() {
+        val tenant = tenants.create("C-signals-no-scan", "signals-no-scan.test")
+        val seatId = seatWithNoScanHistory(tenant.id)
+
+        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    /**
+     * The point of the whole endpoint: a date the pipeline sampled but never actually fetched
+     * must never be mistaken for a fetched date that simply showed no interaction. The two
+     * cases are different SHAPES on the wire (empty `signals` vs. a populated one), not
+     * different values of one flag -- see [com.licencereclaim.api.dto.SampledDateDto]'s KDoc.
+     * Built the same way [ScanOrchestratorTest][com.licencereclaim.scan.ScanOrchestratorTest]'s
+     * and this file's own PARTIAL tests are -- a [FakeGoogleWorkspaceClient] whose
+     * `availableDates` drops one sample date, so every seat's report for that date comes back
+     * empty rather than missing outright.
+     *
+     * Targets a `bp-dormant-*` seat rather than `bs-dormant-*`: FixtureDomain gives Business
+     * Plus dormant seats no `accounts:last_login_time` or `gmail:timestamp_last_interaction`
+     * value at all (both null), so every *fetched* date for this seat is genuinely "report
+     * covered the seat, showed nothing" -- the exact case that must stay visually distinct
+     * from "never fetched". A `bs-dormant-*` seat's `accounts:last_login_time` carries a real
+     * (if stale) timestamp on every fetched date, which would not exercise that distinction.
+     *
+     * Task 19 fix round 2: this test's assertions are unchanged, but what they now verify
+     * changed underneath them -- `fetched` comes from `scan_job.fetched_dates`, persisted by
+     * [ScanOrchestrator][com.licencereclaim.scan.ScanOrchestrator] from the same
+     * [com.licencereclaim.scan.ReclamationResult] this PARTIAL run produces, not re-derived
+     * from [com.licencereclaim.scan.ReclamationCalculator.sampleDates] or inferred from
+     * `seat_activity` row presence.
+     */
+    @Test
+    fun `a sampled-but-unfetched date carries an empty signals list, not a fetched date with no activity`() {
+        seedPrices()
+        val tenant = tenants.create("C-signals-partial", "signals-partial.test")
+
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
+            FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
+        }
+        val missingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val available = FixtureDomain.sampleDates.toSet() - missingDate
+        val degraded = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = usageByDate, availableDates = available,
+        )
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+
+        val dormantSeatId = seatIdByEmailPrefix(tenant.id, "bp-dormant-")
+
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isOk() } }
+            .andReturn()
+
+        val sampledDates = objectMapper.readTree(result.response.contentAsString)["sampledDates"].toList()
+
+        // Oldest-to-newest ordering, asserted directly rather than assumed.
+        val reportDates = sampledDates.map { LocalDate.parse(it["reportDate"].asText()) }
+        assertThat(reportDates).isSorted()
+        assertThat(reportDates).contains(missingDate)
+
+        val unfetched = sampledDates.single { !it["fetched"].asBoolean() }
+        assertThat(unfetched["reportDate"].asText()).isEqualTo(missingDate.toString())
+        assertThat(unfetched["signals"].toList()).isEmpty()
+
+        val fetchedNoActivity = sampledDates.first { it["fetched"].asBoolean() }
+        val fetchedSignals = fetchedNoActivity["signals"].toList()
+        assertThat(fetchedSignals).isNotEmpty()
+        assertThat(fetchedSignals).allSatisfy { assertThat(it["lastActiveAt"].isNull).isTrue() }
+
+        // Guards against a sentinel signalKey ever standing in for "nothing was fetched" --
+        // every key anywhere in the response must be a real Reports API parameter name.
+        val realSignalKeys = ActivitySignalMapper.DEFAULT_SIGNALS.map { it.key }
+        val allSignalKeys = sampledDates.flatMap { it["signals"].toList() }.map { it["signalKey"].asText() }
+        assertThat(allSignalKeys).isNotEmpty()
+        assertThat(allSignalKeys).allMatch { it in realSignalKeys }
+    }
+
+    /**
+     * The other half of Task 19 fix round 2: a date the scan genuinely fetched, whose report
+     * simply said nothing about THIS seat (absent from that report's rows entirely, not merely
+     * showing null activity), must never be mistaken for a date the scan never fetched at all.
+     * Before persisting `scan_job.fetched_dates`, `fetched` was inferred from
+     * `seat_activity` row presence -- correct for a seat present-but-inactive, but wrong here:
+     * a `bs-unknown-*` seat is absent from every fixture report
+     * ([com.licencereclaim.google.FixtureDomain]'s `inReports = false`), so it has zero
+     * `seat_activity` rows for any date despite the job -- COMPLETE, nothing dropped -- having
+     * genuinely fetched all four. The old inference would have rendered every sampled date as
+     * `fetched = false` for this seat: a false statement about what the scan actually did.
+     */
+    @Test
+    fun `a seat absent from every report still renders fetched = true with an empty signals list`() {
+        val (tenantId, _) = runFixtureScan("signals-absent-seat")
+        val unknownSeatId = seatIdByEmailPrefix(tenantId, "bs-unknown-")
+
+        val result = mockMvc.get("/api/v1/seats/$unknownSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.state") { value("UNKNOWN") }
+            }.andReturn()
+
+        val sampledDates = objectMapper.readTree(result.response.contentAsString)["sampledDates"].toList()
+        assertThat(sampledDates).hasSize(FixtureDomain.sampleDates.size)
+        assertThat(sampledDates).allSatisfy {
+            assertThat(it["fetched"].asBoolean()).isTrue()
+            assertThat(it["signals"].toList()).isEmpty()
+        }
+    }
+}

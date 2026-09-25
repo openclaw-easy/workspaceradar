@@ -9,6 +9,29 @@ A dated record of what was done each day and why. For **where things stand now**
 
 **Tests:** frontend 192 → **199**; backend unchanged at 328. Both gates are green.
 
+### Split the API tests
+
+`ApiTest.kt` had grown to 1,167 lines and 49 tests. `STATUS.md` had flagged it for splitting
+since Batch 3, and its section comments no longer matched their contents. It's now **six files, one
+per endpoint** (`Scan`, `Savings`, `Seat`, `Evidence`, `Signals`, `Session`), over a shared
+`ApiTestBase` that holds the injected beans and the 12 helpers. Tests were assigned by **the
+endpoint each one calls**, not by where they happened to sit.
+
+- **Nothing lost, verified by JUnit rather than by source.** I saved the old file's reported
+  test names as a baseline. After the split, the new files report the identical set of 49
+  names, none lost or renamed, with 0 failures. The full backend check is still 328 tests.
+- **The splitter didn't parse Kotlin.** A first attempt that counted braces broke on an
+  apostrophe inside a backticked test name (`` `one seat's…` ``), reading it as a character
+  literal. The version used relies on structure instead: class members sit at 4-space indent
+  after a blank line. It asserts that every member holds exactly one `@Test` and that no `@Test`
+  falls outside a member.
+- **A false alarm about speed, resolved by measuring.** The first run took 6 minutes, against
+  roughly one remembered for the old file, which briefly contradicted the new KDoc's claim that
+  the six classes share one Spring context. The logs showed exactly one context started, and
+  the time was inside the tests. A fair A/B, with the old file temporarily restored and both
+  run warm under the same conditions, gave **old 42.0 s, new 22.4 s**. The slow runs were a cold
+  JVM and a freshly restarted Docker.
+
 ### Self-hosted fonts
 
 Every item on the tracked list needed a decision from you, so I went through the known gaps for

@@ -12,7 +12,7 @@ Everything below this section is reference. These three steps are the work.
 
 1. **Confirm the build is still green** — Docker Desktop must be running first:
    `cd backend && ./gradlew check` (328 tests, ~2 min) and `cd frontend && npx vitest run`
-   (192 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
+   (199 tests). Both were green on 2026-09-23. If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace

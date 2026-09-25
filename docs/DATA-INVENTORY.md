@@ -90,9 +90,11 @@ today.
   a Google host. (`http://evil.example` also appears in `api/ExportController.kt`, but only in a
   comment illustrating a CSV-injection payload, not in a request.) The only export is the
   admin's own CSV download (`api/ExportController.kt`).
-- **Fonts.** `frontend/index.html` loads IBM Plex from Google Fonts, so a visitor's browser
-  contacts Google's font servers. That's a disclosure item under EU interpretations of GDPR. It
-  can be removed by self-hosting the fonts.
+- **Fonts: self-hosted since 2026-09-25.** IBM Plex is served from the product's own origin
+  (`frontend/public/fonts/`, under the SIL Open Font License). Before that, every visitor's
+  browser contacted Google's font servers, sending their IP address, before agreeing to
+  anything, which EU courts treat as a disclosable transfer. `src/styles/fonts.test.ts` fails if
+  any third-party font host is referenced again.
 
 ---
 
@@ -104,4 +106,4 @@ today.
    no uninstall event to receive.
 2. **Hosting region is intended, not deployed.** CLAUDE.md says EU. Nothing is deployed yet, so
    nothing is hosted anywhere yet.
-3. **Third-party font loading** (§4). Small, but a real disclosure item.
+3. ~~**Third-party font loading**~~ **Closed 2026-09-25:** fonts are self-hosted (§4).

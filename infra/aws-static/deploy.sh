@@ -46,8 +46,16 @@ URL="$(out Url)"
 echo "==> Uploading the site to s3://$BUCKET"
 # Hashed assets never change under the same name: cache for a year.
 "${AWS[@]}" s3 sync "$FRONTEND/dist/" "s3://$BUCKET/" --delete \
-  --exclude index.html \
+  --exclude index.html --exclude "fonts/*" \
   --cache-control "public, max-age=31536000, immutable"
+# Fonts get their content type set explicitly rather than guessed from the extension: older AWS
+# CLI versions guess .woff2 as binary/octet-stream, and browsers are strict about font
+# responses. Not content-hashed, so a day's cache rather than a year's.
+"${AWS[@]}" s3 sync "$FRONTEND/dist/fonts/" "s3://$BUCKET/fonts/" --delete \
+  --exclude "*" --include "*.woff2" \
+  --content-type "font/woff2" --cache-control "public, max-age=86400"
+"${AWS[@]}" s3 cp "$FRONTEND/dist/fonts/OFL.txt" "s3://$BUCKET/fonts/OFL.txt" \
+  --content-type "text/plain; charset=utf-8"
 # index.html names the current hashed assets, so it must never be served stale.
 "${AWS[@]}" s3 cp "$FRONTEND/dist/index.html" "s3://$BUCKET/index.html" \
   --cache-control "no-cache" --content-type "text/html; charset=utf-8"

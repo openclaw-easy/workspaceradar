@@ -5,6 +5,41 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-25
+
+**Tests:** frontend 192 → **199**; backend unchanged at 328. Both gates are green.
+
+### Self-hosted fonts
+
+Every item on the tracked list needed a decision from you, so I went through the known gaps for
+anything that could be built. `DATA-INVENTORY.md` §4 had one: **the page loaded IBM Plex from
+Google Fonts**, so every visitor's browser sent its IP address to Google before agreeing to
+anything. EU courts treat that as a disclosable transfer (a German court fined a site for it in
+2022), and this product is EU-hosted and sold to EU admins.
+
+- **Ten WOFF2 files** in `frontend/public/fonts/`: Google's own latin and latin-ext subsets,
+  redistributed unmodified under the SIL Open Font License, which is included as `OFL.txt`
+  because the licence requires it. No npm package, following the project's no-new-dependencies
+  rule. Plex Sans is a variable font, so one file covers weights 400–600.
+- **latin-ext is included on purpose.** An EU product meets Polish *ł*, Czech *ř* and Hungarian
+  *ő* in org-unit names. `unicode-range` means it's only downloaded when a page uses one of
+  those characters.
+- **Verified against the running jar, not just the build:** each file is served as
+  `font/woff2` with byte counts matching, and the page title confirmed it was our app.
+- **`fonts.test.ts` guards four ways self-hosting can silently break:** a pasted third-party
+  `<link>`, a rule pointing at a missing file, a file shipped that nothing uses, and the licence
+  going missing. Each was mutated and each was caught.
+- **`deploy.sh` now sets the fonts' content type explicitly** instead of letting `aws s3 sync`
+  guess it, because older CLI versions guess `.woff2` wrong. **This part isn't verified in AWS**:
+  the stack was torn down at your request, and redeploying just to check would have cost money.
+  It will be checked on the next deploy.
+
+My own assertion guard stopped one edit before it was written: my new HTML comment contained
+the hostname I was checking for. The comments were reworded, which let the permanent test forbid
+the hostname entirely rather than only in `<link>` tags.
+
+---
+
 ## 2026-09-24
 
 **Starting point:** `604147a`, where the dashboard counts the seats a last-login tool would get

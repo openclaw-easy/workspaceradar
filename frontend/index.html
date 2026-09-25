@@ -36,15 +36,16 @@
     <script>document.documentElement.classList.add("js");</script>
     <style>.js .static-landing { display: none; }</style>
 
-    <!-- IBM Plex Sans (everything but figures) and IBM Plex Serif (figures only, tabular
-         numerals) -- see the design system: "Two faces from one superfamily". `display=swap`
-         so text renders in a fallback face immediately rather than staying invisible while the
-         webfont loads. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- IBM Plex is self-hosted (src/styles/fonts.css, files in public/fonts/). It used to load
+         from Google Fonts, which made every visitor's browser contact Google before they had
+         agreed to anything -- a GDPR disclosure item for an EU product. Only the one file every
+         page needs is preloaded; the rest arrive on demand via unicode-range. -->
     <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Serif:wght@400;500;600&display=swap"
+      rel="preload"
+      href="/fonts/ibm-plex-sans-normal-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
     />
   </head>
   <body>

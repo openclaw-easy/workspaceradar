@@ -63,6 +63,8 @@ const SCOPES = [
   "See your users and which org unit they sit in",
   "See which Workspace apps each user has actually used",
   "See which licence each user holds",
+  // The Gemini activity log: when each person used Gemini, never what they asked it.
+  "See whether people holding a paid Gemini add-on used Gemini in Workspace apps",
 ];
 
 function Connect(): ReactNode {

@@ -9,6 +9,30 @@ A dated record of what was done each day and why. For **where things stand now**
 
 **Tests:** frontend 192 → 199 → **197** (two token tests retired with the CSS they guarded); backend unchanged at 328. Both gates are green.
 
+### Growth feature 1: AI seat utilisation (branch `growth-features`)
+
+**Tests:** backend 328 → **358**, frontend 197 → **216**. Both gates green (backend 98.5% line /
+85.2% branch; frontend 97.4% statements).
+
+- **Research correction.** AI add-ons are separate Licensing products (`101047` Gemini,
+  `101068` Gemini Business), not SKUs under `Google-Apps`. Two web summaries of Google's
+  product table disagreed, so the raw HTML was parsed instead.
+- **New scope:** `admin.reports.audit.readonly`, for the `gemini_in_workspace_apps` activity log.
+  Google's docs don't say whether it is sensitive or restricted. **Check this in the GCP console
+  before launch** (Rule 1). Existing tenants must re-consent. Until they do, their AI seats show
+  as *not judged*, with a reconnect prompt.
+- **Isolation.** The AI stage runs after the licence scan inside its own try/catch. A test makes
+  the stage throw and asserts the scan is still COMPLETE and the figure is still 916.90 EUR.
+- **Mutation checks:**
+  - 4 on the engine, 3 on the HTTP client, 5 on the stage/controller/orchestrator and 5 on the
+    screen: all caught.
+  - The HTTP test hung under one mutation (an extra request to an empty MockWebServer queue).
+    Fixed with `QueueDispatcher.setFailFast(true)`.
+- **Evidence test changed on purpose:** `licensing` is now two calls (core + AI listing), so the
+  whole-job evidence test counts by endpoint.
+- **Mobile:** the four-item nav overflowed a 390px phone by 25px. Nav padding is tighter below
+  `sm`, and the AI table scrolls inside its own frame.
+
 ### The frontend, rebuilt on MUI
 
 At your request, every screen now uses **MUI v9**: the landing page, app shell, dashboard,

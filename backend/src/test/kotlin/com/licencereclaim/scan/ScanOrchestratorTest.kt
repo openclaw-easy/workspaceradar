@@ -49,6 +49,7 @@ class ScanOrchestratorTest(
     @Autowired val objectMapper: ObjectMapper,
     @Autowired val jdbc: JdbcClient,
     @Autowired val failures: ScanFailureWriter,
+    @Autowired val aiSeatStage: AiSeatStage,
 ) : PostgresTestBase() {
 
     // @SpyBean rather than @Autowired -- forced to throw in the failJob tests below, the same
@@ -348,7 +349,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
-            failures,
+            failures, aiSeatStage,
         )
 
         val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
@@ -373,7 +374,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
-            failures,
+            failures, aiSeatStage,
         )
 
         val job = orchestratorWithRejectingExecutor.start(

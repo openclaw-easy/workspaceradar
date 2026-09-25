@@ -245,6 +245,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      */
     @Transactional
     fun deleteResults(tenantId: UUID, jobId: UUID) {
+        // The AI seat view is a result of the scan too: a FAILED job must not keep one behind it.
+        jdbc.sql("delete from ai_seat where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
+        jdbc.sql("delete from ai_scan where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).update()
         jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
         jdbc.sql("delete from dormancy_verdict where tenant_id = ? and scan_job_id = ?")

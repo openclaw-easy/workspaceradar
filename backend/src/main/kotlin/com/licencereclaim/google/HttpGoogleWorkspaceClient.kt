@@ -105,6 +105,97 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    override fun listAiAddOnAssignments(): AiAddOnListing =
+        try {
+            val assignments = mutableListOf<LicenceAssignment>()
+            for (productId in AI_ADD_ON_PRODUCT_IDS) {
+                var pageToken: String? = null
+                while (true) {
+                    val url = buildString {
+                        append("$licensingBaseUrl/apps/licensing/v1/product/$productId/users?customerId=$customerId&maxResults=100")
+                        if (pageToken != null) append("&pageToken=$pageToken")
+                    }
+                    val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
+                    val body = when (val r = fetchOptional("licensing", "aiAddOns.listForProduct", requestParams, url)) {
+                        is Optional.Unavailable -> return AiAddOnListing(emptyList(), fetched = false, unavailableReason = r.reason)
+                        is Optional.Body -> r.body
+                    }
+                    val page = parsePage("licensing.aiAddOns.listForProduct", body, "items", ::parseLicenceAssignment)
+                    assignments += page.items
+                    pageToken = page.nextPageToken
+                    if (pageToken == null) break
+                }
+            }
+            AiAddOnListing(assignments, fetched = true)
+        } catch (e: RetryableGoogleException) {
+            AiAddOnListing(emptyList(), fetched = false, unavailableReason = "TRANSIENT_ERROR")
+        } catch (e: PermanentGoogleException) {
+            AiAddOnListing(emptyList(), fetched = false, unavailableReason = "UNREADABLE_RESPONSE")
+        }
+
+    override fun getGeminiActivity(start: Instant, end: Instant): GeminiActivity {
+        fun unavailable(reason: String) =
+            GeminiActivity(emptyMap(), fetched = false, windowStart = start, windowEnd = end, unavailableReason = reason)
+        return try {
+            val counts = mutableMapOf<String, Int>()
+            val latest = mutableMapOf<String, Instant>()
+            var pageToken: String? = null
+            while (true) {
+                val url = buildString {
+                    append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/gemini_in_workspace_apps")
+                    append("?startTime=$start&endTime=$end&maxResults=1000")
+                    if (pageToken != null) append("&pageToken=$pageToken")
+                }
+                val requestParams = requestParamsOf("startTime" to start.toString(), "endTime" to end.toString(), "pageToken" to pageToken)
+                // Any page that cannot be read makes the WHOLE result unavailable. Returning the
+                // pages read so far as "fetched" would turn a partial log into confident
+                // "no activity" verdicts for everyone on the missing pages.
+                val body = when (val r = fetchOptional("reports", "activities.list gemini_in_workspace_apps", requestParams, url)) {
+                    is Optional.Unavailable -> return unavailable(r.reason)
+                    is Optional.Body -> r.body
+                }
+                val page = parsePage("reports.activities.list", body, "items", ::parseActivityItem)
+                for (item in page.items) {
+                    val email = item.email ?: continue
+                    counts[email] = (counts[email] ?: 0) + item.eventCount
+                    latest[email] = maxOf(latest[email] ?: item.time, item.time)
+                }
+                pageToken = page.nextPageToken
+                if (pageToken == null) break
+            }
+            GeminiActivity(
+                counts.mapValues { (email, n) -> GeminiUserActivity(n, latest.getValue(email)) },
+                fetched = true,
+                windowStart = start,
+                windowEnd = end,
+            )
+        } catch (e: RetryableGoogleException) {
+            unavailable("TRANSIENT_ERROR")
+        } catch (e: PermanentGoogleException) {
+            unavailable("UNREADABLE_RESPONSE")
+        }
+    }
+
+    /** A read the product can do without. 2xx is a body; 429/5xx is retried; any other status
+     *  is reported as unavailable -- never thrown, and never mistaken for an empty result. */
+    private sealed interface Optional {
+        data class Body(val body: String) : Optional
+        data class Unavailable(val reason: String) : Optional
+    }
+
+    private fun fetchOptional(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): Optional =
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs) {
+            val raw = performGet(url)
+            recordRaw(api, endpoint, requestParams, raw)
+            when {
+                raw.status in 200..299 -> Optional.Body(raw.body)
+                raw.status == 429 || raw.status >= 500 ->
+                    throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}")
+                raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
+                else -> Optional.Unavailable("HTTP_${raw.status}")
+            }
+        }
+
     // ---- HTTP + retry plumbing ----
 
     private fun fetch(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): String =
@@ -274,6 +365,16 @@ class HttpGoogleWorkspaceClient(
         return UsageReportRow(userId, params)
     }
 
+    private data class ActivityItem(val email: String?, val time: Instant, val eventCount: Int)
+
+    private fun parseActivityItem(node: JsonNode): ActivityItem =
+        ActivityItem(
+            email = node["actor"]?.get("email").textOrNull()?.lowercase(),
+            time = Instant.parse(node["id"]["time"].asText()),
+            // One activity record can carry several events; an item with none still records use.
+            eventCount = node["events"]?.takeIf { it.isArray }?.size()?.coerceAtLeast(1) ?: 1,
+        )
+
     private fun JsonNode?.textOrNull(): String? = this?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
 
     companion object {
@@ -286,6 +387,17 @@ class HttpGoogleWorkspaceClient(
          * "per product", not because there is a second product id to add here.
          */
         private val WORKSPACE_PRODUCT_IDS = listOf("Google-Apps")
+
+        /**
+         * Paid AI add-ons are NOT Workspace editions: they live under their own products in the
+         * Licensing API (read from Google's product table, 2026-09-25) -- `101047` "Gemini"
+         * (SKUs incl. `1010470009` AI Expanded Access, Gemini Meet, Gemini Security) and
+         * `101068` "Gemini Business". They are read by [listAiAddOnAssignments], separately
+         * from the core licences, so they can never alter the licence scan or its figure. AI
+         * seats are identified by product, and shown by Google's own `skuName`, rather than by
+         * a SKU table maintained here that could go stale.
+         */
+        val AI_ADD_ON_PRODUCT_IDS = listOf("101047", "101068")
 
         /** Real Google hosts -- the defaults every production caller gets. Exposed so
          *  [com.licencereclaim.scan.ScanOrchestrator.buildHttpClient] can fall back to the

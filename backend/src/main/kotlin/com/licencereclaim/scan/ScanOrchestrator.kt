@@ -72,6 +72,7 @@ class ScanOrchestrator(
     private val dormancy: DormancyStage,
     @Qualifier(AsyncConfig.BEAN_NAME) private val executor: TaskExecutor,
     private val failures: ScanFailureWriter,
+    private val aiSeats: AiSeatStage,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -220,6 +221,18 @@ class ScanOrchestrator(
             // later write from here was a bug: it left a window where a request could observe
             // committed verdicts sitting behind still-null date columns.
             val result = dormancy.run(tenant, job, recording, today, rosterResult.roster)
+
+            // The AI seat view is independent of the licence scan and must never be able to
+            // fail it or move its figure: its own failure is recorded as "could not check" and
+            // the scan carries on to COMPLETE/PARTIAL exactly as before. Runs before
+            // markFinished, so a finished scan always has an AI outcome recorded -- the AI view
+            // never has to guess whether it is still pending.
+            try {
+                aiSeats.run(tenant, job, recording, today, rosterResult.roster)
+            } catch (e: Exception) {
+                log.warn("AI seat view for scan {} tenant {} could not be built", job.id, tenant.id, e)
+                runCatching { aiSeats.recordUnavailable(tenant, job, "AI_STAGE_ERROR") }
+            }
 
             // COMPLETE requires every sampled date to have actually been fetched; any
             // shortfall is PARTIAL, never silently promoted to COMPLETE. This is exactly the

@@ -2,6 +2,7 @@ package com.licencereclaim.google
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.persistence.EvidenceRepository
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -60,6 +61,19 @@ class RecordingGoogleWorkspaceClient(
                 record(
                     "reports", "userUsageReport.get",
                     mapOf("date" to date.toString(), "parameters" to parameters), it,
+                )
+            }
+
+    override fun listAiAddOnAssignments(): AiAddOnListing =
+        delegate.listAiAddOnAssignments()
+            .also { record("licensing", "aiAddOns.listForProduct", emptyMap<String, Any>(), it) }
+
+    override fun getGeminiActivity(start: Instant, end: Instant): GeminiActivity =
+        delegate.getGeminiActivity(start, end)
+            .also {
+                record(
+                    "reports", "activities.list gemini_in_workspace_apps",
+                    mapOf("startTime" to start.toString(), "endTime" to end.toString()), it,
                 )
             }
 

@@ -77,3 +77,7 @@ export function lastLoginMisleadingNote(count: number): string {
     `alone would have told you to reclaim ${them}.`
   );
 }
+
+/** AI seats: what the Gemini activity log covers. Shown wherever a no-activity count is. */
+export const AI_COVERAGE_NOTE =
+  "Google's Gemini activity log covers Gemini inside Gmail, Docs, Sheets, Slides, Meet and the other Workspace apps. It does not cover the standalone Gemini app, so someone with no activity here may still be using Gemini there.";

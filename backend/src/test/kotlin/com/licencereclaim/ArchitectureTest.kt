@@ -74,7 +74,7 @@ class ArchitectureTest {
     }
 
     /**
-     * The decision engines (dormancy, pricing, savings) and the money type are pure functions
+     * The decision engines (dormancy, pricing, savings, ai) and the money type are pure functions
      * of their inputs -- no I/O, no ambient clock, no Spring annotations. That purity is what
      * lets them be tested exhaustively with no database, no network and no Spring context.
      * `EngineConfig` wires them as beans for stages that need them injected, precisely so this
@@ -88,7 +88,8 @@ class ArchitectureTest {
     fun `the decision engines stay free of framework annotations`() {
         val engineSources = mainSources.filter {
             it.path.contains("/dormancy/") || it.path.contains("/pricing/") ||
-                it.path.contains("/savings/") || it.path.contains("/money/")
+                it.path.contains("/savings/") || it.path.contains("/money/") ||
+                it.path.contains("/ai/")
         }
         assertThat(engineSources).describedAs("engine source scan").isNotEmpty()
         val offenders = engineSources.filter { "org.springframework" in it.readText() }

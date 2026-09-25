@@ -1,5 +1,6 @@
 package com.licencereclaim.config
 
+import com.licencereclaim.ai.AiSeatEngine
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.pricing.PricingEngine
@@ -19,4 +20,5 @@ class EngineConfig {
     @Bean fun dormancyEngine() = DormancyEngine()
     @Bean fun savingsEngine() = SavingsEngine()
     @Bean fun activitySignalMapper() = ActivitySignalMapper()
+    @Bean fun aiSeatEngine() = AiSeatEngine()
 }

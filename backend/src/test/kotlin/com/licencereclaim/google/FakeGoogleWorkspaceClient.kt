@@ -1,5 +1,6 @@
 package com.licencereclaim.google
 
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -11,6 +12,13 @@ class FakeGoogleWorkspaceClient(
     private val licences: List<LicenceAssignment>,
     private val usageByDate: Map<LocalDate, List<UsageReportRow>>,
     private val availableDates: Set<LocalDate> = usageByDate.keys,
+    /** Paid AI add-on assignments. Defaults to a successfully read, empty listing -- a domain
+     *  with no AI product -- so every existing construction keeps its meaning. */
+    private val aiAddOns: AiAddOnListing = AiAddOnListing(emptyList(), fetched = true),
+    /** Gemini-in-Workspace-apps events as (user email, time). */
+    private val geminiEvents: List<Pair<String, Instant>> = emptyList(),
+    /** False simulates a tenant who has not granted the activity-report permission. */
+    private val geminiActivityAvailable: Boolean = true,
 ) : GoogleWorkspaceClient {
 
     val requestedDates: MutableList<LocalDate> = mutableListOf()
@@ -26,5 +34,18 @@ class FakeGoogleWorkspaceClient(
             UsageReportRow(row.userId, row.parameters.filterKeys { it in parameters })
         }
         return UsageReport(date, rows)
+    }
+
+    override fun listAiAddOnAssignments(): AiAddOnListing = aiAddOns
+
+    override fun getGeminiActivity(start: Instant, end: Instant): GeminiActivity {
+        if (!geminiActivityAvailable) {
+            return GeminiActivity(emptyMap(), fetched = false, windowStart = start, windowEnd = end, unavailableReason = "PERMISSION_DENIED")
+        }
+        val byUser = geminiEvents
+            .filter { (_, at) -> !at.isBefore(start) && at.isBefore(end) }
+            .groupBy({ it.first.lowercase() }, { it.second })
+            .mapValues { (_, times) -> GeminiUserActivity(times.size, times.max()) }
+        return GeminiActivity(byUser, fetched = true, windowStart = start, windowEnd = end)
     }
 }

@@ -29,6 +29,8 @@ import type { SeatsFilterValue } from "./screens/Seats";
 const Dashboard = lazy(() => import("./screens/Dashboard"));
 const Seats = lazy(() => import("./screens/Seats"));
 const Settings = lazy(() => import("./screens/Settings"));
+const AiSeats = lazy(() => import("./screens/AiSeats"));
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
@@ -54,7 +56,7 @@ type SessionState =
   | { kind: "unauthenticated" }
   | { kind: "authenticated"; session: SessionDto };
 
-type View = "dashboard" | "seats" | "settings";
+type View = "dashboard" | "seats" | "ai" | "settings";
 
 function App() {
   const [state, setState] = useState<SessionState>({ kind: "loading" });
@@ -151,6 +153,7 @@ function App() {
         setView("seats");
       },
     },
+    { view: "ai", label: "AI seats", icon: <AutoAwesomeRoundedIcon />, onClick: () => setView("ai") },
     { view: "settings", label: "Settings", icon: <SettingsRoundedIcon />, onClick: () => setView("settings") },
   ];
 
@@ -178,7 +181,7 @@ function App() {
       </Link>
       <AppBar position="sticky">
         <Container maxWidth="lg">
-          <Toolbar disableGutters sx={{ gap: 2, minHeight: { xs: 60, md: 68 } }}>
+          <Toolbar disableGutters sx={{ gap: { xs: 1, sm: 2 }, minHeight: { xs: 60, md: 68 } }}>
             <Stack direction="row" spacing={1.25} sx={{ alignItems: "center", mr: { md: 3 } }}>
               <Box
                 aria-hidden
@@ -202,7 +205,7 @@ function App() {
             {/* Buttons with aria-current, not MUI Tabs: these switch the page, so they are
                 navigation, and aria-current="page" is how navigation announces where you are.
                 Tabs would announce "tab, selected" -- the semantics of a widget, not a site. */}
-            <Box component="nav" aria-label="Main" sx={{ display: "flex", gap: 0.5, flexGrow: 1 }}>
+            <Box component="nav" aria-label="Main" sx={{ display: "flex", gap: { xs: 0, sm: 0.5 }, flexGrow: 1 }}>
               {navItems.map((item) => {
                 const current = view === item.view;
                 return (
@@ -214,6 +217,11 @@ function App() {
                     startIcon={item.icon}
                     sx={{
                       color: current ? "primary.main" : "text.secondary",
+                      // Four items must fit a 390px phone beside the logo without the bar
+                      // scrolling sideways: tighter padding and no wrapping below `sm`.
+                      minWidth: 0,
+                      px: { xs: 1, sm: 2 },
+                      whiteSpace: "nowrap",
                       bgcolor: current ? "brand.soft" : "transparent",
                       "& .MuiButton-startIcon": { display: { xs: "none", sm: "inherit" } },
                       "&:hover": { bgcolor: "brand.soft" },
@@ -251,6 +259,7 @@ function App() {
             {view === "seats" && (
               <Seats jobId={jobId} sessionCurrency={state.session.currency} initialFilter={seatsFilter} />
             )}
+            {view === "ai" && <AiSeats jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
             {view === "settings" && (
               <Settings session={state.session} jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />
             )}

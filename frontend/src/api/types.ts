@@ -282,3 +282,49 @@ export interface DisconnectResultDto {
   revokedAtGoogle: boolean;
   dataDeleted: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// AiSeatsDto.kt
+// ---------------------------------------------------------------------------
+
+/** Whether there is an AI seat view to show, and if not, why -- see `AiViewState` in Kotlin. */
+export type AiViewState = "PENDING" | "NOT_RECORDED" | "UNAVAILABLE" | "READY";
+
+export type AiSeatVerdict = "IN_USE" | "NO_ACTIVITY_IN_APPS" | "NOT_JUDGED";
+
+export type AiNotJudgedReason = "ACTIVITY_UNAVAILABLE" | "ACCOUNT_TOO_NEW";
+
+export interface AiSeatDto {
+  seatId: string;
+  primaryEmail: string;
+  skuId: string;
+  skuName: string;
+  verdict: AiSeatVerdict;
+  notJudgedReason: AiNotJudgedReason | null;
+  /** Null when the activity log was not read: unknown, not zero. */
+  geminiEventCount: number | null;
+  lastGeminiActivityAt: string | null;
+  /** Null when unpriced -- AI add-ons have no published list price (Rule 3). */
+  monthlyCost: Money | null;
+  provenance: PriceProvenance;
+}
+
+/** `GET /api/v1/scans/{id}/ai-seats`. */
+export interface AiSeatsDto {
+  jobId: string;
+  status: ScanStatus;
+  state: AiViewState;
+  unavailableReason: string | null;
+  activityFetched: boolean | null;
+  activityUnavailableReason: string | null;
+  windowStart: string | null;
+  windowEnd: string | null;
+  windowDegraded: boolean;
+  seatCount: number;
+  inUseCount: number;
+  noActivityCount: number;
+  notJudgedCount: number;
+  noActivityMonthlyCost: Money | null;
+  noActivityUnpricedCount: number;
+  seats: AiSeatDto[];
+}

@@ -48,6 +48,7 @@ class EvidenceApiTest : ApiTestBase() {
         val pageSize = 2
         val seenIds = mutableSetOf<String>()
         val seenApis = mutableListOf<String>()
+        val seenEndpoints = mutableListOf<String>()
         var page = 0
         var totalCount = -1
 
@@ -69,17 +70,22 @@ class EvidenceApiTest : ApiTestBase() {
             val ids = rows.map { it["id"].asText() }
             assertThat(seenIds).doesNotContainAnyElementsOf(ids)
             seenIds += ids
-            rows.forEach { seenApis += it["api"].asText() }
+            rows.forEach { seenApis += it["api"].asText(); seenEndpoints += it["endpoint"].asText() }
             page++
         }
 
-        // "directory" and "licensing" are each a single, unpaginated call in the fake client;
-        // "reports" appears at least once per sampled date -- SnapshotDateResolver's own probe
+        // users.list and each licensing listing (the core Google-Apps one and the separate AI
+        // add-on one) are a single, unpaginated call in the fake client, so they are counted by
+        // endpoint -- "licensing" as an api now covers both. The fixture holds no AI add-on, so
+        // the Gemini activity log is never read. "reports" appears at least once per sampled date -- SnapshotDateResolver's own probe
         // calls (also recorded, also "reports") mean it can legitimately be more than that, so
         // this asserts a floor, not an exact count.
         assertThat(seenApis.toSet()).containsExactlyInAnyOrder("directory", "licensing", "reports")
         assertThat(seenApis.count { it == "directory" }).isEqualTo(1)
-        assertThat(seenApis.count { it == "licensing" }).isEqualTo(1)
+        assertThat(seenEndpoints.count { it == "licenseAssignments.listForProduct" }).isEqualTo(1)
+        assertThat(seenEndpoints.count { it == "aiAddOns.listForProduct" }).isEqualTo(1)
+        assertThat(seenApis.count { it == "licensing" }).isEqualTo(2)
+        assertThat(seenEndpoints).doesNotContain("activities.list gemini_in_workspace_apps")
         assertThat(seenApis.count { it == "reports" }).isGreaterThanOrEqualTo(FixtureDomain.sampleDates.size)
         assertThat(seenIds).hasSize(totalCount)
     }

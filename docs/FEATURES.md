@@ -180,7 +180,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
 
 | # | Feature | Status | In one line |
 |---|---|---|---|
-| 1 | AI seat utilisation | **TODO** | Who holds a paid AI add-on (~$20/user/month since 2026-03-01) and whether they use Gemini |
+| 1 | AI seat utilisation | **DONE** 2026-09-25 | Who holds a paid AI add-on (~$20/user/month since 2026-03-01) and whether they use Gemini |
 | 2 | Continuous monitoring and history | **TODO** | Scheduled rescans, what changed since the last scan, and licences released since joining |
 | 3 | Renewal planner | **TODO** | For annual-plan tenants: days to renewal and which seats to release first |
 | 4 | Security hygiene | **TODO** | 2SV, admin roles, third-party apps and password strength, from data we already read |
@@ -190,14 +190,16 @@ now, for the recorded reason; revisit only if that reason stops being true.
 | 8 | Automated licence removal / offboarding | **RECONSIDERING** | Needs write scopes and breaks Rule 8; crowded territory |
 | 9 | Other SaaS platforms (Microsoft 365, Slack, …) | **RECONSIDERING** | A different company; dilutes the Workspace Marketplace position |
 
-### 1. AI seat utilisation — TODO
+### 1. AI seat utilisation — DONE 2026-09-25
 
 - **Delivers:** every seat holding a paid AI add-on, and whether that person used Gemini in
   Workspace apps within the window, joined to the add-on's cost. The same verdict discipline as
   licence dormancy: *no recorded Gemini activity* is only claimed when the activity log was
   actually fetched for the window; if it was not, the seat is **UNKNOWN**, never "unused".
-- **Data:** add-on holders come from the Licensing API we already read (AI add-on SKUs are listed
-  under product `Google-Apps`). Activity comes from the Reports API **activity** log
+- **Data:** add-on holders come from the Licensing API we already read, but AI add-ons are
+  **their own products**, not SKUs under `Google-Apps`: product `101047` ("Gemini", incl. SKU
+  `1010470009` AI Expanded Access) and `101068` ("Gemini Business"). Confirmed from Google's raw
+  product/SKU table on 2026-09-25; summaries of that page disagreed with each other. Activity comes from the Reports API **activity** log
   `gemini_in_workspace_apps` (available from 2025-06-20, 180-day rolling history).
 - **Cost:** one new OAuth scope, `admin.reports.audit.readonly`. Its classification must be
   confirmed as **sensitive, not restricted** in the Google Cloud console before launch (Rule 1).
@@ -208,6 +210,15 @@ now, for the recorded reason; revisit only if that reason stops being true.
   in Workspace apps", never "unused".
 - **Acceptance:** no false "unused" when the log was not fetched; the claim's wording is limited
   to what the log covers; costs follow the same provenance rules as licences (Rule 3).
+- **As built:** `ai/AiSeatEngine.kt` (pure verdicts: `IN_USE` / `NO_ACTIVITY_IN_APPS` /
+  `NOT_JUDGED` with reason `ACTIVITY_UNAVAILABLE` or `ACCOUNT_TOO_NEW`), `scan/AiSeatStage.kt`
+  (runs after the licence scan inside its own try/catch, so it can never fail a scan or move the
+  savings figure), tables `ai_scan` / `ai_seat` (`V2__ai_seats.sql`), endpoint
+  `GET /api/v1/scans/{id}/ai-seats` with four view states (`PENDING`, `NOT_RECORDED`,
+  `UNAVAILABLE`, `READY`), and the **AI seats** screen. The activity log is only requested when
+  someone holds an add-on. AI add-ons have no published list price, so they stay `UNPRICED`
+  until the admin declares a rate in Settings. The no-activity cost is its own figure and is
+  never added to licence savings.
 
 ### 2. Continuous monitoring and history — TODO
 

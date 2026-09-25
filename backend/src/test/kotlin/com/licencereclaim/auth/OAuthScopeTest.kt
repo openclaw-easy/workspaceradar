@@ -12,10 +12,14 @@ import org.junit.jupiter.api.Test
 class OAuthScopeTest {
 
     @Test
-    fun `requests exactly the six sensitive scopes and no restricted scope`() {
+    // Six became seven on 2026-09-25: admin.reports.audit.readonly, for the AI seat view, whose
+    // Gemini activity log is an activity report the usage scope cannot read. Changing this list
+    // is meant to be a visible decision, which is why it is pinned here rather than inferred.
+    fun `requests exactly the seven read-only scopes and no restricted scope`() {
         assertThat(GoogleOAuthService.SCOPES).containsExactlyInAnyOrder(
             "https://www.googleapis.com/auth/admin.directory.user.readonly",
             "https://www.googleapis.com/auth/admin.reports.usage.readonly",
+            "https://www.googleapis.com/auth/admin.reports.audit.readonly",
             "https://www.googleapis.com/auth/apps.licensing",
             "openid", "email", "profile",
         )

@@ -36,7 +36,7 @@ pipeline with its REST surface, and the six frontend screens. The backend boots 
 the frontend builds and serves, and the whole path — session → scan → two-stage paint → seats →
 evidence drawer → CSV — has been driven end to end against the fixture domain. Coverage is
 **enforced** by both builds at 80% (backend 98.81% lines / 285 tests, frontend 99.45% lines /
-156 tests), both re-confirmed on the merged tree on 2026-09-23. The OAuth authorize redirect carries exactly six sensitive scopes and **zero
+156 tests), both re-confirmed on the merged tree on 2026-09-23. The OAuth authorize redirect carried exactly six sensitive scopes (seven since 2026-09-25: `admin.reports.audit.readonly` for AI seats, classification still to confirm in the GCP console) and **zero
 restricted scopes**, verified on the wire, which is what keeps annual CASA cost at zero.
 
 **What is NOT done is the thing that gates launch, and it is research, not engineering:**

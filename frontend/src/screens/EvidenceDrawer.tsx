@@ -24,18 +24,33 @@
  * back into one sentinel here, at the very last step, is exactly the failure this file exists to
  * prevent (see `SampledDateDto`'s own KDoc in `../api/types.ts`).
  *
- * Built as a real dialog: `role="dialog"`, `aria-modal`, a hand-rolled focus trap (no library,
- * per the batch's CSS/dependency convention), Escape to close, and focus restored to whichever
- * element triggered the open (captured as `document.activeElement` at mount) when it closes.
+ * Built as a real dialog on MUI's `Drawer` (since the 2026-09-25 migration; it was a hand-rolled
+ * trap before): `role="dialog"`, `aria-modal` and the heading as its label are set on the panel
+ * itself, and the Drawer supplies the focus trap, Escape to close, and focus returned to whatever
+ * opened it. `EvidenceDrawer.test.tsx` asserts the exact landing element in both Tab directions,
+ * so the swap is checked, not assumed.
  *
  * Rule 8 (CLAUDE.md, "we read; we do not delete"): nothing here offers to remove, suspend, or
  * act on the seat -- the only control is Close.
  */
-import { useEffect, useRef, useState } from "react";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
+import {
+  Alert,
+  Box,
+  Chip,
+  Divider,
+  Drawer,
+  IconButton,
+  LinearProgress,
+  Link,
+  Stack,
+  Typography,
+} from "@mui/material";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { Confidence, DormancyState, JobEvidenceDto, SeatSignalsDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
-import "./EvidenceDrawer.css";
 
 export interface EvidenceDrawerProps {
   seatId: string;
@@ -55,11 +70,6 @@ const CONFIDENCE_NOTE: Record<Confidence, string> = {
   DEGRADED: " (degraded confidence — some reports were missing)",
 };
 
-/** Elements a hand-rolled focus trap will cycle between. The dialog container itself carries
- *  `tabIndex={-1}` so it is programmatically focusable (a fallback when nothing inside is) but
- *  never appears in this list, which is exactly why it is excluded here. */
-const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 type LoadState<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error" };
 
 function evidenceBundleUrl(seatId: string, scope: "seat" | "job" = "seat"): string {
@@ -67,20 +77,12 @@ function evidenceBundleUrl(seatId: string, scope: "seat" | "job" = "seat"): stri
 }
 
 function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-
   const [signalsState, setSignalsState] = useState<LoadState<SeatSignalsDto>>({ kind: "loading" });
   const [evidenceState, setEvidenceState] = useState<LoadState<JobEvidenceDto>>({ kind: "loading" });
 
   useEffect(() => {
-    // No eager `setSignalsState({ kind: "loading" })` here -- same convention `Seats.tsx` uses
-    // for its own fetch effect (its doc comment explains why): state only ever changes from
-    // inside the async continuation below, never synchronously at the top of the effect, which
-    // would otherwise fire a second render before the fetch has even started. `seatId` does not
-    // change under a mounted `EvidenceDrawer` in practice (the backdrop blocks reaching another
-    // row while it is open), so the initial `"loading"` state already covers this effect's one
-    // real run.
+    // State only ever changes from inside the async continuation below, never synchronously at
+    // the top of the effect, which would fire a second render before the fetch has even started.
     let cancelled = false;
     fetchJson<SeatSignalsDto>(`/api/v1/seats/${seatId}/signals`).then((result) => {
       if (cancelled) return;
@@ -96,7 +98,6 @@ function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
   }, [seatId]);
 
   useEffect(() => {
-    // Same reasoning as the signals effect above: no eager reset to `"loading"`.
     let cancelled = false;
     fetchJson<JobEvidenceDto>(evidenceBundleUrl(seatId)).then((result) => {
       if (cancelled) return;
@@ -111,179 +112,204 @@ function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
     };
   }, [seatId]);
 
-  // Focus management: capture whatever had focus immediately before this dialog mounted (the
-  // triggering seat row, in the real app), move focus into the dialog, and hand it back on
-  // unmount. This runs once per mount, not per seatId, because the drawer only ever changes
-  // seatId by being unmounted and remounted by its parent (the backdrop blocks reaching another
-  // row while open).
-  useEffect(() => {
-    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const dialog = dialogRef.current;
-    const firstFocusable = dialog?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-    (firstFocusable ?? dialog)?.focus();
-
-    return () => {
-      previousFocusRef.current?.focus();
-    };
-    // Intentionally mount/unmount-only: this is the drawer's open/close lifecycle, not tied to
-    // `seatId` re-fetches above.
-  }, []);
-
-  // Escape-to-close and the focus trap itself. Re-queries focusable descendants on every
-  // keypress rather than caching them once, because the signals/evidence sections populate
-  // asynchronously after the initial paint.
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== "Tab") return;
-
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      if (focusables.length === 0) {
-        event.preventDefault();
-        return;
-      }
-
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-
-      if (event.shiftKey) {
-        if (active === first || !dialog.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !dialog.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
   return (
-    <div className="evidence-drawer__backdrop" onClick={onClose}>
-      <div
-        className="evidence-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="evidence-drawer-heading"
-        ref={dialogRef}
-        tabIndex={-1}
-        onClick={(event) => event.stopPropagation()}
+    <Drawer
+      open
+      anchor="right"
+      onClose={onClose}
+      slotProps={{
+        paper: {
+          role: "dialog",
+          "aria-modal": true,
+          "aria-labelledby": "evidence-drawer-heading",
+          sx: { width: { xs: "100%", sm: 520 }, bgcolor: "background.default" },
+        },
+      }}
+    >
+      <Box
+        sx={{
+          position: "sticky",
+          top: 0,
+          zIndex: 1,
+          bgcolor: "background.paper",
+          borderBottom: 1,
+          borderColor: "divider",
+          px: 3,
+          py: 2,
+        }}
       >
-        <div className="evidence-drawer__header">
-          <h2 id="evidence-drawer-heading" className="evidence-drawer__heading">
+        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+          <Typography id="evidence-drawer-heading" variant="h2" component="h2">
             Evidence
-          </h2>
-          <button
-            type="button"
-            className="evidence-drawer__close"
-            onClick={onClose}
-            aria-label="Close evidence drawer"
-          >
-            Close
-          </button>
-        </div>
-
+          </Typography>
+          <IconButton onClick={onClose} aria-label="Close evidence drawer" edge="end">
+            <CloseRoundedIcon />
+          </IconButton>
+        </Stack>
         {signalsState.kind === "ok" && (
-          <p className="evidence-drawer__seat">{signalsState.value.primaryEmail}</p>
+          <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
+            {signalsState.value.primaryEmail}
+          </Typography>
         )}
+      </Box>
 
+      <Stack spacing={3} sx={{ p: 3 }}>
         <SignalsSection state={signalsState} />
+        <Divider />
         <EvidenceSection seatId={seatId} state={evidenceState} />
-      </div>
-    </div>
+      </Stack>
+    </Drawer>
+  );
+}
+
+/**
+ * A signal key such as `gmail:timestamp_last_interaction`, with line-break opportunities after
+ * each `:` and `_`. Without them a narrow screen can only break it mid-word ("last_i / nteraction"),
+ * which reads as corruption rather than wrapping. The text itself is unchanged.
+ */
+function Identifier({ value }: { value: string }) {
+  const parts = value.split(/(?<=[:_])/);
+  // Bare text nodes separated by <wbr>, NOT one <span> per part: spans split the key into
+  // separate elements, so assistive tech and text queries no longer see one identifier. <wbr>
+  // adds no characters -- unlike a zero-width space, which would ride along when an admin
+  // copies the key.
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 && <wbr />}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
+      {children}
+    </Typography>
+  );
+}
+
+function Loading({ children }: { children: ReactNode }) {
+  return (
+    <Stack spacing={1}>
+      <Notice>{children}</Notice>
+      <LinearProgress aria-hidden />
+    </Stack>
   );
 }
 
 function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
   if (state.kind === "loading") {
-    return <p className="evidence-drawer__notice">Loading the signal trail…</p>;
+    return <Loading>Loading the signal trail…</Loading>;
   }
   if (state.kind === "error") {
     return (
-      <p className="evidence-drawer__notice" role="alert">
+      <Alert severity="error" variant="outlined">
         We couldn't load the signal trail for this seat.
-      </p>
+      </Alert>
     );
   }
 
   const signals = state.value;
+  const summary: Array<[string, ReactNode]> = [
+    [
+      "State",
+      <>
+        {STATE_LABEL[signals.state]}
+        {CONFIDENCE_NOTE[signals.confidence]}
+      </>,
+    ],
+    ["Days inactive", signals.daysInactive === null ? "—" : signals.daysInactive],
+    ["Last activity", signals.lastActivityAt ? formatShortDateTime(signals.lastActivityAt) : "—"],
+    ["Determining signal", signals.determiningSignal ? <Identifier value={signals.determiningSignal} /> : "—"],
+  ];
 
   return (
     <>
-      <section className="evidence-drawer__summary" aria-label="Verdict summary">
-        <dl>
-          <div className="evidence-drawer__summary-row">
-            <dt>State</dt>
-            <dd>
-              {STATE_LABEL[signals.state]}
-              {CONFIDENCE_NOTE[signals.confidence]}
-            </dd>
-          </div>
-          <div className="evidence-drawer__summary-row">
-            <dt>Days inactive</dt>
-            <dd>{signals.daysInactive === null ? "—" : signals.daysInactive}</dd>
-          </div>
-          <div className="evidence-drawer__summary-row">
-            <dt>Last activity</dt>
-            <dd>{signals.lastActivityAt ? formatShortDateTime(signals.lastActivityAt) : "—"}</dd>
-          </div>
-          <div className="evidence-drawer__summary-row">
-            <dt>Determining signal</dt>
-            <dd>{signals.determiningSignal ?? "—"}</dd>
-          </div>
-        </dl>
-      </section>
+      <Box
+        component="section"
+        aria-label="Verdict summary"
+        sx={{ bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 1, p: 2.5 }}
+      >
+        <Box component="dl" sx={{ m: 0, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 3, rowGap: 1.25 }}>
+          {summary.map(([term, value]) => (
+            <Box key={term} sx={{ display: "contents" }}>
+              <Box component="dt" sx={{ color: "text.secondary", typography: "body2" }}>
+                {term}
+              </Box>
+              <Box component="dd" sx={{ m: 0, typography: "body2", fontWeight: 500 }}>
+                {value}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      </Box>
 
-      <section className="evidence-drawer__signals" aria-labelledby="evidence-drawer-signals-heading">
-        <h3 id="evidence-drawer-signals-heading">Signals sampled, by report date</h3>
+      <Box component="section" aria-labelledby="evidence-drawer-signals-heading">
+        <Typography id="evidence-drawer-signals-heading" variant="h3" component="h3" sx={{ mb: 1.5 }}>
+          Signals sampled, by report date
+        </Typography>
         {signals.sampledDates.length === 0 ? (
-          <p className="evidence-drawer__notice">No reports have been sampled for this seat yet.</p>
+          <Notice>No reports have been sampled for this seat yet.</Notice>
         ) : (
-          <ul className="evidence-drawer__dates">
+          <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 1.25 }}>
             {signals.sampledDates.map((date) => (
-              <li
+              <Box
+                component="li"
                 key={date.reportDate}
-                className="evidence-drawer__date"
                 data-report-date={date.reportDate}
                 data-fetched={date.fetched}
+                sx={{
+                  bgcolor: "background.paper",
+                  border: 1,
+                  borderColor: "divider",
+                  borderRadius: 1,
+                  px: 2,
+                  py: 1.5,
+                  // A never-fetched date is marked by a dashed edge, not a colour: it is an
+                  // absence of data, which must never read as a finding (CLAUDE.md rule 3).
+                  ...(!date.fetched && { borderStyle: "dashed" }),
+                }}
               >
-                <h4 className="evidence-drawer__date-heading">{formatShortDate(date.reportDate)}</h4>
+                <Typography variant="h4" component="h4" sx={{ mb: 0.5 }}>
+                  {formatShortDate(date.reportDate)}
+                </Typography>
                 {/*
                  * The branch below reads `date.fetched` directly, never `date.signals.length`.
                  * That is the one line this whole component exists to get right -- see the file
                  * doc comment and `SampledDateDto`'s own KDoc.
                  */}
                 {!date.fetched ? (
-                  <p className="evidence-drawer__date-unfetched">This report was never fetched.</p>
+                  <Notice>This report was never fetched.</Notice>
                 ) : date.signals.length === 0 ? (
-                  <p className="evidence-drawer__date-empty">This report returned no signals to sample.</p>
+                  <Notice>This report returned no signals to sample.</Notice>
                 ) : (
-                  <ul className="evidence-drawer__signal-list">
+                  <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 0.5 }}>
                     {date.signals.map((signal) => (
-                      <li key={signal.signalKey} className="evidence-drawer__signal">
-                        <span className="evidence-drawer__signal-key">{signal.signalKey}</span>
-                        <span className="evidence-drawer__signal-value">
+                      <Box
+                        component="li"
+                        key={signal.signalKey}
+                        sx={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 2, typography: "body2" }}
+                      >
+                        <Box component="span" sx={{ fontFamily: "monospace", fontSize: "0.8125rem", color: "text.secondary" }}>
+                          <Identifier value={signal.signalKey} />
+                        </Box>
+                        <Box component="span" sx={{ ml: "auto", whiteSpace: "nowrap" }}>
                           {signal.lastActiveAt ? formatShortDateTime(signal.lastActiveAt) : "No activity in this report"}
-                        </span>
-                      </li>
+                        </Box>
+                      </Box>
                     ))}
-                  </ul>
+                  </Box>
                 )}
-              </li>
+              </Box>
             ))}
-          </ul>
+          </Box>
         )}
-      </section>
+      </Box>
     </>
   );
 }
@@ -301,69 +327,84 @@ function noUsageReportNamesThisSeat(evidence: JobEvidenceDto): boolean {
 
 function EvidenceSection({ seatId, state }: { seatId: string; state: LoadState<JobEvidenceDto> }) {
   return (
-    <section className="evidence-drawer__evidence" aria-labelledby="evidence-drawer-evidence-heading">
-      <h3 id="evidence-drawer-evidence-heading">Raw evidence</h3>
+    <Box component="section" aria-labelledby="evidence-drawer-evidence-heading">
+      <Typography id="evidence-drawer-evidence-heading" variant="h3" component="h3" sx={{ mb: 1.5 }}>
+        Raw evidence
+      </Typography>
 
-      {state.kind === "loading" && <p className="evidence-drawer__notice">Loading the evidence bundle…</p>}
+      {state.kind === "loading" && <Loading>Loading the evidence bundle…</Loading>}
       {state.kind === "error" && (
-        <p className="evidence-drawer__notice" role="alert">
+        <Alert severity="error" variant="outlined">
           We couldn't load the evidence bundle for this seat.
-        </p>
+        </Alert>
       )}
       {state.kind === "ok" && state.value.jobId === null && (
-        <p className="evidence-drawer__notice">This seat has never been judged by any scan yet.</p>
+        <Notice>This seat has never been judged by any scan yet.</Notice>
       )}
       {state.kind === "ok" && state.value.jobId !== null && (
-        <>
-          <p className="evidence-drawer__evidence-count">
+        <Stack spacing={1.5}>
+          <Typography component="p" variant="body2" sx={{ fontWeight: 500 }}>
             {state.value.totalCount} Google response{state.value.totalCount === 1 ? "" : "s"}{" "}
             {state.value.totalCount === 1 ? "names" : "name"} this seat.
-          </p>
+          </Typography>
           {noUsageReportNamesThisSeat(state.value) && (
             // The Rule 9 payoff for an UNKNOWN seat: not "we have no opinion", but the literal
             // record -- every response Google sent that mentions this person is listed, and
             // none of them is a usage report. Only said when the whole list is on screen: a
             // partial page cannot prove an absence, and claiming one from it would be exactly
             // the "no data means no activity" conflation this drawer exists to prevent.
-            <p className="evidence-drawer__evidence-absence">
+            <Typography component="p" variant="body2" sx={{ color: "text.secondary", borderLeft: 3, borderColor: "divider", pl: 1.5 }}>
               No usage report from Google mentions this seat. It is on the roster and holds a
               licence, but there is no record of it using Workspace in the period we checked.
-            </p>
+            </Typography>
           )}
           {state.value.rows.length > 0 && (
-            // Metadata only -- `requestParams`/`responseBody` are the megabyte-scale payload the
-            // task brief says to link to, never inline. This list carries only what identifies
-            // each call.
-            <ul className="evidence-drawer__evidence-rows">
+            // Metadata only -- `requestParams`/`responseBody` are the megabyte-scale payload,
+            // linked to, never inlined. This list carries only what identifies each call.
+            <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 0.75 }}>
               {state.value.rows.map((row) => (
-                <li key={row.id} className="evidence-drawer__evidence-row">
-                  <span className="evidence-drawer__evidence-api">{row.api}</span>
-                  <span className="evidence-drawer__evidence-endpoint">{row.endpoint}</span>
-                  <span className="evidence-drawer__evidence-status">HTTP {row.httpStatus}</span>
-                  <span className="evidence-drawer__evidence-fetched-at">{formatShortDateTime(row.fetchedAt)}</span>
-                </li>
+                <Box
+                  component="li"
+                  key={row.id}
+                  sx={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 1,
+                    bgcolor: "background.paper",
+                    border: 1,
+                    borderColor: "divider",
+                    borderRadius: 0.75,
+                    px: 1.5,
+                    py: 1,
+                  }}
+                >
+                  <Chip label={row.api} size="small" variant="outlined" />
+                  <Box component="span" sx={{ fontFamily: "monospace", fontSize: "0.8125rem", flexGrow: 1, wordBreak: "break-all" }}>
+                    {row.endpoint}
+                  </Box>
+                  <Box component="span" sx={{ typography: "caption", color: "text.secondary" }}>
+                    HTTP {row.httpStatus}
+                  </Box>
+                  <Box component="span" sx={{ typography: "caption", color: "text.secondary" }}>
+                    {formatShortDateTime(row.fetchedAt)}
+                  </Box>
+                </Box>
               ))}
-            </ul>
+            </Box>
           )}
-          <a
-            className="evidence-drawer__evidence-link"
-            href={evidenceBundleUrl(seatId)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View these responses in full
-          </a>{" "}
-          <a
-            className="evidence-drawer__evidence-link"
-            href={evidenceBundleUrl(seatId, "job")}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View every response from this scan
-          </a>
-        </>
+          {/* useFlexGap: Stack's default margins mis-indent the second link once it wraps. */}
+          <Stack direction="row" useFlexGap spacing={2.5} sx={{ flexWrap: "wrap", rowGap: 1 }}>
+            <Link href={evidenceBundleUrl(seatId)} target="_blank" rel="noopener noreferrer" underline="hover">
+              View these responses in full <OpenInNewRoundedIcon sx={{ fontSize: 14, verticalAlign: "-2px" }} aria-hidden />
+            </Link>
+            <Link href={evidenceBundleUrl(seatId, "job")} target="_blank" rel="noopener noreferrer" underline="hover">
+              View every response from this scan <OpenInNewRoundedIcon sx={{ fontSize: 14, verticalAlign: "-2px" }} aria-hidden />
+            </Link>
+          </Stack>
+        </Stack>
       )}
-    </section>
+    </Box>
   );
 }
 

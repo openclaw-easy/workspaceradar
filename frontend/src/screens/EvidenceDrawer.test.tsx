@@ -200,7 +200,7 @@ describe("EvidenceDrawer", () => {
 
     // Every date carries `data-fetched="false"` -- the shape, not a sentinel derived from an
     // empty `signals` array.
-    const dates = Array.from(document.querySelectorAll(".evidence-drawer__date"));
+    const dates = Array.from(document.querySelectorAll("[data-report-date]"));
     expect(dates).toHaveLength(3);
     expect(dates.every((date) => date.getAttribute("data-fetched") === "false")).toBe(true);
   });

@@ -25,7 +25,7 @@
  * `ANNUAL_COMMITMENT` and `FLEXIBLE`, and (review-round fix) that a saved renewal date is never
  * shadowed by a stale echo of the value the admin just replaced.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Settings from "./Settings";

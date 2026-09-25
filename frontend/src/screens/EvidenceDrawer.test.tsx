@@ -12,7 +12,7 @@
  * and the component renders off `fetched`, never off `signals.length === 0` alone. The brief's
  * two required strings stand verbatim; only the fixture shape changes.
  */
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

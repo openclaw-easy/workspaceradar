@@ -6,7 +6,7 @@
  * on the page (not hidden behind a disclosure) and that the scope list stays honest about what
  * is and is not requested.
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen } from "../test/render";
 import { describe, expect, it } from "vitest";
 import Connect from "./Connect";
 

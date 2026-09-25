@@ -1,78 +1,225 @@
 /**
- * Connect screen -- the first thing an admin sees (Task 21, batch-3 plan).
+ * Connect screen -- the first thing an admin sees, and the product's first impression.
  *
- * Zero-friction onboarding is a rule, not a preference (CLAUDE.md §8, rule 4): no email
- * capture, no card, no demo booking, gets between landing and the OAuth flow. The action below
- * is a plain link to `/oauth2/authorize`, not a button with a click handler, so it works
- * without JavaScript and middle-clicks correctly.
+ * Zero-friction onboarding is a rule, not a preference (CLAUDE.md §8, rule 4): no email capture, no
+ * card, no demo booking gets between landing and the OAuth flow. The action is a plain link to
+ * `/oauth2/authorize`, not a click handler, so it works without JavaScript and middle-clicks
+ * correctly -- MUI's Button renders it as a real <a> because it is given an `href`.
  *
- * The copy is reproduced verbatim from the task brief / CLAUDE.md §9 -- it is not this
- * component's place to improve on it. The objection answer concedes the true part first
- * ("Partly") before giving the concrete reason the console's answer misleads, and what the
- * console structurally cannot do (price a seat). It is a genuine heading and paragraph, not an
- * accordion -- hiding the answer behind a disclosure would be the opposite of answering it.
+ * Layout, since the 2026-09-25 MUI redesign: a gradient hero carrying the promise and the one
+ * action, beside a card that states what makes the product different; then the objection answer
+ * and the permission list as two cards. The hero is where the product has to look trustworthy in
+ * seconds, so it gets the brand gradient; everything below it is deliberately quiet.
+ *
+ * **No figure appears on this screen, not even an illustrative one.** A plausible-looking sample
+ * saving in a hero is the standard landing-page move, and it is exactly what this product exists
+ * not to do: its credibility rests on never showing a number it cannot evidence (Rule 9), and
+ * nothing has been scanned yet.
+ *
+ * The objection answer concedes the true part first ("Partly") before giving the concrete reason
+ * the console's answer misleads. It is a genuine heading and paragraphs, not an accordion --
+ * hiding the answer behind a disclosure would be the opposite of answering it.
  *
  * The "view and manage" paragraph exists because the consent screen would otherwise contradict
  * this one. `apps.licensing` is the ONLY licensing scope Google offers and is documented as
  * read/write, so Google's own screen asks to "view and manage" licences one click after this page
  * says "we only read". Stating that up front, with the reason and the evidence (the build fails on
  * any mutating Google call -- see `ArchitectureTest`), turns a trust-breaking surprise at the
- * moment of consent into a point in our favour. Leaving it for the admin to discover would be
- * the exact dishonesty the rest of this product is built to avoid.
+ * moment of consent into a point in our favour.
  *
- * No savings figure appears anywhere on this screen: the product's credibility rests on never
- * showing a number it cannot evidence, and nothing has been scanned yet.
+ * KEEP IN SYNC WITH index.html: its #root holds a static copy of this screen's text for crawlers
+ * that do not run JavaScript. `src/landing.test.tsx` fails if any heading, paragraph or list item
+ * differs, in either direction.
  */
-import "./Connect.css";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
+import LockRoundedIcon from "@mui/icons-material/LockRounded";
+import SellRoundedIcon from "@mui/icons-material/SellRounded";
+import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Container,
+  Grid,
+  List,
+  ListItem,
+  ListItemIcon,
+  ListItemText,
+  Stack,
+  Typography,
+} from "@mui/material";
+import type { ReactNode } from "react";
 
-function Connect() {
+const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
+  { icon: <InsightsRoundedIcon />, text: "Dormancy judged by real Workspace activity, not last sign-in" },
+  { icon: <SellRoundedIcon />, text: "Every idle seat priced by the licence it actually holds" },
+  { icon: <ShieldRoundedIcon />, text: "Read-only: this app makes no call that could change your Workspace" },
+];
+
+const SCOPES = [
+  "See your users and which org unit they sit in",
+  "See which Workspace apps each user has actually used",
+  "See which licence each user holds",
+];
+
+function Connect(): ReactNode {
   return (
-    <main className="connect">
-      <h1>Find the licences nobody is using</h1>
+    <Box component="main">
+      {/* Hero */}
+      <Box
+        sx={{
+          background: (t) => t.palette.brand.gradient,
+          color: "common.white",
+          pt: { xs: 7, md: 10 },
+          pb: { xs: 8, md: 12 },
+          position: "relative",
+          overflow: "hidden",
+          // A soft light bloom so the gradient reads as depth rather than a flat fill.
+          "&::after": {
+            content: '""',
+            position: "absolute",
+            inset: "-40% -10% auto auto",
+            width: 520,
+            height: 520,
+            borderRadius: "50%",
+            background: "radial-gradient(closest-side, rgba(255,255,255,0.18), transparent)",
+            pointerEvents: "none",
+          },
+        }}
+      >
+        <Container maxWidth="lg" sx={{ position: "relative", zIndex: 1 }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: { xs: 5, md: 7 } }}>
+            <Box
+              aria-hidden
+              sx={{
+                width: 32,
+                height: 32,
+                borderRadius: 2,
+                bgcolor: "rgba(255,255,255,0.18)",
+                display: "grid",
+                placeItems: "center",
+              }}
+            >
+              <LockRoundedIcon fontSize="small" />
+            </Box>
+            <Box component="span" sx={{ fontWeight: 600, letterSpacing: "-0.01em" }}>
+              Licence Reclamation
+            </Box>
+          </Stack>
 
-      <p>
-        Connect your Google Workspace domain and see what your dormant seats cost. Usually under
-        a minute. We only read: this app cannot remove a licence, and does not offer to.
-      </p>
+          <Grid container spacing={{ xs: 5, md: 8 }} sx={{ alignItems: "center" }}>
+            <Grid size={{ xs: 12, md: 7 }}>
+              <Typography variant="h1" component="h1" sx={{ mb: 2.5 }}>
+                Find the licences nobody is using
+              </Typography>
+              <Typography variant="subtitle1" component="p" sx={{ opacity: 0.92, maxWidth: 560, mb: 4 }}>
+                Connect your Google Workspace domain and see what your dormant seats cost. Usually under a
+                minute. We only read: this app cannot remove a licence, and does not offer to.
+              </Typography>
+              <Button
+                className="connect__action"
+                href="/oauth2/authorize"
+                size="large"
+                variant="contained"
+                sx={{
+                  bgcolor: "common.white",
+                  color: "primary.dark",
+                  boxShadow: "0 10px 30px -10px rgba(15,23,42,0.45)",
+                  "&:hover": { bgcolor: "rgba(255,255,255,0.92)" },
+                }}
+              >
+                Connect Google Workspace
+              </Button>
+            </Grid>
 
-      <a className="connect__action" href="/oauth2/authorize">
-        Connect Google Workspace
-      </a>
+            <Grid size={{ xs: 12, md: 5 }}>
+              <Card
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.10)",
+                  color: "common.white",
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  backdropFilter: "blur(8px)",
+                  boxShadow: "0 20px 50px -20px rgba(15,23,42,0.55)",
+                }}
+              >
+                <CardContent sx={{ p: { xs: 3, md: 3.5 } }}>
+                  <List disablePadding>
+                    {HIGHLIGHTS.map(({ icon, text }) => (
+                      <ListItem key={text} disableGutters sx={{ alignItems: "flex-start", py: 1.25 }}>
+                        <ListItemIcon sx={{ color: "common.white", minWidth: 40, mt: 0.25 }}>{icon}</ListItemIcon>
+                        <ListItemText primary={text} slotProps={{ primary: { sx: { fontWeight: 500 } } }} />
+                      </ListItem>
+                    ))}
+                  </List>
+                </CardContent>
+              </Card>
+            </Grid>
+          </Grid>
+        </Container>
+      </Box>
 
-      <h2>Can't I just use the Admin console?</h2>
+      {/* The objection, and what we ask for */}
+      <Container maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
+        <Grid container spacing={{ xs: 3, md: 4 }}>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <Card sx={{ height: "100%" }}>
+              <CardContent sx={{ p: { xs: 3, md: 4 } }}>
+                <Typography variant="h2" component="h2" sx={{ mb: 2 }}>
+                  Can't I just use the Admin console?
+                </Typography>
+                <Typography variant="body1" component="p" sx={{ mb: 2, color: "text.secondary" }}>
+                  Partly. The console shows last sign-in and will export a user list. What it won't tell you
+                  is whether someone has actually <em>used</em> Gmail or Drive since that sign-in — a mailbox
+                  left open on a phone keeps a login fresh for months — or what each idle seat costs, because
+                  the user list carries no price.
+                </Typography>
+                <Typography variant="body1" component="p" sx={{ color: "text.secondary" }}>
+                  This joins the two: real activity from the Reports API, against the licence each seat
+                  actually holds.
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
 
-      <p>
-        Partly. The console shows last sign-in and will export a user list. What it won't tell
-        you is whether someone has actually <em>used</em> Gmail or Drive since that sign-in — a
-        mailbox left open on a phone keeps a login fresh for months — or what each idle seat
-        costs, because the user list carries no price.
-      </p>
-
-      <p>
-        This joins the two: real activity from the Reports API, against the licence each seat
-        actually holds.
-      </p>
-
-      <h2>What we ask for</h2>
-
-      <ul className="connect__scopes">
-        <li>See your users and which org unit they sit in</li>
-        <li>See which Workspace apps each user has actually used</li>
-        <li>See which licence each user holds</li>
-      </ul>
-
-      <p>
-        One of these will look broader on Google's own screen. Google offers no read-only
-        permission for licences, so it will ask you to let us view <em>and manage</em> them. We
-        only ever read them: this app makes no call that could change a licence, and its build
-        fails if one is ever added.
-      </p>
-
-      <p>
-        We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
-        removing a licence is something you do in the Admin console, never here.
-      </p>
-    </main>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <Card sx={{ height: "100%" }}>
+              <CardContent sx={{ p: { xs: 3, md: 4 } }}>
+                <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+                  What we ask for
+                </Typography>
+                <List className="connect__scopes" disablePadding sx={{ mb: 2 }}>
+                  {SCOPES.map((scope) => (
+                    <ListItem key={scope} disableGutters sx={{ py: 0.75 }}>
+                      <ListItemIcon sx={{ minWidth: 36, color: "success.main" }}>
+                        <CheckCircleRoundedIcon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText primary={scope} />
+                    </ListItem>
+                  ))}
+                </List>
+                {/* role="note", not MUI's default role="alert": this is static guidance, and an alert role
+                    makes screen readers announce it aloud the moment the page loads. */}
+                <Alert severity="info" variant="outlined" role="note" sx={{ mb: 2 }}>
+                  <Typography variant="body2" component="p">
+                    One of these will look broader on Google's own screen. Google offers no read-only
+                    permission for licences, so it will ask you to let us view <em>and manage</em> them. We
+                    only ever read them: this app makes no call that could change a licence, and its build
+                    fails if one is ever added.
+                  </Typography>
+                </Alert>
+                <Typography variant="body2" component="p" sx={{ color: "text.secondary" }}>
+                  We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
+                  removing a licence is something you do in the Admin console, never here.
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      </Container>
+    </Box>
   );
 }
 

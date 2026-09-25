@@ -8,7 +8,7 @@
  * use different attributes (`class` vs `className`), but every heading, paragraph and list item
  * a crawler reads must be word-for-word what a signed-out visitor sees once React renders.
  */
-import { render } from "@testing-library/react";
+import { render } from "./test/render";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

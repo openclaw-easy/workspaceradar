@@ -11,7 +11,7 @@
  * `EvidenceDrawer`, and both click and keyboard (Enter/Space) activation are covered, since a
  * row is reachable but not a native `<button>`.
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import SeatTable from "./SeatTable";

@@ -3,7 +3,7 @@
  * not mean to click: nothing is sent until the second, explicitly-worded button; focus lands on
  * the safe choice; and what the screen reports afterwards is only what the server confirmed.
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DisconnectSection, { DELETE_CONTROL_LABEL } from "./DisconnectSection";

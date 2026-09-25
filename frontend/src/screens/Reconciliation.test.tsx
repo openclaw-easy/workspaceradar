@@ -8,7 +8,7 @@
  * `aria-description` and `title`, which `body.textContent` cannot see. Assertions about it read
  * the attributes directly rather than scanning rendered text.
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Reconciliation from "./Reconciliation";

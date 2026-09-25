@@ -8,7 +8,7 @@
  * unreachable in exactly the case it exists for), and a failed savings fetch. All three are
  * tested explicitly below, because untested is how they were invisible the first time.
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen } from "../test/render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "./Dashboard";
 import type { SavingsDto, ScanStatusDto } from "../api/types";

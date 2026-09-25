@@ -9,7 +9,7 @@
  * covers the drawer's content and focus-trap behaviour in isolation; this only proves the two
  * are actually connected end to end.
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Seats from "./Seats";

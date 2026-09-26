@@ -9,14 +9,17 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below.*
+*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features on branch `growth-features` (migrations V2–V4); rows marked with that branch are not on `master`.*
 
 ---
 
 ## 1. What we ask Google for
 
-Requested in `auth/OAuthScopes.kt`. All are **sensitive**; none is a restricted content scope,
-which `ArchitectureTest` enforces at build time.
+Requested in `auth/OAuthScopes.kt`. None is a restricted *content* scope (Gmail, Drive,
+Calendar), which `ArchitectureTest` enforces at build time. The original six are sensitive-tier.
+**`admin.reports.audit.readonly` (added on `growth-features`) is not yet classified:** Google's
+documentation doesn't say whether it is sensitive or restricted, so this must be checked in the
+GCP console before launch.
 
 | Scope | What it lets us read | Read-only? |
 |---|---|---|
@@ -42,7 +45,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 
 | Table | Personal data in it | Why |
 |---|---|---|
-| `tenant` | Google customer id, primary domain | Identify the connected Workspace domain |
+| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; whether weekly monitoring is on (`growth-features`) | Identify the connected Workspace domain |
 | `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
@@ -90,11 +93,18 @@ today.
 ## 4. Who it goes to
 
 - **Google.** Only the read calls in §1, made with the tenant's own OAuth token.
-- **Nobody else.** Checked, not assumed: the frontend's only runtime dependencies are `react`
-  and `react-dom`, there is no analytics SDK, and every outbound host in the backend's source is
-  a Google host. (`http://evil.example` also appears in `api/ExportController.kt`, but only in a
-  comment illustrating a CSV-injection payload, not in a request.) The only export is the
-  admin's own CSV download (`api/ExportController.kt`).
+- **Nobody else.** Checked, not assumed:
+  - The frontend's runtime dependencies are React plus MUI and Emotion (since the MUI
+    migration). None of them loads anything from a network: the icons are bundled SVG and the
+    fonts are self-hosted.
+  - On 2026-09-26 the built bundle was searched for hosts. It contains only `www.w3.org` (SVG
+    namespaces), `react.dev` and `mui.com` (links inside error messages), and `schema.org` (the
+    JSON-LD `@context`). None of them is fetched.
+  - There is no analytics SDK, and every outbound host in the backend's source is a Google
+    host. (`http://evil.example` appears in `api/Csv.kt`, but only in a comment illustrating a
+    CSV-injection payload, not in a request.) The only exports are the
+  admin's own CSV downloads (`api/ExportController.kt`, and the renewal plan in
+  `api/RenewalPlanController.kt` on `growth-features`).
 - **Fonts: self-hosted since 2026-09-25.** IBM Plex is served from the product's own origin
   (`frontend/public/fonts/`, under the SIL Open Font License). Before that, every visitor's
   browser contacted Google's font servers, sending their IP address, before agreeing to
@@ -112,3 +122,11 @@ today.
 2. **Hosting region is intended, not deployed.** CLAUDE.md says EU. Nothing is deployed yet, so
    nothing is hosted anywhere yet.
 3. ~~**Third-party font loading**~~ **Closed 2026-09-25:** fonts are self-hosted (§4).
+4. **Weekly rescans make "until disconnect" grow** (`growth-features`).
+   - Monitoring is on by default, and each scheduled scan stores a full new set of per-user
+     rows: licences, activity per sampled date, verdicts, AI seat facts and account hygiene
+     facts. Over a year that is about 52 scans per tenant, all kept until disconnect.
+   - The History screen needs consecutive COMPLETE scans, so what can go is a policy choice,
+     for example keeping 12 months. Nothing expires today.
+   - The privacy policy has to say either "until you disconnect" (true today) or whatever cap is
+     chosen. The admin can already stop the growth by turning monitoring off.

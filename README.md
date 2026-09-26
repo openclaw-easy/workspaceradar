@@ -33,14 +33,17 @@ export GOOGLE_CLIENT_SECRET=...    # only needed for a real OAuth round trip
 ./gradlew bootRun
 ```
 
-Observed boot (2026-09-23, against a freshly created database): Flyway applies one migration
-(`V1__init.sql`), creating 11 application tables plus its own `flyway_schema_history` — **12
-tables total**, confirmed with `\dt` against the running container. Tomcat starts on port 8080
-and the app reports:
+Observed boot (2026-09-26, on branch `growth-features`, against a freshly created database):
+Flyway applies four migrations — `V1__init`, `V2__ai_seats`, `V3__monitoring` and
+`V4__hygiene` — creating 15 application tables plus its own `flyway_schema_history`, **16
+tables total**, counted in `information_schema` on the running container. The app reports:
 
 ```
-Started LicenceReclaimApplicationKt in 1.591 seconds (process running for 1.742)
+Successfully applied 4 migrations to schema "public", now at version v4
+Started LicenceReclaimApplicationKt in 1.841 seconds (process running for 2.005)
 ```
+
+(On `master`, which has only the V1 schema, it is one migration and 12 tables.)
 
 Run the test suite (backend, from `backend/`):
 
@@ -48,10 +51,20 @@ Run the test suite (backend, from `backend/`):
 ./gradlew test jacocoTestCoverageVerification
 ```
 
-285 tests, all passing; line coverage 98.81%, enforced at 80% minimum by
+404 tests on `growth-features`, all passing; line coverage 98.0% (branches 85.4%), enforced at 80% minimum by
 `jacocoTestCoverageVerification` (wired into `./gradlew check`). Needs Docker — `PostgresTestBase`
 starts a `postgres:16-alpine` Testcontainer per JVM run, independent of the `docker-compose.yml`
 instance used for `bootRun` above; both can run at once since Testcontainers picks its own port.
+
+### Scheduled work
+
+Three sweeps run inside the app on a fixed delay; none needs configuring for local use:
+
+| Sweep | Interval | What it does |
+|---|---|---|
+| `StaleJobReaper` | 5 min | Marks scans stuck in flight for 30 min as `FAILED` |
+| `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days |
+| `MonitoringScheduler` (`growth-features`) | hourly (`monitoring.sweep-interval-ms`) | Rescans each connected tenant whose last scan is older than `monitoring.interval` (default `P7D`), unless they switched it off or a scan is in flight. It uses the stored refresh token, so it calls Google without anyone clicking. |
 
 ### Backend environment variables
 
@@ -92,9 +105,11 @@ Production build:
 npm run build   # tsc -b && vite build -> frontend/dist/
 ```
 
-Observed output: `dist/index.html` (1.11 kB), `dist/assets/index-*.css` (11.14 kB), and
-`dist/assets/index-*.js` (249.73 kB, 76.41 kB gzipped). Confirmed servable with
-`npx vite preview` — `GET /` returned `200` with the real built `index.html`.
+Observed output (2026-09-26, `growth-features`): `dist/index.html` 6.66 kB (it carries the
+crawlable static landing page), an entry chunk `dist/assets/index-*.js` of 281.73 kB (87.72 kB
+gzipped), and one lazily loaded chunk per signed-in screen — Dashboard, Seats, AI seats,
+History, Security and Settings — so a visitor who never signs in downloads none of them.
+Confirmed servable with `npx vite preview`.
 
 **Known gap, not one of the two named below but found while verifying this step:** nothing in
 `backend/build.gradle.kts` or `backend/src/main/resources` currently copies `frontend/dist` into
@@ -112,8 +127,8 @@ Frontend test suite:
 npx vitest run --coverage
 ```
 
-156 tests, all passing; line coverage 99.45% (statements 96.31%, branches 89.65%, functions
-98.97%), enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
+263 tests on `growth-features`, all passing; line coverage 100% (statements 97.36%, branches
+92.99%, functions 99.47%), enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
 
 ## Driving the whole path
 
@@ -149,7 +164,13 @@ a real OAuth round trip:
    leading `# status=... snapshot_date=... plan=...` comment line present.
 
 The full raw output of that run (every response body, not paraphrased) is pasted into the Task
-27 report. The frontend screens for the same path (Connect → Dashboard → Seats → EvidenceDrawer
+27 report.
+
+The growth features on `growth-features` add six endpoints — `GET /scans/{id}/ai-seats`,
+`GET /history`, `PUT /tenant/monitoring`, `GET /scans/{id}/renewal-plan` (+ `.csv`) and
+`GET /scans/{id}/hygiene`. They were not part of that 2026-09-23 run. Each is exercised the same
+way, through real `MockMvc` requests against real Postgres and a real scan of the fixture
+domain, in `AiSeatsApiTest`, `HistoryApiTest`, `RenewalPlanApiTest` and `HygieneApiTest`. The frontend screens for the same path (Connect → Dashboard → Seats → EvidenceDrawer
 → Settings/CSV) are exercised in the frontend's own test suite (`Dashboard.test.tsx`,
 `Seats.test.tsx`, `EvidenceDrawer.test.tsx`, `SeatTable.test.tsx`) against a mocked `fetch`, not
 against a live backend in this pass — no manual browser click-through was performed.
@@ -165,21 +186,24 @@ neither available here.
 curl -i --max-redirs 0 http://localhost:8080/oauth2/authorize
 ```
 
-Observed response:
+Observed response (2026-09-26, `growth-features`):
 
 ```
 HTTP/1.1 302
-Location: https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id.apps.googleusercontent.com&redirect_uri=http://localhost:8080/oauth2/callback&response_type=code&scope=https://www.googleapis.com/auth/admin.directory.user.readonly%20https://www.googleapis.com/auth/admin.reports.usage.readonly%20https://www.googleapis.com/auth/apps.licensing%20openid%20email%20profile&access_type=offline&prompt=consent&state=...
+Location: https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id.apps.googleusercontent.com&redirect_uri=http://localhost:8080/oauth2/callback&response_type=code&scope=https://www.googleapis.com/auth/admin.directory.user.readonly%20https://www.googleapis.com/auth/admin.reports.usage.readonly%20https://www.googleapis.com/auth/admin.reports.audit.readonly%20https://www.googleapis.com/auth/apps.licensing%20openid%20email%20profile&access_type=offline&prompt=consent&state=...
 ```
 
-Six scopes, all sensitive-tier, zero restricted content scopes:
+Seven scopes, zero restricted content scopes:
 
 1. `https://www.googleapis.com/auth/admin.directory.user.readonly`
 2. `https://www.googleapis.com/auth/admin.reports.usage.readonly`
-3. `https://www.googleapis.com/auth/apps.licensing`
-4. `openid`
-5. `email`
-6. `profile`
+3. `https://www.googleapis.com/auth/admin.reports.audit.readonly` — **new on `growth-features`**,
+   for the Gemini activity log behind the AI seats view. Google's docs do not say whether it is
+   sensitive or restricted; see known gap 6. `master` still requests only the other six.
+4. `https://www.googleapis.com/auth/apps.licensing`
+5. `openid`
+6. `email`
+7. `profile`
 
 Plus `access_type=offline` and `prompt=consent`, both present. No Gmail/Drive/Calendar *content*
 scope anywhere in the URL — this is what keeps the product out of Google's annual CASA
@@ -286,3 +310,15 @@ This is a release note, not a marketing page — these are the things that are g
    is verified on the wire (above); the callback, token exchange and a real scan against a real
    Workspace domain are not — see "Driving the whole path" above for exactly what was and
    wasn't exercised instead.
+
+6. **The Gemini activity scope is unclassified** (`growth-features` only).
+   `admin.reports.audit.readonly` is an Admin SDK scope, not a content scope, but Google's
+   documentation doesn't label it sensitive or restricted. **Check it in the GCP console before
+   launch.** If it is restricted, Rule 1 says drop it. The AI seats view then still lists who
+   holds a Gemini add-on, but judges nobody (every seat shows "not judged").
+
+7. **Weekly rescans run without a click** (`growth-features` only). They are on by default for
+   every connected tenant, use the stored refresh token, and each one adds a full scan's worth
+   of per-user rows that are kept until disconnect. The admin can switch it off on the History
+   screen. Whether old scans should expire is a retention decision, recorded in
+   `docs/DATA-INVENTORY.md` §5.

@@ -3,7 +3,8 @@
 **Spec:** [`docs/superpowers/specs/2026-09-21-licence-reclamation-design.md`](superpowers/specs/2026-09-21-licence-reclamation-design.md)
 **Status doc:** [`docs/STATUS.md`](STATUS.md)
 
-The product is split into **three batches**, each producing working, testable software on its own.
+The V1 was split into **three batches**, each producing working, testable software on its own.
+A fourth, the growth features, was added after the V1 and is described at the end (Batch 4).
 Batch 1 is written out as a full TDD implementation plan. Batches 2 and 3 are specified here at
 feature level — files, interfaces, acceptance criteria — and get expanded into full step-by-step
 plans immediately before each batch runs, once the previous batch's interfaces are real rather
@@ -11,9 +12,10 @@ than predicted.
 
 | Batch | Delivers | Plan | Tasks |
 |---|---|---|---|
-| 1 | The euro figure, computed end to end from fixtures | [full plan](superpowers/plans/2026-09-21-batch1-core-engines.md) | 1–8 |
+| 1 | The euro figure, computed end to end from fixtures | [full plan](superpowers/plans/2026-09-21-batch1-core-engines.md) ✅ **built and merged** | 1–8 |
 | 2 | Real Google data, persisted, behind a REST API | [full plan](superpowers/plans/2026-09-22-batch2-persistence-pipeline-api.md) ✅ **built and merged** | 9–18 |
-| 3 | The admin-facing React app | [full plan](superpowers/plans/2026-09-22-batch3-frontend.md) | 19–25 |
+| 3 | The admin-facing React app | [full plan](superpowers/plans/2026-09-22-batch3-frontend.md) ✅ **built and merged** | 19–25 |
+| 4 | Growth features: AI seats, history, renewal planner, account hygiene | [below](#batch-4--growth-features-post-v1) ✅ **built on `growth-features`, not merged** | — |
 
 **Dependency rule:** batches are strictly sequential; tasks inside a batch are mostly sequential
 because each builds on the previous task's types. Tasks 20–24 can be parallelised across workers.

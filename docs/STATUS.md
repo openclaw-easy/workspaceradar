@@ -41,17 +41,26 @@ them. `docker-compose.yml` brings up Postgres.
 
 ## 1. Where this stands in one paragraph
 
-**The V1 is built.** All three batches are complete: the pure engines, the persistence and scan
-pipeline with its REST surface, and the six frontend screens. The backend boots against Postgres,
-the frontend builds and serves, and the whole path — session → scan → two-stage paint → seats →
-evidence drawer → CSV — has been driven end to end against the fixture domain. Coverage is
-**enforced** by both builds at 80% (backend 98.81% lines / 285 tests, frontend 99.45% lines /
-156 tests), both re-confirmed on the merged tree on 2026-09-23. The OAuth authorize redirect carried exactly six sensitive scopes (seven since 2026-09-25: `admin.reports.audit.readonly` for AI seats, classification still to confirm in the GCP console) and **zero
-restricted scopes**, verified on the wire, which is what keeps annual CASA cost at zero.
+**The V1 is built, and more is built on top of it on two unmerged branches.**
 
-**What is NOT done is the thing that gates launch, and it is research, not engineering:**
-`sku_price` has no seed data. A fresh deploy renders em dashes, never a fabricated figure — that
-is Rule 3 working as designed, not a bug. See §7.
+- **`master`: the V1.** The pure engines, the persistence and scan pipeline with its REST
+  surface, and the admin screens. The whole path (session → scan → two-stage paint → seats →
+  evidence drawer → CSV) was driven end to end against the fixture domain on 2026-09-23. It had
+  285 backend and 156 frontend tests, with six sensitive scopes on the wire.
+- **`mui-migration`: the same app, rebuilt on MUI.** 197 frontend tests.
+- **`growth-features`: built from `mui-migration`.** It adds AI seats, history with a weekly
+  rescan, the renewal planner and the Security screen (`FEATURES.md` Batch 4).
+  - Tests: 404 backend (98.0% lines), 263 frontend.
+  - Re-verified by booting it on 2026-09-26: 4 migrations and 16 tables.
+  - Seven scopes on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
+    classified** sensitive or restricted; check it in the GCP console (§7).
+
+Coverage is **enforced** at 80% by both builds on every branch. **Zero restricted content
+scopes**, which is what keeps annual CASA cost at zero.
+
+**What gates launch is research, not engineering.** `sku_price` is seeded for three SKUs in EUR
+on the flexible plan only (see README known gap 1). Enterprise and Frontline stay `UNPRICED` and
+render as "no price", never as a fabricated figure. See §7.
 
 **No live Google OAuth round trip has ever been performed.** There is no Workspace test domain and
 no consenting admin, so every Google interaction to date is against the fixture. That is the
@@ -62,6 +71,8 @@ single largest unknown in the project.
 | 1 | The three pure engines, the fake client, the fixture | ✅ merged, 71 tests |
 | 2 | Schema, OAuth, repositories, evidence, pipeline, REST, export | ✅ merged |
 | 3 | The admin-facing React app, coverage enforcement, release readiness | ✅ merged, 285 backend / 156 frontend |
+| — | Frontend rebuilt on MUI | ✅ on `mui-migration`, pushed, not merged |
+| 4 | Growth features: AI seats, history + weekly rescan, renewal planner, account hygiene | ✅ on `growth-features`, pushed, not merged, 404 backend / 263 frontend |
 
 **Read the decision records before changing anything non-obvious.**
 [`decisions/2026-09-22-batch2-rulings.md`](decisions/2026-09-22-batch2-rulings.md) holds 61 rulings
@@ -78,13 +89,16 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `CLAUDE.md` | The product contract. Rule 3 amended 2026-09-21 — see §5. |
 | `docs/IDEA.md` | Original research record. Untouched. |
 | `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` | **The V1 design.** |
-| `docs/FEATURES.md` | The 27-task breakdown across three batches. |
+| `docs/FEATURES.md` | The 27-task breakdown across the three V1 batches, plus Batch 4 (growth features: 4 built, 5 reconsidered). |
+| `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual input for a privacy policy. |
+| `docs/progress.md` | Dated history of each day's work. |
+| `docs/screenshots/` | Desktop and phone screenshots of every screen, refreshed 2026-09-25. |
 | `docs/superpowers/plans/` | The three batch implementation plans. |
 | `docs/decisions/` | Controller rulings preserved per batch — **read these before changing a guard or a copy string**. |
-| `README.md` | How to run it, the environment variables, and the four known gaps. |
+| `README.md` | How to run it, the environment variables, the scheduled sweeps, and the known gaps. |
 | `docker-compose.yml` | Local Postgres. |
-| `backend/` | Kotlin + Spring Boot. 285 tests, JaCoCo gate at 0.80 lines wired into `check`. |
-| `frontend/` | React + TypeScript + Vite. 156 tests, Vitest coverage gate at 80 on four metrics. |
+| `backend/` | Kotlin + Spring Boot. 285 tests on `master`, 404 on `growth-features`; JaCoCo gate at 0.80 lines wired into `check`. |
+| `frontend/` | React + TypeScript + Vite + MUI (on the branches). 156 tests on `master`, 263 on `growth-features`; Vitest coverage gate at 80 on four metrics. |
 | `docs/STATUS.md` | This file. |
 
 ---
@@ -492,10 +506,11 @@ own comment names that as the failure it exists to catch.
 The build is done. What remains is not more code — it is the three things that stand between a
 working V1 and a released one, in this order:
 
-**Step 1 — compile `sku_price` seed data.** Launch-gating. Real Workspace list prices per SKU per
-currency, including the Jan 2025 Gemini bundling (~+$2/seat). Rule 3 forbids inventing these: a
-plausible-looking price is worse than an empty table, because it produces a number that looks real.
-Until this exists the product renders em dashes and is honest but useless.
+**Step 1 — finish `sku_price`.** Launch-gating, and narrowed since this was first written: three
+SKUs (Business Starter, Standard, Plus) are seeded in EUR at flexible-plan rates. Still missing are
+other currencies, annual-plan rates (the renewal planner warns that flexible rates overstate an
+annual plan) and a check of the three numbers against a real invoice. Rule 3 forbids inventing any
+of it. AI add-ons have no published price at all and stay unpriced until an admin declares one.
 
 **Step 2 — get a Workspace test domain and perform a real OAuth round trip.** Everything to date is
 fixture-driven. The first live connect is where response-shape mismatches surface, and a free trial
@@ -513,7 +528,7 @@ record a decision that will look wrong until you read the reason.
 
 ## 7. Still open — needs you, not code
 
-Current as of 2026-09-24. Everything that can be built has been. What's below needs a decision, an
+Current as of 2026-09-26. Everything that can be built has been. What's below needs a decision, an
 account or a person.
 
 - **Terms of service, Privacy policy, Support: three URLs Google requires for any Marketplace
@@ -528,6 +543,12 @@ account or a person.
 - **The three seeded list prices, checked against a real Google invoice.** They're researched,
   not invented (§5d–5e), but a published list price isn't what a given customer pays.
   Enterprise and Frontline have no published price at all and stay `UNPRICED`.
+- **Merge, or not.** `growth-features` (which contains `mui-migration`) is pushed but not merged
+  into `master`.
+- **Classify `admin.reports.audit.readonly` in the GCP console.** If it is restricted, it goes
+  (Rule 1), and the AI seats view keeps working with every seat "not judged".
+- **A retention cap for scan history.** With weekly rescans on by default, "until disconnect"
+  grows by about 52 scans per tenant per year (DATA-INVENTORY §5.4). Keep it, or pick a cap.
 - **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.
@@ -539,6 +560,6 @@ account or a person.
 - GitHub: `OWNER/workspace-licence-reclamation`, **private**, default branch `master`
 - GCP project: exists; OAuth client configured, authorize redirect verified on the wire
 - Workspace test domain: **none** — the largest remaining unknown
-- Toolchain, verified working: JDK 21, Kotlin 2.0.21, Gradle 8.10, Node + Vite 6, Postgres via
+- Toolchain, verified working: JDK 21, Kotlin 2.0.21, Gradle 8.10, Node + Vite 8 / Vitest 5, Postgres via
   `docker-compose.yml`. Backend tests need Docker running (Testcontainers).
 - Both coverage gates fail the build below 80%; do not lower them to make a build pass.

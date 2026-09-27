@@ -13,7 +13,7 @@
  * the mock now routes by URL so the scan-creation POST gets a real `ScanCreatedDto`, and the
  * assertion is POSITIVE -- a real, working Dashboard element -- not an absence.
  */
-import { act, fireEvent, render, screen } from "./test/render";
+import { act, fireEvent, render, screen, waitFor } from "./test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -121,6 +121,43 @@ describe("App", () => {
     expect(await screen.findByRole("columnheader", { name: "USD" })).toBeVisible();
     expect(await screen.findByText("2,500.00")).toBeVisible();
     expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+  });
+
+  it("attaches to the scan already running when starting one is refused as in progress", async () => {
+    // D2 (2026-09-27): one scan at a time. The weekly rescan may be running at the tenant's own
+    // threshold when the admin opens the app; the 409 names that job, and the app shows it.
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-running": () =>
+        jsonResponse(200, {
+          jobId: "job-running",
+          status: "QUEUED",
+          thresholdDays: 180,
+          snapshotDate: null,
+          seatCount: null,
+          committedMonthly: null,
+          unpricedSeatCount: null,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(409, { jobId: "job-running", status: "QUEUED", errorCode: "SCAN_IN_PROGRESS" }),
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-running"),
+    );
+    expect(screen.getByText(/reading your directory/i)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows an error notice, not a stuck loading page, when scan creation itself fails", async () => {

@@ -3,6 +3,7 @@ package com.licencereclaim.scan
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
 import com.licencereclaim.dormancy.DormancyEngine
+import com.licencereclaim.google.GoogleCredentialRejectedException
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.HttpGoogleWorkspaceClient
 import com.licencereclaim.google.NoUsageDataException
@@ -158,8 +159,9 @@ class ScanOrchestrator(
     /**
      * Starts a scan unless one is already running for this tenant. The monitoring sweep comes
      * through here, so it never adds a second concurrent scan (docs/FEATURES.md, Batch 4
-     * feature 2). An admin's own click still goes through [start]: `force` and a different
-     * threshold are deliberate requests for a scan of their own. [clientFor] receives the new job, because a real
+     * feature 2). Since decision D2 (2026-09-27) an admin's click comes through here too, so a
+     * `force` or a different threshold while a scan runs is refused rather than run alongside
+     * it. [clientFor] receives the new job, because a real
      * client's evidence recorder needs the job id -- see [httpClientFor].
      */
     fun startIfIdle(
@@ -330,8 +332,15 @@ class ScanOrchestrator(
             log.warn("scan {} for tenant {} failed: no usage data", job.id, tenant.id, e)
             failJob(tenant, job, "NO_USAGE_DATA", e.message)
         } catch (e: Exception) {
-            log.error("scan {} for tenant {} failed", job.id, tenant.id, e)
-            failJob(tenant, job, "SCAN_ERROR", e.message)
+            // A refused grant is the one failure only the admin can fix, and monitoring must not
+            // retry it within hours (D3), so it gets its own code wherever in the chain it sits.
+            if (generateSequence<Throwable>(e) { it.cause }.any { it is GoogleCredentialRejectedException }) {
+                log.warn("scan {} for tenant {} failed: Google refused the stored credential", job.id, tenant.id)
+                failJob(tenant, job, AUTH_FAILED, e.message)
+            } else {
+                log.error("scan {} for tenant {} failed", job.id, tenant.id, e)
+                failJob(tenant, job, "SCAN_ERROR", e.message)
+            }
         }
     }
 
@@ -370,5 +379,10 @@ class ScanOrchestrator(
                 job.id, tenant.id, errorCode, e,
             )
         }
+    }
+
+    companion object {
+        /** The stored Google grant was refused; the admin has to reconnect. See [TenantRepository.dueForMonitoring]. */
+        const val AUTH_FAILED = "AUTH_FAILED"
     }
 }

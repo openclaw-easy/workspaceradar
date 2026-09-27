@@ -2,6 +2,7 @@ package com.licencereclaim.auth
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.google.GoogleCredentialRejectedException
 import com.licencereclaim.google.GoogleCustomerIdResolver
 import com.licencereclaim.persistence.CredentialRepository
 import org.springframework.beans.factory.annotation.Value
@@ -158,7 +159,7 @@ class GoogleOAuthService(
     /** Silent refresh: no second consent screen, and the result is never cached in a field. */
     fun accessToken(tenantId: UUID): String {
         val refreshToken = credentials.refreshToken(tenantId)
-            ?: throw IllegalStateException("no stored refresh token for tenant $tenantId")
+            ?: throw GoogleCredentialRejectedException("no stored refresh token for tenant $tenantId")
         val body = postForm(
             "grant_type" to "refresh_token",
             "refresh_token" to refreshToken,
@@ -214,6 +215,9 @@ class GoogleOAuthService(
             } ?: (0 to "")
         // The status is reported; the body never is -- a failed grant can echo back request
         // fields Google chooses to include, and this class takes no chances with that.
+        // 400/401 is Google refusing the credential (a revoked grant is `invalid_grant`); anything
+        // else is Google or the network failing, which is not the admin's to fix.
+        if (status == 400 || status == 401) throw GoogleCredentialRejectedException("Google token endpoint returned HTTP $status")
         if (status !in 200..299) throw IllegalStateException("Google token endpoint returned HTTP $status")
         return try {
             json.readTree(responseBody)

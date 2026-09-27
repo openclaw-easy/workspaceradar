@@ -254,6 +254,24 @@ describe("Dashboard", () => {
     expect(screen.getByText(/this scan stopped before it finished\. start another\./i)).toBeVisible();
   });
 
+  it.each([
+    ["AUTH_FAILED", /google no longer accepts our access to your domain/i],
+    ["SCAN_ERROR", /something went wrong on our side/i],
+    ["SCAN_REJECTED", /something went wrong on our side/i],
+  ])("says what a %s failure means, not that Google has no usage data", async (errorCode, copy) => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode })),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(copy)).toBeVisible();
+    expect(screen.queryByText(/usage data/i)).toBeNull();
+  });
+
   it("surfaces its own timeout when the scan never settles, without depending on the server", async () => {
     mockFetchByUrl({
       "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "ROSTER_READY" })),

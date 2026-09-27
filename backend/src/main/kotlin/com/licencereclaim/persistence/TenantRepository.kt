@@ -65,21 +65,28 @@ class TenantRepository(private val jdbc: JdbcClient) {
      *  - there is a stored credential to scan with;
      *  - the tenant has scanned at least once, so the sweep only continues what an admin started;
      *  - no scan is in flight;
-     *  - the most recent scan of any outcome started before [lastStartedBefore].
+     *  - the most recent scan of any outcome started before [lastStartedBefore], or it FAILED
+     *    with one of [TRANSIENT_FAILURES] and started before [transientFailureBefore].
      *
-     * A failed scan counts as "most recent" on purpose. A revoked token then fails once a week,
-     * not once an hour.
+     * A failed scan counts as "most recent" on purpose. A revoked token (`AUTH_FAILED`) then
+     * fails once a week, not once an hour. Decision D3 (2026-09-27): a failure that has nothing
+     * to do with the grant -- the executor was full, the job was reaped, an unexpected error --
+     * is retried sooner, so one bad hour does not cost the tenant a week of monitoring.
      */
-    fun dueForMonitoring(lastStartedBefore: Instant): List<UUID> =
+    fun dueForMonitoring(lastStartedBefore: Instant, transientFailureBefore: Instant): List<UUID> =
         jdbc.sql(
             """select t.id from tenant t
                join oauth_credential c on c.tenant_id = t.id
+               join lateral (select j.started_at, j.status, j.error_code from scan_job j
+                             where j.tenant_id = t.id order by j.started_at desc limit 1) latest on true
                where t.monitoring_enabled
                  and not exists (select 1 from scan_job j
                                  where j.tenant_id = t.id and j.status in ('QUEUED', 'ROSTER_READY'))
-                 and (select max(j.started_at) from scan_job j where j.tenant_id = t.id) < ?
+                 and (latest.started_at < ?
+                      or (latest.status = 'FAILED' and latest.error_code in (${TRANSIENT_FAILURES.joinToString { "'$it'" }})
+                          and latest.started_at < ?))
                order by t.id""",
-        ).param(Timestamp.from(lastStartedBefore)).query(UUID::class.java).list()
+        ).params(Timestamp.from(lastStartedBefore), Timestamp.from(transientFailureBefore)).query(UUID::class.java).list()
 
     /**
      * Deletes the tenant and -- through `on delete cascade` on every tenant-scoped table -- every
@@ -94,8 +101,11 @@ class TenantRepository(private val jdbc: JdbcClient) {
     fun delete(tenantId: UUID): Boolean =
         jdbc.sql("delete from tenant where id = ?").param(tenantId).update() > 0
 
-    private companion object {
-        const val SELECT = """select id, google_customer_id, primary_domain, currency,
+    companion object {
+        /** Failure codes unrelated to the Google grant; see [dueForMonitoring]. */
+        val TRANSIENT_FAILURES = listOf("SCAN_REJECTED", "SCAN_ERROR", "SCAN_ABANDONED")
+
+        private const val SELECT = """select id, google_customer_id, primary_domain, currency,
                                      plan_type, renewal_date, monitoring_enabled from tenant"""
     }
 }

@@ -95,6 +95,41 @@ class ScanApiTest : ApiTestBase() {
         awaitTerminal(tenant.id, UUID.fromString(objectMapper.readTree(result.response.contentAsString)["jobId"].asText()))
     }
 
+    /** D2 (2026-09-27): one scan at a time per tenant. A double-click or a force during the
+     *  weekly rescan used to start a second full scan, burning Google quota twice. */
+    @Test
+    fun `force while a scan is running is a 409 naming the running job, and starts nothing`() {
+        val tenant = tenants.create("C-scan-busy-force", "scan-busy-force.test")
+        val inFlight = jobs.create(tenant.id, DormancyEngine.DEFAULT_THRESHOLD_DAYS)
+
+        mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(force = true))
+        }.andExpect {
+            status { isConflict() }
+            jsonPath("$.errorCode") { value("SCAN_IN_PROGRESS") }
+            jsonPath("$.jobId") { value(inFlight.id.toString()) }
+        }
+        assertThat(jobCount(tenant.id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a different threshold while a scan is running is a 409 too, not a second scan`() {
+        val tenant = tenants.create("C-scan-busy-threshold", "scan-busy-threshold.test")
+        val inFlight = jobs.create(tenant.id, 180)
+
+        mockMvc.post("/api/v1/scans") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 30))
+        }.andExpect {
+            status { isConflict() }
+            jsonPath("$.jobId") { value(inFlight.id.toString()) }
+        }
+        assertThat(jobCount(tenant.id)).isEqualTo(1)
+    }
+
     @Test
     fun `force starts a new scan even when a reusable one exists`() {
         val tenant = tenants.create("C-scan-force", "scan-force.test")
@@ -102,6 +137,8 @@ class ScanApiTest : ApiTestBase() {
         val first = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
             .andExpect { status { isAccepted() } }.andReturn()
         val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
+        // Finished first: forcing while it still ran would be a 409 (D2, next test).
+        awaitTerminal(tenant.id, firstId)
 
         val forced = mockMvc.post("/api/v1/scans") {
             sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
@@ -128,6 +165,8 @@ class ScanApiTest : ApiTestBase() {
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 90))
         }.andExpect { status { isAccepted() } }.andReturn()
         val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
+        // Once it has finished: while it runs, a different threshold is a 409 (D2).
+        awaitTerminal(tenant.id, firstId)
 
         val second = mockMvc.post("/api/v1/scans") {
             sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
@@ -140,7 +179,6 @@ class ScanApiTest : ApiTestBase() {
 
         assertThat(secondId).isNotEqualTo(firstId)
         assertThat(jobCount(tenant.id)).isEqualTo(2)
-        awaitTerminal(tenant.id, firstId)
         awaitTerminal(tenant.id, secondId)
     }
 

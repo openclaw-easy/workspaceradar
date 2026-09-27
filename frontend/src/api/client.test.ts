@@ -56,7 +56,7 @@ describe("fetchJson", () => {
 
     const result = await fetchJson("/api/v1/scans/abc/savings");
 
-    expect(result).toEqual({ kind: "scanFailed", errorCode: "QUOTA_EXCEEDED" });
+    expect(result).toEqual({ kind: "scanFailed", errorCode: "QUOTA_EXCEEDED", jobId: "abc" });
   });
 
   it("maps an unmapped status (500) to an error result carrying the status", async () => {

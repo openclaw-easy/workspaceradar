@@ -1,5 +1,6 @@
 package com.licencereclaim.auth
 
+
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
@@ -7,6 +8,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.auth.OAuthTestFixtures.directoryUserBody
 import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
 import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
+import com.licencereclaim.google.GoogleCredentialRejectedException
 import com.licencereclaim.google.GoogleCustomerIdResolver
 import com.licencereclaim.persistence.CredentialRepository
 import okhttp3.mockwebserver.MockResponse
@@ -336,6 +338,26 @@ class GoogleOAuthServiceTest {
         // could otherwise smuggle the body through a nested cause.
         val messages = generateSequence(thrown) { it.cause }.map { it.message.orEmpty() }.joinToString("\n")
         assertThat(messages).doesNotContain("ya29.should-never-leak").doesNotContain("1//should-never-leak")
+    }
+
+    /** D3: a refused grant is told apart from Google being down, so monitoring can retry the
+     *  second within hours and leave the first alone for a week. */
+    @Test
+    fun `a refresh refused with 400 or 401 is a rejected credential, a 5xx is not`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant"}"""))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized_client"}"""))
+        server.enqueue(MockResponse().setResponseCode(503))
+
+        assertThatThrownBy { service().accessToken(tenantId) }.isInstanceOf(GoogleCredentialRejectedException::class.java)
+        assertThatThrownBy { service().accessToken(tenantId) }.isInstanceOf(GoogleCredentialRejectedException::class.java)
+        assertThatThrownBy { service().accessToken(tenantId) }.isNotInstanceOf(GoogleCredentialRejectedException::class.java)
+    }
+
+    @Test
+    fun `no stored refresh token is a rejected credential too`() {
+        assertThatThrownBy { service().accessToken(UUID.randomUUID()) }.isInstanceOf(GoogleCredentialRejectedException::class.java)
     }
 
     @Test

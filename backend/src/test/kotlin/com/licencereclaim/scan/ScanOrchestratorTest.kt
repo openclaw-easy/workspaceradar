@@ -76,6 +76,20 @@ class ScanOrchestratorTest(
         }
     }
 
+    /** D3: the one failure monitoring must not retry within hours is a refused Google grant. */
+    @Test
+    fun `a scan whose Google credential is refused fails as AUTH_FAILED, not SCAN_ERROR`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-auth", "orch-auth.test")
+        val refused = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers() = throw com.licencereclaim.google.GoogleCredentialRejectedException("HTTP 400")
+        }
+
+        orchestrator.runNow(tenant.id, 90, refused, FixtureDomain.TODAY)
+
+        assertThat(jobs.latest(tenant.id)!!.errorCode).isEqualTo("AUTH_FAILED")
+    }
+
     @Test
     fun `a domain whose every sampled report is empty FAILS the scan, never reports mass dormancy`() {
         seedPrices()

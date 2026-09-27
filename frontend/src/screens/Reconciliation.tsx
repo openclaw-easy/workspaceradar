@@ -212,7 +212,12 @@ function Reconciliation({
                     ruleTop
                     writeIn={writeIn}
                     estimated={totalsEstimated && savings.realisableNow !== null}
-                    label="Releasable this month"
+                    // D1 (2026-09-27): unqualified only once the admin has told us they can act on it.
+                    label={
+                      savings.planType === "UNKNOWN"
+                        ? "Releasable this month, if you're on the Flexible plan"
+                        : "Releasable this month"
+                    }
                   >
                     {formatMoneyOrDash(savings.realisableNow)}
                   </Row>

@@ -212,6 +212,18 @@ describe("Reconciliation", () => {
     expect(screen.getByRole("button", { name: /tell us your plan/i })).toBeVisible();
   });
 
+  it("qualifies the this-month figure when the plan is unknown -- never an unconditional promise", () => {
+    // D1 (2026-09-27): a fresh install is UNKNOWN. An annual-commitment customer cannot release
+    // a licence this month (CLAUDE.md §6 risk 1), so the figure says which plan it assumes.
+    render(<Reconciliation committedMonthly={committedMonthly} savings={{ ...baseSavings, planType: "UNKNOWN" }} sessionCurrency="EUR" />);
+    expect(screen.getByText("Releasable this month, if you're on the Flexible plan")).toBeVisible();
+  });
+
+  it("does not qualify the this-month figure once the plan is declared Flexible", () => {
+    render(<Reconciliation committedMonthly={committedMonthly} savings={{ ...baseSavings, planType: "FLEXIBLE" }} sessionCurrency="EUR" />);
+    expect(screen.getByText("Releasable this month")).toBeVisible();
+  });
+
   it("gives the two UNKNOWN-plan rows equal visual weight -- the layout must not pick a plan for the admin", () => {
     render(
       <Reconciliation

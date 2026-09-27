@@ -49,6 +49,8 @@ class MonitoringScheduler(
     private val orchestrator: ScanOrchestrator,
     private val clients: MonitoringClientFactory,
     @Value("\${monitoring.interval:P7D}") private val interval: Duration,
+    /** How soon a scan that failed for a reason unrelated to the grant is retried (D3). */
+    @Value("\${monitoring.transient-retry:PT6H}") private val transientRetry: Duration,
 ) {
     private val log = LoggerFactory.getLogger(MonitoringScheduler::class.java)
 
@@ -59,7 +61,7 @@ class MonitoringScheduler(
 
     /** Starts a scheduled scan for every due tenant; returns the tenants a scan was started for. */
     fun runDue(now: Instant, today: LocalDate): List<UUID> =
-        tenants.dueForMonitoring(now.minus(interval)).mapNotNull { tenantId ->
+        tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry)).mapNotNull { tenantId ->
             try {
                 val tenant = tenants.find(tenantId) ?: return@mapNotNull null
                 // Rescan with the threshold the admin last used, so consecutive scans compare.

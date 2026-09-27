@@ -30,7 +30,7 @@
  *    the admin to reload a page that would only fail the same way.
  */
 import { useEffect, useRef, useState } from "react";
-import { fetchJson } from "../api/client";
+import { fetchJson, scanJobFrom } from "../api/client";
 import type { Currency, ScanCreatedDto, SavingsDto } from "../api/types";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { useScanPoll } from "../hooks/useScanPoll";
@@ -67,8 +67,9 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
       body: JSON.stringify({}),
     }).then((result) => {
       if (cancelled) return;
-      if (result.kind === "ok" && result.value?.jobId) {
-        setOwnJobId(result.value.jobId);
+      const started = scanJobFrom(result);
+      if (started) {
+        setOwnJobId(started);
       } else {
         setCreationFailed(true);
       }
@@ -176,9 +177,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
     return (
       <DashboardFrame>
         <Alert severity="error" variant="outlined">
-          {errorCode === "SCAN_ABANDONED"
-            ? "This scan stopped before it finished. Start another."
-            : "Google hasn't published usage data for the last few days, so we stopped rather than guess. Try again tomorrow."}
+          {failureCopy(errorCode)}
         </Alert>
       </DashboardFrame>
     );
@@ -238,6 +237,20 @@ function DashboardFrame({ children }: { children: ReactNode }) {
       {children}
     </Box>
   );
+}
+
+/** Why a scan failed, per error code: each needs a different next step from the admin. */
+function failureCopy(errorCode: string | null): string {
+  switch (errorCode) {
+    case "NO_USAGE_DATA":
+      return "Google hasn't published usage data for the last few days, so we stopped rather than guess. Try again tomorrow.";
+    case "SCAN_ABANDONED":
+      return "This scan stopped before it finished. Start another.";
+    case "AUTH_FAILED":
+      return "Google no longer accepts our access to your domain — the app may have been removed in your Admin console. Connect again to scan.";
+    default:
+      return "Something went wrong on our side while scanning, so we stopped rather than show a figure we can't stand behind. Try again in a few minutes.";
+  }
 }
 
 export default Dashboard;

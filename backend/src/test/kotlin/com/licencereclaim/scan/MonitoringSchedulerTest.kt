@@ -33,7 +33,17 @@ class MonitoringSchedulerTest : PostgresTestBase() {
     private val today = FixtureDomain.TODAY
 
     private fun scheduler(factory: MonitoringClientFactory = MonitoringClientFactory { { FixtureDomain.client } }) =
-        MonitoringScheduler(tenants, jobs, orchestrator, factory, Duration.ofDays(7))
+        MonitoringScheduler(tenants, jobs, orchestrator, factory, Duration.ofDays(7), Duration.ofHours(6))
+
+    /** A connected tenant whose latest scan FAILED with [errorCode], [hoursAgo] hours ago. */
+    private fun failed(tag: String, errorCode: String, hoursAgo: Long): UUID {
+        val tenant = connected(tag, daysAgo = 8)
+        jobs.create(tenant, FixtureDomain.THRESHOLD_DAYS).also {
+            jobs.markFailed(tenant, it.id, errorCode, null)
+            jobs.backdateStartedAt(it.id, now.minus(Duration.ofHours(hoursAgo)))
+        }
+        return tenant
+    }
 
     /** A connected tenant whose last scan finished [daysAgo] days ago with [threshold]. */
     private fun connected(tag: String, daysAgo: Long, threshold: Int = FixtureDomain.THRESHOLD_DAYS): UUID {
@@ -87,11 +97,22 @@ class MonitoringSchedulerTest : PostgresTestBase() {
     }
 
     @Test
-    fun `a failed scan counts as the latest, so a broken tenant is retried weekly, not hourly`() {
-        val tenant = connected("broken", daysAgo = 8)
-        jobs.create(tenant, FixtureDomain.THRESHOLD_DAYS).also { jobs.markFailed(tenant, it.id, "SCAN_ERROR", null) }
-
+    fun `a scan refused by our Google credential waits the full week -- a revoked grant must not be retried hourly`() {
+        failed("revoked", "AUTH_FAILED", hoursAgo = 7)
         assertThat(scheduler().runDue(now, today)).isEmpty()
+    }
+
+    /** D3 (2026-09-27): a failure that has nothing to do with the grant retries within hours. */
+    @Test
+    fun `a transient failure is retried after six hours, not a week`() {
+        val rejected = failed("rejected", "SCAN_REJECTED", hoursAgo = 7)
+        val errored = failed("errored", "SCAN_ERROR", hoursAgo = 7)
+        val abandoned = failed("abandoned", "SCAN_ABANDONED", hoursAgo = 7)
+        failed("too-soon", "SCAN_ERROR", hoursAgo = 2)
+
+        val started = scheduler().runDue(now, today)
+        assertThat(started).containsExactlyInAnyOrder(rejected, errored, abandoned)
+        started.forEach(::awaitTerminal)
     }
 
     @Test

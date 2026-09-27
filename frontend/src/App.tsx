@@ -21,7 +21,7 @@
  * and the poller all go, and only the outcome remains, with its way back to Connect.
  */
 import { lazy, Suspense, useEffect, useState } from "react";
-import { fetchJson } from "./api/client";
+import { fetchJson, scanJobFrom } from "./api/client";
 import type { ScanCreatedDto, SessionDto } from "./api/types";
 import { useScanPoll } from "./hooks/useScanPoll";
 import Connect from "./screens/Connect";
@@ -117,8 +117,9 @@ function App() {
       body: JSON.stringify({}),
     }).then((result) => {
       if (cancelled) return;
-      if (result.kind === "ok" && result.value?.jobId) {
-        setJobId(result.value.jobId);
+      const started = scanJobFrom(result);
+      if (started) {
+        setJobId(started);
       } else {
         setJobCreationFailed(true);
       }

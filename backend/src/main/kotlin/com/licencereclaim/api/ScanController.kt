@@ -11,6 +11,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.ScanTrigger
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ScanOrchestrator
 import jakarta.servlet.http.HttpSession
@@ -33,7 +34,7 @@ import java.util.UUID
  * `tenantId` off the [HttpSession] via [tenantId] and passes it straight to the repository
  * layer -- no controller here builds SQL, and no controller takes a tenant id from the request.
  *
- * [createScan] validates `thresholdDays` itself, before calling [ScanOrchestrator.start] at
+ * [createScan] validates `thresholdDays` itself, before calling [ScanOrchestrator.startIfIdle] at
  * all, and reports a violation as [BadRequestException] -- so the range check a client can
  * trigger is visibly request validation, distinct in *type* from the internal invariants
  * [ApiExceptionHandler] deliberately does not echo to a client (see its own KDoc).
@@ -82,14 +83,20 @@ class ScanController(
             }
         }
 
-        val job = orchestrator.start(
+        // One scan at a time per tenant (D2). A same-threshold request already got the running
+        // job back above; `force` or a different threshold while one runs is a 409 naming it.
+        val outcome = orchestrator.startIfIdle(
             tenantId = tenantId,
             thresholdDays = thresholdDays,
-            restClient = restClient,
-            accessToken = { oauth.accessToken(tenantId) },
-            customerId = tenant.googleCustomerId,
+            trigger = ScanTrigger.MANUAL,
+            clientFor = orchestrator.httpClientFor(restClient, { oauth.accessToken(tenantId) }, tenant.googleCustomerId),
         )
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ScanCreatedDto(job.id))
+        return when (outcome) {
+            is ScanOrchestrator.StartOutcome.Started ->
+                ResponseEntity.status(HttpStatus.ACCEPTED).body(ScanCreatedDto(outcome.job.id))
+            is ScanOrchestrator.StartOutcome.Busy ->
+                throw ScanInProgressException(outcome.inFlight.id, outcome.inFlight.status)
+        }
     }
 
     @GetMapping("/{id}")

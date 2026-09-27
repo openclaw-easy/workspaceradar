@@ -39,3 +39,13 @@ object GoogleRetry {
 
 class RetryableGoogleException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 class PermanentGoogleException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/**
+ * Google refused our credential itself: the token endpoint answered a refresh with 400/401
+ * (`invalid_grant` once an admin revokes the app, `unauthorized_client`), or there is no stored
+ * token at all. Distinct from Google being unavailable, because only this one needs the admin to
+ * reconnect -- the scan fails as `AUTH_FAILED`, and monitoring waits a week before trying again
+ * rather than the hours a transient failure gets (decision D3). An [IllegalStateException], as
+ * every token-endpoint failure was before this type existed.
+ */
+class GoogleCredentialRejectedException(message: String) : IllegalStateException(message)

@@ -23,6 +23,14 @@ class ScanFailedException(val jobId: UUID, val errorCode: String?) :
     RuntimeException("scan $jobId is FAILED ($errorCode) -- no savings figure exists for it")
 
 /**
+ * `POST /api/v1/scans` while a scan is already running for the tenant (decision D2,
+ * 2026-09-27): one scan at a time. [jobId] is the running one, so the client can attach to it
+ * instead of starting a second full domain scan against Google's quota.
+ */
+class ScanInProgressException(val jobId: UUID, val status: ScanStatus) :
+    RuntimeException("scan $jobId is already running")
+
+/**
  * A genuine client-input validation failure -- currently just an out-of-range `thresholdDays`
  * on `POST /api/v1/scans`. Thrown deliberately, by name, at the exact point a request value
  * enters the system (see [com.licencereclaim.api.ScanController]), with a message written to be
@@ -67,6 +75,11 @@ class ApiExceptionHandler {
         ResponseEntity.status(HttpStatus.CONFLICT)
             .body(ScanFailedDto(jobId = e.jobId, status = ScanStatus.FAILED, errorCode = e.errorCode))
 
+    @ExceptionHandler(ScanInProgressException::class)
+    fun handleScanInProgress(e: ScanInProgressException): ResponseEntity<ScanFailedDto> =
+        ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ScanFailedDto(jobId = e.jobId, status = e.status, errorCode = SCAN_IN_PROGRESS))
+
     @ExceptionHandler(TenantMismatchException::class)
     fun handleTenantMismatch(e: TenantMismatchException): ResponseEntity<Map<String, String?>> {
         log.warn("rejected a cross-tenant mutation as 404: {}", e.message)
@@ -76,4 +89,8 @@ class ApiExceptionHandler {
     @ExceptionHandler(BadRequestException::class)
     fun handleBadRequest(e: BadRequestException): ResponseEntity<Map<String, String?>> =
         ResponseEntity.status(HttpStatus.BAD_REQUEST).body(mapOf("error" to e.message))
+
+    companion object {
+        const val SCAN_IN_PROGRESS = "SCAN_IN_PROGRESS"
+    }
 }

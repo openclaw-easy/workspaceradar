@@ -7,8 +7,9 @@
  * Status mapping (Review Focus 4):
  *   - 401 -> `{ kind: "unauthenticated" }` (session expired or never existed)
  *   - 404 -> `{ kind: "notFound" }`
- *   - 409 -> `{ kind: "scanFailed", errorCode }` (a `FAILED` job's savings/status read --
- *     see `ApiExceptionHandler.handleScanFailed`, body is `ScanFailedDto`)
+ *   - 409 -> `{ kind: "scanFailed", errorCode, jobId }` (a `FAILED` job's savings/status read --
+ *     see `ApiExceptionHandler.handleScanFailed`, body is `ScanFailedDto` -- or, with
+ *     `errorCode: "SCAN_IN_PROGRESS"`, a scan refused because `jobId` is already running)
  *   - 2xx -> `{ kind: "ok", value }`
  *   - anything else, OR a 2xx/409 whose body is not valid JSON -> `{ kind: "error", status }`
  *   - no response at all (offline, DNS failure, a CORS refusal) -> `{ kind: "error", status: 0 }`
@@ -33,11 +34,12 @@ export type FetchResult<T> =
   | { kind: "ok"; value: T }
   | { kind: "unauthenticated" }
   | { kind: "notFound" }
-  | { kind: "scanFailed"; errorCode: string | null }
+  | { kind: "scanFailed"; errorCode: string | null; jobId: string | null }
   | { kind: "error"; status: number };
 
 interface ScanFailedBody {
   errorCode: string | null;
+  jobId?: string | null;
 }
 
 export async function fetchJson<T>(input: string, init?: RequestInit): Promise<FetchResult<T>> {
@@ -59,7 +61,7 @@ export async function fetchJson<T>(input: string, init?: RequestInit): Promise<F
   if (response.status === 409) {
     const body = await readJsonBody<ScanFailedBody>(response);
     if (!body.ok) return { kind: "error", status: response.status };
-    return { kind: "scanFailed", errorCode: body.value?.errorCode ?? null };
+    return { kind: "scanFailed", errorCode: body.value?.errorCode ?? null, jobId: body.value?.jobId ?? null };
   }
 
   if (response.ok) {
@@ -91,4 +93,15 @@ async function readJsonBody<T>(response: Response): Promise<BodyReadResult<T>> {
   } catch {
     return { ok: false };
   }
+}
+
+/**
+ * The job a `POST /api/v1/scans` result leaves the caller watching: the one it started, or --
+ * decision D2, one scan at a time -- the one already running that it was refused in favour of.
+ * Null when no scan could be started or found.
+ */
+export function scanJobFrom(result: FetchResult<{ jobId: string }>): string | null {
+  if (result.kind === "ok") return result.value?.jobId ?? null;
+  if (result.kind === "scanFailed" && result.errorCode === "SCAN_IN_PROGRESS") return result.jobId;
+  return null;
 }

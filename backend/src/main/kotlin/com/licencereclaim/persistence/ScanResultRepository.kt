@@ -428,15 +428,23 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         jdbc.sql("select scan_job_id from dormancy_verdict where tenant_id = ? and seat_id = ? and scan_job_id = ?")
             .params(tenantId, seatId, jobId).query(UUID::class.java).optional().orElse(null)
 
-    /** Seats whose licence has gone unused since it was first seen (AI insights spec §2.3) --
-     *  see [NEVER_USED]'s own KDoc for the predicate. */
-    fun neverUsedSeatIds(tenantId: UUID, jobId: UUID): Set<UUID> =
+    /** Seats with at least one never-used licence (AI insights spec §2.3): the keys of
+     *  [neverUsedSeatSkus], so the count and the seat list's `neverUsed` filter agree. */
+    fun neverUsedSeatIds(tenantId: UUID, jobId: UUID): Set<UUID> = neverUsedSeatSkus(tenantId, jobId).keys
+
+    /** The never-used (seat, SKU) pairs themselves (spec §2.3), grouped by seat. A seat's other
+     *  licences, still inside their grace period, are not included: only these are priced. */
+    fun neverUsedSeatSkus(tenantId: UUID, jobId: UUID): Map<UUID, Set<String>> =
         jdbc.sql(
-            """select dv.seat_id from dormancy_verdict dv
-               join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
+            """select dv.seat_id, sl.sku_id from dormancy_verdict dv
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ? and $NEVER_USED""",
-        ).params(tenantId, jobId).query(UUID::class.java).set()
+               join seat_licence sl on sl.scan_job_id = dv.scan_job_id and sl.seat_id = dv.seat_id
+               where dv.tenant_id = ? and dv.scan_job_id = ? and $NEVER_USED_SEAT and $NEVER_USED_LICENCE""",
+        ).params(tenantId, jobId)
+            .query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getString("sku_id") }
+            .list()
+            .groupBy({ it.first }, { it.second })
+            .mapValues { it.value.toSet() }
 
     fun latestJobIdForSeat(tenantId: UUID, seatId: UUID): UUID? =
         jdbc.sql(
@@ -667,16 +675,23 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         const val AT_RISK_BY = """($AT_RISK
                  and (dv.last_activity_at at time zone 'UTC')::date + dv.threshold_days <= ?)"""
 
-        /** Never-used licences (AI insights spec §2.3), over aliases dv, s, j. ACTIVE only: a
+        /** The seat half of never-used (AI insights spec §2.3), over alias dv. ACTIVE only: a
          *  DORMANT seat is already counted as dormant, and would otherwise be counted twice. */
-        const val NEVER_USED = """(dv.state = 'ACTIVE' and not dv.suspended and dv.last_activity_at is null
+        const val NEVER_USED_SEAT = """(dv.state = 'ACTIVE' and not dv.suspended and dv.last_activity_at is null
                  and not exists (select 1 from seat_activity a
-                                 where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null)
+                                 where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null))"""
+
+        /** The licence half, over aliases sl (seat_licence), dv and j: the (seat, SKU) pair was
+         *  first seen at least 30 days before this scan started. */
+        const val NEVER_USED_LICENCE = """((select min(j2.started_at) from seat_licence sl2 join scan_job j2 on j2.id = sl2.scan_job_id
+                  where sl2.tenant_id = dv.tenant_id and sl2.seat_id = sl.seat_id and sl2.sku_id = sl.sku_id)
+                 <= j.started_at - interval '30 days')"""
+
+        /** A seat holding at least one never-used licence, over aliases dv, j: the seat-list
+         *  flag and filter. Built from the same two halves as [neverUsedSeatSkus]. */
+        const val NEVER_USED = """($NEVER_USED_SEAT
                  and exists (select 1 from seat_licence sl
-                             where sl.scan_job_id = dv.scan_job_id and sl.seat_id = dv.seat_id
-                               and (select min(j2.started_at) from seat_licence sl2 join scan_job j2 on j2.id = sl2.scan_job_id
-                                    where sl2.tenant_id = dv.tenant_id and sl2.seat_id = sl.seat_id and sl2.sku_id = sl.sku_id)
-                                   <= j.started_at - interval '30 days'))"""
+                             where sl.scan_job_id = dv.scan_job_id and sl.seat_id = dv.seat_id and $NEVER_USED_LICENCE))"""
     }
 }
 

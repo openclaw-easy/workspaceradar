@@ -27,8 +27,8 @@ class BriefInputsLoader(
             AtRiskProjector.project(it.state, it.confidence, it.lastActivityAt, it.thresholdDays, job.usageSnapshotDate, tenant.renewalDate, today)
                 ?.beforeRenewal == true
         }.map { it.seatId }.toSet()
-        val neverUsedIds = results.neverUsedSeatIds(tenant.id, job.id)
-        val priced = pricing.licences(tenant, job.id, atRiskIds + neverUsedIds)
+        val neverUsedSkus = results.neverUsedSeatSkus(tenant.id, job.id)
+        val priced = pricing.licences(tenant, job.id, atRiskIds + neverUsedSkus.keys)
         return BriefInputs(
             currency = tenant.currency,
             planType = tenant.planType,
@@ -36,7 +36,8 @@ class BriefInputsLoader(
             scanPartial = job.status == ScanStatus.PARTIAL,
             seatSavings = verdicts.map { SeatSavings(it, lines[it.seatId].orEmpty()) },
             aiSeats = aiSeats.seats(tenant.id, job.id),
-            neverUsed = neverUsedIds.map { priced[it].orEmpty() },
+            // Only the never-used licences themselves: a licence still in its grace period is not waste.
+            neverUsed = neverUsedSkus.map { (seatId, skus) -> priced[seatId].orEmpty().filter { it.skuId in skus } },
             atRiskBeforeRenewal = atRiskIds.map { priced[it].orEmpty() },
             adminsWithout2sv = hygiene.seats(tenant.id, job.id).count { !it.suspended && (it.adminRoles ?: 0) > 0 && it.twoSvEnrolled == false },
             unpricedSeatCount = job.unpricedSeatCount ?: 0,

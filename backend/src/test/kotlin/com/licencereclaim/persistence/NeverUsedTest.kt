@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.insight.BriefInputsLoader
 import com.licencereclaim.scan.ScanOrchestrator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -22,6 +23,7 @@ class NeverUsedTest(
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val results: ScanResultRepository,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val loader: BriefInputsLoader,
 ) : PostgresTestBase() {
 
     private fun scan(tenantId: UUID, daysAgo: Long): UUID {
@@ -71,5 +73,33 @@ class NeverUsedTest(
         val dormant = jdbc.sql("select seat_id from dormancy_verdict where scan_job_id = ? and state = 'DORMANT'")
             .param(latest).query(UUID::class.java).set()
         assertThat(results.neverUsedSeatIds(tenant, latest)).doesNotContainAnyElementsOf(dormant)
+    }
+
+    /** Spec §2.3 flags (seat, SKU) pairs: a licence added on this scan is still in its grace
+     *  period, so it is not "never used" merely because it sits on a seat that is. */
+    @Test
+    fun `a seat with an old and a just-added licence is counted once and priced for the old licence only`() {
+        val tenant = tenants.create("C-never-mixed", "never-mixed.test").id
+        FixtureDomain.listPrices.forEach { price ->
+            jdbc.sql("insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from) values (?, ?, ?, ?, ?)")
+                .params(price.skuId, price.monthlyPrice.currency.name, price.monthlyPrice.minorUnits, price.source, price.effectiveFrom).update()
+        }
+        scan(tenant, daysAgo = 31)
+        val latest = scan(tenant, daysAgo = 0)
+        val seat = newHires(tenant).sorted().first()
+        val oldSku = jdbc.sql("select sku_id from seat_licence where scan_job_id = ? and seat_id = ?")
+            .params(latest, seat).query(String::class.java).single()
+        val newSku = FixtureDomain.listPrices.map { it.skuId }.first { it != oldSku }
+        jdbc.sql(
+            """insert into seat_licence (id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name)
+               values (?, ?, ?, ?, 'Google-Apps', ?, 'Added this month')""",
+        ).params(UUID.randomUUID(), tenant, latest, seat, newSku).update()
+
+        assertThat(results.neverUsedSeatIds(tenant, latest)).contains(seat).hasSize(3)
+        assertThat(results.neverUsedSeatSkus(tenant, latest)[seat]).containsExactly(oldSku)
+        val inputs = loader.load(tenants.find(tenant)!!, jobs.find(tenant, latest)!!)
+        assertThat(inputs.neverUsed).hasSize(3)
+        val seatLicences = inputs.neverUsed.single { licences -> licences.any { it.seatId == seat } }
+        assertThat(seatLicences.map { it.skuId }).containsExactly(oldSku)
     }
 }

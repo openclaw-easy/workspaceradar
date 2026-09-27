@@ -1,0 +1,56 @@
+package com.licencereclaim.insight
+
+import com.licencereclaim.money.Currency
+import com.licencereclaim.persistence.AiSeatRecord
+import com.licencereclaim.pricing.PricedLicence
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.savings.SeatSavings
+import java.time.LocalDate
+
+/** Every kind of action the brief can surface, in the fixed tie-break order used when ranking. */
+enum class BriefActionKind {
+    SUSPENDED_STILL_LICENSED, DORMANT_ENABLED, UNUSED_AI_ADDONS, NEVER_USED_LICENCES,
+    AT_RISK_BEFORE_RENEWAL, ADMINS_WITHOUT_2SV, DECLARE_PLAN, PRICE_MISSING, SCAN_INCOMPLETE
+}
+
+/** What a [BriefFigure]'s [BriefFigure.value] counts. */
+enum class FigureUnit { COUNT, MONEY_MONTHLY }
+
+/** Where a [BriefFigure]'s value came from (Rule 3 / Rule 9). */
+enum class FigureProvenance { MEASURED, LIST_PRICE_ESTIMATE, ADMIN_DECLARED, PROJECTION }
+
+/** One number in a brief action. [value] is the count, or minor units for money; [display] is
+ *  exactly what the template writes and the model is told to copy. */
+data class BriefFigure(val value: Long, val unit: FigureUnit, val currency: Currency?, val provenance: FigureProvenance, val display: String)
+
+/** Where a brief action's "view" link opens, and the seat-list filter it applies, if any. */
+data class BriefLink(val view: String, val seatsFilter: String? = null)
+
+/** One ranked action in the brief, worded by later tasks but never invented by them. */
+data class BriefAction(val id: String, val kind: BriefActionKind, val figures: List<BriefFigure>, val link: BriefLink?)
+
+/**
+ * Aggregate only: no field may ever hold an email, a Google id, an org unit or a seat id (spec
+ * §3.1; enforced by `BriefPromptPrivacyTest`).
+ */
+data class BriefFacts(
+    val currency: Currency,
+    val planType: PlanType,
+    val renewalDate: LocalDate?,
+    val realisableAtRenewalOnly: Boolean,
+    val actions: List<BriefAction>,
+)
+
+/** Everything [BriefFactsBuilder] needs to build and rank one tenant's brief. */
+data class BriefInputs(
+    val currency: Currency,
+    val planType: PlanType,
+    val renewalDate: LocalDate?,
+    val scanPartial: Boolean,
+    val seatSavings: List<SeatSavings>,
+    val aiSeats: List<AiSeatRecord>,
+    val neverUsed: List<List<PricedLicence>>,
+    val atRiskBeforeRenewal: List<List<PricedLicence>>,
+    val adminsWithout2sv: Int,
+    val unpricedSeatCount: Int,
+)

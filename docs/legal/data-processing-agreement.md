@@ -1,0 +1,137 @@
+<!--
+DRAFT, not legal advice, and not reviewed by a lawyer. Structured on the mandatory content of
+Art. 28(3) GDPR. Facts in Annex 1 and 2 are traced to docs/DATA-INVENTORY.md. {{PLACEHOLDERS}}:
+see docs/legal/README.md. Many customers will want to sign their own DPA template instead; this
+one exists so a self-serve customer (Rule 5) never has to ask.
+-->
+
+# Data Processing Agreement
+
+Between the customer who accepts the Terms of Service ("**Controller**") and
+**{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
+{{EFFECTIVE_DATE}}. It forms part of the Terms of Service.
+
+## 1. Subject matter, duration, nature and purpose
+
+- **Subject matter and purpose.** The Processor analyses the Controller's Google Workspace domain
+  to identify licences that appear unused, estimate their cost, and show account security facts
+  and change over time.
+- **Nature.** Automated reading of Google APIs, storage and computation. The Processor makes no
+  changes in the Controller's domain.
+- **Duration.** Until the Controller disconnects the domain, or the Terms end.
+- **Data and data subjects.** Categories of personal data and data subjects: Annex 1.
+
+## 2. Instructions
+
+The Processor processes personal data only on the Controller's documented instructions. These are
+the Terms of Service, this agreement, and the Controller's use of the app's settings (for
+example, turning weekly monitoring on or off). The exception is where Union or Member State law
+requires otherwise, in which case the Processor informs the Controller first unless the law
+forbids that. If the Processor believes an instruction infringes data protection law, it tells
+the Controller.
+
+## 3. Confidentiality
+
+Everyone authorised by the Processor to process the personal data is bound by confidentiality.
+
+## 4. Security
+
+The Processor applies the technical and organisational measures in Annex 2 (Art. 32 GDPR). It may
+improve them, but must not lower the level of protection.
+
+## 5. Sub-processors
+
+The Controller gives general authorisation for the sub-processors in Annex 3. The Processor will
+announce any addition or replacement {{NOTICE_DAYS}} days in advance {{HOW — e.g. on the Annex 3
+page and in the app}}. The Controller may object on reasonable data protection grounds. If the
+objection can't be resolved, the Controller may terminate. The Processor imposes the same data
+protection obligations on each sub-processor, and remains liable for them.
+
+## 6. Assistance
+
+The Processor helps the Controller, taking the nature of the processing into account:
+
+- **Data subject requests.** The app lets the Controller export scan results and delete all
+  data itself. For anything else, the Processor responds within {{DAYS}} days of a request to
+  {{PRIVACY_CONTACT_EMAIL}}.
+- **Security, breach notification, DPIAs and consultation with authorities**
+  (Art. 32–36 GDPR). The Processor provides the information it holds.
+
+## 7. Personal data breaches
+
+The Processor notifies the Controller without undue delay, and at the latest within
+{{BREACH_NOTICE_HOURS, e.g. 48}} hours, after becoming aware of a personal data breach. The notice
+includes the information required by Art. 33(3) GDPR as far as it is available. The notice goes
+to {{HOW — the connecting administrator's email is the only contact the Processor holds}}.
+
+## 8. Deletion at the end
+
+When the Controller disconnects the domain (Settings → Disconnect this domain), the Processor
+deletes all personal data of the Controller at once, and withdraws its Google access. Earlier
+deletion applies as set out in Annex 1. No copies are retained except where Union or Member
+State law requires, or {{BACKUP_RETENTION — backups that expire within N days}}.
+
+## 9. Audits
+
+The Processor makes available the information needed to demonstrate compliance with Art. 28
+GDPR, and allows audits by the Controller or an auditor it mandates. Audits need reasonable
+notice ({{AUDIT_NOTICE_DAYS}} days), take place during business hours, and happen no more than
+once a year unless there is a breach. {{COST_ALLOCATION}}
+
+## 10. International transfers
+
+Personal data is processed in {{HOSTING_REGION — intended: EU}}. It is not transferred outside
+the EEA unless a sub-processor in Annex 3 says otherwise and a transfer mechanism under
+Chapter V GDPR applies.
+
+---
+
+## Annex 1: Data subjects, data, retention
+
+**Data subjects:** the Controller's Google Workspace users, and the Controller's administrators
+who connect the app or declare a price.
+
+| Data | Retention |
+|---|---|
+| Users: Google user id, email address, organisational unit, suspended/archived status, account creation time, last sign-in time | {{RETENTION per docs/decisions/2026-09-27-scan-history-retention.md}} |
+| Users: licence (SKU) held; per-app last-activity timestamps and activity counts (Gmail, Drive, Chat, sign-in); the resulting activity verdict and licence cost | same |
+| Users: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, less secure app access status | same |
+| Users holding a Gemini add-on: number of Gemini uses and latest use time | same |
+| Raw Google API responses containing the above | 30 days |
+| Administrators: email address; encrypted Google access token; email of an administrator who declared a price | Until disconnect |
+
+**No special categories of data** (Art. 9 GDPR) are processed. The Processor does not process
+the content of email, files, calendars, chats or AI prompts.
+
+## Annex 2: Technical and organisational measures
+
+- **Encryption.**
+  - In transit: HTTPS for all traffic.
+  - At rest: Google access tokens are encrypted with AES-GCM, bound to the tenant as associated
+    data, with a key id for rotation. {{DATABASE_ENCRYPTION_AT_REST — hosting-provider disk
+    encryption}}
+- **Access control and separation.**
+  - Every query on customer data is scoped to the tenant, and the database enforces
+    tenant-scoped foreign keys.
+  - Sessions use `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
+  - Administrator sign-in is through Google.
+- **Data minimisation.**
+  - Read-only Google permissions for the directory and reports.
+  - No content scopes.
+  - Only counts and timestamps are kept from activity logs.
+  - An automated build check fails if the code makes a changing request to Google.
+- **Deletion.**
+  - Raw responses are deleted automatically after 30 days.
+  - Full deletion on disconnect, verified by an automated test that checks every tenant table.
+- **No third-party scripts.** There are no analytics, trackers, or externally loaded fonts.
+- **Organisational measures.** {{ACCESS_TO_PRODUCTION, STAFF_CONFIDENTIALITY, INCIDENT_PROCESS,
+  BACKUPS, LOGGING}}
+
+## Annex 3: Sub-processors
+
+| Sub-processor | Service | Location |
+|---|---|---|
+| {{HOSTING_PROVIDER}} | Hosting and database | {{HOSTING_REGION}} |
+| {{OTHERS or none}} | | |
+
+Google is not a sub-processor. It is the source of the data, and the Controller's own provider.

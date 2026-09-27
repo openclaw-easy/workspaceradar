@@ -1,0 +1,147 @@
+<!--
+DRAFT, not legal advice, and not reviewed by a lawyer. Every {{PLACEHOLDER}} is a business or
+legal decision that has not been made; see docs/legal/README.md for the list. Every factual claim
+below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the code changes,
+re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
+Bracketed [OPTION: …] passages depend on docs/decisions/2026-09-27-scan-history-retention.md.
+-->
+
+# Privacy Policy
+
+**{{PRODUCT_NAME}}** · Last updated: {{EFFECTIVE_DATE}}
+
+This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
+domain, what we keep, for how long, and who sees it.
+
+## 1. Who we are
+
+{{PRODUCT_NAME}} is operated by **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}
+({{COMPANY_REGISTER_AND_NUMBER}}). Contact for anything in this policy: **{{PRIVACY_CONTACT_EMAIL}}**.
+{{IF_REQUIRED: Our data protection officer is {{DPO_NAME_AND_CONTACT}}.}}
+
+## 2. Two kinds of data, two roles
+
+- **Data about the administrator who connects the app.** This is your email address, from
+  signing in with Google. We decide why we use it, so for this data **we are the controller**.
+- **Data about the people in your Workspace domain.** This is their directory details and usage
+  timestamps (section 3). Your organisation decides to have it analysed, so **your organisation
+  is the controller and we process it on your organisation's behalf**, under our Data Processing
+  Agreement ({{DPA_URL}}).
+
+## 3. What we read from Google
+
+When an administrator connects the app, Google asks them to grant these permissions. We use
+each one only for the purpose shown.
+
+| Permission (Google scope) | What we read | Why |
+|---|---|---|
+| `admin.directory.user.readonly` | Each user's email address, organisational unit, whether the account is suspended or archived, when it was created and when it last signed in | To list the licensed accounts being assessed |
+| `admin.reports.usage.readonly` | Per-user usage reports: when each person last used Gmail and Drive, counts of emails sent and received, files created, and Chat activity counts; and account security facts: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, and less secure app access | To decide whether a licence is actually being used, and to show the Security screen |
+| `admin.reports.audit.readonly` | For people who hold a Gemini add-on: **when** they used Gemini (number of uses and the latest time). Only requested when someone holds that add-on | To show whether a Gemini add-on is being used |
+| `apps.licensing` | Which Google Workspace licence each user holds | To price each licence |
+| `openid`, `email`, `profile` | The signing-in administrator's identity | To sign you in |
+
+**What we never read:** the content of anyone's email, files, calendar, chats, Gemini prompts or
+any other content. We never read a password, only Google's label about it (for example
+"strong").
+
+**About "View and manage Google Workspace licenses".** Google offers only one licensing
+permission, and it is described as read and write. The app only ever reads. It never changes a
+licence, a user or any setting in your domain. Our own build process fails if any part of our
+code makes a changing request to Google.
+
+## 4. What we keep, and why
+
+| Data | Why we keep it | How long |
+|---|---|---|
+| Your domain's Google customer id and primary domain; the plan type and renewal date you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect [OPTION: or 12 months without use] |
+| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly monitoring is on, the weekly rescan | Until you disconnect [OPTION: or 12 months without use] |
+| Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | [OPTION A: Until you disconnect.] [OPTION B: 12 months; your two most recent completed scans are always kept; a person's directory details are deleted once no kept scan refers to them.] |
+| Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
+| For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
+| The raw responses Google returned | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
+| A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect |
+
+**Weekly monitoring.** Weekly monitoring is on by default. The app rescans your domain once a
+week so it can show what changed. You can turn it off on the History screen, and then no request
+reaches Google unless you start one. [OPTION: If nobody from your organisation uses the app for
+90 days, weekly scans pause on their own.]
+
+## 5. Deleting your data
+
+In **Settings → Disconnect this domain**, the app first withdraws its access at Google, then
+deletes everything it holds about your domain, all tables included, in one step. If Google does
+not confirm the withdrawal, we still delete everything, and we tell you to remove the app's
+access in your Google Admin console yourself.
+
+[OPTION: After 12 months with nobody from your organisation using the app, we do the same
+automatically. Because we do not collect a contact address, we cannot warn you beforehand.]
+
+## 6. Who we share it with
+
+**Nobody, apart from the service providers who host the app for us:**
+
+| Provider | What for | Where |
+|---|---|---|
+| {{HOSTING_PROVIDER}} | Hosting the app and its database | {{HOSTING_REGION — intended: EU}} |
+| {{ANY_OTHER_SUBPROCESSOR, e.g. email for support, or delete this row}} | | |
+
+We contact Google only to make the read requests in section 3, using your domain's own
+permission. We do not sell data. We do not use it for advertising. We do not load analytics or
+tracking scripts, and our fonts and icons are served from our own site, so opening the app
+contacts no other company. The CSV files you export are downloaded by you and sent to no one else.
+
+## 7. Cookies
+
+The app sets **one cookie**, a session cookie that keeps you signed in. It is strictly
+necessary, it contains no personal data, and it is deleted when you sign out or your session
+ends. There are no analytics, advertising or third-party cookies.
+
+## 8. Security
+
+- Access tokens are encrypted at rest (AES-GCM), bound to your domain's record, and use a key
+  that can be rotated.
+- All traffic uses HTTPS.
+- The session cookie is `HttpOnly`, `Secure` and `SameSite=Lax`.
+- Every database query for your data is scoped to your domain.
+- {{ORGANISATIONAL_MEASURES: who at {{LEGAL_ENTITY_NAME}} can access production, and how}}
+
+## 9. Google API Services User Data Policy
+
+{{PRODUCT_NAME}}'s use and transfer to any other app of information received from Google APIs
+will adhere to the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
+including the Limited Use requirements. In particular:
+
+- We use Google user data only to provide the features you see in the app.
+- We do not transfer it except as needed to run the app, for security, or to comply with the
+  law.
+- No human at {{LEGAL_ENTITY_NAME}} reads it unless you ask us to (for example in a support
+  request), or it is needed for security or required by law.
+- We do not use it to train or improve general-purpose artificial intelligence or machine
+  learning models.
+
+## 10. Your rights
+
+If you are in the EU/EEA or the UK, you have the right to:
+
+- access your personal data, correct it, or have it erased;
+- restrict or object to its processing;
+- receive it in a portable format;
+- complain to a supervisory authority ({{LEAD_SUPERVISORY_AUTHORITY}}).
+
+The administrator can export scan results (CSV) and delete everything (section 5) without
+contacting us. For any other request, write to {{PRIVACY_CONTACT_EMAIL}}.
+
+**If you are an employee** of an organisation that uses the app, your organisation is the
+controller of your data (section 2). Please direct requests to your organisation's
+administrator first. We will help them respond.
+
+**Legal basis** (for the data where we are the controller): {{LEGAL_BASIS — typically
+Art. 6(1)(b) GDPR, performance of the contract with your organisation, for the administrator's
+sign-in data; to be confirmed}}.
+
+## 11. Changes
+
+If we change this policy, we will update the date at the top. If a change reduces your rights,
+or changes what we read from Google, we will show it in the app before it takes effect.

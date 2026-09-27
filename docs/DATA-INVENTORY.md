@@ -9,7 +9,7 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features on branch `growth-features` (migrations V2–V4); rows marked with that branch are not on `master`.*
+*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features (migrations V2–V4), which were merged into `master` on 2026-09-27; a `growth-features` mention below is now on `master`. The privacy policy, terms, support and DPA drafts built from this inventory are in `docs/legal/`.*
 
 ---
 
@@ -17,9 +17,10 @@ inventory makes claims that are no longer true, which is Rule 9 applied to legal
 
 Requested in `auth/OAuthScopes.kt`. None is a restricted *content* scope (Gmail, Drive,
 Calendar), which `ArchitectureTest` enforces at build time. The original six are sensitive-tier.
-**`admin.reports.audit.readonly` (added on `growth-features`) is not yet classified:** Google's
-documentation doesn't say whether it is sensitive or restricted, so this must be checked in the
-GCP console before launch.
+**`admin.reports.audit.readonly` (added with the growth features) is very likely sensitive, but
+this is not confirmed.** Google's list of restricted scopes, checked 2026-09-27
+(support.google.com/cloud/answer/13464325), contains no `admin.*` scope. The GCP console's scope
+picker is the final word, so check it there before launch.
 
 | Scope | What it lets us read | Read-only? |
 |---|---|---|

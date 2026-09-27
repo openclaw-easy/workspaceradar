@@ -5,6 +5,24 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-27 (third session)
+
+**Tests:** unchanged at backend **491**, frontend **313**, both re-run in full, both gates green.
+
+- **Flaky frontend test fixed.** The B26 App test failed about 1 run in 3. App and Dashboard both
+  render "Reading your directory…", and the node the test found could be replaced before it
+  asserted. It now waits for polling to start. It passed 15 of 15 runs, and it still fails when
+  the double poll is reintroduced.
+- **`admin.reports.audit.readonly` researched: very likely sensitive.** Google's restricted-scope
+  list has no `admin.*` scope. The console check is still pending.
+- **Retention options written up** (`decisions/2026-09-27-scan-history-retention.md`).
+  Found while reading the code:
+  - History loads every COMPLETE scan per request.
+  - A departed employee's `seat` row outlives their scans.
+  - Monitoring never pauses for an abandoned tenant.
+- **Legal and support drafts** in `docs/legal/`: privacy policy, terms, support page and DPA.
+  All with placeholders, none published.
+
 ## 2026-09-27 (second session)
 
 **Tests:** backend 430 → **491** (98.3% line / 85.9% branch), frontend 294 → **313**. Both gates green.

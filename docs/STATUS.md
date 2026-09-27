@@ -95,6 +95,7 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `docs/FEATURES.md` | The 27-task breakdown across the three V1 batches, plus Batch 4 (growth features: 4 built, 5 reconsidered). |
 | `docs/AUDIT-2026-09-27.md` | The whole-codebase audit: what was fixed, the open bug list (B1–B27) and three product decisions (D1–D3). |
 | `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual input for a privacy policy. |
+| `docs/legal/` | DRAFT privacy policy, terms, support page and DPA with placeholders (2026-09-27). Not published, not lawyer-reviewed. |
 | `docs/progress.md` | Dated history of each day's work. |
 | `docs/screenshots/` | Desktop and phone screenshots of every screen, refreshed 2026-09-25. |
 | `docs/superpowers/plans/` | The three batch implementation plans. |
@@ -532,14 +533,17 @@ record a decision that will look wrong until you read the reason.
 
 ## 7. Still open — needs you, not code
 
-Current as of 2026-09-26. Everything that can be built has been. What's below needs a decision, an
+Current as of 2026-09-27. Everything that can be built has been. What's below needs a decision, an
 account or a person.
 
 - **Terms of service, Privacy policy, Support: three URLs Google requires for any Marketplace
   listing.** Confirmed against Google's listing documentation. None exists, and **this blocks
   launch.** They need the operating entity, a contact address, governing law and a support
-  channel, none of which should be invented. `docs/DATA-INVENTORY.md` has the factual input for
-  the privacy policy (what is stored, where, for how long, and why), traced to the code.
+  channel, none of which should be invented. **Drafted 2026-09-27 in `docs/legal/`:** privacy
+  policy, terms, support page and a GDPR Art. 28 DPA. The facts come from
+  `docs/DATA-INVENTORY.md`, and every business or legal choice is a `{{PLACEHOLDER}}`.
+  `docs/legal/README.md` lists what only you can fill in. They still need a lawyer's review
+  before publishing.
   Erasure is now real (§5i), so the policy *can* promise it. One retention choice is yours:
   should data from an account that's abandoned without disconnecting expire on its own?
 - **A Workspace test domain, and one live OAuth round trip.** Nothing has run against a real
@@ -548,9 +552,17 @@ account or a person.
   not invented (§5d–5e), but a published list price isn't what a given customer pays.
   Enterprise and Frontline have no published price at all and stay `UNPRICED`.
 - **Classify `admin.reports.audit.readonly` in the GCP console.** If it is restricted, it goes
-  (Rule 1), and the AI seats view keeps working with every seat "not judged".
+  (Rule 1), and the AI seats view keeps working with every seat "not judged". **Researched
+  2026-09-27: very likely sensitive.** Google's restricted-scope list contains no `admin.*`
+  scope (DATA-INVENTORY §1). The console check is still the final word.
 - **A retention cap for scan history.** With weekly rescans on by default, "until disconnect"
-  grows by about 52 scans per tenant per year (DATA-INVENTORY §5.4). Keep it, or pick a cap.
+  grows by about 52 scans per tenant per year (DATA-INVENTORY §5.4). **The options are written
+  up in
+  [`decisions/2026-09-27-scan-history-retention.md`](decisions/2026-09-27-scan-history-retention.md)**,
+  which covers three linked questions: the scan cap, departed employees' `seat` rows and
+  abandoned tenants. The recommendation is a rolling 12 months that always keeps the latest
+  two COMPLETE scans, plus seat pruning, plus pausing monitoring after 90 days idle and
+  auto-disconnecting after 12 months idle. Not implemented; it waits for your call.
 - **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.

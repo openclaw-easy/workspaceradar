@@ -499,6 +499,9 @@ export interface AtRiskGroupDto {
   monthlyTotal: Money | null;
   unpricedLicenceCount: number;
   seats: AtRiskSeatDto[];
+  /** Rule 3: `LIST_PRICE_ESTIMATE` when any priced licence in `monthlyTotal` is a list price,
+   *  else `ADMIN_DECLARED`; null when there is no total. */
+  provenance: PriceProvenance | null;
 }
 
 // ---------------------------------------------------------------------------

@@ -61,6 +61,11 @@ class SeatController(
         @RequestParam(defaultValue = "false") lastLoginMisleading: Boolean,
         @RequestParam(defaultValue = "false") atRisk: Boolean,
         @RequestParam(defaultValue = "false") neverUsed: Boolean,
+        // The brief's links (Rule 9: each opens exactly the seats its action counts):
+        // `suspended` splits a state into suspended/enabled accounts; `beforeRenewal` narrows
+        // at-risk seats to those projected dormant by the tenant's renewal date.
+        @RequestParam(required = false) suspended: Boolean?,
+        @RequestParam(defaultValue = "false") beforeRenewal: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
         session: HttpSession,
@@ -72,14 +77,20 @@ class SeatController(
 
         val pageNumber = normalizedPage(page)
         val pageSize = normalizedSize(size)
-        val total = results.seatRowCount(
+        // As AtRiskProjector: no seat is "before renewal" without a renewal date that is still ahead.
+        val today = calendar.today()
+        val atRiskBy = tenant.renewalDate?.takeIf { beforeRenewal && !it.isBefore(today) }
+        val matchesNothing = beforeRenewal && atRiskBy == null
+        val total = if (matchesNothing) 0 else results.seatRowCount(
             tenantId, job.id, state,
             lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
+            suspended = suspended, atRiskBy = atRiskBy,
         )
-        val rows = results.seatRows(
+        val rows = if (matchesNothing) emptyList() else results.seatRows(
             tenantId, job.id, state,
             limit = pageSize, offset = pageNumber * pageSize,
             lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
+            suspended = suspended, atRiskBy = atRiskBy,
         )
         val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }
 
@@ -97,7 +108,7 @@ class SeatController(
                 seats = rows.map { row ->
                     val projection = AtRiskProjector.project(
                         row.state, row.confidence, row.lastActivityAt, job.thresholdDays,
-                        job.usageSnapshotDate, tenant.renewalDate, calendar.today(),
+                        job.usageSnapshotDate, tenant.renewalDate, today,
                     )
                     row.toDto(tenant.currency, projection?.let { AtRiskDto(it.projectedDormantOn, it.beforeRenewal) })
                 },
@@ -251,7 +262,9 @@ class SeatController(
         val why = SeatExplainer.explain(
             SeatExplanationInput(
                 verdict.state, verdict.confidence, verdict.suspended, verdict.lastActivityAt,
-                verdict.determiningSignal, lastLoginMisleading = false, latestByApp = latestByApp,
+                verdict.determiningSignal,
+                lastLoginMisleading = results.isLastLoginMisleading(tenantId, resolvedJobId, id),
+                latestByApp = latestByApp,
             ),
         )
 

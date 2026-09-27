@@ -233,4 +233,26 @@ class SignalsApiTest : ApiTestBase() {
             assertThat(it["signals"].toList()).isEmpty()
         }
     }
+
+    /** The evidence panel's "why" carries the sign-in sentence for exactly the seats the list
+     *  flags lastLoginMisleading -- the same shared predicate, not a hard-coded false. */
+    @Test
+    fun `the signals why has the sign-in sentence for exactly the last-login-misleading seats`() {
+        val (tenantId, jobId) = runFixtureScan("signals-why-misleading")
+        val rows = allSeats(tenantId, jobId, "&state=ACTIVE")
+        val misleading = rows.filter { it["lastLoginMisleading"].asBoolean() }
+        val plain = rows.filterNot { it["lastLoginMisleading"].asBoolean() }.take(4)
+        assertThat(misleading).describedAs("guard: the fixture has last-login-misleading seats").isNotEmpty()
+
+        fun why(seatId: String): String = objectMapper.readTree(
+            mockMvc.get("/api/v1/seats/$seatId/signals") {
+                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                param("jobId", jobId.toString())
+            }.andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )["why"].asText()
+
+        val sentence = "a tool that only checks sign-ins would call this seat inactive"
+        misleading.forEach { assertThat(why(it["seatId"].asText())).describedAs(it["primaryEmail"].asText()).contains(sentence) }
+        plain.forEach { assertThat(why(it["seatId"].asText())).describedAs(it["primaryEmail"].asText()).doesNotContain(sentence) }
+    }
 }

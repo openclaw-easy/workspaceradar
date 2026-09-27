@@ -23,7 +23,7 @@ const PROVENANCE_NOTE: Record<BriefFigure["provenance"], string | null> = {
 
 function figureLabel(f: BriefFigure): string {
   const base = f.unit === "COUNT"
-    ? `${f.value} seats`
+    ? `${f.value} ${f.value === 1 ? "seat" : "seats"}`
     : `${formatMoney({ minorUnits: f.value, currency: f.currency! })} a month`;
   const note = PROVENANCE_NOTE[f.provenance];
   return note ? `${base} (${note})` : base;

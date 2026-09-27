@@ -359,4 +359,55 @@ class SeatApiTest : ApiTestBase() {
         assertThat(flagged).hasSize(3)
         assertThat(filtered).containsExactlyInAnyOrderElementsOf(flagged)
     }
+
+    /** Points [jobId]'s snapshot at [snapshot] and makes [seatId] last active [daysBefore] it. */
+    private fun lastActive(jobId: UUID, seatId: UUID, snapshot: LocalDate, daysBefore: Long) {
+        jdbc.sql("update scan_job set usage_snapshot_date = ? where id = ?").params(snapshot, jobId).update()
+        jdbc.sql(
+            """update dormancy_verdict set last_activity_at = ((cast(? as date))::timestamp at time zone 'UTC')
+               where scan_job_id = ? and seat_id = ?""",
+        ).params(snapshot.minusDays(daysBefore), jobId, seatId).update()
+    }
+
+    @Test
+    fun `the before-renewal filter returns exactly the rows whose at-risk projection is before renewal`() {
+        val (tenantId, jobId) = runFixtureScan("at-risk-by-renewal")
+        // Relative to the real business date, so the renewal is always still ahead: seat A is
+        // projected dormant 45 days out, seat B 59 days out, and renewal falls between them.
+        val today = LocalDate.now(java.time.ZoneId.of("Europe/Berlin"))
+        val (a, b) = jdbc.sql(
+            """select seat_id from dormancy_verdict where scan_job_id = ? and state = 'ACTIVE'
+               and confidence = 'HIGH' and last_activity_at is not null order by seat_id limit 2""",
+        ).param(jobId).query(UUID::class.java).list()
+        lastActive(jobId, a, today, 45)
+        lastActive(jobId, b, today, 31)
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, today.plusDays(50))
+
+        val rows = allSeats(tenantId, jobId)
+        val flagged = rows.filter { !it["atRisk"].isNull && it["atRisk"]["beforeRenewal"].asBoolean() }.map { UUID.fromString(it["seatId"].asText()) }
+        val filtered = allSeats(tenantId, jobId, "&beforeRenewal=true").map { UUID.fromString(it["seatId"].asText()) }
+        val atRiskOnly = rows.filter { !it["atRisk"].isNull }.map { UUID.fromString(it["seatId"].asText()) }
+
+        assertThat(flagged).describedAs("guard: seat A is before renewal").contains(a).doesNotContain(b)
+        assertThat(atRiskOnly).describedAs("guard: seat B is at risk, just after renewal").contains(b)
+        assertThat(filtered).containsExactlyInAnyOrderElementsOf(flagged)
+
+        // With no renewal date still ahead, nothing is "before renewal", as in AtRiskProjector.
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, today.minusDays(1))
+        assertThat(allSeats(tenantId, jobId, "&beforeRenewal=true")).isEmpty()
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, null)
+        assertThat(allSeats(tenantId, jobId, "&beforeRenewal=true")).isEmpty()
+    }
+
+    @Test
+    fun `the suspended filter splits dormant seats into suspended and enabled accounts`() {
+        val (tenantId, jobId) = runFixtureScan("dormant-split")
+        val dormant = allSeats(tenantId, jobId, "&state=DORMANT")
+        val suspended = allSeats(tenantId, jobId, "&state=DORMANT&suspended=true")
+        val enabled = allSeats(tenantId, jobId, "&state=DORMANT&suspended=false")
+
+        assertThat(suspended).hasSize(5).allMatch { it["suspended"].asBoolean() }
+        assertThat(enabled).noneMatch { it["suspended"].asBoolean() }
+        assertThat(suspended.size + enabled.size).isEqualTo(dormant.size)
+    }
 }

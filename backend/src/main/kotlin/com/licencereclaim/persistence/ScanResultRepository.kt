@@ -473,18 +473,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         lastLoginMisleadingOnly: Boolean = false,
         atRiskOnly: Boolean = false,
         neverUsedOnly: Boolean = false,
+        suspended: Boolean? = null,
+        atRiskBy: LocalDate? = null,
     ): List<SeatRow> {
-        val whereState = if (state != null) " and dv.state = ?" else ""
-        val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
-        val whereAtRisk = if (atRiskOnly) " and $AT_RISK" else ""
-        val whereNeverUsed = if (neverUsedOnly) " and $NEVER_USED" else ""
-        val params = buildList {
-            add(tenantId)
-            add(jobId)
-            if (state != null) add(state.name)
-            add(limit)
-            add(offset)
-        }
+        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy)
+        val params = listOf(tenantId, jobId) + filter.params + listOf(limit, offset)
         val base = jdbc.sql(
             """select s.id as seat_id, s.primary_email, s.org_unit_path,
                       dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at,
@@ -494,7 +487,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk$whereNeverUsed
+               where dv.tenant_id = ? and dv.scan_job_id = ?${filter.where}
                order by s.primary_email, s.id
                limit ? offset ?""",
         ).params(*params.toTypedArray()).query { rs, _ ->
@@ -548,20 +541,53 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         lastLoginMisleadingOnly: Boolean = false,
         atRiskOnly: Boolean = false,
         neverUsedOnly: Boolean = false,
+        suspended: Boolean? = null,
+        atRiskBy: LocalDate? = null,
     ): Int {
-        val whereState = if (state != null) " and dv.state = ?" else ""
-        val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
-        val whereAtRisk = if (atRiskOnly) " and $AT_RISK" else ""
-        val whereNeverUsed = if (neverUsedOnly) " and $NEVER_USED" else ""
-        val params = if (state != null) arrayOf(tenantId, jobId, state.name) else arrayOf(tenantId, jobId)
+        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy)
+        val params = arrayOf(tenantId, jobId, *filter.params.toTypedArray())
         return jdbc.sql(
             """select count(*)
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk$whereNeverUsed""",
+               where dv.tenant_id = ? and dv.scan_job_id = ?${filter.where}""",
         ).params(*params).query(Int::class.java).single()
     }
+
+    /**
+     * The seat-list filters as one `and ...` clause plus its bind parameters, in order, so
+     * [seatRows] and [seatRowCount] can never filter differently. [suspended] narrows to
+     * `dv.suspended = ?` (the brief's suspended/enabled split of DORMANT); [atRiskBy] narrows
+     * to at-risk seats projected dormant on or before that date ([AT_RISK_BY], the SQL twin of
+     * [com.licencereclaim.insight.AtRisk.beforeRenewal]).
+     */
+    private class SeatFilter(
+        state: DormancyState?, lastLoginMisleadingOnly: Boolean, atRiskOnly: Boolean, neverUsedOnly: Boolean,
+        suspended: Boolean?, atRiskBy: LocalDate?,
+    ) {
+        val where: String = buildString {
+            if (state != null) append(" and dv.state = ?")
+            if (suspended != null) append(" and dv.suspended = ?")
+            if (lastLoginMisleadingOnly) append(" and $LAST_LOGIN_MISLEADING")
+            if (atRiskOnly) append(" and $AT_RISK")
+            if (atRiskBy != null) append(" and $AT_RISK_BY")
+            if (neverUsedOnly) append(" and $NEVER_USED")
+        }
+        val params: List<Any> = listOfNotNull(state?.name, suspended, atRiskBy)
+    }
+
+    /** Whether one seat is one [lastLoginMisleadingCount] counts for [jobId] -- the same shared
+     *  [LAST_LOGIN_MISLEADING] predicate the seat list uses, so the evidence panel's "why" and
+     *  the list's flag cannot disagree. False for a seat [jobId] did not judge. */
+    fun isLastLoginMisleading(tenantId: UUID, jobId: UUID, seatId: UUID): Boolean =
+        jdbc.sql(
+            """select coalesce($LAST_LOGIN_MISLEADING, false)
+               from dormancy_verdict dv
+               join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
+               join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ? and dv.seat_id = ?""",
+        ).params(tenantId, jobId, seatId).query(Boolean::class.java).optional().orElse(false)
 
     private data class BaseSeatRow(
         val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
@@ -634,6 +660,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         const val AT_RISK = """(dv.state = 'ACTIVE' and dv.confidence = 'HIGH'
                  and dv.last_activity_at is not null and j.usage_snapshot_date is not null
                  and (dv.last_activity_at at time zone 'UTC')::date < j.usage_snapshot_date - 30)"""
+
+        /** [AT_RISK], projected dormant (last active day + threshold) on or before a bound date
+         *  -- the SQL twin of [com.licencereclaim.insight.AtRisk.beforeRenewal]. The caller binds
+         *  the renewal date, and only when it is today or later, as the Kotlin twin requires. */
+        const val AT_RISK_BY = """($AT_RISK
+                 and (dv.last_activity_at at time zone 'UTC')::date + dv.threshold_days <= ?)"""
 
         /** Never-used licences (AI insights spec §2.3), over aliases dv, s, j. ACTIVE only: a
          *  DORMANT seat is already counted as dormant, and would otherwise be counted twice. */

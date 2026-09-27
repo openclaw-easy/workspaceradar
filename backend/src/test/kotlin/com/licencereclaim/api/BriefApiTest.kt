@@ -1,9 +1,16 @@
 package com.licencereclaim.api
 
 import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.savings.PlanType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.get
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
 
 /** `GET /api/v1/scans/{id}/brief` (AI insights spec §3.3). */
 class BriefApiTest : ApiTestBase() {
@@ -38,5 +45,49 @@ class BriefApiTest : ApiTestBase() {
         jobs.markFailed(tenant.id, failed.id, "NO_USAGE_DATA", null)
         mockMvc.get("/api/v1/scans/${failed.id}/brief") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
             .andExpect { status { isNotFound() } }
+    }
+
+    /** The frontend's `buildSeatsUrl`, for each filter a brief action can link to. */
+    private val seatsQuery = mapOf(
+        "DORMANT_SUSPENDED" to "&state=DORMANT&suspended=true",
+        "DORMANT_ENABLED" to "&state=DORMANT&suspended=false",
+        "AT_RISK_BEFORE_RENEWAL" to "&beforeRenewal=true",
+        "NEVER_USED" to "&neverUsed=true",
+    )
+
+    /** Rule 9: "Review" must open a list of exactly the seats the action counted. */
+    @Test fun `every brief link to the seat list opens exactly as many seats as its action counts`() {
+        val (tenantId, first) = runFixtureScan("brief-links")
+        // A second scan 31 days on, so the never-used rule has a licence old enough to apply.
+        jobs.backdateStartedAt(first, Instant.now().minus(Duration.ofDays(31)))
+        val jobId = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY).id
+        // Three confident ACTIVE seats last active 45 days before the snapshot: at risk, and
+        // projected dormant before a renewal that is always still ahead of the real date.
+        jdbc.sql(
+            """select seat_id from dormancy_verdict where scan_job_id = ? and state = 'ACTIVE'
+               and confidence = 'HIGH' and last_activity_at is not null order by seat_id limit 3""",
+        ).param(jobId).query(UUID::class.java).list().forEach { seatId ->
+            jdbc.sql(
+                """update dormancy_verdict dv
+                   set last_activity_at = ((j.usage_snapshot_date - 45)::timestamp at time zone 'UTC')
+                   from scan_job j where j.id = dv.scan_job_id and dv.scan_job_id = ? and dv.seat_id = ?""",
+            ).params(jobId, seatId).update()
+        }
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now(ZoneId.of("Europe/Berlin")).plusDays(100))
+
+        val brief = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/$jobId/brief") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+        val linked = brief["actions"].filter { it["link"] != null && !it["link"].isNull && it["link"]["view"].asText() == "seats" }
+        assertThat(linked.map { it["link"]["seatsFilter"].asText() })
+            .describedAs("guard: every seat-list filter a brief can link to is exercised")
+            .containsExactlyInAnyOrderElementsOf(seatsQuery.keys)
+        linked.forEach { action ->
+            val filter = action["link"]["seatsFilter"].asText()
+            val count = action["figures"].first { it["unit"].asText() == "COUNT" }["value"].asLong()
+            val listed = allSeats(tenantId, jobId, seatsQuery.getValue(filter))
+            assertThat(listed.size.toLong()).describedAs("${action["kind"].asText()} -> $filter").isEqualTo(count)
+        }
     }
 }

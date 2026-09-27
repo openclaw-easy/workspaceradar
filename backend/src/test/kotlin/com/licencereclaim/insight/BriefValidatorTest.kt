@@ -28,7 +28,7 @@ class BriefValidatorTest {
         listOf(BriefActionText("a1", "Title", a1), BriefActionText("a2", "Title", a2), BriefActionText("a3", "Title", a3)),
     )
     private fun text(
-        headline: String = "Two things to act on",
+        headline: String = "Things to act on",
         a1: String = "7 inactive seats cost 1,200.00 EUR a month.",
         a2: String = "2 admins have no 2-step verification.",
         ids: List<String> = listOf("a1", "a2"),
@@ -82,7 +82,7 @@ class BriefValidatorTest {
 
     @Test fun `a renewal date part does not excuse a hallucinated count on a 2SV action`() {
         val text = textWithRenewal(
-            headline = "Two things to act on",
+            headline = "Things to act on",
             a1 = "7 inactive seats cost 1,200.00 EUR a month.",
             a2 = "15 admins have no 2-step verification.",
             a3 = "3 seats are likely to go unused by the renewal.",
@@ -92,7 +92,7 @@ class BriefValidatorTest {
 
     @Test fun `the same date part is accepted on an AT_RISK_BEFORE_RENEWAL action and in the headline`() {
         val onTheAction = textWithRenewal(
-            headline = "Two things to act on",
+            headline = "Things to act on",
             a1 = "7 inactive seats cost 1,200.00 EUR a month.",
             a2 = "2 admins have no 2-step verification.",
             a3 = "15 seats are likely to go unused by the renewal on the 15th.",
@@ -110,7 +110,7 @@ class BriefValidatorTest {
 
     @Test fun `now is rejected on an at-risk action when savings are realisable at renewal only`() {
         val text = textWithRenewal(
-            headline = "Two things to act on",
+            headline = "Things to act on",
             a1 = "7 inactive seats cost 1,200.00 EUR a month.",
             a2 = "2 admins have no 2-step verification.",
             a3 = "Release these 3 seats now before the renewal.",
@@ -120,12 +120,37 @@ class BriefValidatorTest {
 
     @Test fun `an over-length title is rejected`() {
         val text = BriefText(
-            "Two things to act on",
+            "Things to act on",
             listOf(
                 BriefActionText("a1", "x".repeat(81), "7 inactive seats cost 1,200.00 EUR a month."),
                 BriefActionText("a2", "Title", "2 admins have no 2-step verification."),
             ),
         )
         assertThat(BriefValidator.validate(facts(), text)).isEqualTo(RejectReason.TOO_LONG)
+    }
+
+    @Test fun `a headline promising now is rejected when savings are realisable at renewal only`() {
+        val t = text(headline = "Release 7 seats now")
+        assertThat(BriefValidator.validate(facts(atRenewalOnly = true), t)).isEqualTo(RejectReason.PROMISES_NOW)
+        assertThat(BriefValidator.validate(facts(atRenewalOnly = false), t)).isNull()
+        assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(headline = "Save this month"))).isEqualTo(RejectReason.PROMISES_NOW)
+    }
+
+    @Test fun `a number written as a word is rejected wherever it appears`() {
+        listOf("seven", "Twenty", "a hundred", "thousand", "a dozen", "half", "double", "twice", "triple", "10 percent", "ONE").forEach { w ->
+            assertThat(BriefValidator.validate(facts(), text(a1 = "7 seats cost 1200 EUR, $w of them idle.")))
+                .describedAs("body: $w").isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        }
+        assertThat(BriefValidator.validate(facts(), text(headline = "Three things to act on"))).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        val badTitle = BriefText("Things to act on", listOf(
+            BriefActionText("a1", "Seven idle seats", "7 inactive seats cost 1,200.00 EUR a month."),
+            BriefActionText("a2", "Title", "2 admins have no 2-step verification."),
+        ))
+        assertThat(BriefValidator.validate(facts(), badTitle)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+    }
+
+    @Test fun `two-step verification is not a number word, and words merely containing one are fine`() {
+        assertThat(BriefValidator.validate(facts(), text(a2 = "2 admins have no two-step verification."))).isNull()
+        assertThat(BriefValidator.validate(facts(), text(a2 = "2 admins have no Two-Step Verification; someone often forgets."))).isNull()
     }
 }

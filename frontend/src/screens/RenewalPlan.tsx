@@ -14,7 +14,7 @@
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { Money, RenewalPlanDto, RenewalSeatDto } from "../api/types";
+import type { AtRiskGroupDto, Money, RenewalPlanDto, RenewalSeatDto } from "../api/types";
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import ProvenanceFigure from "./ProvenanceFigure";
@@ -41,6 +41,11 @@ export interface RenewalPlanProps {
   /** Opens Settings, where the renewal date is declared. Optional, like `Reconciliation`'s. */
   onDeclarePlan?: () => void;
 }
+
+/** Shown under a list-price total on an annual plan (this screen is annual-only). */
+const LIST_PRICE_ON_ANNUAL_NOTE =
+  "Estimated prices are Google's flexible-plan list prices. Annual plans are usually billed lower, so this " +
+  "likely overstates the saving. Enter what you pay in Settings for an exact figure.";
 
 /** How many seats show before "Show all". The CSV always has every one. */
 const RENEWAL_PREVIEW_ROWS = 10;
@@ -142,8 +147,7 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
           </Typography>
           {plan.listPriceOnAnnualPlan && (
             <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-              Estimated prices are Google's flexible-plan list prices. Annual plans are usually billed lower, so this
-              likely overstates the saving. Enter what you pay in Settings for an exact figure.
+              {LIST_PRICE_ON_ANNUAL_NOTE}
             </Typography>
           )}
           <TableContainer component={Paper} variant="outlined">
@@ -174,28 +178,54 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
       )}
 
       {plan.atRiskBeforeRenewal && (
-        // A projection, never a verdict (CLAUDE.md §6 risk 1): its own group, kept out of
-        // `atRenewalTotal` above so the releasable total never counts a seat that isn't dormant
-        // yet.
-        <Box sx={{ mt: 3, pt: 3, borderTop: 1, borderColor: "divider" }}>
-          <Typography variant="h3" component="h3" sx={{ mb: 1 }}>
-            Likely unused by renewal
-          </Typography>
-          <Typography component="p" sx={{ mb: 1.5 }}>
-            {plan.atRiskBeforeRenewal.seatCount} seats are projected to go unused before your
-            renewal ({withCodeOrDash(plan.atRiskBeforeRenewal.monthlyTotal)} a month). This is a
-            projection. Not included in the releasable total.
-          </Typography>
-          <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 0.5 }}>
-            {plan.atRiskBeforeRenewal.seats.map((s) => (
-              <Box component="li" key={s.seatId} sx={{ typography: "body2" }}>
-                {s.primaryEmail} — projected {formatShortDate(s.projectedDormantOn)}
-              </Box>
-            ))}
-          </Box>
-        </Box>
+        <AtRiskGroup group={plan.atRiskBeforeRenewal} annualNoteShown={plan.listPriceOnAnnualPlan && plan.seats.length > 0} />
       )}
     </Paper>
+  );
+}
+
+/**
+ * Seats projected to go unused by renewal. A projection, never a verdict (CLAUDE.md §6 risk 1): its
+ * own group, kept out of `atRenewalTotal` above so the releasable total never counts a seat that
+ * isn't dormant yet. Its total carries its provenance like every other money figure (Rule 3), and
+ * the list-price note, unless the dormant section above already showed it.
+ */
+function AtRiskGroup({ group, annualNoteShown }: { group: AtRiskGroupDto; annualNoteShown: boolean }) {
+  const estimated = group.monthlyTotal !== null && group.provenance === "LIST_PRICE_ESTIMATE";
+  const n = group.seatCount;
+  const unpriced = group.unpricedLicenceCount;
+  return (
+    <Box sx={{ mt: 3, pt: 3, borderTop: 1, borderColor: "divider" }}>
+      <Typography variant="h3" component="h3" sx={{ mb: 1 }}>
+        Likely unused by renewal
+      </Typography>
+      <Typography component="p" sx={{ mb: 1.5 }}>
+        {n} {n === 1 ? "seat is" : "seats are"} projected to go unused before your renewal
+        {group.monthlyTotal ? (
+          <>
+            {" ("}
+            <ProvenanceFigure estimated={estimated}>{withCode(group.monthlyTotal)}</ProvenanceFigure>
+            {" a month)."}
+          </>
+        ) : (
+          ", and none of their licences has a price yet."
+        )}
+        {group.monthlyTotal && unpriced > 0 && ` ${unpriced} more ${unpriced === 1 ? "licence has" : "licences have"} no price.`}{" "}
+        This is a projection. Not included in the releasable total.
+      </Typography>
+      {estimated && !annualNoteShown && (
+        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
+          {LIST_PRICE_ON_ANNUAL_NOTE}
+        </Typography>
+      )}
+      <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 0.5 }}>
+        {group.seats.map((s) => (
+          <Box component="li" key={s.seatId} sx={{ typography: "body2" }}>
+            {s.primaryEmail} — projected {formatShortDate(s.projectedDormantOn)}
+          </Box>
+        ))}
+      </Box>
+    </Box>
   );
 }
 
@@ -239,12 +269,6 @@ function daysPhrase(days: number): string {
 
 function withCode(money: Money): string {
   return `${formatMoney(money)} ${money.currency}`;
-}
-
-/** As `withCode`, but for the at-risk group's total, which can be null when no at-risk seat has
- *  a price yet -- never rendered as a false zero. */
-function withCodeOrDash(money: Money | null): string {
-  return money ? withCode(money) : "—";
 }
 
 export default RenewalPlan;

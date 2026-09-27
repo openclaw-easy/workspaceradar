@@ -39,9 +39,15 @@ data class RenewalPlanDto(
  *  deliberately NOT part of [RenewalPlanDto.atRenewalTotal]. */
 data class AtRiskGroupDto(
     val seatCount: Int,
+    /** Sum of the group's priced licences; null when none has a price. */
     val monthlyTotal: MoneyDto?,
+    /** Licences in the group with no price, left out of [monthlyTotal]. */
     val unpricedLicenceCount: Int,
     val seats: List<AtRiskSeatDto>,
+    /** Rule 3: where [monthlyTotal]'s prices came from. [PriceProvenance.LIST_PRICE_ESTIMATE]
+     *  when any priced licence in it is a list price (as the dormant total is marked estimated
+     *  when any of its seats is), else [PriceProvenance.ADMIN_DECLARED]; null with no total. */
+    val provenance: PriceProvenance? = null,
 )
 
 data class AtRiskSeatDto(val seatId: UUID, val primaryEmail: String, val projectedDormantOn: LocalDate, val monthly: MoneyDto?)

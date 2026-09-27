@@ -11,17 +11,24 @@ import com.licencereclaim.savings.PlanType
 /** Pure. Builds and ranks the brief's actions (AI insights spec §2.4). Code decides; AI only words it. */
 object BriefFactsBuilder {
     const val MAX_ACTIONS = 5
+
+    /** Seat-list filters a brief action links to. Each one lists exactly the seats the action
+     *  counts (Rule 9), so its row count equals the action's COUNT figure; `BriefApiTest` checks
+     *  that on a real scan. The frontend's `SeatsFilterValue` carries the same strings. */
+    const val SEATS_DORMANT_SUSPENDED = "DORMANT_SUSPENDED"
+    const val SEATS_DORMANT_ENABLED = "DORMANT_ENABLED"
+    const val SEATS_AT_RISK_BEFORE_RENEWAL = "AT_RISK_BEFORE_RENEWAL"
     private val TRAILING = listOf(BriefActionKind.DECLARE_PLAN, BriefActionKind.PRICE_MISSING, BriefActionKind.SCAN_INCOMPLETE)
 
     fun build(inputs: BriefInputs): BriefFacts {
         val c = inputs.currency
         val dormant = inputs.seatSavings.filter { it.verdict.state == DormancyState.DORMANT }
         val candidates = listOfNotNull(
-            moneyAction(BriefActionKind.SUSPENDED_STILL_LICENSED, dormant.filter { it.verdict.suspended }.map { it.licences }, c, false, BriefLink("seats", "DORMANT")),
-            moneyAction(BriefActionKind.DORMANT_ENABLED, dormant.filter { !it.verdict.suspended }.map { it.licences }, c, false, BriefLink("seats", "DORMANT")),
+            moneyAction(BriefActionKind.SUSPENDED_STILL_LICENSED, dormant.filter { it.verdict.suspended }.map { it.licences }, c, false, BriefLink("seats", SEATS_DORMANT_SUSPENDED)),
+            moneyAction(BriefActionKind.DORMANT_ENABLED, dormant.filter { !it.verdict.suspended }.map { it.licences }, c, false, BriefLink("seats", SEATS_DORMANT_ENABLED)),
             aiAction(inputs, c),
             moneyAction(BriefActionKind.NEVER_USED_LICENCES, inputs.neverUsed, c, false, BriefLink("seats", "NEVER_USED")),
-            moneyAction(BriefActionKind.AT_RISK_BEFORE_RENEWAL, inputs.atRiskBeforeRenewal, c, true, BriefLink("seats", "AT_RISK")),
+            moneyAction(BriefActionKind.AT_RISK_BEFORE_RENEWAL, inputs.atRiskBeforeRenewal, c, true, BriefLink("seats", SEATS_AT_RISK_BEFORE_RENEWAL)),
             countAction(BriefActionKind.ADMINS_WITHOUT_2SV, inputs.adminsWithout2sv, BriefLink("security")),
             if (inputs.planType == PlanType.UNKNOWN) Candidate(BriefActionKind.DECLARE_PLAN, emptyList(), BriefLink("settings"), 0) else null,
             countAction(BriefActionKind.PRICE_MISSING, inputs.unpricedSeatCount, BriefLink("settings")),

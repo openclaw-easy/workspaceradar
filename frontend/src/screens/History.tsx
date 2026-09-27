@@ -232,8 +232,9 @@ function LatestChange({ history }: { history: HistoryDto }) {
       </Typography>
       {history.neverUsedLicenceCount > 0 && (
         <Typography component="p" variant="body2" sx={{ mb: 1.5 }}>
-          {history.neverUsedLicenceCount} licences bought at least 30 days ago have never been
-          used.
+          {history.neverUsedLicenceCount === 1
+            ? "1 seat has a licence bought at least 30 days ago and never used."
+            : `${history.neverUsedLicenceCount} seats have a licence bought at least 30 days ago and never used.`}
         </Typography>
       )}
       {change.thresholdChanged && (

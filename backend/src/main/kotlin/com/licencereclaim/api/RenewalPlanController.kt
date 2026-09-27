@@ -16,6 +16,7 @@ import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.renewal.RenewalPlanState
 import com.licencereclaim.renewal.RenewalPlanner
 import com.licencereclaim.savings.SeatSavings
@@ -121,12 +122,18 @@ class RenewalPlanController(
                 )
             }
             val all = priced.values.flatten()
-            val pricedAmounts = all.mapNotNull { it.monthlyAmount }
+            val pricedLines = all.filter { it.monthlyAmount != null }
             AtRiskGroupDto(
                 seatCount = projections.size,
-                monthlyTotal = pricedAmounts.takeIf { it.isNotEmpty() }?.reduce { a, b -> a + b }?.let { MoneyDto(it.minorUnits, it.currency) },
-                unpricedLicenceCount = all.count { it.monthlyAmount == null },
+                monthlyTotal = pricedLines.mapNotNull { it.monthlyAmount }.takeIf { it.isNotEmpty() }
+                    ?.reduce { a, b -> a + b }?.let { MoneyDto(it.minorUnits, it.currency) },
+                unpricedLicenceCount = all.size - pricedLines.size,
                 seats = seatsDto,
+                provenance = when {
+                    pricedLines.isEmpty() -> null
+                    pricedLines.any { it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE } -> PriceProvenance.LIST_PRICE_ESTIMATE
+                    else -> PriceProvenance.ADMIN_DECLARED
+                },
             ).takeIf { it.seatCount > 0 }
         }
         return RenewalPlanDto(

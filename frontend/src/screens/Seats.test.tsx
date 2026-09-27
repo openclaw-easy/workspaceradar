@@ -384,7 +384,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     return new URL(vi.mocked(fetch).mock.calls[call][0] as string, "http://localhost");
   }
 
-  it("choosing the 'Likely unused by renewal' filter fetches atRisk=true, not a state", async () => {
+  it("choosing the 'At risk' filter fetches atRisk=true, not a state", async () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
     const user = userEvent.setup();
 
@@ -398,6 +398,24 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
     expect(last.searchParams.get("atRisk")).toBe("true");
     expect(last.searchParams.has("state")).toBe(false);
+  });
+
+  it.each([
+    ["DORMANT_SUSPENDED", "Dormant, suspended", { state: "DORMANT", suspended: "true" }],
+    ["DORMANT_ENABLED", "Dormant, not suspended", { state: "DORMANT", suspended: "false" }],
+    ["AT_RISK_BEFORE_RENEWAL", "Likely unused by renewal", { beforeRenewal: "true" }],
+  ] as const)("the brief's %s filter (%s) fetches exactly its own seats", async (filter, label, expected) => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" initialFilter={filter} />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const url = urlOf(0);
+    const params = Object.fromEntries([...url.searchParams.entries()].filter(([k]) => k !== "page" && k !== "size"));
+    expect(params).toEqual(expected);
+    expect(screen.getByRole("option", { name: label })).toHaveValue(filter);
   });
 
   it("choosing the 'Never used' filter fetches neverUsed=true, not a state", async () => {

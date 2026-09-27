@@ -32,9 +32,10 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
     the History line;
   - Task 12 (this task), docs — README, `docs/DATA-INVENTORY.md`, the legal drafts, this file
     and `progress.md` — plus the full verification run below.
-- **Backend 582 tests, frontend 331 tests, both green with coverage gates on
-  `ai-insights-phase1`** (`./gradlew check --rerun-tasks`; `npx vitest run --coverage`,
-  2026-09-27).
+- **Backend 593 tests, frontend 339 tests, both green with coverage gates on
+  `ai-insights-phase1`** (`./gradlew check`; `npx vitest run --coverage`, 2026-09-27, after the
+  final-review fix wave: brief links now open exactly the seats each action counts, the at-risk
+  group's money carries its provenance, number words and a "now" headline are rejected).
 - **Still to check once an AWS account exists** (spec §8; nothing below can be verified without
   live Bedrock access):
   - one real call from `eu-west-1` with `AI_ENABLED=true`, confirming the brief comes back
@@ -42,8 +43,6 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
   - that account retention mode `none` is accepted for Opus 5;
   - the forced-tool response shape (`stop_reason` is `tool_use`, and the tool input parses).
 - **Flagged for the final review, unresolved:**
-  - the renewal planner's at-risk group money carries no provenance tag (Rule 3) — a decision,
-    not a bug, deferred to final review;
   - the History screen's never-used count only appears once a **second** scan exists to compare
     against; the dashboard brief's own never-used figure has no such gate and can show a count
     from the **first** scan alone. The two surfaces read the same underlying data on different
@@ -608,12 +607,10 @@ account or a person.
 - **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.
-- **Two AI insights Phase 1 points surfaced during Task 12 review, unresolved:**
-  - the History screen's never-used line only appears once a second scan exists (it lives
-    inside `LatestChange`, which needs a from/to pair); the dashboard brief's never-used figure
-    has no such gate and can show a count from the first scan alone;
-  - the renewal planner's at-risk group money carries no provenance tag (Rule 3) — flagged since
-    Task 4, still open at final review.
+- **An AI insights Phase 1 point surfaced during Task 12 review, unresolved:** the History
+  screen's never-used line only appears once a second scan exists (it lives inside
+  `LatestChange`, which needs a from/to pair); the dashboard brief's never-used figure has no
+  such gate and can show a count from the first scan alone.
 
 ---
 

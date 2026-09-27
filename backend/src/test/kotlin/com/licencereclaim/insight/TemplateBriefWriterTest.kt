@@ -35,4 +35,34 @@ class TemplateBriefWriterTest {
         val f = facts(BriefAction("a1", BriefActionKind.DORMANT_ENABLED, listOf(count(7), money(100, "1.00 EUR")), null), atRenewalOnly = true)
         assertThat(TemplateBriefWriter.write(f).actions.single().body).containsIgnoringCase("at renewal").doesNotContainIgnoringCase("now")
     }
+
+    @Test fun `a count of 1 is singular in every body, and no body uses a person pronoun`() {
+        val expected = mapOf(
+            BriefActionKind.SUSPENDED_STILL_LICENSED to "1 suspended account still holds a licence.",
+            BriefActionKind.DORMANT_ENABLED to "1 enabled account shows no activity",
+            BriefActionKind.UNUSED_AI_ADDONS to "1 person holds a Gemini add-on",
+            BriefActionKind.NEVER_USED_LICENCES to "1 seat has a licence bought more than a month ago and never used.",
+            BriefActionKind.AT_RISK_BEFORE_RENEWAL to "1 seat is projected to go unused",
+            BriefActionKind.ADMINS_WITHOUT_2SV to "1 account with an admin role has no 2-step verification.",
+            BriefActionKind.PRICE_MISSING to "1 seat holds a licence with no known price.",
+        )
+        expected.forEach { (kind, start) ->
+            val figs = if (kind == BriefActionKind.ADMINS_WITHOUT_2SV || kind == BriefActionKind.PRICE_MISSING) listOf(count(1))
+            else listOf(count(1), money(1380, "13.80 EUR"))
+            val f = facts(BriefAction("a1", kind, figs, null), atRenewalOnly = true)
+            val text = TemplateBriefWriter.write(f)
+            val body = text.actions.single().body
+            assertThat(body).describedAs(kind.name).startsWith(start)
+            assertThat(body).describedAs(kind.name).doesNotContainPattern("\\b(they|them|their|he|she|his|her|him)\\b")
+            assertThat(text.headline).isEqualTo("Something to look at")
+            assertThat(BriefValidator.validate(f, text)).describedAs(kind.name).isNull()
+        }
+    }
+
+    @Test fun `a count above 1 stays plural, and never-used is worded as seats`() {
+        val f = facts(BriefAction("a1", BriefActionKind.NEVER_USED_LICENCES, listOf(count(3), money(4140, "41.40 EUR")), null))
+        val a = TemplateBriefWriter.write(f).actions.single()
+        assertThat(a.title).isEqualTo("Seats never used")
+        assertThat(a.body).isEqualTo("3 seats have a licence bought more than a month ago and never used. Monthly cost: 41.40 EUR, which can be saved once released.")
+    }
 }

@@ -61,6 +61,12 @@ class SeatExplainerTest {
         assertThat(text).endsWith("Last used: Drive never, Gmail 3 June 2026.")
     }
 
+    @Test fun `a sign-in is not listed as usage in the per-app detail`() {
+        val text = SeatExplainer.explain(input(latestByApp = mapOf("Gmail" to june3, "Google (sign-in)" to june3)))
+        assertThat(text).endsWith("Last used: Gmail 3 June 2026.").doesNotContain("sign-in")
+        assertThat(SeatExplainer.explain(input(latestByApp = mapOf("Google (sign-in)" to june3)))).doesNotContain("Last used:")
+    }
+
     @Test fun `degraded confidence is qualified`() {
         assertThat(SeatExplainer.explain(input(confidence = Confidence.DEGRADED)))
             .endsWith(" Some reports were missing, so this is less certain.")

@@ -27,7 +27,7 @@ const brief = (over: Partial<BriefDto> = {}): BriefDto => ({
         { value: 7, unit: "COUNT", currency: null, provenance: "MEASURED", display: "7" },
         { value: 120000, unit: "MONEY_MONTHLY", currency: "EUR", provenance: "LIST_PRICE_ESTIMATE", display: "1200.00 EUR" },
       ],
-      link: { view: "seats", seatsFilter: "DORMANT" },
+      link: { view: "seats", seatsFilter: "DORMANT_ENABLED" },
     },
   ],
   ...over,
@@ -50,6 +50,15 @@ describe("BriefCard", () => {
     expect(screen.getByText("7 seats")).toBeVisible();
     expect(screen.getByText(/1,200\.00/)).toBeVisible();
     expect(screen.queryByText(/999 seats/)).toBeNull();
+  });
+
+  it("says 1 seat, not 1 seats", async () => {
+    mockBrief(200, brief({ actions: [{ ...brief().actions[0], figures: [
+      { value: 1, unit: "COUNT", currency: null, provenance: "MEASURED", display: "1" },
+    ] }] }));
+    render(<BriefCard jobId="job-1" />);
+    expect(await screen.findByText("1 seat")).toBeVisible();
+    expect(screen.queryByText("1 seats")).toBeNull();
   });
 
   it("says AI wrote it only when AI wrote it", async () => {
@@ -76,7 +85,7 @@ describe("BriefCard", () => {
     const onOpenLink = vi.fn();
     render(<BriefCard jobId="job-1" onOpenLink={onOpenLink} />);
     await userEvent.click(await screen.findByRole("button", { name: /review/i }));
-    expect(onOpenLink).toHaveBeenCalledWith("seats", "DORMANT");
+    expect(onOpenLink).toHaveBeenCalledWith("seats", "DORMANT_ENABLED");
   });
 
   it("renders nothing when the brief can't be loaded", async () => {

@@ -312,9 +312,9 @@ function App() {
                   if (target === "seats") {
                     // The brief's `link.seatsFilter` is a bare `string | null` on the wire (it is
                     // not typed against `SeatsFilterValue` server-side), so the cast is still
-                    // needed even now that `SeatsFilterValue` covers "AT_RISK"/"NEVER_USED"
-                    // (Task 11) as well as every dormancy state. `Seats` ignores any other,
-                    // unrecognised filter value.
+                    // needed even though `SeatsFilterValue` covers every value the brief sends
+                    // ("DORMANT_SUSPENDED", "DORMANT_ENABLED", "AT_RISK_BEFORE_RENEWAL",
+                    // "NEVER_USED"), each listing exactly the seats its action counts.
                     setSeatsFilter((seatsFilter ?? "") as SeatsFilterValue);
                     setView("seats");
                   } else if (target === "ai" || target === "security" || target === "settings") {

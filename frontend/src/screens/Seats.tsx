@@ -50,15 +50,32 @@ const PAGE_SIZE = 50;
  * as its own query parameter rather than as a state. Kept in one menu anyway because to an admin
  * it is simply another way of asking "which seats?".
  */
-export type SeatsFilterValue = DormancyState | "" | "MISSED_BY_LAST_LOGIN" | "AT_RISK" | "NEVER_USED";
+export type SeatsFilterValue =
+  | DormancyState
+  | ""
+  | "MISSED_BY_LAST_LOGIN"
+  | "AT_RISK"
+  | "NEVER_USED"
+  | BriefSeatsFilter;
+
+/**
+ * The filters a dashboard brief action links to (Rule 9): each lists exactly the seats its action
+ * counts, so "Review" opens a list as long as the number on the card. `DORMANT` alone is both
+ * kinds of dormant seat, and `AT_RISK` alone includes seats projected past the renewal date, so
+ * neither would. The strings match `BriefFactsBuilder`'s link values.
+ */
+type BriefSeatsFilter = "DORMANT_SUSPENDED" | "DORMANT_ENABLED" | "AT_RISK_BEFORE_RENEWAL";
 
 const FILTER_OPTIONS: Array<{ value: SeatsFilterValue; label: string }> = [
   { value: "", label: "All" },
   { value: "DORMANT", label: "Dormant" },
+  { value: "DORMANT_SUSPENDED", label: "Dormant, suspended" },
+  { value: "DORMANT_ENABLED", label: "Dormant, not suspended" },
   { value: "ACTIVE", label: "Active" },
   { value: "UNKNOWN", label: "Unknown" },
   { value: "MISSED_BY_LAST_LOGIN", label: "In use, but not signed in recently" },
-  { value: "AT_RISK", label: "Likely unused by renewal" },
+  { value: "AT_RISK", label: "At risk" },
+  { value: "AT_RISK_BEFORE_RENEWAL", label: "Likely unused by renewal" },
   { value: "NEVER_USED", label: "Never used" },
 ];
 
@@ -72,6 +89,11 @@ function buildSeatsUrl(jobId: string, page: number, size: number, filter: SeatsF
     params.set("atRisk", "true");
   } else if (filter === "NEVER_USED") {
     params.set("neverUsed", "true");
+  } else if (filter === "DORMANT_SUSPENDED" || filter === "DORMANT_ENABLED") {
+    params.set("state", "DORMANT");
+    params.set("suspended", String(filter === "DORMANT_SUSPENDED"));
+  } else if (filter === "AT_RISK_BEFORE_RENEWAL") {
+    params.set("beforeRenewal", "true");
   } else if (filter !== "") {
     params.set("state", filter);
   }

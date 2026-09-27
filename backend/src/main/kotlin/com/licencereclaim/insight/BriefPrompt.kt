@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.SerializationFeature
  *  is stamped onto every AI-written [StoredBrief][com.licencereclaim.persistence.StoredBrief] so a
  *  later prompt change can be told apart from an earlier one in stored data. */
 object BriefPrompt {
-    const val VERSION = "brief-v1"
+    const val VERSION = "brief-v2"
     const val TOOL_NAME = "write_brief"
 
     // ISO dates ("2027-03-01"), not arrays: the model copies what it sees.
@@ -19,6 +19,7 @@ object BriefPrompt {
         You receive computed facts as JSON. Call the $TOOL_NAME tool exactly once. Write one headline and, for every action id, a title and a body.
         Rules:
         - Use only numbers that appear in that action's figures, copied from their "display" value. Never compute, round or invent a number.
+        - Write every number in digits, never as a word ("3", not "three"; no "half", "double" or "dozen").
         - If "realisableAtRenewalOnly" is true, never say a saving can be made now, this month, today or immediately; say "at renewal".
         - For figures with provenance PROJECTION, say "projected".
         - Never name a person. Never tell the admin to delete accounts; removing a licence is their decision.

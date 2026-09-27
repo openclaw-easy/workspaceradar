@@ -2,6 +2,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RenewalPlanDto, RenewalSeatDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
+import { ESTIMATE_SOURCE } from "../lib/copy";
 import RenewalPlan from "./RenewalPlan";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -218,6 +219,7 @@ describe("RenewalPlan", () => {
               { seatId: "r1", primaryEmail: "risky1@example.com", projectedDormantOn: "2026-12-01", monthly: { minorUnits: 2530, currency: "EUR" } },
               { seatId: "r2", primaryEmail: "risky2@example.com", projectedDormantOn: "2026-12-15", monthly: { minorUnits: 2530, currency: "EUR" } },
             ],
+            provenance: "ADMIN_DECLARED",
           },
         }),
       ),
@@ -226,12 +228,14 @@ describe("RenewalPlan", () => {
     expect(screen.getByRole("heading", { name: "Likely unused by renewal" })).toBeVisible();
     expect(screen.getByText(/not included in the releasable total/i)).toBeVisible();
     expect(screen.getByText(/2 seats are projected to go unused before your renewal/i)).toBeVisible();
-    expect(screen.getByText(/50\.60 EUR a month/)).toBeVisible();
+    const sentence = screen.getByText(/2 seats are projected to go unused before your renewal/i);
+    expect(sentence).toHaveTextContent("(50.60 EUR a month).");
+    expect(within(sentence).getByText("50.60 EUR")).not.toHaveAttribute("data-provenance");
     expect(screen.getByText(/risky1@example\.com — projected 1 Dec/)).toBeVisible();
     expect(screen.getByText(/risky2@example\.com — projected 15 Dec/)).toBeVisible();
   });
 
-  it("shows a dash, never a false zero, when no at-risk seat has a price yet", async () => {
+  it("never shows a false zero when no at-risk seat has a price yet, and says 1 seat in the singular", async () => {
     await renderWith(
       jsonResponse(
         200,
@@ -241,12 +245,93 @@ describe("RenewalPlan", () => {
             monthlyTotal: null,
             unpricedLicenceCount: 1,
             seats: [{ seatId: "r1", primaryEmail: "risky1@example.com", projectedDormantOn: "2026-12-01", monthly: null }],
+            provenance: null,
           },
         }),
       ),
     );
 
-    expect(screen.getByText(/1 seats are projected to go unused before your renewal \(— a month\)/)).toBeVisible();
+    expect(
+      screen.getByText(/1 seat is projected to go unused before your renewal, and none of their licences has a price yet\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/0\.00/)).toBeNull();
+    expect(screen.queryByText(/seats are projected/)).toBeNull();
+  });
+
+  it("marks a list-price at-risk total as estimated, with the annual-plan note, and counts the unpriced licences (Rule 3)", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          seats: [],
+          atRenewalTotal: null,
+          listPriceOnAnnualPlan: false,
+          atRiskBeforeRenewal: {
+            seatCount: 2,
+            monthlyTotal: { minorUnits: 3580, currency: "EUR" },
+            unpricedLicenceCount: 1,
+            seats: [
+              { seatId: "r1", primaryEmail: "risky1@example.com", projectedDormantOn: "2026-12-01", monthly: { minorUnits: 1380, currency: "EUR" } },
+              { seatId: "r2", primaryEmail: "risky2@example.com", projectedDormantOn: "2026-12-15", monthly: { minorUnits: 2200, currency: "EUR" } },
+            ],
+            provenance: "LIST_PRICE_ESTIMATE",
+          },
+        }),
+      ),
+    );
+
+    const figure = screen.getByText("35.80 EUR");
+    expect(figure).toHaveAttribute("data-provenance", "estimated");
+    expect(figure).toHaveAttribute("title", ESTIMATE_SOURCE);
+    expect(screen.getByText(/1 more licence has no price\./)).toBeVisible();
+    expect(screen.getByText(/flexible-plan list prices/)).toBeVisible();
+    expect(document.querySelectorAll("[data-provenance='estimated']")).toHaveLength(1);
+  });
+
+  it("does not repeat the annual-plan note under the at-risk group when the plan above already shows it", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          listPriceOnAnnualPlan: true,
+          atRiskBeforeRenewal: {
+            seatCount: 1,
+            monthlyTotal: { minorUnits: 1380, currency: "EUR" },
+            unpricedLicenceCount: 2,
+            seats: [{ seatId: "r1", primaryEmail: "risky1@example.com", projectedDormantOn: "2026-12-01", monthly: { minorUnits: 1380, currency: "EUR" } }],
+            provenance: "LIST_PRICE_ESTIMATE",
+          },
+        }),
+      ),
+    );
+
+    expect(screen.getAllByText(/flexible-plan list prices/)).toHaveLength(1);
+    expect(screen.getByText(/2 more licences have no price\./)).toBeVisible();
+    const sentence = screen.getByText(/1 seat is projected to go unused before your renewal/);
+    expect(within(sentence).getByText("13.80 EUR")).toHaveAttribute("data-provenance", "estimated");
+  });
+
+  it("does not mark an admin-declared at-risk total as estimated", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          seats: [],
+          atRenewalTotal: null,
+          atRiskBeforeRenewal: {
+            seatCount: 1,
+            monthlyTotal: { minorUnits: 1000, currency: "EUR" },
+            unpricedLicenceCount: 0,
+            seats: [{ seatId: "r1", primaryEmail: "risky1@example.com", projectedDormantOn: "2026-12-01", monthly: { minorUnits: 1000, currency: "EUR" } }],
+            provenance: "ADMIN_DECLARED",
+          },
+        }),
+      ),
+    );
+
+    expect(screen.getByText("10.00 EUR")).not.toHaveAttribute("data-provenance");
+    expect(screen.queryByText(/no price/)).toBeNull();
+    expect(screen.queryByText(/flexible-plan list prices/)).toBeNull();
   });
 
   it("does not show the at-risk group when there is none", async () => {

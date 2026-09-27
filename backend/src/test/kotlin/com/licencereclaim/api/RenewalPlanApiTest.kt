@@ -3,9 +3,13 @@ package com.licencereclaim.api
 import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.savings.PlanType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.web.servlet.get
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -14,6 +18,8 @@ import java.util.UUID
 
 /** `GET /api/v1/scans/{id}/renewal-plan` and its CSV (docs/FEATURES.md, Batch 4 feature 3). */
 class RenewalPlanApiTest : ApiTestBase() {
+
+    @Autowired private lateinit var prices: SkuPriceRepository
 
     private val renewal = LocalDate.now(java.time.ZoneId.of("Europe/Berlin")).plusDays(100)
 
@@ -174,5 +180,47 @@ class RenewalPlanApiTest : ApiTestBase() {
         assertThat(before["atRiskBeforeRenewal"]["seats"][0]["projectedDormantOn"].asText()).isNotBlank()
         val savingsTotal = savings(tenantId, jobId)["realisableAtRenewal"]["minorUnits"].asLong()
         assertThat(before["atRenewalTotal"]["minorUnits"].asLong()).isEqualTo(savingsTotal)
+    }
+
+    @Test
+    fun `the at-risk group's total sums its priced licences, counts the unpriced ones, and says where prices came from`() {
+        val (tenantId, jobId) = runFixtureScan("renewal-at-risk-money")
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now(java.time.ZoneId.of("Europe/Berlin")).plusDays(100))
+        val standard = seatIdByEmailPrefix(tenantId, "bs-active-0@")
+        val plus = seatIdByEmailPrefix(tenantId, "bp-active-0@")
+        listOf(standard, plus).forEach { seatId ->
+            jdbc.sql(
+                """update dormancy_verdict dv
+                   set last_activity_at = ((j.usage_snapshot_date - 45)::timestamp at time zone 'UTC')
+                   from scan_job j where j.id = dv.scan_job_id and dv.scan_job_id = ? and dv.seat_id = ?""",
+            ).params(jobId, seatId).update()
+        }
+        // A second licence on the Plus seat with no price anywhere (Frontline has no list price).
+        jdbc.sql(
+            """insert into seat_licence (id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name)
+               values (?, ?, ?, ?, 'Google-Apps', '1010020030', 'Frontline')""",
+        ).params(UUID.randomUUID(), tenantId, jobId, plus).update()
+
+        val group = plan(tenantId, jobId)["atRiskBeforeRenewal"]
+        val seats = group["seats"].toList()
+        assertThat(seats.map { UUID.fromString(it["seatId"].asText()) }).describedAs("guard").contains(standard, plus)
+        // The oracle: every seat's own priced amount (list prices, no overrides), and one
+        // Frontline licence per the insert above plus any the fixture already put at risk.
+        val expectedTotal = seats.sumOf { it["monthly"]?.takeIf { m -> !m.isNull }?.get("minorUnits")?.asLong() ?: 0L }
+        val unpricedInGroup = seats.sumOf { s ->
+            jdbc.sql("select count(*) from seat_licence where scan_job_id = ? and seat_id = ? and sku_id = '1010020030'")
+                .params(jobId, UUID.fromString(s["seatId"].asText())).query(Int::class.java).single()
+        }
+        assertThat(seats.first { it["seatId"].asText() == plus.toString() }["monthly"]["minorUnits"].asLong()).isEqualTo(2200)
+        assertThat(seats.first { it["seatId"].asText() == standard.toString() }["monthly"]["minorUnits"].asLong()).isEqualTo(1380)
+        assertThat(group["monthlyTotal"]["minorUnits"].asLong()).isEqualTo(expectedTotal)
+        assertThat(group["unpricedLicenceCount"].asInt()).isEqualTo(unpricedInGroup).isGreaterThanOrEqualTo(1)
+        assertThat(group["provenance"].asText()).isEqualTo("LIST_PRICE_ESTIMATE")
+
+        // Once the admin has declared every priced SKU, the total is theirs, not an estimate.
+        listOf("1010020027", "1010020020", "1010020025").forEach {
+            prices.upsertOverride(tenantId, it, Money(1000, Currency.EUR), "test")
+        }
+        assertThat(plan(tenantId, jobId)["atRiskBeforeRenewal"]["provenance"].asText()).isEqualTo("ADMIN_DECLARED")
     }
 }

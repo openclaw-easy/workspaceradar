@@ -25,6 +25,7 @@ data class SeatExplanationInput(
  */
 object SeatExplainer {
     const val CREATION_SIGNAL = "accounts:creation_time"
+    private const val SIGN_IN = "Google (sign-in)"
     private val DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH).withZone(ZoneOffset.UTC)
 
     fun explain(input: SeatExplanationInput): String {
@@ -46,7 +47,7 @@ object SeatExplainer {
         "gmail" -> "Gmail"
         "drive" -> "Drive"
         "chat" -> "Chat"
-        "accounts" -> "Google (sign-in)"
+        "accounts" -> SIGN_IN
         else -> "Workspace"
     }
 
@@ -60,9 +61,11 @@ object SeatExplainer {
         i.lastActivityAt?.let { "No activity since ${DATE.format(it)} (last seen in ${appOf(i.determiningSignal)})." }
             ?: "No recorded activity in any app we check."
 
+    /** Apps only: a sign-in isn't usage in this product (Rule 2), so it is never listed here. */
     private fun perApp(latest: Map<String, Instant?>): String {
-        if (latest.isEmpty()) return ""
-        val parts = latest.entries.sortedBy { it.key }.map { (app, at) -> "$app ${at?.let(DATE::format) ?: "never"}" }
+        val apps = latest.filterKeys { it != SIGN_IN }
+        if (apps.isEmpty()) return ""
+        val parts = apps.entries.sortedBy { it.key }.map { (app, at) -> "$app ${at?.let(DATE::format) ?: "never"}" }
         return "Last used: ${parts.joinToString(", ")}."
     }
 }

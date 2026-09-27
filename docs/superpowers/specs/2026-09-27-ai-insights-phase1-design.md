@@ -1,7 +1,7 @@
 # AI insights, Phase 1: design
 
-**Status: DRAFT for review, 2026-09-27.** Agreed in conversation, section by section. The next
-step is an implementation plan (`superpowers:writing-plans`); no code before that.
+**Status: APPROVED 2026-09-27**, including hosting in `eu-west-1`. Implementation plan:
+`docs/superpowers/plans/2026-09-27-ai-insights-phase1.md`.
 
 ---
 
@@ -212,7 +212,8 @@ page (sources in §8).*
   - For Opus 5, Mantle offers **in-region only** routing, in two EU regions: `eu-west-1` and
     `eu-north-1`. Every request is processed in that one region, which is a stronger
     residency statement than a cross-region profile.
-  - The app should be hosted in `eu-west-1` too, so the database and the model sit in one region.
+  - The app is hosted in `eu-west-1` too (decided 2026-09-27), so the database and the model sit
+    in one region.
   - Regional endpoints carry a 10% price premium over the global endpoint, which is
     negligible at one call per scan. **Never** use the `global.` profile: it routes worldwide.
   - Alternative, if hosting ends up elsewhere in the EU: `bedrock-runtime` with the EU geo

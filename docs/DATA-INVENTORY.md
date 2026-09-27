@@ -126,8 +126,8 @@ collected (Rule 4).
    expire on their own since 2026-09-27. Also, a Marketplace
    *uninstall* isn't wired to disconnect; the product isn't Marketplace-installed yet, so there's
    no uninstall event to receive.
-2. **Hosting region is intended, not deployed.** CLAUDE.md says EU. Nothing is deployed yet, so
-   nothing is hosted anywhere yet.
+2. **Hosting region is decided, not deployed.** AWS `eu-west-1` (Ireland), decided 2026-09-27
+   (CLAUDE.md §2). Nothing is deployed yet, so nothing is hosted anywhere yet.
 3. ~~**Third-party font loading**~~ **Closed 2026-09-25:** fonts are self-hosted (§4).
 4. ~~**Weekly rescans make "until disconnect" grow**~~ **Closed 2026-09-27:** scans are kept
    12 months (§3). The original note follows.

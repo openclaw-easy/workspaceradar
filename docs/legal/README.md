@@ -36,7 +36,7 @@ business customer needs one, because the app processes their employees' data on 
    leaves this empty rather than copying a US-style disclaimer that German law would not
    enforce.
 4. **Fees**: free for now, or paid, and through which billing channel.
-5. **Hosting provider and region**, and any other sub-processor. Nothing is deployed yet.
+5. **AWS contracting entity** (hosting is decided: AWS, `eu-west-1`, 2026-09-27), and any other sub-processor. Nothing is deployed yet.
 6. **Legal basis** for the administrator's own data, the **lead supervisory authority**, and
    whether a **DPO** is needed.
 7. **Notice periods**, breach-notice hours and audit terms in the DPA.

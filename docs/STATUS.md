@@ -577,6 +577,7 @@ account or a person.
 - GitHub: `OWNER/workspace-licence-reclamation`, **private**, default branch `master`
 - GCP project: exists; OAuth client configured, authorize redirect verified on the wire
 - Workspace test domain: **none** — the largest remaining unknown
+- Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27; nothing deployed yet. AI: Bedrock, Claude Opus 5, same region (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`)
 - Toolchain, verified working: JDK 21, Kotlin 2.0.21, Gradle 8.10, Node + Vite 8 / Vitest 5, Postgres via
   `docker-compose.yml`. Backend tests need Docker running (Testcontainers).
 - Both coverage gates fail the build below 80%; do not lower them to make a build pass.

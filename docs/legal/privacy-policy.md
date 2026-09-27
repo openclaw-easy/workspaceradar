@@ -83,7 +83,7 @@ automatically. Because we do not collect a contact address, we cannot warn you b
 
 | Provider | What for | Where |
 |---|---|---|
-| {{HOSTING_PROVIDER}} | Hosting the app and its database | {{HOSTING_REGION — intended: EU}} |
+| Amazon Web Services ({{AWS_CONTRACTING_ENTITY — typically Amazon Web Services EMEA SARL for EEA accounts; confirm on the AWS agreement}}) | Hosting the app and its database | EU, Ireland (AWS region `eu-west-1`) |
 | {{ANY_OTHER_SUBPROCESSOR, e.g. email for support, or delete this row}} | | |
 
 We contact Google only to make the read requests in section 3, using your domain's own

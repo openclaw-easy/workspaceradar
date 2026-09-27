@@ -80,7 +80,7 @@ once a year unless there is a breach. {{COST_ALLOCATION}}
 
 ## 10. International transfers
 
-Personal data is processed in {{HOSTING_REGION — intended: EU}}. It is not transferred outside
+Personal data is processed in the EU, in Ireland (AWS region `eu-west-1`). It is not transferred outside
 the EEA unless a sub-processor in Annex 3 says otherwise and a transfer mechanism under
 Chapter V GDPR applies.
 
@@ -131,7 +131,7 @@ the content of email, files, calendars, chats or AI prompts.
 
 | Sub-processor | Service | Location |
 |---|---|---|
-| {{HOSTING_PROVIDER}} | Hosting and database | {{HOSTING_REGION}} |
+| Amazon Web Services ({{AWS_CONTRACTING_ENTITY}}) | Hosting and database | EU, Ireland (`eu-west-1`) |
 | {{OTHERS or none}} | | |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.

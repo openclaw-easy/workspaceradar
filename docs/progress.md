@@ -5,6 +5,45 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-27 (fifth session): AI insights Phase 1, Tasks 5–12 (complete)
+
+**Tests:** backend 525 → **582**, frontend unchanged at 313 → **331**, both on branch
+`ai-insights-phase1`. Both `./gradlew check --rerun-tasks` and `npx vitest run --coverage` green,
+coverage gates held at 80%.
+
+- **Tasks 5–11 built** with subagent-driven development, each reviewed:
+  - Task 5, the brief facts builder (deterministic ranking, no model call yet);
+  - Task 6, the template brief writer and the number-by-number validator (a model reply that
+    formats a number differently still passes; a reply with an unrelated "2" in it, such as
+    "2-step verification", is not rejected for it);
+  - Task 7, stored briefs, the per-tenant daily AI-attempt cap, and `BriefService`'s template
+    fallback (a stale brief is regenerated when the facts hash changes, e.g. after a price
+    override; Bedrock slow or down never blocks the rest of the dashboard);
+  - Task 8, the Bedrock brief writer: one forced tool call (`write_brief`), the `eu-west-1`
+    region guards (`AWS_REGION`, the `aws.region` system property, and any Mantle base-URL
+    override are all refused unless they say `eu-west-1`; no `global.` model id), and SDK
+    retries off (`maxRetries(0)`) with a 15-minute service-level retry after a failure;
+  - Task 9, the brief endpoint and the History screen's never-used count;
+  - Task 10, the dashboard brief card, reading `BriefFigure`s only — never parsed text — and
+    showing the AI/template footer from `writtenBy`;
+  - Task 11, the per-seat why tooltip, the at-risk and never-used flags and filters, the renewal
+    planner's group, and the History "since the scan before" line.
+- **Task 12 (this session): docs and verification.**
+  - `README.md`: `AI_ENABLED` / `AI_MODEL` env vars and a "Deploying AI insights" subsection
+    (grant the task role, set Bedrock's zero-retention mode, then turn it on).
+  - `docs/DATA-INVENTORY.md`: `scan_brief` and `brief_ai_attempt` in §2/§3, Amazon Bedrock added
+    to §4 "Who it goes to" with the verification sources from spec §8.
+  - `docs/legal/privacy-policy.md` and `docs/legal/data-processing-agreement.md`: the Bedrock
+    sub-processor row and the §9/Annex-2 sentences, using the spec §6 wording verbatim. No
+    `{{PLACEHOLDER}}` filled in — those stay business/legal decisions.
+  - `docs/STATUS.md`: AI insights Phase 1 recorded as built (all 12 tasks) with the new test
+    counts, the spec §8 "still to check once an AWS account exists" list, and two open
+    product/design points found during review (the History never-used line's two-scan gate vs.
+    the brief's own never-used figure having none; the renewal planner's at-risk money having no
+    provenance tag).
+- **Not done in this task, and not this task's call:** merging to `master` or pushing. The
+  branch is committed locally only.
+
 ## 2026-09-27 (fourth session): AI insights Phase 1, Tasks 1–4
 
 **Tests:** backend 499 → **525** on branch `ai-insights-phase1`; the frontend is unchanged.

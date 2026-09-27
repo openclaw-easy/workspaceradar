@@ -11,21 +11,43 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
 
 ## 0. Tomorrow, in order
 
-**AI insights Phase 1 is in progress on branch `ai-insights-phase1`, paused after Task 4 of 12**
-(2026-09-27, at the user's request). The branch is pushed and not merged.
+**AI insights Phase 1 is BUILT, all 12 tasks, on branch `ai-insights-phase1`, not merged to
+`master`.** Merging and pushing are the user's decision, not made here.
 - Spec: `docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`.
 - Plan: `docs/superpowers/plans/2026-09-27-ai-insights-phase1.md`.
 - **Done and reviewed:**
   - Task 1, the per-seat "why";
   - Task 2, at-risk projection, filter and flag;
   - Task 3, never-used licences;
-  - Task 4, pricing for active seats and the renewal planner's at-risk group.
-- Backend 525 tests, all green on the branch. The frontend is unchanged so far.
-- **Resume at Task 5** (the brief facts builder) with subagent-driven development. The ledger
-  (git-ignored) is at `.superpowers/sdd/2026-09-27-ai-insights-phase1/progress.md`. It holds the
-  rulings and the deferred review notes.
-- **Flagged for the final review:** the at-risk group's money has no provenance label
-  (Rule 3).
+  - Task 4, pricing for active seats and the renewal planner's at-risk group;
+  - Task 5, the brief facts builder;
+  - Task 6, the template brief writer and the number-by-number validator;
+  - Task 7, stored briefs, the AI-attempt daily cap, and the brief service with template
+    fallback;
+  - Task 8, the Bedrock brief writer (forced tool call), the `eu-west-1` region guards, and the
+    prompt-version-in-hash regeneration trigger;
+  - Task 9, the brief endpoint and the History never-used count;
+  - Task 10, the dashboard brief card (figures from facts, the AI label follows `writtenBy`);
+  - Task 11, the why tooltip, at-risk and never-used flags and filters, the renewal group, and
+    the History line;
+  - Task 12 (this task), docs — README, `docs/DATA-INVENTORY.md`, the legal drafts, this file
+    and `progress.md` — plus the full verification run below.
+- **Backend 582 tests, frontend 331 tests, both green with coverage gates on
+  `ai-insights-phase1`** (`./gradlew check --rerun-tasks`; `npx vitest run --coverage`,
+  2026-09-27).
+- **Still to check once an AWS account exists** (spec §8; nothing below can be verified without
+  live Bedrock access):
+  - one real call from `eu-west-1` with `AI_ENABLED=true`, confirming the brief comes back
+    `writtenBy: AI`;
+  - that account retention mode `none` is accepted for Opus 5;
+  - the forced-tool response shape (`stop_reason` is `tool_use`, and the tool input parses).
+- **Flagged for the final review, unresolved:**
+  - the renewal planner's at-risk group money carries no provenance tag (Rule 3) — a decision,
+    not a bug, deferred to final review;
+  - the History screen's never-used count only appears once a **second** scan exists to compare
+    against; the dashboard brief's own never-used figure has no such gate and can show a count
+    from the **first** scan alone. The two surfaces read the same underlying data on different
+    conditions — worth reconciling before this ships.
 
 
 Everything below this section is reference. These steps are the work.
@@ -586,6 +608,12 @@ account or a person.
 - **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.
+- **Two AI insights Phase 1 points surfaced during Task 12 review, unresolved:**
+  - the History screen's never-used line only appears once a second scan exists (it lives
+    inside `LatestChange`, which needs a from/to pair); the dashboard brief's never-used figure
+    has no such gate and can show a count from the first scan alone;
+  - the renewal planner's at-risk group money carries no provenance tag (Rule 3) — flagged since
+    Task 4, still open at final review.
 
 ---
 

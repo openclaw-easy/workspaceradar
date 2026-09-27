@@ -83,6 +83,16 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8080/oauth2/callback` | Outside `dev`: fails to start. Must match whatever is registered in the Google Cloud OAuth client for a real round trip. |
 | `LR_TOKEN_KEY_ID` | `1` | The id stored beside each encrypted refresh token (audit B16). Change it together with `LR_TOKEN_KEY` when rotating. |
 | `LR_RETIRED_TOKEN_KEYS` | *(empty)* | Keys that tokens may still be encrypted under after a rotation, as `id:base64`, comma-separated. A token under a key listed nowhere cannot be read, and that tenant must reconnect. |
+| `AI_ENABLED` | `false` | With AI on, `AWS_REGION` must be `eu-west-1` — the app refuses to start otherwise, and credentials come from the task role. |
+| `AI_MODEL` | `anthropic.claude-opus-5` | The Bedrock model id used for the AI-written brief. |
+
+### Deploying AI insights
+
+1. Grant the task role `bedrock-mantle:CreateInference` on `anthropic.claude-opus-5` in
+   `eu-west-1`.
+2. Set zero data retention for the region once:
+   `curl -X PUT https://bedrock-mantle.eu-west-1.api.aws/v1/data_retention -H "x-api-key: $BEDROCK_API_KEY" -H "Content-Type: application/json" -d '{"mode":"none"}'`.
+3. Set `AI_ENABLED=true`.
 
 ## Frontend
 

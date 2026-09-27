@@ -60,6 +60,8 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access**, and whether the account was suspended or archived at the scan | The Security screen. Never a password, only Google's label about it |
 | `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution |
 | `sku_price` | None. Public list prices only. | Estimated pricing |
+| `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The AI-or-template weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`) |
+| `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |
 
 The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`,
 held only between the redirect to Google and the callback, which removes it, to reject forged
@@ -78,6 +80,8 @@ from Google and refuse every sign-in).
 | A scan and everything it stored (`seat_licence`, `seat_activity`, `dormancy_verdict`, `savings_line`, `ai_*`, `*hygiene*`) | **12 months.** Each tenant's two latest COMPLETE scans, its newest scan and any scan in flight are kept however old | `RetentionScheduler.pruneExpiredHistory`, `ScanJobRepository.pruneHistory`, `HISTORY_RETENTION = 365 days` |
 | `seat` (a person's email, org unit, last sign-in) | Until no kept scan refers to them **and** no scan has seen them for 12 months | `SeatRepository.pruneUnreferenced` |
 | Everything else in §2 | **Until the admin disconnects, or 12 months after an admin last opened the app** | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days` |
+| `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
+| `brief_ai_attempt` | **2 days** | `RetentionScheduler.kt`, `briefs.pruneAttempts(now - 2 days)` |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
 first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades
@@ -100,6 +104,17 @@ collected (Rule 4).
 ## 4. Who it goes to
 
 - **Google.** Only the read calls in §1, made with the tenant's own OAuth token.
+- **Amazon Bedrock, in `eu-west-1`** (AI insights Phase 1). It receives aggregate figures only —
+  counts, sums, dates, plan type — and never a name, email, Google id or org unit, which
+  `BriefPromptPrivacyTest` enforces at build time. Bedrock doesn't store inputs or outputs by
+  default, the account is set to retention mode `none`, and Anthropic, the model's maker, has no
+  access. Verified 2026-09-27 against:
+  - AWS, [Claude Opus 5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5.html)
+  - Anthropic, [Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock)
+  - AWS, [Data protection](https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html),
+    [Data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) and
+    [Abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)
+    (the storage exceptions for abuse detection name Claude Fable 5 and 5.1, not Opus 5)
 - **Nobody else.** Checked, not assumed:
   - The frontend's runtime dependencies are React plus MUI and Emotion (since the MUI
     migration). None of them loads anything from a network: the icons are bundled SVG and the

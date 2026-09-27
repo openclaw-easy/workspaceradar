@@ -120,6 +120,7 @@ the content of email, files, calendars, chats or AI prompts.
   - No content scopes.
   - Only counts and timestamps are kept from activity logs.
   - An automated build check fails if the code makes a changing request to Google.
+  - The AI summary receives aggregate figures only.
 - **Deletion.**
   - Raw responses are deleted automatically after 30 days.
   - Full deletion on disconnect, verified by an automated test that checks every tenant table.
@@ -132,6 +133,7 @@ the content of email, files, calendars, chats or AI prompts.
 | Sub-processor | Service | Location |
 |---|---|---|
 | Amazon Web Services ({{AWS_CONTRACTING_ENTITY}}) | Hosting and database | EU, Ireland (`eu-west-1`) |
+| Amazon Web Services (Amazon Bedrock) | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
 | {{OTHERS or none}} | | |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.

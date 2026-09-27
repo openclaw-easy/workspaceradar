@@ -35,7 +35,8 @@ admin the **exact euro savings** from removing them.
 | DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
 | Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, fonts self-hosted |
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
-| Hosting | EU region |
+| Hosting | **AWS**, EU region (decided 2026-09-27; the exact region is not chosen yet) |
+| AI / LLM | **AWS Bedrock**, called in the same EU region, so AWS stays the only sub-processor for hosting and model inference (decided 2026-09-27; design in progress) |
 
 ---
 

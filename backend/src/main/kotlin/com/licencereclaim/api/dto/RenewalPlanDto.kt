@@ -32,4 +32,16 @@ data class RenewalPlanDto(
     val atRenewalTotal: MoneyDto?,
     val seats: List<RenewalSeatDto>,
     val listPriceOnAnnualPlan: Boolean,
+    val atRiskBeforeRenewal: AtRiskGroupDto? = null,
 )
+
+/** Seats projected to go unused by the renewal date (AI insights spec §2.2). A projection:
+ *  deliberately NOT part of [RenewalPlanDto.atRenewalTotal]. */
+data class AtRiskGroupDto(
+    val seatCount: Int,
+    val monthlyTotal: MoneyDto?,
+    val unpricedLicenceCount: Int,
+    val seats: List<AtRiskSeatDto>,
+)
+
+data class AtRiskSeatDto(val seatId: UUID, val primaryEmail: String, val projectedDormantOn: LocalDate, val monthly: MoneyDto?)

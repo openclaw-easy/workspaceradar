@@ -1,10 +1,14 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.AtRiskGroupDto
+import com.licencereclaim.api.dto.AtRiskSeatDto
 import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.RenewalPlanDto
 import com.licencereclaim.api.dto.RenewalSeatDto
 import com.licencereclaim.api.dto.RenewalViewState
 import com.licencereclaim.config.BusinessCalendar
+import com.licencereclaim.insight.AtRiskProjector
+import com.licencereclaim.insight.InsightPricing
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -40,6 +44,7 @@ class RenewalPlanController(
     private val seats: SeatRepository,
     private val planner: RenewalPlanner,
     private val calendar: BusinessCalendar,
+    private val pricing: InsightPricing,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/renewal-plan")
@@ -101,6 +106,29 @@ class RenewalPlanController(
         val seatSavings = results.verdicts(tenant.id, job.id).map { SeatSavings(it, licencesBySeat[it.seatId].orEmpty()) }
         val plan = planner.plan(seatSavings, tenant.planType, tenant.renewalDate, tenant.currency, calendar.today())
         val emails = seats.emails(tenant.id)
+        val atRiskGroup = if (plan.state != RenewalPlanState.READY) null else {
+            val today = calendar.today()
+            val projections = results.verdicts(tenant.id, job.id).mapNotNull { v ->
+                AtRiskProjector.project(v.state, v.confidence, v.lastActivityAt, v.thresholdDays, job.usageSnapshotDate, tenant.renewalDate, today)
+                    ?.takeIf { it.beforeRenewal }?.let { v.seatId to it }
+            }.toMap()
+            val priced = pricing.licences(tenant, job.id, projections.keys)
+            val seatsDto = projections.entries.sortedBy { it.value.projectedDormantOn }.map { (seatId, risk) ->
+                val lines = priced[seatId].orEmpty().mapNotNull { it.monthlyAmount }
+                AtRiskSeatDto(
+                    seatId, emails[seatId] ?: "", risk.projectedDormantOn,
+                    lines.takeIf { it.isNotEmpty() }?.reduce { a, b -> a + b }?.let { MoneyDto(it.minorUnits, it.currency) },
+                )
+            }
+            val all = priced.values.flatten()
+            val pricedAmounts = all.mapNotNull { it.monthlyAmount }
+            AtRiskGroupDto(
+                seatCount = projections.size,
+                monthlyTotal = pricedAmounts.takeIf { it.isNotEmpty() }?.reduce { a, b -> a + b }?.let { MoneyDto(it.minorUnits, it.currency) },
+                unpricedLicenceCount = all.count { it.monthlyAmount == null },
+                seats = seatsDto,
+            ).takeIf { it.seatCount > 0 }
+        }
         return RenewalPlanDto(
             jobId = job.id,
             status = job.status,
@@ -127,6 +155,7 @@ class RenewalPlanController(
                 )
             },
             listPriceOnAnnualPlan = plan.listPriceOnAnnualPlan,
+            atRiskBeforeRenewal = atRiskGroup,
         )
     }
 

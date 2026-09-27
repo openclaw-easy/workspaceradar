@@ -138,4 +138,41 @@ class RenewalPlanApiTest : ApiTestBase() {
         mockMvc.get("/api/v1/scans/$otherJob/renewal-plan").andExpect { status { isUnauthorized() } }
         mockMvc.get("/api/v1/scans/$otherJob/renewal-plan.csv").andExpect { status { isUnauthorized() } }
     }
+
+    @Test
+    fun `seats likely unused by renewal are a separate group, never added to the releasable total`() {
+        val (tenantId, jobId) = runFixtureScan("renewal-at-risk")
+        val renewal = FixtureDomain.TODAY.plusDays(200)
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, renewal)
+        // Deviation from the brief: the brief's version selects its two seats and asserts
+        // seatCount == 2 in one step. Two things make that literal count unreliable against
+        // the full FixtureDomain: (1) it already carries two ACTIVE/HIGH seats whose only
+        // signal is a non-accounts one older than 30 days (bs-gmail-active-2,
+        // bs-count-active-0), which are at risk with no manipulation at all; and (2) seat_id
+        // is a fresh random UUID per run, so "order by seat_id limit 2" can occasionally
+        // reselect one of those same two seats, making the total 3 instead of 4. Captured
+        // ids and `containsAll`, not a literal count, is exactly the idiom
+        // `SeatApiTest.makeAtRisk`'s own callers already use for this reason.
+        val madeIds = jdbc.sql(
+            """select seat_id from dormancy_verdict where scan_job_id = ? and state = 'ACTIVE'
+               and confidence = 'HIGH' and last_activity_at is not null order by seat_id limit 2""",
+        ).param(jobId).query(UUID::class.java).list()
+        // One statement per seat: this codebase deliberately avoids binding array parameters.
+        madeIds.forEach { seatId ->
+            jdbc.sql(
+                """update dormancy_verdict dv
+                   set last_activity_at = ((j.usage_snapshot_date - 45)::timestamp at time zone 'UTC')
+                   from scan_job j where j.id = dv.scan_job_id and dv.scan_job_id = ? and dv.seat_id = ?""",
+            ).params(jobId, seatId).update()
+        }
+        val before = plan(tenantId, jobId)
+
+        val flaggedIds = before["atRiskBeforeRenewal"]["seats"].map { UUID.fromString(it["seatId"].asText()) }
+        assertThat(flaggedIds)
+            .describedAs("guard: the two seats this test puts at risk must show up in the group")
+            .containsAll(madeIds)
+        assertThat(before["atRiskBeforeRenewal"]["seats"][0]["projectedDormantOn"].asText()).isNotBlank()
+        val savingsTotal = savings(tenantId, jobId)["realisableAtRenewal"]["minorUnits"].asLong()
+        assertThat(before["atRenewalTotal"]["minorUnits"].asLong()).isEqualTo(savingsTotal)
+    }
 }

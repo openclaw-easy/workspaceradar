@@ -474,6 +474,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         val base = jdbc.sql(
             """select s.id as seat_id, s.primary_email, s.org_unit_path,
                       dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at,
+                      dv.determining_signal,
                       coalesce($LAST_LOGIN_MISLEADING, false) as last_login_misleading
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
@@ -491,6 +492,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 suspended = rs.getBoolean("suspended"),
                 daysInactive = rs.getInt("days_inactive").let { if (rs.wasNull()) null else it },
                 lastActivityAt = rs.getTimestamp("last_activity_at")?.toInstant(),
+                determiningSignal = rs.getString("determining_signal"),
                 lastLoginMisleading = rs.getBoolean("last_login_misleading"),
             )
         }.list()
@@ -509,6 +511,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 suspended = row.suspended,
                 daysInactive = row.daysInactive,
                 lastActivityAt = row.lastActivityAt,
+                determiningSignal = row.determiningSignal,
                 skuIds = skusBySeat[row.seatId].orEmpty(),
                 monthlyAmountMinor = savings?.totalMinor,
                 provenance = savings?.provenance,
@@ -542,7 +545,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     private data class BaseSeatRow(
         val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
         val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
-        val daysInactive: Int?, val lastActivityAt: Instant?, val lastLoginMisleading: Boolean,
+        val daysInactive: Int?, val lastActivityAt: Instant?, val determiningSignal: String?,
+        val lastLoginMisleading: Boolean,
     )
 
     /**
@@ -611,6 +615,8 @@ data class SeatRow(
     val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
     val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
     val daysInactive: Int?, val lastActivityAt: Instant?,
+    /** The signal that decided the verdict (`dormancy_verdict.determining_signal`); feeds the "why". */
+    val determiningSignal: String?,
     val skuIds: List<String>, val monthlyAmountMinor: Long?, val provenance: PriceProvenance?,
     /** Item 10 of the batch-2 fix wave: the count of this seat's licences that resolved to
      *  [PriceProvenance.UNPRICED] and so are NOT included in [monthlyAmountMinor] -- a seat

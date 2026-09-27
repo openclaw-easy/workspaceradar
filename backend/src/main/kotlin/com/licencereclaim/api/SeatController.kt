@@ -8,6 +8,8 @@ import com.licencereclaim.api.dto.SignalDto
 import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.insight.SeatExplainer
+import com.licencereclaim.insight.SeatExplanationInput
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -228,6 +230,16 @@ class SeatController(
             )
         }
 
+        val latestByApp = results.signalsForSeat(tenantId, id, resolvedJobId)
+            .groupBy { SeatExplainer.appOf(it.signalKey) }
+            .mapValues { (_, rows) -> rows.mapNotNull { it.lastActiveAt }.maxOrNull() }
+        val why = SeatExplainer.explain(
+            SeatExplanationInput(
+                verdict.state, verdict.confidence, verdict.suspended, verdict.lastActivityAt,
+                verdict.determiningSignal, lastLoginMisleading = false, latestByApp = latestByApp,
+            ),
+        )
+
         return ResponseEntity.ok(
             SeatSignalsDto(
                 seatId = id,
@@ -239,6 +251,7 @@ class SeatController(
                 lastActivityAt = verdict.lastActivityAt,
                 determiningSignal = verdict.determiningSignal,
                 sampledDates = sampledDates,
+                why = why,
             ),
         )
     }

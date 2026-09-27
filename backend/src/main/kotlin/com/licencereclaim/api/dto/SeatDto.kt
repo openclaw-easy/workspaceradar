@@ -2,6 +2,8 @@ package com.licencereclaim.api.dto
 
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.insight.SeatExplainer
+import com.licencereclaim.insight.SeatExplanationInput
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRow
@@ -45,6 +47,9 @@ data class SeatDto(
      *  seat list mark exactly the seats that sentence is about, so an admin can check the
      *  claim one seat at a time instead of taking the number on trust (Rule 9). */
     val lastLoginMisleading: Boolean,
+    /** The plain-language "why" behind [state] (AI insights spec §2.1) -- a template, never
+     *  model-generated, so it carries no provenance tag of its own. */
+    val why: String,
 )
 
 fun SeatRow.toDto(currency: Currency) = SeatDto(
@@ -61,6 +66,9 @@ fun SeatRow.toDto(currency: Currency) = SeatDto(
     provenance = provenance,
     unpricedSkuCount = unpricedSkuCount,
     lastLoginMisleading = lastLoginMisleading,
+    why = SeatExplainer.explain(
+        SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading),
+    ),
 )
 
 /**
@@ -163,4 +171,7 @@ data class SeatSignalsDto(
     val lastActivityAt: Instant?,
     val determiningSignal: String?,
     val sampledDates: List<SampledDateDto>,
+    /** The plain-language "why" behind [state], built with the per-app detail line -- see
+     *  [SeatExplainer]'s own KDoc. */
+    val why: String,
 )

@@ -1,0 +1,82 @@
+package com.licencereclaim.insight
+
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.Instant
+
+class SeatExplainerTest {
+    private val june3 = Instant.parse("2026-06-03T10:00:00Z")
+    private fun input(
+        state: DormancyState = DormancyState.DORMANT,
+        confidence: Confidence = Confidence.HIGH,
+        suspended: Boolean = false,
+        lastActivityAt: Instant? = june3,
+        determiningSignal: String? = "gmail:timestamp_last_interaction",
+        lastLoginMisleading: Boolean = false,
+        latestByApp: Map<String, Instant?> = emptyMap(),
+    ) = SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading, latestByApp)
+
+    @Test fun `dormant with a last activity names the date and the app`() {
+        assertThat(SeatExplainer.explain(input()))
+            .isEqualTo("No activity since 3 June 2026 (last seen in Gmail).")
+    }
+
+    @Test fun `dormant with no activity at all says so`() {
+        assertThat(SeatExplainer.explain(input(lastActivityAt = null, determiningSignal = null)))
+            .isEqualTo("No recorded activity in any app we check.")
+    }
+
+    @Test fun `suspended wins over everything`() {
+        assertThat(SeatExplainer.explain(input(suspended = true)))
+            .isEqualTo("Suspended in Google Workspace, and still holding a licence.")
+    }
+
+    @Test fun `unknown is explained as not judged, never as inactive`() {
+        assertThat(SeatExplainer.explain(input(state = DormancyState.UNKNOWN, confidence = Confidence.DEGRADED)))
+            .isEqualTo("Couldn't be judged: Google returned no usage report for this person.")
+    }
+
+    @Test fun `a new account in its grace period is not judged yet`() {
+        assertThat(SeatExplainer.explain(input(state = DormancyState.ACTIVE, determiningSignal = SeatExplainer.CREATION_SIGNAL)))
+            .isEqualTo("A new account, created within the inactivity threshold, so it isn't judged yet.")
+    }
+
+    @Test fun `active names the app and date`() {
+        assertThat(SeatExplainer.explain(input(state = DormancyState.ACTIVE, determiningSignal = "drive:timestamp_last_active_usage")))
+            .isEqualTo("Last used Drive on 3 June 2026.")
+    }
+
+    @Test fun `the sign-in sentence appears only for last-login-misleading seats`() {
+        assertThat(SeatExplainer.explain(input(state = DormancyState.ACTIVE, lastLoginMisleading = true)))
+            .isEqualTo(
+                "Last used Gmail on 3 June 2026. The last sign-in is older than the threshold, " +
+                    "so a tool that only checks sign-ins would call this seat inactive.",
+            )
+    }
+
+    @Test fun `per-app detail lists each app, never when there was none`() {
+        val text = SeatExplainer.explain(input(latestByApp = mapOf("Gmail" to june3, "Drive" to null)))
+        assertThat(text).endsWith("Last used: Drive never, Gmail 3 June 2026.")
+    }
+
+    @Test fun `degraded confidence is qualified`() {
+        assertThat(SeatExplainer.explain(input(confidence = Confidence.DEGRADED)))
+            .endsWith(" Some reports were missing, so this is less certain.")
+    }
+
+    @Test fun `no pronoun is ever used for the person`() {
+        val all = listOf(
+            input(), input(suspended = true), input(state = DormancyState.ACTIVE, lastLoginMisleading = true),
+            input(state = DormancyState.UNKNOWN), input(lastActivityAt = null),
+        ).map(SeatExplainer::explain)
+        all.forEach { assertThat(it).doesNotContainPattern("\\b(he|she|his|her|him|they|their)\\b") }
+    }
+
+    @Test fun `app names come from the signal key prefix`() {
+        assertThat(SeatExplainer.appOf("chat:num_28day_conversations_read")).isEqualTo("Chat")
+        assertThat(SeatExplainer.appOf("accounts:last_login_time")).isEqualTo("Google (sign-in)")
+        assertThat(SeatExplainer.appOf(null)).isEqualTo("Workspace")
+    }
+}

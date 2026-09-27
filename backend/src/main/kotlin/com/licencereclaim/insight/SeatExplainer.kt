@@ -1,0 +1,68 @@
+package com.licencereclaim.insight
+
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** What [SeatExplainer] needs about one seat. [latestByApp] is filled only where the per-signal
+ *  trail is loaded (the evidence panel); list rows leave it empty. */
+data class SeatExplanationInput(
+    val state: DormancyState,
+    val confidence: Confidence,
+    val suspended: Boolean,
+    val lastActivityAt: Instant?,
+    val determiningSignal: String?,
+    val lastLoginMisleading: Boolean,
+    val latestByApp: Map<String, Instant?> = emptyMap(),
+)
+
+/**
+ * The per-seat "why" (AI insights spec §2.1). A template, not a model: exact, free and testable.
+ * Never uses a pronoun for the person.
+ */
+object SeatExplainer {
+    const val CREATION_SIGNAL = "accounts:creation_time"
+    private val DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH).withZone(ZoneOffset.UTC)
+
+    fun explain(input: SeatExplanationInput): String {
+        val main = when {
+            input.suspended -> "Suspended in Google Workspace, and still holding a licence."
+            input.state == DormancyState.UNKNOWN -> "Couldn't be judged: Google returned no usage report for this person."
+            input.determiningSignal == CREATION_SIGNAL ->
+                "A new account, created within the inactivity threshold, so it isn't judged yet."
+            input.state == DormancyState.ACTIVE -> active(input)
+            else -> dormant(input)
+        }
+        val perApp = perApp(input.latestByApp)
+        val degraded = input.confidence == Confidence.DEGRADED && input.state != DormancyState.UNKNOWN
+        return listOf(main, perApp).filter { it.isNotEmpty() }.joinToString(" ") +
+            if (degraded) " Some reports were missing, so this is less certain." else ""
+    }
+
+    fun appOf(signalKey: String?): String = when (signalKey?.substringBefore(':')) {
+        "gmail" -> "Gmail"
+        "drive" -> "Drive"
+        "chat" -> "Chat"
+        "accounts" -> "Google (sign-in)"
+        else -> "Workspace"
+    }
+
+    private fun active(i: SeatExplanationInput): String {
+        val base = i.lastActivityAt?.let { "Last used ${appOf(i.determiningSignal)} on ${DATE.format(it)}." } ?: "In use."
+        return if (!i.lastLoginMisleading) base else
+            "$base The last sign-in is older than the threshold, so a tool that only checks sign-ins would call this seat inactive."
+    }
+
+    private fun dormant(i: SeatExplanationInput): String =
+        i.lastActivityAt?.let { "No activity since ${DATE.format(it)} (last seen in ${appOf(i.determiningSignal)})." }
+            ?: "No recorded activity in any app we check."
+
+    private fun perApp(latest: Map<String, Instant?>): String {
+        if (latest.isEmpty()) return ""
+        val parts = latest.entries.sortedBy { it.key }.map { (app, at) -> "$app ${at?.let(DATE::format) ?: "never"}" }
+        return "Last used: ${parts.joinToString(", ")}."
+    }
+}

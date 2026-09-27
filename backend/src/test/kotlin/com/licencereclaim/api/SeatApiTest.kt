@@ -288,6 +288,16 @@ class SeatApiTest : ApiTestBase() {
     }
 
     @Test
+    fun `every seat row carries a plain-language why`() {
+        val (tenantId, jobId) = runFixtureScan("why")
+        val rows = allSeats(tenantId, jobId)
+        assertThat(rows).isNotEmpty
+        rows.forEach { assertThat(it["why"].asText()).isNotBlank() }
+        val suspended = rows.first { it["suspended"].asBoolean() }
+        assertThat(suspended["why"].asText()).isEqualTo("Suspended in Google Workspace, and still holding a licence.")
+    }
+
+    @Test
     fun `tenant B gets 404 for tenant A's seat list`() {
         val (_, jobId) = runFixtureScan("seats-cross-a")
         val tenantB = tenants.create("C-seats-cross-b", "seats-cross-b.test")

@@ -55,6 +55,19 @@ class SignalsApiTest : ApiTestBase() {
         assertThat(fetchedSignals[0]["signalKey"].asText()).isNotBlank()
     }
 
+    @Test
+    fun `the signals endpoint's why names the app and carries the per-app detail`() {
+        val (tenantId, _) = runFixtureScan("signals-why")
+        val dormantSeatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
+
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }.andReturn()
+
+        val why = objectMapper.readTree(result.response.contentAsString)["why"].asText()
+        assertThat(why).matches("^(No activity since|No recorded activity).*")
+        assertThat(why).contains("Last used: ")
+    }
+
     /** B4: the drawer must show the scan the table row came from, not whichever finished last. */
     @Test
     fun `signals and evidence pin to the job the caller names, even after a newer scan`() {

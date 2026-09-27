@@ -7,7 +7,7 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ## 2026-09-27 (fifth session): AI insights Phase 1, Tasks 5–12 (complete)
 
-**Tests:** backend 525 → **582**, frontend unchanged at 313 → **331**, both on branch
+**Tests:** backend 525 → **582**, frontend 313 → **331**, both on branch
 `ai-insights-phase1`. Both `./gradlew check --rerun-tasks` and `npx vitest run --coverage` green,
 coverage gates held at 80%.
 

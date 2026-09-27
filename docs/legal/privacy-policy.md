@@ -79,7 +79,7 @@ automatically. Because we do not collect a contact address, we cannot warn you b
 
 ## 6. Who we share it with
 
-**Nobody, apart from the service providers who host the app for us:**
+**Nobody, apart from the service providers who host or process it for us:**
 
 | Provider | What for | Where |
 |---|---|---|

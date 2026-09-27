@@ -29,4 +29,15 @@ class BedrockBriefWriterTest {
         assertThat(seenUser).contains("\"ADMINS_WITHOUT_2SV\"").contains("\"display\":\"2\"")
         assertThat(BriefPrompt.SYSTEM).contains(BriefPrompt.TOOL_NAME)
     }
+
+    @Test fun `closing the writer closes a closeable model client, so Spring releases the HTTP client at shutdown`() {
+        var closed = false
+        val model = object : BriefModelClient, AutoCloseable {
+            override fun complete(system: String, user: String) = ModelReply("end_turn", null)
+            override fun close() { closed = true }
+        }
+        BedrockBriefWriter(model).close()
+        assertThat(closed).isTrue()
+        BedrockBriefWriter { _, _ -> ModelReply("end_turn", null) }.close() // not closeable: a no-op
+    }
 }

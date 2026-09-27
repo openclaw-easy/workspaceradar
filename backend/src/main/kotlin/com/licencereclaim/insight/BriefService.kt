@@ -21,9 +21,10 @@ private val HASH_MAPPER: ObjectMapper = ObjectMapper().findAndRegisterModules()
     .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
-/** Stable fingerprint of the facts: a price override or plan change changes it, and so regenerates the brief. */
-fun BriefFacts.hash(): String {
-    val json = HASH_MAPPER.writeValueAsString(this)
+/** Stable fingerprint of the facts and the prompt version: a price override, a plan change or a
+ *  new prompt changes it, and so regenerates the brief. */
+fun BriefFacts.hash(promptVersion: String = BriefPrompt.VERSION): String {
+    val json = promptVersion + "\n" + HASH_MAPPER.writeValueAsString(this)
     return MessageDigest.getInstance("SHA-256").digest(json.toByteArray()).joinToString("") { "%02x".format(it) }
 }
 

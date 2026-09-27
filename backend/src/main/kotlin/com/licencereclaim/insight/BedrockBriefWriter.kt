@@ -16,7 +16,7 @@ fun interface BriefModelClient { fun complete(system: String, user: String): Mod
 class BriefWriteException(message: String) : RuntimeException(message)
 
 /** Writes the brief's wording with Claude on Bedrock. Anything unexpected throws; BriefService falls back. */
-class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter {
+class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter, AutoCloseable {
     private val mapper = ObjectMapper().findAndRegisterModules()
 
     override fun write(facts: BriefFacts): BriefText {
@@ -28,10 +28,13 @@ class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter {
             throw BriefWriteException("tool input does not match the schema")
         }
     }
+
+    /** Spring calls this at shutdown (inferred destroy method); releases the SDK's HTTP client. */
+    override fun close() { (model as? AutoCloseable)?.close() }
 }
 
 /** The only code that talks to Bedrock. Forced tool call: structured outputs aren't available for Opus 5 on Bedrock. */
-class AnthropicBriefModelClient(private val client: AnthropicClient, private val model: String) : BriefModelClient {
+class AnthropicBriefModelClient(private val client: AnthropicClient, private val model: String) : BriefModelClient, AutoCloseable {
     private val mapper = ObjectMapper()
 
     override fun complete(system: String, user: String): ModelReply {
@@ -56,4 +59,6 @@ class AnthropicBriefModelClient(private val client: AnthropicClient, private val
         val stop = message.stopReason().map { it.toString() }.orElse(null)
         return ModelReply(stop, toolUse?.let { mapper.writeValueAsString(it._input()) })
     }
+
+    override fun close() = client.close()
 }

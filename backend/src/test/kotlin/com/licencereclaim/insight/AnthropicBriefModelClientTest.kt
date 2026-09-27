@@ -74,8 +74,9 @@ class AnthropicBriefModelClientTest {
                "stop_reason":"refusal","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":5}}""",
         ))
         val client = bedrockClient(backend(), Duration.ofSeconds(5))
-        assertThat(AnthropicBriefModelClient(client, "anthropic.claude-opus-5").complete("s", "u"))
-            .isEqualTo(ModelReply("refusal", null))
+        AnthropicBriefModelClient(client, "anthropic.claude-opus-5").use {
+            assertThat(it.complete("s", "u")).isEqualTo(ModelReply("refusal", null))
+        }
     }
 
     @Test fun `a Bedrock that answers too slowly is cut off at ai-timeout, not after a retry`() {

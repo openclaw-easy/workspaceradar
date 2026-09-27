@@ -5,6 +5,14 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-27 (second session)
+
+**Tests:** backend 430 → **491** (98.3% line / 85.9% branch), frontend 294 → **313**. Both gates green.
+
+- All 27 open audit bugs fixed, each with a failing test first, in four commits by group.
+  D1–D3 and B6 were decided by the user. Details are in `AUDIT-2026-09-27.md` §0.
+- Five new migrations, V6–V10. The refresh-token format changed, so dev databases reconnect once.
+
 ## 2026-09-27
 
 **Tests:** backend 404 → **430** (98.0% line / 85.7% branch), frontend 263 → **294** (100% line /

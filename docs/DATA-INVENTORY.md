@@ -46,7 +46,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | Table | Personal data in it | Why |
 |---|---|---|
 | `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; whether weekly monitoring is on (`growth-features`) | Identify the connected Workspace domain |
-| `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
+| `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`; bound to its tenant as associated data, with a key id so the key can be rotated)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
 | `seat_activity` | Per user, per sampled date, per signal: **when they last used that app** | The dormancy evidence (Rule 2) |
@@ -54,15 +54,16 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `savings_line` | Per dormant user: the cost of their licence | The savings figure |
 | `scan_evidence` | **Raw Google API responses**, which contain everything above for every user in them | Rule 9: a figure traceable to the responses that produced it |
 | `ai_scan` | None. Whether the AI add-on listing and activity log were read, and the window | Show "could not check" as unknown, never as "none" |
-| `ai_seat` | Per Gemini add-on holder (keyed to `seat`): the add-on SKU, the verdict, **Gemini event count and last-used time** | The AI seat view. Only counts and a timestamp are kept from the activity log; the per-event records are not stored outside `scan_evidence` |
+| `ai_seat` | Per Gemini add-on holder (keyed to `seat`): the add-on SKU, the verdict, **Gemini event count and last-used time**, and when our scans first saw them hold the add-on | The AI seat view. Only counts and a timestamp are kept from the activity log; the per-event records are not stored outside `scan_evidence` |
 | `hygiene_scan` | None. Whether the account report was read, and its date | Show "could not check" as unknown |
-| `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access** | The Security screen. Never a password, only Google's label about it |
+| `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access**, and whether the account was suspended or archived at the scan | The Security screen. Never a password, only Google's label about it |
 | `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution |
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 
-The server-side session holds two values (`auth/OAuthController.kt`): a random OAuth `state`,
+The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`,
 held only between the redirect to Google and the callback, which removes it, to reject forged
-callbacks; and afterwards the tenant id. Its cookie is `HttpOnly`, `Secure` and
+callbacks; and afterwards the tenant id and **the signed-in admin's email**, which a price override
+is attributed to. `POST /api/v1/session/logout` discards the session and nothing else. Its cookie is `HttpOnly`, `Secure` and
 `SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
 from Google and refuse every sign-in).
 

@@ -4,7 +4,7 @@
 **State:** V1 on `master`. The MUI frontend is on branch `mui-migration`, and the four growth
 features (AI seats, monitoring/history, renewal planner, account hygiene) are on
 `growth-features`, which was built from it. Both branches are pushed and **neither is merged**:
-merging is your call. Backend 430 tests, frontend 294, both green on `growth-features`.
+merging is your call. Backend 491 tests, frontend 313, both green on `growth-features`.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
@@ -13,10 +13,9 @@ merging is your call. Backend 430 tests, frontend 294, both green on `growth-fea
 
 Everything below this section is reference. These steps are the work.
 
-**First: the open bugs from the 2026-09-27 audit.** [`AUDIT-2026-09-27.md`](AUDIT-2026-09-27.md)
-§2 lists them (B1–B27), and §3 lists three product decisions (D1–D3). The audit's critical
-and high findings are already fixed (§1 there), including one that would have failed every
-live scan: licences were matched to users by id, but Google names the holder by email.
+**The 2026-09-27 audit is fully resolved.** Every bug (B1–B27) and decision (D1–D3) is done,
+and [`AUDIT-2026-09-27.md`](AUDIT-2026-09-27.md) §0 says how. Left from it: three live-API
+checks listed in that §0. A dev database must reconnect once, because the token format changed (B16).
 
 0. **Decide what to merge.**
    - `growth-features` contains `mui-migration`, so merging the first brings both to `master`.
@@ -26,8 +25,8 @@ live scan: licences were matched to users by id, but Google names the holder by 
      (every seat is "not judged").
    - See `FEATURES.md` Batch 4 for what each feature does and its deliberate limits.
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (430 tests on `growth-features`, ~3 min) and
-   `cd frontend && npx vitest run` (294 tests). If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (491 tests on `growth-features`, ~3 min) and
+   `cd frontend && npx vitest run` (313 tests). If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace

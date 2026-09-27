@@ -46,6 +46,8 @@ class RecordingGoogleWorkspaceClient(
     private val tenantId: UUID,
     private val scanJobId: UUID,
     private val json: ObjectMapper,
+    /** Runs after every recorded response: the scan's heartbeat (audit B13). May throw to stop it. */
+    private val afterRecord: () -> Unit = {},
 ) : GoogleWorkspaceClient {
 
     override fun listUsers(): List<GoogleUser> =
@@ -68,8 +70,12 @@ class RecordingGoogleWorkspaceClient(
         delegate.listAiAddOnAssignments()
             .also { record("licensing", "aiAddOns.listForProduct", emptyMap<String, Any>(), it) }
 
-    override fun getGeminiActivity(start: Instant, end: Instant): GeminiActivity =
-        delegate.getGeminiActivity(start, end)
+    override fun hasUsageData(date: LocalDate): Boolean =
+        delegate.hasUsageData(date)
+            .also { record("reports", "userUsageReport.get probe", mapOf("date" to date.toString(), "maxResults" to 1), it) }
+
+    override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity =
+        delegate.getGeminiActivity(start, end, userEmails)
             .also {
                 record(
                     "reports", "activities.list gemini_in_workspace_apps",
@@ -82,5 +88,6 @@ class RecordingGoogleWorkspaceClient(
             tenantId, scanJobId, api, endpoint,
             json.writeValueAsString(params), json.writeValueAsString(response), 200,
         )
+        afterRecord()
     }
 }

@@ -124,6 +124,56 @@ class StaleJobReaperTest(
         ).isZero()
     }
 
+    /**
+     * B13: progress used to be stamped only between stages, so one long stage -- many sampled
+     * dates, or many Gemini holders on a large domain -- could outlast the staleness threshold
+     * and be reaped while it was working. Every Google response recorded now stamps it.
+     */
+    @Test
+    fun `progress is stamped as each Google response is recorded, not only between stages`() {
+        val tenant = tenants.create("C-stale-heartbeat", "stale-heartbeat.test")
+        val longAgo = java.time.Instant.parse("2026-01-01T00:00:00Z")
+        val stamps = mutableListOf<java.time.Instant>()
+        fun progress(jobId: java.util.UUID) = jdbc.sql("select last_progress_at from scan_job where id = ?")
+            .param(jobId).query(java.sql.Timestamp::class.java).single().toInstant()
+        val slowClient = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
+                val job = jobs.inFlight(tenant.id)!!
+                stamps += progress(job.id)
+                // As if this stage had been running for months since the last stamp.
+                jdbc.sql("update scan_job set last_progress_at = ? where id = ?").params(java.sql.Timestamp.from(longAgo), job.id).update()
+                return FixtureDomain.client.getUserUsageReport(date, parameters)
+            }
+        }
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, slowClient, FixtureDomain.TODAY)
+
+        assertThat(stamps.size).describedAs("several sampled dates in one stage").isGreaterThan(2)
+        assertThat(stamps.drop(1)).allSatisfy { assertThat(it).isAfter(longAgo) }
+    }
+
+    @Test
+    fun `a job reaped in the middle of a stage makes no further Google calls`() {
+        val tenant = tenants.create("C-stale-midstage", "stale-midstage.test")
+        var callsAfterReap = 0
+        val reapingClient = object : GoogleWorkspaceClient by FixtureDomain.client {
+            var reaped = false
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
+                if (reaped) callsAfterReap++
+                if (!reaped) {
+                    reaped = true
+                    val job = jobs.inFlight(tenant.id)!!
+                    failures.failAndClear(tenant.id, job.id, StaleJobReaper.ERROR_CODE, "reaped mid-stage by the test")
+                }
+                return FixtureDomain.client.getUserUsageReport(date, parameters)
+            }
+        }
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, reapingClient, FixtureDomain.TODAY)
+
+        assertThat(callsAfterReap).isZero()
+    }
+
     @Test
     fun `a job within the staleness threshold is left alone`() {
         val tenant = tenants.create("C-stale-fresh", "stale-fresh.test")

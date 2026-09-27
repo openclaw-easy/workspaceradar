@@ -31,7 +31,7 @@ class HttpMonitoringClientFactory(
     private val restClient: RestClient,
 ) : MonitoringClientFactory {
     override fun clientFor(tenant: Tenant) =
-        orchestrator.httpClientFor(restClient, { oauth.accessToken(tenant.id) }, tenant.googleCustomerId)
+        orchestrator.httpClientFor(restClient, oauth.accessTokenSource(tenant.id), tenant.googleCustomerId)
 }
 
 /**
@@ -51,6 +51,8 @@ class MonitoringScheduler(
     @Value("\${monitoring.interval:P7D}") private val interval: Duration,
     /** How soon a scan that failed for a reason unrelated to the grant is retried (D3). */
     @Value("\${monitoring.transient-retry:PT6H}") private val transientRetry: Duration,
+    /** At most this many scans start per sweep (audit B12); the rest wait for the next hour. */
+    @Value("\${monitoring.max-per-sweep:10}") private val maxPerSweep: Int,
 ) {
     private val log = LoggerFactory.getLogger(MonitoringScheduler::class.java)
 
@@ -61,7 +63,7 @@ class MonitoringScheduler(
 
     /** Starts a scheduled scan for every due tenant; returns the tenants a scan was started for. */
     fun runDue(now: Instant, today: LocalDate): List<UUID> =
-        tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry)).mapNotNull { tenantId ->
+        tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry)).take(maxPerSweep).mapNotNull { tenantId ->
             try {
                 val tenant = tenants.find(tenantId) ?: return@mapNotNull null
                 // Rescan with the threshold the admin last used, so consecutive scans compare.

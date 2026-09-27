@@ -21,14 +21,24 @@ class FakeGoogleWorkspaceClient(
     private val geminiActivityAvailable: Boolean = true,
 ) : GoogleWorkspaceClient {
 
+    /** Every date asked about, by a probe or a full report. */
     val requestedDates: MutableList<LocalDate> = mutableListOf()
+    val probedDates: MutableList<LocalDate> = mutableListOf()
+    val reportDates: MutableList<LocalDate> = mutableListOf()
 
     override fun listUsers(): List<GoogleUser> = users
 
     override fun listLicenceAssignments(): List<LicenceAssignment> = licences
 
+    override fun hasUsageData(date: LocalDate): Boolean {
+        requestedDates += date
+        probedDates += date
+        return date in availableDates && usageByDate[date].orEmpty().isNotEmpty()
+    }
+
     override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
         requestedDates += date
+        reportDates += date
         if (date !in availableDates) return UsageReport(date, emptyList())
         val rows = usageByDate[date].orEmpty().map { row ->
             UsageReportRow(row.userId, row.parameters.filterKeys { it in parameters })
@@ -38,12 +48,13 @@ class FakeGoogleWorkspaceClient(
 
     override fun listAiAddOnAssignments(): AiAddOnListing = aiAddOns
 
-    override fun getGeminiActivity(start: Instant, end: Instant): GeminiActivity {
+    override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {
         if (!geminiActivityAvailable) {
             return GeminiActivity(emptyMap(), fetched = false, windowStart = start, windowEnd = end, unavailableReason = "PERMISSION_DENIED")
         }
+        val asked = userEmails.mapTo(HashSet()) { it.lowercase() }
         val byUser = geminiEvents
-            .filter { (_, at) -> !at.isBefore(start) && at.isBefore(end) }
+            .filter { (email, at) -> email.lowercase() in asked && !at.isBefore(start) && at.isBefore(end) }
             .groupBy({ it.first.lowercase() }, { it.second })
             .mapValues { (_, times) -> GeminiUserActivity(times.size, times.max()) }
         return GeminiActivity(byUser, fetched = true, windowStart = start, windowEnd = end)

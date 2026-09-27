@@ -18,7 +18,7 @@ class SnapshotDateResolver(private val client: GoogleWorkspaceClient) {
     fun resolve(today: LocalDate): LocalDate {
         for (lag in OLDEST_LAG_DAYS..GIVE_UP_LAG_DAYS) {
             val candidate = today.minusDays(lag.toLong())
-            if (client.getUserUsageReport(candidate, PROBE_PARAMETERS).hasData) return candidate
+            if (client.hasUsageData(candidate)) return candidate
         }
         throw NoUsageDataException(
             "no usage data between ${today.minusDays(GIVE_UP_LAG_DAYS.toLong())} and " +
@@ -29,6 +29,5 @@ class SnapshotDateResolver(private val client: GoogleWorkspaceClient) {
     companion object {
         const val OLDEST_LAG_DAYS = 2
         const val GIVE_UP_LAG_DAYS = 7
-        private val PROBE_PARAMETERS = listOf("accounts:last_login_time")
     }
 }

@@ -45,7 +45,13 @@ class AiSeatStage(
         }
 
         val window = engine.window(today, job.thresholdDays)
-        val activity = client.getGeminiActivity(window.start, window.end)
+        // Only the holders on the roster are asked about (audit B9), by their roster address.
+        val byEmail = roster.users.associateBy { it.primaryEmail.lowercase() }
+        val byId = roster.users.associateBy { it.id }
+        val holders = listing.assignments
+            .mapNotNull { (byEmail[it.userId.lowercase()] ?: byId[it.userId])?.primaryEmail }
+            .distinct()
+        val activity = client.getGeminiActivity(window.start, window.end, holders)
         val judgements = engine.judge(
             tenant.id, listing.assignments, roster.users, activity, ReclamationCalculator::seatIdFor,
             // A job always has started_at; the fallback only keeps a hand-built ScanJob working.

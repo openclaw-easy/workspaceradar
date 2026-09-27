@@ -74,6 +74,8 @@ class ScanOrchestrator(
     private val roster: RosterStage,
     private val dormancy: DormancyStage,
     @Qualifier(AsyncConfig.BEAN_NAME) private val executor: TaskExecutor,
+    /** Scheduled rescans run here, never on [executor], which admins' own scans wait for (B12). */
+    @Qualifier(AsyncConfig.MONITORING_BEAN_NAME) private val monitoringExecutor: TaskExecutor,
     private val failures: ScanFailureWriter,
     private val aiSeats: AiSeatStage,
     private val hygiene: HygieneStage,
@@ -180,7 +182,8 @@ class ScanOrchestrator(
             ?: return StartOutcome.Busy(jobs.inFlight(tenantId) ?: error("tenant $tenantId stayed busy with no scan in flight"))
         try {
             val client = clientFor(job)
-            executor.execute { runPipeline(tenant, job, client, today) }
+            val pool = if (trigger == ScanTrigger.SCHEDULED) monitoringExecutor else executor
+            pool.execute { runPipeline(tenant, job, client, today) }
         } catch (e: RejectedExecutionException) {
             log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
             failJob(tenant, job, "SCAN_REJECTED", e.message)
@@ -213,6 +216,7 @@ class ScanOrchestrator(
     ): HttpGoogleWorkspaceClient {
         val rawRecorder = RawResponseRecorder { api, endpoint, params, body, status ->
             evidence.record(tenantId, jobId, api, endpoint, params, body, status)
+            heartbeat(tenantId, jobId)
         }
         return HttpGoogleWorkspaceClient(
             restClient = restClient,
@@ -256,6 +260,16 @@ class ScanOrchestrator(
         }
     }
 
+    /**
+     * Stamps progress after every Google response this scan records (audit B13). Stamping only
+     * between stages let one long stage -- many sampled dates, many Gemini holders -- outlast
+     * [StaleJobReaper]'s threshold while it was working. A job already reaped stops right here,
+     * before its next Google call, rather than at the next stage boundary.
+     */
+    private fun heartbeat(tenantId: UUID, jobId: UUID) {
+        if (!jobs.recordProgress(tenantId, jobId)) throw JobNoLongerInFlightException(jobId)
+    }
+
     private fun runPipeline(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate) {
         // A job can be reaped while it waits in the executor queue, or between stages while it
         // runs; the reaper cannot stop this thread. Each check both stamps progress (what keeps
@@ -276,7 +290,7 @@ class ScanOrchestrator(
             val recording = if (client is HttpGoogleWorkspaceClient) {
                 client
             } else {
-                RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper)
+                RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper) { heartbeat(tenant.id, job.id) }
             }
             val rosterResult = roster.run(tenant, job, recording, today)
             // DormancyStage.run persists sampledDates/fetchedDates itself, inside
@@ -294,6 +308,8 @@ class ScanOrchestrator(
             // never has to guess whether it is still pending.
             try {
                 aiSeats.run(tenant, job, recording, today, rosterResult.roster)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
             } catch (e: Exception) {
                 log.warn("AI seat view for scan {} tenant {} could not be built", job.id, tenant.id, e)
                 runCatching { aiSeats.recordUnavailable(tenant, job, "AI_STAGE_ERROR") }
@@ -303,6 +319,8 @@ class ScanOrchestrator(
             if (!stillInFlight("account hygiene")) return
             try {
                 hygiene.run(tenant, job, recording, result.snapshotDate, rosterResult.roster)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
             } catch (e: Exception) {
                 log.warn("hygiene view for scan {} tenant {} could not be built", job.id, tenant.id, e)
                 runCatching { hygiene.recordUnavailable(tenant, job, "HYGIENE_STAGE_ERROR", result.snapshotDate) }

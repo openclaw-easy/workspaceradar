@@ -109,6 +109,23 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    /**
+     * One page of one row. The resolver used to call [getUserUsageReport] for this -- every page
+     * of the report, each stored as evidence, for up to six candidate dates -- only to learn
+     * whether the date had landed. The page is still recorded: it is what the snapshot date rests on.
+     */
+    override fun hasUsageData(date: LocalDate): Boolean {
+        val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val url = "$adminBaseUrl/admin/reports/v1/usage/users/all/dates/$dateStr?maxResults=1&parameters=$PROBE_PARAMETER"
+        val requestParams = requestParamsOf("date" to dateStr, "parameters" to PROBE_PARAMETER, "maxResults" to 1)
+        return when (val page = fetchReportPage(requestParams, url, isFirstPage = true)) {
+            is ReportPage.NotFound -> false
+            is ReportPage.Data ->
+                parsePage("reports.userUsageReport.get", page.body, "usageReports", ::parseUsageRow).items.isNotEmpty() &&
+                    !hasAvailabilityWarning(page.body)
+        }
+    }
+
     override fun listAiAddOnAssignments(): AiAddOnListing =
         try {
             val assignments = mutableListOf<LicenceAssignment>()
@@ -137,42 +154,48 @@ class HttpGoogleWorkspaceClient(
             AiAddOnListing(emptyList(), fetched = false, unavailableReason = "UNREADABLE_RESPONSE")
         }
 
-    override fun getGeminiActivity(start: Instant, end: Instant): GeminiActivity {
+    /**
+     * One user at a time (audit B9): `users/{email}`, following that user's own pages. The
+     * domain-wide `users/all` read this replaced returned every Gemini event anyone made -- since
+     * January 2025 every Business user has Gemini -- and stored every page as evidence. Events are
+     * credited to the holder asked about, so an actor email Google leaves out loses nothing.
+     */
+    override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {
         fun unavailable(reason: String) =
             GeminiActivity(emptyMap(), fetched = false, windowStart = start, windowEnd = end, unavailableReason = reason)
         return try {
-            val counts = mutableMapOf<String, Int>()
-            val latest = mutableMapOf<String, Instant>()
-            var pageToken: String? = null
-            while (true) {
-                val url = buildString {
-                    append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/gemini_in_workspace_apps")
-                    append("?startTime=$start&endTime=$end&maxResults=1000")
-                    if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            val byUser = mutableMapOf<String, GeminiUserActivity>()
+            for (email in userEmails.map { it.lowercase() }.distinct()) {
+                var count = 0
+                var latest: Instant? = null
+                var pageToken: String? = null
+                while (true) {
+                    val url = buildString {
+                        append("$adminBaseUrl/admin/reports/v1/activity/users/${queryValue(email)}/applications/gemini_in_workspace_apps")
+                        append("?startTime=$start&endTime=$end&maxResults=1000")
+                        if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+                    }
+                    val requestParams = requestParamsOf(
+                        "userKey" to email, "startTime" to start.toString(), "endTime" to end.toString(), "pageToken" to pageToken,
+                    )
+                    // Any page that cannot be read makes the WHOLE result unavailable. Returning what
+                    // was read so far as "fetched" would turn a partial log into confident "no
+                    // activity" verdicts for every holder not yet read.
+                    val body = when (val r = fetchOptional("reports", "activities.list gemini_in_workspace_apps", requestParams, url)) {
+                        is Optional.Unavailable -> return unavailable(r.reason)
+                        is Optional.Body -> r.body
+                    }
+                    val page = parsePage("reports.activities.list", body, "items", ::parseActivityItem)
+                    for (item in page.items) {
+                        count += item.eventCount
+                        latest = maxOf(latest ?: item.time, item.time)
+                    }
+                    pageToken = page.nextPageToken
+                    if (pageToken == null) break
                 }
-                val requestParams = requestParamsOf("startTime" to start.toString(), "endTime" to end.toString(), "pageToken" to pageToken)
-                // Any page that cannot be read makes the WHOLE result unavailable. Returning the
-                // pages read so far as "fetched" would turn a partial log into confident
-                // "no activity" verdicts for everyone on the missing pages.
-                val body = when (val r = fetchOptional("reports", "activities.list gemini_in_workspace_apps", requestParams, url)) {
-                    is Optional.Unavailable -> return unavailable(r.reason)
-                    is Optional.Body -> r.body
-                }
-                val page = parsePage("reports.activities.list", body, "items", ::parseActivityItem)
-                for (item in page.items) {
-                    val email = item.email ?: continue
-                    counts[email] = (counts[email] ?: 0) + item.eventCount
-                    latest[email] = maxOf(latest[email] ?: item.time, item.time)
-                }
-                pageToken = page.nextPageToken
-                if (pageToken == null) break
+                if (count > 0) byUser[email] = GeminiUserActivity(count, latest!!)
             }
-            GeminiActivity(
-                counts.mapValues { (email, n) -> GeminiUserActivity(n, latest.getValue(email)) },
-                fetched = true,
-                windowStart = start,
-                windowEnd = end,
-            )
+            GeminiActivity(byUser, fetched = true, windowStart = start, windowEnd = end)
         } catch (e: RetryableGoogleException) {
             unavailable("TRANSIENT_ERROR")
         } catch (e: PermanentGoogleException) {
@@ -400,11 +423,10 @@ class HttpGoogleWorkspaceClient(
         return UsageReportRow(userId, params)
     }
 
-    private data class ActivityItem(val email: String?, val time: Instant, val eventCount: Int)
+    private data class ActivityItem(val time: Instant, val eventCount: Int)
 
     private fun parseActivityItem(node: JsonNode): ActivityItem =
         ActivityItem(
-            email = node["actor"]?.get("email").textOrNull()?.lowercase(),
             time = Instant.parse(node["id"]["time"].asText()),
             // One activity record can carry several events; an item with none still records use.
             eventCount = node["events"]?.takeIf { it.isArray }?.size()?.coerceAtLeast(1) ?: 1,
@@ -413,6 +435,7 @@ class HttpGoogleWorkspaceClient(
     private fun JsonNode?.textOrNull(): String? = this?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
 
     companion object {
+        private const val PROBE_PARAMETER = "accounts:last_login_time"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
         private val RATE_LIMIT_REASONS = setOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded")
 

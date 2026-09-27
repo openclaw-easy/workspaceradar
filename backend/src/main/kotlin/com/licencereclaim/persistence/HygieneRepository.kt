@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import com.licencereclaim.hygiene.PasswordStrength
 import com.licencereclaim.hygiene.SeatHygiene
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -12,7 +13,7 @@ import java.util.UUID
 data class HygieneScanRecord(val fetched: Boolean, val unavailableReason: String?, val reportDate: LocalDate?)
 
 @Repository
-class HygieneRepository(private val jdbc: JdbcClient) {
+class HygieneRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
 
     /** Scan row and every seat in one transaction, replacing anything stored for this job. */
     @Transactional
@@ -22,18 +23,20 @@ class HygieneRepository(private val jdbc: JdbcClient) {
             """insert into hygiene_scan (scan_job_id, tenant_id, fetched, unavailable_reason, report_date)
                values (?, ?, ?, ?, ?)""",
         ).params(jobId, tenantId, scan.fetched, scan.unavailableReason, scan.reportDate).update()
-        seats.forEach { s ->
-            jdbc.sql(
-                """insert into seat_hygiene (scan_job_id, seat_id, tenant_id, in_report, two_sv_enrolled,
-                                             two_sv_enforced, admin_roles, authorized_apps, password_strength,
-                                             password_length_compliance, less_secure_apps_allowed, suspended, archived)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            ).params(
-                jobId, s.seatId, tenantId, s.inReport, s.twoSvEnrolled, s.twoSvEnforced, s.adminRoles,
-                s.authorizedApps, s.passwordStrengthRaw, s.passwordLengthComplianceRaw, s.lessSecureAppsAllowed,
-                s.suspended, s.archived,
-            ).update()
-        }
+        if (seats.isEmpty()) return
+        jdbcTemplate.batchUpdate(
+            """insert into seat_hygiene (scan_job_id, seat_id, tenant_id, in_report, two_sv_enrolled,
+                                         two_sv_enforced, admin_roles, authorized_apps, password_strength,
+                                         password_length_compliance, less_secure_apps_allowed, suspended, archived)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            seats.map { s ->
+                arrayOf<Any?>(
+                    jobId, s.seatId, tenantId, s.inReport, s.twoSvEnrolled, s.twoSvEnforced, s.adminRoles,
+                    s.authorizedApps, s.passwordStrengthRaw, s.passwordLengthComplianceRaw, s.lessSecureAppsAllowed,
+                    s.suspended, s.archived,
+                )
+            },
+        )
     }
 
     fun scan(tenantId: UUID, jobId: UUID): HygieneScanRecord? =

@@ -54,14 +54,16 @@ class AiSeatsApiTest : ApiTestBase() {
         private val throwOnListing: Boolean = false,
     ) : GoogleWorkspaceClient by FixtureDomain.client {
         var activityCalls = 0
+        var askedAbout: Collection<String> = emptyList()
 
         override fun listAiAddOnAssignments(): AiAddOnListing {
             if (throwOnListing) throw IllegalStateException("simulated bug in the AI stage")
             return listing
         }
 
-        override fun getGeminiActivity(start: Instant, end: Instant): GeminiActivity {
+        override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {
             activityCalls++
+            askedAbout = userEmails
             return if (activityFetched) {
                 GeminiActivity(
                     mapOf("bp-active-0@fixture.example" to GeminiUserActivity(2, inWindow)),
@@ -142,6 +144,10 @@ class AiSeatsApiTest : ApiTestBase() {
         assertThat(body["noActivityMonthlyCost"]["currency"].asText()).isEqualTo("EUR")
         assertThat(body["noActivityUnpricedCount"].asInt()).isEqualTo(1)
         assertThat(client.activityCalls).isEqualTo(1)
+        // B9: only the four holders on the roster are asked about, by their roster address.
+        assertThat(client.askedAbout).containsExactlyInAnyOrder(
+            "bp-active-0@fixture.example", "bp-active-1@fixture.example", "bs-dormant-0@fixture.example", "ent-new-0@fixture.example",
+        )
 
         // The AI view is its own figure. A dormant seat holding an add-on is not counted twice,
         // and the core savings number does not move by a cent.

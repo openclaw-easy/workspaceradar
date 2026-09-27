@@ -27,6 +27,14 @@ class SnapshotDateResolverTest {
     }
 
     @Test
+    fun `probes each date instead of downloading its report`() {
+        val client = clientWithDataOn(today.minusDays(4))
+        SnapshotDateResolver(client).resolve(today)
+        assertThat(client.probedDates).containsExactly(today.minusDays(2), today.minusDays(3), today.minusDays(4))
+        assertThat(client.reportDates).isEmpty()
+    }
+
+    @Test
     fun `never asks for today or yesterday`() {
         val client = clientWithDataOn(today.minusDays(4))
         SnapshotDateResolver(client).resolve(today)

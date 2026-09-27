@@ -49,6 +49,33 @@ class HttpGoogleWorkspaceClientTest {
         )
     }
 
+    // ---- B10: the snapshot probe ----
+
+    private val oneRow = """{"kind":"admin#reports#usageReports","nextPageToken":"more",
+        "usageReports":[{"date":"2026-09-16","entity":{"type":"USER_ACCOUNT","profileId":"1001"},
+          "parameters":[{"name":"accounts:last_login_time","datetimeValue":"2026-09-16T08:00:00.000Z"}]}]}"""
+
+    /** It used to download the whole report -- every page, stored as evidence -- up to six times. */
+    @Test
+    fun `probing a date asks for one row, reads one page, and says whether the date has data`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow))
+
+        assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16))).isTrue()
+
+        assertThat(server.requestCount).describedAs("never follows nextPageToken").isEqualTo(1)
+        assertThat(server.takeRequest().path).contains("/usage/users/all/dates/2026-09-16").contains("maxResults=1&")
+            .contains("parameters=accounts:last_login_time")
+    }
+
+    @Test
+    fun `a probe of a date not landed, empty, or flagged partial is no data`() {
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"warnings\":[{\"code\":\"PARTIAL_DATA_AVAILABLE\"}],")))
+
+        repeat(3) { assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16))).isFalse() }
+    }
+
     // ---- Review Focus 4: retry classification ----
 
     @Test

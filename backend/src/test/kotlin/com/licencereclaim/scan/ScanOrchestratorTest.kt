@@ -123,18 +123,13 @@ class ScanOrchestratorTest(
     fun `every sample date failing after the snapshot already resolved still FAILS the scan as NO_USAGE_DATA`() {
         seedPrices()
         val tenant = tenants.create("C-orch-all-samples-fail", "orch-all-samples-fail.test")
-        // The probe (SnapshotDateResolver) asks for exactly one parameter
-        // ("accounts:last_login_time"); the sample loop (ReclamationCalculator) asks for the
-        // full parameter list ActivitySignalMapper produces -- keying on that size difference
-        // lets the probe succeed normally (delegating to the real fixture client) while every
-        // sample-loop call fails, without needing to know either call's exact dates.
+        // The probe (SnapshotDateResolver) goes through hasUsageData, which this double leaves
+        // delegated to the fixture, so the snapshot resolves while every sample-loop report
+        // fails -- without needing to know either call's exact dates.
         val allSamplesFail = object : GoogleWorkspaceClient by FixtureDomain.client {
             override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport =
-                if (parameters.size == 1) {
-                    FixtureDomain.client.getUserUsageReport(date, parameters)
-                } else {
-                    throw RetryableGoogleException("simulated 5xx burst for $date")
-                }
+                // The snapshot probe is hasUsageData, which still delegates, so the date resolves.
+                throw RetryableGoogleException("simulated 5xx burst for $date")
         }
 
         orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, allSamplesFail, FixtureDomain.TODAY)
@@ -364,7 +359,7 @@ class ScanOrchestratorTest(
         val tenant = tenants.create("C-orch-rejected", "orch-rejected.test")
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
-            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
+            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
             failures, aiSeatStage, hygieneStage, recompute,
         )
 
@@ -389,7 +384,7 @@ class ScanOrchestratorTest(
         val tenant = tenants.create("C-orch-rejected-real", "orch-rejected-real.test")
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
-            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor,
+            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
             failures, aiSeatStage, hygieneStage, recompute,
         )
 

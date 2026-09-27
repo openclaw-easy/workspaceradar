@@ -153,6 +153,7 @@ class EndToEndFixtureTest {
     @Test
     fun `a resolver that can find no recent data still throws, is not swallowed by the sample-date fix`() {
         val neverLands = object : GoogleWorkspaceClient by client {
+            override fun hasUsageData(date: LocalDate) = false
             override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
                 com.licencereclaim.google.UsageReport(date, emptyList())
         }

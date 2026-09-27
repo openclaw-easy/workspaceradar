@@ -340,6 +340,36 @@ class GoogleOAuthServiceTest {
         assertThat(messages).doesNotContain("ya29.should-never-leak").doesNotContain("1//should-never-leak")
     }
 
+    /** B8: one refresh per scan, not one per Google GET (and per retry of each). */
+    @Test
+    fun `a scan's token source refreshes once and reuses the token until shortly before it expires`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(accessToken = "ya29.first")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(accessToken = "ya29.second")))
+        var now = java.time.Instant.parse("2026-09-27T10:00:00Z")
+
+        val source = service().accessTokenSource(tenantId) { now }
+        assertThat((1..50).map { source() }.toSet()).containsExactly("ya29.first")
+        assertThat(server.requestCount).isEqualTo(1)
+
+        // expires_in is 3599s; five minutes before that, it is refreshed.
+        now = now.plusSeconds(3599 - 299)
+        assertThat(source()).isEqualTo("ya29.second")
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a token response without expires_in is never reused`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(200).setBody("""{"access_token":"ya29.x","token_type":"Bearer"}""")) }
+
+        val source = service().accessTokenSource(tenantId)
+        source(); source()
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
     /** D3: a refused grant is told apart from Google being down, so monitoring can retry the
      *  second within hours and leave the first alone for a week. */
     @Test

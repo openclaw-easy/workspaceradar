@@ -42,14 +42,14 @@ import java.util.UUID
  * non-HTTP caller; the HTTP path here never reaches it.
  *
  * [createScan] does not build the [com.licencereclaim.google.HttpGoogleWorkspaceClient] itself
- * -- it hands [restClient], an `accessToken` supplier and the tenant's customer id to
- * [ScanOrchestrator.start], which builds the client one layer down, after the job row exists,
- * so its raw-evidence recorder can be wired to that job's id (see that class's KDoc). The
- * `accessToken` lambda is not invoked until the pipeline actually runs -- on
+ * -- it hands [restClient], an access-token supplier and the tenant's customer id to
+ * [ScanOrchestrator.startIfIdle], which builds the client one layer down, after the job row
+ * exists, so its raw-evidence recorder can be wired to that job's id (see that class's KDoc).
+ * The supplier is not invoked until the pipeline actually runs -- on
  * [com.licencereclaim.config.AsyncConfig]'s executor, never on this request thread, which is
  * what keeps this endpoint's own response fast (the zero-friction promise, CLAUDE.md section 4).
- * [GoogleOAuthService.accessToken] deliberately fetches a token per call (see its own KDoc), so
- * there is no long-lived client to build or cache here in the first place.
+ * It is [GoogleOAuthService.accessTokenSource]: one per scan, refreshing once and reusing the
+ * token until shortly before it expires (audit B8).
  */
 @RestController
 @RequestMapping("/api/v1/scans")
@@ -89,7 +89,7 @@ class ScanController(
             tenantId = tenantId,
             thresholdDays = thresholdDays,
             trigger = ScanTrigger.MANUAL,
-            clientFor = orchestrator.httpClientFor(restClient, { oauth.accessToken(tenantId) }, tenant.googleCustomerId),
+            clientFor = orchestrator.httpClientFor(restClient, oauth.accessTokenSource(tenantId), tenant.googleCustomerId),
         )
         return when (outcome) {
             is ScanOrchestrator.StartOutcome.Started ->

@@ -41,18 +41,21 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     ) {
         jdbc.sql("delete from seat_licence where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
-        assignments.forEach { assignment ->
+        val batchArgs = assignments.map { assignment ->
             val seatId = seatIdByUser[assignment.userId]
                 ?: error("no seat for user ${assignment.userId} -- roster must be saved before licences")
-            jdbc.sql(
-                """insert into seat_licence
-                   (id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name)
-                   values (?, ?, ?, ?, ?, ?, ?)""",
-            ).params(
+            arrayOf<Any?>(
                 UUID.randomUUID(), tenantId, jobId, seatId,
                 assignment.productId, assignment.skuId, assignment.skuName,
-            ).update()
+            )
         }
+        if (batchArgs.isEmpty()) return
+        jdbcTemplate.batchUpdate(
+            """insert into seat_licence
+               (id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name)
+               values (?, ?, ?, ?, ?, ?, ?)""",
+            batchArgs,
+        )
     }
 
     @Transactional
@@ -81,19 +84,21 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     fun saveVerdicts(tenantId: UUID, jobId: UUID, verdicts: List<DormancyVerdict>) {
         jdbc.sql("delete from dormancy_verdict where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
-        verdicts.forEach { verdict ->
-            jdbc.sql(
-                """insert into dormancy_verdict
-                   (scan_job_id, seat_id, tenant_id, state, last_activity_at, days_inactive,
-                    threshold_days, determining_signal, confidence, suspended)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            ).params(
-                jobId, verdict.seatId, tenantId, verdict.state.name,
-                verdict.lastActivityAt?.let(Timestamp::from), verdict.daysInactive,
-                verdict.thresholdDays, verdict.determiningSignal, verdict.confidence.name,
-                verdict.suspended,
-            ).update()
-        }
+        if (verdicts.isEmpty()) return
+        jdbcTemplate.batchUpdate(
+            """insert into dormancy_verdict
+               (scan_job_id, seat_id, tenant_id, state, last_activity_at, days_inactive,
+                threshold_days, determining_signal, confidence, suspended)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            verdicts.map { verdict ->
+                arrayOf<Any?>(
+                    jobId, verdict.seatId, tenantId, verdict.state.name,
+                    verdict.lastActivityAt?.let(Timestamp::from), verdict.daysInactive,
+                    verdict.thresholdDays, verdict.determiningSignal, verdict.confidence.name,
+                    verdict.suspended,
+                )
+            },
+        )
     }
 
     /**
@@ -111,17 +116,18 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         if (lines.isEmpty()) return
         val currency = jdbc.sql("select currency from tenant where id = ?")
             .param(tenantId).query(String::class.java).single().trim()
-        lines.forEach { line ->
-            jdbc.sql(
-                """insert into savings_line
-                   (scan_job_id, seat_id, tenant_id, sku_id, monthly_amount_minor, currency,
-                    price_provenance, realisable_now)
-                   values (?, ?, ?, ?, ?, ?, ?, ?)""",
-            ).params(
-                jobId, line.seatId, tenantId, line.skuId, line.monthlyAmount?.minorUnits,
-                currency, line.provenance.name, realisableNow,
-            ).update()
-        }
+        jdbcTemplate.batchUpdate(
+            """insert into savings_line
+               (scan_job_id, seat_id, tenant_id, sku_id, monthly_amount_minor, currency,
+                price_provenance, realisable_now)
+               values (?, ?, ?, ?, ?, ?, ?, ?)""",
+            lines.map { line ->
+                arrayOf<Any?>(
+                    jobId, line.seatId, tenantId, line.skuId, line.monthlyAmount?.minorUnits,
+                    currency, line.provenance.name, realisableNow,
+                )
+            },
+        )
     }
 
     /**

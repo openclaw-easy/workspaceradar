@@ -11,6 +11,8 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Duration
+import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
@@ -157,7 +159,33 @@ class GoogleOAuthService(
     }
 
     /** Silent refresh: no second consent screen, and the result is never cached in a field. */
-    fun accessToken(tenantId: UUID): String {
+    fun accessToken(tenantId: UUID): String = refresh(tenantId).first
+
+    /**
+     * The access-token supplier for one scan (audit B8). A scan used to call [accessToken] for
+     * every Google GET and every retry of one -- a token-endpoint POST, a DB read and a decrypt
+     * each time, hundreds per scan. This one refreshes once and reuses the token until
+     * [REFRESH_MARGIN] before Google's `expires_in`. It lives only as long as the scan holding
+     * it; nothing is cached on this singleton. A response without `expires_in` is never reused.
+     */
+    fun accessTokenSource(tenantId: UUID, now: () -> Instant = Instant::now): () -> String {
+        var cached: Pair<String, Instant>? = null
+        val lock = Any()
+        return {
+            synchronized(lock) {
+                val current = cached
+                if (current != null && now().isBefore(current.second)) {
+                    current.first
+                } else {
+                    val (token, expiresIn) = refresh(tenantId)
+                    cached = expiresIn?.let { token to now().plusSeconds(it).minus(REFRESH_MARGIN) }
+                    token
+                }
+            }
+        }
+    }
+
+    private fun refresh(tenantId: UUID): Pair<String, Long?> {
         val refreshToken = credentials.refreshToken(tenantId)
             ?: throw GoogleCredentialRejectedException("no stored refresh token for tenant $tenantId")
         val body = postForm(
@@ -166,7 +194,7 @@ class GoogleOAuthService(
             "client_id" to clientId,
             "client_secret" to clientSecret,
         )
-        return body.requiredText("access_token")
+        return body.requiredText("access_token") to body["expires_in"]?.takeIf { it.canConvertToLong() }?.asLong()
     }
 
     /**
@@ -274,6 +302,9 @@ class GoogleOAuthService(
     }
 
     companion object {
+        /** How long before Google's stated expiry a scan's cached token is refreshed anyway. */
+        val REFRESH_MARGIN: Duration = Duration.ofMinutes(5)
+
         /**
          * Exactly four *sensitive* OAuth scopes: Admin SDK Directory (read-only), Admin SDK
          * Reports (read-only), the Enterprise License Manager, and the three standard OIDC

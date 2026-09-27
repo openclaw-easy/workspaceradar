@@ -32,8 +32,10 @@ class MonitoringSchedulerTest : PostgresTestBase() {
     private val now = Instant.now()
     private val today = FixtureDomain.TODAY
 
-    private fun scheduler(factory: MonitoringClientFactory = MonitoringClientFactory { { FixtureDomain.client } }) =
-        MonitoringScheduler(tenants, jobs, orchestrator, factory, Duration.ofDays(7), Duration.ofHours(6))
+    private fun scheduler(
+        factory: MonitoringClientFactory = MonitoringClientFactory { { FixtureDomain.client } },
+        maxPerSweep: Int = 50,
+    ) = MonitoringScheduler(tenants, jobs, orchestrator, factory, Duration.ofDays(7), Duration.ofHours(6), maxPerSweep)
 
     /** A connected tenant whose latest scan FAILED with [errorCode], [hoursAgo] hours ago. */
     private fun failed(tag: String, errorCode: String, hoursAgo: Long): UUID {
@@ -113,6 +115,37 @@ class MonitoringSchedulerTest : PostgresTestBase() {
         val started = scheduler().runDue(now, today)
         assertThat(started).containsExactlyInAnyOrder(rejected, errored, abandoned)
         started.forEach(::awaitTerminal)
+    }
+
+    /** B12: a sweep used to queue every due tenant at once; past ~54 the pool rejected them. */
+    @Test
+    fun `one sweep starts at most its cap, the longest-waiting tenants first`() {
+        val oldest = connected("cap-oldest", daysAgo = 12)
+        val older = connected("cap-older", daysAgo = 10)
+        connected("cap-old", daysAgo = 8)
+
+        val started = scheduler(maxPerSweep = 2).runDue(now, today)
+
+        assertThat(started).containsExactly(oldest, older)
+        started.forEach(::awaitTerminal)
+    }
+
+    @Test
+    fun `a scheduled scan runs on its own executor, never on the one admins' scans wait for`() {
+        val tenant = connected("own-pool", daysAgo = 8)
+        var thread: String? = null
+        val factory = MonitoringClientFactory {
+            { _ ->
+                object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+                    override fun listUsers() = FixtureDomain.client.listUsers().also { thread = Thread.currentThread().name }
+                }
+            }
+        }
+
+        scheduler(factory).runDue(now, today)
+        awaitTerminal(tenant)
+
+        assertThat(thread).startsWith("monitor-scan-")
     }
 
     @Test

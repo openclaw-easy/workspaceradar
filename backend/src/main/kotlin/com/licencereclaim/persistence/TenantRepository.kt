@@ -72,6 +72,8 @@ class TenantRepository(private val jdbc: JdbcClient) {
      * fails once a week, not once an hour. Decision D3 (2026-09-27): a failure that has nothing
      * to do with the grant -- the executor was full, the job was reaped, an unexpected error --
      * is retried sooner, so one bad hour does not cost the tenant a week of monitoring.
+     *
+     * Longest-waiting first, so a capped sweep (audit B12) never starves the same tenants.
      */
     fun dueForMonitoring(lastStartedBefore: Instant, transientFailureBefore: Instant): List<UUID> =
         jdbc.sql(
@@ -85,7 +87,7 @@ class TenantRepository(private val jdbc: JdbcClient) {
                  and (latest.started_at < ?
                       or (latest.status = 'FAILED' and latest.error_code in (${TRANSIENT_FAILURES.joinToString { "'$it'" }})
                           and latest.started_at < ?))
-               order by t.id""",
+               order by latest.started_at, t.id""",
         ).params(Timestamp.from(lastStartedBefore), Timestamp.from(transientFailureBefore)).query(UUID::class.java).list()
 
     /**

@@ -127,30 +127,45 @@ class HttpAiClientTest {
         return """{"id":{"time":"$time","applicationName":"gemini_in_workspace_apps"},"actor":$actor,"events":[$evs]}"""
     }
 
+    /**
+     * B9: the log used to be read for the whole domain (users/all) -- since Jan 2025 every
+     * Business user has Gemini, so that was every event anyone made, for up to 180 days. Only
+     * the add-on holders are judged, so only they are asked about.
+     */
     @Test
-    fun `aggregates events per user across pages, case-insensitively, keeping the latest time`() {
-        server.enqueue(json("""{"items":[${activity("A@Ex.Test", "2026-09-01T10:00:00Z")},${activity("b@ex.test", "2026-08-01T10:00:00Z", events = 2)}],"nextPageToken":"n"}"""))
+    fun `asks only about the add-on holders, following each one's pages, keeping the latest time`() {
+        server.enqueue(json("""{"items":[${activity("A@Ex.Test", "2026-09-01T10:00:00Z")}],"nextPageToken":"n"}"""))
         server.enqueue(json("""{"items":[${activity("a@ex.test", "2026-09-10T09:00:00Z")}]}"""))
+        server.enqueue(json("""{"items":[${activity("b@ex.test", "2026-08-01T10:00:00Z", events = 2)}]}"""))
 
-        val result = client().getGeminiActivity(start, end)
+        val result = client().getGeminiActivity(start, end, listOf("A@Ex.Test", "b@ex.test"))
 
         assertThat(result.fetched).isTrue()
         assertThat(result.byUserEmail["a@ex.test"]).isEqualTo(GeminiUserActivity(2, Instant.parse("2026-09-10T09:00:00Z")))
         assertThat(result.byUserEmail["b@ex.test"]!!.eventCount).isEqualTo(2)
-        val first = server.takeRequest().path!!
-        assertThat(first).contains("/activity/users/all/applications/gemini_in_workspace_apps")
-        assertThat(first).contains("startTime=2026-06-25T00:00:00Z").contains("endTime=2026-09-23T00:00:00Z")
-        assertThat(server.takeRequest().path).contains("pageToken=n")
+        val paths = (1..3).map { server.takeRequest().path!! }
+        assertThat(paths[0]).contains("/activity/users/a%40ex.test/applications/gemini_in_workspace_apps")
+            .contains("startTime=2026-06-25T00:00:00Z").contains("endTime=2026-09-23T00:00:00Z")
+        assertThat(paths[1]).contains("/users/a%40ex.test/").contains("pageToken=n")
+        assertThat(paths[2]).contains("/users/b%40ex.test/")
+        assertThat(paths).noneMatch { it.contains("/users/all/") }
     }
 
     @Test
-    fun `an activity record with no actor email is not attributed to anyone`() {
-        server.enqueue(json("""{"items":[${activity(null, "2026-09-01T10:00:00Z")}]}"""))
+    fun `a holder with no events has none, and is still counted as read`() {
+        server.enqueue(json("""{"kind":"admin#reports#activities"}"""))
 
-        val result = client().getGeminiActivity(start, end)
+        val result = client().getGeminiActivity(start, end, listOf("quiet@ex.test"))
 
         assertThat(result.fetched).isTrue()
         assertThat(result.byUserEmail).isEmpty()
+    }
+
+    @Test
+    fun `no holders means no request at all`() {
+        val result = client().getGeminiActivity(start, end, emptyList())
+        assertThat(result.fetched).isTrue()
+        assertThat(server.requestCount).isZero()
     }
 
     @Test
@@ -159,7 +174,7 @@ class HttpAiClientTest {
         // activity" for every seat would be a confident, universal false claim.
         server.enqueue(json("""{"error":{"code":403,"message":"Insufficient Permission"}}""", 403))
 
-        val result = client().getGeminiActivity(start, end)
+        val result = client().getGeminiActivity(start, end, listOf("a@ex.test"))
 
         assertThat(result.fetched).isFalse()
         assertThat(result.unavailableReason).isEqualTo("PERMISSION_DENIED")
@@ -167,13 +182,13 @@ class HttpAiClientTest {
     }
 
     @Test
-    fun `a failure on a later page makes the whole activity result unread, not partial`() {
-        server.enqueue(json("""{"items":[${activity("a@ex.test", "2026-09-01T10:00:00Z")}],"nextPageToken":"n"}"""))
+    fun `a failure for a later holder makes the whole activity result unread, not partial`() {
+        server.enqueue(json("""{"items":[${activity("a@ex.test", "2026-09-01T10:00:00Z")}]}"""))
         server.enqueue(json("""{"error":{"code":400}}""", 400))
 
-        val result = client().getGeminiActivity(start, end)
+        val result = client().getGeminiActivity(start, end, listOf("a@ex.test", "b@ex.test"))
 
-        assertThat(result.fetched).describedAs("users on the missing page would read as 'no activity'").isFalse()
+        assertThat(result.fetched).describedAs("b would read as 'no activity'").isFalse()
         assertThat(result.byUserEmail).isEmpty()
     }
 }

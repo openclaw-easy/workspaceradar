@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.scan.ReclamationCalculator
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -15,12 +16,13 @@ import java.util.UUID
  * true during a given scan is preserved in that scan's dormancy_verdict and seat_licence rows.
  */
 @Repository
-class SeatRepository(private val jdbc: JdbcClient) {
+class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
 
+    /** One batched statement for the whole roster (audit B11), not a round trip per user. */
     @Transactional
     fun upsertAll(tenantId: UUID, users: List<GoogleUser>): Map<String, UUID> {
-        users.forEach { user ->
-            jdbc.sql(
+        if (users.isNotEmpty()) {
+            jdbcTemplate.batchUpdate(
                 """insert into seat (id, tenant_id, google_user_id, primary_email, suspended,
                                      archived, org_unit_path, creation_time, last_login_time)
                    values (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -31,11 +33,14 @@ class SeatRepository(private val jdbc: JdbcClient) {
                      org_unit_path = excluded.org_unit_path,
                      last_login_time = excluded.last_login_time,
                      last_seen_at = now()""",
-            ).params(
-                ReclamationCalculator.seatIdFor(tenantId, user.id), tenantId, user.id, user.primaryEmail,
-                user.suspended, user.archived, user.orgUnitPath,
-                Timestamp.from(user.creationTime), user.lastLoginTime?.let(Timestamp::from),
-            ).update()
+                users.map { user ->
+                    arrayOf<Any?>(
+                        ReclamationCalculator.seatIdFor(tenantId, user.id), tenantId, user.id, user.primaryEmail,
+                        user.suspended, user.archived, user.orgUnitPath,
+                        Timestamp.from(user.creationTime), user.lastLoginTime?.let(Timestamp::from),
+                    )
+                },
+            )
         }
         return users.associate { it.id to ReclamationCalculator.seatIdFor(tenantId, it.id) }
     }

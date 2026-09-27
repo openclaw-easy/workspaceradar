@@ -4,6 +4,7 @@ import com.licencereclaim.ai.AiSeatVerdict
 import com.licencereclaim.ai.NotJudgedReason
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -40,7 +41,7 @@ data class AiSeatRecord(
 )
 
 @Repository
-class AiSeatRepository(private val jdbc: JdbcClient) {
+class AiSeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
 
     /**
      * Writes the scan-level record and every seat in one transaction, replacing anything already
@@ -59,18 +60,20 @@ class AiSeatRepository(private val jdbc: JdbcClient) {
             scan.windowStart?.let(Timestamp::from), scan.windowEnd?.let(Timestamp::from),
             scan.windowDegraded, scan.unmatchedAssignments,
         ).update()
-        seats.forEach { seat ->
-            jdbc.sql(
-                """insert into ai_seat (scan_job_id, seat_id, tenant_id, product_id, sku_id, sku_name, verdict,
-                                        not_judged_reason, gemini_event_count, last_gemini_activity_at,
-                                        monthly_amount_minor, currency, price_provenance, held_since)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            ).params(
-                jobId, seat.seatId, tenantId, seat.productId, seat.skuId, seat.skuName, seat.verdict.name,
-                seat.notJudgedReason?.name, seat.geminiEventCount, seat.lastGeminiActivityAt?.let(Timestamp::from),
-                seat.monthlyAmountMinor, seat.currency.name, seat.provenance.name, seat.heldSince?.let(Timestamp::from),
-            ).update()
-        }
+        if (seats.isEmpty()) return
+        jdbcTemplate.batchUpdate(
+            """insert into ai_seat (scan_job_id, seat_id, tenant_id, product_id, sku_id, sku_name, verdict,
+                                    not_judged_reason, gemini_event_count, last_gemini_activity_at,
+                                    monthly_amount_minor, currency, price_provenance, held_since)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            seats.map { seat ->
+                arrayOf<Any?>(
+                    jobId, seat.seatId, tenantId, seat.productId, seat.skuId, seat.skuName, seat.verdict.name,
+                    seat.notJudgedReason?.name, seat.geminiEventCount, seat.lastGeminiActivityAt?.let(Timestamp::from),
+                    seat.monthlyAmountMinor, seat.currency.name, seat.provenance.name, seat.heldSince?.let(Timestamp::from),
+                )
+            },
+        )
     }
 
     fun scan(tenantId: UUID, jobId: UUID): AiScanRecord? =

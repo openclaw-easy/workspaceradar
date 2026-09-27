@@ -24,9 +24,15 @@ data class LicenceAssignment(
 
 data class UsageReportRow(val userId: String, val parameters: Map<String, String?>)
 
-data class UsageReport(val date: LocalDate, val rows: List<UsageReportRow>) {
-    /** Google returns an empty report for a date whose data has not landed yet. */
-    val hasData: Boolean get() = rows.isNotEmpty()
+/**
+ * [incomplete] is true when Google flagged the date as only partly landed (a 200 with rows and a
+ * `PARTIAL_DATA_AVAILABLE` / `DATA_NOT_AVAILABLE` warning). Such a date is not data: a user
+ * missing from it would otherwise be judged on older reports at full confidence.
+ */
+data class UsageReport(val date: LocalDate, val rows: List<UsageReportRow>, val incomplete: Boolean = false) {
+    /** Google returns an empty report for a date whose data has not landed yet, and a partial
+     *  one, flagged only in `warnings`, for a date that has half landed. Neither counts. */
+    val hasData: Boolean get() = rows.isNotEmpty() && !incomplete
 }
 
 /**
@@ -63,3 +69,25 @@ data class GeminiActivity(
     val windowEnd: Instant,
     val unavailableReason: String? = null,
 )
+
+/**
+ * Re-keys licence assignments from what Google's Licensing API names a holder by -- their
+ * current primary email, in whatever case it chooses -- to the Directory user id every seat,
+ * activity row and price line in this product is keyed by. Done once, where the assignments
+ * enter the pipeline, so nothing downstream has to know Licensing speaks a different key.
+ *
+ * Matched on the email case-insensitively, then on the Directory id (an older record, or a
+ * test double, may already carry the id). An assignment that matches neither is returned
+ * unchanged, so the caller's own "no seat for user" guard still fails the scan loudly rather
+ * than a licence being dropped and committed spend silently understated.
+ */
+fun List<LicenceAssignment>.keyedByDirectoryId(users: List<GoogleUser>): List<LicenceAssignment> {
+    val idByEmail = users.associate { it.primaryEmail.lowercase() to it.id }
+    val ids = users.mapTo(HashSet()) { it.id }
+    return map { assignment ->
+        val id = idByEmail[assignment.userId.lowercase()]
+            ?: assignment.userId.takeIf { it in ids }
+            ?: return@map assignment
+        assignment.copy(userId = id)
+    }
+}

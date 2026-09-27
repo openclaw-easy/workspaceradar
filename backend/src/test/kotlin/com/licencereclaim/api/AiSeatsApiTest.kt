@@ -16,6 +16,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.put
 import java.time.Instant
 import java.util.UUID
 
@@ -269,6 +270,23 @@ class AiSeatsApiTest : ApiTestBase() {
         // Re-running the stage for the same job must not duplicate rows.
         aiSeatStageRerun(tenant, job)
         assertThat(aiView(tenantId, jobId)["seatCount"].asInt()).isEqualTo(4)
+    }
+
+    /** The AI screen tells the admin to enter a price in Settings "to see it here". It must
+     *  then appear without waiting a week for the next scheduled rescan. */
+    @Test
+    fun `a price override for an AI add-on reprices the AI view without a rescan`() {
+        val (tenantId, jobId) = scan("override", AiClient())
+
+        mockMvc.put("/api/v1/tenant/prices/$GEMINI_BUSINESS_SKU") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = org.springframework.http.MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1800,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        val seat = aiView(tenantId, jobId)["seats"].single { it["skuId"].asText() == GEMINI_BUSINESS_SKU }
+        assertThat(seat["monthlyCost"]["minorUnits"].asLong()).isEqualTo(1800L)
+        assertThat(seat["provenance"].asText()).isEqualTo("ADMIN_DECLARED")
     }
 
     @Autowired private lateinit var aiSeatStage: com.licencereclaim.scan.AiSeatStage

@@ -119,7 +119,9 @@ object FixtureDomain {
                 lastLoginTime = it.lastActiveDaysAgo?.let { d -> at(d) },
             )
         }
-        val licences = seats.map { LicenceAssignment(it.id, "Google-Apps", it.sku, it.sku) }
+        // Named by email in a different case from the Directory's, as Google's Licensing API
+        // does -- see GoogleClientContractTest.
+        val licences = seats.map { LicenceAssignment("${it.id}@FIXTURE.example", "Google-Apps", it.sku, it.sku) }
         val usage = sampleDates.associateWith { date ->
             seats.filter { it.inReports }.map { seat ->
                 val gmailInteractionDate = seat.lastActiveDaysAgo

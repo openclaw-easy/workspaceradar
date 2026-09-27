@@ -242,6 +242,46 @@ describe("Settings", () => {
     expect(screen.queryByText(/^saved\.?$/i)).toBeNull();
   });
 
+  it("recovers from a network failure on save: an alert, and the Save buttons usable again", async () => {
+    // A rejected `fetch` (offline, DNS, CORS) used to escape `fetchJson` and leave both forms
+    // stuck on "saving", with their Save buttons disabled until a reload.
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<Settings session={session({ planType: "FLEXIBLE" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't save/i);
+    expect(screen.getByRole("button", { name: /save plan/i })).toBeEnabled();
+
+    await user.type(screen.getByLabelText(/sku id/i), "1010020020");
+    await user.type(screen.getByLabelText(/monthly price/i), "12.34");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: /save price/i })).toBeEnabled();
+  });
+
+  it("hands the saved plan up to its caller, and only once the server accepted it", async () => {
+    const onSessionChange = vi.fn();
+    render(
+      <Settings session={session({ planType: "FLEXIBLE" })} jobId="job-1" onSessionChange={onSessionChange} />,
+    );
+    const user = userEvent.setup();
+
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+    await screen.findByRole("alert");
+    expect(onSessionChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("radio", { name: /annual or multi-year commitment/i }));
+    fireEvent.change(screen.getByLabelText(/renewal date/i), { target: { value: "2027-03-01" } });
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+
+    await waitFor(() => expect(onSessionChange).toHaveBeenCalledTimes(1));
+    expect(onSessionChange).toHaveBeenCalledWith(
+      session({ planType: "ANNUAL_COMMITMENT", renewalDate: "2027-03-01" }),
+    );
+  });
+
   it("re-submits an unchanged plan without treating it as an error", async () => {
     render(<Settings session={session({ planType: "FLEXIBLE", renewalDate: null })} jobId="job-1" />);
     const user = userEvent.setup();

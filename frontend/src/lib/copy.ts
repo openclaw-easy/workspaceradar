@@ -16,7 +16,7 @@
  * comment convention, not typography, and must never reach the screen.
  */
 import type { ScanStatus } from "../api/types";
-import { formatLongDate } from "../format/date";
+import { formatLongDate, todayIsoDate } from "../format/date";
 
 /**
  * The accessible description carried on every `LIST_PRICE_ESTIMATE` figure, as both `title` and
@@ -38,14 +38,21 @@ export const SCAN_STATUS_LABEL: Record<ScanStatus, string> = {
 };
 
 /**
- * The at-renewal qualifier, in `Reconciliation`'s own words ("Releasable at renewal (1 January
- * 2027)" / "(renewal date unknown)"), so the seats screen cannot invent a second wording for
- * the same contract-lock fact.
+ * The at-renewal qualifier, shared by `Reconciliation` and `SeatTable` ("Releasable at renewal
+ * (1 January 2027)" / "(renewal date unknown)"), so the two screens cannot invent a second
+ * wording for the same contract-lock fact.
+ *
+ * A declared date that is already behind us is said to have passed, in `RenewalPlan`'s own
+ * words for its `RENEWAL_PASSED` state, rather than labelling a figure as releasable at a
+ * renewal that is over. "Passed" means strictly before today, as `RenewalPlanner` has it;
+ * `today` is a parameter so the rule can be tested without a clock.
  */
-export function atRenewalQualifier(renewalDate: string | null): string {
-  return renewalDate
-    ? `Releasable at renewal (${formatLongDate(renewalDate)})`
-    : "Releasable at renewal (renewal date unknown)";
+export function atRenewalQualifier(renewalDate: string | null, today: string = todayIsoDate()): string {
+  if (!renewalDate) return "Releasable at renewal (renewal date unknown)";
+  if (renewalDate < today) {
+    return `Releasable at renewal (the date you gave, ${formatLongDate(renewalDate)}, has passed — add the next one in Settings)`;
+  }
+  return `Releasable at renewal (${formatLongDate(renewalDate)})`;
 }
 
 /**
@@ -71,9 +78,10 @@ export function degradedEvidenceNote(count: number): string {
  */
 export function lastLoginMisleadingNote(count: number): string {
   const seats = count === 1 ? "1 seat is" : `${count} seats are`;
+  const have = count === 1 ? "has" : "have";
   const them = count === 1 ? "it" : "them";
   return (
-    `${seats} in use but have not signed in recently — a tool that judged by last sign-in ` +
+    `${seats} in use but ${have} not signed in recently — a tool that judged by last sign-in ` +
     `alone would have told you to reclaim ${them}.`
   );
 }

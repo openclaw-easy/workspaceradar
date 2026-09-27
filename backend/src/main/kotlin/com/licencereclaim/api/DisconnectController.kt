@@ -24,8 +24,8 @@ data class DisconnectResultDto(
  *
  * The session is invalidated afterwards: a session pointing at a tenant that no longer exists
  * would otherwise keep answering as that tenant until it expired. Protected against cross-site
- * requests the same way the settings writes are -- the session cookie is `SameSite=Strict`, so
- * no other site can make a browser send it here.
+ * requests the same way the settings writes are -- the session cookie is `SameSite=Lax`, so
+ * no other site can make a browser send it on a DELETE.
  */
 @RestController
 class DisconnectController(private val disconnect: DisconnectService) {

@@ -76,6 +76,50 @@ describe("RenewalPlan", () => {
     ]);
   });
 
+  it("marks list-price figures as estimated, per seat and on the total they feed (Rule 3)", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          seats: [
+            seat(1, { monthlyAtRenewal: { minorUnits: 2200, currency: "EUR" }, provenance: "ADMIN_DECLARED" }),
+            seat(2),
+          ],
+          atRenewalTotal: { minorUnits: 3580, currency: "EUR" },
+        }),
+      ),
+    );
+
+    const estimated = screen.getByText("13.80 EUR");
+    expect(estimated).toHaveAttribute("data-provenance", "estimated");
+    expect(estimated.getAttribute("title")).toMatch(/list price/i);
+    expect(estimated.getAttribute("aria-description")).toMatch(/list price/i);
+
+    const declared = screen.getByText("22.00 EUR");
+    expect(declared).not.toHaveAttribute("data-provenance");
+    expect(declared.getAttribute("title")).toBeNull();
+
+    // The total includes the estimated seat, so it is an estimate too.
+    const total = screen.getByText("35.80 EUR a month");
+    expect(total).toHaveAttribute("data-provenance", "estimated");
+    expect(total.getAttribute("aria-description")).toMatch(/list price/i);
+  });
+
+  it("leaves the total unmarked when every priced seat is at a declared rate", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          seats: [seat(1, { provenance: "ADMIN_DECLARED" })],
+          atRenewalTotal: { minorUnits: 1380, currency: "EUR" },
+          listPriceOnAnnualPlan: false,
+        }),
+      ),
+    );
+
+    expect(screen.getByText("13.80 EUR a month")).not.toHaveAttribute("data-provenance");
+  });
+
   it("shows each seat's evidence and never shows a missing price as zero", async () => {
     await renderWith(jsonResponse(200, plan()));
     const [first, second, third, fourth] = rows();

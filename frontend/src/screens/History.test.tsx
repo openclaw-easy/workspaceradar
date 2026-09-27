@@ -72,7 +72,10 @@ describe("History", () => {
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/history");
     expect(screen.getByText("2 licences")).toBeVisible();
     expect(screen.getByText(/released since 14 september 2026/i)).toBeVisible();
-    expect(screen.getByText("13.80 EUR a month")).toBeVisible();
+    // Scoped to the summary sentence: the latest-change list below shows the same figure.
+    const summary = screen.getByText(/that those licences cost while/i);
+    expect(summary).toBeVisible();
+    expect(summary).toHaveTextContent("13.80 EUR a month");
     expect(screen.getByText(/1 more had no price/i)).toBeVisible();
     // Rule 9: we say what we saw, and that we don't know who did it.
     expect(screen.getByText(/we don't know who removed it or why/i)).toBeVisible();
@@ -87,6 +90,57 @@ describe("History", () => {
     expect(within(screen.getByRole("list", { name: "Became dormant" })).getByText("quiet@example.com")).toBeVisible();
     expect(screen.queryByRole("list", { name: "In use again" })).toBeNull();
     expect(screen.getByText(/comparing 14 sept with 21 sept/i)).toBeVisible();
+  });
+
+  it("marks list-price release values as estimated, per line and in the running total (Rule 3)", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        history({
+          released: {
+            since: "2026-09-14T08:00:00Z",
+            count: 2,
+            monthlyValue: { minorUnits: 3580, currency: "EUR" },
+            unpricedCount: 0,
+            items: [
+              released({}),
+              released({ seatId: "s4", monthlyCost: { minorUnits: 2200, currency: "EUR" }, provenance: "ADMIN_DECLARED" }),
+            ],
+          },
+        }),
+      ),
+    );
+
+    const line = within(screen.getByRole("list", { name: "Released" })).getByText("13.80 EUR a month");
+    expect(line).toHaveAttribute("data-provenance", "estimated");
+    expect(line.getAttribute("title")).toMatch(/list price/i);
+    expect(line.getAttribute("aria-description")).toMatch(/list price/i);
+
+    const total = screen.getByText("35.80 EUR a month");
+    expect(total).toHaveAttribute("data-provenance", "estimated");
+  });
+
+  it("leaves release values unmarked when they came from rates the admin declared", async () => {
+    const declared = released({ provenance: "ADMIN_DECLARED" });
+    await renderWith(
+      jsonResponse(
+        200,
+        history({
+          latestChange: { ...history({}).latestChange!, released: [declared] },
+          released: {
+            since: "2026-09-14T08:00:00Z",
+            count: 1,
+            monthlyValue: { minorUnits: 1380, currency: "EUR" },
+            unpricedCount: 0,
+            items: [declared],
+          },
+        }),
+      ),
+    );
+
+    for (const figure of screen.getAllByText(/13\.80 EUR a month/)) {
+      expect(figure).not.toHaveAttribute("data-provenance");
+    }
   });
 
   it("says when two scans used different thresholds", async () => {

@@ -176,6 +176,13 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         sampledDates: List<LocalDate>,
         fetchedDates: List<LocalDate>,
     ) {
+        // Row-locks the job for the rest of this transaction, so the reaper's mark-and-clear
+        // and this save serialise: either the reaper failed the job first and nothing is
+        // written here, or this commits first and the reaper's clear removes it with the mark.
+        val inFlight = jdbc.sql("select 1 from scan_job where id = ? and tenant_id = ? and status in (?, ?) for update")
+            .params(jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name)
+            .query(Int::class.java).optional().isPresent
+        if (!inFlight) throw JobNoLongerInFlightException(jobId)
         saveActivity(tenantId, jobId, signalsBySeat)
         saveVerdicts(tenantId, jobId, verdicts)
         saveSavingsLines(tenantId, jobId, lines, realisableNow)
@@ -606,3 +613,7 @@ data class SeatRow(
  *  null means the report covered this seat but showed no interaction -- see [ActivitySignal]'s
  *  own KDoc; the same meaning carries through unchanged from write to read. */
 data class SeatSignalRow(val signalKey: String, val reportDate: LocalDate, val lastActiveAt: Instant?)
+
+/** The job was reaped or otherwise finished while its pipeline was still running. */
+class JobNoLongerInFlightException(jobId: UUID) :
+    RuntimeException("scan $jobId is no longer in flight; its results were not saved")

@@ -47,9 +47,9 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import type { SystemStyleObject } from "@mui/system";
 import type { ReactNode } from "react";
 import type { Currency, Money, PlanType, SavingsDto } from "../api/types";
-import { formatLongDate, formatShortDate, formatShortDateTime } from "../format/date";
+import { formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
-import { ESTIMATE_SOURCE, degradedEvidenceNote, lastLoginMisleadingNote } from "../lib/copy";
+import { ESTIMATE_SOURCE, atRenewalQualifier, degradedEvidenceNote, lastLoginMisleadingNote } from "../lib/copy";
 
 export interface ReconciliationProps {
   committedMonthly: Money | null;
@@ -115,6 +115,11 @@ function Reconciliation({
     ? sumMoney(savings.currency, [declared, listPrice].filter((money): money is Money => money !== null))
     : null;
 
+  // Every total below is a sum the list-price amount feeds into, so each is an estimate whenever
+  // that amount is -- not only the "from list prices" sub-row (Rule 3). A dash is never marked:
+  // there is no figure there to qualify.
+  const totalsEstimated = listPrice !== null && listPrice.minorUnits > 0;
+
   const thisMonth = savings !== null && showsThisMonth(savings.planType);
   const atRenewal = savings !== null && showsAtRenewal(savings.planType);
   // Both branches true only for an UNKNOWN plan -- that is the one case the two rows must read
@@ -143,7 +148,13 @@ function Reconciliation({
 
             {savings && (
               <>
-                <Row kind="base" ruleTop writeIn={writeIn} label={`Dormant seats (${savings.dormantSeatCount} of ${totalSeats})`}>
+                <Row
+                  kind="base"
+                  ruleTop
+                  writeIn={writeIn}
+                  estimated={totalsEstimated && dormantTotal !== null}
+                  label={`Dormant seats (${savings.dormantSeatCount} of ${totalSeats})`}
+                >
                   {formatMoneyOrDash(dormantTotal)}
                 </Row>
 
@@ -189,14 +200,20 @@ function Reconciliation({
                     writeIn={writeIn}
                     label={`${savings.unpricedDormantSeatCount} seat${
                       savings.unpricedDormantSeatCount === 1 ? "" : "s"
-                    } we could not price`}
+                    } we could not fully price`}
                   >
                     —
                   </Row>
                 )}
 
                 {thisMonth && (
-                  <Row kind="total" ruleTop writeIn={writeIn} label="Releasable this month">
+                  <Row
+                    kind="total"
+                    ruleTop
+                    writeIn={writeIn}
+                    estimated={totalsEstimated && savings.realisableNow !== null}
+                    label="Releasable this month"
+                  >
                     {formatMoneyOrDash(savings.realisableNow)}
                   </Row>
                 )}
@@ -206,9 +223,8 @@ function Reconciliation({
                     kind="total"
                     ruleTop={!equalWeight}
                     writeIn={writeIn}
-                    label={`Releasable at renewal ${
-                      savings.renewalDate ? `(${formatLongDate(savings.renewalDate)})` : "(renewal date unknown)"
-                    }`}
+                    estimated={totalsEstimated && savings.realisableAtRenewal !== null}
+                    label={atRenewalQualifier(savings.renewalDate)}
                   >
                     {formatMoneyOrDash(savings.realisableAtRenewal)}
                   </Row>
@@ -265,7 +281,7 @@ function Reconciliation({
 
           {listPrice !== null && (
             <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
-              Figures with a dotted underline (like the one above) are estimated from Google's
+              Figures with a dotted underline are estimated, in whole or in part, from Google's
               published list price, not a rate you declared.
             </Typography>
           )}

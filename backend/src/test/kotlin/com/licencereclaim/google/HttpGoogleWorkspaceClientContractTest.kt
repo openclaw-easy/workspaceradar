@@ -99,14 +99,14 @@ class HttpGoogleWorkspaceClientContractTest : GoogleClientContractTest() {
               "items": [
                 {
                   "kind": "licensing#licenseAssignment",
-                  "userId": "1001",
+                  "userId": "Alice@fixture.example",
                   "productId": "Google-Apps",
                   "skuId": "1010020027",
                   "skuName": "Google Workspace Business Standard"
                 },
                 {
                   "kind": "licensing#licenseAssignment",
-                  "userId": "1002",
+                  "userId": "bob@fixture.example",
                   "productId": "Google-Apps",
                   "skuId": "1010020027",
                   "skuName": "Google Workspace Business Standard"

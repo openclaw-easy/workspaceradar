@@ -115,6 +115,21 @@ class AiSeatRepository(private val jdbc: JdbcClient) {
         }.list()
 
     /** Part of a failed job's cleanup: a FAILED scan must not keep an AI view behind it. */
+    /** (seat, sku) of every AI seat [jobId] holds -- what a price override has to re-resolve. */
+    fun seatSkus(tenantId: UUID, jobId: UUID): List<Pair<UUID, String>> =
+        jdbc.sql("select seat_id, sku_id from ai_seat where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId)
+            .query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getString("sku_id") }
+            .list()
+
+    /** Re-prices one AI seat in place after a price override; verdicts and activity are untouched. */
+    fun reprice(tenantId: UUID, jobId: UUID, seatId: UUID, skuId: String, monthlyAmountMinor: Long?, provenance: PriceProvenance) {
+        jdbc.sql(
+            """update ai_seat set monthly_amount_minor = ?, price_provenance = ?
+               where tenant_id = ? and scan_job_id = ? and seat_id = ? and sku_id = ?""",
+        ).params(monthlyAmountMinor, provenance.name, tenantId, jobId, seatId, skuId).update()
+    }
+
     fun delete(tenantId: UUID, jobId: UUID) {
         jdbc.sql("delete from ai_seat where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from ai_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()

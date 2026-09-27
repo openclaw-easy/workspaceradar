@@ -14,12 +14,18 @@
  * exists for any caller that renders `Dashboard` on its own, tested directly in
  * `Dashboard.test.tsx`. Here, `App` always has a real `jobId` by the time it renders the nav, so
  * it passes it down as a prop and neither screen's own creation path ever fires.
+ *
+ * Two things Settings can change reach back up here. A saved plan replaces the session `App`
+ * loaded at sign-in, so no screen -- Settings itself, on its next visit -- seeds from the old
+ * plan. A confirmed disconnect moves the state machine to `disconnected`: the nav, the screens
+ * and the poller all go, and only the outcome remains, with its way back to Connect.
  */
 import { lazy, Suspense, useEffect, useState } from "react";
 import { fetchJson } from "./api/client";
 import type { ScanCreatedDto, SessionDto } from "./api/types";
 import { useScanPoll } from "./hooks/useScanPoll";
 import Connect from "./screens/Connect";
+import { DisconnectedNotice } from "./screens/DisconnectSection";
 import type { SeatsFilterValue } from "./screens/Seats";
 
 // The signed-in screens load on demand. A visitor arriving from the Marketplace or a search
@@ -58,7 +64,8 @@ import type { ReactNode } from "react";
 type SessionState =
   | { kind: "loading" }
   | { kind: "unauthenticated" }
-  | { kind: "authenticated"; session: SessionDto };
+  | { kind: "authenticated"; session: SessionDto }
+  | { kind: "disconnected"; primaryDomain: string; revokedAtGoogle: boolean };
 
 type View = "dashboard" | "seats" | "ai" | "history" | "security" | "settings";
 
@@ -124,6 +131,19 @@ function App() {
 
   if (state.kind === "loading") return null;
   if (state.kind === "unauthenticated") return <Connect />;
+  if (state.kind === "disconnected") {
+    return (
+      <NoticePage>
+        <Box sx={{ maxWidth: 560 }}>
+          <DisconnectedNotice
+            primaryDomain={state.primaryDomain}
+            revokedAtGoogle={state.revokedAtGoogle}
+            onReturn={() => setState({ kind: "unauthenticated" })}
+          />
+        </Box>
+      </NoticePage>
+    );
+  }
 
   if (jobCreationFailed) {
     return (
@@ -276,7 +296,19 @@ function App() {
             {view === "history" && <History scanStatus={scanPoll.data?.status ?? null} />}
             {view === "security" && <Security jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
             {view === "settings" && (
-              <Settings session={state.session} jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />
+              <Settings
+                session={state.session}
+                jobId={jobId}
+                scanStatus={scanPoll.data?.status ?? null}
+                // The session is fetched once, at sign-in. A saved plan replaces it here so that
+                // Settings, remounted on the next visit, never seeds its form from the old plan.
+                onSessionChange={(session) => setState({ kind: "authenticated", session })}
+                onDisconnected={({ revokedAtGoogle }) => {
+                  // Dropping the job stops the poller: there is no tenant left for it to ask about.
+                  setJobId(null);
+                  setState({ kind: "disconnected", primaryDomain: state.session.primaryDomain, revokedAtGoogle });
+                }}
+              />
             )}
           </Suspense>
         </Container>
@@ -298,7 +330,8 @@ const labelVisibility = {
   whiteSpace: "nowrap",
 } as const;
 
-/** Full-height centred page for the two states before a job exists. */
+/** Full-height centred page for the states outside the signed-in shell: before a job exists,
+ *  and after a disconnect. */
 function NoticePage({ children }: { children: ReactNode }) {
   return (
     <Box component="main" sx={{ minHeight: "100vh", display: "grid", placeItems: "center", px: 2 }}>

@@ -83,6 +83,19 @@ class SavingsEngineTest {
         assertThat(s.unpricedDormantSeatCount).isEqualTo(1)
     }
 
+    /** A seat with one priced and one unpriced licence adds only part of its cost to the total.
+     *  Left out of the count, an incomplete total would read "0 seats we could not price". */
+    @Test
+    fun `a dormant seat with any licence we could not price is counted, not only a wholly unpriced one`() {
+        val mixed = verdict(DormancyState.DORMANT)
+        val s = engine.summarise(
+            listOf(SeatSavings(mixed, listOf(licence(mixed.seatId, 1380), licence(mixed.seatId, null)))),
+            PlanType.FLEXIBLE, null, Currency.EUR,
+        )
+        assertThat(s.realisableNow).isEqualTo(Money(1380, Currency.EUR))
+        assertThat(s.unpricedDormantSeatCount).isEqualTo(1)
+    }
+
     @Test
     fun `a dormant seat holding no licence at all is not counted as unpriced`() {
         val bare = verdict(DormancyState.DORMANT, suspended = true)

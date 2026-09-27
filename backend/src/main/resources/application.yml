@@ -13,13 +13,21 @@ spring:
 # changes. `secure: true` assumes TLS termination in front of the app -- the EU deployment this
 # product ships to will have that (a load balancer or reverse proxy terminating HTTPS) -- a
 # plain local `http://localhost` dev run will never see the cookie sent back by the browser.
+#
+# `same-site: lax`, NOT strict. The OAuth `state` lives in this session, and Google sends the
+# admin back to /oauth2/callback with a top-level navigation that starts on accounts.google.com.
+# A browser never sends a Strict cookie on that cross-site navigation, so under Strict every
+# callback arrived sessionless and was refused as a forged state -- no admin could connect.
+# Lax still withholds the cookie from every cross-site POST/PUT/DELETE, which is what protects
+# the settings writes, scan starts and disconnect; every GET endpoint is a read.
+# Pinned by SessionCookieTest.
 server:
   servlet:
     session:
       cookie:
         http-only: true
         secure: true
-        same-site: strict
+        same-site: lax
 
 # Item 6 of the batch-2 fix wave: DefaultRestClient logs the full request/response body at
 # DEBUG ("Writing [...] as ... with StringHttpMessageConverter" -- the message text embeds the

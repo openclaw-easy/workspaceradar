@@ -99,6 +99,41 @@ class ChangeEngineTest {
         assertThat(released.map { it.seatId to it.toJobId }).containsExactly(a to s1.jobId, b to s2.jobId)
     }
 
+    /**
+     * Starter -> Standard, or Google migrating a legacy SKU id, is an edition change: the seat
+     * still costs money, usually more. Counting the old SKU as released would claim a saving
+     * for every dormant seat in a domain that just upgraded.
+     */
+    @Test
+    fun `a dormant seat moved to a different edition has not released a licence`() {
+        val first = snap(0, mapOf(a to DORMANT), mapOf(a to setOf("starter")), mapOf((a to "starter") to LineCost(700, PriceProvenance.LIST_PRICE_ESTIMATE)))
+        val second = snap(7, mapOf(a to DORMANT), mapOf(a to setOf("standard")))
+
+        assertThat(engine.compare(first, second).released).isEmpty()
+    }
+
+    /** Released, handed back after a complaint, released again: one licence, saved once. */
+    @Test
+    fun `a licence released, reassigned and released again is counted once, at its latest release`() {
+        val s0 = snap(0, mapOf(a to DORMANT), mapOf(a to setOf("s")), mapOf((a to "s") to LineCost(1380, PriceProvenance.LIST_PRICE_ESTIMATE)))
+        val s1 = snap(7, emptyMap(), emptyMap())
+        val s2 = snap(14, mapOf(a to DORMANT), mapOf(a to setOf("s")), mapOf((a to "s") to LineCost(1380, PriceProvenance.LIST_PRICE_ESTIMATE)))
+        val s3 = snap(21, emptyMap(), emptyMap())
+
+        val released = engine.releasedSinceFirst(listOf(s0, s1, s2, s3))
+
+        assertThat(released.map { it.seatId to it.toJobId }).containsExactly(a to s3.jobId)
+    }
+
+    @Test
+    fun `a licence released and then reassigned is no longer counted as released`() {
+        val s0 = snap(0, mapOf(a to DORMANT), mapOf(a to setOf("s")))
+        val s1 = snap(7, emptyMap(), emptyMap())
+        val s2 = snap(14, mapOf(a to ACTIVE), mapOf(a to setOf("s")))
+
+        assertThat(engine.releasedSinceFirst(listOf(s0, s1, s2))).isEmpty()
+    }
+
     @Test
     fun `fewer than two scans release nothing`() {
         assertThat(engine.releasedSinceFirst(emptyList())).isEmpty()

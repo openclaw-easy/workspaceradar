@@ -18,6 +18,17 @@ describe("formatMoney", () => {
     expect(formatMoney({ minorUnits: 0, currency: "EUR" })).toBe("0.00");
   });
 
+  it("keeps the sign of a negative amount smaller than one unit", () => {
+    // The whole part of -50 minor units is -0, which prints as "0" -- so the sign was lost and
+    // a negative 0.50 read as a positive one.
+    expect(formatMoney({ minorUnits: -50, currency: "EUR" })).toBe("-0.50");
+    expect(formatMoney({ minorUnits: -5, currency: "EUR" })).toBe("-0.05");
+  });
+
+  it("formats a larger negative amount with one sign, grouped", () => {
+    expect(formatMoney({ minorUnits: -533420, currency: "EUR" })).toBe("-5,334.20");
+  });
+
   it("NEVER renders null as a zero amount", () => {
     expect(formatMoneyOrDash(null)).toBe("—");
     expect(formatMoneyOrDash(null)).not.toContain("0");

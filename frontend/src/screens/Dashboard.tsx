@@ -25,6 +25,9 @@
  *    rendering a reconciliation with only the committed-spend row and no explanation.
  *  - `poll.error === "notFound"` (re-review of the fix round): terminal in the hook, so it too
  *    needs its own branch rather than falling through to the loading copy.
+ *  - A 401 on the savings fetch is the same expired session the poller can report, so it gets
+ *    the same reconnect prompt rather than the generic "couldn't load its figures", which told
+ *    the admin to reload a page that would only fail the same way.
  */
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -80,7 +83,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
   const status = poll.data?.status ?? null;
 
   const [savings, setSavings] = useState<SavingsDto | null>(null);
-  const [savingsError, setSavingsError] = useState(false);
+  const [savingsError, setSavingsError] = useState<"unauthenticated" | "error" | null>(null);
   const savingsFetchedForJob = useRef<string | null>(null);
 
   useEffect(() => {
@@ -93,7 +96,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
       if (result.kind === "ok") {
         setSavings(result.value);
       } else {
-        setSavingsError(true);
+        setSavingsError(result.kind === "unauthenticated" ? "unauthenticated" : "error");
       }
     });
   }, [jobId, status]);
@@ -124,7 +127,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
     );
   }
 
-  if (poll.error === "unauthenticated") {
+  if (poll.error === "unauthenticated" || savingsError === "unauthenticated") {
     return (
       <DashboardFrame>
         <Alert
@@ -181,7 +184,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
     );
   }
 
-  if (savingsError) {
+  if (savingsError === "error") {
     return (
       <DashboardFrame>
         <Alert severity="error" variant="outlined">

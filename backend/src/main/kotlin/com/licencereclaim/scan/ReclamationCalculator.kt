@@ -10,6 +10,7 @@ import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.NoUsageDataException
 import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.google.SnapshotDateResolver
+import com.licencereclaim.google.keyedByDirectoryId
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceOverride
 import com.licencereclaim.pricing.PricingEngine
@@ -82,7 +83,9 @@ class ReclamationCalculator(
      *  separate roster stage, so this path stays -- it is the [Roster] overload below with the
      *  roster fetched inline rather than reused from a prior stage. */
     fun calculate(today: LocalDate, config: ScanConfig): ReclamationResult =
-        calculate(today, config, Roster(client.listUsers(), client.listLicenceAssignments()))
+        client.listUsers().let { users ->
+            calculate(today, config, Roster(users, client.listLicenceAssignments().keyedByDirectoryId(users)))
+        }
 
     fun calculate(today: LocalDate, config: ScanConfig, roster: Roster): ReclamationResult {
         val snapshot = resolver.resolve(today)

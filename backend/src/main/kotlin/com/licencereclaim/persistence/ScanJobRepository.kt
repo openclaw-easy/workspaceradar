@@ -173,7 +173,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      */
     fun markRosterReady(tenantId: UUID, jobId: UUID, seatCount: Int, committedMonthlyMinor: Long, unpricedSeatCount: Int) {
         val updated = jdbc.sql(
-            """update scan_job set status = ?, roster_ready_at = now(),
+            """update scan_job set status = ?, roster_ready_at = now(), last_progress_at = now(),
                                    seat_count = ?, committed_monthly_minor = ?, unpriced_seat_count = ?
                where id = ? and tenant_id = ? and status = ?""",
         ).params(
@@ -209,7 +209,8 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
 
     /**
      * Jobs stranded in a non-terminal status ([ScanStatus.QUEUED] or
-     * [ScanStatus.ROSTER_READY]) whose `started_at` is older than [olderThan] -- see
+     * [ScanStatus.ROSTER_READY]) that have made no progress (`last_progress_at`, see
+     * [recordProgress]) since [olderThan] -- see
      * [com.licencereclaim.scan.StaleJobReaper], item 9 of the batch-2 fix wave. Every failure
      * path inside [com.licencereclaim.scan.ScanOrchestrator.runPipeline] is guarded, but a
      * JVM restart, a deploy, or a genuinely hung Google call has no code path there to run at
@@ -217,7 +218,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      * caller polling it forever.
      */
     fun staleJobs(olderThan: Instant): List<ScanJob> =
-        jdbc.sql("$SELECT where status in (?, ?) and started_at < ?")
+        jdbc.sql("$SELECT where status in (?, ?) and last_progress_at < ?")
             .params(ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name, Timestamp.from(olderThan))
             .query(::map).list()
 
@@ -271,9 +272,40 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      * job's own start time.
      */
     internal fun backdateStartedAt(jobId: UUID, startedAt: Instant) {
-        jdbc.sql("update scan_job set started_at = ? where id = ?")
-            .params(Timestamp.from(startedAt), jobId).update()
+        jdbc.sql("update scan_job set started_at = ?, last_progress_at = ? where id = ?")
+            .params(Timestamp.from(startedAt), Timestamp.from(startedAt), jobId).update()
     }
+
+    /**
+     * Row-locks a job for a price recompute, for the rest of the caller's transaction, and
+     * returns it -- or null when it no longer exists or has FAILED (its results are gone, so
+     * there is nothing to reprice). The lock serialises two recomputes of the same job, and a
+     * recompute against the pipeline's own save, so their delete-then-insert of savings lines
+     * can never interleave into duplicates.
+     */
+    fun lockForRepricing(tenantId: UUID, jobId: UUID): ScanJob? =
+        jdbc.sql("$SELECT where tenant_id = ? and id = ? and status <> ? for update")
+            .params(tenantId, jobId, ScanStatus.FAILED.name)
+            .query(::map).optional().orElse(null)
+
+    /** Replaces the roster stage's committed figures after a price override re-resolved them. */
+    fun updateCommitted(tenantId: UUID, jobId: UUID, committedMonthlyMinor: Long, unpricedSeatCount: Int) {
+        jdbc.sql("update scan_job set committed_monthly_minor = ?, unpriced_seat_count = ? where id = ? and tenant_id = ?")
+            .params(committedMonthlyMinor, unpricedSeatCount, jobId, tenantId).update()
+    }
+
+    /**
+     * Stamps `last_progress_at` on a job that is still in flight, and says whether it was.
+     * [com.licencereclaim.scan.ScanOrchestrator] calls it as it picks a job up and between
+     * stages: the stamp is what keeps [com.licencereclaim.scan.StaleJobReaper] off a job that
+     * is slow but alive, and `false` means the job was already reaped (or otherwise finished),
+     * so the pipeline must stop rather than write results behind a terminal status.
+     */
+    fun recordProgress(tenantId: UUID, jobId: UUID): Boolean =
+        jdbc.sql(
+            """update scan_job set last_progress_at = now()
+               where id = ? and tenant_id = ? and status in (?, ?)""",
+        ).params(jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name).update() > 0
 
     /**
      * Fix-wave regression 2: same predicate, same reason as [markFinished] -- but here it cuts

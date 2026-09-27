@@ -85,6 +85,27 @@ describe("fetchJson", () => {
     expect(result).toEqual({ kind: "error", status: 409 });
   });
 
+  it("resolves to an error with status 0, rather than rejecting, when the request never reaches the server", async () => {
+    // What `fetch` itself does offline, on a DNS failure or a CORS refusal: it rejects with a
+    // TypeError and there is no response at all. Every caller is written assuming this promise
+    // settles to a `FetchResult`, so a rejection here left spinners and disabled buttons forever.
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    const result = await fetchJson("/api/v1/session");
+
+    expect(result).toEqual({ kind: "error", status: 0 });
+  });
+
+  it("resolves to an error, rather than rejecting, when the body cannot be read (connection dropped mid-body)", async () => {
+    const response = jsonResponse(200, { jobId: "abc" });
+    vi.spyOn(response, "text").mockRejectedValueOnce(new TypeError("network error"));
+    vi.mocked(fetch).mockResolvedValueOnce(response);
+
+    const result = await fetchJson("/api/v1/scans/abc");
+
+    expect(result).toEqual({ kind: "error", status: 200 });
+  });
+
   it("a caller cannot read .value without narrowing kind first (compile-time check)", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { jobId: "abc" }));
 

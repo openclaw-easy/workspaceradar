@@ -55,3 +55,11 @@ export function formatLongDate(isoDate: string): string {
 export function formatShortDateTime(isoInstant: string): string {
   return shortDateTimeFormatter.format(new Date(isoInstant));
 }
+
+/**
+ * Today as a bare `YYYY-MM-DD`, in UTC -- the same zone every other date in this file is pinned
+ * to, so it compares directly (as a string) against a wire `LocalDate` like `renewalDate`.
+ */
+export function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}

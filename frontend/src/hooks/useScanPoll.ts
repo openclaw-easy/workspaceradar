@@ -12,6 +12,12 @@ import type { ScanStatusDto } from "../api/types";
  * so the UI can say "this scan isn't responding" instead of spinning forever waiting on a
  * server-side cleanup job that might be delayed, down, or simply slower than this admin is
  * willing to wait.
+ *
+ * Polls never overlap. The next request is scheduled `POLL_INTERVAL_MS` after the current one
+ * settles, not on a fixed interval: `setInterval` fired regardless of whether the last response
+ * had arrived, so a slow reply could land after a newer one and move the status backwards (a
+ * late `QUEUED` overwriting `ROSTER_READY`). A response that arrives after unmount or after
+ * `jobId` changes is dropped by the same `cancelled` flag that stops the chain.
  */
 
 const POLL_INTERVAL_MS = 2000;
@@ -44,12 +50,19 @@ export function useScanPoll(jobId: string | null): UseScanPollResult {
     if (jobId === null) return;
 
     let cancelled = false;
-    let intervalId: ReturnType<typeof setInterval> | undefined;
+    let nextPollId: ReturnType<typeof setTimeout> | undefined;
 
     function stop() {
       cancelled = true;
       clearTimeout(deadlineId);
-      if (intervalId !== undefined) clearInterval(intervalId);
+      if (nextPollId !== undefined) clearTimeout(nextPollId);
+    }
+
+    /** Runs one poll, then -- unless it stopped the chain -- schedules the next. */
+    async function pollThenSchedule() {
+      await poll();
+      if (cancelled) return;
+      nextPollId = setTimeout(pollThenSchedule, POLL_INTERVAL_MS);
     }
 
     const deadlineId = setTimeout(() => {
@@ -89,8 +102,7 @@ export function useScanPoll(jobId: string | null): UseScanPollResult {
       setError("network");
     }
 
-    poll();
-    intervalId = setInterval(poll, POLL_INTERVAL_MS);
+    void pollThenSchedule();
 
     return stop;
   }, [jobId]);

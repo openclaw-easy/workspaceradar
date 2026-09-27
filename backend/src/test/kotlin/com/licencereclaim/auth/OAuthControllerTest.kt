@@ -1,5 +1,6 @@
 package com.licencereclaim.auth
 
+import com.licencereclaim.google.NotSuperAdminException
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.savings.PlanType
@@ -130,6 +131,21 @@ class OAuthControllerTest {
         verify(provisioner, never()).provision(any())
         assertThat(response.status).isEqualTo(400)
         assertThat(response.errorMessage).contains("admin.directory.user.readonly")
+        assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
+    }
+
+    @Test
+    fun `the callback refuses a signer who is not a super administrator, without provisioning`() {
+        val session = MockHttpSession()
+        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val response = MockHttpServletResponse()
+        whenever(oauth.exchange("real-code")).thenThrow(NotSuperAdminException())
+
+        controller.callback("the-real-state", "real-code", null, requestWithSession(session), session, response)
+
+        verify(provisioner, never()).provision(any())
+        assertThat(response.status).isEqualTo(403)
+        assertThat(response.errorMessage).containsIgnoringCase("super administrator")
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
     }
 

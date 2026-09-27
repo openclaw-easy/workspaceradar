@@ -25,10 +25,10 @@ class SavingsEngine {
             .mapValues { (_, group) -> group.fold(Money.zero(currency)) { acc, l -> acc + l.monthlyAmount!! } }
 
         // A seat with no licences at all costs nothing and is not "unpriced" -- there was
-        // nothing to price. Only a seat whose every licence failed to resolve counts here.
-        val unpriced = dormant.count { seat ->
-            seat.licences.isNotEmpty() && seat.licences.all { it.provenance == PriceProvenance.UNPRICED }
-        }
+        // nothing to price. Any seat holding a licence we could not price counts, including one
+        // whose other licence did price: its cost is only partly in the total, and leaving it
+        // out would present an incomplete total as complete.
+        val unpriced = dormant.count { seat -> seat.licences.any { it.provenance == PriceProvenance.UNPRICED } }
 
         // Item 5 of the batch-2 fix wave: on a fresh deploy with no sku_price rows seeded
         // (Rule 3 forbids seeding a guessed rate -- see CLAUDE.md and RetentionScheduler's

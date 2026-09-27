@@ -116,6 +116,53 @@ describe("DisconnectSection", () => {
     expect(alert).not.toHaveTextContent(/nothing was deleted/i);
   });
 
+  it("a network failure ends in the error notice, not a panel stuck with both buttons disabled", async () => {
+    // `fetch` rejects outright when the request never reaches the server. That used to escape
+    // `fetchJson`, leave this panel in "pending", and disable "Keep connected" for good.
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const user = userEvent.setup();
+    render(<DisconnectSection primaryDomain="example.com" />);
+
+    await user.click(screen.getByRole("button", { name: /disconnect this domain/i }));
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: DELETE_CONTROL_LABEL }));
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/didn.t complete/i);
+    expect(screen.queryByRole("button", { name: "Keep connected" })).toBeNull();
+  });
+
+  it("tells its caller once the disconnect is confirmed, with what Google said", async () => {
+    const onDisconnected = vi.fn();
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { revokedAtGoogle: false, dataDeleted: true }));
+    const user = userEvent.setup();
+    render(<DisconnectSection primaryDomain="example.com" onDisconnected={onDisconnected} />);
+
+    await user.click(screen.getByRole("button", { name: /disconnect this domain/i }));
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: DELETE_CONTROL_LABEL }));
+    });
+
+    expect(onDisconnected).toHaveBeenCalledExactlyOnceWith({ revokedAtGoogle: false });
+  });
+
+  it("never tells its caller it disconnected when the request failed or the session had expired", async () => {
+    const onDisconnected = vi.fn();
+    const user = userEvent.setup();
+    for (const status of [500, 401]) {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status }));
+      const { unmount } = render(<DisconnectSection primaryDomain="example.com" onDisconnected={onDisconnected} />);
+      await user.click(screen.getByRole("button", { name: /disconnect this domain/i }));
+      await act(async () => {
+        await user.click(screen.getByRole("button", { name: DELETE_CONTROL_LABEL }));
+      });
+      expect(screen.getByRole("alert")).toBeVisible();
+      unmount();
+    }
+
+    expect(onDisconnected).not.toHaveBeenCalled();
+  });
+
   it("an expired session says so rather than reporting a generic failure", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
     const user = userEvent.setup();

@@ -11,6 +11,8 @@ package com.licencereclaim.auth
  * an exception.
  */
 internal object OAuthScopes {
+    private const val GEMINI_AUDIT = "https://www.googleapis.com/auth/admin.reports.audit.readonly"
+
     val SENSITIVE = listOf(
         "https://www.googleapis.com/auth/admin.directory.user.readonly",
         "https://www.googleapis.com/auth/admin.reports.usage.readonly",
@@ -19,8 +21,16 @@ internal object OAuthScopes {
         // read. Read-only, and an Admin SDK scope rather than a Gmail/Drive/Calendar content
         // scope -- but its sensitive-vs-restricted classification must be confirmed in the
         // Google Cloud console before launch (CLAUDE.md Rule 1).
-        "https://www.googleapis.com/auth/admin.reports.audit.readonly",
+        GEMINI_AUDIT,
         "https://www.googleapis.com/auth/apps.licensing",
         "openid", "email", "profile",
     )
+
+    /**
+     * Requested, but not required to connect. Only the AI seat view reads it, and that view is
+     * built to degrade: without it every AI seat is "not judged", while the licence figure is
+     * untouched. Refusing the whole connection over it would gate the core number behind an
+     * optional feature (CLAUDE.md Rule 4).
+     */
+    val OPTIONAL: Set<String> get() = setOf(GEMINI_AUDIT)
 }

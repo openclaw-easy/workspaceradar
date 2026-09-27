@@ -13,10 +13,11 @@
  * the mock now routes by URL so the scan-creation POST gets a real `ScanCreatedDto`, and the
  * assertion is POSITIVE -- a real, working Dashboard element -- not an absence.
  */
-import { act, render, screen } from "./test/render";
+import { act, fireEvent, render, screen } from "./test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { DELETE_CONTROL_LABEL } from "./screens/DisconnectSection";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -56,6 +57,33 @@ describe("App", () => {
     });
 
     expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+  });
+
+  it("shows Connect, not a blank page, when the session request fails at the network level", async () => {
+    // A rejected `fetch` used to escape `fetchJson`, so the session state never left "loading"
+    // and the admin looked at an empty page with nothing to click.
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    render(<App />);
+
+    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+  });
+
+  it("shows the scan-start error, not an endless spinner, when scan creation fails at the network level", async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/v1/session") {
+        return jsonResponse(200, {
+          tenantId: "tenant-1", adminEmail: "admin@example.com", primaryDomain: "example.com",
+          currency: "EUR", planType: "FLEXIBLE", renewalDate: null,
+        });
+      }
+      throw new TypeError("Failed to fetch");
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not start a scan/i);
+    expect(screen.queryByText(/reading your directory/i)).toBeNull();
   });
 
   it("reaches a working Dashboard when the session is authenticated -- not just an absent Connect link", async () => {
@@ -497,6 +525,84 @@ describe("App", () => {
     expect(link).toHaveAttribute("href", "/api/v1/scans/job-1/seats.csv");
     expect(screen.getByRole("heading", { name: /settings/i, level: 1 })).toBeVisible();
   });
+  it("a saved plan survives leaving Settings and coming back -- the form never reverts to the old one", async () => {
+    // App fetches the session once. Settings seeds its form from that session, so before the
+    // saved plan flowed back up, returning to Settings showed the OLD plan -- and pressing Save
+    // again quietly reverted the tenant (to UNKNOWN here, which brings "Releasable this month"
+    // back for an annual-plan admin: CLAUDE.md §6, risk 1).
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1", adminEmail: "admin@example.com", primaryDomain: "example.com",
+          currency: "EUR", planType: "UNKNOWN", renewalDate: null,
+        }),
+      "/api/v1/tenant/plan": () => emptyResponse(204),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "ROSTER_READY", thresholdDays: 90, snapshotDate: null,
+          seatCount: 316, committedMonthly: { minorUnits: 250000, currency: "EUR" },
+          unpricedSeatCount: 0, degradedVerdictCount: 0, errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await screen.findByRole("columnheader", { name: "EUR" });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(await screen.findByRole("radio", { name: /annual or multi-year commitment/i }));
+    fireEvent.change(screen.getByLabelText(/renewal date/i), { target: { value: "2027-03-01" } });
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+    expect(await screen.findByText(/^saved\.?$/i)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+    await screen.findByRole("columnheader", { name: "EUR" });
+    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+
+    expect(await screen.findByRole("radio", { name: /annual or multi-year commitment/i })).toBeChecked();
+    expect(screen.getByLabelText(/renewal date/i)).toHaveValue("2027-03-01");
+  });
+
+  it("leaves the signed-in app once a disconnect is confirmed, keeping the outcome on screen", async () => {
+    // After a successful disconnect App still rendered the nav and every signed-in screen, over
+    // a tenant whose data had just been deleted. The outcome itself must survive the switch:
+    // when Google did not confirm the revoke, it is the only place the admin is told to finish
+    // the job in the Admin console.
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1", adminEmail: "admin@example.com", primaryDomain: "example.com",
+          currency: "EUR", planType: "FLEXIBLE", renewalDate: null,
+        }),
+      "/api/v1/tenant": () => jsonResponse(200, { revokedAtGoogle: false, dataDeleted: true }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "ROSTER_READY", thresholdDays: 90, snapshotDate: null,
+          seatCount: 316, committedMonthly: { minorUnits: 250000, currency: "EUR" },
+          unpricedSeatCount: 0, degradedVerdictCount: 0, errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await screen.findByRole("columnheader", { name: "EUR" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(await screen.findByRole("button", { name: /disconnect this domain/i }));
+    await user.click(screen.getByRole("button", { name: DELETE_CONTROL_LABEL }));
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent(/google did not confirm/i);
+    expect(status).toHaveTextContent(/admin console/i);
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /settings/i, level: 1 })).toBeNull();
+
+    // "Return to the start" is the way back to Connect.
+    await user.click(screen.getByRole("link", { name: /return to the start/i }));
+    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+  });
+
   it("reaches the AI seats screen through the nav switch, for the same job", async () => {
     mockFetchByUrl({
       "/api/v1/session": () =>

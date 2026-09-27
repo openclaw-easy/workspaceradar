@@ -10,7 +10,7 @@
  */
 import { render, screen } from "../test/render";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Reconciliation from "./Reconciliation";
 import type { SavingsDto } from "../api/types";
 
@@ -44,6 +44,12 @@ const committedMonthly = { minorUnits: 533420, currency: "EUR" as const };
 function valueOf(label: RegExp): string | undefined {
   const row = screen.getByText(label).closest("tr") as HTMLElement;
   return row.querySelector('[data-cell="value"]')?.textContent ?? undefined;
+}
+
+/** The value cell itself, which is where provenance attributes live. */
+function valueCellOf(label: RegExp): HTMLElement {
+  const row = screen.getByText(label).closest("tr") as HTMLElement;
+  return row.querySelector('[data-cell="value"]') as HTMLElement;
 }
 
 describe("Reconciliation", () => {
@@ -127,6 +133,53 @@ describe("Reconciliation", () => {
     expect(releasableHeaders).toHaveLength(1);
     expect(releasableHeaders[0]).toHaveTextContent(/at renewal/i);
     expect(screen.getByText(/31 March 2027/)).toBeVisible();
+  });
+
+  describe("a renewal date that has already passed", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-09-27T12:00:00Z"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("says the date has passed and where to update it, rather than promising savings at a renewal that is over", () => {
+      render(
+        <Reconciliation
+          committedMonthly={committedMonthly}
+          savings={{
+            ...baseSavings,
+            planType: "ANNUAL_COMMITMENT",
+            realisableNow: null,
+            realisableAtRenewal: { minorUnits: 91690, currency: "EUR" },
+            renewalDate: "2026-03-01",
+          }}
+          sessionCurrency="EUR"
+        />,
+      );
+
+      const label = screen.getByRole("rowheader", { name: /releasable at renewal/i });
+      expect(label).toHaveTextContent(/1 March 2026/);
+      expect(label).toHaveTextContent(/has passed/i);
+      expect(label).toHaveTextContent(/settings/i);
+      expect(label).not.toHaveTextContent(/^Releasable at renewal \(1 March 2026\)$/);
+    });
+
+    it("leaves a renewal date of today, or later, unqualified", () => {
+      render(
+        <Reconciliation
+          committedMonthly={committedMonthly}
+          savings={{ ...baseSavings, planType: "ANNUAL_COMMITMENT", realisableNow: null, renewalDate: "2026-09-27" }}
+          sessionCurrency="EUR"
+        />,
+      );
+
+      expect(screen.getByRole("rowheader", { name: /releasable at renewal/i })).toHaveTextContent(
+        /^Releasable at renewal \(27 September 2026\)$/,
+      );
+    });
   });
 
   it("shows only the this-month figure on a flexible plan", () => {
@@ -315,6 +368,55 @@ describe("Reconciliation", () => {
     expect(declared.getAttribute("title")).toBeNull();
   });
 
+  it("marks every total a list-price estimate contributes to as estimated, not only the sub-row (Rule 3)", () => {
+    // The dormant total and both releasable figures are sums that include the list-price
+    // amount. Showing the provenance on the sub-row alone let the headline figure -- the one an
+    // admin actually quotes -- read as if it were measured.
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, planType: "UNKNOWN", realisableAtRenewal: { minorUnits: 91690, currency: "EUR" } }}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    for (const label of [/^dormant seats/i, /releasable this month/i, /releasable at renewal/i]) {
+      const cell = valueCellOf(label);
+      expect(cell).toHaveAttribute("data-provenance", "estimated");
+      expect(cell.getAttribute("title")).toMatch(/list price/i);
+      expect(cell.getAttribute("aria-description")).toMatch(/list price/i);
+    }
+    // Committed spend is what the tenant is billed, not a dormancy figure; it is not marked.
+    expect(valueCellOf(/monthly licence spend/i)).not.toHaveAttribute("data-provenance");
+  });
+
+  it("leaves the totals unmarked when every priced seat is at a rate the admin declared", () => {
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, byProvenance: { ADMIN_DECLARED: { minorUnits: 91690, currency: "EUR" } } }}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    expect(valueCellOf(/^dormant seats/i)).not.toHaveAttribute("data-provenance");
+    expect(valueCellOf(/releasable this month/i)).not.toHaveAttribute("data-provenance");
+    expect(valueCellOf(/releasable this month/i).getAttribute("title")).toBeNull();
+  });
+
+  it("does not mark a dash as estimated -- there is no figure to qualify", () => {
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, realisableNow: null }}
+        sessionCurrency="EUR"
+      />,
+    );
+
+    expect(valueCellOf(/releasable this month/i)).toHaveTextContent("—");
+    expect(valueCellOf(/releasable this month/i)).not.toHaveAttribute("data-provenance");
+  });
+
   it("explains the dotted underline in a visible legend, not only an attribute", () => {
     render(
       <Reconciliation committedMonthly={committedMonthly} savings={baseSavings} sessionCurrency="EUR" />,
@@ -330,7 +432,7 @@ describe("Reconciliation", () => {
         sessionCurrency="EUR"
       />,
     );
-    expect(screen.getByText(/2 seats we could not price/i)).toBeVisible();
+    expect(screen.getByText(/2 seats we could not fully price/i)).toBeVisible();
   });
 
   describe("currency unit (fix round finding 1)", () => {
@@ -445,9 +547,10 @@ describe("the last-login accuracy note", () => {
     );
 
     const note = screen.getByTestId("last-login-note");
-    expect(note).toHaveTextContent(/1 seat is in use/i);
+    expect(note).toHaveTextContent(/1 seat is in use but has not signed in recently/i);
     expect(note).toHaveTextContent(/to reclaim it\./i);
     expect(note).not.toHaveTextContent(/seats are/i);
+    expect(note).not.toHaveTextContent(/\bhave not\b/i);
   });
 
   it("is not dressed as an alert -- it is a fact about the domain, not a problem", () => {

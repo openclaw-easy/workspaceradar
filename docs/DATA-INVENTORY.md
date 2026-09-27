@@ -63,7 +63,8 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 The server-side session holds two values (`auth/OAuthController.kt`): a random OAuth `state`,
 held only between the redirect to Google and the callback, which removes it, to reject forged
 callbacks; and afterwards the tenant id. Its cookie is `HttpOnly`, `Secure` and
-`SameSite=Strict` (`application.yml`).
+`SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
+from Google and refuse every sign-in).
 
 ---
 

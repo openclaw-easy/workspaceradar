@@ -123,6 +123,82 @@ describe("useScanPoll", () => {
     expect(fetch).toHaveBeenCalledTimes(callsAtDeadline);
   });
 
+  it("never starts a poll while the previous one is still in flight", async () => {
+    // A fixed interval fired regardless, so a slow response could land after a newer one and
+    // put the status backwards -- a late QUEUED overwriting ROSTER_READY. The next poll is
+    // scheduled only once the current one has settled.
+    let release: (response: Response) => void = () => {};
+    vi.mocked(fetch)
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (release = resolve)))
+      .mockImplementation(async () => jsonResponse(200, statusDto({ status: "ROSTER_READY" })));
+
+    const { result } = renderHook(() => useScanPoll("job-1"));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      release(jsonResponse(200, statusDto({ status: "QUEUED" })));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.data?.status).toBe("QUEUED");
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.current.data?.status).toBe("ROSTER_READY");
+  });
+
+  it("stops polling on unmount, and ignores a response that arrives afterwards", async () => {
+    let release: (response: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => (release = resolve)));
+
+    const { result, unmount } = renderHook(() => useScanPoll("job-1"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    unmount();
+
+    await act(async () => {
+      release(jsonResponse(200, statusDto({ status: "ROSTER_READY" })));
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(result.current.data).toBeNull();
+  });
+
+  it("drops the old job's late response when jobId changes, and polls only the new job", async () => {
+    let releaseOld: (response: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/v1/scans/job-1") {
+        return new Promise<Response>((resolve) => (releaseOld = resolve));
+      }
+      return jsonResponse(200, statusDto({ jobId: "job-2", status: "ROSTER_READY" }));
+    });
+
+    const { result, rerender } = renderHook(({ id }) => useScanPoll(id), { initialProps: { id: "job-1" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    rerender({ id: "job-2" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.data?.jobId).toBe("job-2");
+
+    await act(async () => {
+      releaseOld(jsonResponse(200, statusDto({ jobId: "job-1", status: "QUEUED" })));
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(result.current.data?.jobId).toBe("job-2");
+    const urls = vi.mocked(fetch).mock.calls.map((call) => String(call[0]));
+    expect(urls.filter((url) => url === "/api/v1/scans/job-1")).toHaveLength(1);
+  });
+
   it("does nothing when jobId is null (no scan created yet)", async () => {
     renderHook(() => useScanPoll(null));
 

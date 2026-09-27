@@ -11,6 +11,7 @@
  *     see `ApiExceptionHandler.handleScanFailed`, body is `ScanFailedDto`)
  *   - 2xx -> `{ kind: "ok", value }`
  *   - anything else, OR a 2xx/409 whose body is not valid JSON -> `{ kind: "error", status }`
+ *   - no response at all (offline, DNS failure, a CORS refusal) -> `{ kind: "error", status: 0 }`
  *
  * `fetchJson` never throws for a malformed body. A discriminated union only protects callers
  * that receive a *settled* promise -- an unhandled `SyntaxError` from `JSON.parse` on an HTML
@@ -19,6 +20,13 @@
  * `readJsonBody` below returns a result type of its own rather than throwing; a parse failure on
  * any status that reads a body -- 2xx or 409 -- resolves as `{ kind: "error", status }`, the
  * same shape an unmapped status yields, never a rejected promise.
+ *
+ * The same holds when there is no response to read. `fetch` itself rejects on a network failure,
+ * and until this was caught here that rejection escaped every caller: the session check left a
+ * blank page, scan creation an endless spinner, and each save button stuck disabled on "saving".
+ * `status: 0` is what the browser itself reports for a request that never got an HTTP answer, so
+ * it cannot collide with a real status. A body read that fails partway (the connection dropping
+ * mid-response) resolves as an error carrying the status that did arrive.
  */
 
 export type FetchResult<T> =
@@ -33,7 +41,12 @@ interface ScanFailedBody {
 }
 
 export async function fetchJson<T>(input: string, init?: RequestInit): Promise<FetchResult<T>> {
-  const response = await fetch(input, init);
+  let response: Response;
+  try {
+    response = await fetch(input, init);
+  } catch {
+    return { kind: "error", status: 0 };
+  }
 
   if (response.status === 401) {
     return { kind: "unauthenticated" };
@@ -62,11 +75,16 @@ type BodyReadResult<T> = { ok: true; value: T | null } | { ok: false };
 
 /**
  * Reads a response body as JSON. An empty body (e.g. a 401 with nothing behind it) resolves as
- * `{ ok: true, value: null }`; a body that fails to parse as JSON resolves as `{ ok: false }`
- * rather than letting `JSON.parse`'s `SyntaxError` escape -- see the module doc comment.
+ * `{ ok: true, value: null }`; a body that fails to parse as JSON, or cannot be read at all,
+ * resolves as `{ ok: false }` rather than letting the error escape -- see the module doc comment.
  */
 async function readJsonBody<T>(response: Response): Promise<BodyReadResult<T>> {
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return { ok: false };
+  }
   if (text.length === 0) return { ok: true, value: null };
   try {
     return { ok: true, value: JSON.parse(text) as T };

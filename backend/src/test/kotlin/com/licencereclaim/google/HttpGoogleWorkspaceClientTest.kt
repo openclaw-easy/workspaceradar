@@ -84,6 +84,38 @@ class HttpGoogleWorkspaceClientTest {
         assertThat(server.requestCount).isEqualTo(3)
     }
 
+    /**
+     * The Admin SDK reports quota exhaustion as a 403, not a 429. Treated as permanent, one
+     * burst failed the whole scan -- and on an optional read told the admin to grant a
+     * permission they already had.
+     */
+    @Test
+    fun `a 403 whose reason is a rate limit is retried like a 429`() {
+        listOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded").forEach { reason ->
+            server.enqueue(
+                MockResponse().setResponseCode(403)
+                    .setBody("""{"error":{"code":403,"message":"Quota exceeded","errors":[{"domain":"usageLimits","reason":"$reason"}]}}"""),
+            )
+            server.enqueue(MockResponse().setResponseCode(200).setBody(usageReportBody("2026-09-16")))
+
+            val report = client().getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
+
+            assertThat(report.hasData).describedAs(reason).isTrue()
+        }
+        assertThat(server.requestCount).isEqualTo(6)
+    }
+
+    @Test
+    fun `a 403 that is a real permission refusal is still permanent and never retried`() {
+        server.enqueue(
+            MockResponse().setResponseCode(403)
+                .setBody("""{"error":{"code":403,"message":"Not Authorized","errors":[{"domain":"global","reason":"forbidden"}]}}"""),
+        )
+
+        assertThatThrownBy { client(maxAttempts = 5).listUsers() }.isInstanceOf(PermanentGoogleException::class.java)
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
     @Test
     fun `a non-429 4xx is a permanent error and is never retried`() {
         server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":400}}"""))
@@ -176,6 +208,47 @@ class HttpGoogleWorkspaceClientTest {
         assertThat(report.hasData).isFalse()
     }
 
+    /**
+     * Google answers 200 with rows for a date that has only partly landed, and says so only in
+     * `warnings`. Counting that date as fetched would judge every user missing from it on
+     * older data, at HIGH confidence -- the false-dormant verdict this product exists to avoid.
+     */
+    @Test
+    fun `a report Google flags as partial or unavailable is not data, even with rows`() {
+        listOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE").forEach { code ->
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"kind":"admin#reports#usageReports",
+                        "warnings":[{"code":"$code","message":"Data for dates later than 2026-09-15 is not yet available."}],
+                        "usageReports":[
+                          {"date":"2026-09-16","entity":{"type":"USER_ACCOUNT","profileId":"1001"},
+                           "parameters":[{"name":"accounts:last_login_time","datetimeValue":"2026-09-16T08:00:00.000Z"}]}
+                        ]}""",
+                ),
+            )
+
+            val report = client().getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
+
+            assertThat(report.hasData).describedAs(code).isFalse()
+        }
+    }
+
+    @Test
+    fun `a warning that is not about data availability leaves the report usable`() {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"kind":"admin#reports#usageReports",
+                    "warnings":[{"code":"SOMETHING_ELSE","message":"unrelated"}],
+                    "usageReports":[
+                      {"date":"2026-09-16","entity":{"type":"USER_ACCOUNT","profileId":"1001"},
+                       "parameters":[{"name":"accounts:last_login_time","datetimeValue":"2026-09-16T08:00:00.000Z"}]}
+                    ]}""",
+            ),
+        )
+
+        assertThat(client().getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time")).hasData).isTrue()
+    }
+
     @Test
     fun `a 404 on a later page is a permanent error, not the end of a partial report`() {
         // Page 1 has real rows AND a nextPageToken -- only reachable through pagination, so a
@@ -196,6 +269,29 @@ class HttpGoogleWorkspaceClientTest {
     }
 
     // ---- pagination ----
+
+    /** Google's page tokens are opaque and may carry `+`, `/`, `=` -- a `+` sent raw reaches
+     *  Google as a space, and a `{` was read as a URI template variable. */
+    @Test
+    fun `a page token is sent back to Google exactly as it was received`() {
+        val token = "AbC+d/e=={x}"
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"users":[{"id":"1","primaryEmail":"a@x.test","creationTime":"2025-01-01T00:00:00.000Z"}],
+                    "nextPageToken":"$token"}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"users":[{"id":"2","primaryEmail":"b@x.test","creationTime":"2025-01-01T00:00:00.000Z"}]}""",
+            ),
+        )
+
+        assertThat(client().listUsers()).hasSize(2)
+
+        server.takeRequest()
+        assertThat(server.takeRequest().requestUrl!!.queryParameter("pageToken")).isEqualTo(token)
+    }
 
     @Test
     fun `pagination assembles users across pages via nextPageToken`() {

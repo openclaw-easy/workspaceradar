@@ -311,7 +311,8 @@ describe("Seats -- the last-login drill-down", () => {
   });
 
   it("choosing it from the menu sends the same request", async () => {
-    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, seatPage({})));
+    // A fresh Response per call: a body can only be read once, and this test fetches twice.
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
     const user = userEvent.setup();
 
     await act(async () => {
@@ -327,7 +328,8 @@ describe("Seats -- the last-login drill-down", () => {
   });
 
   it("switching back to a real state drops the drill-down parameter", async () => {
-    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, seatPage({})));
+    // A fresh Response per call: a body can only be read once, and this test fetches twice.
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
     const user = userEvent.setup();
 
     await act(async () => {

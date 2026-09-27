@@ -72,6 +72,13 @@ class TenantSettingsController(
         if (body.monthlyPriceMinor < 0) {
             throw BadRequestException("monthlyPriceMinor cannot be negative: ${body.monthlyPriceMinor}")
         }
+        // An upper bound for the same reason: an unbounded value overflowed the savings sum on
+        // the next read, failing every savings request and every later scan until changed.
+        if (body.monthlyPriceMinor > MAX_MONTHLY_PRICE_MINOR) {
+            throw BadRequestException(
+                "monthlyPriceMinor ${body.monthlyPriceMinor} is above the $MAX_MONTHLY_PRICE_MINOR maximum per seat per month",
+            )
+        }
 
         val declaredBy = credentials.adminEmail(tenantId) ?: "unknown"
         recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
@@ -87,5 +94,10 @@ class TenantSettingsController(
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         tenants.setMonitoring(tenantId, body.enabled)
         return ResponseEntity.noContent().build()
+    }
+
+    companion object {
+        /** 10,000.00 a seat a month: far above any Workspace SKU, far below any overflow. */
+        const val MAX_MONTHLY_PRICE_MINOR = 1_000_000L
     }
 }

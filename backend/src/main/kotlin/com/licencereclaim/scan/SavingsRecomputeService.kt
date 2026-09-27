@@ -2,6 +2,7 @@ package com.licencereclaim.scan
 
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -12,6 +13,7 @@ import com.licencereclaim.savings.PlanType
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
+import java.util.UUID
 
 /**
  * Rebuilds `savings_line` for a tenant's latest job after an admin declares a price override
@@ -28,10 +30,15 @@ import java.time.LocalDate
  * reads `tenant.plan_type` fresh on every request rather than a value baked into a persisted
  * row, so a plan change is visible immediately with no recompute.
  *
- * Deliberately scoped to only the tenant's most recent job ([ScanJobRepository.latest]), and
- * only when that job actually reached stage 2 ([ScanStatus.COMPLETE] or [ScanStatus.PARTIAL])
- * -- a QUEUED/ROSTER_READY job has no `dormancy_verdict` rows to reprice, and a FAILED job has
- * had its result rows deleted already (Task 15).
+ * Which jobs: the tenant's latest finished one (what the screens show) and any scan still in
+ * flight. A running scan loaded its prices when it started, so an override declared meanwhile
+ * would otherwise reach neither; [ScanOrchestrator] also re-runs [recompute] on its own job
+ * just before finishing, which closes the rest of that window. A FAILED job has had its result
+ * rows deleted already (Task 15) and is skipped.
+ *
+ * What: everything priced from `sku_price` and overrides -- the dormant seats' savings lines,
+ * the roster's committed monthly spend (shown beside them, so repricing one without the other
+ * could show more money idle than the domain spends), and the AI seat view's prices.
  */
 @Component
 class SavingsRecomputeService(
@@ -39,6 +46,7 @@ class SavingsRecomputeService(
     private val results: ScanResultRepository,
     private val prices: SkuPriceRepository,
     private val pricingEngine: PricingEngine,
+    private val aiSeats: AiSeatRepository,
 ) {
 
     /**
@@ -57,28 +65,45 @@ class SavingsRecomputeService(
     @Transactional
     fun applyPriceOverride(tenant: Tenant, skuId: String, price: Money, declaredBy: String, asOf: LocalDate = LocalDate.now()) {
         prices.upsertOverride(tenant.id, skuId, price, declaredBy)
-        recomputeLatestJob(tenant, asOf)
+        listOfNotNull(jobs.latestFinished(tenant.id), jobs.inFlight(tenant.id))
+            .map { it.id }
+            .distinct()
+            .forEach { recompute(tenant, it, asOf) }
     }
 
-    fun recomputeLatestJob(tenant: Tenant, asOf: LocalDate = LocalDate.now()) {
-        val job = jobs.latest(tenant.id) ?: return
-        if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return
+    /**
+     * Re-resolves every price [jobId] holds against the current list prices and overrides.
+     * Runs under a row lock on the job ([ScanJobRepository.lockForRepricing]), so two
+     * recomputes -- or a recompute and the pipeline's own save -- cannot interleave.
+     */
+    @Transactional
+    fun recompute(tenant: Tenant, jobId: UUID, asOf: LocalDate = LocalDate.now()) {
+        val job = jobs.lockForRepricing(tenant.id, jobId) ?: return
+        val overrides = prices.overrides(tenant.id)
+        val listPrices = prices.listPrices(tenant.currency, asOf)
+        fun price(seatId: UUID, skuId: String) =
+            pricingEngine.price(seatId, skuId, tenant.currency, overrides, listPrices, asOf)
+
+        val skusBySeat = results.seatLicenceSkus(tenant.id, job.id)
+
+        // No roster yet means no committed figure to replace; RosterStage will write it.
+        if (job.status != ScanStatus.QUEUED) {
+            val (committed, unpricedSeats) = committedSpend(
+                skusBySeat.flatMap { (seatId, skus) -> skus.map { price(seatId, it) } },
+                tenant.currency,
+            )
+            jobs.updateCommitted(tenant.id, job.id, committed.minorUnits, unpricedSeats)
+        }
 
         val dormantSeatIds = results.verdicts(tenant.id, job.id)
             .filter { it.state == DormancyState.DORMANT }
             .map { it.seatId }
-            .toSet()
-
-        val overrides = prices.overrides(tenant.id)
-        val listPrices = prices.listPrices(tenant.currency, asOf)
-        val skusBySeat = results.seatLicenceSkus(tenant.id, job.id)
-
-        val lines = dormantSeatIds.flatMap { seatId ->
-            skusBySeat[seatId].orEmpty().map { skuId ->
-                pricingEngine.price(seatId, skuId, tenant.currency, overrides, listPrices, asOf)
-            }
-        }
-
+        val lines = dormantSeatIds.flatMap { seatId -> skusBySeat[seatId].orEmpty().map { price(seatId, it) } }
         results.saveSavingsLines(tenant.id, job.id, lines, tenant.planType != PlanType.ANNUAL_COMMITMENT)
+
+        aiSeats.seatSkus(tenant.id, job.id).forEach { (seatId, skuId) ->
+            val priced = price(seatId, skuId)
+            aiSeats.reprice(tenant.id, job.id, seatId, skuId, priced.monthlyAmount?.minorUnits, priced.provenance)
+        }
     }
 }

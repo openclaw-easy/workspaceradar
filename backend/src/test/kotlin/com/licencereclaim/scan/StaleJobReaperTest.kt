@@ -1,6 +1,9 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.UsageReport
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -16,6 +19,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.mock.mockito.SpyBean
+import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Instant
 import java.time.LocalDate
 
@@ -29,6 +33,9 @@ import java.time.LocalDate
 class StaleJobReaperTest(
     @Autowired val reaper: StaleJobReaper,
     @Autowired val tenants: TenantRepository,
+    @Autowired val orchestrator: ScanOrchestrator,
+    @Autowired val failures: ScanFailureWriter,
+    @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
 
     // @SpyBean rather than @Autowired -- these two need to be forced to throw for the
@@ -67,6 +74,54 @@ class StaleJobReaperTest(
         assertThat(reaped.status).isEqualTo(ScanStatus.FAILED)
         assertThat(reaped.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
         assertThat(results.verdicts(tenant.id, job.id)).isEmpty()
+    }
+
+    /**
+     * Staleness is time since the last progress, not since creation. A scan that waited in the
+     * executor queue, or whose early stages were slow, is still alive if it recently moved on --
+     * reaping it would delete a correct result because a later stage was slow.
+     */
+    @Test
+    fun `a job that started long ago but made progress recently is left alone`() {
+        val tenant = tenants.create("C-stale-progress", "stale-progress.test")
+        val job = jobs.create(tenant.id, 90)
+        jdbc.sql("update scan_job set started_at = ? where id = ?")
+            .params(java.sql.Timestamp.from(Instant.now().minus(StaleJobReaper.STALE_AFTER.multipliedBy(3))), job.id).update()
+        jobs.markRosterReady(tenant.id, job.id, seatCount = 1, committedMonthlyMinor = 0L, unpricedSeatCount = 0)
+
+        reaper.reapStaleJobs()
+
+        assertThat(jobs.find(tenant.id, job.id)!!.status).isEqualTo(ScanStatus.ROSTER_READY)
+    }
+
+    /**
+     * The reaper cannot stop the thread still running a job it reaped. That thread must notice
+     * and write nothing: before this, it went on to persist a full set of verdicts and savings
+     * lines behind a FAILED job, which the evidence drawer then served as the seat's latest scan.
+     */
+    @Test
+    fun `a pipeline whose job is reaped mid-run writes no results behind the failure`() {
+        val tenant = tenants.create("C-stale-midrun", "stale-midrun.test")
+        val reapingClient = object : GoogleWorkspaceClient by FixtureDomain.client {
+            var reaped = false
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
+                if (!reaped) {
+                    reaped = true
+                    val job = jobs.inFlight(tenant.id)!!
+                    failures.failAndClear(tenant.id, job.id, StaleJobReaper.ERROR_CODE, "reaped mid-run by the test")
+                }
+                return FixtureDomain.client.getUserUsageReport(date, parameters)
+            }
+        }
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, reapingClient, FixtureDomain.TODAY)
+
+        assertThat(job.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(job.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
+        assertThat(results.verdicts(tenant.id, job.id)).isEmpty()
+        assertThat(
+            jdbc.sql("select count(*) from savings_line where scan_job_id = ?").param(job.id).query(Int::class.java).single(),
+        ).isZero()
     }
 
     @Test

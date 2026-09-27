@@ -1,6 +1,8 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.keyedByDirectoryId
+import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
@@ -9,6 +11,7 @@ import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.pricing.PricedLicence
 import com.licencereclaim.pricing.PricingEngine
 import org.springframework.stereotype.Component
 import java.time.LocalDate
@@ -57,7 +60,7 @@ class RosterStage(
         val users = client.listUsers()
         val seatIdByUser = seats.upsertAll(tenant.id, users)
 
-        val assignments = client.listLicenceAssignments()
+        val assignments = client.listLicenceAssignments().keyedByDirectoryId(users)
         results.saveLicences(tenant.id, job.id, seatIdByUser, assignments)
 
         val listPrices = prices.listPrices(tenant.currency, asOf)
@@ -75,13 +78,7 @@ class RosterStage(
             pricingEngine.price(seatId, assignment.skuId, tenant.currency, overrides, listPrices, asOf)
         }
 
-        val monthlyCommitted = pricedLicences
-            .mapNotNull { it.monthlyAmount }
-            .fold(Money.zero(tenant.currency)) { total, amount -> total + amount }
-
-        val unpricedSeats = pricedLicences
-            .groupBy { it.seatId }
-            .count { (_, licences) -> licences.all { it.provenance == PriceProvenance.UNPRICED } }
+        val (monthlyCommitted, unpricedSeats) = committedSpend(pricedLicences, tenant.currency)
 
         // The committed figure lands on scan_job, not savings_line -- savings_line means one
         // thing only, a dormant seat's reclaimable licence line, written solely by
@@ -97,4 +94,16 @@ class RosterStage(
             roster = Roster(users, assignments),
         )
     }
+}
+
+/**
+ * Committed monthly spend across [priced] -- every licence on the roster -- and the count of
+ * seats none of whose licences could be priced. Shared by [RosterStage] and the price-override
+ * recompute, so the figure means the same thing whichever of them wrote it last.
+ */
+internal fun committedSpend(priced: List<PricedLicence>, currency: Currency): Pair<Money, Int> {
+    val total = priced.mapNotNull { it.monthlyAmount }.fold(Money.zero(currency)) { sum, amount -> sum + amount }
+    val unpricedSeats = priced.groupBy { it.seatId }
+        .count { (_, licences) -> licences.all { it.provenance == PriceProvenance.UNPRICED } }
+    return total to unpricedSeats
 }

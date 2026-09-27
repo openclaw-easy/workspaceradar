@@ -4,8 +4,9 @@ import org.slf4j.LoggerFactory
 import kotlin.random.Random
 
 /**
- * Google rate-limits aggressively on Reports. Retries 429 and 5xx with exponential backoff
- * and jitter; a 4xx other than 429 is a real error and is not retried.
+ * Google rate-limits aggressively on Reports. Retries 429, 5xx and quota-limit 403s (the
+ * caller decides which failures are [RetryableGoogleException]) with exponential backoff and
+ * jitter; any other 4xx is a real error and is not retried.
  *
  * A date that ultimately cannot be fetched is dropped by the caller, which degrades the
  * scan's confidence. It must never be allowed to look like an empty report, because an
@@ -25,6 +26,8 @@ object GoogleRetry {
                 return block()
             } catch (e: RetryableGoogleException) {
                 lastFailure = e
+                // No point waiting after the last attempt: nothing follows it.
+                if (attempt == maxAttempts - 1) return@repeat
                 val backoffMs = (1L shl attempt) * baseBackoffMs + Random.nextLong(baseBackoffMs.coerceAtLeast(1L))
                 log.warn("Google call failed (attempt {}/{}), retrying in {}ms", attempt + 1, maxAttempts, backoffMs)
                 Thread.sleep(backoffMs)

@@ -55,6 +55,13 @@
  * is currently declared" (it is a controlled input on the `renewalDate` state the save flow
  * writes to on success), so a second read-only echo of the same value was the redundancy that
  * created the bug in the first place, not a feature worth preserving in a corrected form.
+ *
+ * The cross-screen staleness that paragraph called harmless was not. `App` fetches the session
+ * once, and this form seeds itself from that session on every mount -- so leaving Settings and
+ * coming back showed the plan from before the save, and pressing Save again sent that old plan
+ * back to the server, quietly reverting the tenant. A successful plan save now hands the saved
+ * values up through `onSessionChange`, so every screen `App` renders afterwards, this one
+ * included, starts from what the server actually holds.
  */
 import { type FormEvent, type ReactNode, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -68,7 +75,7 @@ import type {
 } from "../api/types";
 import { parseMoneyInputMinorUnits } from "../format/money";
 import { ESTIMATE_SOURCE } from "../lib/copy";
-import DisconnectSection from "./DisconnectSection";
+import DisconnectSection, { type DisconnectOutcome } from "./DisconnectSection";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import {
@@ -101,6 +108,11 @@ export interface SettingsProps {
    * carries that qualifier out of the app with it).
    */
   scanStatus?: ScanStatus | null;
+  /** Called with the session as it stands after a successful plan save, so `App` can hold the
+   *  saved plan rather than the one it loaded at sign-in. Optional, like the other callbacks. */
+  onSessionChange?: (session: SessionDto) => void;
+  /** Passed straight through to `DisconnectSection.onDisconnected`. */
+  onDisconnected?: (outcome: DisconnectOutcome) => void;
 }
 
 const PLAN_OPTIONS: Array<{ value: PlanType; label: string }> = [
@@ -160,7 +172,7 @@ function Hint({ children }: { children: ReactNode }) {
   );
 }
 
-function Settings({ session, jobId, scanStatus = null }: SettingsProps) {
+function Settings({ session, jobId, scanStatus = null, onSessionChange, onDisconnected }: SettingsProps) {
   const [planType, setPlanType] = useState<PlanType>(session.planType);
   const [renewalDate, setRenewalDate] = useState<string>(session.renewalDate ?? "");
   const [planValidationError, setPlanValidationError] = useState<string | null>(null);
@@ -195,6 +207,7 @@ function Settings({ session, jobId, scanStatus = null }: SettingsProps) {
       body: JSON.stringify(body),
     });
     setPlanSaveState(result.kind === "ok" ? "saved" : "error");
+    if (result.kind === "ok") onSessionChange?.({ ...session, ...body });
   }
 
   async function handleSavePrice(event: FormEvent) {
@@ -389,7 +402,7 @@ function Settings({ session, jobId, scanStatus = null }: SettingsProps) {
           )}
         </SettingsCard>
 
-        <DisconnectSection primaryDomain={session.primaryDomain} />
+        <DisconnectSection primaryDomain={session.primaryDomain} onDisconnected={onDisconnected} />
       </Stack>
     </Box>
   );

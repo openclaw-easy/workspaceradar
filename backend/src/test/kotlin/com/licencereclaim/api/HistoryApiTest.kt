@@ -28,7 +28,7 @@ class HistoryApiTest : ApiTestBase() {
      *  (fixture price 13.80 EUR each). They stay in the directory; only the licence is gone. */
     private val afterTwoReleased = object : GoogleWorkspaceClient by FixtureDomain.client {
         override fun listLicenceAssignments(): List<LicenceAssignment> =
-            FixtureDomain.client.listLicenceAssignments().filterNot { it.userId in setOf("bs-dormant-0", "bs-dormant-1") }
+            FixtureDomain.client.listLicenceAssignments().filterNot { it.userId.substringBefore("@") in setOf("bs-dormant-0", "bs-dormant-1") }
     }
 
     /** Every sampled usage report fails, so the scan FAILS as NO_USAGE_DATA -- after the roster

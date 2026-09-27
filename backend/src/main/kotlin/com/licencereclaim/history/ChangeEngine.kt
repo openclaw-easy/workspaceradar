@@ -68,6 +68,10 @@ class ChangeEngine {
             .filter { (seat, _) -> from.stateBySeat[seat] == DormancyState.DORMANT }
             .flatMap { (seat, skus) ->
                 val stillHeld = to.skusBySeat[seat].orEmpty()
+                // A licence the seat did not hold before means an edition change (Starter to
+                // Standard, a migrated SKU id), not a release: the seat still costs money,
+                // usually more. Under-claim rather than book a saving that was never made.
+                if ((stillHeld - skus).isNotEmpty()) return@flatMap emptyList()
                 (skus - stillHeld).sorted().map { sku ->
                     val cost = from.costBySeatSku[seat to sku]
                     ReleasedLicence(
@@ -93,8 +97,19 @@ class ChangeEngine {
         )
     }
 
-    /** Every licence released across consecutive pairs of [completedOldestFirst]. Fewer than two
-     *  scans means there is nothing to compare, which is an empty list, not a zero claim. */
-    fun releasedSinceFirst(completedOldestFirst: List<ScanSnapshot>): List<ReleasedLicence> =
-        completedOldestFirst.zipWithNext { a, b -> compare(a, b).released }.flatten()
+    /**
+     * Every licence released across consecutive pairs of [completedOldestFirst] that is still
+     * released as of the newest scan. A licence the seat holds again in a later scan is no
+     * longer a saving, and one released twice (released, reassigned, released again) is one
+     * saving, counted at its latest release. Fewer than two scans means there is nothing to
+     * compare, which is an empty list, not a zero claim.
+     */
+    fun releasedSinceFirst(completedOldestFirst: List<ScanSnapshot>): List<ReleasedLicence> {
+        val standing = LinkedHashMap<Pair<UUID, String>, ReleasedLicence>()
+        completedOldestFirst.zipWithNext { a, b ->
+            b.skusBySeat.forEach { (seat, skus) -> skus.forEach { standing.remove(seat to it) } }
+            compare(a, b).released.forEach { standing[it.seatId to it.skuId] = it }
+        }
+        return standing.values.toList()
+    }
 }

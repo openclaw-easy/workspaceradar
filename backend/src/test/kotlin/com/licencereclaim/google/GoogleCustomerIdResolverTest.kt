@@ -61,11 +61,30 @@ class GoogleCustomerIdResolverTest {
     fun `a well-formed response resolves the real customer id`() {
         server.enqueue(
             MockResponse().setResponseCode(200)
-                .setBody("""{"id":"user-id-123","primaryEmail":"admin@example.com","customerId":"C01234567"}"""),
+                .setBody("""{"id":"user-id-123","primaryEmail":"admin@example.com","customerId":"C01234567","isAdmin":true}"""),
         )
 
         val customerId = resolver.resolve("token-abc", "admin@example.com")
 
         assertThat(customerId).isEqualTo("C01234567")
+    }
+
+    /**
+     * A delegated admin with only Users > Read passes the Directory read this resolver makes,
+     * but must not connect the domain: the tenant is per customer, so they would land on the
+     * super admin's tenant, replace its stored grant with their own weaker one, read activity
+     * and security data their role does not cover, and be able to disconnect it.
+     */
+    @Test
+    fun `a signer who is not a super administrator is refused, even when the read succeeds`() {
+        listOf(
+            """{"id":"u","primaryEmail":"helpdesk@example.com","customerId":"C01234567","isAdmin":false,"isDelegatedAdmin":true}""",
+            """{"id":"u","primaryEmail":"helpdesk@example.com","customerId":"C01234567"}""",
+        ).forEach { body ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+
+            assertThatThrownBy { resolver.resolve("token-abc", "helpdesk@example.com") }
+                .isInstanceOf(NotSuperAdminException::class.java)
+        }
     }
 }

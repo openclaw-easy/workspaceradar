@@ -9,12 +9,15 @@
  * - Its total is the savings envelope's own at-renewal figure. No number appears here that the
  *   reconciliation above does not already show.
  * - Rule 8: it ranks and exports. Nothing on it releases a licence.
+ * - Rule 3: a seat priced from the list price is marked estimated, and so is the total whenever
+ *   any such seat feeds it -- through `ProvenanceFigure`, the treatment every money screen shares.
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { Money, RenewalPlanDto, RenewalSeatDto } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { formatMoney } from "../format/money";
+import ProvenanceFigure from "./ProvenanceFigure";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import {
   Alert,
@@ -91,6 +94,7 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
   if (plan.state !== "READY") return null;
 
   const shown = showAll ? plan.seats : plan.seats.slice(0, RENEWAL_PREVIEW_ROWS);
+  const totalEstimated = plan.seats.some(isEstimated);
   return (
     <Paper component="section" aria-labelledby="renewal-plan-title" variant="outlined" sx={{ mt: 3, p: { xs: 2, md: 3 } }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", mb: 2 }}>
@@ -123,7 +127,10 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
           <Typography component="p" sx={{ mb: 1 }}>
             {plan.atRenewalTotal ? (
               <>
-                <Box component="strong">{withCode(plan.atRenewalTotal)} a month</Box> releasable at renewal, across{" "}
+                <ProvenanceFigure component="strong" estimated={totalEstimated}>
+                  {withCode(plan.atRenewalTotal)} a month
+                </ProvenanceFigure>{" "}
+                releasable at renewal, across{" "}
                 {plan.seats.length} dormant {plan.seats.length === 1 ? "seat" : "seats"}, biggest saving first.
               </>
             ) : (
@@ -179,7 +186,11 @@ function SeatRow({ rank, seat }: { rank: number; seat: RenewalSeatDto }) {
       </TableCell>
       <TableCell>{seat.skuIds.join(", ")}</TableCell>
       <TableCell align="right">
-        {seat.monthlyAtRenewal ? withCode(seat.monthlyAtRenewal) : "No price"}
+        {seat.monthlyAtRenewal ? (
+          <ProvenanceFigure estimated={isEstimated(seat)}>{withCode(seat.monthlyAtRenewal)}</ProvenanceFigure>
+        ) : (
+          "No price"
+        )}
         {seat.monthlyAtRenewal && seat.unpricedLicenceCount > 0 && (
           <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
             + {seat.unpricedLicenceCount} unpriced
@@ -190,6 +201,11 @@ function SeatRow({ rank, seat }: { rank: number; seat: RenewalSeatDto }) {
       <TableCell align="right">{seat.daysInactive ?? "–"}</TableCell>
     </TableRow>
   );
+}
+
+/** A priced seat whose price came from the list-price table, not from the admin. */
+function isEstimated(seat: RenewalSeatDto): boolean {
+  return seat.monthlyAtRenewal !== null && seat.provenance === "LIST_PRICE_ESTIMATE";
 }
 
 function daysPhrase(days: number): string {

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import java.net.URI
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -48,7 +50,7 @@ class HttpGoogleWorkspaceClient(
         while (true) {
             val url = buildString {
                 append("$adminBaseUrl/admin/directory/v1/users?customer=$customerId&maxResults=500&projection=full")
-                if (pageToken != null) append("&pageToken=$pageToken")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
             }
             val requestParams = requestParamsOf("customer" to customerId, "pageToken" to pageToken)
             val body = fetch("directory", "users.list", requestParams, url)
@@ -66,7 +68,7 @@ class HttpGoogleWorkspaceClient(
             while (true) {
                 val url = buildString {
                     append("$licensingBaseUrl/apps/licensing/v1/product/$productId/users?customerId=$customerId&maxResults=100")
-                    if (pageToken != null) append("&pageToken=$pageToken")
+                    if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
                 }
                 val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
                 val body = fetch("licensing", "licenseAssignments.listForProduct", requestParams, url)
@@ -84,22 +86,24 @@ class HttpGoogleWorkspaceClient(
         var pageToken: String? = null
         val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
         val paramsCsv = parameters.joinToString(",")
+        var incomplete = false
         while (true) {
             // Only the FIRST page of a date may legitimately 404 ("data not landed yet") --
             // see fetchReportPage's isFirstPage handling (Review Focus 4 / fix round 1, Finding 1).
             val isFirstPage = pageToken == null
             val url = buildString {
                 append("$adminBaseUrl/admin/reports/v1/usage/users/all/dates/$dateStr?parameters=$paramsCsv&maxResults=1000")
-                if (pageToken != null) append("&pageToken=$pageToken")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
             }
             val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "pageToken" to pageToken)
             when (val reportPage = fetchReportPage(requestParams, url, isFirstPage)) {
-                is ReportPage.NotFound -> return UsageReport(date, rows)
+                is ReportPage.NotFound -> return UsageReport(date, rows, incomplete)
                 is ReportPage.Data -> {
                     val page = parsePage("reports.userUsageReport.get", reportPage.body, "usageReports", ::parseUsageRow)
                     rows += page.items
+                    incomplete = incomplete || hasAvailabilityWarning(reportPage.body)
                     pageToken = page.nextPageToken
-                    if (pageToken == null) return UsageReport(date, rows)
+                    if (pageToken == null) return UsageReport(date, rows, incomplete)
                 }
             }
         }
@@ -113,7 +117,7 @@ class HttpGoogleWorkspaceClient(
                 while (true) {
                     val url = buildString {
                         append("$licensingBaseUrl/apps/licensing/v1/product/$productId/users?customerId=$customerId&maxResults=100")
-                        if (pageToken != null) append("&pageToken=$pageToken")
+                        if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
                     }
                     val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
                     val body = when (val r = fetchOptional("licensing", "aiAddOns.listForProduct", requestParams, url)) {
@@ -144,7 +148,7 @@ class HttpGoogleWorkspaceClient(
                 val url = buildString {
                     append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/gemini_in_workspace_apps")
                     append("?startTime=$start&endTime=$end&maxResults=1000")
-                    if (pageToken != null) append("&pageToken=$pageToken")
+                    if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
                 }
                 val requestParams = requestParamsOf("startTime" to start.toString(), "endTime" to end.toString(), "pageToken" to pageToken)
                 // Any page that cannot be read makes the WHOLE result unavailable. Returning the
@@ -176,7 +180,7 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
-    /** A read the product can do without. 2xx is a body; 429/5xx is retried; any other status
+    /** A read the product can do without. 2xx is a body; 429/5xx/quota-403 is retried; any other status
      *  is reported as unavailable -- never thrown, and never mistaken for an empty result. */
     private sealed interface Optional {
         data class Body(val body: String) : Optional
@@ -189,7 +193,7 @@ class HttpGoogleWorkspaceClient(
             recordRaw(api, endpoint, requestParams, raw)
             when {
                 raw.status in 200..299 -> Optional.Body(raw.body)
-                raw.status == 429 || raw.status >= 500 ->
+                isRetryable(raw) ->
                     throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}")
                 raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
                 else -> Optional.Unavailable("HTTP_${raw.status}")
@@ -226,7 +230,7 @@ class HttpGoogleWorkspaceClient(
                 // looks complete -- the same false-dormancy failure this task exists to
                 // prevent, through a different door (fix round 1, Finding 1).
                 raw.status == 404 && isFirstPage -> ReportPage.NotFound
-                raw.status == 429 || raw.status >= 500 ->
+                isRetryable(raw) ->
                     throw RetryableGoogleException("Google reports.userUsageReport.get returned ${raw.status}")
                 else ->
                     throw PermanentGoogleException("Google reports.userUsageReport.get returned ${raw.status}: ${raw.body}")
@@ -235,13 +239,35 @@ class HttpGoogleWorkspaceClient(
 
     private fun classify(api: String, endpoint: String, raw: RawResponse): String = when {
         raw.status in 200..299 -> raw.body
-        raw.status == 429 || raw.status >= 500 ->
+        isRetryable(raw) ->
             throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}")
         else ->
             throw PermanentGoogleException("Google $api.$endpoint returned ${raw.status}: ${raw.body}")
     }
 
+    /** Percent-encodes an opaque value Google handed us (a page token may carry `+`, `/`,
+     *  `=`), so it goes back exactly as received. */
+    private fun queryValue(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+
     private data class RawResponse(val status: Int, val body: String)
+
+    /**
+     * 429 and 5xx, and a 403 whose reason is a quota limit: the Admin SDK reports rate and
+     * quota exhaustion as 403 (`userRateLimitExceeded`, `rateLimitExceeded`, `quotaExceeded`),
+     * and treating those as a permission refusal would fail a scan -- or ask the admin for a
+     * permission they already granted -- over a burst that clears on its own.
+     */
+    private fun isRetryable(raw: RawResponse): Boolean =
+        raw.status == 429 || raw.status >= 500 || (raw.status == 403 && isRateLimit(raw.body))
+
+    private fun isRateLimit(body: String): Boolean {
+        val errors = try {
+            json.readTree(body)?.get("error")?.get("errors")
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        return errors.isArray && errors.any { it["reason"].textOrNull() in RATE_LIMIT_REASONS }
+    }
 
     /**
      * A connection reset, read timeout or other socket-level failure surfaces from
@@ -254,7 +280,10 @@ class HttpGoogleWorkspaceClient(
     private fun performGet(url: String): RawResponse =
         try {
             restClient.get()
-                .uri(url)
+                // A built URI, not a template string: every value in [url] is already encoded
+                // (see [queryValue]), and a String would be expanded as a template -- a `{` in
+                // an opaque page token read as a variable -- and encoded a second time.
+                .uri(URI.create(url))
                 .header("Authorization", "Bearer ${accessToken()}")
                 .exchange { _, response ->
                     RawResponse(response.statusCode.value(), response.body.readBytes().toString(Charsets.UTF_8))
@@ -332,6 +361,12 @@ class HttpGoogleWorkspaceClient(
             throw PermanentGoogleException("Failed to parse Google response for $context: ${e.message}", e)
         }
 
+    /** Google's `warnings` entry saying a date's data has only partly landed, or not at all. */
+    private fun hasAvailabilityWarning(body: String): Boolean {
+        val warnings = json.readTree(body)["warnings"]?.takeIf { it.isArray } ?: return false
+        return warnings.any { it["code"].textOrNull() in DATA_AVAILABILITY_WARNINGS }
+    }
+
     private fun parseUser(node: JsonNode): GoogleUser =
         GoogleUser(
             id = node["id"].asText(),
@@ -378,6 +413,9 @@ class HttpGoogleWorkspaceClient(
     private fun JsonNode?.textOrNull(): String? = this?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
 
     companion object {
+        private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
+        private val RATE_LIMIT_REASONS = setOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded")
+
         /**
          * The Enterprise License Manager exposes exactly one Google Workspace product --
          * every edition (Business Standard, Business Plus, Enterprise Standard, ...) is a

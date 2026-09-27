@@ -1,5 +1,6 @@
 package com.licencereclaim.auth
 
+import com.licencereclaim.google.NotSuperAdminException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.servlet.http.HttpSession
@@ -63,7 +64,9 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
         session.removeAttribute(STATE_ATTRIBUTE)
 
         if (error != null) {
-            log.info("OAuth callback: admin did not complete consent (error=$error)")
+            // `error` is attacker-controllable: log it only if it has the shape of an OAuth error code,
+            // so a CR/LF in it cannot forge a log line.
+            log.info("OAuth callback: admin did not complete consent (error={})", error.takeIf { it.matches(OAUTH_ERROR_CODE) } ?: "<unrecognised>")
             response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Google sign-in was cancelled -- nothing was connected")
             return
         }
@@ -80,6 +83,10 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
             log.warn("OAuth callback rejected: ${e.message}")
             response.sendError(HttpServletResponse.SC_BAD_REQUEST, e.message ?: "Google granted only partial access")
             return
+        } catch (e: NotSuperAdminException) {
+            log.warn("OAuth callback rejected: the consenting account is not a super administrator")
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, e.message)
+            return
         }
 
         val tenant = provisioner.provision(token)
@@ -95,5 +102,6 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
     companion object {
         const val STATE_ATTRIBUTE = "oauth_state"
         const val TENANT_ATTRIBUTE = "tenantId"
+        private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")
     }
 }

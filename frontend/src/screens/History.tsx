@@ -9,6 +9,10 @@
  * there is nothing to compare, which is said plainly, never shown as zero.
  *
  * Rule 8: the only control here turns *our* rescans on or off. Nothing touches the Workspace.
+ *
+ * Rule 3: a released licence's value was priced the same way the dashboard priced it, so a
+ * list-price value is marked estimated here too, and so is the running total whenever any such
+ * value feeds it (`ProvenanceFigure`).
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -16,6 +20,7 @@ import type { HistoryDto, Money, ReleasedLicenceDto, SeatRefDto } from "../api/t
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { SCAN_STATUS_LABEL } from "../lib/copy";
+import ProvenanceFigure from "./ProvenanceFigure";
 import {
   Alert,
   Box,
@@ -189,7 +194,10 @@ function ReleasedCard({ history }: { history: HistoryDto }) {
         <Grid size={{ xs: 12, md: 7 }}>
           {released.monthlyValue ? (
             <Typography component="p">
-              <Box component="strong">{withCode(released.monthlyValue)} a month</Box> that those licences cost while
+              <ProvenanceFigure component="strong" estimated={released.items.some(isEstimated)}>
+                {withCode(released.monthlyValue)} a month
+              </ProvenanceFigure>{" "}
+              that those licences cost while
               they sat on dormant seats.
               {released.unpricedCount > 0 && ` ${released.unpricedCount} more had no price.`}
             </Typography>
@@ -247,14 +255,28 @@ function LatestChange({ history }: { history: HistoryDto }) {
   );
 }
 
-type Line = { key: string; primary: string; secondary?: string };
+type Line = { key: string; primary: string; secondary?: ReactNode };
 
 function releasedLine(r: ReleasedLicenceDto): Line {
   return {
     key: `${r.seatId}-${r.skuId}`,
     primary: r.primaryEmail,
-    secondary: `SKU ${r.skuId} · ${r.monthlyCost ? `${withCode(r.monthlyCost)} a month` : "no price"}`,
+    secondary: (
+      <>
+        SKU {r.skuId} ·{" "}
+        {r.monthlyCost ? (
+          <ProvenanceFigure estimated={isEstimated(r)}>{withCode(r.monthlyCost)} a month</ProvenanceFigure>
+        ) : (
+          "no price"
+        )}
+      </>
+    ),
   };
+}
+
+/** A priced release whose value came from the list-price table, not from the admin. */
+function isEstimated(r: ReleasedLicenceDto): boolean {
+  return r.monthlyCost !== null && r.provenance === "LIST_PRICE_ESTIMATE";
 }
 
 function seatLine(s: SeatRefDto): Line {

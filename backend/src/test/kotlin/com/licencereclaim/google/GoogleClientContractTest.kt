@@ -35,6 +35,20 @@ abstract class GoogleClientContractTest {
         }
     }
 
+    /**
+     * Google's Licensing API names the holder by their current primary email, never by the
+     * Directory user id (licenseAssignments reference: "The user's current primary email
+     * address"), and not necessarily in the Directory's case. A fixture that used the Directory
+     * id here once hid a pipeline that could not match a single real licence to its seat.
+     */
+    @Test
+    fun `licence assignments name the holder by primary email, as Google's Licensing API does`() {
+        val emails = client().listUsers().map { it.primaryEmail.lowercase() }.toSet()
+        assertThat(client().listLicenceAssignments()).allSatisfy {
+            assertThat(it.userId.lowercase()).isIn(emails)
+        }
+    }
+
     @Test
     fun `a date with data reports hasData`() {
         assertThat(client().getUserUsageReport(knownDateWithData(), listOf("accounts:last_login_time")).hasData).isTrue()

@@ -341,6 +341,35 @@ describe("Dashboard", () => {
     expect(screen.queryByText(/monthly licence spend/i)).toBeNull();
   });
 
+  it("offers the same way back in when the session expires on the savings fetch, not a generic failure", async () => {
+    // The poller's 401 already had its reconnect prompt; the savings fetch's 401 fell into the
+    // generic "couldn't load its figures", telling the admin to reload a page that would only
+    // fail the same way.
+    mockFetchByUrl({
+      "/api/v1/scans/job-1/savings": () => emptyResponse(401),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(
+          200,
+          statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } }),
+        ),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/your session expired/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: /connect google workspace/i })).toHaveAttribute(
+      "href",
+      "/oauth2/authorize",
+    );
+    expect(screen.queryByText(/couldn't load its figures/i)).toBeNull();
+  });
+
   it("starts a scan itself when no jobId is supplied (zero-friction: install, then see the number)", async () => {
     mockFetchByUrl({
       "/api/v1/scans/job-created": () => jsonResponse(200, statusDto({ status: "QUEUED" })),

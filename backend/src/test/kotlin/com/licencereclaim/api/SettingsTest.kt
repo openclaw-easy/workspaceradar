@@ -1,5 +1,7 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.google.UsageReport
+import com.licencereclaim.google.GoogleWorkspaceClient
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.PostgresTestBase
@@ -43,6 +45,7 @@ class SettingsTest(
     @Autowired val prices: SkuPriceRepository,
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val jobs: com.licencereclaim.persistence.ScanJobRepository,
     @Autowired val handlerMapping: RequestMappingHandlerMapping,
 ) : PostgresTestBase() {
 
@@ -164,6 +167,57 @@ class SettingsTest(
     }
 
     /**
+     * The committed figure sits next to the dormant figure on the same card. Repricing only
+     * the dormant lines could show more money idle than the domain spends in total.
+     */
+    @Test
+    fun `a price override reprices committed monthly spend too, not only the dormant lines`() {
+        val (tenantId, jobId) = runFixtureScan("override-committed")
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":2000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        // 204 Business Standard at the declared 2000, the rest at list (see RosterStageTest).
+        val job = jobs.find(tenantId, jobId)!!
+        assertThat(job.committedMonthlyMinor).isEqualTo(204 * 2000L + 80 * 2200L + 30 * 2530L)
+        assertThat(job.unpricedSeatCount).isEqualTo(2)
+    }
+
+    /**
+     * A scan loads prices when it starts and takes a while. An override declared meanwhile
+     * used to be applied to neither the running scan nor the previous one: a 204 for a price
+     * that showed up nowhere until the next rescan.
+     */
+    @Test
+    fun `a price override declared while a scan is running reaches that scan's figures`() {
+        seedPrices()
+        val tenant = tenants.create("C-api-override-midscan", "api-override-midscan.test")
+        val declaringClient = object : GoogleWorkspaceClient by FixtureDomain.client {
+            var declared = false
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
+                if (!declared) {
+                    declared = true
+                    mockMvc.put("/api/v1/tenant/prices/1010020027") {
+                        sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+                        contentType = MediaType.APPLICATION_JSON
+                        content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+                    }.andExpect { status { isNoContent() } }
+                }
+                return FixtureDomain.client.getUserUsageReport(date, parameters)
+            }
+        }
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, declaringClient, FixtureDomain.TODAY)
+
+        val figures = savings(tenant.id, job.id)
+        assertThat(figures["byProvenance"]["ADMIN_DECLARED"]["minorUnits"].asLong()).isEqualTo(45_000L)
+        assertThat(jobs.find(tenant.id, job.id)!!.committedMonthlyMinor).isEqualTo(204 * 1000L + 80 * 2200L + 30 * 2530L)
+    }
+
+    /**
      * Item 2 of the batch-2 fix wave: before this fix, a currency mismatch was accepted
      * (204), persisted, then silently dropped by [com.licencereclaim.pricing.PricingEngine]'s
      * own currency guard -- the admin saw success for an override that never took effect.
@@ -194,6 +248,26 @@ class SettingsTest(
         }.andExpect { status { isBadRequest() } }
 
         assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
+    }
+
+    /**
+     * No real Workspace seat costs anywhere near this. An unbounded value overflowed the
+     * savings sum (`Math.addExact`) on the next read, so every savings and renewal-plan
+     * request -- and every later scan -- failed until the override was changed.
+     */
+    @Test
+    fun `an implausibly large price override is rejected as 400 and never stored`() {
+        val (tenantId, jobId) = runFixtureScan("huge-price")
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":9000000000000000000,"currency":"EUR"}"""
+        }.andExpect { status { isBadRequest() } }
+
+        assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
+        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() } }
     }
 
     @Test

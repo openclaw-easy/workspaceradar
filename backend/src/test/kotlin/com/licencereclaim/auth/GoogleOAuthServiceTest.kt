@@ -198,6 +198,25 @@ class GoogleOAuthServiceTest {
         assertThat(server.requestCount).isEqualTo(1)
     }
 
+    /**
+     * The Gemini audit scope feeds only the optional AI seat view. An admin who unticks it on
+     * Google's consent screen must still connect and see the licence figure (Rule 4); the AI
+     * view then records PERMISSION_DENIED and shows every seat as "not judged".
+     */
+    @Test
+    fun `declining only the optional AI audit scope still connects`() {
+        val withoutAudit = GoogleOAuthService.SCOPES
+            .filterNot { it == "https://www.googleapis.com/auth/admin.reports.audit.readonly" }
+            .joinToString(" ")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = withoutAudit)))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C01234567")))
+
+        val token = service().exchange("auth-code-xyz")
+
+        assertThat(token.googleCustomerId).isEqualTo("C01234567")
+        assertThat(token.grantedScopes).doesNotContain("https://www.googleapis.com/auth/admin.reports.audit.readonly")
+    }
+
     @Test
     fun `two admins from different domains of the same customer resolve to the same customer id`() {
         server.enqueue(

@@ -9,6 +9,7 @@ import com.licencereclaim.google.NoUsageDataException
 import com.licencereclaim.google.RawResponseRecorder
 import com.licencereclaim.google.RecordingGoogleWorkspaceClient
 import com.licencereclaim.persistence.EvidenceRepository
+import com.licencereclaim.persistence.JobNoLongerInFlightException
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanTrigger
 import com.licencereclaim.persistence.ScanJobRepository
@@ -75,6 +76,7 @@ class ScanOrchestrator(
     private val failures: ScanFailureWriter,
     private val aiSeats: AiSeatStage,
     private val hygiene: HygieneStage,
+    private val recompute: SavingsRecomputeService,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -253,6 +255,16 @@ class ScanOrchestrator(
     }
 
     private fun runPipeline(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate) {
+        // A job can be reaped while it waits in the executor queue, or between stages while it
+        // runs; the reaper cannot stop this thread. Each check both stamps progress (what keeps
+        // the reaper off a slow but live job) and stops the pipeline once the job is terminal,
+        // so it never spends Google quota or writes results behind a FAILED status.
+        fun stillInFlight(stage: String): Boolean =
+            jobs.recordProgress(tenant.id, job.id).also {
+                if (!it) log.warn("scan {} for tenant {} is no longer in flight; stopping before {}", job.id, tenant.id, stage)
+            }
+
+        if (!stillInFlight("the roster")) return
         try {
             // See the class KDoc: an HttpGoogleWorkspaceClient already recorded its own raw
             // evidence (built by buildHttpClient, wired to this exact job) as each HTTP call
@@ -271,6 +283,7 @@ class ScanOrchestrator(
             // later write from here was a bug: it left a window where a request could observe
             // committed verdicts sitting behind still-null date columns.
             val result = dormancy.run(tenant, job, recording, today, rosterResult.roster)
+            if (!stillInFlight("the AI seat view")) return
 
             // The AI seat view is independent of the licence scan and must never be able to
             // fail it or move its figure: its own failure is recorded as "could not check" and
@@ -285,6 +298,7 @@ class ScanOrchestrator(
             }
 
             // Account hygiene: the same isolation, read on the date the verdicts were measured.
+            if (!stillInFlight("account hygiene")) return
             try {
                 hygiene.run(tenant, job, recording, result.snapshotDate, rosterResult.roster)
             } catch (e: Exception) {
@@ -301,7 +315,13 @@ class ScanOrchestrator(
             } else {
                 ScanStatus.PARTIAL
             }
+            // This scan loaded its prices when it started; an override the admin declared since
+            // then must still reach its figures before they are published.
+            recompute.recompute(tenant, job.id, today)
             jobs.markFinished(tenant.id, job.id, status, result.snapshotDate)
+        } catch (e: JobNoLongerInFlightException) {
+            // Reaped mid-stage; DormancyStage's save refused to write behind the failure.
+            log.warn("scan {} for tenant {} was reaped while running; its results were discarded", job.id, tenant.id)
         } catch (e: NoUsageDataException) {
             // The single most dangerous failure mode this batch guards against: an empty
             // report must never be read as "no activity". Fails the job outright and, because

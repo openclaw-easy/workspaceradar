@@ -53,7 +53,18 @@ class GoogleCustomerIdResolver(
         } catch (e: Exception) {
             throw IllegalStateException("Google Directory API returned an unparseable response", e)
         }
-        return node["customerId"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
+        val customerId = node["customerId"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Google Directory API response missing 'customerId'")
+        // Only a super administrator may connect the domain. A delegated admin with Users >
+        // Read passes the read above, but the tenant is per customer: letting them through
+        // would put them on the super admin's tenant, replace its grant with their own weaker
+        // one, show them activity and security data their role does not cover, and let them
+        // disconnect it. A missing field is treated as "not a super admin", never as a yes.
+        if (node["isAdmin"]?.asBoolean() != true) throw NotSuperAdminException()
+        return customerId
     }
 }
+
+/** The consenting account can read the Directory but is not a super administrator. */
+class NotSuperAdminException :
+    RuntimeException("Only a Google Workspace super administrator can connect this app")

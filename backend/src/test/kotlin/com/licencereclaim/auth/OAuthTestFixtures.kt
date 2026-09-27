@@ -31,9 +31,9 @@ internal object OAuthTestFixtures {
             """"scope":"$scope","expires_in":3599,"token_type":"Bearer"}"""
     }
 
-    /** A Directory API `users.get` response -- only `customerId` is read by [GoogleOAuthService]. */
+    /** A Directory API `users.get` response -- `customerId` and `isAdmin` are what is read. */
     fun directoryUserBody(customerId: String, email: String = "admin@example.com") =
-        """{"id":"user-id-123","primaryEmail":"$email","customerId":"$customerId","orgUnitPath":"/"}"""
+        """{"id":"user-id-123","primaryEmail":"$email","customerId":"$customerId","orgUnitPath":"/","isAdmin":true}"""
 
     private fun base64Url(value: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray())
 }

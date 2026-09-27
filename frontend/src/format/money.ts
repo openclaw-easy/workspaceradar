@@ -46,13 +46,17 @@ const groupingFormatter = new Intl.NumberFormat(LOCALE, {
  * compose it themselves from `money.currency`), and never a `toFixed` round-trip.
  */
 export function formatMoney(money: Money): string {
-  const { minorUnits } = money;
-  const remainder = minorUnits % CENTS_PER_UNIT;
-  // minorUnits - remainder is, by construction, an exact multiple of 100 -- so this division's
+  // The sign is handled once, up front, and the digits are built from the magnitude. Left to the
+  // whole part, it vanished below one unit: -50 minor units has a whole part of -0, which
+  // formats as "0", so the result read "0.50". `Math.abs` of an integer is exact.
+  const sign = money.minorUnits < 0 ? "-" : "";
+  const magnitude = Math.abs(money.minorUnits);
+  const remainder = magnitude % CENTS_PER_UNIT;
+  // magnitude - remainder is, by construction, an exact multiple of 100 -- so this division's
   // true mathematical result is itself an integer, and IEEE-754 division returns it exactly.
-  const wholeUnits = (minorUnits - remainder) / CENTS_PER_UNIT;
-  const cents = Math.abs(remainder).toString().padStart(2, "0");
-  return `${groupingFormatter.format(wholeUnits)}.${cents}`;
+  const wholeUnits = (magnitude - remainder) / CENTS_PER_UNIT;
+  const cents = remainder.toString().padStart(2, "0");
+  return `${sign}${groupingFormatter.format(wholeUnits)}.${cents}`;
 }
 
 /**

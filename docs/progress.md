@@ -5,6 +5,26 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-27 (fourth session): AI insights Phase 1, Tasks 1–4
+
+**Tests:** backend 499 → **525** on branch `ai-insights-phase1`; the frontend is unchanged.
+
+- **Designed and approved:**
+  - the spec for AI insights Phase 1;
+  - hosting on AWS `eu-west-1`;
+  - Bedrock with Claude Opus 5, verified against AWS's docs. Structured outputs are unavailable
+    for Opus 5 on Bedrock, so the brief uses a forced tool call.
+- **Tasks 1–4 built** with subagent-driven development, each reviewed:
+  - the per-seat "why" sentence;
+  - at-risk projection (the SQL and Kotlin definitions are tested to agree);
+  - never-used new licences;
+  - the renewal planner's "likely unused by renewal" group, never added to totals.
+- **Plan defects fixed during execution:**
+  - a duplicate query in the plan's code;
+  - test SQL shifted a day by the database session's timezone;
+  - an exact-count assertion that the fixture's own at-risk seats made unreliable.
+- Paused after Task 4 at the user's request. Resume at Task 5.
+
 ## 2026-09-27 (third session)
 
 **Tests:** backend 491 → **499** (retention), frontend **313**. Both re-run in full, both gates green.

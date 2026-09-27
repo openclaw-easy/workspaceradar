@@ -11,6 +11,23 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
 
 ## 0. Tomorrow, in order
 
+**AI insights Phase 1 is in progress on branch `ai-insights-phase1`, paused after Task 4 of 12**
+(2026-09-27, at the user's request). The branch is pushed and not merged.
+- Spec: `docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`.
+- Plan: `docs/superpowers/plans/2026-09-27-ai-insights-phase1.md`.
+- **Done and reviewed:**
+  - Task 1, the per-seat "why";
+  - Task 2, at-risk projection, filter and flag;
+  - Task 3, never-used licences;
+  - Task 4, pricing for active seats and the renewal planner's at-risk group.
+- Backend 525 tests, all green on the branch. The frontend is unchanged so far.
+- **Resume at Task 5** (the brief facts builder) with subagent-driven development. The ledger
+  (git-ignored) is at `.superpowers/sdd/2026-09-27-ai-insights-phase1/progress.md`. It holds the
+  rulings and the deferred review notes.
+- **Flagged for the final review:** the at-risk group's money has no provenance label
+  (Rule 3).
+
+
 Everything below this section is reference. These steps are the work.
 
 **The 2026-09-27 audit is fully resolved.** Every bug (B1–B27) and decision (D1–D3) is done,

@@ -44,6 +44,8 @@ abstract class PostgresTestBase {
             // Task 10 onwards needs a cipher bean for the OAuth refresh-token column;
             // Task 9 owns PostgresTestBase, so it owns registering this key. See task-9 brief amendment.
             registry.add("licencereclaim.token-key") { java.util.Base64.getEncoder().encodeToString(ByteArray(32)) }
+            // application.yml has no default for it (audit B17); no test sends anyone to Google.
+            registry.add("licencereclaim.oauth.redirect-uri") { "http://localhost/oauth2/callback" }
             // Startup list-price seeding OFF for the suite. Two reasons, both about honesty of
             // test results rather than convenience: this base class truncates every table after
             // each test, so seeded rows would exist for some tests and not others depending on

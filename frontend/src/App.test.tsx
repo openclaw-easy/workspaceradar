@@ -160,6 +160,45 @@ describe("App", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("signs out without deleting anything, and lands on Connect", async () => {
+    // B14: the only way out used to be "Delete all data".
+    mockFetchByUrl({
+      "/api/v1/session/logout": () => emptyResponse(204),
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "QUEUED",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: null,
+          committedMonthly: null,
+          unpricedSeatCount: null,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    const calls = vi.mocked(fetch).mock.calls;
+    const logout = calls.find((c) => String(c[0]) === "/api/v1/session/logout");
+    expect(logout?.[1]?.method).toBe("POST");
+    expect(calls.some((c) => c[1]?.method === "DELETE")).toBe(false);
+  });
+
   it("shows an error notice, not a stuck loading page, when scan creation itself fails", async () => {
     mockFetchByUrl({
       "/api/v1/session": () =>

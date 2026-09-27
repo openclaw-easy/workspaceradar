@@ -24,9 +24,8 @@ for the pasted, raw output this file summarises.
 ```
 cd backend
 docker compose up -d          # from the repo root — starts Postgres on localhost:5433
-export DB_URL="jdbc:postgresql://localhost:5433/licencereclaim"
-export DB_USER=postgres
-export DB_PASSWORD=postgres
+# bootRun activates the `dev` profile, which defaults the database to the compose Postgres
+# (localhost:5433, postgres/postgres) and the OAuth redirect to localhost:8080.
 export LR_TOKEN_KEY=$(python3 -c "import secrets,base64;print(base64.b64encode(secrets.token_bytes(32)).decode())")
 export GOOGLE_CLIENT_ID=...        # only needed for a real OAuth round trip
 export GOOGLE_CLIENT_SECRET=...    # only needed for a real OAuth round trip
@@ -68,15 +67,22 @@ Three sweeps run inside the app on a fixed delay; none needs configuring for loc
 
 ### Backend environment variables
 
-| Variable | Default | What happens if unset |
+Since the 2026-09-27 audit (B17), `application.yml` gives the database and the OAuth redirect
+**no defaults**: a deployed jar missing one of them fails at startup. The defaults below apply
+only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` activates unless
+`SPRING_PROFILES_ACTIVE` is already set.
+
+| Variable | Default (dev profile only) | What happens if unset |
 |---|---|---|
-| `DB_URL` | `jdbc:postgresql://localhost:5432/licencereclaim` | Connects to whatever is listening on the default — will fail to boot (connection refused) if nothing is there. The `docker-compose.yml` here binds Postgres to **5433**, not 5432, specifically so it never collides with an unrelated local Postgres; set `DB_URL` to point at 5433 or change the compose file's port mapping. |
-| `DB_USER` | `postgres` | Matches the compose file's default; harmless to leave unset for local dev. |
-| `DB_PASSWORD` | `postgres` | Same. |
+| `DB_URL` | `jdbc:postgresql://localhost:5433/licencereclaim` | Outside `dev`: **the app fails to start.** Under `dev`, it points at the compose Postgres, which binds **5433** so it never collides with an unrelated local Postgres. |
+| `DB_USER` | `postgres` | Outside `dev`: fails to start. |
+| `DB_PASSWORD` | `postgres` | Outside `dev`: fails to start. |
 | `LR_TOKEN_KEY` | *(empty)* | **The app fails to start.** `SecurityConfig.tokenCipher` constructs `TokenCipher` eagerly at context refresh; an empty key throws `IllegalArgumentException: Empty key` out of `SecretKeySpec`, which Spring reports as a `BeanCreationException` and the process exits non-zero. Observed directly: running `bootRun` with this unset produces exactly that stack trace, not a degraded or silent mode. Must be a base64-encoded 32-byte AES key. |
 | `GOOGLE_CLIENT_ID` | *(empty)* | The app **boots fine** — nothing validates this at startup. `GET /oauth2/authorize` still 302s, but the `Location` header carries `client_id=` (empty), which Google's real consent screen would reject. Only matters once you actually try a live OAuth round trip. |
 | `GOOGLE_CLIENT_SECRET` | *(empty)* | Same: boots fine, only matters at real token exchange (`/oauth2/callback`), which would fail against Google with an empty secret. |
-| `GOOGLE_REDIRECT_URI` | `http://localhost:8080/oauth2/callback` | Fine for local dev against the backend's own default port; must match whatever is registered in the Google Cloud OAuth client for a real round trip. |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:8080/oauth2/callback` | Outside `dev`: fails to start. Must match whatever is registered in the Google Cloud OAuth client for a real round trip. |
+| `LR_TOKEN_KEY_ID` | `1` | The id stored beside each encrypted refresh token (audit B16). Change it together with `LR_TOKEN_KEY` when rotating. |
+| `LR_RETIRED_TOKEN_KEYS` | *(empty)* | Keys that tokens may still be encrypted under after a rotation, as `id:base64`, comma-separated. A token under a key listed nowhere cannot be read, and that tenant must reconnect. |
 
 ## Frontend
 

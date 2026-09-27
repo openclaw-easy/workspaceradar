@@ -5,21 +5,23 @@ import com.licencereclaim.api.dto.PlanUpdateRequestDto
 import com.licencereclaim.api.dto.PriceOverrideRequestDto
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.SavingsRecomputeService
 import jakarta.servlet.http.HttpSession
 import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 
 /**
- * `PUT /api/v1/tenant/plan` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18). Deliberately the
- * only two `@PutMapping`s in the application -- both write a fact the admin declared about
- * themselves (their plan, a price they actually pay), never a Google-side mutation and never a
- * delete (CLAUDE.md rule 8, "we read; we do not delete" -- see [ApiTest]'s
- * `no destructive endpoint exists anywhere in the application` for the mechanical guard).
+ * `PUT /api/v1/tenant/plan` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18), plus the
+ * monitoring switch and, since audit B20, `DELETE /api/v1/tenant/prices/{skuId}`. Each writes a
+ * fact the admin declared about themselves (their plan, a price they actually pay), never a
+ * Google-side mutation (CLAUDE.md rule 8, "we read; we do not delete" -- `SettingsTest` pins the
+ * exact PUT and DELETE mappings, so a new one is a deliberate edit).
  *
  * [updatePlan] needs no follow-up recompute: [SavingsController] reads `tenant.plan_type`
  * fresh on every request rather than from a value frozen into a persisted row, so the plan
@@ -33,6 +35,7 @@ class TenantSettingsController(
     private val tenants: TenantRepository,
     private val credentials: CredentialRepository,
     private val recompute: SavingsRecomputeService,
+    private val prices: SkuPriceRepository,
 ) {
 
     @PutMapping("/api/v1/tenant/plan")
@@ -59,6 +62,9 @@ class TenantSettingsController(
         // fell back to LIST_PRICE_ESTIMATE and the admin got a 204 "success" for a price that
         // never took effect, still labelled "estimate". Rejected here, at the one place that
         // actually knows the tenant's currency, before the write ever happens.
+        if (!prices.isKnownSku(tenantId, skuId)) {
+            throw BadRequestException("SKU $skuId is not on the price list and no seat in this domain holds it")
+        }
         if (body.currency != tenant.currency) {
             throw BadRequestException(
                 "price override currency ${body.currency} does not match tenant currency ${tenant.currency}",
@@ -80,9 +86,23 @@ class TenantSettingsController(
             )
         }
 
-        val declaredBy = credentials.adminEmail(tenantId) ?: "unknown"
+        val declaredBy = session.adminEmail() ?: credentials.adminEmail(tenantId) ?: "unknown"
         recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
 
+        return ResponseEntity.noContent().build()
+    }
+
+    /**
+     * Withdraws a declared price (audit B20): the SKU goes back to its list price, or to
+     * unpriced, and every figure is recomputed as for [updatePrice]. Deletes only this app's
+     * setting, never anything in the Workspace -- see `SettingsTest`'s destructive-endpoint guard.
+     * Idempotent: clearing a price that was never declared is a 204.
+     */
+    @DeleteMapping("/api/v1/tenant/prices/{skuId}")
+    fun clearPrice(@PathVariable skuId: String, session: HttpSession): ResponseEntity<Void> {
+        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        recompute.clearPriceOverride(tenant, skuId)
         return ResponseEntity.noContent().build()
     }
 

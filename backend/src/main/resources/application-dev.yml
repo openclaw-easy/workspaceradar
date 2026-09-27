@@ -1,0 +1,11 @@
+# Local development only (audit B17). Activated by `./gradlew bootRun`; never in a deployed
+# jar unless SPRING_PROFILES_ACTIVE=dev is set by hand. Environment variables still win.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/licencereclaim}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+
+licencereclaim:
+  oauth:
+    redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/oauth2/callback}

@@ -136,6 +136,9 @@ tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    // Local defaults (DB on the compose port, localhost redirect) live in the dev profile only;
+    // application.yml has none, so a deployed jar fails fast when one is missing (audit B17).
+    if (System.getenv("SPRING_PROFILES_ACTIVE") == null) systemProperty("spring.profiles.active", "dev")
     if (!skipFrontend) {
         dependsOn(copyFrontend)
         classpath += files(layout.buildDirectory.dir("frontend-static"))

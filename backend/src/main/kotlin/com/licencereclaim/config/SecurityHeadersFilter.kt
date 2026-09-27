@@ -1,0 +1,51 @@
+package com.licencereclaim.config
+
+import jakarta.servlet.FilterChain
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.stereotype.Component
+import org.springframework.web.filter.OncePerRequestFilter
+
+/**
+ * Security headers on every response (audit B18). No Spring Security is on the classpath, so
+ * nothing else sets them, and they must not depend on whatever proxy ends up in front.
+ *
+ * The CSP is written for the page this app serves (the Vite build of `frontend/index.html`):
+ *  - `script-src` allows the one inline script by hash, never `'unsafe-inline'`.
+ *    `SecurityHeadersTest` fails if that script changes and [INLINE_SCRIPT_HASH] does not.
+ *  - `style-src` needs `'unsafe-inline'`: Emotion (MUI) injects its styles at runtime.
+ *  - Fonts are self-hosted and every API call is same-origin, so nothing else is allowed.
+ * Sign-in leaves through a top-level redirect to Google, which a CSP does not govern.
+ */
+@Component
+class SecurityHeadersFilter : OncePerRequestFilter() {
+
+    override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
+        response.setHeader("X-Content-Type-Options", "nosniff")
+        response.setHeader("X-Frame-Options", "DENY")
+        response.setHeader("Referrer-Policy", "same-origin")
+        // Ignored by browsers over plain http, so harmless in local dev; the session cookie is
+        // already `secure`, so this app is only usable over TLS anyway.
+        response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        response.setHeader("Content-Security-Policy", CSP)
+        chain.doFilter(request, response)
+    }
+
+    companion object {
+        /** `document.documentElement.classList.add("js");` in frontend/index.html. */
+        const val INLINE_SCRIPT_HASH = "'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='"
+
+        val CSP = listOf(
+            "default-src 'self'",
+            "script-src 'self' $INLINE_SCRIPT_HASH",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data:",
+            "font-src 'self'",
+            "connect-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+        ).joinToString("; ")
+    }
+}

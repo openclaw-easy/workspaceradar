@@ -66,4 +66,21 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                  declared_at = excluded.declared_at""",
         ).params(tenantId, skuId, money.currency.name, money.minorUnits, declaredBy).update()
     }
+
+    /** Withdraws a declared price (audit B20); the SKU falls back to the list price, if any. */
+    fun deleteOverride(tenantId: UUID, skuId: String) {
+        jdbc.sql("delete from tenant_sku_price_override where tenant_id = ? and sku_id = ?").params(tenantId, skuId).update()
+    }
+
+    /**
+     * Whether [skuId] is one an override may name (audit B19): on our list-price table, or held
+     * by one of this tenant's seats as a licence or an AI add-on in any scan we kept. Anything
+     * else is not a SKU this product will ever price, and an unbounded row per tenant besides.
+     */
+    fun isKnownSku(tenantId: UUID, skuId: String): Boolean =
+        jdbc.sql(
+            """select exists (select 1 from sku_price where sku_id = ?)
+                   or exists (select 1 from seat_licence where tenant_id = ? and sku_id = ?)
+                   or exists (select 1 from ai_seat where tenant_id = ? and sku_id = ?)""",
+        ).params(skuId, tenantId, skuId, tenantId, skuId).query(Boolean::class.java).single()
 }

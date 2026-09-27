@@ -24,6 +24,7 @@ import org.springframework.boot.test.mock.mockito.SpyBean
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.put
 import org.springframework.web.bind.annotation.RequestMethod
@@ -134,6 +135,78 @@ class SettingsTest(
     }
 
     // ---- PUT /api/v1/tenant/prices/{skuId} ----
+
+    /** B20: an override could be changed but never withdrawn. */
+    @Test
+    fun `clearing a price override returns the figure to the list price and its provenance to an estimate`() {
+        val (tenantId, jobId) = runFixtureScan("override-clear")
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        mockMvc.delete("/api/v1/tenant/prices/1010020027") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isNoContent() } }
+
+        assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
+        val after = savings(tenantId, jobId)
+        assertThat(after["realisableNow"]["minorUnits"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+        assertThat(after["byProvenance"].has("ADMIN_DECLARED")).isFalse()
+    }
+
+    @Test
+    fun `clearing an override that does not exist is a 204, and without a session a 401`() {
+        val (tenantId, _) = runFixtureScan("override-clear-none")
+        mockMvc.delete("/api/v1/tenant/prices/1010020027") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isNoContent() } }
+        mockMvc.delete("/api/v1/tenant/prices/1010020027").andExpect { status { isUnauthorized() } }
+    }
+
+    /** B19: every accepted SKU id was a new row per tenant, without limit. */
+    @Test
+    fun `a price override for a SKU neither Google nor our price list has ever named is a 400`() {
+        val (tenantId, _) = runFixtureScan("override-unknown-sku")
+
+        mockMvc.put("/api/v1/tenant/prices/not-a-real-sku") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isBadRequest() } }
+        assertThat(prices.overrides(tenantId)).doesNotContainKey("not-a-real-sku")
+    }
+
+    @Test
+    fun `a SKU the tenant holds but no price list covers can still be priced -- that is what overrides are for`() {
+        val (tenantId, _) = runFixtureScan("override-unlisted-sku")
+        val unlisted = jdbc.sql(
+            """select l.sku_id from seat_licence l where l.tenant_id = ?
+               and not exists (select 1 from sku_price p where p.sku_id = l.sku_id) limit 1""",
+        ).param(tenantId).query(String::class.java).single()
+
+        mockMvc.put("/api/v1/tenant/prices/$unlisted") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+    }
+
+    /** B15 (Rule 9): an override is attributed to the admin who declared it. */
+    @Test
+    fun `a price override is attributed to the signed-in admin, not to whoever consented last`() {
+        val (tenantId, _) = runFixtureScan("override-who")
+
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "declarer@api-override-who.test")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        val declaredBy = jdbc.sql("select declared_by from tenant_sku_price_override where tenant_id = ? and sku_id = '1010020027'")
+            .param(tenantId).query(String::class.java).single()
+        assertThat(declaredBy).isEqualTo("declarer@api-override-who.test")
+    }
 
     /** The point of this task: declaring a price override changes the already-scanned job's
      *  served figure and flips its provenance, with no rescan involved. */
@@ -350,6 +423,10 @@ class SettingsTest(
      * their Workspace; Rule 8 is about the customer's Workspace. So the guard now allows exactly
      * that one mapping, identified by path AND controller, and nothing else: a second DELETE, the
      * same controller at another path, or another controller at this path all still fail.
+     *
+     * **A second, since 2026-09-27 (audit B20):** `DELETE /api/v1/tenant/prices/{skuId}` removes
+     * a price the admin declared to us, returning that SKU to the list price. Also only this
+     * app's data; named by path and controller in the same way.
      */
     @Test
     fun `the only destructive endpoint is disconnect, which deletes our data and never theirs`() {
@@ -357,7 +434,11 @@ class SettingsTest(
             .filter { (info, _) -> RequestMethod.DELETE in info.methodsCondition.methods }
             .map { (info, handler) -> handler.beanType.simpleName to info.patternValues }
 
-        assertThat(deletes).containsExactly("DisconnectController" to setOf("/api/v1/tenant"))
+        assertThat(deletes).containsExactlyInAnyOrder(
+            "DisconnectController" to setOf("/api/v1/tenant"),
+            // B20: withdraws a price the admin declared to us. Our own setting, like disconnect.
+            "TenantSettingsController" to setOf("/api/v1/tenant/prices/{skuId}"),
+        )
     }
 
     /** Guards the other half of "no destructive endpoint": the settings writes on

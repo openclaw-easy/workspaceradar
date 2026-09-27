@@ -164,6 +164,9 @@ class OAuthControllerTest {
         verify(oauth).exchange("real-code")
         verify(provisioner).provision(token)
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isEqualTo(tenantId)
+        // B15: who signed in, so what they change is attributed to them and not to whoever
+        // consented last.
+        assertThat(session.getAttribute(OAuthController.ADMIN_EMAIL_ATTRIBUTE)).isEqualTo(token.adminEmail)
         assertThat(response.redirectedUrl).isEqualTo("/")
         // The state is single-use: a replay of the same callback must not still find it.
         assertThat(session.getAttribute(OAuthController.STATE_ATTRIBUTE)).isNull()

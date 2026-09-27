@@ -12,3 +12,10 @@ import java.util.UUID
  * tenant read another tenant's data merely by asking for it.
  */
 fun HttpSession.tenantId(): UUID? = getAttribute(OAuthController.TENANT_ATTRIBUTE) as? UUID
+
+/**
+ * The admin who signed in to this session (audit B15), for attributing what they change. Null
+ * for a session created before the callback recorded it; callers then fall back to the stored
+ * credential's email, which names whoever consented last.
+ */
+fun HttpSession.adminEmail(): String? = getAttribute(OAuthController.ADMIN_EMAIL_ATTRIBUTE) as? String

@@ -65,6 +65,85 @@ class MigrationTest(@Autowired val jdbc: JdbcClient) : PostgresTestBase() {
         }.hasMessageContaining("savings_amount_matches_provenance_ck")
     }
 
+    /**
+     * B21: every row naming a seat or a scan must belong to the same tenant as that seat or
+     * scan. The code checks it; now the schema does too, so a bug cannot write one tenant's
+     * verdict against another tenant's seat.
+     */
+    @Test
+    fun `a row cannot point at another tenant's seat or scan`() {
+        val a = seedTenant()
+        val b = seedTenant()
+        val jobA = UUID.randomUUID()
+        jdbc.sql("insert into scan_job (id, tenant_id, status, threshold_days) values (?, ?, 'QUEUED', 90)").params(jobA, a).update()
+        val seatB = UUID.randomUUID()
+        jdbc.sql(
+            """insert into seat (id, tenant_id, google_user_id, primary_email, suspended, archived, org_unit_path, creation_time)
+               values (?, ?, 'u1', 'u1@b.test', false, false, '/', now())""",
+        ).params(seatB, b).update()
+
+        // Tenant A's job, tenant B's seat, labelled tenant A.
+        assertThatThrownBy {
+            jdbc.sql(
+                """insert into dormancy_verdict (scan_job_id, seat_id, tenant_id, state, threshold_days, confidence, suspended)
+                   values (?, ?, ?, 'ACTIVE', 90, 'HIGH', false)""",
+            ).params(jobA, seatB, a).update()
+        }.hasMessageContaining("foreign key")
+        // Tenant A's job labelled tenant B.
+        assertThatThrownBy {
+            jdbc.sql(
+                """insert into dormancy_verdict (scan_job_id, seat_id, tenant_id, state, threshold_days, confidence, suspended)
+                   values (?, ?, ?, 'ACTIVE', 90, 'HIGH', false)""",
+            ).params(jobA, seatB, b).update()
+        }.hasMessageContaining("foreign key")
+    }
+
+    @Test
+    fun `every seat_id and scan_job_id foreign key includes tenant_id`() {
+        val singleColumn = jdbc.sql(
+            """select c.conrelid::regclass::text || '.' || a.attname
+               from pg_constraint c
+               join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+               where c.contype = 'f' and array_length(c.conkey, 1) = 1
+                 and c.confrelid in ('seat'::regclass, 'scan_job'::regclass)""",
+        ).query(String::class.java).list()
+        assertThat(singleColumn).isEmpty()
+    }
+
+    /** B22: ai_seat now holds the same invariants savings_line always did. */
+    @Test
+    fun `an AI seat row cannot hold an unknown verdict, an unknown provenance, or an amount that contradicts it`() {
+        val tenant = seedTenant()
+        val job = UUID.randomUUID()
+        jdbc.sql("insert into scan_job (id, tenant_id, status, threshold_days) values (?, ?, 'QUEUED', 90)").params(job, tenant).update()
+        val seat = UUID.randomUUID()
+        jdbc.sql(
+            """insert into seat (id, tenant_id, google_user_id, primary_email, suspended, archived, org_unit_path, creation_time)
+               values (?, ?, 'u1', 'u1@a.test', false, false, '/', now())""",
+        ).params(seat, tenant).update()
+        fun insert(verdict: String, reason: String?, amount: Long?, provenance: String) =
+            jdbc.sql(
+                """insert into ai_seat (scan_job_id, seat_id, tenant_id, product_id, sku_id, sku_name, verdict,
+                                        not_judged_reason, monthly_amount_minor, currency, price_provenance)
+                   values (?, ?, ?, '101047', 'sku', 'AI', ?, ?, ?, 'EUR', ?)""",
+            ).params(job, seat, tenant, verdict, reason, amount, provenance).update()
+
+        assertThatThrownBy { insert("MAYBE", null, null, "UNPRICED") }.hasMessageContaining("ai_seat_verdict_ck")
+        assertThatThrownBy { insert("IN_USE", null, 100, "GUESSED") }.hasMessageContaining("ai_seat_provenance_ck")
+        assertThatThrownBy { insert("IN_USE", null, 0, "UNPRICED") }.hasMessageContaining("ai_seat_amount_matches_provenance_ck")
+        assertThatThrownBy { insert("IN_USE", null, null, "LIST_PRICE_ESTIMATE") }.hasMessageContaining("ai_seat_amount_matches_provenance_ck")
+        assertThatThrownBy { insert("NOT_JUDGED", null, null, "UNPRICED") }.hasMessageContaining("ai_seat_reason_matches_verdict_ck")
+        assertThatThrownBy { insert("IN_USE", "FIRST_OBSERVATION", null, "UNPRICED") }.hasMessageContaining("ai_seat_reason_matches_verdict_ck")
+        insert("NOT_JUDGED", "FIRST_OBSERVATION", 2_000, "LIST_PRICE_ESTIMATE")
+    }
+
+    @Test
+    fun `scan_job carries one tenant-and-start index, not two identical ones`() {
+        val indexes = jdbc.sql("select indexname from pg_indexes where tablename = 'scan_job' and indexdef like '%(tenant_id, started_at%'")
+            .query(String::class.java).list()
+        assertThat(indexes).hasSize(1)
+    }
+
     private fun seedTenant(): UUID {
         val id = UUID.randomUUID()
         jdbc.sql("insert into tenant (id, google_customer_id, primary_domain) values (?, ?, ?)")

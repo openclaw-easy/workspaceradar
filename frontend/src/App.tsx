@@ -42,6 +42,7 @@ import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
+import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
@@ -53,10 +54,12 @@ import {
   Chip,
   CircularProgress,
   Container,
+  IconButton,
   LinearProgress,
   Link,
   Stack,
   Toolbar,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import type { ReactNode } from "react";
@@ -167,6 +170,16 @@ function App() {
     );
   }
 
+  /** Whatever the server says, this browser is signed out: the next load starts at Connect. */
+  const signOut = () => {
+    void fetchJson<void>("/api/v1/session/logout", { method: "POST" }).then(() => {
+      setJobId(null);
+      setJobCreationFailed(false);
+      setView("dashboard");
+      setState({ kind: "unauthenticated" });
+    });
+  };
+
   const navItems: Array<{ view: View; label: string; icon: ReactNode; onClick: () => void }> = [
     { view: "dashboard", label: "Dashboard", icon: <DashboardRoundedIcon />, onClick: () => setView("dashboard") },
     {
@@ -273,6 +286,12 @@ function App() {
               size="small"
               sx={{ display: { xs: "none", md: "inline-flex" } }}
             />
+            {/* B14: ends this browser's session only. Deleting the data is Settings' job. */}
+            <Tooltip title="Sign out">
+              <IconButton aria-label="Sign out" onClick={signOut} size="small" sx={{ color: "text.secondary" }}>
+                <LogoutRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           </Toolbar>
         </Container>
       </AppBar>

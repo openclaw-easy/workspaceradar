@@ -1,8 +1,11 @@
+# Audit B17: no defaults for the database or the OAuth redirect. A deploy that forgets one fails
+# at startup rather than connecting as postgres/postgres or sending Google to localhost. Local
+# runs get their defaults from the `dev` profile (application-dev.yml), which bootRun activates.
 spring:
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/licencereclaim}
-    username: ${DB_USER:postgres}
-    password: ${DB_PASSWORD:postgres}
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -54,7 +57,9 @@ logging:
 
 licencereclaim:
   token-key: ${LR_TOKEN_KEY:}
+  token-key-id: ${LR_TOKEN_KEY_ID:1}
+  retired-token-keys: ${LR_RETIRED_TOKEN_KEYS:}
   oauth:
     client-id: ${GOOGLE_CLIENT_ID:}
     client-secret: ${GOOGLE_CLIENT_SECRET:}
-    redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/oauth2/callback}
+    redirect-uri: ${GOOGLE_REDIRECT_URI}

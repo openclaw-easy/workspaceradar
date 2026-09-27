@@ -140,6 +140,27 @@ describe("Settings", () => {
     expect(body).toEqual({ monthlyPriceMinor: 1234, currency: "EUR" });
   });
 
+  it("withdraws a declared price for the SKU entered, returning it to the list price", async () => {
+    // B20: a declared rate could be changed but never taken back.
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/sku id/i), "1010020020");
+    await user.click(screen.getByRole("button", { name: "Use the list price" }));
+
+    expect(await screen.findByText("Saved.")).toBeVisible();
+    const deletes = vi.mocked(fetch).mock.calls.filter((call) => call[1]?.method === "DELETE");
+    expect(deletes.map((call) => call[0])).toEqual(["/api/v1/tenant/prices/1010020020"]);
+  });
+
+  it("asks for the SKU before withdrawing a price, rather than calling an empty-id URL", async () => {
+    render(<Settings session={session()} jobId="job-1" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Use the list price" }));
+    expect(screen.getByText(/enter the sku id/i)).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.filter((call) => call[1]?.method === "DELETE")).toHaveLength(0);
+  });
+
   it("explains what declaring a plan changes, before they declare it", async () => {
     render(<Settings session={session({ planType: "FLEXIBLE" })} jobId="job-1" />);
     const user = userEvent.setup();
@@ -186,7 +207,8 @@ describe("Settings", () => {
     // explanation and deletes nothing, and it carries none of REMOVAL_WORDS. The one control
     // that does delete (our copy of the data, never anything in Workspace) appears only inside
     // that explanation and is pinned separately below as the single exception.
-    expect(named).toEqual(["Disconnect this domain…", "Download seats as CSV", "Save plan", "Save price"]);
+    // 2026-09-27 (audit B20): "Use the list price" withdraws a rate the admin declared to us.
+    expect(named).toEqual(["Disconnect this domain…", "Download seats as CSV", "Save plan", "Save price", "Use the list price"]);
   });
 
   it("the only removal-worded control anywhere on the screen is the exact data-deletion button", async () => {

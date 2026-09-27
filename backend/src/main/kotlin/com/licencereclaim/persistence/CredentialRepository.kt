@@ -22,7 +22,7 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
                  refresh_token_encrypted = excluded.refresh_token_encrypted,
                  granted_scopes = excluded.granted_scopes,
                  updated_at = now()""",
-        ).params(tenantId, adminEmail, cipher.encrypt(refreshToken), scopes.toTypedArray()).update()
+        ).params(tenantId, adminEmail, cipher.encrypt(refreshToken, tenantId), scopes.toTypedArray()).update()
     }
 
     fun refreshToken(tenantId: UUID): String? =
@@ -30,7 +30,7 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
             .param(tenantId)
             .query(ByteArray::class.java)
             .optional()
-            .map(cipher::decrypt)
+            .map { cipher.decrypt(it, tenantId) }
             .orElse(null)
 
     /** For `GET /api/v1/session` -- the admin identity, never the token. */

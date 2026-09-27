@@ -65,6 +65,16 @@ class SavingsRecomputeService(
     @Transactional
     fun applyPriceOverride(tenant: Tenant, skuId: String, price: Money, declaredBy: String, asOf: LocalDate = LocalDate.now()) {
         prices.upsertOverride(tenant.id, skuId, price, declaredBy)
+        recomputeCurrent(tenant, asOf)
+    }
+
+    /** The reverse of [applyPriceOverride] (audit B20), reaching the same figures the same way. */
+    fun clearPriceOverride(tenant: Tenant, skuId: String, asOf: LocalDate = LocalDate.now()) {
+        prices.deleteOverride(tenant.id, skuId)
+        recomputeCurrent(tenant, asOf)
+    }
+
+    private fun recomputeCurrent(tenant: Tenant, asOf: LocalDate) {
         listOfNotNull(jobs.latestFinished(tenant.id), jobs.inFlight(tenant.id))
             .map { it.id }
             .distinct()

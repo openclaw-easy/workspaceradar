@@ -54,6 +54,39 @@ class SessionApiTest : ApiTestBase() {
             }
     }
 
+    /** B14: signing out used to mean deleting every row we hold (DELETE /tenant). */
+    @Test
+    fun `logout ends the session and keeps the tenant's data`() {
+        val tenant = tenants.create("C-logout", "logout.test")
+        val session = org.springframework.mock.web.MockHttpSession().apply {
+            setAttribute(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+        }
+
+        mockMvc.post("/api/v1/session/logout") { this.session = session }.andExpect { status { isNoContent() } }
+
+        assertThat(session.isInvalid).isTrue()
+        assertThat(tenants.find(tenant.id)).isNotNull()
+    }
+
+    @Test
+    fun `logout without a session is still a 204 -- a second click is not an error`() {
+        mockMvc.post("/api/v1/session/logout").andExpect { status { isNoContent() } }
+    }
+
+    @Test
+    fun `the session names the admin who signed in, not whoever consented last`() {
+        val tenant = tenants.create("C-session-who", "session-who.test")
+        jdbc.sql(
+            """insert into oauth_credential (tenant_id, admin_email, refresh_token_encrypted, granted_scopes)
+               values (?, 'last-consenter@session-who.test', ?, ARRAY['scope']::text[])""",
+        ).params(tenant.id, ByteArray(16)).update()
+
+        mockMvc.get("/api/v1/session") {
+            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "signed-in@session-who.test")
+        }.andExpect { jsonPath("$.adminEmail") { value("signed-in@session-who.test") } }
+    }
+
     @Test
     fun `session is 401 with no authenticated tenant`() {
         mockMvc.get("/api/v1/session").andExpect { status { isUnauthorized() } }

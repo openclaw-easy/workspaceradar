@@ -93,6 +93,7 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
         // Rotate before marking authenticated -- see the class KDoc.
         request.changeSessionId()
         session.setAttribute(TENANT_ATTRIBUTE, tenant.id)
+        session.setAttribute(ADMIN_EMAIL_ATTRIBUTE, token.adminEmail)
         response.sendRedirect("/")
     }
 
@@ -102,6 +103,8 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
     companion object {
         const val STATE_ATTRIBUTE = "oauth_state"
         const val TENANT_ATTRIBUTE = "tenantId"
+        /** The admin who signed in to this session (audit B15): who an override or disconnect is attributed to. */
+        const val ADMIN_EMAIL_ATTRIBUTE = "adminEmail"
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")
     }
 }

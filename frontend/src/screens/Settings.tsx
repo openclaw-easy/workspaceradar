@@ -246,6 +246,21 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
     setPriceSaveState(result.kind === "ok" ? "saved" : "error");
   }
 
+  /** Withdraws the declared rate for the SKU entered (audit B20): it goes back to list price. */
+  async function handleClearPrice() {
+    setPriceSaveState("idle");
+    if (skuId.trim() === "") {
+      setPriceValidationError("Enter the SKU id from your seat list or CSV export.");
+      return;
+    }
+    setPriceValidationError(null);
+    setPriceSaveState("saving");
+    const result = await fetchJson<null>(`/api/v1/tenant/prices/${encodeURIComponent(skuId.trim())}`, {
+      method: "DELETE",
+    });
+    setPriceSaveState(result.kind === "ok" ? "saved" : "error");
+  }
+
   return (
     <Box component="main">
       <Box sx={{ mb: { xs: 2.5, md: 3.5 } }}>
@@ -327,7 +342,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
               we estimate a SKU's price from Google's published list price
             </Box>
             . Saving a rate here marks that SKU <strong>admin-declared</strong> everywhere its cost
-            is shown.
+            is shown; <strong>Use the list price</strong> takes a declared rate back.
           </Hint>
 
           <Stack component="form" onSubmit={handleSavePrice} spacing={2.5} sx={{ maxWidth: 520 }}>
@@ -379,6 +394,9 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
             <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
               <Button type="submit" variant="contained" disabled={priceSaveState === "saving"}>
                 Save price
+              </Button>
+              <Button type="button" onClick={handleClearPrice} disabled={priceSaveState === "saving"}>
+                Use the list price
               </Button>
               <SaveNotice state={priceSaveState} />
             </Stack>

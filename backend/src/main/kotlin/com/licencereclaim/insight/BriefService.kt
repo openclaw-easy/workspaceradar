@@ -6,7 +6,6 @@ import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.StoredBrief
 import com.licencereclaim.persistence.Tenant
-import com.licencereclaim.savings.PlanType
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
@@ -16,12 +15,15 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 
+/** Built once, not per call: a fresh `ObjectMapper` per [BriefFacts.hash] call was needless
+ *  per-call allocation for a mapper whose configuration never varies. */
+private val HASH_MAPPER: ObjectMapper = ObjectMapper().findAndRegisterModules()
+    .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+    .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+
 /** Stable fingerprint of the facts: a price override or plan change changes it, and so regenerates the brief. */
 fun BriefFacts.hash(): String {
-    val json = ObjectMapper().findAndRegisterModules()
-        .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .writeValueAsString(this)
+    val json = HASH_MAPPER.writeValueAsString(this)
     return MessageDigest.getInstance("SHA-256").digest(json.toByteArray()).joinToString("") { "%02x".format(it) }
 }
 
@@ -41,7 +43,7 @@ class BriefService(
     private val log = LoggerFactory.getLogger(BriefService::class.java)
 
     fun briefFor(tenant: Tenant, job: ScanJob): StoredBrief {
-        val facts = buildFacts(tenant, job)
+        val facts = BriefFactsBuilder.build(loader.load(tenant, job))
         val hash = facts.hash()
         val now = clock.instant()
         val stored = repo.find(tenant.id, job.id)
@@ -65,30 +67,6 @@ class BriefService(
         if (text != null && rejection == null) return save(tenant, job, facts, hash, text, WrittenBy.AI, null, now)
         if (rejection != null) log.warn("brief rejected for job {}: {}", job.id, rejection)
         return save(tenant, job, facts, hash, TemplateBriefWriter.write(facts), WrittenBy.TEMPLATE, now.plus(RETRY_AFTER), now)
-    }
-
-    /**
-     * [BriefFactsBuilder.build] is pure and normally cannot throw, but a deferred, not-yet-hit
-     * edge case can: [com.licencereclaim.money.Money.plus] throws on a currency mismatch, and a
-     * priced line whose stored currency somehow differs from the tenant's current currency would
-     * take that path down through [BriefFactsBuilder]'s money folds. Nothing in this codebase
-     * changes a tenant's currency once set, so this is believed unreachable today -- but the
-     * dashboard card must never 500 because of it (Review Focus 3's spirit, extended from the AI
-     * writer to the builder itself). A failure here is treated the same as "nothing to say":
-     * the admin gets the clean-domain message, not a broken card, and the failure is logged loudly
-     * so it is not silently mistaken for a genuinely clean scan.
-     */
-    private fun buildFacts(tenant: Tenant, job: ScanJob): BriefFacts = try {
-        BriefFactsBuilder.build(loader.load(tenant, job))
-    } catch (e: Exception) {
-        log.error("brief facts could not be built for job {}; showing the clean-domain fallback", job.id, e)
-        BriefFacts(
-            currency = tenant.currency,
-            planType = tenant.planType,
-            renewalDate = tenant.renewalDate,
-            realisableAtRenewalOnly = tenant.planType != PlanType.FLEXIBLE,
-            actions = emptyList(),
-        )
     }
 
     private fun underCap(tenant: Tenant, now: Instant): Boolean {

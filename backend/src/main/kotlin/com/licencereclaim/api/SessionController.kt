@@ -22,6 +22,7 @@ class SessionController(private val tenants: TenantRepository, private val crede
     fun session(session: HttpSession): ResponseEntity<SessionDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        tenants.markAdminSeen(tenant.id)
         val dto = SessionDto(
             tenantId = tenant.id,
             adminEmail = session.adminEmail() ?: credentials.adminEmail(tenant.id),

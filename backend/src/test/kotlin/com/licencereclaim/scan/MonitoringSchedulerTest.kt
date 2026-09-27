@@ -35,7 +35,7 @@ class MonitoringSchedulerTest : PostgresTestBase() {
     private fun scheduler(
         factory: MonitoringClientFactory = MonitoringClientFactory { { FixtureDomain.client } },
         maxPerSweep: Int = 50,
-    ) = MonitoringScheduler(tenants, jobs, orchestrator, factory, Duration.ofDays(7), Duration.ofHours(6), maxPerSweep)
+    ) = MonitoringScheduler(tenants, jobs, orchestrator, factory, Duration.ofDays(7), Duration.ofHours(6), maxPerSweep, Duration.ofDays(90))
 
     /** A connected tenant whose latest scan FAILED with [errorCode], [hoursAgo] hours ago. */
     private fun failed(tag: String, errorCode: String, hoursAgo: Long): UUID {
@@ -59,6 +59,25 @@ class MonitoringSchedulerTest : PostgresTestBase() {
     private fun awaitTerminal(tenantId: UUID) {
         val deadline = System.currentTimeMillis() + 20_000
         while (jobs.inFlight(tenantId) != null && System.currentTimeMillis() < deadline) Thread.sleep(50)
+    }
+
+    /** Retention (docs/decisions/2026-09-27-scan-history-retention.md): a weekly scan nobody
+     *  looks at gives the customer nothing, and it's the product reading a directory unprompted.
+     *  The admin's own monitoring setting is left alone, so it resumes as soon as they return. */
+    @Test
+    fun `a tenant no admin has opened for 90 days is not rescanned, and is again once one comes back`() {
+        val idle = connected("idle", daysAgo = 8)
+        tenants.backdateAdminSeen(idle, now.minus(Duration.ofDays(91)))
+        val active = connected("active", daysAgo = 8)
+        tenants.backdateAdminSeen(active, now.minus(Duration.ofDays(89)))
+
+        assertThat(scheduler().runDue(now, today)).containsExactly(active)
+        awaitTerminal(active)
+        assertThat(tenants.find(idle)!!.monitoringEnabled).isTrue()
+
+        tenants.markAdminSeen(idle)
+        assertThat(scheduler().runDue(now, today)).containsExactly(idle)
+        awaitTerminal(idle)
     }
 
     @Test

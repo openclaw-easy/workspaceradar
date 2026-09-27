@@ -54,6 +54,21 @@ class SessionApiTest : ApiTestBase() {
             }
     }
 
+    /** Retention (docs/decisions/2026-09-27-scan-history-retention.md): the idle clock that pauses
+     *  monitoring and later disconnects an abandoned domain counts from here. Every app load and
+     *  every sign-in lands on this endpoint. */
+    @Test
+    fun `opening the app records that an admin was here`() {
+        val tenant = tenants.create("C-session-seen", "session-seen.test")
+        val longAgo = Instant.now().minus(java.time.Duration.ofDays(100))
+        tenants.backdateAdminSeen(tenant.id, longAgo)
+
+        mockMvc.get("/api/v1/session") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isOk() } }
+
+        assertThat(tenants.find(tenant.id)!!.lastAdminSeenAt).isAfter(Instant.now().minusSeconds(60))
+    }
+
     /** B14: signing out used to mean deleting every row we hold (DELETE /tenant). */
     @Test
     fun `logout ends the session and keeps the tenant's data`() {

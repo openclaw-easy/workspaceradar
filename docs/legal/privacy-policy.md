@@ -3,7 +3,7 @@ DRAFT, not legal advice, and not reviewed by a lawyer. Every {{PLACEHOLDER}} is 
 legal decision that has not been made; see docs/legal/README.md for the list. Every factual claim
 below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the code changes,
 re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
-Bracketed [OPTION: …] passages depend on docs/decisions/2026-09-27-scan-history-retention.md.
+Retention text follows docs/decisions/2026-09-27-scan-history-retention.md (decided and built 2026-09-27).
 -->
 
 # Privacy Policy
@@ -54,9 +54,9 @@ code makes a changing request to Google.
 
 | Data | Why we keep it | How long |
 |---|---|---|
-| Your domain's Google customer id and primary domain; the plan type and renewal date you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect [OPTION: or 12 months without use] |
-| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly monitoring is on, the weekly rescan | Until you disconnect [OPTION: or 12 months without use] |
-| Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | [OPTION A: Until you disconnect.] [OPTION B: 12 months; your two most recent completed scans are always kept; a person's directory details are deleted once no kept scan refers to them.] |
+| Your domain's Google customer id and primary domain; the plan type and renewal date you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
+| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly monitoring is on, the weekly rescan | Until you disconnect, or 12 months without use (section 5) |
+| Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | 12 months, except that your two most recent completed scans are always kept. A person's directory details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
 | The raw responses Google returned | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
@@ -64,8 +64,8 @@ code makes a changing request to Google.
 
 **Weekly monitoring.** Weekly monitoring is on by default. The app rescans your domain once a
 week so it can show what changed. You can turn it off on the History screen, and then no request
-reaches Google unless you start one. [OPTION: If nobody from your organisation uses the app for
-90 days, weekly scans pause on their own.]
+reaches Google unless you start one. If nobody from your organisation opens the app for 90 days,
+weekly scans pause on their own, and they resume the next time someone opens it.
 
 ## 5. Deleting your data
 
@@ -74,8 +74,8 @@ deletes everything it holds about your domain, all tables included, in one step.
 not confirm the withdrawal, we still delete everything, and we tell you to remove the app's
 access in your Google Admin console yourself.
 
-[OPTION: After 12 months with nobody from your organisation using the app, we do the same
-automatically. Because we do not collect a contact address, we cannot warn you beforehand.]
+After 12 months with nobody from your organisation opening the app, we do the same
+automatically. Because we do not collect a contact address, we cannot warn you beforehand.
 
 ## 6. Who we share it with
 

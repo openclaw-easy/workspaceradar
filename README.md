@@ -57,13 +57,13 @@ instance used for `bootRun` above; both can run at once since Testcontainers pic
 
 ### Scheduled work
 
-Three sweeps run inside the app on a fixed delay; none needs configuring for local use:
+Three schedulers run inside the app on a fixed delay; none needs configuring for local use:
 
 | Sweep | Interval | What it does |
 |---|---|---|
 | `StaleJobReaper` | 5 min | Marks scans stuck in flight for 30 min as `FAILED` |
-| `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days |
-| `MonitoringScheduler` (`growth-features`) | hourly (`monitoring.sweep-interval-ms`) | Rescans each connected tenant whose last scan is older than `monitoring.interval` (default `P7D`), unless they switched it off or a scan is in flight. It uses the stored refresh token, so it calls Google without anyone clicking. |
+| `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days. Deletes scans older than 12 months, except each tenant's two latest COMPLETE scans, its newest scan and any in flight. Deletes `seat` rows no kept scan refers to and not seen for 12 months. Disconnects (revoke, then delete) any tenant no admin has opened for 12 months. See `docs/decisions/2026-09-27-scan-history-retention.md` |
+| `MonitoringScheduler` | hourly (`monitoring.sweep-interval-ms`) | Rescans each connected tenant whose last scan is older than `monitoring.interval` (default `P7D`), unless they switched it off, a scan is in flight, or no admin has opened the app for `monitoring.idle-pause` (default `P90D`; `GET /api/v1/session` records each visit). It uses the stored refresh token, so it calls Google without anyone clicking. |
 
 ### Backend environment variables
 

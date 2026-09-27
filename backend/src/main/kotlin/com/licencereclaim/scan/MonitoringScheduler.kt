@@ -53,6 +53,8 @@ class MonitoringScheduler(
     @Value("\${monitoring.transient-retry:PT6H}") private val transientRetry: Duration,
     /** At most this many scans start per sweep (audit B12); the rest wait for the next hour. */
     @Value("\${monitoring.max-per-sweep:10}") private val maxPerSweep: Int,
+    /** Monitoring pauses for a tenant no admin has opened for this long (retention decision). */
+    @Value("\${monitoring.idle-pause:P90D}") private val idlePause: Duration,
 ) {
     private val log = LoggerFactory.getLogger(MonitoringScheduler::class.java)
 
@@ -63,7 +65,7 @@ class MonitoringScheduler(
 
     /** Starts a scheduled scan for every due tenant; returns the tenants a scan was started for. */
     fun runDue(now: Instant, today: LocalDate): List<UUID> =
-        tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry)).take(maxPerSweep).mapNotNull { tenantId ->
+        tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry), now.minus(idlePause)).take(maxPerSweep).mapNotNull { tenantId ->
             try {
                 val tenant = tenants.find(tenantId) ?: return@mapNotNull null
                 // Rescan with the threshold the admin last used, so consecutive scans compare.

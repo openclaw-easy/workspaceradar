@@ -7,7 +7,7 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ## 2026-09-27 (third session)
 
-**Tests:** unchanged at backend **491**, frontend **313**, both re-run in full, both gates green.
+**Tests:** backend 491 → **499** (retention), frontend **313**. Both re-run in full, both gates green.
 
 - **Flaky frontend test fixed.** The B26 App test failed about 1 run in 3. App and Dashboard both
   render "Reading your directory…", and the node the test found could be replaced before it
@@ -20,6 +20,15 @@ A dated record of what was done each day and why. For **where things stand now**
   - History loads every COMPLETE scan per request.
   - A departed employee's `seat` row outlives their scans.
   - Monitoring never pauses for an abandoned tenant.
+- **Retention built** after the user accepted the recommendation. Backend 491 → **499** tests.
+  - Scans are kept 12 months, keeping the latest two COMPLETE scans, the newest scan and any
+    in flight.
+  - Unreferenced seats not seen for 12 months are deleted.
+  - Monitoring pauses after 90 days without an admin visit.
+  - The domain is auto-disconnected after 12 months without a visit.
+  - Migration V11 adds `tenant.last_admin_seen_at`.
+  - The keep-two clause and the seat last-seen condition were each broken on purpose, and a
+    test failed both times.
 - **Legal and support drafts** in `docs/legal/`: privacy policy, terms, support page and DPA.
   All with placeholders, none published.
 

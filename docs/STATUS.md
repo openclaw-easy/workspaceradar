@@ -4,7 +4,7 @@
 **State:** everything is on `master`: the V1, the MUI frontend, the four growth features (AI
 seats, monitoring/history, renewal planner, account hygiene) and the audit fixes. It was
 fast-forwarded on 2026-09-27, and the `mui-migration` and `growth-features` branches were
-deleted. Backend 491 tests, frontend 313, both green.
+deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retention).
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
@@ -24,7 +24,7 @@ checks listed in that §0. A dev database must reconnect once, because the token
      (every seat is "not judged").
    - See `FEATURES.md` Batch 4 for what each feature does and its deliberate limits.
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (491 tests, ~3 min) and
+   `cd backend && ./gradlew check` (499 tests, ~3 min) and
    `cd frontend && npx vitest run` (313 tests). If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
@@ -555,14 +555,17 @@ account or a person.
   (Rule 1), and the AI seats view keeps working with every seat "not judged". **Researched
   2026-09-27: very likely sensitive.** Google's restricted-scope list contains no `admin.*`
   scope (DATA-INVENTORY §1). The console check is still the final word.
-- **A retention cap for scan history.** With weekly rescans on by default, "until disconnect"
+- ~~**A retention cap for scan history.**~~ With weekly rescans on by default, "until disconnect"
   grows by about 52 scans per tenant per year (DATA-INVENTORY §5.4). **The options are written
   up in
   [`decisions/2026-09-27-scan-history-retention.md`](decisions/2026-09-27-scan-history-retention.md)**,
   which covers three linked questions: the scan cap, departed employees' `seat` rows and
-  abandoned tenants. The recommendation is a rolling 12 months that always keeps the latest
-  two COMPLETE scans, plus seat pruning, plus pausing monitoring after 90 days idle and
-  auto-disconnecting after 12 months idle. Not implemented; it waits for your call.
+  abandoned tenants. **Decided and built 2026-09-27:**
+  - scans are kept 12 months, always including the latest two COMPLETE scans;
+  - seat rows go once no kept scan refers to them;
+  - monitoring pauses after 90 days with no admin visit;
+  - the domain is auto-disconnected after 12 months with no visit.
+  Migration V11.
 - **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.

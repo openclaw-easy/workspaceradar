@@ -1,8 +1,19 @@
 # Scan-history retention: options and a recommendation
 
-**Status: OPEN, awaiting your decision.** Nothing here is implemented. It is written up so the
-decision can be made in one read, and so the privacy policy draft (`docs/legal/`) can state
-whatever you pick.
+**Status: DECIDED 2026-09-27. The user accepted all three recommendations, and they are built.**
+- Code: `scan/RetentionScheduler.kt` (history, seats, abandoned tenants),
+  `MonitoringScheduler` (the 90-day pause) and migration `V11__retention.sql`
+  (`tenant.last_admin_seen_at`, set by `GET /api/v1/session`).
+- Tests: `RetentionSchedulerTest`, `MonitoringSchedulerTest` and `SessionApiTest`.
+- Changes from the text below:
+  - The "admin activity" signal is a visit to the app, not a MANUAL scan. The app reuses a
+    recent scan instead of starting one, so a MANUAL scan would miss admins who only look.
+  - The monitoring pause leaves the admin's own on/off setting alone, so monitoring resumes by
+    itself on the next visit.
+  - The optional 30-day pruning of FAILED scans was not built: their raw responses already
+    expire at 30 days, and History reads nothing from them.
+  - The History label needed no change: "released since {date}" already takes the date of the
+    oldest kept COMPLETE scan.
 *Written 2026-09-27 from the code on `master` at 9510a73.*
 
 There are three related questions. Only the first was on the open list; the other two surfaced

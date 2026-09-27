@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
 import java.sql.Timestamp
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -17,6 +18,18 @@ import java.util.UUID
  */
 @Repository
 class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
+
+    /**
+     * Retention: deletes a person's directory details once no kept scan refers to them and no scan
+     * has seen them since [lastSeenBefore]. The second condition also makes this safe against a
+     * scan running right now: its roster stage has just set `last_seen_at` to now.
+     * Returns the number of seats deleted.
+     */
+    fun pruneUnreferenced(lastSeenBefore: Instant): Int =
+        jdbc.sql(
+            "delete from seat s where s.last_seen_at < ? and " +
+                SEAT_REFERENCES.joinToString(" and ") { "not exists (select 1 from $it r where r.seat_id = s.id)" },
+        ).param(Timestamp.from(lastSeenBefore)).update()
 
     /** One batched statement for the whole roster (audit B11), not a round trip per user. */
     @Transactional
@@ -70,6 +83,12 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
                 suspended = rs.getBoolean("suspended"),
             )
         }.optional().orElse(null)
+
+    companion object {
+        /** Every table with a foreign key to `seat`. `RetentionSchedulerTest` checks this against
+         *  the database catalogue, so a table added later cannot be missed and lose its rows. */
+        val SEAT_REFERENCES = listOf("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "ai_seat", "seat_hygiene")
+    }
 }
 
 data class SeatRecord(

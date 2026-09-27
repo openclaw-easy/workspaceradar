@@ -141,6 +141,27 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? and status = ? order by started_at asc")
             .params(tenantId, ScanStatus.COMPLETE.name).query(::map).list()
 
+    /**
+     * Retention (docs/decisions/2026-09-27-scan-history-retention.md): deletes every scan that
+     * started before [olderThan], and with it -- `on delete cascade` -- everything it stored.
+     * Global, not per tenant. Always kept, however old:
+     *  - each tenant's two most recent COMPLETE scans, so History and the dashboard never go
+     *    blank for a tenant with monitoring off;
+     *  - each tenant's newest scan of any outcome, so a failure is still shown as one;
+     *  - any scan still in flight.
+     * Returns the number of scans deleted.
+     */
+    fun pruneHistory(olderThan: Instant): Int =
+        jdbc.sql(
+            """delete from scan_job j
+               where j.started_at < ?
+                 and j.status not in ('QUEUED', 'ROSTER_READY')
+                 and j.id not in (select id from (select id, row_number() over (partition by tenant_id order by started_at desc) as rn
+                                                  from scan_job where status = 'COMPLETE') latest_complete
+                                  where rn <= 2)
+                 and j.id not in (select distinct on (tenant_id) id from scan_job order by tenant_id, started_at desc)""",
+        ).param(Timestamp.from(olderThan)).update()
+
     /** The threshold of the tenant's most recent finished scan, which a scheduled rescan reuses. */
     fun latestFinished(tenantId: UUID): ScanJob? =
         jdbc.sql("$SELECT where tenant_id = ? and status in (?, ?) order by started_at desc limit 1")

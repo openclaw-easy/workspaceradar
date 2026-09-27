@@ -18,6 +18,8 @@ data class Tenant(
     val renewalDate: LocalDate?,
     /** Scheduled weekly rescans (docs/FEATURES.md, Batch 4 feature 2). On by default. */
     val monitoringEnabled: Boolean = true,
+    /** When an admin last opened the app; retention's idle clock (docs/decisions/2026-09-27-scan-history-retention.md). */
+    val lastAdminSeenAt: Instant? = null,
 )
 
 @Repository
@@ -53,7 +55,19 @@ class TenantRepository(private val jdbc: JdbcClient) {
         planType = PlanType.valueOf(rs.getString("plan_type")),
         renewalDate = rs.getDate("renewal_date")?.toLocalDate(),
         monitoringEnabled = rs.getBoolean("monitoring_enabled"),
+        lastAdminSeenAt = rs.getTimestamp("last_admin_seen_at")?.toInstant(),
     )
+
+    /** An admin opened the app: restarts the idle clock that pauses monitoring and, after a
+     *  year, disconnects the domain. */
+    fun markAdminSeen(tenantId: UUID) {
+        jdbc.sql("update tenant set last_admin_seen_at = now() where id = ?").param(tenantId).update()
+    }
+
+    /** Test support only: ages the idle clock without waiting months. */
+    internal fun backdateAdminSeen(tenantId: UUID, at: Instant) {
+        jdbc.sql("update tenant set last_admin_seen_at = ? where id = ?").params(Timestamp.from(at), tenantId).update()
+    }
 
     fun setMonitoring(tenantId: UUID, enabled: Boolean) {
         jdbc.sql("update tenant set monitoring_enabled = ? where id = ?").params(enabled, tenantId).update()
@@ -66,7 +80,9 @@ class TenantRepository(private val jdbc: JdbcClient) {
      *  - the tenant has scanned at least once, so the sweep only continues what an admin started;
      *  - no scan is in flight;
      *  - the most recent scan of any outcome started before [lastStartedBefore], or it FAILED
-     *    with one of [TRANSIENT_FAILURES] and started before [transientFailureBefore].
+     *    with one of [TRANSIENT_FAILURES] and started before [transientFailureBefore];
+     *  - an admin has opened the app since [adminSeenAfter]. Otherwise monitoring is paused, not
+     *    switched off: the admin's own setting stays as it was, so it resumes when they return.
      *
      * A failed scan counts as "most recent" on purpose. A revoked token (`AUTH_FAILED`) then
      * fails once a week, not once an hour. Decision D3 (2026-09-27): a failure that has nothing
@@ -75,20 +91,27 @@ class TenantRepository(private val jdbc: JdbcClient) {
      *
      * Longest-waiting first, so a capped sweep (audit B12) never starves the same tenants.
      */
-    fun dueForMonitoring(lastStartedBefore: Instant, transientFailureBefore: Instant): List<UUID> =
+    fun dueForMonitoring(lastStartedBefore: Instant, transientFailureBefore: Instant, adminSeenAfter: Instant): List<UUID> =
         jdbc.sql(
             """select t.id from tenant t
                join oauth_credential c on c.tenant_id = t.id
                join lateral (select j.started_at, j.status, j.error_code from scan_job j
                              where j.tenant_id = t.id order by j.started_at desc limit 1) latest on true
                where t.monitoring_enabled
+                 and t.last_admin_seen_at >= ?
                  and not exists (select 1 from scan_job j
                                  where j.tenant_id = t.id and j.status in ('QUEUED', 'ROSTER_READY'))
                  and (latest.started_at < ?
                       or (latest.status = 'FAILED' and latest.error_code in (${TRANSIENT_FAILURES.joinToString { "'$it'" }})
                           and latest.started_at < ?))
                order by latest.started_at, t.id""",
-        ).params(Timestamp.from(lastStartedBefore), Timestamp.from(transientFailureBefore)).query(UUID::class.java).list()
+        ).params(Timestamp.from(adminSeenAfter), Timestamp.from(lastStartedBefore), Timestamp.from(transientFailureBefore))
+            .query(UUID::class.java).list()
+
+    /** Tenants no admin has opened the app for since [before]: retention disconnects them. */
+    fun abandonedSince(before: Instant): List<UUID> =
+        jdbc.sql("select id from tenant where last_admin_seen_at < ? order by last_admin_seen_at")
+            .param(Timestamp.from(before)).query(UUID::class.java).list()
 
     /**
      * Deletes the tenant and -- through `on delete cascade` on every tenant-scoped table -- every
@@ -108,6 +131,6 @@ class TenantRepository(private val jdbc: JdbcClient) {
         val TRANSIENT_FAILURES = listOf("SCAN_REJECTED", "SCAN_ERROR", "SCAN_ABANDONED")
 
         private const val SELECT = """select id, google_customer_id, primary_domain, currency,
-                                     plan_type, renewal_date, monitoring_enabled from tenant"""
+                                     plan_type, renewal_date, monitoring_enabled, last_admin_seen_at from tenant"""
     }
 }

@@ -1,13 +1,28 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.PostgresTestBase
+import com.licencereclaim.auth.GoogleOAuthService
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.mock.mockito.SpyBean
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.Timestamp
+import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Item 3 of the batch-2 fix wave: [EvidenceRepository.prune] existed with no caller anywhere
@@ -19,13 +34,51 @@ import java.time.Instant
  * -- the method Spring's scheduler actually calls -- rather than [EvidenceRepository.prune]
  * itself, so it fails if the wiring (the retention window, the repository call) regresses,
  * not just the underlying SQL.
+ *
+ * The history and abandoned-domain sweeps (docs/decisions/2026-09-27-scan-history-retention.md)
+ * are tested the same way: through the scheduled method, against real scans of the fixture
+ * domain, and checked table by table in the database.
  */
 class RetentionSchedulerTest(
     @Autowired val scheduler: RetentionScheduler,
     @Autowired val evidence: EvidenceRepository,
     @Autowired val tenants: TenantRepository,
+    @Autowired val credentials: CredentialRepository,
     @Autowired val jobs: ScanJobRepository,
+    @Autowired val orchestrator: ScanOrchestrator,
+    @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
+
+    /** Spied, never called for real: a test must not revoke a token at the real Google. */
+    @SpyBean
+    lateinit var oauth: GoogleOAuthService
+
+    private val now = Instant.now()
+
+    private fun connectedTenant(tag: String): UUID {
+        val tenant = tenants.create("C-retention-$tag", "retention-$tag.test")
+        credentials.save(tenant.id, "admin@retention-$tag.test", "refresh-$tag", listOf("scope"))
+        return tenant.id
+    }
+
+    /** A real, COMPLETE scan of the fixture domain that started [daysAgo] days ago. */
+    private fun scan(tenantId: UUID, daysAgo: Long): UUID {
+        val job = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        jobs.backdateStartedAt(job.id, now.minus(Duration.ofDays(daysAgo)))
+        return job.id
+    }
+
+    /** Every table holding per-scan rows, asked of the database, so a table added later is covered. */
+    private fun perScanTables(): List<String> =
+        jdbc.sql(
+            """select table_name from information_schema.columns
+               where table_schema = 'public' and column_name = 'scan_job_id' order by table_name""",
+        ).query(String::class.java).list()
+
+    private fun rowsFor(table: String, jobId: UUID): Int =
+        jdbc.sql("select count(*) from $table where scan_job_id = ?").param(jobId).query(Int::class.java).single()
+
+    private fun completedIds(tenantId: UUID) = jobs.completed(tenantId).map { it.id }
 
     @Test
     fun `pruneExpiredEvidence removes rows past 30 days and leaves newer rows untouched`() {
@@ -53,4 +106,122 @@ class RetentionSchedulerTest(
 
         assertThat(evidence.all(tenant.id, job.id)).hasSize(1)
     }
+
+    @Test
+    fun `a scan over 12 months old is deleted with everything it stored, newer scans are not`() {
+        val tenant = connectedTenant("expired")
+        val old = scan(tenant, daysAgo = 370)
+        val middle = scan(tenant, daysAgo = 30)
+        val newest = scan(tenant, daysAgo = 1)
+        val tables = perScanTables()
+        // Guard the guard: the old scan must really have stored rows for "gone" to mean anything.
+        assertThat(tables.filter { rowsFor(it, old) > 0 })
+            .contains("seat_licence", "seat_activity", "dormancy_verdict", "savings_line")
+
+        scheduler.pruneExpiredHistory()
+
+        assertThat(jobs.find(tenant, old)).isNull()
+        assertThat(tables.associateWith { rowsFor(it, old) }.filterValues { it > 0 })
+            .describedAs("rows left behind by the pruned scan").isEmpty()
+        assertThat(completedIds(tenant)).containsExactly(middle, newest)
+        assertThat(rowsFor("dormancy_verdict", newest)).isPositive()
+    }
+
+    @Test
+    fun `the two most recent complete scans are kept however old they are`() {
+        // Monitoring off, admin rarely scans: History and the dashboard must not go blank.
+        val tenant = connectedTenant("keep-two")
+        scan(tenant, daysAgo = 500)
+        val second = scan(tenant, daysAgo = 450)
+        val latest = scan(tenant, daysAgo = 400)
+
+        scheduler.pruneExpiredHistory()
+
+        assertThat(completedIds(tenant)).containsExactly(second, latest)
+    }
+
+    @Test
+    fun `the newest scan is kept whatever its outcome, and a scan in flight is never touched`() {
+        val tenant = connectedTenant("newest")
+        val a = scan(tenant, daysAgo = 500)
+        val b = scan(tenant, daysAgo = 480)
+        val inFlight = jobs.create(tenant, FixtureDomain.THRESHOLD_DAYS).id
+        jobs.backdateStartedAt(inFlight, now.minus(Duration.ofDays(470)))
+        val failed = jobs.create(tenant, FixtureDomain.THRESHOLD_DAYS).id
+        jobs.markFailed(tenant, failed, "SCAN_ERROR", null)
+        jobs.backdateStartedAt(failed, now.minus(Duration.ofDays(400)))
+
+        scheduler.pruneExpiredHistory()
+
+        assertThat(jobs.find(tenant, failed)?.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(jobs.find(tenant, inFlight)).isNotNull()
+        assertThat(completedIds(tenant)).containsExactly(a, b)
+    }
+
+    @Test
+    fun `a departed person's details go once no kept scan refers to them and they were last seen over 12 months ago`() {
+        val tenant = connectedTenant("seats")
+        scan(tenant, daysAgo = 1)
+        // Everyone on the roster was last seen long ago, but a kept scan still refers to them.
+        jdbc.sql("update seat set last_seen_at = ? where tenant_id = ?")
+            .params(Timestamp.from(now.minus(Duration.ofDays(400))), tenant).update()
+        val onRoster = seatCount(tenant)
+        val departed = orphanSeat(tenant, "departed", lastSeenDaysAgo = 400)
+        val justAdded = orphanSeat(tenant, "just-added", lastSeenDaysAgo = 0)
+
+        scheduler.pruneExpiredHistory()
+
+        assertThat(seatExists(departed)).isFalse()
+        assertThat(seatExists(justAdded)).describedAs("a seat a running scan just wrote").isTrue()
+        assertThat(seatCount(tenant)).isEqualTo(onRoster + 1)
+    }
+
+    /** A table added later with a foreign key to `seat` but missing from the list would have its
+     *  rows cascade-deleted along with a seat the sweep wrongly thought unreferenced. */
+    @Test
+    fun `seat pruning knows every table that refers to a seat`() {
+        val referencing = jdbc.sql(
+            "select distinct conrelid::regclass::text from pg_constraint where contype = 'f' and confrelid = 'seat'::regclass",
+        ).query(String::class.java).list()
+
+        assertThat(referencing).hasSizeGreaterThan(3)
+        assertThat(SeatRepository.SEAT_REFERENCES).containsExactlyInAnyOrderElementsOf(referencing)
+    }
+
+    @Test
+    fun `a domain no admin has opened for 12 months is disconnected, and only that one`() {
+        doReturn(true).whenever(oauth).revoke(any())
+        val abandoned = connectedTenant("abandoned")
+        scan(abandoned, daysAgo = 8)
+        tenants.backdateAdminSeen(abandoned, now.minus(Duration.ofDays(366)))
+        val active = connectedTenant("still-used")
+        scan(active, daysAgo = 8)
+        tenants.backdateAdminSeen(active, now.minus(Duration.ofDays(364)))
+
+        scheduler.disconnectAbandonedTenants()
+
+        assertThat(tenants.find(abandoned)).isNull()
+        assertThat(jdbc.sql("select count(*) from seat where tenant_id = ?").param(abandoned).query(Int::class.java).single())
+            .isZero()
+        verify(oauth).revoke(abandoned)
+        assertThat(tenants.find(active)).isNotNull()
+        verify(oauth, never()).revoke(active)
+    }
+
+    private fun orphanSeat(tenantId: UUID, tag: String, lastSeenDaysAgo: Long): UUID {
+        val id = UUID.randomUUID()
+        jdbc.sql(
+            """insert into seat (id, tenant_id, google_user_id, primary_email, suspended, archived,
+                                 org_unit_path, creation_time, last_seen_at)
+               values (?, ?, ?, ?, false, false, '/', now(), ?)""",
+        ).params(id, tenantId, "g-$tag", "$tag@retention.test", Timestamp.from(now.minus(Duration.ofDays(lastSeenDaysAgo))))
+            .update()
+        return id
+    }
+
+    private fun seatExists(seatId: UUID) =
+        jdbc.sql("select count(*) from seat where id = ?").param(seatId).query(Int::class.java).single() > 0
+
+    private fun seatCount(tenantId: UUID) =
+        jdbc.sql("select count(*) from seat where tenant_id = ?").param(tenantId).query(Int::class.java).single()
 }

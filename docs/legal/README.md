@@ -20,8 +20,8 @@ business customer needs one, because the app processes their employees' data on 
   these drafts go stale the same way the inventory does.
 - **Nothing is invented.** Every business or legal choice is a `{{PLACEHOLDER}}`. Find them all
   with `grep -o '{{[^}]*' docs/legal/*.md | sort -u`.
-- **Retention text has options.** It is written with bracketed `[OPTION: …]` passages until
-  `docs/decisions/2026-09-27-scan-history-retention.md` is decided.
+- **Retention text is final.** It follows `docs/decisions/2026-09-27-scan-history-retention.md`,
+  which was decided and built on 2026-09-27.
 - **Google Limited Use wording.** The privacy policy includes the standard Limited Use sentence
   that apps use to state they follow Google's User Data Policy. Google requires the policy to
   disclose how Google user data is accessed, used, stored and shared, and section 9 covers that.
@@ -37,11 +37,10 @@ business customer needs one, because the app processes their employees' data on 
    enforce.
 4. **Fees**: free for now, or paid, and through which billing channel.
 5. **Hosting provider and region**, and any other sub-processor. Nothing is deployed yet.
-6. **Retention**: the three choices in the retention decision doc.
-7. **Legal basis** for the administrator's own data, the **lead supervisory authority**, and
+6. **Legal basis** for the administrator's own data, the **lead supervisory authority**, and
    whether a **DPO** is needed.
-8. **Notice periods**, breach-notice hours and audit terms in the DPA.
-9. **Product name**: the pages say `{{PRODUCT_NAME}}` throughout.
+7. **Notice periods**, breach-notice hours and audit terms in the DPA.
+8. **Product name**: the pages say `{{PRODUCT_NAME}}` throughout.
 
 ## What still has to happen after that
 

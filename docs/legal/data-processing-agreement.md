@@ -93,12 +93,12 @@ who connect the app or declare a price.
 
 | Data | Retention |
 |---|---|
-| Users: Google user id, email address, organisational unit, suspended/archived status, account creation time, last sign-in time | {{RETENTION per docs/decisions/2026-09-27-scan-history-retention.md}} |
+| Users: Google user id, email address, organisational unit, suspended/archived status, account creation time, last sign-in time | 12 months per scan; the two most recent completed scans are always kept. A person's details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Users: licence (SKU) held; per-app last-activity timestamps and activity counts (Gmail, Drive, Chat, sign-in); the resulting activity verdict and licence cost | same |
 | Users: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, less secure app access status | same |
 | Users holding a Gemini add-on: number of Gemini uses and latest use time | same |
 | Raw Google API responses containing the above | 30 days |
-| Administrators: email address; encrypted Google access token; email of an administrator who declared a price | Until disconnect |
+| Administrators: email address; encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app |
 
 **No special categories of data** (Art. 9 GDPR) are processed. The Processor does not process
 the content of email, files, calendars, chats or AI prompts.

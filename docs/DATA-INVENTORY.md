@@ -75,7 +75,9 @@ from Google and refuse every sign-in).
 | Data | Kept for | Where that is enforced |
 |---|---|---|
 | `scan_evidence` (raw responses) | **30 days**, or until disconnect, whichever is sooner | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
-| Everything else in §2 | **Until the admin disconnects** | `auth/DisconnectService.kt` |
+| A scan and everything it stored (`seat_licence`, `seat_activity`, `dormancy_verdict`, `savings_line`, `ai_*`, `*hygiene*`) | **12 months.** Each tenant's two latest COMPLETE scans, its newest scan and any scan in flight are kept however old | `RetentionScheduler.pruneExpiredHistory`, `ScanJobRepository.pruneHistory`, `HISTORY_RETENTION = 365 days` |
+| `seat` (a person's email, org unit, last sign-in) | Until no kept scan refers to them **and** no scan has seen them for 12 months | `SeatRepository.pruneUnreferenced` |
+| Everything else in §2 | **Until the admin disconnects, or 12 months after an admin last opened the app** | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days` |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
 first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades
@@ -86,10 +88,12 @@ later without a cascade fails that test.
 A failed revoke doesn't stop the deletion. The admin is told to remove the app's access in their
 Admin console themselves, because Google didn't confirm it.
 
-**Still no automatic deletion without disconnect.** A customer who stops using the product without
-disconnecting keeps their data here. Whether to add an inactivity expiry is a policy decision:
-the privacy policy has to state *some* retention period, and "until you disconnect" is true
-today.
+**Automatic deletion of abandoned domains (since 2026-09-27).** `tenant.last_admin_seen_at` is set
+on every `GET /api/v1/session`, which every app load and sign-in makes. After 90 days without
+one, weekly monitoring pauses (`MonitoringScheduler`, `monitoring.idle-pause`) and resumes on
+the next visit. After 12 months the domain is disconnected through the same `DisconnectService`
+the admin's own button uses. There is no warning beforehand, because no contact address is
+collected (Rule 4).
 
 ---
 
@@ -118,14 +122,15 @@ today.
 
 ## 5. Gaps a privacy policy cannot paper over
 
-1. ~~**No deletion path**~~ **Closed 2026-09-24** by disconnect (§3). What remains is a policy
-   choice: whether data from an abandoned account expires on its own. Also, a Marketplace
+1. ~~**No deletion path**~~ **Closed 2026-09-24** by disconnect (§3), and abandoned accounts
+   expire on their own since 2026-09-27. Also, a Marketplace
    *uninstall* isn't wired to disconnect; the product isn't Marketplace-installed yet, so there's
    no uninstall event to receive.
 2. **Hosting region is intended, not deployed.** CLAUDE.md says EU. Nothing is deployed yet, so
    nothing is hosted anywhere yet.
 3. ~~**Third-party font loading**~~ **Closed 2026-09-25:** fonts are self-hosted (§4).
-4. **Weekly rescans make "until disconnect" grow** (`growth-features`).
+4. ~~**Weekly rescans make "until disconnect" grow**~~ **Closed 2026-09-27:** scans are kept
+   12 months (§3). The original note follows.
    - Monitoring is on by default, and each scheduled scan stores a full new set of per-user
      rows: licences, activity per sampled date, verdicts, AI seat facts and account hygiene
      facts. Over a year that is about 52 scans per tenant, all kept until disconnect.

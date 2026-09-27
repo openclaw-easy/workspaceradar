@@ -1,6 +1,10 @@
 package com.licencereclaim.scan
 
+import com.licencereclaim.auth.DisconnectService
 import com.licencereclaim.persistence.EvidenceRepository
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.SeatRepository
+import com.licencereclaim.persistence.TenantRepository
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -15,12 +19,23 @@ import java.time.Instant
  * unit, creation and last-login time) recorded by an EU-hosted product; without this sweep it
  * is retained indefinitely rather than for the 30 days the spec promises.
  *
+ * Since 2026-09-27 it also enforces the rest of the retention decision
+ * (docs/decisions/2026-09-27-scan-history-retention.md): scans older than [HISTORY_RETENTION],
+ * the details of people no kept scan refers to, and domains no admin has opened for
+ * [ABANDONED_AFTER]. The 90-day monitoring pause lives in [MonitoringScheduler].
+ *
  * [RETENTION] is named rather than a literal buried in the [Scheduled] annotation or inline at
  * the call site, so the retention window is one place to read or change, not a magic number
  * duplicated across a cron string and a call.
  */
 @Component
-class RetentionScheduler(private val evidence: EvidenceRepository) {
+class RetentionScheduler(
+    private val evidence: EvidenceRepository,
+    private val jobs: ScanJobRepository,
+    private val seats: SeatRepository,
+    private val tenants: TenantRepository,
+    private val disconnect: DisconnectService,
+) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
 
@@ -33,9 +48,42 @@ class RetentionScheduler(private val evidence: EvidenceRepository) {
         }
     }
 
+    /** Scans first, then seats: a seat is only unreferenced once the scans that named it are gone. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    fun pruneExpiredHistory() {
+        val cutoff = Instant.now().minus(HISTORY_RETENTION)
+        val scans = jobs.pruneHistory(cutoff)
+        val people = seats.pruneUnreferenced(cutoff)
+        if (scans > 0 || people > 0) {
+            log.info("pruned {} scan(s) and {} seat(s) older than {}", scans, people, cutoff)
+        }
+    }
+
+    /**
+     * The same revoke-then-delete as the admin's own Disconnect, so there is one deletion path,
+     * not two. One tenant failing never stops the sweep for the rest.
+     */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    fun disconnectAbandonedTenants() {
+        tenants.abandonedSince(Instant.now().minus(ABANDONED_AFTER)).forEach { tenantId ->
+            try {
+                val result = disconnect.disconnect(tenantId)
+                log.info("disconnected abandoned tenant {}: revokedAtGoogle={}", tenantId, result.revokedAtGoogle)
+            } catch (e: Exception) {
+                log.warn("could not disconnect abandoned tenant {}", tenantId, e)
+            }
+        }
+    }
+
     companion object {
         /** Spec section 13. */
         val RETENTION: Duration = Duration.ofDays(30)
+
+        /** Scan results, and the details of people no kept scan refers to. */
+        val HISTORY_RETENTION: Duration = Duration.ofDays(365)
+
+        /** No admin has opened the app for this long: the domain is disconnected. */
+        val ABANDONED_AFTER: Duration = Duration.ofDays(365)
 
         /** Once a day is often enough for a 30-day retention window -- this is a background
          *  hygiene sweep, not a latency-sensitive path. */

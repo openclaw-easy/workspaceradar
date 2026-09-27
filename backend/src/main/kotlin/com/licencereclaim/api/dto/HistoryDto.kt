@@ -41,7 +41,8 @@ data class ChangeSetDto(
 )
 
 data class ReleasedSummaryDto(
-    /** Start of the first COMPLETE scan: "since" in "released since you connected". Null before any. */
+    /** Start of the oldest kept COMPLETE scan: "since" in "released since …". Scans are kept 12
+     *  months (RetentionScheduler), so this is not always when the domain connected. Null before any. */
     val since: Instant?,
     val count: Int,
     /** Sum of the priced releases; null when none is priced. */

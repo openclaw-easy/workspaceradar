@@ -109,6 +109,15 @@ describe("AiSeats", () => {
     expect(screen.getByText("Not judged").previousSibling).toHaveTextContent("1");
   });
 
+  it.each([
+    ["FIRST_OBSERVATION", /not judged: first scan, so when the add-on was assigned is unknown/i],
+    ["ASSIGNED_RECENTLY", /not judged: add-on first seen inside the window/i],
+  ] as const)("says why a %s seat was not judged", async (reason, copy) => {
+    const seats = [seat({ verdict: "NOT_JUDGED", notJudgedReason: reason, geminiEventCount: 0, lastGeminiActivityAt: null })];
+    await renderWith(jsonResponse(200, view({ seats })));
+    expect(within(rowFor("ada@example.com")).getByText(copy)).toBeVisible();
+  });
+
   it("states the cost of seats with no activity, as its own figure, next to the coverage caveat", async () => {
     await renderWith(jsonResponse(200, view({})));
 

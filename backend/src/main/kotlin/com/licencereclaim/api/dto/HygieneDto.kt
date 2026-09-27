@@ -24,6 +24,9 @@ data class SeatHygieneDto(
     val passwordStrengthRaw: String?,
     val passwordLengthCompliant: Boolean?,
     val lessSecureAppsAllowed: Boolean?,
+    /** Cannot sign in, so shown but left out of the summary's tallies (audit B7). */
+    val suspended: Boolean,
+    val archived: Boolean,
 )
 
 /** `GET /api/v1/scans/{id}/hygiene` -- docs/FEATURES.md, Batch 4 feature 4. */

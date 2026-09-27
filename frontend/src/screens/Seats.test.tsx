@@ -37,6 +37,7 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
     page: 0,
     size: 50,
     totalCount: 1,
+    archivedSkippedCount: 0,
     seats: [
       {
         seatId: "seat-1",
@@ -274,6 +275,11 @@ describe("Seats", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeVisible();
+
+    // B4: the drawer asks for this table's scan, not whichever finished last.
+    const drawerUrls = vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => /\/(signals|evidence)/.test(u));
+    expect(drawerUrls).toHaveLength(2);
+    drawerUrls.forEach((u) => expect(new URL(u, "http://localhost").searchParams.get("jobId")).toBe("job-1"));
 
     await user.keyboard("{Escape}");
 

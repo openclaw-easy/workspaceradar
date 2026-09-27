@@ -3,9 +3,10 @@
  * the verdict; this answers "why do you say this seat is dormant?" with the actual signals that
  * produced it, opened from a row (Task 24 brief).
  *
- * Two API calls, both keyed on `seatId` alone -- neither needs a `jobId` from the caller, because
- * `SeatSignalsDto`/`JobEvidenceDto` each carry their own `jobId` (the scan that judged this seat,
- * or `null` if none ever has):
+ * Two API calls, keyed on `seatId` and, when the caller has one, the `jobId` of the scan it is
+ * showing (audit B4). Without it the server answers with the latest scan to judge the seat, which
+ * after a rescan finished mid-session is not the scan the table row came from. Both responses
+ * still carry their own `jobId` (or `null` if no scan ever judged this seat):
  *  - `GET /api/v1/seats/{id}/signals` -- the per-report-date signal trail behind the verdict.
  *  - `GET /api/v1/seats/{id}/evidence` -- the raw Google responses that name this seat (the
  *    endpoint's default scope; `?scope=job` is the whole scan's bundle, linked separately). The
@@ -51,9 +52,12 @@ import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { Confidence, DormancyState, JobEvidenceDto, SeatSignalsDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
+import { DORMANCY_COVERAGE_NOTE } from "../lib/copy";
 
 export interface EvidenceDrawerProps {
   seatId: string;
+  /** The scan the opening row belongs to. Omitted: the latest scan that judged the seat. */
+  jobId?: string;
   onClose: () => void;
 }
 
@@ -72,11 +76,16 @@ const CONFIDENCE_NOTE: Record<Confidence, string> = {
 
 type LoadState<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error" };
 
-function evidenceBundleUrl(seatId: string, scope: "seat" | "job" = "seat"): string {
-  return `/api/v1/seats/${seatId}/evidence?page=0&size=${EVIDENCE_PAGE_SIZE}&scope=${scope}`;
+function jobParam(jobId: string | null | undefined): string {
+  return jobId ? `jobId=${encodeURIComponent(jobId)}` : "";
 }
 
-function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
+function evidenceBundleUrl(seatId: string, jobId: string | null | undefined, scope: "seat" | "job" = "seat"): string {
+  const job = jobParam(jobId);
+  return `/api/v1/seats/${seatId}/evidence?page=0&size=${EVIDENCE_PAGE_SIZE}&scope=${scope}${job ? `&${job}` : ""}`;
+}
+
+function EvidenceDrawer({ seatId, jobId, onClose }: EvidenceDrawerProps) {
   const [signalsState, setSignalsState] = useState<LoadState<SeatSignalsDto>>({ kind: "loading" });
   const [evidenceState, setEvidenceState] = useState<LoadState<JobEvidenceDto>>({ kind: "loading" });
 
@@ -84,7 +93,8 @@ function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
     // State only ever changes from inside the async continuation below, never synchronously at
     // the top of the effect, which would fire a second render before the fetch has even started.
     let cancelled = false;
-    fetchJson<SeatSignalsDto>(`/api/v1/seats/${seatId}/signals`).then((result) => {
+    const job = jobParam(jobId);
+    fetchJson<SeatSignalsDto>(`/api/v1/seats/${seatId}/signals${job ? `?${job}` : ""}`).then((result) => {
       if (cancelled) return;
       if (result.kind === "ok" && result.value) {
         setSignalsState({ kind: "ok", value: result.value });
@@ -95,11 +105,11 @@ function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
     return () => {
       cancelled = true;
     };
-  }, [seatId]);
+  }, [seatId, jobId]);
 
   useEffect(() => {
     let cancelled = false;
-    fetchJson<JobEvidenceDto>(evidenceBundleUrl(seatId)).then((result) => {
+    fetchJson<JobEvidenceDto>(evidenceBundleUrl(seatId, jobId)).then((result) => {
       if (cancelled) return;
       if (result.kind === "ok" && result.value) {
         setEvidenceState({ kind: "ok", value: result.value });
@@ -110,7 +120,7 @@ function EvidenceDrawer({ seatId, onClose }: EvidenceDrawerProps) {
     return () => {
       cancelled = true;
     };
-  }, [seatId]);
+  }, [seatId, jobId]);
 
   return (
     <Drawer
@@ -253,6 +263,9 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
         <Typography id="evidence-drawer-signals-heading" variant="h3" component="h3" sx={{ mb: 1.5 }}>
           Signals sampled, by report date
         </Typography>
+        <Box sx={{ mb: 1.5 }}>
+          <Notice>{DORMANCY_COVERAGE_NOTE}</Notice>
+        </Box>
         {signals.sampledDates.length === 0 ? (
           <Notice>No reports have been sampled for this seat yet.</Notice>
         ) : (
@@ -395,10 +408,10 @@ function EvidenceSection({ seatId, state }: { seatId: string; state: LoadState<J
           )}
           {/* useFlexGap: Stack's default margins mis-indent the second link once it wraps. */}
           <Stack direction="row" useFlexGap spacing={2.5} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-            <Link href={evidenceBundleUrl(seatId)} target="_blank" rel="noopener noreferrer" underline="hover">
+            <Link href={evidenceBundleUrl(seatId, state.value.jobId)} target="_blank" rel="noopener noreferrer" underline="hover">
               View these responses in full <OpenInNewRoundedIcon sx={{ fontSize: 14, verticalAlign: "-2px" }} aria-hidden />
             </Link>
-            <Link href={evidenceBundleUrl(seatId, "job")} target="_blank" rel="noopener noreferrer" underline="hover">
+            <Link href={evidenceBundleUrl(seatId, state.value.jobId, "job")} target="_blank" rel="noopener noreferrer" underline="hover">
               View every response from this scan <OpenInNewRoundedIcon sx={{ fontSize: 14, verticalAlign: "-2px" }} aria-hidden />
             </Link>
           </Stack>

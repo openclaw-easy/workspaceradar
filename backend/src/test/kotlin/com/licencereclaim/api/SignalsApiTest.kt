@@ -55,6 +55,34 @@ class SignalsApiTest : ApiTestBase() {
         assertThat(fetchedSignals[0]["signalKey"].asText()).isNotBlank()
     }
 
+    /** B4: the drawer must show the scan the table row came from, not whichever finished last. */
+    @Test
+    fun `signals and evidence pin to the job the caller names, even after a newer scan`() {
+        val (tenantId, firstJob) = runFixtureScan("signals-pinned")
+        val secondJob = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY).id
+        val seatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
+
+        mockMvc.get("/api/v1/seats/$seatId/signals?jobId=$firstJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() }; jsonPath("$.jobId") { value(firstJob.toString()) } }
+        mockMvc.get("/api/v1/seats/$seatId/evidence?jobId=$firstJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isOk() }; jsonPath("$.jobId") { value(firstJob.toString()) } }
+        // Without one, the latest job, as before.
+        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { jsonPath("$.jobId") { value(secondJob.toString()) } }
+    }
+
+    @Test
+    fun `a named job from another tenant, or one that never judged the seat, is a 404`() {
+        val (tenantId, _) = runFixtureScan("signals-pinned-a")
+        val (_, otherJob) = runFixtureScan("signals-pinned-b")
+        val seatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
+
+        mockMvc.get("/api/v1/seats/$seatId/signals?jobId=$otherJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isNotFound() } }
+        mockMvc.get("/api/v1/seats/$seatId/evidence?jobId=$otherJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            .andExpect { status { isNotFound() } }
+    }
+
     @Test
     fun `tenant B gets 404 for tenant A's seat signals`() {
         val (tenantId, _) = runFixtureScan("signals-cross-a")

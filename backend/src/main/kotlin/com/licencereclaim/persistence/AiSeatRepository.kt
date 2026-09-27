@@ -35,6 +35,8 @@ data class AiSeatRecord(
     val monthlyAmountMinor: Long?,
     val currency: Currency,
     val provenance: PriceProvenance,
+    /** See [com.licencereclaim.ai.AiSeatJudgement.heldSince]. */
+    val heldSince: Instant? = null,
 )
 
 @Repository
@@ -61,12 +63,12 @@ class AiSeatRepository(private val jdbc: JdbcClient) {
             jdbc.sql(
                 """insert into ai_seat (scan_job_id, seat_id, tenant_id, product_id, sku_id, sku_name, verdict,
                                         not_judged_reason, gemini_event_count, last_gemini_activity_at,
-                                        monthly_amount_minor, currency, price_provenance)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                        monthly_amount_minor, currency, price_provenance, held_since)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             ).params(
                 jobId, seat.seatId, tenantId, seat.productId, seat.skuId, seat.skuName, seat.verdict.name,
                 seat.notJudgedReason?.name, seat.geminiEventCount, seat.lastGeminiActivityAt?.let(Timestamp::from),
-                seat.monthlyAmountMinor, seat.currency.name, seat.provenance.name,
+                seat.monthlyAmountMinor, seat.currency.name, seat.provenance.name, seat.heldSince?.let(Timestamp::from),
             ).update()
         }
     }
@@ -92,7 +94,8 @@ class AiSeatRepository(private val jdbc: JdbcClient) {
     fun seats(tenantId: UUID, jobId: UUID): List<AiSeatRecord> =
         jdbc.sql(
             """select a.seat_id, s.primary_email, a.product_id, a.sku_id, a.sku_name, a.verdict, a.not_judged_reason,
-                      a.gemini_event_count, a.last_gemini_activity_at, a.monthly_amount_minor, a.currency, a.price_provenance
+                      a.gemini_event_count, a.last_gemini_activity_at, a.monthly_amount_minor, a.currency, a.price_provenance,
+                      a.held_since
                from ai_seat a
                join seat s on s.id = a.seat_id and s.tenant_id = a.tenant_id
                where a.tenant_id = ? and a.scan_job_id = ?
@@ -111,10 +114,32 @@ class AiSeatRepository(private val jdbc: JdbcClient) {
                 monthlyAmountMinor = rs.getLong("monthly_amount_minor").let { if (rs.wasNull()) null else it },
                 currency = Currency.valueOf(rs.getString("currency").trim()),
                 provenance = PriceProvenance.valueOf(rs.getString("price_provenance")),
+                heldSince = rs.getTimestamp("held_since")?.toInstant(),
             )
         }.list()
 
-    /** Part of a failed job's cleanup: a FAILED scan must not keep an AI view behind it. */
+    /**
+     * What the previous AI scan held -- (seat, SKU) to its `held_since` -- for carrying the
+     * first-seen date forward. "Previous" is the newest finished job other than [jobId] whose
+     * add-on listing was actually read; a scan that could not read it says nothing about who
+     * held what. Null when there is none, i.e. this is the tenant's first AI scan.
+     */
+    fun priorHoldings(tenantId: UUID, jobId: UUID): Map<Pair<UUID, String>, Instant?>? {
+        val previous = jdbc.sql(
+            """select j.id from scan_job j
+               join ai_scan a on a.scan_job_id = j.id and a.tenant_id = j.tenant_id
+               where j.tenant_id = ? and j.id <> ? and j.status in ('COMPLETE', 'PARTIAL') and a.assignments_fetched
+               order by j.started_at desc limit 1""",
+        ).params(tenantId, jobId).query(UUID::class.java).optional().orElse(null) ?: return null
+        val held = HashMap<Pair<UUID, String>, Instant?>()
+        jdbc.sql("select seat_id, sku_id, held_since from ai_seat where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, previous)
+            .query { rs, _ ->
+                held[rs.getObject("seat_id", UUID::class.java) to rs.getString("sku_id")] = rs.getTimestamp("held_since")?.toInstant()
+            }.list()
+        return held
+    }
+
     /** (seat, sku) of every AI seat [jobId] holds -- what a price override has to re-resolve. */
     fun seatSkus(tenantId: UUID, jobId: UUID): List<Pair<UUID, String>> =
         jdbc.sql("select seat_id, sku_id from ai_seat where tenant_id = ? and scan_job_id = ?")

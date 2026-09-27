@@ -26,6 +26,14 @@ export const ESTIMATE_SOURCE =
   "Estimated from Google's published list price for this SKU — not a rate you told us you pay.";
 
 /**
+ * What a dormancy verdict can see (audit B2). Google's user usage report carries sign-ins,
+ * Gmail, Drive and Chat, but no Calendar or Meet activity, so the limit is stated wherever a
+ * verdict's evidence is shown rather than left for the admin to discover.
+ */
+export const DORMANCY_COVERAGE_NOTE =
+  "Activity is read from sign-ins, Gmail, Drive and Chat. Google's usage report has no Calendar or Meet activity, so someone who only joins meetings can look inactive — check before removing their licence.";
+
+/**
  * A `ScanStatus` as a human sentence fragment. The raw enum name is a wire value, never copy:
  * `SeatTable` rendered `PARTIAL`/`COMPLETE` straight into its caption until the final review.
  */
@@ -63,6 +71,15 @@ export function degradedEvidenceNote(count: number): string {
   return `Some usage reports were missing, so ${count} seat${count === 1 ? "" : "s"} ${
     count === 1 ? "is" : "are"
   } judged on incomplete evidence.`;
+}
+
+/**
+ * Why archived users are missing from the seat list (audit B6). Releasing an Archived User
+ * licence deletes the retained mailbox and Drive, so an archive is never offered as a saving.
+ */
+export function archivedSkippedNote(count: number): string {
+  const users = count === 1 ? "1 archived user is" : `${count} archived users are`;
+  return `${users} not judged: removing an archived user's licence deletes their retained mail and files, so it is never counted as a saving.`;
 }
 
 /**

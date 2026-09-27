@@ -24,6 +24,9 @@ import java.util.UUID
 /** `GET /api/v1/scans/{id}/hygiene` (docs/FEATURES.md, Batch 4 feature 4), end to end. */
 class HygieneApiTest : ApiTestBase() {
 
+    /** Every fixture account but the 5 suspended ones: what the tallies count (B7). */
+    private val ACTIVE_ACCOUNTS = FixtureDomain.EXPECTED_TOTAL_SEATS - 5
+
     private fun row(id: String, vararg facts: Pair<String, String>) = UsageReportRow(id, mapOf(*facts))
 
     private val hygieneRows = listOf(
@@ -71,6 +74,29 @@ class HygieneApiTest : ApiTestBase() {
             .andExpect { jsonPath("$.realisableNow.minorUnits") { value(FixtureDomain.EXPECTED_REALISABLE_MINOR.toInt()) } }
     }
 
+    /** B7: an account that cannot sign in is shown, marked, and kept out of the counts. */
+    @Test
+    fun `suspended and archived accounts are marked and left out of the tallies`() {
+        val weak = arrayOf(ADMIN_ROLES to "0", TWO_SV_ENROLLED to "false", PASSWORD_STRENGTH to "WEAK")
+        val archiving = object : GoogleWorkspaceClient by HygieneClient(
+            listOf(row("bs-suspended-0", *weak), row("bs-dormant-0", *weak), row("bs-active-0", *weak)),
+        ) {
+            override fun listUsers() = FixtureDomain.client.listUsers().map {
+                if (it.primaryEmail.startsWith("bs-dormant-0@")) it.copy(archived = true) else it
+            }
+        }
+        val (tenantId, jobId) = scan("inactive", archiving)
+        val body = view(tenantId, jobId)
+
+        assertThat(body.seat("bs-suspended-0@")["suspended"].asBoolean()).isTrue()
+        assertThat(body.seat("bs-dormant-0@")["archived"].asBoolean()).isTrue()
+        assertThat(body.seat("bs-active-0@")["suspended"].asBoolean()).isFalse()
+        val summary = body["summary"]
+        assertThat(summary["twoSvEnrolled"]["no"].asInt()).describedAs("only the active account").isEqualTo(1)
+        assertThat(summary["suspendedCount"].asInt()).isEqualTo(5)
+        assertThat(summary["archivedCount"].asInt()).isEqualTo(1)
+    }
+
     @Test
     fun `each seat's facts are read on the scan's snapshot date, with admins and their 2SV counted`() {
         val client = HygieneClient()
@@ -85,12 +111,13 @@ class HygieneApiTest : ApiTestBase() {
         assertThat(body["seats"]).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
 
         val summary = body["summary"]
-        assertThat(summary["seatCount"].asInt()).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
-        assertThat(tally(summary["admins"])).isEqualTo(Triple(2, 2, FixtureDomain.EXPECTED_TOTAL_SEATS - 4))
+        // The fixture's 5 suspended accounts are listed but not tallied (B7).
+        assertThat(summary["seatCount"].asInt()).isEqualTo(ACTIVE_ACCOUNTS)
+        assertThat(tally(summary["admins"])).isEqualTo(Triple(2, 2, ACTIVE_ACCOUNTS - 4))
         assertThat(tally(summary["adminsTwoSvEnrolled"])).isEqualTo(Triple(1, 1, 0))
-        assertThat(tally(summary["twoSvEnrolled"])).isEqualTo(Triple(2, 1, FixtureDomain.EXPECTED_TOTAL_SEATS - 3))
-        assertThat(tally(summary["strongPassword"])).isEqualTo(Triple(2, 1, FixtureDomain.EXPECTED_TOTAL_SEATS - 3))
-        assertThat(tally(summary["lessSecureAppsAllowed"])).isEqualTo(Triple(1, 1, FixtureDomain.EXPECTED_TOTAL_SEATS - 2))
+        assertThat(tally(summary["twoSvEnrolled"])).isEqualTo(Triple(2, 1, ACTIVE_ACCOUNTS - 3))
+        assertThat(tally(summary["strongPassword"])).isEqualTo(Triple(2, 1, ACTIVE_ACCOUNTS - 3))
+        assertThat(tally(summary["lessSecureAppsAllowed"])).isEqualTo(Triple(1, 1, ACTIVE_ACCOUNTS - 2))
         assertThat(summary["totalAuthorizedApps"].asInt()).isEqualTo(4)
 
         val admin = body.seat("bp-active-0@")
@@ -117,7 +144,7 @@ class HygieneApiTest : ApiTestBase() {
         val summary = view(tenantId, jobId)["summary"]
         listOf("twoSvEnrolled", "twoSvEnforced", "admins", "strongPassword", "passwordLengthCompliant", "lessSecureAppsAllowed")
             .forEach { fact ->
-                assertThat(tally(summary[fact])).describedAs(fact).isEqualTo(Triple(0, 0, FixtureDomain.EXPECTED_TOTAL_SEATS))
+                assertThat(tally(summary[fact])).describedAs(fact).isEqualTo(Triple(0, 0, ACTIVE_ACCOUNTS))
             }
     }
 

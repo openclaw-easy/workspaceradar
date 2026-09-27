@@ -84,6 +84,7 @@ class SeatController(
                 size = pageSize,
                 totalCount = total,
                 seats = rows.map { it.toDto(tenant.currency) },
+                archivedSkippedCount = job.archivedSkippedCount ?: 0,
             ),
         )
     }
@@ -106,6 +107,8 @@ class SeatController(
         // scan's bundle, which is what this route used to return for every seat -- see
         // [com.licencereclaim.persistence.EvidenceRepository.page]'s KDoc.
         @RequestParam(defaultValue = "seat") scope: String,
+        // The scan the caller is looking at (B4). Absent: the latest one to judge this seat.
+        @RequestParam(required = false) jobId: UUID?,
         session: HttpSession,
     ): ResponseEntity<JobEvidenceDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
@@ -120,7 +123,10 @@ class SeatController(
 
         val pageNumber = normalizedPage(page)
         val pageSize = normalizedSize(size)
-        val jobId = results.latestJobIdForSeat(tenantId, id)
+        if (jobId != null && results.jobIdIfItJudgedSeat(tenantId, id, jobId) == null) {
+            return ResponseEntity.notFound().build()
+        }
+        val resolvedJobId = jobId ?: results.latestJobIdForSeat(tenantId, id)
             ?: return ResponseEntity.ok(
                 JobEvidenceDto(
                     seatId = id, jobId = null, page = pageNumber, size = pageSize, totalCount = 0,
@@ -128,13 +134,13 @@ class SeatController(
                 ),
             )
 
-        val total = evidence.count(tenantId, jobId, mentioning)
+        val total = evidence.count(tenantId, resolvedJobId, mentioning)
         val rows = evidence.page(
-            tenantId, jobId, limit = pageSize, offset = pageNumber * pageSize, mentioning = mentioning,
+            tenantId, resolvedJobId, limit = pageSize, offset = pageNumber * pageSize, mentioning = mentioning,
         ).map { it.toDto() }
         return ResponseEntity.ok(
             JobEvidenceDto(
-                seatId = id, jobId = jobId, page = pageNumber, size = pageSize, totalCount = total,
+                seatId = id, jobId = resolvedJobId, page = pageNumber, size = pageSize, totalCount = total,
                 rows = rows, scopedToSeat = scopedToSeat,
             ),
         )
@@ -192,18 +198,25 @@ class SeatController(
      * [com.licencereclaim.api.dto.SeatSignalsDto.sampledDates]'s KDoc for why.
      */
     @GetMapping("/api/v1/seats/{id}/signals")
-    fun signalsForSeat(@PathVariable id: UUID, session: HttpSession): ResponseEntity<SeatSignalsDto> {
+    fun signalsForSeat(
+        @PathVariable id: UUID,
+        // As on [evidenceForSeat]: the scan the caller is looking at, else the latest (B4).
+        @RequestParam(required = false) jobId: UUID?,
+        session: HttpSession,
+    ): ResponseEntity<SeatSignalsDto> {
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val seat = seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
 
-        val jobId = results.latestJobIdForSeat(tenantId, id) ?: return ResponseEntity.notFound().build()
-        val job = jobs.find(tenantId, jobId) ?: return ResponseEntity.notFound().build()
+        val resolvedJobId =
+            (if (jobId != null) results.jobIdIfItJudgedSeat(tenantId, id, jobId) else results.latestJobIdForSeat(tenantId, id))
+                ?: return ResponseEntity.notFound().build()
+        val job = jobs.find(tenantId, resolvedJobId) ?: return ResponseEntity.notFound().build()
         val snapshotDate = job.usageSnapshotDate ?: return ResponseEntity.notFound().build()
-        val verdict = results.verdicts(tenantId, jobId).firstOrNull { it.seatId == id }
+        val verdict = results.verdicts(tenantId, resolvedJobId).firstOrNull { it.seatId == id }
             ?: return ResponseEntity.notFound().build()
 
-        val rowsByDate = results.signalsForSeat(tenantId, id, jobId).groupBy { it.reportDate }
+        val rowsByDate = results.signalsForSeat(tenantId, id, resolvedJobId).groupBy { it.reportDate }
         val sampledDatesOldestFirst =
             (job.sampledDates ?: ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays)).sorted()
         val fetchedDatesSet = job.fetchedDates?.toSet() ?: rowsByDate.keys
@@ -218,7 +231,7 @@ class SeatController(
         return ResponseEntity.ok(
             SeatSignalsDto(
                 seatId = id,
-                jobId = jobId,
+                jobId = resolvedJobId,
                 primaryEmail = seat.primaryEmail,
                 state = verdict.state,
                 confidence = verdict.confidence,

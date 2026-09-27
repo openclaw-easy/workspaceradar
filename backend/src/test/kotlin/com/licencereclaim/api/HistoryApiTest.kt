@@ -67,6 +67,9 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(released["monthlyValue"]["minorUnits"].asLong()).isEqualTo(2 * 1380)
         assertThat(released["monthlyValue"]["currency"].asText()).isEqualTo("EUR")
         assertThat(released["unpricedCount"].asInt()).isZero()
+        // B5: the total is broken down by where each price came from, as savings are (Rule 3).
+        assertThat(released["byProvenance"]["LIST_PRICE_ESTIMATE"]["minorUnits"].asLong()).isEqualTo(2 * 1380)
+        assertThat(released["byProvenance"].has("ADMIN_DECLARED")).isFalse()
         assertThat(Instant.parse(released["since"].asText())).isEqualTo(first.startedAt)
         assertThat(released["items"].map { it["primaryEmail"].asText() })
             .containsExactlyInAnyOrder("bs-dormant-0@fixture.example", "bs-dormant-1@fixture.example")

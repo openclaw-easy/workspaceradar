@@ -72,6 +72,7 @@ import { formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoneyOrDash } from "../format/money";
 import {
   atRenewalQualifier,
+  archivedSkippedNote,
   degradedEvidenceNote,
   ESTIMATE_SOURCE,
   SCAN_STATUS_LABEL,
@@ -248,6 +249,12 @@ function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
             sx={{ borderLeft: 3, borderColor: "warning.main", pl: 1.5 }}
           >
             {degradedEvidenceNote(page.degradedVerdictCount)}
+          </Typography>
+        )}
+
+        {page.archivedSkippedCount > 0 && (
+          <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
+            {archivedSkippedNote(page.archivedSkippedCount)}
           </Typography>
         )}
       </Box>

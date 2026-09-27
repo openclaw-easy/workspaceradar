@@ -26,11 +26,12 @@ class HygieneRepository(private val jdbc: JdbcClient) {
             jdbc.sql(
                 """insert into seat_hygiene (scan_job_id, seat_id, tenant_id, in_report, two_sv_enrolled,
                                              two_sv_enforced, admin_roles, authorized_apps, password_strength,
-                                             password_length_compliance, less_secure_apps_allowed)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                             password_length_compliance, less_secure_apps_allowed, suspended, archived)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             ).params(
                 jobId, s.seatId, tenantId, s.inReport, s.twoSvEnrolled, s.twoSvEnforced, s.adminRoles,
                 s.authorizedApps, s.passwordStrengthRaw, s.passwordLengthComplianceRaw, s.lessSecureAppsAllowed,
+                s.suspended, s.archived,
             ).update()
         }
     }
@@ -74,6 +75,8 @@ class HygieneRepository(private val jdbc: JdbcClient) {
             },
             passwordLengthComplianceRaw = length,
             lessSecureAppsAllowed = bool("less_secure_apps_allowed"),
+            suspended = rs.getBoolean("suspended"),
+            archived = rs.getBoolean("archived"),
         )
     }
 }

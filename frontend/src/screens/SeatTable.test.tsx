@@ -49,12 +49,24 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
     page: 0,
     size: 50,
     totalCount: 1,
+    archivedSkippedCount: 0,
     seats: [seat({})],
     ...overrides,
   };
 }
 
 describe("SeatTable", () => {
+  it("says how many archived users were left out, and why", () => {
+    // B6: archived users get no verdict; the table must not leave them silently missing.
+    render(<SeatTable page={seatPage({ archivedSkippedCount: 2 })} currency="EUR" />);
+    expect(screen.getByText(/2 archived users are not judged/i)).toBeVisible();
+  });
+
+  it("says nothing about archived users when there are none", () => {
+    render(<SeatTable page={seatPage({})} currency="EUR" />);
+    expect(screen.queryByText(/archived user/i)).toBeNull();
+  });
+
   it("shows unknown and unpriced seats as first-class rows, not hidden", () => {
     const page = seatPage({
       totalCount: 2,

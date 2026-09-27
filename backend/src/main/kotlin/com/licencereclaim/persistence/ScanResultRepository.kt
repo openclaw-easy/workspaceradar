@@ -413,6 +413,15 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      * recent rescan is still only ROSTER_READY must still resolve to the job that produced its
      * current verdict, not to no evidence at all.
      */
+    /**
+     * [jobId] when it belongs to [tenantId] and judged [seatId], else null. What the evidence
+     * drawer asks for (audit B4): the scan the table row came from, which must not silently
+     * become the latest one when a rescan finishes while the screen is open.
+     */
+    fun jobIdIfItJudgedSeat(tenantId: UUID, seatId: UUID, jobId: UUID): UUID? =
+        jdbc.sql("select scan_job_id from dormancy_verdict where tenant_id = ? and seat_id = ? and scan_job_id = ?")
+            .params(tenantId, seatId, jobId).query(UUID::class.java).optional().orElse(null)
+
     fun latestJobIdForSeat(tenantId: UUID, seatId: UUID): UUID? =
         jdbc.sql(
             """select dv.scan_job_id

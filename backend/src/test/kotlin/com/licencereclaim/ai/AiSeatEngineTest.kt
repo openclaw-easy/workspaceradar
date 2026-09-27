@@ -31,8 +31,14 @@ class AiSeatEngineTest {
         fetched = fetched, windowStart = windowStart, windowEnd = windowEnd,
     )
 
-    private fun judgeOne(u: GoogleUser, a: GeminiActivity) =
-        engine.judge(tenant, listOf(aiSeat(u.primaryEmail)), listOf(u), a, seatIdFor).single()
+    private val now = Instant.parse("2026-09-22T12:00:00Z")
+
+    /** Held at an earlier scan whose own start is unknown: the ordinary, judgeable case. */
+    private fun heldBeforeBaseline(u: GoogleUser): Map<Pair<UUID, String>, Instant?> =
+        mapOf((seatIdFor(tenant, u.id) to "1010470009") to null)
+
+    private fun judgeOne(u: GoogleUser, a: GeminiActivity, prior: Map<Pair<UUID, String>, Instant?>? = heldBeforeBaseline(u)) =
+        engine.judge(tenant, listOf(aiSeat(u.primaryEmail)), listOf(u), a, seatIdFor, prior, now).single()
 
     @Test
     fun `someone who used Gemini in the window is in use, with the count and time`() {
@@ -77,8 +83,8 @@ class AiSeatEngineTest {
     @Test
     fun `matching is case-insensitive on email, and also works on Google's user id`() {
         val u = user("gid-42", email = "Mixed.Case@Ex.Test")
-        val byEmail = engine.judge(tenant, listOf(aiSeat("MIXED.CASE@ex.test")), listOf(u), activity(true, "mixed.case@ex.test" to 1), seatIdFor)
-        val byId = engine.judge(tenant, listOf(aiSeat("gid-42")), listOf(u), activity(true, "mixed.case@ex.test" to 1), seatIdFor)
+        val byEmail = engine.judge(tenant, listOf(aiSeat("MIXED.CASE@ex.test")), listOf(u), activity(true, "mixed.case@ex.test" to 1), seatIdFor, heldBeforeBaseline(u), now)
+        val byId = engine.judge(tenant, listOf(aiSeat("gid-42")), listOf(u), activity(true, "mixed.case@ex.test" to 1), seatIdFor, heldBeforeBaseline(u), now)
         assertThat(byEmail.single().verdict).isEqualTo(AiSeatVerdict.IN_USE)
         assertThat(byId.single().verdict).isEqualTo(AiSeatVerdict.IN_USE)
         assertThat(byEmail.single().seatId).isEqualTo(seatIdFor(tenant, "gid-42"))
@@ -86,8 +92,56 @@ class AiSeatEngineTest {
 
     @Test
     fun `an assignment for someone not on the roster is skipped, not guessed`() {
-        val result = engine.judge(tenant, listOf(aiSeat("ghost@ex.test")), listOf(user("u1")), activity(true), seatIdFor)
+        val result = engine.judge(tenant, listOf(aiSeat("ghost@ex.test")), listOf(user("u1")), activity(true), seatIdFor, emptyMap(), now)
         assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `on the first AI scan nobody without activity is judged -- when the add-on was assigned is unknown`() {
+        // B1: the Licensing API gives no assignment date. An add-on rolled out yesterday to a
+        // long-standing account would otherwise show as "no activity", with its cost.
+        val j = judgeOne(user("u1"), activity(true), prior = null)
+        assertThat(j.verdict).isEqualTo(AiSeatVerdict.NOT_JUDGED)
+        assertThat(j.notJudgedReason).isEqualTo(NotJudgedReason.FIRST_OBSERVATION)
+        assertThat(j.heldSince).describedAs("held before our first look: start unknown").isNull()
+    }
+
+    @Test
+    fun `on the first AI scan someone already using Gemini is still in use`() {
+        assertThat(judgeOne(user("u1"), activity(true, "u1@ex.test" to 3), prior = null).verdict).isEqualTo(AiSeatVerdict.IN_USE)
+    }
+
+    @Test
+    fun `an add-on that was not held at the previous scan is newly assigned, and dated now`() {
+        val j = judgeOne(user("u1"), activity(true), prior = emptyMap())
+        assertThat(j.verdict).isEqualTo(AiSeatVerdict.NOT_JUDGED)
+        assertThat(j.notJudgedReason).isEqualTo(NotJudgedReason.ASSIGNED_RECENTLY)
+        assertThat(j.heldSince).isEqualTo(now)
+    }
+
+    @Test
+    fun `an add-on first seen inside the window is still too recent, and keeps its first-seen date`() {
+        val u = user("u1")
+        val firstSeen = windowStart.plusSeconds(86_400)
+        val j = judgeOne(u, activity(true), prior = mapOf((seatIdFor(tenant, u.id) to "1010470009") to firstSeen))
+        assertThat(j.notJudgedReason).isEqualTo(NotJudgedReason.ASSIGNED_RECENTLY)
+        assertThat(j.heldSince).isEqualTo(firstSeen)
+    }
+
+    @Test
+    fun `an add-on first seen before the window started is judged`() {
+        val u = user("u1")
+        val firstSeen = windowStart.minusSeconds(86_400)
+        val j = judgeOne(u, activity(true), prior = mapOf((seatIdFor(tenant, u.id) to "1010470009") to firstSeen))
+        assertThat(j.verdict).isEqualTo(AiSeatVerdict.NO_ACTIVITY_IN_APPS)
+        assertThat(j.heldSince).isEqualTo(firstSeen)
+    }
+
+    @Test
+    fun `an add-on held since before the first scan is judged from the second scan on`() {
+        val j = judgeOne(user("u1"), activity(true))
+        assertThat(j.verdict).isEqualTo(AiSeatVerdict.NO_ACTIVITY_IN_APPS)
+        assertThat(j.heldSince).isNull()
     }
 
     @Test

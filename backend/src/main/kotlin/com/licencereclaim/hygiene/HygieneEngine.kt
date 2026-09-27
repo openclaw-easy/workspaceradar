@@ -28,12 +28,16 @@ data class SeatHygiene(
     val passwordLengthCompliant: Boolean?,
     val passwordLengthComplianceRaw: String?,
     val lessSecureAppsAllowed: Boolean?,
+    /** Suspended or archived accounts cannot sign in, so they are shown but never tallied (B7). */
+    val suspended: Boolean = false,
+    val archived: Boolean = false,
 )
 
 /** A yes/no fact across seats: how many are yes, how many no, and how many we could not tell. */
 data class Tally(val yes: Int, val no: Int, val unknown: Int)
 
 data class HygieneSummary(
+    /** Active accounts only: every tally below is over these. */
     val seatCount: Int,
     val twoSvEnrolled: Tally,
     val twoSvEnforced: Tally,
@@ -47,16 +51,26 @@ data class HygieneSummary(
     /** Seats known to have authorised at least one third-party app, and the total authorisations. */
     val seatsWithAuthorizedApps: Tally,
     val totalAuthorizedApps: Int,
+    /** Left out of every tally above (audit B7); an account both suspended and archived is archived. */
+    val suspendedCount: Int,
+    val archivedCount: Int,
 )
 
 /** Pure. Reads the Accounts usage report into per-seat facts and totals. */
 class HygieneEngine {
 
-    fun judge(tenantId: UUID, seatIdFor: (UUID, String) -> UUID, seatIds: Collection<UUID>, report: UsageReport): List<SeatHygiene> {
+    fun judge(
+        tenantId: UUID,
+        seatIdFor: (UUID, String) -> UUID,
+        seatIds: Collection<UUID>,
+        report: UsageReport,
+        suspended: Set<UUID> = emptySet(),
+        archived: Set<UUID> = emptySet(),
+    ): List<SeatHygiene> {
         val rowsBySeat = report.rows.associateBy { seatIdFor(tenantId, it.userId) }
         return seatIds.sorted().map { seatId ->
             val p = rowsBySeat[seatId]?.parameters
-            if (p == null) {
+            val facts = if (p == null) {
                 SeatHygiene(seatId, false, null, null, null, null, null, null, null, null, null)
             } else {
                 val strengthRaw = p[PASSWORD_STRENGTH]
@@ -79,10 +93,12 @@ class HygieneEngine {
                     lessSecureAppsAllowed = bool(p[LESS_SECURE_APPS]),
                 )
             }
+            facts.copy(suspended = seatId in suspended, archived = seatId in archived)
         }
     }
 
-    fun summarise(seats: List<SeatHygiene>): HygieneSummary {
+    fun summarise(all: List<SeatHygiene>): HygieneSummary {
+        val seats = all.filter { !it.suspended && !it.archived }
         fun tally(f: (SeatHygiene) -> Boolean?) =
             Tally(seats.count { f(it) == true }, seats.count { f(it) == false }, seats.count { f(it) == null })
         val knownAdmins = seats.filter { (it.adminRoles ?: 0) > 0 }
@@ -101,6 +117,8 @@ class HygieneEngine {
             lessSecureAppsAllowed = tally { it.lessSecureAppsAllowed },
             seatsWithAuthorizedApps = tally { s -> s.authorizedApps?.let { it > 0 } },
             totalAuthorizedApps = seats.sumOf { it.authorizedApps ?: 0 },
+            suspendedCount = all.count { it.suspended && !it.archived },
+            archivedCount = all.count { it.archived },
         )
     }
 

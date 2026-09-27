@@ -102,6 +102,8 @@ class AiSeatsApiTest : ApiTestBase() {
         seedPrices()
         val tenant = tenants.create("C-ai-mixed", "ai-mixed.test")
         skuPrices.upsertOverride(tenant.id, AI_SKU, Money(2_000, Currency.EUR), "admin@ai-mixed.test")
+        // A baseline scan first: on the very first one, when each add-on was assigned is unknown.
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, AiClient(), FixtureDomain.TODAY)
         val client = AiClient()
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
 
@@ -144,6 +146,30 @@ class AiSeatsApiTest : ApiTestBase() {
         // The AI view is its own figure. A dormant seat holding an add-on is not counted twice,
         // and the core savings number does not move by a cent.
         assertSavingsUnchanged(tenant.id, job.id)
+    }
+
+    @Test
+    fun `on the first scan no seat without activity is judged, so no no-activity cost is claimed`() {
+        val (tenantId, jobId) = scan("first", AiClient())
+        val body = aiView(tenantId, jobId)
+
+        assertThat(body["inUseCount"].asInt()).isEqualTo(1)
+        assertThat(body["noActivityCount"].asInt()).isZero()
+        assertThat(body["noActivityMonthlyCost"].isNull).isTrue()
+        assertThat(body.seatByEmail("bp-active-1@")["notJudgedReason"].asText()).isEqualTo("FIRST_OBSERVATION")
+    }
+
+    @Test
+    fun `an add-on assigned between two scans is not judged on the second -- it may be a day old`() {
+        seedPrices()
+        val tenant = tenants.create("C-ai-newly", "ai-newly.test")
+        val withoutOne = aiAssignments.filterNot { it.userId.startsWith("BP-Active-1") }
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, AiClient(AiAddOnListing(withoutOne, fetched = true)), FixtureDomain.TODAY)
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, AiClient(), FixtureDomain.TODAY)
+
+        val body = aiView(tenant.id, job.id)
+        assertThat(body.seatByEmail("bp-active-1@")["notJudgedReason"].asText()).isEqualTo("ASSIGNED_RECENTLY")
+        assertThat(body.seatByEmail("bs-dormant-0@")["verdict"].asText()).isEqualTo("NO_ACTIVITY_IN_APPS")
     }
 
     @Test

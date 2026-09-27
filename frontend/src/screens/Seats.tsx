@@ -187,7 +187,7 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
           <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} />
 
           {selectedSeatId !== null && (
-            <EvidenceDrawer seatId={selectedSeatId} onClose={() => setSelectedSeatId(null)} />
+            <EvidenceDrawer seatId={selectedSeatId} jobId={jobId} onClose={() => setSelectedSeatId(null)} />
           )}
 
           {totalPages > 1 && (

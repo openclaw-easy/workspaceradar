@@ -35,6 +35,33 @@ import java.util.UUID
 /** `GET /api/v1/scans/{id}/seats`: filtering, pagination, plan context, and the last-login drill-down that must match the dashboard's count. Shared setup and helpers: [ApiTestBase]. */
 class SeatApiTest : ApiTestBase() {
 
+    /**
+     * B6: releasing an Archived User licence deletes the retained mailbox and Drive, so an
+     * archived user is never a dormancy candidate. They were shown as DORMANT at 0 EUR.
+     */
+    @Test
+    fun `an archived user gets no dormancy verdict, and the page says how many were skipped`() {
+        seedPrices()
+        val archiving = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers(): List<GoogleUser> = FixtureDomain.client.listUsers().map {
+                if (it.primaryEmail.startsWith("bs-dormant-0@")) it.copy(archived = true) else it
+            }
+        }
+        val tenant = tenants.create("C-api-archived", "api-archived.test")
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, archiving, FixtureDomain.TODAY)
+
+        val body = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/${job.id}/seats?size=500") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+        assertThat(body["archivedSkippedCount"].asInt()).isEqualTo(1)
+        val verdictRows = jdbc.sql(
+            """select count(*) from dormancy_verdict v join seat s on s.id = v.seat_id
+               where v.scan_job_id = ? and s.primary_email = 'bs-dormant-0@fixture.example'""",
+        ).param(job.id).query(Int::class.java).single()
+        assertThat(verdictRows).isZero()
+    }
+
     @Test
     fun `the dashboard count and the filtered seat list are exactly the same seats`() {
         val (tenantId, jobId) = runFixtureScan("lastlogin-drilldown")

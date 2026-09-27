@@ -147,6 +147,7 @@ class ReclamationCalculator(
 
         val signalsByUser = mutableMapOf<String, MutableList<ActivitySignal>>()
         val present = mutableSetOf<String>()
+        val inSnapshot = reports.firstOrNull { it.date == snapshot }?.rows?.mapTo(HashSet()) { it.userId }
         reports.forEach { report ->
             report.rows.forEach { row ->
                 present += row.userId
@@ -157,7 +158,9 @@ class ReclamationCalculator(
         val licencesByUser = roster.licences.groupBy { it.userId }
         val signalsBySeat = mutableMapOf<UUID, List<ActivitySignal>>()
 
-        val seats = roster.users.map { user ->
+        // Archived users are never judged (audit B6): releasing an Archived User licence deletes
+        // the retained mailbox and Drive, so it is not a saving. RosterStage records how many.
+        val seats = roster.users.filterNot { it.archived }.map { user ->
             val seatId = seatIdFor(config.tenantId, user.id)
             val signals = signalsByUser[user.id].orEmpty()
             signalsBySeat[seatId] = signals
@@ -170,6 +173,9 @@ class ReclamationCalculator(
                     sampledDates = sampled.toSet(),
                     fetchedDates = fetched,
                     presentInAnyReport = user.id in present,
+                    // Null when the snapshot report was not fetched: that date is already missing,
+                    // so absence from it says nothing more.
+                    presentInSnapshotReport = inSnapshot?.contains(user.id) ?: true,
                 ),
                 snapshot,
                 config.thresholdDays,

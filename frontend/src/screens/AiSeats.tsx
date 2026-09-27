@@ -62,6 +62,8 @@ const VERDICT_LABEL: Record<AiSeatDto["verdict"], string> = {
 const NOT_JUDGED_DETAIL: Record<NonNullable<AiSeatDto["notJudgedReason"]>, string> = {
   ACTIVITY_UNAVAILABLE: "the activity log could not be read",
   ACCOUNT_TOO_NEW: "account is newer than the window",
+  FIRST_OBSERVATION: "first scan, so when the add-on was assigned is unknown",
+  ASSIGNED_RECENTLY: "add-on first seen inside the window",
 };
 
 function AiSeats({ jobId, scanStatus }: AiSeatsProps) {

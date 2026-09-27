@@ -122,4 +122,25 @@ class HygieneEngineTest {
     fun `it asks only for the seven documented Accounts parameters`() {
         assertThat(HygieneEngine.PARAMETERS).hasSize(7).allMatch { it.startsWith("accounts:") }
     }
+
+    @Test
+    fun `suspended and archived accounts are marked, and left out of every tally`() {
+        // B7: a suspended or archived account cannot sign in, so its missing 2SV or weak password
+        // is not a live risk. Counting it inflated "not enrolled in 2SV" and "weak password".
+        val weak = fullRow + (TWO_SV_ENROLLED to "false") + (PASSWORD_STRENGTH to "WEAK")
+        val seats = engine.judge(
+            tenant, ::seatIdFor, listOf("live", "gone", "kept").map(::seat),
+            UsageReport(LocalDate.of(2026, 9, 16), listOf("live", "gone", "kept").map { UsageReportRow(it, weak) }),
+            suspended = setOf(seat("gone")), archived = setOf(seat("kept")),
+        )
+        assertThat(seats.single { it.seatId == seat("gone") }.suspended).isTrue()
+        assertThat(seats.single { it.seatId == seat("kept") }.archived).isTrue()
+
+        val sum = engine.summarise(seats)
+        assertThat(sum.seatCount).isEqualTo(1)
+        assertThat(sum.twoSvEnrolled.no).isEqualTo(1)
+        assertThat(sum.strongPassword.no).isEqualTo(1)
+        assertThat(sum.suspendedCount).isEqualTo(1)
+        assertThat(sum.archivedCount).isEqualTo(1)
+    }
 }

@@ -50,4 +50,27 @@ class ActivitySignalMapperTest {
         val signals = mapper.map(UsageReportRow("u1", mapOf("gmail:timestamp_last_interaction" to "not-a-time")), date)
         assertThat(signals.single().lastActiveAt).isNull()
     }
+
+    @Test
+    fun `a positive 28-day rolling count dates activity at the start of its window, never later`() {
+        // B2: Chat's counts cover [date - 27, date]. The activity is somewhere in there, so the
+        // earliest day is the only date the count proves -- dating it on the report day would
+        // overstate how recent it was.
+        val rolling = ActivitySignalMapper(listOf(RollingCountSignal("chat:num_28day_conversations_read", 28)))
+        val signals = rolling.map(UsageReportRow("u1", mapOf("chat:num_28day_conversations_read" to "3")), date)
+        assertThat(signals.single().lastActiveAt).isEqualTo(date.minusDays(27).atStartOfDay(java.time.ZoneOffset.UTC).toInstant())
+    }
+
+    @Test
+    fun `a zero rolling count is no interaction`() {
+        val rolling = ActivitySignalMapper(listOf(RollingCountSignal("chat:num_28day_conversations_read", 28)))
+        assertThat(rolling.map(UsageReportRow("u1", mapOf("chat:num_28day_conversations_read" to "0")), date).single().lastActiveAt).isNull()
+    }
+
+    @Test
+    fun `the default signals read Chat, and never a Calendar or Meet key the user report would reject`() {
+        val keys = ActivitySignalMapper().parameterNames()
+        assertThat(keys).contains("chat:num_28day_conversations_read", "chat:num_28day_messages_and_reactions_sent")
+        assertThat(keys).noneMatch { it.startsWith("calendar:") || it.startsWith("meet:") }
+    }
 }

@@ -60,6 +60,12 @@ class DormancyEngine {
         // 4. No data at all about this seat is not evidence of dormancy.
         if (!input.presentInAnyReport) return verdict(DormancyState.UNKNOWN, null, confidence = sampledConfidence)
 
+        // 4b. Absent from the newest report, which was fetched: we have no current data for this
+        // seat, only older reports. That is missing data, not dormancy.
+        if (!input.presentInSnapshotReport && snapshotDate in input.fetchedDates) {
+            return verdict(DormancyState.UNKNOWN, null, confidence = Confidence.DEGRADED)
+        }
+
         // 5. Genuinely dormant. Confidence reflects how completely we covered the window.
         return verdict(
             DormancyState.DORMANT,

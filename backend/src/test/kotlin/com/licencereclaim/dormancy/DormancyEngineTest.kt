@@ -23,6 +23,7 @@ class DormancyEngineTest {
         signals: List<ActivitySignal> = emptyList(),
         fetched: Set<LocalDate> = sampled,
         present: Boolean = true,
+        inSnapshot: Boolean = present,
     ) = SeatActivityInput(
         seatId = UUID.randomUUID(),
         createdAt = createdAt,
@@ -31,7 +32,46 @@ class DormancyEngineTest {
         sampledDates = sampled,
         fetchedDates = fetched,
         presentInAnyReport = present,
+        presentInSnapshotReport = inSnapshot,
     )
+
+    @Test
+    fun `a seat missing from the newest report is unknown, not dormant on older data`() {
+        // B3: an older report showed the seat idle, but the snapshot-date report, which was
+        // fetched, does not mention it. Current data is missing, which is not dormancy.
+        val verdict = engine.judge(
+            input(
+                signals = listOf(ActivitySignal("accounts:last_login_time", snapshot.minusDays(60), at(snapshot.minusDays(200)))),
+                inSnapshot = false,
+            ),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.UNKNOWN)
+        assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+    }
+
+    @Test
+    fun `a seat missing from the newest report but active in an older one inside the window is still active`() {
+        val verdict = engine.judge(
+            input(
+                signals = listOf(ActivitySignal("gmail:timestamp_last_interaction", snapshot.minusDays(30), at(snapshot.minusDays(31)))),
+                inSnapshot = false,
+            ),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.ACTIVE)
+    }
+
+    @Test
+    fun `when the snapshot report itself was not fetched, absence from it proves nothing new`() {
+        // That case is already DEGRADED by the missing date; it is not also forced to UNKNOWN.
+        val verdict = engine.judge(
+            input(fetched = sampled - snapshot, inSnapshot = false),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.DORMANT)
+        assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+    }
 
     @Test
     fun `a signal inside the threshold makes the seat active`() {

@@ -14,6 +14,13 @@ data class TimestampSignal(override val key: String) : SignalSpec
 data class CountSignal(override val key: String) : SignalSpec
 
 /**
+ * A count over a rolling window ending on the report date, e.g. Chat's 28-day counts. A positive
+ * count proves activity somewhere in `[date - (days - 1), date]`, so it is dated at the start of
+ * that span: the only day the count actually proves, and the one that never overstates recency.
+ */
+data class RollingCountSignal(override val key: String, val days: Int) : SignalSpec
+
+/**
  * Turns raw usage-report parameters into activity signals.
  *
  * Signal keys are data, not hardcoded strings, so a key that Google rejects degrades one
@@ -30,10 +37,14 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
             val raw = row.parameters[spec.key]
             val lastActive = when (spec) {
                 is TimestampSignal -> parseInstant(raw)
-                is CountSignal -> if ((raw?.toLongOrNull() ?: 0L) > 0L) reportDate.atStartOfDay(ZoneOffset.UTC).toInstant() else null
+                is CountSignal -> if (positive(raw)) reportDate.atStartOfDay(ZoneOffset.UTC).toInstant() else null
+                is RollingCountSignal ->
+                    if (positive(raw)) reportDate.minusDays(spec.days - 1L).atStartOfDay(ZoneOffset.UTC).toInstant() else null
             }
             ActivitySignal(spec.key, reportDate, lastActive)
         }
+
+    private fun positive(raw: String?) = (raw?.toLongOrNull() ?: 0L) > 0L
 
     private fun parseInstant(raw: String?): Instant? {
         if (raw.isNullOrBlank()) return null
@@ -48,7 +59,11 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
          * The user usage report has exactly six application types: Accounts, Chat, Classroom,
          * Drive/Docs, Gmail and Google+. Calendar and Meet are NOT among them -- those prefixes
          * exist only on the CUSTOMER usage report, so a `calendar:` parameter here is rejected
-         * and would fail the whole request. Chat and Classroom are valid but not yet used.
+         * and would fail the whole request. Classroom is valid but not used.
+         *
+         * Chat (audit B2, verified 2026-09-27): only 28-day rolling counts exist, hence
+         * [RollingCountSignal]. Calendar and Meet activity is only in the audit activity log,
+         * behind an optional scope, so it is not a dormancy signal; the UI states that limit.
          */
         val DEFAULT_SIGNALS: List<SignalSpec> = listOf(
             TimestampSignal("accounts:last_login_time"),
@@ -57,6 +72,8 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
             CountSignal("gmail:num_emails_received"),
             TimestampSignal("drive:timestamp_last_active_usage"),
             CountSignal("drive:num_items_created"),
+            RollingCountSignal("chat:num_28day_conversations_read", 28),
+            RollingCountSignal("chat:num_28day_messages_and_reactions_sent", 28),
         )
     }
 }

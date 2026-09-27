@@ -46,7 +46,11 @@ class AiSeatStage(
 
         val window = engine.window(today, job.thresholdDays)
         val activity = client.getGeminiActivity(window.start, window.end)
-        val judgements = engine.judge(tenant.id, listing.assignments, roster.users, activity, ReclamationCalculator::seatIdFor)
+        val judgements = engine.judge(
+            tenant.id, listing.assignments, roster.users, activity, ReclamationCalculator::seatIdFor,
+            // A job always has started_at; the fallback only keeps a hand-built ScanJob working.
+            prior = repo.priorHoldings(tenant.id, job.id), now = job.startedAt ?: window.end,
+        )
 
         val overrides = prices.overrides(tenant.id)
         val listPrices = prices.listPrices(tenant.currency, today)
@@ -65,6 +69,7 @@ class AiSeatStage(
                 monthlyAmountMinor = priced.monthlyAmount?.minorUnits,
                 currency = tenant.currency,
                 provenance = priced.provenance,
+                heldSince = j.heldSince,
             )
         }
         repo.save(

@@ -28,8 +28,12 @@ class HygieneStage(
             recordUnavailable(tenant, job, "NO_REPORT_DATA", reportDate)
             return
         }
-        val seatIds = roster.users.map { ReclamationCalculator.seatIdFor(tenant.id, it.id) }
-        val seats = engine.judge(tenant.id, ReclamationCalculator::seatIdFor, seatIds, report)
+        fun seatId(userId: String) = ReclamationCalculator.seatIdFor(tenant.id, userId)
+        val seats = engine.judge(
+            tenant.id, ReclamationCalculator::seatIdFor, roster.users.map { seatId(it.id) }, report,
+            suspended = roster.users.filter { it.suspended }.mapTo(HashSet()) { seatId(it.id) },
+            archived = roster.users.filter { it.archived }.mapTo(HashSet()) { seatId(it.id) },
+        )
         repo.save(tenant.id, job.id, HygieneScanRecord(true, null, reportDate), seats)
     }
 

@@ -20,11 +20,23 @@ import java.util.UUID
  *    here too, and the product must say so rather than imply otherwise.
  *  - [NOT_JUDGED]: we cannot say. Either the log was not readable (see [NotJudgedReason]), or
  *    the account is younger than the window and has shown nothing yet -- a new hire given an AI
- *    seat last week is not "not using it".
+ *    seat last week is not "not using it" -- or the add-on itself may be younger than the window.
+ *
+ * That last case needs history. The Licensing API gives no assignment date, and the Admin audit
+ * log names a licence only by product name, not SKU id, and not per user for org-unit bulk
+ * assignments -- too loose to price against. So the date comes from our own scans: the first
+ * scan that saw a (seat, SKU) pair is a lower bound on when it was assigned.
  */
 enum class AiSeatVerdict { IN_USE, NO_ACTIVITY_IN_APPS, NOT_JUDGED }
 
-enum class NotJudgedReason { ACTIVITY_UNAVAILABLE, ACCOUNT_TOO_NEW }
+enum class NotJudgedReason {
+    ACTIVITY_UNAVAILABLE,
+    ACCOUNT_TOO_NEW,
+    /** The tenant's first AI scan: every add-on's assignment date is unknown. */
+    FIRST_OBSERVATION,
+    /** First seen by a scan that started inside the window, so it may be younger than it. */
+    ASSIGNED_RECENTLY,
+}
 
 data class AiSeatJudgement(
     val seatId: UUID,
@@ -37,6 +49,11 @@ data class AiSeatJudgement(
     /** Events in the window; null when the log was not read (unknown, not zero). */
     val eventCount: Int?,
     val lastActivityAt: Instant?,
+    /**
+     * When our scans first saw this seat hold this SKU. Null means it was already held at the
+     * tenant's first AI scan, so it predates our first look by an unknown amount.
+     */
+    val heldSince: Instant?,
 )
 
 /** The activity window, and whether it had to be shortened to data Google actually keeps. */
@@ -68,6 +85,9 @@ class AiSeatEngine {
      *
      * The Licensing API names a user by email while test fixtures use Google's user id, so an
      * assignment is matched on either -- the same lesson as the per-seat evidence filter.
+     *
+     * [prior] is what the previous AI scan held: (seat, SKU) to its `heldSince`. Null when there
+     * is no previous AI scan. A pair missing from it was assigned since, and is dated [now].
      */
     fun judge(
         tenantId: UUID,
@@ -75,21 +95,33 @@ class AiSeatEngine {
         users: List<GoogleUser>,
         activity: GeminiActivity,
         seatIdFor: (UUID, String) -> UUID,
+        prior: Map<Pair<UUID, String>, Instant?>?,
+        now: Instant,
     ): List<AiSeatJudgement> {
         val byEmail = users.associateBy { it.primaryEmail.lowercase() }
         val byId = users.associateBy { it.id }
         return assignments.mapNotNull { assignment ->
             val user = byEmail[assignment.userId.lowercase()] ?: byId[assignment.userId] ?: return@mapNotNull null
+            val seatId = seatIdFor(tenantId, user.id)
+            val key = seatId to assignment.skuId
+            val heldSince = when {
+                prior == null -> null
+                prior.containsKey(key) -> prior[key]
+                else -> now
+            }
             val used = activity.byUserEmail[user.primaryEmail.lowercase()]
             val (verdict, reason) = when {
                 !activity.fetched -> AiSeatVerdict.NOT_JUDGED to NotJudgedReason.ACTIVITY_UNAVAILABLE
                 used != null && used.eventCount > 0 -> AiSeatVerdict.IN_USE to null
                 // Younger than the window and nothing yet: too soon to say, not "not using it".
                 user.creationTime.isAfter(activity.windowStart) -> AiSeatVerdict.NOT_JUDGED to NotJudgedReason.ACCOUNT_TOO_NEW
+                prior == null -> AiSeatVerdict.NOT_JUDGED to NotJudgedReason.FIRST_OBSERVATION
+                heldSince != null && heldSince.isAfter(activity.windowStart) ->
+                    AiSeatVerdict.NOT_JUDGED to NotJudgedReason.ASSIGNED_RECENTLY
                 else -> AiSeatVerdict.NO_ACTIVITY_IN_APPS to null
             }
             AiSeatJudgement(
-                seatId = seatIdFor(tenantId, user.id),
+                seatId = seatId,
                 primaryEmail = user.primaryEmail,
                 productId = assignment.productId,
                 skuId = assignment.skuId,
@@ -98,6 +130,7 @@ class AiSeatEngine {
                 notJudgedReason = reason,
                 eventCount = if (activity.fetched) used?.eventCount ?: 0 else null,
                 lastActivityAt = used?.lastActivityAt,
+                heldSince = heldSince,
             )
         }
     }

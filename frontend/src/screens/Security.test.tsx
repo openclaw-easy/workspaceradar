@@ -21,6 +21,8 @@ function seat(n: number, overrides: Partial<SeatHygieneDto> = {}): SeatHygieneDt
     passwordStrengthRaw: "STRONG",
     passwordLengthCompliant: true,
     lessSecureAppsAllowed: false,
+    suspended: false,
+    archived: false,
     ...overrides,
   };
 }
@@ -45,6 +47,8 @@ function view(overrides: Partial<HygieneDto> = {}): HygieneDto {
       lessSecureAppsAllowed: t(1, 2, 1),
       seatsWithAuthorizedApps: t(3, 0, 1),
       totalAuthorizedApps: 7,
+      suspendedCount: 0,
+      archivedCount: 0,
     },
     seats: [
       seat(1, { adminRoles: 2, twoSvEnrolled: false, passwordStrength: "WEAK", passwordStrengthRaw: "WEAK", lessSecureAppsAllowed: true, authorizedApps: 4 }),
@@ -111,6 +115,26 @@ describe("Security", () => {
     expect(admin.getByText("Weak")).toBeVisible();
     expect(admin.getByText("Allowed")).toBeVisible();
     expect(screen.queryByRole("rowheader", { name: /person3@/ })).toBeNull();
+  });
+
+  it("marks suspended and archived accounts, keeps them out of the 2SV filter, and says they are not counted", async () => {
+    // B7: they cannot sign in, so they are not a live risk and are not in the tallies.
+    const v = view();
+    v.summary = { ...v.summary!, suspendedCount: 1, archivedCount: 1 };
+    v.seats = [
+      ...v.seats,
+      seat(5, { twoSvEnrolled: false, suspended: true }),
+      seat(6, { twoSvEnrolled: false, archived: true }),
+    ];
+    await renderWith(jsonResponse(200, v));
+    expect(screen.getByText(/1 suspended and 1 archived accounts are listed but not counted/i)).toBeVisible();
+
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Show"), "no2sv");
+    expect(screen.getAllByRole("rowheader").map((r) => r.textContent)).toEqual(["person1@example.com"]);
+    await user.selectOptions(screen.getByLabelText("Show"), "all");
+    expect(rowFor("person5@example.com").getByText("Suspended")).toBeVisible();
+    expect(rowFor("person6@example.com").getByText("Archived")).toBeVisible();
   });
 
   it("filters to people without 2-step verification, and to everyone", async () => {

@@ -16,6 +16,7 @@ import { act, render, screen, within } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DORMANCY_COVERAGE_NOTE } from "../lib/copy";
 import EvidenceDrawer from "./EvidenceDrawer";
 import type { JobEvidenceDto, SeatSignalsDto } from "../api/types";
 
@@ -126,6 +127,16 @@ describe("EvidenceDrawer", () => {
     expect(screen.getByText(/18 jul/i)).toBeVisible();
     expect(screen.getByText("gmail:timestamp_last_interaction")).toBeVisible();
     expect(screen.getByText("calendar:timestamp_last_event")).toBeVisible();
+  });
+
+  it("states which apps the verdict could and could not see", async () => {
+    mockFetchResponses(seatSignals({}), jobEvidence({}));
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+    // B2: Google's user usage report has no Calendar or Meet activity. Someone who only joins
+    // meetings can look inactive, and the admin must be told before acting on the verdict.
+    expect(await screen.findByText(DORMANCY_COVERAGE_NOTE)).toBeVisible();
   });
 
   it("marks a DEGRADED verdict as degraded, in visible text next to the state", async () => {

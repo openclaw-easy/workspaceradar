@@ -74,6 +74,8 @@ data class ScanJob(
     val fetchedDates: List<LocalDate>?,
     val startedAt: Instant? = null,
     val trigger: ScanTrigger = ScanTrigger.MANUAL,
+    /** Archived users left out of the dormancy judgement (audit B6); null before the roster stage. */
+    val archivedSkippedCount: Int? = null,
 )
 
 /**
@@ -171,13 +173,21 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      * would have this call silently resurrect it back to `ROSTER_READY`, the same shape of bug
      * [markFinished] had. See [requireTransitionOrIgnore] for what a lost race then does.
      */
-    fun markRosterReady(tenantId: UUID, jobId: UUID, seatCount: Int, committedMonthlyMinor: Long, unpricedSeatCount: Int) {
+    fun markRosterReady(
+        tenantId: UUID,
+        jobId: UUID,
+        seatCount: Int,
+        committedMonthlyMinor: Long,
+        unpricedSeatCount: Int,
+        archivedSkippedCount: Int = 0,
+    ) {
         val updated = jdbc.sql(
             """update scan_job set status = ?, roster_ready_at = now(), last_progress_at = now(),
-                                   seat_count = ?, committed_monthly_minor = ?, unpriced_seat_count = ?
+                                   seat_count = ?, committed_monthly_minor = ?, unpriced_seat_count = ?,
+                                   archived_skipped_count = ?
                where id = ? and tenant_id = ? and status = ?""",
         ).params(
-            ScanStatus.ROSTER_READY.name, seatCount, committedMonthlyMinor, unpricedSeatCount,
+            ScanStatus.ROSTER_READY.name, seatCount, committedMonthlyMinor, unpricedSeatCount, archivedSkippedCount,
             jobId, tenantId, ScanStatus.QUEUED.name,
         ).update()
         requireTransitionOrIgnore(tenantId, jobId, updated)
@@ -371,6 +381,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         fetchedDates = readDateArray(rs, "fetched_dates"),
         startedAt = rs.getTimestamp("started_at").toInstant(),
         trigger = ScanTrigger.valueOf(rs.getString("trigger")),
+        archivedSkippedCount = rs.getInt("archived_skipped_count").let { if (rs.wasNull()) null else it },
     )
 
     /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
@@ -389,7 +400,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
                                      threshold_days, error_code,
                                      seat_count, committed_monthly_minor, unpriced_seat_count,
-                                     sampled_dates, fetched_dates, started_at, trigger
+                                     sampled_dates, fetched_dates, started_at, trigger, archived_skipped_count
                               from scan_job"""
     }
 }

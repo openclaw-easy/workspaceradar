@@ -85,7 +85,10 @@ class RosterStage(
         // DormancyStage. Status and figures land in the same UPDATE (markRosterReady), so a
         // reader can never observe ROSTER_READY with the figures still missing, and can never
         // read a committed-spend row out of savings_line and mistake it for a saving.
-        jobs.markRosterReady(tenant.id, job.id, seatIdByUser.size, monthlyCommitted.minorUnits, unpricedSeats)
+        jobs.markRosterReady(
+            tenant.id, job.id, seatIdByUser.size, monthlyCommitted.minorUnits, unpricedSeats,
+            archivedSkippedCount = users.count { it.archived },
+        )
 
         return RosterResult(
             seatCount = seatIdByUser.size,

@@ -67,6 +67,8 @@ class HygieneController(
                         passwordStrengthRaw = it.passwordStrengthRaw,
                         passwordLengthCompliant = it.passwordLengthCompliant,
                         lessSecureAppsAllowed = it.lessSecureAppsAllowed,
+                        suspended = it.suspended,
+                        archived = it.archived,
                     )
                 }.sortedBy { it.primaryEmail },
             ),

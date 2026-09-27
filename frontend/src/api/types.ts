@@ -170,6 +170,8 @@ export interface SeatPageDto {
   size: number;
   totalCount: number;
   seats: SeatDto[];
+  /** Archived users this scan did not judge (audit B6). */
+  archivedSkippedCount: number;
 }
 
 /**
@@ -292,7 +294,7 @@ export type AiViewState = "PENDING" | "NOT_RECORDED" | "UNAVAILABLE" | "READY";
 
 export type AiSeatVerdict = "IN_USE" | "NO_ACTIVITY_IN_APPS" | "NOT_JUDGED";
 
-export type AiNotJudgedReason = "ACTIVITY_UNAVAILABLE" | "ACCOUNT_TOO_NEW";
+export type AiNotJudgedReason = "ACTIVITY_UNAVAILABLE" | "ACCOUNT_TOO_NEW" | "FIRST_OBSERVATION" | "ASSIGNED_RECENTLY";
 
 export interface AiSeatDto {
   seatId: string;
@@ -374,6 +376,8 @@ export interface ReleasedSummaryDto {
   count: number;
   monthlyValue: Money | null;
   unpricedCount: number;
+  /** `monthlyValue` split by price provenance (audit B5); only priced provenances appear. */
+  byProvenance: Partial<Record<PriceProvenance, Money>>;
   items: ReleasedLicenceDto[];
 }
 
@@ -448,6 +452,9 @@ export interface HygieneSummary {
   lessSecureAppsAllowed: Tally;
   seatsWithAuthorizedApps: Tally;
   totalAuthorizedApps: number;
+  /** Accounts that cannot sign in: listed, but left out of every tally above (audit B7). */
+  suspendedCount: number;
+  archivedCount: number;
 }
 
 /** Every null is unknown -- not reported -- never "fine". */
@@ -463,6 +470,8 @@ export interface SeatHygieneDto {
   passwordStrengthRaw: string | null;
   passwordLengthCompliant: boolean | null;
   lessSecureAppsAllowed: boolean | null;
+  suspended: boolean;
+  archived: boolean;
 }
 
 /** `GET /api/v1/scans/{id}/hygiene`. */

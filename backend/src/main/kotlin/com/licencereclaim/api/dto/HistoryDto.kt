@@ -47,6 +47,12 @@ data class ReleasedSummaryDto(
     /** Sum of the priced releases; null when none is priced. */
     val monthlyValue: MoneyDto?,
     val unpricedCount: Int,
+    /**
+     * [monthlyValue] split by where each price came from (audit B5), as
+     * [SavingsDto.byProvenance] does for savings: a total mixing declared and estimated prices
+     * must be traceable to each (Rule 3). Only priced provenances appear; empty when none is.
+     */
+    val byProvenance: Map<PriceProvenance, MoneyDto>,
     val items: List<ReleasedLicenceDto>,
 )
 

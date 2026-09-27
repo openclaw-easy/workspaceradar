@@ -149,7 +149,11 @@ function Ready({ view, summary }: { view: HygieneDto; summary: HygieneSummary })
   const [showAll, setShowAll] = useState(false);
 
   const rows = view.seats.filter((s) =>
-    filter === "admins" ? (s.adminRoles ?? 0) > 0 : filter === "no2sv" ? s.twoSvEnrolled === false : true,
+    filter === "admins"
+      ? (s.adminRoles ?? 0) > 0
+      : filter === "no2sv"
+        ? s.twoSvEnrolled === false && !s.suspended && !s.archived
+        : true,
   );
   const shown = showAll ? rows : rows.slice(0, PAGE);
 
@@ -158,6 +162,7 @@ function Ready({ view, summary }: { view: HygieneDto; summary: HygieneSummary })
       <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2.5 }}>
         From Google's account report for {formatLongDate(view.reportDate!)}. "Unknown" means Google didn't report that
         fact for that person. It is never counted as either answer.
+        {inactiveNote(summary)}
       </Typography>
 
       <Grid container spacing={2} sx={{ mb: 3 }}>
@@ -273,6 +278,11 @@ function SeatRow({ seat }: { seat: SeatHygieneDto }) {
     <TableRow>
       <TableCell component="th" scope="row" sx={{ overflowWrap: "anywhere", minWidth: 200 }}>
         {seat.primaryEmail}
+        {(seat.suspended || seat.archived) && (
+          <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+            {seat.archived ? "Archived" : "Suspended"}
+          </Typography>
+        )}
         {!seat.inReport && (
           <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
             Not in Google's report
@@ -288,6 +298,17 @@ function SeatRow({ seat }: { seat: SeatHygieneDto }) {
       <TableCell align="right">{seat.authorizedApps ?? "Unknown"}</TableCell>
     </TableRow>
   );
+}
+
+/** Suspended and archived accounts cannot sign in, so they are listed but never tallied (B7). */
+function inactiveNote(summary: HygieneSummary): string {
+  const parts = [
+    summary.suspendedCount > 0 ? `${summary.suspendedCount} suspended` : null,
+    summary.archivedCount > 0 ? `${summary.archivedCount} archived` : null,
+  ].filter((p): p is string => p !== null);
+  if (parts.length === 0) return "";
+  const total = summary.suspendedCount + summary.archivedCount;
+  return ` ${parts.join(" and ")} ${total === 1 ? "account is" : "accounts are"} listed but not counted: they can't sign in.`;
 }
 
 function yesNo(value: boolean | null, yes = "Yes", no = "No"): string {

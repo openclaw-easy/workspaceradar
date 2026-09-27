@@ -92,6 +92,8 @@ data class SeatPageDto(
     val size: Int,
     val totalCount: Int,
     val seats: List<SeatDto>,
+    /** Archived users this scan did not judge (audit B6), so the screen can say they were left out. */
+    val archivedSkippedCount: Int,
 )
 
 /**

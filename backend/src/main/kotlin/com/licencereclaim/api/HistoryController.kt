@@ -77,6 +77,9 @@ class HistoryController(
                     count = released.size,
                     monthlyValue = priced.takeIf { it.isNotEmpty() }?.let { MoneyDto(it.sum(), tenant.currency) },
                     unpricedCount = released.size - priced.size,
+                    byProvenance = released.filter { it.monthlyMinor != null }
+                        .groupBy { it.provenance }
+                        .mapValues { (_, rs) -> MoneyDto(rs.sumOf { it.monthlyMinor!! }, tenant.currency) },
                     items = released.map(::dto),
                 ),
             ),

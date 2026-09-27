@@ -27,6 +27,8 @@ data class SeatActivityInput(
     val fetchedDates: Set<LocalDate>,
     /** False when this seat appeared in none of the retrieved reports. */
     val presentInAnyReport: Boolean,
+    /** False when the snapshot-date report was fetched and does not mention this seat. */
+    val presentInSnapshotReport: Boolean,
 )
 
 data class DormancyVerdict(

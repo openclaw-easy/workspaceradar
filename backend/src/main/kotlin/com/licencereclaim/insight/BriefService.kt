@@ -49,15 +49,20 @@ class BriefService(
         val now = clock.instant()
         val stored = repo.find(tenant.id, job.id)
         val canTryAi = props.enabled && aiWriter != null && facts.actions.isNotEmpty()
-        if (stored != null && stored.factsHash == hash) {
+        val current = stored?.takeIf { it.factsHash == hash }
+        if (current != null) {
             // Only a failed or rejected AI attempt sets a retry time. A template stored while AI was
             // off or capped has none, so it is upgraded as soon as AI can run.
-            val waiting = stored.aiRetryAfter?.let { now.isBefore(it) } ?: false
-            if (stored.writtenBy == WrittenBy.AI || !canTryAi || waiting) return stored
+            val waiting = current.aiRetryAfter?.let { now.isBefore(it) } ?: false
+            if (current.writtenBy == WrittenBy.AI || !canTryAi || waiting) return current
         }
-        if (!canTryAi || underCap(tenant, now).not()) return save(tenant, job, facts, hash, TemplateBriefWriter.write(facts), WrittenBy.TEMPLATE, null, now)
+        if (!canTryAi) return save(tenant, job, facts, hash, TemplateBriefWriter.write(facts), WrittenBy.TEMPLATE, null, now)
+        // Capped: a stored template for these facts is already the answer, so it is not re-saved.
+        if (!repo.tryRecordAttempt(tenant.id, now, dayStart(now), props.dailyGenerationsPerTenant)) {
+            return current ?: save(tenant, job, facts, hash, TemplateBriefWriter.write(facts), WrittenBy.TEMPLATE, null, now)
+        }
 
-        repo.recordAttempt(tenant.id, now)
+        // No transaction or lock is open here: the model call can take up to ai.timeout.
         val text = try {
             aiWriter!!.write(facts)
         } catch (e: Exception) {
@@ -70,10 +75,8 @@ class BriefService(
         return save(tenant, job, facts, hash, TemplateBriefWriter.write(facts), WrittenBy.TEMPLATE, now.plus(RETRY_AFTER), now)
     }
 
-    private fun underCap(tenant: Tenant, now: Instant): Boolean {
-        val dayStart = now.atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant()
-        return repo.attemptsSince(tenant.id, dayStart) < props.dailyGenerationsPerTenant
-    }
+    private fun dayStart(now: Instant): Instant =
+        now.atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant()
 
     private fun save(
         tenant: Tenant, job: ScanJob, facts: BriefFacts, hash: String, text: BriefText,
@@ -85,8 +88,8 @@ class BriefService(
             if (by == WrittenBy.AI) BriefPrompt.VERSION else null,
             now, retryAfter,
         )
-        repo.save(tenant.id, brief)
-        return brief
+        // Not written only when this template lost to an AI brief for the same facts: serve that one.
+        return if (repo.save(tenant.id, brief)) brief else repo.find(tenant.id, job.id) ?: brief
     }
 
     companion object {

@@ -4,16 +4,23 @@ import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.StoredBrief
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ScanOrchestrator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 class BriefServiceTest(
@@ -23,6 +30,8 @@ class BriefServiceTest(
     @Autowired val loader: BriefInputsLoader,
     @Autowired val repo: BriefRepository,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val mapper: com.fasterxml.jackson.databind.ObjectMapper,
+    @Autowired val tx: TransactionTemplate,
 ) : PostgresTestBase() {
 
     private var now = Instant.parse("2026-09-27T10:00:00Z")
@@ -42,8 +51,8 @@ class BriefServiceTest(
         t.copy(actions = t.actions.map { it.copy(body = "999999 seats") })
     }
 
-    private fun service(ai: BriefWriter?, enabled: Boolean = true, cap: Int = 20) =
-        BriefService(loader, repo, ai, AiProperties(enabled, "anthropic.claude-opus-5", Duration.ofSeconds(8), cap), clock)
+    private fun service(ai: BriefWriter?, enabled: Boolean = true, cap: Int = 20, briefs: BriefRepository = repo) =
+        BriefService(loader, briefs, ai, AiProperties(enabled, "anthropic.claude-opus-5", Duration.ofSeconds(8), cap), clock)
 
     /** Without this, no `sku_price` rows exist (list-price seeding is off for the whole suite --
      *  see PostgresTestBase), so every licence resolves UNPRICED and no test here could ever
@@ -124,6 +133,60 @@ class BriefServiceTest(
         jdbc.sql("update scan_job set unpriced_seat_count = 0 where id = ?").param(job.id).update()
         val brief = service(goodAi).briefFor(tenants.find(tenant.id)!!, jobs.find(tenant.id, job.id)!!)
         assertThat(brief.text.headline).isEqualTo(TemplateBriefWriter.CLEAN_HEADLINE)
+        assertThat(calls.get()).isZero()
+    }
+
+    @Test fun `two concurrent loads under a cap of one make exactly one model call`() {
+        val (tenant, job) = scanned("race")
+        // Holds every cap check until both loads have made one, so a check-then-act cap lets both
+        // through deterministically. An atomic cap never calls this, so the barrier is not hit.
+        val barrier = CyclicBarrier(2)
+        val racing = object : BriefRepository(jdbc, mapper, tx) {
+            override fun attemptsSince(tenantId: java.util.UUID, since: Instant): Int {
+                try { barrier.await(2, TimeUnit.SECONDS) } catch (_: TimeoutException) {}
+                return super.attemptsSince(tenantId, since)
+            }
+        }
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        val results = (1..2).map { pool.submit<StoredBrief> { start.await(); service(goodAi, cap = 1, briefs = racing).briefFor(tenant, job) } }
+        start.countDown()
+        results.forEach { it.get(10, TimeUnit.SECONDS) }
+        pool.shutdown()
+        assertThat(calls.get()).isEqualTo(1)
+        assertThat(repo.attemptsSince(tenant.id, Instant.EPOCH)).isEqualTo(1)
+        assertThat(repo.find(tenant.id, job.id)!!.writtenBy).isEqualTo(WrittenBy.AI)
+    }
+
+    @Test fun `a template never replaces a stored AI brief with the same facts`() {
+        val (tenant, job) = scanned("keep-ai")
+        val ai = service(goodAi).briefFor(tenant, job)
+        repo.save(tenant.id, ai.copy(text = TemplateBriefWriter.write(ai.facts), writtenBy = WrittenBy.TEMPLATE, modelId = null, promptVersion = null))
+        assertThat(repo.find(tenant.id, job.id)!!.writtenBy).isEqualTo(WrittenBy.AI)
+        // A template for different facts still replaces it: the AI text describes stale figures.
+        repo.save(tenant.id, ai.copy(factsHash = "other", writtenBy = WrittenBy.TEMPLATE))
+        assertThat(repo.find(tenant.id, job.id)!!.writtenBy).isEqualTo(WrittenBy.TEMPLATE)
+    }
+
+    @Test fun `a failed attempt racing a success returns the stored AI brief, not its template`() {
+        val (tenant, job) = scanned("race-fail")
+        val winner = service(goodAi).briefFor(tenant, job)
+        jdbc.sql("delete from scan_brief").update()
+        // While this load waits on the model, a concurrent load stores its AI brief, then this one fails.
+        val racingFailure = BriefWriter { calls.incrementAndGet(); repo.save(tenant.id, winner); throw RuntimeException("timeout") }
+        val served = service(racingFailure).briefFor(tenant, job)
+        assertThat(served.writtenBy).isEqualTo(WrittenBy.AI)
+        assertThat(repo.find(tenant.id, job.id)!!.writtenBy).isEqualTo(WrittenBy.AI)
+    }
+
+    @Test fun `a capped tenant with a matching stored template gets it back without a re-save`() {
+        val (tenant, job) = scanned("cap-stored")
+        val stored = service(null).briefFor(tenant, job)
+        repeat(2) { repo.recordAttempt(tenant.id, now) }
+        now = now.plus(Duration.ofMinutes(5))
+        val served = service(goodAi, cap = 2).briefFor(tenant, job)
+        assertThat(served).isEqualTo(stored)
+        assertThat(repo.find(tenant.id, job.id)!!.createdAt).isEqualTo(stored.createdAt)
         assertThat(calls.get()).isZero()
     }
 }

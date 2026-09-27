@@ -5,6 +5,31 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-27
+
+**Tests:** backend 404 → **430** (98.0% line / 85.7% branch), frontend 263 → **294** (100% line /
+93.9% branch). Both gates green.
+
+### Whole-codebase audit
+
+- Five parallel audits (money path, scan pipeline, auth and tenancy, growth features, frontend).
+  Every finding was checked against the code before it was acted on.
+- **18 defects fixed** (see [`AUDIT-2026-09-27.md`](AUDIT-2026-09-27.md) §1), each with a
+  test that failed first. The ones that mattered most:
+  - **Every live scan would have failed.** Google's Licensing API names a licence holder by
+    email; the pipeline looked them up by Directory id. The fixture used ids, so the build
+    could not see it. It now uses real, mixed-case emails, and the shared client contract
+    pins that shape.
+  - **No admin could have connected.** The session cookie was `SameSite=Strict`, which
+    browsers drop on Google's redirect back. It is now `Lax`.
+  - Only a super admin can connect now; a delegated admin could have taken over the tenant.
+  - Partial Reports days, reaper races, edition changes counted as savings, and price
+    overrides that missed committed spend, AI prices and running scans.
+- New migration **V5** (`scan_job.last_progress_at`), used by the reaper.
+- **27 open bugs and 3 product decisions** recorded in the audit file, §2 and §3.
+
+---
+
 ## 2026-09-25
 
 **Tests:** frontend 192 → 199 → **197** (two token tests retired with the CSS they guarded); backend unchanged at 328. Both gates are green.

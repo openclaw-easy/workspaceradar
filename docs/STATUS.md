@@ -1,10 +1,10 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-09-25 · **Next session starts at:** §0 Tomorrow, in order
+**Last worked:** 2026-09-27 · **Next session starts at:** §0 Tomorrow, in order
 **State:** V1 on `master`. The MUI frontend is on branch `mui-migration`, and the four growth
 features (AI seats, monitoring/history, renewal planner, account hygiene) are on
 `growth-features`, which was built from it. Both branches are pushed and **neither is merged**:
-merging is your call. Backend 404 tests, frontend 263, both green on `growth-features`.
+merging is your call. Backend 430 tests, frontend 294, both green on `growth-features`.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
@@ -12,6 +12,11 @@ merging is your call. Backend 404 tests, frontend 263, both green on `growth-fea
 ## 0. Tomorrow, in order
 
 Everything below this section is reference. These steps are the work.
+
+**First: the open bugs from the 2026-09-27 audit.** [`AUDIT-2026-09-27.md`](AUDIT-2026-09-27.md)
+§2 lists them (B1–B27), and §3 lists three product decisions (D1–D3). The audit's critical
+and high findings are already fixed (§1 there), including one that would have failed every
+live scan: licences were matched to users by id, but Google names the holder by email.
 
 0. **Decide what to merge.**
    - `growth-features` contains `mui-migration`, so merging the first brings both to `master`.
@@ -21,8 +26,8 @@ Everything below this section is reference. These steps are the work.
      (every seat is "not judged").
    - See `FEATURES.md` Batch 4 for what each feature does and its deliberate limits.
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (404 tests on `growth-features`, ~3 min) and
-   `cd frontend && npx vitest run` (263 tests). If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (430 tests on `growth-features`, ~3 min) and
+   `cd frontend && npx vitest run` (294 tests). If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace
@@ -50,7 +55,7 @@ them. `docker-compose.yml` brings up Postgres.
 - **`mui-migration`: the same app, rebuilt on MUI.** 197 frontend tests.
 - **`growth-features`: built from `mui-migration`.** It adds AI seats, history with a weekly
   rescan, the renewal planner and the Security screen (`FEATURES.md` Batch 4).
-  - Tests: 404 backend (98.0% lines), 263 frontend.
+  - Tests: 430 backend (98.0% lines), 294 frontend.
   - Re-verified by booting it on 2026-09-26: 4 migrations and 16 tables.
   - Seven scopes on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
     classified** sensitive or restricted; check it in the GCP console (§7).
@@ -72,7 +77,7 @@ single largest unknown in the project.
 | 2 | Schema, OAuth, repositories, evidence, pipeline, REST, export | ✅ merged |
 | 3 | The admin-facing React app, coverage enforcement, release readiness | ✅ merged, 285 backend / 156 frontend |
 | — | Frontend rebuilt on MUI | ✅ on `mui-migration`, pushed, not merged |
-| 4 | Growth features: AI seats, history + weekly rescan, renewal planner, account hygiene | ✅ on `growth-features`, pushed, not merged, 404 backend / 263 frontend |
+| 4 | Growth features: AI seats, history + weekly rescan, renewal planner, account hygiene | ✅ on `growth-features`, pushed, not merged, 430 backend / 294 frontend (after the 2026-09-27 audit fixes) |
 
 **Read the decision records before changing anything non-obvious.**
 [`decisions/2026-09-22-batch2-rulings.md`](decisions/2026-09-22-batch2-rulings.md) holds 61 rulings
@@ -90,6 +95,7 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `docs/IDEA.md` | Original research record. Untouched. |
 | `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` | **The V1 design.** |
 | `docs/FEATURES.md` | The 27-task breakdown across the three V1 batches, plus Batch 4 (growth features: 4 built, 5 reconsidered). |
+| `docs/AUDIT-2026-09-27.md` | The whole-codebase audit: what was fixed, the open bug list (B1–B27) and three product decisions (D1–D3). |
 | `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual input for a privacy policy. |
 | `docs/progress.md` | Dated history of each day's work. |
 | `docs/screenshots/` | Desktop and phone screenshots of every screen, refreshed 2026-09-25. |
@@ -97,8 +103,8 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `docs/decisions/` | Controller rulings preserved per batch — **read these before changing a guard or a copy string**. |
 | `README.md` | How to run it, the environment variables, the scheduled sweeps, and the known gaps. |
 | `docker-compose.yml` | Local Postgres. |
-| `backend/` | Kotlin + Spring Boot. 285 tests on `master`, 404 on `growth-features`; JaCoCo gate at 0.80 lines wired into `check`. |
-| `frontend/` | React + TypeScript + Vite + MUI (on the branches). 156 tests on `master`, 263 on `growth-features`; Vitest coverage gate at 80 on four metrics. |
+| `backend/` | Kotlin + Spring Boot. 285 tests on `master`, 430 on `growth-features`; JaCoCo gate at 0.80 lines wired into `check`. |
+| `frontend/` | React + TypeScript + Vite + MUI (on the branches). 156 tests on `master`, 294 on `growth-features`; Vitest coverage gate at 80 on four metrics. |
 | `docs/STATUS.md` | This file. |
 
 ---

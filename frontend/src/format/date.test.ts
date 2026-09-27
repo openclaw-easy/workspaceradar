@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLongDate, formatShortDate, formatShortDateTime } from "./date";
+import { formatLongDate, formatShortDate, formatShortDateTime, todayIsoDate } from "./date";
 
 describe("formatLongDate", () => {
   it("renders a full day, month name and year", () => {
@@ -32,5 +32,17 @@ describe("formatShortDateTime", () => {
 
   it("does not shift the time across a timezone boundary (pinned to UTC)", () => {
     expect(formatShortDateTime("2026-01-01T00:00:00Z")).toMatch(/00:00/);
+  });
+
+  it("says the time is UTC, so an admin in Berlin does not read 08:00 as their own clock (B23)", () => {
+    expect(formatShortDateTime("2026-09-16T08:00:00Z")).toMatch(/08:00 UTC$/);
+  });
+});
+
+describe("todayIsoDate", () => {
+  it("is the admin's own calendar day, not UTC's (B23)", () => {
+    // 00:30 local time on 30 September: in any zone east of UTC, UTC is still on the 29th.
+    expect(todayIsoDate(new Date(2026, 8, 30, 0, 30))).toBe("2026-09-30");
+    expect(todayIsoDate(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
   });
 });

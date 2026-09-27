@@ -33,7 +33,7 @@ class HttpAiClientTest {
         server.shutdown()
     }
 
-    private fun client() = HttpGoogleWorkspaceClient(
+    private fun client(now: Instant = Instant.parse("2026-09-27T12:00:00Z")) = HttpGoogleWorkspaceClient(
         restClient = RestClient.builder().build(),
         accessToken = { "test-token" },
         customerId = "C123",
@@ -42,6 +42,7 @@ class HttpAiClientTest {
         licensingBaseUrl = server.url("").toString().trimEnd('/'),
         maxAttempts = 3,
         baseBackoffMs = 5L,
+        now = { now },
     )
 
     private fun json(body: String, status: Int = 200) =
@@ -190,5 +191,24 @@ class HttpAiClientTest {
 
         assertThat(result.fetched).describedAs("b would read as 'no activity'").isFalse()
         assertThat(result.byUserEmail).isEmpty()
+    }
+
+    /**
+     * B24: the window ends at the end of today, which is always still ahead. Google documents
+     * only that startTime must precede endTime and now; left out, endTime defaults to the time
+     * of the request -- the same window, with nothing Google could reject.
+     */
+    @Test
+    fun `a window that ends in the future is sent without an endTime`() {
+        server.enqueue(json("""{"items":[]}"""))
+        client(now = end.minusSeconds(3600)).getGeminiActivity(start, end, listOf("a@ex.test"))
+        assertThat(server.takeRequest().path).contains("startTime=").doesNotContain("endTime=")
+    }
+
+    @Test
+    fun `a window that has already ended keeps its endTime`() {
+        server.enqueue(json("""{"items":[]}"""))
+        client(now = end.plusSeconds(1)).getGeminiActivity(start, end, listOf("a@ex.test"))
+        assertThat(server.takeRequest().path).contains("endTime=2026-09-23T00:00:00Z")
     }
 }

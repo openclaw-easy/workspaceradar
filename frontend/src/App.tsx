@@ -86,8 +86,8 @@ function App() {
   // FAILED job, so an always-live link navigates the browser straight to a raw JSON error body
   // (final whole-branch review, important 6). Only the terminal status is needed there, and
   // `useScanPoll` stops the moment it reaches one, so this costs nothing once a scan settles.
-  // `Dashboard` keeps its own poller: it needs the whole `ScanStatusDto` plus every poll error
-  // branch, and it must still work when rendered on its own with no `App` above it.
+  // `Dashboard` is handed this same poll rather than running a second one for the same job
+  // (audit B26); it keeps a poller of its own only for when it is rendered with no `App` above it.
   const scanPoll = useScanPoll(jobId);
 
   useEffect(() => {
@@ -301,6 +301,7 @@ function App() {
             {view === "dashboard" && (
               <Dashboard
                 jobId={jobId}
+                poll={scanPoll}
                 sessionCurrency={state.session.currency}
                 onDeclarePlan={() => setView("settings")}
                 onShowMissedSeats={() => {

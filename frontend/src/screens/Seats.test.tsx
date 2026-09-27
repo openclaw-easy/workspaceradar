@@ -82,6 +82,23 @@ describe("Seats", () => {
     expect(calledUrl).toContain("size=50");
   });
 
+  it("never shows the old filter's rows under the new filter while the new page loads (B25)", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse(200, seatPage({})))
+      .mockImplementationOnce(() => new Promise<Response>(() => {})); // the new filter's page never lands
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText(/show/i), "ACTIVE");
+
+    expect(screen.queryByRole("rowheader", { name: "a.person@example.com" })).toBeNull();
+    expect(screen.getByText("Loading seats…")).toBeVisible();
+  });
+
   it("changes the request when the state filter changes, resetting an already-advanced page back to 0", async () => {
     // Task 23 fix round, Important 2: the first version of this test started at page 0 and
     // never advanced, so it passed identically whether or not `handleStateFilterChange` actually

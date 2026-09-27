@@ -53,6 +53,18 @@ function valueCellOf(label: RegExp): HTMLElement {
 }
 
 describe("Reconciliation", () => {
+  // B27: several renewal dates below are real calendar dates. Against the real clock, a test
+  // written for a future renewal silently starts testing the "has passed" copy once that day
+  // comes. Pinned for the whole file (the passed-renewal block below also pins it, explicitly).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-27T12:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("never renders a null savings figure as a zero amount", () => {
     render(
       <Reconciliation

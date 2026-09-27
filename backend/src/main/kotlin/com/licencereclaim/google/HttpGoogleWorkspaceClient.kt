@@ -40,6 +40,8 @@ class HttpGoogleWorkspaceClient(
     private val licensingBaseUrl: String = DEFAULT_LICENSING_BASE_URL,
     private val maxAttempts: Int = 5,
     private val baseBackoffMs: Long = 250L,
+    /** The clock a future `endTime` is judged against (audit B24); a parameter so tests can fix it. */
+    private val now: () -> Instant = Instant::now,
 ) : GoogleWorkspaceClient {
 
     private val json = ObjectMapper()
@@ -163,6 +165,10 @@ class HttpGoogleWorkspaceClient(
     override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {
         fun unavailable(reason: String) =
             GeminiActivity(emptyMap(), fetched = false, windowStart = start, windowEnd = end, unavailableReason = reason)
+        // A future endTime is never sent (audit B24): the window ends at the end of today, and
+        // Google defaults a missing endTime to the time of the request, which is the same window.
+        val sentEnd = end.takeUnless { it.isAfter(now()) }
+        val endParam = sentEnd?.let { "&endTime=$it" } ?: ""
         return try {
             val byUser = mutableMapOf<String, GeminiUserActivity>()
             for (email in userEmails.map { it.lowercase() }.distinct()) {
@@ -172,11 +178,11 @@ class HttpGoogleWorkspaceClient(
                 while (true) {
                     val url = buildString {
                         append("$adminBaseUrl/admin/reports/v1/activity/users/${queryValue(email)}/applications/gemini_in_workspace_apps")
-                        append("?startTime=$start&endTime=$end&maxResults=1000")
+                        append("?startTime=$start$endParam&maxResults=1000")
                         if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
                     }
                     val requestParams = requestParamsOf(
-                        "userKey" to email, "startTime" to start.toString(), "endTime" to end.toString(), "pageToken" to pageToken,
+                        "userKey" to email, "startTime" to start.toString(), "endTime" to sentEnd?.toString(), "pageToken" to pageToken,
                     )
                     // Any page that cannot be read makes the WHOLE result unavailable. Returning what
                     // was read so far as "fetched" would turn a partial log into confident "no

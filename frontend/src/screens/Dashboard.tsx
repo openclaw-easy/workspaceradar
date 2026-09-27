@@ -33,7 +33,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchJson, scanJobFrom } from "../api/client";
 import type { Currency, ScanCreatedDto, SavingsDto } from "../api/types";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
-import { useScanPoll } from "../hooks/useScanPoll";
+import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
 import Reconciliation from "./Reconciliation";
 import RenewalPlan from "./RenewalPlan";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
@@ -50,9 +50,15 @@ export interface DashboardProps {
   onDeclarePlan?: () => void;
   /** Threaded straight through to `Reconciliation.onShowMissedSeats`. */
   onShowMissedSeats?: () => void;
+  /**
+   * The caller's own poll of `jobId`, when it already runs one (`App` does, for the other
+   * screens). Given, Dashboard uses it and starts no second poller for the same job (audit B26);
+   * absent, Dashboard polls for itself, so it still works rendered on its own.
+   */
+  poll?: UseScanPollResult;
 }
 
-function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMissedSeats }: DashboardProps) {
+function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMissedSeats, poll: pollProp }: DashboardProps) {
   const [ownJobId, setOwnJobId] = useState<string | null>(null);
   const [creationFailed, setCreationFailed] = useState(false);
   const jobId = jobIdProp ?? ownJobId;
@@ -80,7 +86,8 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
     };
   }, [jobIdProp]);
 
-  const poll = useScanPoll(jobId);
+  const ownPoll = useScanPoll(pollProp ? null : jobId);
+  const poll = pollProp ?? ownPoll;
   const status = poll.data?.status ?? null;
 
   const [savings, setSavings] = useState<SavingsDto | null>(null);

@@ -51,15 +51,21 @@ export function formatLongDate(isoDate: string): string {
   return longDateFormatter.format(parseIsoDate(isoDate));
 }
 
-/** "16 Sept, 08:00" -- for an ISO instant string (`SavingsDto.pricedAt`), not a bare date. */
+/**
+ * "16 Sept, 08:00 UTC" -- for an ISO instant string (`SavingsDto.pricedAt`), not a bare date.
+ * Labelled (audit B23): an admin in Berlin would otherwise read 08:00 as their own 08:00.
+ */
 export function formatShortDateTime(isoInstant: string): string {
-  return shortDateTimeFormatter.format(new Date(isoInstant));
+  return `${shortDateTimeFormatter.format(new Date(isoInstant))} UTC`;
 }
 
 /**
- * Today as a bare `YYYY-MM-DD`, in UTC -- the same zone every other date in this file is pinned
- * to, so it compares directly (as a string) against a wire `LocalDate` like `renewalDate`.
+ * Today as a bare `YYYY-MM-DD` -- the admin's own calendar day, from the browser's clock, so it
+ * compares directly (as a string) against a wire `LocalDate` like `renewalDate`, which is a
+ * calendar date the admin typed. It used to be UTC's day, which between midnight and 02:00 in
+ * Central Europe is still yesterday (audit B23).
  */
-export function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+export function todayIsoDate(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }

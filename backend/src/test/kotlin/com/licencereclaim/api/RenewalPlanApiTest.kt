@@ -15,7 +15,7 @@ import java.util.UUID
 /** `GET /api/v1/scans/{id}/renewal-plan` and its CSV (docs/FEATURES.md, Batch 4 feature 3). */
 class RenewalPlanApiTest : ApiTestBase() {
 
-    private val renewal = LocalDate.now(ZoneOffset.UTC).plusDays(100)
+    private val renewal = LocalDate.now(java.time.ZoneId.of("Europe/Berlin")).plusDays(100)
 
     private fun plan(tenantId: UUID, jobId: UUID): JsonNode = objectMapper.readTree(
         mockMvc.get("/api/v1/scans/$jobId/renewal-plan") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
@@ -41,7 +41,7 @@ class RenewalPlanApiTest : ApiTestBase() {
         assertThat(body["state"].asText()).isEqualTo("READY")
         assertThat(body["renewalDate"].asText()).isEqualTo(renewal.toString())
         assertThat(body["daysToRenewal"].asLong())
-            .isEqualTo(ChronoUnit.DAYS.between(LocalDate.now(ZoneOffset.UTC), renewal))
+            .isEqualTo(ChronoUnit.DAYS.between(LocalDate.now(java.time.ZoneId.of("Europe/Berlin")), renewal))
 
         // No figure that is not already in the savings envelope.
         val envelope = savings(tenantId, jobId)["realisableAtRenewal"]
@@ -83,7 +83,7 @@ class RenewalPlanApiTest : ApiTestBase() {
         val (tenantId, jobId) = annualScan("renewal-nodate", date = null)
         assertThat(plan(tenantId, jobId)["state"].asText()).isEqualTo("NEEDS_RENEWAL_DATE")
 
-        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now(ZoneOffset.UTC).minusDays(3))
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now(java.time.ZoneId.of("Europe/Berlin")).minusDays(3))
         val passed = plan(tenantId, jobId)
         assertThat(passed["state"].asText()).isEqualTo("RENEWAL_PASSED")
         assertThat(passed["seats"]).isEmpty()

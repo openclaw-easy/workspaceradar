@@ -4,6 +4,7 @@ import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.RenewalPlanDto
 import com.licencereclaim.api.dto.RenewalSeatDto
 import com.licencereclaim.api.dto.RenewalViewState
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -21,8 +22,6 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
 import java.nio.charset.StandardCharsets
-import java.time.LocalDate
-import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -40,6 +39,7 @@ class RenewalPlanController(
     private val results: ScanResultRepository,
     private val seats: SeatRepository,
     private val planner: RenewalPlanner,
+    private val calendar: BusinessCalendar,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/renewal-plan")
@@ -99,7 +99,7 @@ class RenewalPlanController(
         }
         val licencesBySeat = results.savingsLines(tenant.id, job.id).groupBy { it.seatId }
         val seatSavings = results.verdicts(tenant.id, job.id).map { SeatSavings(it, licencesBySeat[it.seatId].orEmpty()) }
-        val plan = planner.plan(seatSavings, tenant.planType, tenant.renewalDate, tenant.currency, LocalDate.now(ZoneOffset.UTC))
+        val plan = planner.plan(seatSavings, tenant.planType, tenant.renewalDate, tenant.currency, calendar.today())
         val emails = seats.emails(tenant.id)
         return RenewalPlanDto(
             jobId = job.id,

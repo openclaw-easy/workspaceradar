@@ -160,6 +160,42 @@ describe("App", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("polls a scan once, not once from App and again from the Dashboard (B26)", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "QUEUED",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: null,
+          committedMonthly: null,
+          unpricedSeatCount: null,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    expect(await screen.findByText(/reading your directory/i)).toBeVisible();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const statusCalls = vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/scans/job-1");
+    expect(statusCalls).toHaveLength(1);
+  });
+
   it("signs out without deleting anything, and lands on Connect", async () => {
     // B14: the only way out used to be "Delete all data".
     mockFetchByUrl({

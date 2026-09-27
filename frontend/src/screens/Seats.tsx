@@ -93,7 +93,12 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
   // fetched `ScanStatusDto`.
   const [requestedPage, setRequestedPage] = useState(0);
   const [stateFilter, setStateFilter] = useState<SeatsFilterValue>(initialFilter);
-  const [data, setData] = useState<SeatPageDto | null>(null);
+  // What was loaded, and for which request. `data` is only the page for the CURRENT request:
+  // while another filter's or page's rows are still in flight, the old ones are not shown under
+  // the new heading (audit B25) -- the loading state is, as on first load.
+  const requestKey = `${jobId}|${requestedPage}|${stateFilter}`;
+  const [loaded, setLoaded] = useState<{ key: string; page: SeatPageDto } | null>(null);
+  const data = loaded?.key === requestKey ? loaded.page : null;
   const [error, setError] = useState<SeatsError>(null);
   const [selectedSeatId, setSelectedSeatId] = useState<string | null>(null);
 
@@ -103,11 +108,11 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
     // `setError` is only ever called from inside this async continuation, never synchronously
     // at the top of the effect -- clearing it eagerly on every dependency change would fire a
     // second render before the fetch has even started, for no visible benefit (the "loading"
-    // paragraph below already covers that gap while `data` is stale from a previous page/filter).
+    // paragraph below already covers that gap: `data` is null until this request's page lands).
     fetchJson<SeatPageDto>(buildSeatsUrl(jobId, requestedPage, PAGE_SIZE, stateFilter)).then((result) => {
       if (cancelled) return;
       if (result.kind === "ok" && result.value) {
-        setData(result.value);
+        setLoaded({ key: requestKey, page: result.value });
         setError(null);
         return;
       }
@@ -121,7 +126,7 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
     return () => {
       cancelled = true;
     };
-  }, [jobId, requestedPage, stateFilter]);
+  }, [jobId, requestedPage, stateFilter, requestKey]);
 
   function handleStateFilterChange(next: SeatsFilterValue) {
     setStateFilter(next);

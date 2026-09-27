@@ -68,6 +68,10 @@ data class HistoryDto(
     /** Between the two most recent COMPLETE scans; null with fewer than two. */
     val latestChange: ChangeSetDto?,
     val released: ReleasedSummaryDto,
+    /** Seats whose licence has gone unused since it was first seen (AI insights spec §2.3),
+     *  from the latest COMPLETE scan; 0 when there is none yet. See
+     *  [com.licencereclaim.persistence.ScanResultRepository.neverUsedSeatIds]. */
+    val neverUsedLicenceCount: Int = 0,
 )
 
 /** `PUT /api/v1/tenant/monitoring`. A one-property class is ambiguous to Jackson (it could be a

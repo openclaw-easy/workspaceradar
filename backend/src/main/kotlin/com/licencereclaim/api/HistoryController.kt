@@ -9,6 +9,7 @@ import com.licencereclaim.api.dto.ReleasedSummaryDto
 import com.licencereclaim.api.dto.SeatRefDto
 import com.licencereclaim.history.ReleasedLicence
 import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.HistoryService
@@ -30,6 +31,7 @@ class HistoryController(
     private val seats: SeatRepository,
     private val history: HistoryService,
     private val scheduler: MonitoringScheduler,
+    private val results: ScanResultRepository,
 ) {
 
     @GetMapping("/api/v1/history")
@@ -52,6 +54,8 @@ class HistoryController(
 
         val released = h.releasedSinceFirst
         val priced = released.mapNotNull { it.monthlyMinor }
+        val latestCompleted = h.completed.lastOrNull()
+        val neverUsedLicenceCount = latestCompleted?.let { results.neverUsedSeatIds(tenantId, it.id).size } ?: 0
         return ResponseEntity.ok(
             HistoryDto(
                 monitoringEnabled = tenant.monitoringEnabled,
@@ -82,6 +86,7 @@ class HistoryController(
                         .mapValues { (_, rs) -> MoneyDto(rs.sumOf { it.monthlyMinor!! }, tenant.currency) },
                     items = released.map(::dto),
                 ),
+                neverUsedLicenceCount = neverUsedLicenceCount,
             ),
         )
     }

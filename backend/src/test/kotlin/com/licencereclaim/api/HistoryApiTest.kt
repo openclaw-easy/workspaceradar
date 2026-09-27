@@ -144,6 +144,7 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(body["released"]["count"].asInt()).isZero()
         assertThat(body["scans"].single()["jobId"].asText()).isEqualTo(jobId.toString())
         assertThat(body["scans"].single()["trigger"].asText()).isEqualTo("MANUAL")
+        assertThat(body["neverUsedLicenceCount"].asInt()).isZero()
     }
 
     @Test

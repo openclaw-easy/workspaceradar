@@ -194,22 +194,47 @@ no model call.
 
 ### 3.1 Bedrock call
 
-- **Client:** Anthropic's official Java SDK (it works from Kotlin) with its Bedrock backend.
-  - The skill reference names `BedrockMantleBackend` in `com.anthropic.bedrock.backends`.
-    Confirm the exact class and Gradle artifact against the SDK at build time.
-  - Credentials come from the default AWS chain: the task's IAM role in production. No keys
-    in config.
-- **Region:** set by `ai.bedrock.region`, and it must be the EU region the app runs in. On
-  Bedrock, residency comes from the region called. The Claude API's `inference_geo` parameter
-  isn't supported there.
-  - **To verify at build time:** the exact Bedrock model ID or EU inference-profile ID for the
-    chosen model, and that it routes only within the EU.
-- **Model:** `ai.model`, default **Claude Opus 5** for wording quality. Claude Sonnet 5 or Claude
-  Haiku 4.5 are cheaper options, and switching is a config change the user decides.
+*Verified 2026-09-27 against AWS's Opus 5 model card and Anthropic's "Claude in Amazon Bedrock"
+page (sources in §8).*
+
+- **Client:** Anthropic's official Java SDK (it works from Kotlin):
+  - Gradle artifacts `com.anthropic:anthropic-java` and `com.anthropic:anthropic-java-bedrock`,
+    both at the same version (2.65.0 at the time of writing).
+  - Client construction:
+    `AnthropicOkHttpClient.builder().backend(BedrockMantleBackend.fromEnv()).build()`, with
+    `BedrockMantleBackend` from `com.anthropic.bedrock.backends`. This is Anthropic's
+    recommended path for new code, and it sends the same Messages API request body as the
+    first-party API.
+  - Credentials come from the standard AWS chain, which includes the ECS task role. No keys in
+    config.
+- **Endpoint and region: `bedrock-mantle` in `eu-west-1` (Ireland), in-region.**
+  - Endpoint: `https://bedrock-mantle.eu-west-1.api.aws/anthropic/v1/messages`.
+  - For Opus 5, Mantle offers **in-region only** routing, in two EU regions: `eu-west-1` and
+    `eu-north-1`. Every request is processed in that one region, which is a stronger
+    residency statement than a cross-region profile.
+  - The app should be hosted in `eu-west-1` too, so the database and the model sit in one region.
+  - Regional endpoints carry a 10% price premium over the global endpoint, which is
+    negligible at one call per scan. **Never** use the `global.` profile: it routes worldwide.
+  - Alternative, if hosting ends up elsewhere in the EU: `bedrock-runtime` with the EU geo
+    profile `eu.anthropic.claude-opus-5`. It keeps data within EU regions, but it goes through
+    the SDK's older `BedrockBackend` (InvokeModel) path.
+  - Set by `ai.bedrock.region`.
+- **Model:** `ai.model`, default `anthropic.claude-opus-5` (**Claude Opus 5, confirmed by the
+  user 2026-09-27**). Switching to `anthropic.claude-sonnet-5` or `anthropic.claude-haiku-4-5`
+  is a config change.
 - **Request:**
   - one system prompt, fixed and versioned in code (`PROMPT_VERSION`);
   - one user message holding the `BriefFacts` as JSON;
-  - **structured output**, a JSON schema for `{headline, actions:[{id, title, body}]}`;
+  - **one tool, `write_brief`**, whose `input_schema` is `{headline, actions:[{id, title,
+    body}]}`, forced with `tool_choice: {type: "tool", name: "write_brief"}`.
+    - Opus 5 accepts a forced tool choice. Opus 5.5 and Fable 5.1 reject it, so moving to
+      either means switching to `auto` plus a prompt instruction.
+    - **Structured outputs and strict tool use are not supported on Bedrock for Opus 5**
+      (AWS model card, both endpoints; Anthropic's Bedrock page lists them as unsupported).
+      So the schema isn't enforced by the API, and `BriefValidator` does all the checking
+      (§3.2). It already rejects any mismatch.
+  - Adaptive thinking stays at its default. `stop_reason` is checked before the tool input is
+    read, and a `refusal` or `max_tokens` falls back to the template.
   - `max_tokens` around 2,000.
 
   The system prompt says:
@@ -225,7 +250,8 @@ no model call.
 ### 3.2 Validation (`BriefValidator`)
 
 The model's output is rejected, and the template is used instead, if any of these hold:
-- JSON that doesn't match the schema;
+- no `write_brief` tool call, or a tool input that doesn't match the schema. The API doesn't
+  enforce the schema on Bedrock (§3.1), so this check carries the whole schema guarantee;
 - an action id not in the facts, a missing action, or a duplicate action;
 - any length limit exceeded;
 - **any number in an action's `title` or `body` that is not one of that action's figures.**
@@ -367,9 +393,21 @@ Coverage gates stay at 80% on both builds.
 
 - **`docs/DATA-INVENTORY.md`:** `scan_brief` (no personal data); §4 "Who it goes to" gains
   Amazon Bedrock, receiving aggregate figures only.
-- **`docs/legal/privacy-policy.md` §6 and the DPA Annex 3:** Bedrock as part of AWS, in the same
-  EU region, with aggregate figures only. Whether Bedrock stores or trains on inputs is to be
-  checked against AWS's current terms before that sentence is written.
+- **`docs/legal/privacy-policy.md` §6 and the DPA Annex 3:** Amazon Bedrock as part of AWS, in
+  `eu-west-1`, receiving aggregate figures only. What AWS documents, verified 2026-09-27:
+  - By default, Bedrock does not store model inputs or outputs.
+  - No operators of the service can access model input or output.
+  - Model providers, Anthropic included, have no access to prompts or completions.
+  - The storage exceptions for abuse detection name Claude Fable 5 and 5.1, not Opus 5.
+
+  Wording for the policy: *"The AI summary is generated by Amazon Bedrock in the EU (Ireland)
+  from aggregate figures only. No names or email addresses are sent. Amazon Bedrock does not
+  store the request or use it to train models, and Anthropic, the model's maker, has no access
+  to it."*
+- **Deployment step, recorded in README:** set the Bedrock account data-retention mode in
+  `eu-west-1` to `none` (the `PUT /v1/data_retention` call on the Mantle endpoint). That makes
+  zero retention an enforced setting rather than a default. If Opus 5 ever required retention,
+  requests would fail loudly instead of retaining silently.
 - **`README.md`:** the `ai.*` settings.
 - **`docs/STATUS.md` and `docs/progress.md`**, as usual.
 
@@ -385,12 +423,32 @@ Coverage gates stay at 80% on both builds.
 
 ---
 
-## 8. Open items, resolved at build time rather than assumed
+## 8. Open items: resolved 2026-09-27
 
-1. The exact Anthropic Java SDK artifact and Bedrock backend class. Check against the SDK.
-2. The Bedrock model ID or EU inference-profile ID, and whether it routes only within the EU.
-   Check in the AWS console.
-3. AWS's current statement on Bedrock data retention and training, before the privacy-policy
-   sentence is written.
-4. The final model choice between Opus 5 (the default), Sonnet 5 and Haiku 4.5. It's the user's
-   call, and only a config change.
+1. **SDK:** `com.anthropic:anthropic-java` plus `com.anthropic:anthropic-java-bedrock` (2.65.0),
+   using `BedrockMantleBackend`. Pin whichever version is current at build time, keeping both
+   the same.
+2. **Model and routing:** `anthropic.claude-opus-5` on `bedrock-mantle`, in-region in
+   `eu-west-1`. There's also `eu-north-1`, and the geo profile `eu.anthropic.claude-opus-5` on
+   `bedrock-runtime` as a fallback.
+3. **Data handling:** Bedrock is zero-retention and zero-operator-access by default, and
+   providers have no access. Opus 5 is not among the models retained for abuse detection.
+   This is enforced with account retention mode `none` (§6).
+4. **Model:** Claude Opus 5, confirmed by the user.
+
+**New finding that changed the design:** structured outputs are **not** available for Opus 5 on
+Bedrock. The brief uses a forced tool call instead, and validation is ours (§3.1, §3.2).
+
+**Still to check once an AWS account exists:**
+- one real call from `eu-west-1`;
+- that the account retention mode `none` is accepted with Opus 5;
+- the forced-tool response shape.
+
+Record them in `docs/STATUS.md`.
+
+Sources:
+- AWS, [Claude Opus 5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5.html)
+- Anthropic, [Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock)
+- AWS, [Data protection](https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html),
+  [Data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) and
+  [Abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)

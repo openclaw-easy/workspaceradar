@@ -35,8 +35,8 @@ admin the **exact euro savings** from removing them.
 | DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
 | Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, fonts self-hosted |
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
-| Hosting | **AWS**, EU region (decided 2026-09-27; the exact region is not chosen yet) |
-| AI / LLM | **AWS Bedrock**, called in the same EU region, so AWS stays the only sub-processor for hosting and model inference (decided 2026-09-27; design in progress) |
+| Hosting | **AWS**, EU region; `eu-west-1` (Ireland) recommended so the app and Bedrock share one region (decided 2026-09-27) |
+| AI / LLM | **AWS Bedrock**, Claude Opus 5 (`anthropic.claude-opus-5`) on the `bedrock-mantle` endpoint, in-region in `eu-west-1`; AWS stays the only sub-processor (decided 2026-09-27; see the AI insights spec) |
 
 ---
 

@@ -70,15 +70,16 @@ class BriefRepository(
      * when it recorded one, meaning the caller may call the model. The count and the insert run
      * under a per-tenant transaction advisory lock, so two concurrent loads cannot both take the
      * last slot. The transaction commits before this returns: no lock is held across the model call.
+     *
+     * Must not be called inside an outer transaction: it would join it, and the lock would then be
+     * held until that transaction ends, e.g. across the Bedrock call.
      */
     fun tryRecordAttempt(tenantId: UUID, at: Instant, since: Instant, cap: Int): Boolean =
         tx.execute {
             // Two-key form: its lock space is separate from ScanJobRepository's single-key tenant lock.
             jdbc.sql("select pg_advisory_xact_lock(?, hashtext(?))").params(ATTEMPT_LOCK_NAMESPACE, tenantId.toString())
                 .query { _, _ -> Unit }.list()
-            val used = jdbc.sql("select count(*) from brief_ai_attempt where tenant_id = ? and attempted_at >= ?")
-                .params(tenantId, Timestamp.from(since)).query(Int::class.java).single()
-            if (used >= cap) {
+            if (countAttempts(tenantId, since) >= cap) {
                 false
             } else {
                 recordAttempt(tenantId, at)
@@ -90,7 +91,11 @@ class BriefRepository(
         jdbc.sql("insert into brief_ai_attempt (tenant_id, attempted_at) values (?, ?)").params(tenantId, Timestamp.from(at)).update()
     }
 
-    fun attemptsSince(tenantId: UUID, since: Instant): Int =
+    fun attemptsSince(tenantId: UUID, since: Instant): Int = countAttempts(tenantId, since)
+
+    /** The count [tryRecordAttempt] makes once it holds the lock. Open so a test can widen the
+     *  window between the count and the insert, which only the lock closes. */
+    protected fun countAttempts(tenantId: UUID, since: Instant): Int =
         jdbc.sql("select count(*) from brief_ai_attempt where tenant_id = ? and attempted_at >= ?")
             .params(tenantId, Timestamp.from(since)).query(Int::class.java).single()
 

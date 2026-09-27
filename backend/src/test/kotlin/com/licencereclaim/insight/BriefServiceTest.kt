@@ -16,6 +16,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.BrokenBarrierException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -138,13 +139,14 @@ class BriefServiceTest(
 
     @Test fun `two concurrent loads under a cap of one make exactly one model call`() {
         val (tenant, job) = scanned("race")
-        // Holds every cap check until both loads have made one, so a check-then-act cap lets both
-        // through deterministically. An atomic cap never calls this, so the barrier is not hit.
+        // Holds each in-lock count until both loads have counted. Without the advisory lock both
+        // get here, both count zero, and both call the model. With it the second load waits on the
+        // lock, the first times out here and commits, and the second then sees the cap reached.
         val barrier = CyclicBarrier(2)
         val racing = object : BriefRepository(jdbc, mapper, tx) {
-            override fun attemptsSince(tenantId: java.util.UUID, since: Instant): Int {
-                try { barrier.await(2, TimeUnit.SECONDS) } catch (_: TimeoutException) {}
-                return super.attemptsSince(tenantId, since)
+            override fun countAttempts(tenantId: java.util.UUID, since: Instant): Int {
+                try { barrier.await(1, TimeUnit.SECONDS) } catch (_: TimeoutException) {} catch (_: BrokenBarrierException) {}
+                return super.countAttempts(tenantId, since)
             }
         }
         val start = CountDownLatch(1)

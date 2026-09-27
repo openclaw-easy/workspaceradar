@@ -1,10 +1,10 @@
 # Project Status — pick-up notes
 
 **Last worked:** 2026-09-27 · **Next session starts at:** §0 Tomorrow, in order
-**State:** V1 on `master`. The MUI frontend is on branch `mui-migration`, and the four growth
-features (AI seats, monitoring/history, renewal planner, account hygiene) are on
-`growth-features`, which was built from it. Both branches are pushed and **neither is merged**:
-merging is your call. Backend 491 tests, frontend 313, both green on `growth-features`.
+**State:** everything is on `master`: the V1, the MUI frontend, the four growth features (AI
+seats, monitoring/history, renewal planner, account hygiene) and the audit fixes. It was
+fast-forwarded on 2026-09-27, and the `mui-migration` and `growth-features` branches were
+deleted. Backend 491 tests, frontend 313, both green.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
@@ -17,15 +17,14 @@ Everything below this section is reference. These steps are the work.
 and [`AUDIT-2026-09-27.md`](AUDIT-2026-09-27.md) §0 says how. Left from it: three live-API
 checks listed in that §0. A dev database must reconnect once, because the token format changed (B16).
 
-0. **Decide what to merge.**
-   - `growth-features` contains `mui-migration`, so merging the first brings both to `master`.
+0. **Merged 2026-09-27.** One check remains from the merge decision:
    - The growth features add one OAuth scope, `admin.reports.audit.readonly` (Gemini activity).
      Google's docs don't classify it. **Check it in the GCP console before launch.** If it is
      restricted, Rule 1 says drop it, and the AI seat view then only lists add-on holders
      (every seat is "not judged").
    - See `FEATURES.md` Batch 4 for what each feature does and its deliberate limits.
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (491 tests on `growth-features`, ~3 min) and
+   `cd backend && ./gradlew check` (491 tests, ~3 min) and
    `cd frontend && npx vitest run` (313 tests). If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
@@ -548,8 +547,6 @@ account or a person.
 - **The three seeded list prices, checked against a real Google invoice.** They're researched,
   not invented (§5d–5e), but a published list price isn't what a given customer pays.
   Enterprise and Frontline have no published price at all and stay `UNPRICED`.
-- **Merge, or not.** `growth-features` (which contains `mui-migration`) is pushed but not merged
-  into `master`.
 - **Classify `admin.reports.audit.readonly` in the GCP console.** If it is restricted, it goes
   (Rule 1), and the AI seats view keeps working with every seat "not judged".
 - **A retention cap for scan history.** With weekly rescans on by default, "until disconnect"

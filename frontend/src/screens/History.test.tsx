@@ -45,6 +45,7 @@ function history(overrides: Partial<HistoryDto>): HistoryDto {
       count: 2,
       monthlyValue: { minorUnits: 1380, currency: "EUR" },
       unpricedCount: 1,
+      byProvenance: {},
       items: [],
     },
     ...overrides,
@@ -102,6 +103,7 @@ describe("History", () => {
             count: 2,
             monthlyValue: { minorUnits: 3580, currency: "EUR" },
             unpricedCount: 0,
+            byProvenance: {},
             items: [
               released({}),
               released({ seatId: "s4", monthlyCost: { minorUnits: 2200, currency: "EUR" }, provenance: "ADMIN_DECLARED" }),
@@ -132,6 +134,7 @@ describe("History", () => {
             count: 1,
             monthlyValue: { minorUnits: 1380, currency: "EUR" },
             unpricedCount: 0,
+            byProvenance: {},
             items: [declared],
           },
         }),
@@ -168,7 +171,7 @@ describe("History", () => {
         history({
           completedScanCount: 1,
           latestChange: null,
-          released: { since: "2026-09-14T08:00:00Z", count: 0, monthlyValue: null, unpricedCount: 0, items: [] },
+          released: { since: "2026-09-14T08:00:00Z", count: 0, monthlyValue: null, unpricedCount: 0, byProvenance: {}, items: [] },
         }),
       ),
     );
@@ -179,7 +182,7 @@ describe("History", () => {
 
   it("says when released licences had no price at all", async () => {
     await renderWith(
-      jsonResponse(200, history({ released: { since: "2026-09-14T08:00:00Z", count: 1, monthlyValue: null, unpricedCount: 1, items: [] } })),
+      jsonResponse(200, history({ released: { since: "2026-09-14T08:00:00Z", count: 1, monthlyValue: null, unpricedCount: 1, byProvenance: {}, items: [] } })),
     );
     expect(screen.getByText(/none of them had a price/i)).toBeVisible();
   });

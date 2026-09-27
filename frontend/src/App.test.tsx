@@ -377,6 +377,9 @@ describe("App", () => {
           degradedVerdictCount: 0,
           pricedAt: "2026-09-16T08:00:00Z",
         }),
+      // Must precede the bare "/api/v1/scans/job-1" prefix below -- mockFetchByUrl matches the
+      // first prefix that fits, and BriefCard fetches this once the dashboard reaches COMPLETE.
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () =>
         jsonResponse(200, {
           jobId: "job-1",
@@ -482,6 +485,7 @@ describe("App", () => {
           ],
         });
       },
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () =>
         jsonResponse(200, {
           jobId: "job-1",
@@ -539,6 +543,7 @@ describe("App", () => {
           planType: "FLEXIBLE", renewalDate: null, page: 0, size: 50, totalCount: 0, seats: [],
         });
       },
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () =>
         jsonResponse(200, {
           jobId: "job-1", status: "COMPLETE", thresholdDays: 90, snapshotDate: "2026-09-16",

@@ -34,6 +34,7 @@ import { fetchJson, scanJobFrom } from "../api/client";
 import type { Currency, ScanCreatedDto, SavingsDto } from "../api/types";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
+import BriefCard from "./BriefCard";
 import Reconciliation from "./Reconciliation";
 import RenewalPlan from "./RenewalPlan";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
@@ -50,6 +51,9 @@ export interface DashboardProps {
   onDeclarePlan?: () => void;
   /** Threaded straight through to `Reconciliation.onShowMissedSeats`. */
   onShowMissedSeats?: () => void;
+  /** Threaded straight through to `BriefCard`'s action links -- `App` binds it to its own `view`
+   *  switch, since there is no router to give a brief action a URL. */
+  onOpenLink?: (view: string, seatsFilter: string | null) => void;
   /**
    * The caller's own poll of `jobId`, when it already runs one (`App` does, for the other
    * screens). Given, Dashboard uses it and starts no second poller for the same job (audit B26);
@@ -58,7 +62,7 @@ export interface DashboardProps {
   poll?: UseScanPollResult;
 }
 
-function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMissedSeats, poll: pollProp }: DashboardProps) {
+function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMissedSeats, onOpenLink, poll: pollProp }: DashboardProps) {
   const [ownJobId, setOwnJobId] = useState<string | null>(null);
   const [creationFailed, setCreationFailed] = useState(false);
   const jobId = jobIdProp ?? ownJobId;
@@ -202,6 +206,9 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
 
   return (
     <DashboardFrame>
+      {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && (
+        <BriefCard jobId={jobId} onOpenLink={onOpenLink} />
+      )}
       <Reconciliation
         committedMonthly={poll.data?.committedMonthly ?? null}
         savings={savings}

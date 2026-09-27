@@ -139,6 +139,9 @@ describe("Dashboard", () => {
     let statusCall = 0;
     mockFetchByUrl({
       "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({})),
+      // Must precede the bare "/api/v1/scans/job-1" prefix below -- mockFetchByUrl matches the
+      // first prefix that fits, and BriefCard fetches this once the dashboard reaches COMPLETE.
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () => {
         statusCall += 1;
         const status = statusCall === 1 ? "ROSTER_READY" : "COMPLETE";
@@ -180,6 +183,7 @@ describe("Dashboard", () => {
 
     mockFetchByUrl({
       "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({})),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () =>
         jsonResponse(
           200,
@@ -203,6 +207,7 @@ describe("Dashboard", () => {
     mockFetchByUrl({
       "/api/v1/scans/job-1/savings": () =>
         jsonResponse(200, savingsDto({ status: "PARTIAL", degradedVerdictCount: 12 })),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () =>
         jsonResponse(
           200,
@@ -432,6 +437,7 @@ describe("Dashboard", () => {
         }),
       "/api/v1/scans/job-1/savings": () =>
         jsonResponse(200, savingsDto({ planType: "ANNUAL_COMMITMENT", realisableNow: null, realisableAtRenewal: { minorUnits: 91690, currency: "EUR" } })),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
     });
 
@@ -446,6 +452,7 @@ describe("Dashboard", () => {
   it("never asks for a renewal plan on a flexible plan", async () => {
     mockFetchByUrl({
       "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({})),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
       "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
     });
 
@@ -458,5 +465,43 @@ describe("Dashboard", () => {
     expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1/savings");
     expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).not.toContain("/api/v1/scans/job-1/renewal-plan");
     expect(screen.queryByText(/renewal plan|add your renewal date/i)).toBeNull();
+  });
+
+  it("never lets a slow or down Bedrock hold up the rest of the dashboard (review focus 3)", async () => {
+    // BriefCard fetches on its own effect, independent of Reconciliation's savings fetch. A
+    // `/brief` request that never settles -- Bedrock slow or down -- must never block the figures
+    // the admin actually came for; the card itself should sit in its own loading state forever,
+    // not an error, and not a spinner over the whole page.
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/v1/scans/job-1/brief")) {
+        return new Promise<Response>(() => {
+          // Deliberately never resolves.
+        });
+      }
+      if (url.startsWith("/api/v1/scans/job-1/savings")) {
+        return jsonResponse(200, savingsDto({}));
+      }
+      if (url.startsWith("/api/v1/scans/job-1")) {
+        return jsonResponse(
+          200,
+          statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } }),
+        );
+      }
+      throw new Error(`unhandled fetch: ${url}`);
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // Reconciliation rendered its real figures even though `/brief` never settled.
+    expect(screen.getByText(/monthly licence spend/i)).toBeVisible();
+    // The card itself is still (silently) loading -- not an error, not blocking anything else.
+    expect(screen.getByLabelText(/loading this week's actions/i)).toBeInTheDocument();
   });
 });

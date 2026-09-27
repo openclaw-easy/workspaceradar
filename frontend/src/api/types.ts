@@ -332,6 +332,44 @@ export interface AiSeatsDto {
 }
 
 // ---------------------------------------------------------------------------
+// BriefDto.kt (AI insights Phase 1)
+// ---------------------------------------------------------------------------
+
+/** insight/BriefModel.kt: `enum class BriefActionKind`. */
+export type BriefActionKind =
+  | "SUSPENDED_STILL_LICENSED" | "DORMANT_ENABLED" | "UNUSED_AI_ADDONS" | "NEVER_USED_LICENCES"
+  | "AT_RISK_BEFORE_RENEWAL" | "ADMINS_WITHOUT_2SV" | "DECLARE_PLAN" | "PRICE_MISSING" | "SCAN_INCOMPLETE";
+
+/** insight/BriefModel.kt: `enum class FigureProvenance`. */
+export type FigureProvenance = "MEASURED" | "LIST_PRICE_ESTIMATE" | "ADMIN_DECLARED" | "PROJECTION";
+
+/** A computed figure. The card renders these, never numbers parsed from the AI's text (Rule 9). */
+export interface BriefFigure {
+  value: number;
+  unit: "COUNT" | "MONEY_MONTHLY";
+  currency: Currency | null;
+  provenance: FigureProvenance;
+  display: string;
+}
+
+export interface BriefActionDto {
+  id: string;
+  kind: BriefActionKind;
+  title: string;
+  body: string;
+  figures: BriefFigure[];
+  link: { view: string; seatsFilter: string | null } | null;
+}
+
+/** `GET /api/v1/scans/{id}/brief`. */
+export interface BriefDto {
+  jobId: string;
+  writtenBy: "AI" | "TEMPLATE";
+  headline: string;
+  actions: BriefActionDto[];
+}
+
+// ---------------------------------------------------------------------------
 // HistoryDto.kt
 // ---------------------------------------------------------------------------
 

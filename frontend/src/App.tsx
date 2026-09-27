@@ -308,6 +308,16 @@ function App() {
                   setSeatsFilter("MISSED_BY_LAST_LOGIN");
                   setView("seats");
                 }}
+                onOpenLink={(target, seatsFilter) => {
+                  if (target === "seats") {
+                    // `SeatsFilterValue` gains "AT_RISK"/"NEVER_USED" in Task 11. Until then the
+                    // cast compiles, and Seats ignores an unknown filter.
+                    setSeatsFilter((seatsFilter ?? "") as SeatsFilterValue);
+                    setView("seats");
+                  } else if (target === "ai" || target === "security" || target === "settings") {
+                    setView(target);
+                  }
+                }}
               />
             )}
             {view === "seats" && (

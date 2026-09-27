@@ -98,4 +98,14 @@ class ArchitectureTest {
         val offenders = engineSources.filter { "org.springframework" in it.readText() }
         assertThat(offenders).describedAs("Spring annotation in a pure engine").isEmpty()
     }
+
+    @Test
+    fun `only the insight package may use the Anthropic SDK or reach Bedrock`() {
+        val offenders = mainSources.filter { f ->
+            val text = f.readText()
+            (text.contains("com.anthropic") || text.contains("bedrock-mantle") || text.contains("amazonaws.com")) &&
+                !f.path.replace('\\', '/').contains("/com/licencereclaim/insight/")
+        }
+        assertThat(offenders.map { it.path }).isEmpty()
+    }
 }

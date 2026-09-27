@@ -1,0 +1,59 @@
+package com.licencereclaim.insight
+
+import com.anthropic.client.AnthropicClient
+import com.anthropic.core.JsonValue
+import com.anthropic.models.messages.MessageCreateParams
+import com.anthropic.models.messages.Tool
+import com.anthropic.models.messages.ToolChoiceTool
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+
+/** The model's reply, reduced to what the brief needs. Keeps the SDK out of everything else. */
+data class ModelReply(val stopReason: String?, val toolInputJson: String?)
+
+fun interface BriefModelClient { fun complete(system: String, user: String): ModelReply }
+
+class BriefWriteException(message: String) : RuntimeException(message)
+
+/** Writes the brief's wording with Claude on Bedrock. Anything unexpected throws; BriefService falls back. */
+class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter {
+    private val mapper = ObjectMapper().findAndRegisterModules()
+
+    override fun write(facts: BriefFacts): BriefText {
+        val reply = model.complete(BriefPrompt.SYSTEM, BriefPrompt.userMessage(facts))
+        if (reply.stopReason != "tool_use" || reply.toolInputJson == null) throw BriefWriteException("no tool call: ${reply.stopReason}")
+        return try {
+            mapper.readValue<BriefText>(reply.toolInputJson)
+        } catch (e: Exception) {
+            throw BriefWriteException("tool input does not match the schema")
+        }
+    }
+}
+
+/** The only code that talks to Bedrock. Forced tool call: structured outputs aren't available for Opus 5 on Bedrock. */
+class AnthropicBriefModelClient(private val client: AnthropicClient, private val model: String) : BriefModelClient {
+    private val mapper = ObjectMapper()
+
+    override fun complete(system: String, user: String): ModelReply {
+        val properties = Tool.InputSchema.Properties.builder().apply {
+            BriefPrompt.TOOL_SCHEMA.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
+        }.build()
+        val tool = Tool.builder()
+            .name(BriefPrompt.TOOL_NAME)
+            .description("Return the dashboard brief: a headline and one title and body per action id.")
+            .inputSchema(Tool.InputSchema.builder().properties(properties).required(listOf("headline", "actions")).build())
+            .build()
+        val params = MessageCreateParams.builder()
+            .model(model)
+            .maxTokens(2000L)
+            .system(system)
+            .addTool(tool)
+            .toolChoice(ToolChoiceTool.builder().name(BriefPrompt.TOOL_NAME).build())
+            .addUserMessage(user)
+            .build()
+        val message = client.messages().create(params)
+        val toolUse = message.content().firstOrNull { it.isToolUse() }?.asToolUse()
+        val stop = message.stopReason().map { it.toString() }.orElse(null)
+        return ModelReply(stop, toolUse?.let { mapper.writeValueAsString(it._input()) })
+    }
+}

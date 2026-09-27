@@ -21,6 +21,10 @@ dependencies {
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("com.google.auth:google-auth-library-oauth2-http:1.30.1")
+    // AI insights (docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md §3.1): Anthropic's
+    // Java SDK with its Bedrock backend. Only insight/ may use it (ArchitectureTest).
+    implementation("com.anthropic:anthropic-java:2.65.0")
+    implementation("com.anthropic:anthropic-java-bedrock:2.65.0")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.assertj:assertj-core:3.26.3")

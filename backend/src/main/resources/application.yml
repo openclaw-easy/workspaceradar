@@ -63,3 +63,11 @@ licencereclaim:
     client-id: ${GOOGLE_CLIENT_ID:}
     client-secret: ${GOOGLE_CLIENT_SECRET:}
     redirect-uri: ${GOOGLE_REDIRECT_URI}
+
+# AI insights (docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md). Off by default:
+# no AWS client is created. When on, AWS_REGION must be eu-west-1 (AiConfig refuses otherwise).
+ai:
+  enabled: ${AI_ENABLED:false}
+  model: ${AI_MODEL:anthropic.claude-opus-5}
+  timeout: PT8S
+  daily-generations-per-tenant: 20

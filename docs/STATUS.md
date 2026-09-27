@@ -36,6 +36,10 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
   `ai-insights-phase1`** (`./gradlew check`; `npx vitest run --coverage`, 2026-09-27, after the
   final-review fix wave: brief links now open exactly the seats each action counts, the at-risk
   group's money carries its provenance, number words and a "now" headline are rejected).
+- **Backend 599 tests, frontend 341 tests, both green with coverage gates on
+  `ai-insights-followups`** (2026-09-28): the daily AI cap is atomic per tenant and a template
+  never overwrites a same-facts AI brief; with AI off a stored AI brief is not served; the
+  never-used money prices only the never-used (seat, SKU) pairs; singular "none of its licences".
 - **Still to check once an AWS account exists** (spec §8; nothing below can be verified without
   live Bedrock access):
   - one real call from `eu-west-1` with `AI_ENABLED=true`, confirming the brief comes back

@@ -189,4 +189,16 @@ class BriefServiceTest(
         assertThat(repo.find(tenant.id, job.id)!!.createdAt).isEqualTo(stored.createdAt)
         assertThat(calls.get()).isZero()
     }
+
+    @Test fun `with AI turned off a stored AI brief is not served, but kept for when AI returns`() {
+        val (tenant, job) = scanned("turned-off")
+        assertThat(service(goodAi).briefFor(tenant, job).writtenBy).isEqualTo(WrittenBy.AI)
+        val off = service(null).briefFor(tenant, job)
+        assertThat(off.writtenBy).isEqualTo(WrittenBy.TEMPLATE)
+        assertThat(off.text).isEqualTo(TemplateBriefWriter.write(off.facts))
+        assertThat(service(goodAi, enabled = false).briefFor(tenant, job).writtenBy).isEqualTo(WrittenBy.TEMPLATE)
+        assertThat(repo.find(tenant.id, job.id)!!.writtenBy).isEqualTo(WrittenBy.AI)
+        assertThat(service(goodAi).briefFor(tenant, job).text.headline).isEqualTo("AI headline")
+        assertThat(calls.get()).isEqualTo(1)
+    }
 }

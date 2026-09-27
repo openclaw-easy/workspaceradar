@@ -48,8 +48,14 @@ class BriefService(
         val hash = facts.hash()
         val now = clock.instant()
         val stored = repo.find(tenant.id, job.id)
-        val canTryAi = props.enabled && aiWriter != null && facts.actions.isNotEmpty()
+        val aiOn = props.enabled && aiWriter != null
+        val canTryAi = aiOn && facts.actions.isNotEmpty()
         val current = stored?.takeIf { it.factsHash == hash }
+        if (current?.writtenBy == WrittenBy.AI && !aiOn) {
+            // AI turned off: its stored text is not served. The row is left alone, not replaced, so
+            // turning AI back on reuses it while the facts still match.
+            return brief(job, facts, hash, TemplateBriefWriter.write(facts), WrittenBy.TEMPLATE, null, now)
+        }
         if (current != null) {
             // Only a failed or rejected AI attempt sets a retry time. A template stored while AI was
             // off or capped has none, so it is upgraded as soon as AI can run.
@@ -82,15 +88,18 @@ class BriefService(
         tenant: Tenant, job: ScanJob, facts: BriefFacts, hash: String, text: BriefText,
         by: WrittenBy, retryAfter: Instant?, now: Instant,
     ): StoredBrief {
-        val brief = StoredBrief(
+        val brief = brief(job, facts, hash, text, by, retryAfter, now)
+        // Not written only when this template lost to an AI brief for the same facts: serve that one.
+        return if (repo.save(tenant.id, brief)) brief else repo.find(tenant.id, job.id) ?: brief
+    }
+
+    private fun brief(job: ScanJob, facts: BriefFacts, hash: String, text: BriefText, by: WrittenBy, retryAfter: Instant?, now: Instant) =
+        StoredBrief(
             job.id, hash, facts, text, by,
             if (by == WrittenBy.AI) props.model else null,
             if (by == WrittenBy.AI) BriefPrompt.VERSION else null,
             now, retryAfter,
         )
-        // Not written only when this template lost to an AI brief for the same facts: serve that one.
-        return if (repo.save(tenant.id, brief)) brief else repo.find(tenant.id, job.id) ?: brief
-    }
 
     companion object {
         val RETRY_AFTER: Duration = Duration.ofMinutes(15)

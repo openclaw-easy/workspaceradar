@@ -3,6 +3,7 @@ package com.licencereclaim.scan
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.auth.GoogleOAuthService
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
@@ -47,6 +48,7 @@ class RetentionSchedulerTest(
     @Autowired val jobs: ScanJobRepository,
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val briefs: BriefRepository,
 ) : PostgresTestBase() {
 
     /** Spied, never called for real: a test must not revoke a token at the real Google. */
@@ -186,6 +188,17 @@ class RetentionSchedulerTest(
 
         assertThat(referencing).hasSizeGreaterThan(3)
         assertThat(SeatRepository.SEAT_REFERENCES).containsExactlyInAnyOrderElementsOf(referencing)
+    }
+
+    @Test
+    fun `pruneBriefAttempts removes attempts older than 2 days and leaves newer ones`() {
+        val tenant = tenants.create("C-retention-brief", "retention-brief.test")
+        briefs.recordAttempt(tenant.id, now.minus(Duration.ofDays(3)))
+        briefs.recordAttempt(tenant.id, now)
+
+        scheduler.pruneBriefAttempts()
+
+        assertThat(briefs.attemptsSince(tenant.id, Instant.EPOCH)).isEqualTo(1)
     }
 
     @Test

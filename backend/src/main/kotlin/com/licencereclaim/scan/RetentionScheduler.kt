@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.auth.DisconnectService
+import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.SeatRepository
@@ -35,6 +36,7 @@ class RetentionScheduler(
     private val seats: SeatRepository,
     private val tenants: TenantRepository,
     private val disconnect: DisconnectService,
+    private val briefs: BriefRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -73,6 +75,12 @@ class RetentionScheduler(
                 log.warn("could not disconnect abandoned tenant {}", tenantId, e)
             }
         }
+    }
+
+    /** The brief AI-attempt log only feeds the daily cap; two days is plenty. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    fun pruneBriefAttempts() {
+        briefs.pruneAttempts(Instant.now().minus(Duration.ofDays(2)))
     }
 
     companion object {

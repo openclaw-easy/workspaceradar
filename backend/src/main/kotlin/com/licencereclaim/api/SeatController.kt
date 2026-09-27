@@ -218,7 +218,8 @@ class SeatController(
         val verdict = results.verdicts(tenantId, resolvedJobId).firstOrNull { it.seatId == id }
             ?: return ResponseEntity.notFound().build()
 
-        val rowsByDate = results.signalsForSeat(tenantId, id, resolvedJobId).groupBy { it.reportDate }
+        val rows = results.signalsForSeat(tenantId, id, resolvedJobId)
+        val rowsByDate = rows.groupBy { it.reportDate }
         val sampledDatesOldestFirst =
             (job.sampledDates ?: ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays)).sorted()
         val fetchedDatesSet = job.fetchedDates?.toSet() ?: rowsByDate.keys
@@ -230,9 +231,8 @@ class SeatController(
             )
         }
 
-        val latestByApp = results.signalsForSeat(tenantId, id, resolvedJobId)
-            .groupBy { SeatExplainer.appOf(it.signalKey) }
-            .mapValues { (_, rows) -> rows.mapNotNull { it.lastActiveAt }.maxOrNull() }
+        val latestByApp = rows.groupBy { SeatExplainer.appOf(it.signalKey) }
+            .mapValues { (_, appRows) -> appRows.mapNotNull { it.lastActiveAt }.maxOrNull() }
         val why = SeatExplainer.explain(
             SeatExplanationInput(
                 verdict.state, verdict.confidence, verdict.suspended, verdict.lastActivityAt,

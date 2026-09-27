@@ -156,6 +156,19 @@ export interface SeatDto {
    *  backend predicate as that count, so a filtered list of these seats always has exactly as
    *  many rows as the dashboard sentence claims. */
   lastLoginMisleading: boolean;
+  /** Plain-language reason for the verdict, from a template (never AI) -- AI insights spec §2.1. */
+  why: string;
+  /** A projection (AI insights spec §2.2), never a verdict; never part of a savings figure. */
+  atRisk: AtRiskDto | null;
+  /** Licence first seen 30+ days ago on a seat with no recorded activity at all (AI insights
+   *  spec §2.3). */
+  neverUsed: boolean;
+}
+
+/** A projection (AI insights spec §2.2), never a verdict; never part of a savings figure. */
+export interface AtRiskDto {
+  projectedDormantOn: string;
+  beforeRenewal: boolean;
 }
 
 /** Paginated response envelope for `GET /api/v1/scans/{id}/seats`. `page` is 0-based. */
@@ -211,6 +224,8 @@ export interface SeatSignalsDto {
   lastActivityAt: string | null;
   determiningSignal: string | null;
   sampledDates: SampledDateDto[];
+  /** The plain-language "why" behind [state], built with the per-app detail line. */
+  why: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -428,6 +443,9 @@ export interface HistoryDto {
   completedScanCount: number;
   latestChange: ChangeSetDto | null;
   released: ReleasedSummaryDto;
+  /** Seats whose licence has gone unused since it was first seen (AI insights spec §2.3), from
+   *  the latest COMPLETE scan; 0 when there is none yet. */
+  neverUsedLicenceCount: number;
 }
 
 /** `PUT /api/v1/tenant/monitoring` request body. */
@@ -464,6 +482,23 @@ export interface RenewalPlanDto {
   atRenewalTotal: Money | null;
   seats: RenewalSeatDto[];
   listPriceOnAnnualPlan: boolean;
+  /** Seats projected to go unused by the renewal date (AI insights spec §2.2). A projection:
+   *  deliberately NOT part of `atRenewalTotal`. */
+  atRiskBeforeRenewal: AtRiskGroupDto | null;
+}
+
+export interface AtRiskSeatDto {
+  seatId: string;
+  primaryEmail: string;
+  projectedDormantOn: string;
+  monthly: Money | null;
+}
+
+export interface AtRiskGroupDto {
+  seatCount: number;
+  monthlyTotal: Money | null;
+  unpricedLicenceCount: number;
+  seats: AtRiskSeatDto[];
 }
 
 // ---------------------------------------------------------------------------

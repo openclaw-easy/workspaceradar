@@ -39,6 +39,7 @@ function seatSignals(overrides: Partial<SeatSignalsDto>): SeatSignalsDto {
         ],
       },
     ],
+    why: "Dormant: no activity signal in the last 120 days.",
     ...overrides,
   };
 }
@@ -127,6 +128,16 @@ describe("EvidenceDrawer", () => {
     expect(screen.getByText(/18 jul/i)).toBeVisible();
     expect(screen.getByText("gmail:timestamp_last_interaction")).toBeVisible();
     expect(screen.getByText("calendar:timestamp_last_event")).toBeVisible();
+  });
+
+  it("shows the signals' why text as a paragraph under the heading", async () => {
+    mockFetchResponses(seatSignals({ why: "Dormant: no activity signal in the last 120 days." }), jobEvidence({}));
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    expect(await screen.findByText("Dormant: no activity signal in the last 120 days.")).toBeVisible();
   });
 
   it("states which apps the verdict could and could not see", async () => {

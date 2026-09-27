@@ -50,7 +50,7 @@ const PAGE_SIZE = 50;
  * as its own query parameter rather than as a state. Kept in one menu anyway because to an admin
  * it is simply another way of asking "which seats?".
  */
-export type SeatsFilterValue = DormancyState | "" | "MISSED_BY_LAST_LOGIN";
+export type SeatsFilterValue = DormancyState | "" | "MISSED_BY_LAST_LOGIN" | "AT_RISK" | "NEVER_USED";
 
 const FILTER_OPTIONS: Array<{ value: SeatsFilterValue; label: string }> = [
   { value: "", label: "All" },
@@ -58,6 +58,8 @@ const FILTER_OPTIONS: Array<{ value: SeatsFilterValue; label: string }> = [
   { value: "ACTIVE", label: "Active" },
   { value: "UNKNOWN", label: "Unknown" },
   { value: "MISSED_BY_LAST_LOGIN", label: "In use, but not signed in recently" },
+  { value: "AT_RISK", label: "Likely unused by renewal" },
+  { value: "NEVER_USED", label: "Never used" },
 ];
 
 type SeatsError = "unauthenticated" | "notFound" | "scanFailed" | "error" | null;
@@ -66,6 +68,10 @@ function buildSeatsUrl(jobId: string, page: number, size: number, filter: SeatsF
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (filter === "MISSED_BY_LAST_LOGIN") {
     params.set("lastLoginMisleading", "true");
+  } else if (filter === "AT_RISK") {
+    params.set("atRisk", "true");
+  } else if (filter === "NEVER_USED") {
+    params.set("neverUsed", "true");
   } else if (filter !== "") {
     params.set("state", filter);
   }

@@ -145,7 +145,7 @@ function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId
         {seat.primaryEmail}
       </TableCell>
       <TableCell sx={{ color: "text.secondary", ...SECONDARY_COLUMN }}>{seat.orgUnitPath}</TableCell>
-      <TableCell data-state={seat.state}>
+      <TableCell data-state={seat.state} title={seat.why}>
         <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
           <Chip
             label={chip.label}
@@ -162,6 +162,20 @@ function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId
             <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
               {" "}
               · not signed in recently
+            </Typography>
+          )}
+          {seat.atRisk && (
+            // A projection, never a verdict (CLAUDE.md §6 risk 1) -- warning-toned so it reads as
+            // attention-worthy without claiming a saving the plan cannot realise yet.
+            <Typography component="span" variant="caption" sx={{ color: "warning.dark" }}>
+              {" "}
+              · at risk by {formatShortDate(seat.atRisk.projectedDormantOn)}
+            </Typography>
+          )}
+          {seat.neverUsed && (
+            <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
+              {" "}
+              · never used
             </Typography>
           )}
           {seat.suspended && (

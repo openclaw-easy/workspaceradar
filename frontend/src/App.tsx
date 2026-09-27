@@ -310,8 +310,11 @@ function App() {
                 }}
                 onOpenLink={(target, seatsFilter) => {
                   if (target === "seats") {
-                    // `SeatsFilterValue` gains "AT_RISK"/"NEVER_USED" in Task 11. Until then the
-                    // cast compiles, and Seats ignores an unknown filter.
+                    // The brief's `link.seatsFilter` is a bare `string | null` on the wire (it is
+                    // not typed against `SeatsFilterValue` server-side), so the cast is still
+                    // needed even now that `SeatsFilterValue` covers "AT_RISK"/"NEVER_USED"
+                    // (Task 11) as well as every dormancy state. `Seats` ignores any other,
+                    // unrecognised filter value.
                     setSeatsFilter((seatsFilter ?? "") as SeatsFilterValue);
                     setView("seats");
                   } else if (target === "ai" || target === "security" || target === "settings") {

@@ -53,6 +53,9 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
         provenance: "LIST_PRICE_ESTIMATE",
         unpricedSkuCount: 0,
         lastLoginMisleading: false,
+        why: "Dormant: no activity signal in the last 120 days.",
+        atRisk: null,
+        neverUsed: false,
       },
     ],
     ...overrides,
@@ -365,5 +368,51 @@ describe("Seats -- the last-login drill-down", () => {
     // A leftover lastLoginMisleading=true would intersect to zero rows (a divergent seat is
     // ACTIVE by definition) and the admin would see an empty "Dormant" list.
     expect(last.searchParams.has("lastLoginMisleading")).toBe(false);
+  });
+});
+
+describe("Seats -- at-risk and never-used filters (Task 11)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function urlOf(call: number): URL {
+    return new URL(vi.mocked(fetch).mock.calls[call][0] as string, "http://localhost");
+  }
+
+  it("choosing the 'Likely unused by renewal' filter fetches atRisk=true, not a state", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
+    const user = userEvent.setup();
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    await user.selectOptions(screen.getByLabelText("Show"), "AT_RISK");
+
+    const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
+    expect(last.searchParams.get("atRisk")).toBe("true");
+    expect(last.searchParams.has("state")).toBe(false);
+  });
+
+  it("choosing the 'Never used' filter fetches neverUsed=true, not a state", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
+    const user = userEvent.setup();
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    await screen.findByRole("rowheader", { name: "a.person@example.com" });
+
+    await user.selectOptions(screen.getByLabelText("Show"), "NEVER_USED");
+
+    const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
+    expect(last.searchParams.get("neverUsed")).toBe("true");
+    expect(last.searchParams.has("state")).toBe(false);
   });
 });

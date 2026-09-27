@@ -230,6 +230,12 @@ function LatestChange({ history }: { history: HistoryDto }) {
         Comparing {formatShortDate(change.fromStartedAt.slice(0, 10))} with{" "}
         {formatShortDate(change.toStartedAt.slice(0, 10))}.
       </Typography>
+      {history.neverUsedLicenceCount > 0 && (
+        <Typography component="p" variant="body2" sx={{ mb: 1.5 }}>
+          {history.neverUsedLicenceCount} licences bought at least 30 days ago have never been
+          used.
+        </Typography>
+      )}
       {change.thresholdChanged && (
         <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
           These two scans used different inactivity thresholds, so we don't compare who became dormant. Released

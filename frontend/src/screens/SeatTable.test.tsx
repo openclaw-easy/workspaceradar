@@ -34,6 +34,9 @@ function seat(overrides: Partial<SeatDto>): SeatDto {
     provenance: "LIST_PRICE_ESTIMATE",
     unpricedSkuCount: 0,
     lastLoginMisleading: false,
+    why: "Dormant: no activity signal in the last 120 days.",
+    atRisk: null,
+    neverUsed: false,
     ...overrides,
   };
 }
@@ -388,5 +391,39 @@ describe("SeatTable -- the last-login qualifier", () => {
     render(<SeatTable page={page} currency="EUR" />);
 
     expect(document.body.textContent).not.toMatch(/not signed in recently/i);
+  });
+});
+
+describe("SeatTable -- why, at-risk and never-used (Task 11)", () => {
+  it("carries the seat's why text as the status cell's title", () => {
+    const theSeat = seat({ why: "Dormant: no activity signal in the last 120 days." });
+    const page = seatPage({ seats: [theSeat] });
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByTitle(theSeat.why)).toBeInTheDocument();
+  });
+
+  it("shows an at-risk seat's projected date as a qualifier", () => {
+    const page = seatPage({
+      seats: [seat({ atRisk: { projectedDormantOn: "2026-12-01", beforeRenewal: true } })],
+    });
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByText(/· at risk by 1 Dec/)).toBeVisible();
+  });
+
+  it("shows a never-used seat's qualifier", () => {
+    const page = seatPage({ seats: [seat({ neverUsed: true })] });
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByText(/· never used/)).toBeVisible();
+  });
+
+  it("shows neither qualifier for a plain seat", () => {
+    const page = seatPage({ seats: [seat({ atRisk: null, neverUsed: false })] });
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.queryByText(/at risk by/)).toBeNull();
+    expect(screen.queryByText(/never used/)).toBeNull();
   });
 });

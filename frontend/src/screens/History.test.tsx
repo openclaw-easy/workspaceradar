@@ -48,6 +48,7 @@ function history(overrides: Partial<HistoryDto>): HistoryDto {
       byProvenance: {},
       items: [],
     },
+    neverUsedLicenceCount: 0,
     ...overrides,
   };
 }
@@ -91,6 +92,16 @@ describe("History", () => {
     expect(within(screen.getByRole("list", { name: "Became dormant" })).getByText("quiet@example.com")).toBeVisible();
     expect(screen.queryByRole("list", { name: "In use again" })).toBeNull();
     expect(screen.getByText(/comparing 14 sept with 21 sept/i)).toBeVisible();
+  });
+
+  it("says how many licences bought at least 30 days ago have never been used (Task 11)", async () => {
+    await renderWith(jsonResponse(200, history({ neverUsedLicenceCount: 3 })));
+    expect(screen.getByText("3 licences bought at least 30 days ago have never been used.")).toBeVisible();
+  });
+
+  it("says nothing about never-used licences when there are none", async () => {
+    await renderWith(jsonResponse(200, history({ neverUsedLicenceCount: 0 })));
+    expect(screen.queryByText(/never been used/i)).toBeNull();
   });
 
   it("marks list-price release values as estimated, per line and in the running total (Rule 3)", async () => {

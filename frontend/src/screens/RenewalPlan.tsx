@@ -15,7 +15,7 @@
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { Money, RenewalPlanDto, RenewalSeatDto } from "../api/types";
-import { formatLongDate } from "../format/date";
+import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import ProvenanceFigure from "./ProvenanceFigure";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
@@ -172,6 +172,29 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
           )}
         </>
       )}
+
+      {plan.atRiskBeforeRenewal && (
+        // A projection, never a verdict (CLAUDE.md §6 risk 1): its own group, kept out of
+        // `atRenewalTotal` above so the releasable total never counts a seat that isn't dormant
+        // yet.
+        <Box sx={{ mt: 3, pt: 3, borderTop: 1, borderColor: "divider" }}>
+          <Typography variant="h3" component="h3" sx={{ mb: 1 }}>
+            Likely unused by renewal
+          </Typography>
+          <Typography component="p" sx={{ mb: 1.5 }}>
+            {plan.atRiskBeforeRenewal.seatCount} seats are projected to go unused before your
+            renewal ({withCodeOrDash(plan.atRiskBeforeRenewal.monthlyTotal)} a month). This is a
+            projection. Not included in the releasable total.
+          </Typography>
+          <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 0.5 }}>
+            {plan.atRiskBeforeRenewal.seats.map((s) => (
+              <Box component="li" key={s.seatId} sx={{ typography: "body2" }}>
+                {s.primaryEmail} — projected {formatShortDate(s.projectedDormantOn)}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )}
     </Paper>
   );
 }
@@ -216,6 +239,12 @@ function daysPhrase(days: number): string {
 
 function withCode(money: Money): string {
   return `${formatMoney(money)} ${money.currency}`;
+}
+
+/** As `withCode`, but for the at-risk group's total, which can be null when no at-risk seat has
+ *  a price yet -- never rendered as a false zero. */
+function withCodeOrDash(money: Money | null): string {
+  return money ? withCode(money) : "—";
 }
 
 export default RenewalPlan;

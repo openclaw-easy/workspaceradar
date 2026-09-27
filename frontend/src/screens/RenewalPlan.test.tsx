@@ -38,6 +38,7 @@ function plan(overrides: Partial<RenewalPlanDto> = {}): RenewalPlanDto {
       seat(4, { monthlyAtRenewal: null, provenance: null, unpricedLicenceCount: 1, daysInactive: null }),
     ],
     listPriceOnAnnualPlan: true,
+    atRiskBeforeRenewal: null,
     ...overrides,
   };
 }
@@ -202,6 +203,55 @@ describe("RenewalPlan", () => {
   it("says today when the renewal is today", async () => {
     await renderWith(jsonResponse(200, plan({ daysToRenewal: 0 })));
     expect(screen.getByText(/renews on 1 january 2027, today/i)).toBeVisible();
+  });
+
+  it("shows seats projected to go unused before renewal as their own group, excluded from the total (Task 11)", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          atRiskBeforeRenewal: {
+            seatCount: 2,
+            monthlyTotal: { minorUnits: 5060, currency: "EUR" },
+            unpricedLicenceCount: 0,
+            seats: [
+              { seatId: "r1", primaryEmail: "risky1@example.com", projectedDormantOn: "2026-12-01", monthly: { minorUnits: 2530, currency: "EUR" } },
+              { seatId: "r2", primaryEmail: "risky2@example.com", projectedDormantOn: "2026-12-15", monthly: { minorUnits: 2530, currency: "EUR" } },
+            ],
+          },
+        }),
+      ),
+    );
+
+    expect(screen.getByRole("heading", { name: "Likely unused by renewal" })).toBeVisible();
+    expect(screen.getByText(/not included in the releasable total/i)).toBeVisible();
+    expect(screen.getByText(/2 seats are projected to go unused before your renewal/i)).toBeVisible();
+    expect(screen.getByText(/50\.60 EUR a month/)).toBeVisible();
+    expect(screen.getByText(/risky1@example\.com — projected 1 Dec/)).toBeVisible();
+    expect(screen.getByText(/risky2@example\.com — projected 15 Dec/)).toBeVisible();
+  });
+
+  it("shows a dash, never a false zero, when no at-risk seat has a price yet", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          atRiskBeforeRenewal: {
+            seatCount: 1,
+            monthlyTotal: null,
+            unpricedLicenceCount: 1,
+            seats: [{ seatId: "r1", primaryEmail: "risky1@example.com", projectedDormantOn: "2026-12-01", monthly: null }],
+          },
+        }),
+      ),
+    );
+
+    expect(screen.getByText(/1 seats are projected to go unused before your renewal \(— a month\)/)).toBeVisible();
+  });
+
+  it("does not show the at-risk group when there is none", async () => {
+    await renderWith(jsonResponse(200, plan({ atRiskBeforeRenewal: null })));
+    expect(screen.queryByRole("heading", { name: "Likely unused by renewal" })).toBeNull();
   });
 
   it("has no control that releases a licence (Rule 8)", async () => {

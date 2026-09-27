@@ -161,6 +161,11 @@ function EvidenceDrawer({ seatId, jobId, onClose }: EvidenceDrawerProps) {
             {signalsState.value.primaryEmail}
           </Typography>
         )}
+        {signalsState.kind === "ok" && (
+          <Typography component="p" variant="body1" sx={{ mt: 1 }}>
+            {signalsState.value.why}
+          </Typography>
+        )}
       </Box>
 
       <Stack spacing={3} sx={{ p: 3 }}>

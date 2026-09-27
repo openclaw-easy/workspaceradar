@@ -187,10 +187,17 @@ describe("App", () => {
     });
 
     render(<App />);
-    expect(await screen.findByText(/reading your directory/i)).toBeVisible();
+    // Wait for polling to start, not for the loading copy: App renders the same copy while the
+    // POST is in flight and swaps it for the Dashboard's, so a node found by text can be detached
+    // before the next line asserts on it (flaked ~1 run in 3). A doubled poll would fire from the
+    // same commit, so it is already visible here.
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1"),
+    );
     await act(async () => {
       await Promise.resolve();
     });
+    expect(screen.getByText(/reading your directory/i)).toBeVisible();
 
     const statusCalls = vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/scans/job-1");
     expect(statusCalls).toHaveLength(1);

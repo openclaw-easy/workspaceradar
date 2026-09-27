@@ -140,8 +140,8 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
               </>
             ) : (
               <>
-                {plan.seats.length} dormant {plan.seats.length === 1 ? "seat" : "seats"}, but none of their licences
-                has a price yet.
+                {plan.seats.length} dormant {plan.seats.length === 1 ? "seat" : "seats"}, but{" "}
+                {noPriceYet(plan.seats.length)}
               </>
             )}
           </Typography>
@@ -184,6 +184,11 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
   );
 }
 
+/** "none of its licences has" for one seat, "none of their licences have" for several. */
+function noPriceYet(seatCount: number): string {
+  return seatCount === 1 ? "none of its licences has a price yet." : "none of their licences have a price yet.";
+}
+
 /**
  * Seats projected to go unused by renewal. A projection, never a verdict (CLAUDE.md §6 risk 1): its
  * own group, kept out of `atRenewalTotal` above so the releasable total never counts a seat that
@@ -208,7 +213,7 @@ function AtRiskGroup({ group, annualNoteShown }: { group: AtRiskGroupDto; annual
             {" a month)."}
           </>
         ) : (
-          ", and none of their licences has a price yet."
+          `, and ${noPriceYet(n)}`
         )}
         {group.monthlyTotal && unpriced > 0 && ` ${unpriced} more ${unpriced === 1 ? "licence has" : "licences have"} no price.`}{" "}
         This is a projection. Not included in the releasable total.

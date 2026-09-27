@@ -169,7 +169,12 @@ describe("RenewalPlan", () => {
 
   it("says when no dormant seat is priced, without a figure", async () => {
     await renderWith(jsonResponse(200, plan({ atRenewalTotal: null })));
-    expect(screen.getByText(/none of their licences has a price yet/i)).toBeVisible();
+    expect(screen.getByText("4 dormant seats, but none of their licences have a price yet.")).toBeVisible();
+  });
+
+  it("says it in the singular when the one dormant seat is unpriced", async () => {
+    await renderWith(jsonResponse(200, plan({ atRenewalTotal: null, seats: [seat(1, { monthlyAtRenewal: null, provenance: null })] })));
+    expect(screen.getByText("1 dormant seat, but none of its licences has a price yet.")).toBeVisible();
   });
 
   it("asks for a renewal date instead of guessing one", async () => {
@@ -252,10 +257,33 @@ describe("RenewalPlan", () => {
     );
 
     expect(
-      screen.getByText(/1 seat is projected to go unused before your renewal, and none of their licences has a price yet\./),
+      screen.getByText(/1 seat is projected to go unused before your renewal, and none of its licences has a price yet\./),
     ).toBeVisible();
     expect(screen.queryByText(/0\.00/)).toBeNull();
     expect(screen.queryByText(/seats are projected/)).toBeNull();
+  });
+
+  it("says it in the plural when several at-risk seats are unpriced", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        plan({
+          atRiskBeforeRenewal: {
+            seatCount: 3,
+            monthlyTotal: null,
+            unpricedLicenceCount: 3,
+            seats: [1, 2, 3].map((i) => ({
+              seatId: `r${i}`, primaryEmail: `risky${i}@example.com`, projectedDormantOn: "2026-12-01", monthly: null,
+            })),
+            provenance: null,
+          },
+        }),
+      ),
+    );
+
+    expect(
+      screen.getByText(/3 seats are projected to go unused before your renewal, and none of their licences have a price yet\./),
+    ).toBeVisible();
   });
 
   it("marks a list-price at-risk total as estimated, with the annual-plan note, and counts the unpriced licences (Rule 3)", async () => {

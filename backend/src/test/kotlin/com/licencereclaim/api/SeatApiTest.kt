@@ -305,4 +305,47 @@ class SeatApiTest : ApiTestBase() {
         mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
+
+    /** Makes three confident ACTIVE seats last active 45 days before the snapshot, so the test
+     *  never depends on the fixture happening to contain one. */
+    private fun makeAtRisk(tenantId: UUID, jobId: UUID): List<UUID> {
+        val ids = jdbc.sql(
+            """select seat_id from dormancy_verdict where tenant_id = ? and scan_job_id = ?
+               and state = 'ACTIVE' and confidence = 'HIGH' and last_activity_at is not null order by seat_id limit 3""",
+        ).params(tenantId, jobId).query(UUID::class.java).list()
+        // One statement per seat: this codebase deliberately avoids binding array parameters.
+        ids.forEach { seatId ->
+            // "at time zone 'UTC'" pins this to midnight UTC regardless of the session's
+            // TimeZone GUC -- a bare `::timestamp` cast picked up the session's zone (pgjdbc
+            // sets it from the JVM's default, e.g. Europe/Berlin) and silently landed on the
+            // wrong calendar day once converted back through `AtRiskProjector`'s own UTC read.
+            jdbc.sql(
+                """update dormancy_verdict dv
+                   set last_activity_at = ((j.usage_snapshot_date - 45)::timestamp at time zone 'UTC')
+                   from scan_job j where j.id = dv.scan_job_id and dv.scan_job_id = ? and dv.seat_id = ?""",
+            ).params(jobId, seatId).update()
+        }
+        return ids
+    }
+
+    @Test
+    fun `the at-risk filter returns exactly the seats whose row carries an at-risk projection`() {
+        val (tenantId, jobId) = runFixtureScan("at-risk")
+        val made = makeAtRisk(tenantId, jobId)
+        val flagged = allSeats(tenantId, jobId).filter { !it["atRisk"].isNull }.map { UUID.fromString(it["seatId"].asText()) }
+        val filtered = allSeats(tenantId, jobId, "&atRisk=true").map { UUID.fromString(it["seatId"].asText()) }
+
+        assertThat(flagged).describedAs("guard: the test only means something if some seats are at risk").containsAll(made)
+        assertThat(filtered).containsExactlyInAnyOrderElementsOf(flagged)
+    }
+
+    @Test
+    fun `an at-risk row shows the projected date`() {
+        val (tenantId, jobId) = runFixtureScan("at-risk-date")
+        val seatId = makeAtRisk(tenantId, jobId).first()
+        val row = allSeats(tenantId, jobId).first { it["seatId"].asText() == seatId.toString() }
+        val snapshot = jobs.find(tenantId, jobId)!!.usageSnapshotDate!!
+        assertThat(row["atRisk"]["projectedDormantOn"].asText())
+            .isEqualTo(snapshot.minusDays(45).plusDays(FixtureDomain.THRESHOLD_DAYS.toLong()).toString())
+    }
 }

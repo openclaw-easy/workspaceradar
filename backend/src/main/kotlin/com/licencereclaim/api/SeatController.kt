@@ -1,13 +1,16 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.AtRiskDto
 import com.licencereclaim.api.dto.JobEvidenceDto
 import com.licencereclaim.api.dto.SampledDateDto
 import com.licencereclaim.api.dto.SeatPageDto
 import com.licencereclaim.api.dto.SeatSignalsDto
 import com.licencereclaim.api.dto.SignalDto
 import com.licencereclaim.api.dto.toDto
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.insight.AtRiskProjector
 import com.licencereclaim.insight.SeatExplainer
 import com.licencereclaim.insight.SeatExplanationInput
 import com.licencereclaim.persistence.EvidenceRepository
@@ -37,6 +40,7 @@ class SeatController(
     private val results: ScanResultRepository,
     private val seats: SeatRepository,
     private val evidence: EvidenceRepository,
+    private val calendar: BusinessCalendar,
 ) {
 
     /**
@@ -55,6 +59,7 @@ class SeatController(
         @PathVariable id: UUID,
         @RequestParam(required = false) state: DormancyState?,
         @RequestParam(defaultValue = "false") lastLoginMisleading: Boolean,
+        @RequestParam(defaultValue = "false") atRisk: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
         session: HttpSession,
@@ -66,11 +71,13 @@ class SeatController(
 
         val pageNumber = normalizedPage(page)
         val pageSize = normalizedSize(size)
-        val total = results.seatRowCount(tenantId, job.id, state, lastLoginMisleadingOnly = lastLoginMisleading)
+        val total = results.seatRowCount(
+            tenantId, job.id, state, lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk,
+        )
         val rows = results.seatRows(
             tenantId, job.id, state,
             limit = pageSize, offset = pageNumber * pageSize,
-            lastLoginMisleadingOnly = lastLoginMisleading,
+            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk,
         )
         val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }
 
@@ -85,7 +92,13 @@ class SeatController(
                 page = pageNumber,
                 size = pageSize,
                 totalCount = total,
-                seats = rows.map { it.toDto(tenant.currency) },
+                seats = rows.map { row ->
+                    val projection = AtRiskProjector.project(
+                        row.state, row.confidence, row.lastActivityAt, job.thresholdDays,
+                        job.usageSnapshotDate, tenant.renewalDate, calendar.today(),
+                    )
+                    row.toDto(tenant.currency, projection?.let { AtRiskDto(it.projectedDormantOn, it.beforeRenewal) })
+                },
                 archivedSkippedCount = job.archivedSkippedCount ?: 0,
             ),
         )

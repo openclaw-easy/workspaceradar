@@ -50,9 +50,14 @@ data class SeatDto(
     /** The plain-language "why" behind [state] (AI insights spec §2.1) -- a template, never
      *  model-generated, so it carries no provenance tag of its own. */
     val why: String,
+    /** A projection (AI insights spec §2.2), never a verdict; never part of a savings figure. */
+    val atRisk: AtRiskDto?,
 )
 
-fun SeatRow.toDto(currency: Currency) = SeatDto(
+/** A projection (AI insights spec §2.2), never a verdict; never part of a savings figure. */
+data class AtRiskDto(val projectedDormantOn: LocalDate, val beforeRenewal: Boolean)
+
+fun SeatRow.toDto(currency: Currency, atRisk: AtRiskDto?) = SeatDto(
     seatId = seatId,
     primaryEmail = primaryEmail,
     orgUnitPath = orgUnitPath,
@@ -69,6 +74,7 @@ fun SeatRow.toDto(currency: Currency) = SeatDto(
     why = SeatExplainer.explain(
         SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading),
     ),
+    atRisk = atRisk,
 )
 
 /**

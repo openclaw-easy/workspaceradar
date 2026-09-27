@@ -461,9 +461,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         limit: Int,
         offset: Int,
         lastLoginMisleadingOnly: Boolean = false,
+        atRiskOnly: Boolean = false,
     ): List<SeatRow> {
         val whereState = if (state != null) " and dv.state = ?" else ""
         val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
+        val whereAtRisk = if (atRiskOnly) " and $AT_RISK" else ""
         val params = buildList {
             add(tenantId)
             add(jobId)
@@ -479,7 +481,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk
                order by s.primary_email, s.id
                limit ? offset ?""",
         ).params(*params.toTypedArray()).query { rs, _ ->
@@ -529,16 +531,18 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         jobId: UUID,
         state: DormancyState?,
         lastLoginMisleadingOnly: Boolean = false,
+        atRiskOnly: Boolean = false,
     ): Int {
         val whereState = if (state != null) " and dv.state = ?" else ""
         val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
+        val whereAtRisk = if (atRiskOnly) " and $AT_RISK" else ""
         val params = if (state != null) arrayOf(tenantId, jobId, state.name) else arrayOf(tenantId, jobId)
         return jdbc.sql(
             """select count(*)
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading""",
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk""",
         ).params(*params).query(Int::class.java).single()
     }
 
@@ -608,6 +612,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                  and j.usage_snapshot_date is not null
                  and (s.last_login_time is null
                       or s.last_login_time < (j.usage_snapshot_date - make_interval(days => dv.threshold_days))))"""
+
+        /** SQL twin of [com.licencereclaim.insight.AtRiskProjector]; agreement is tested in SeatApiTest. */
+        const val AT_RISK = """(dv.state = 'ACTIVE' and dv.confidence = 'HIGH'
+                 and dv.last_activity_at is not null and j.usage_snapshot_date is not null
+                 and (dv.last_activity_at at time zone 'UTC')::date < j.usage_snapshot_date - 30)"""
     }
 }
 

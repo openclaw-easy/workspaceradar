@@ -4,6 +4,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.savings.PlanType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 
 class BriefValidatorTest {
     private val dormant = BriefAction("a1", BriefActionKind.DORMANT_ENABLED, listOf(
@@ -14,6 +15,18 @@ class BriefValidatorTest {
         BriefFigure(2, FigureUnit.COUNT, null, FigureProvenance.MEASURED, "2"),
     ), BriefLink("security"))
     private fun facts(atRenewalOnly: Boolean = false) = BriefFacts(Currency.EUR, PlanType.FLEXIBLE, null, atRenewalOnly, listOf(dormant, admins))
+
+    // -- fixtures for the renewal-date / AT_RISK_BEFORE_RENEWAL cases below --
+    private val renewalDate = LocalDate.of(2026, 10, 15)
+    private val atRisk = BriefAction("a3", BriefActionKind.AT_RISK_BEFORE_RENEWAL, listOf(
+        BriefFigure(3, FigureUnit.COUNT, null, FigureProvenance.PROJECTION, "3"),
+    ), BriefLink("seats", "AT_RISK"))
+    private fun factsWithRenewal(atRenewalOnly: Boolean = true) =
+        BriefFacts(Currency.EUR, PlanType.FLEXIBLE, renewalDate, atRenewalOnly, listOf(dormant, admins, atRisk))
+    private fun textWithRenewal(headline: String, a1: String, a2: String, a3: String) = BriefText(
+        headline,
+        listOf(BriefActionText("a1", "Title", a1), BriefActionText("a2", "Title", a2), BriefActionText("a3", "Title", a3)),
+    )
     private fun text(
         headline: String = "Two things to act on",
         a1: String = "7 inactive seats cost 1,200.00 EUR a month.",
@@ -65,5 +78,54 @@ class BriefValidatorTest {
         assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(a1 = "Release 7 seats now to save 1200 EUR.")))
             .isEqualTo(RejectReason.PROMISES_NOW)
         assertThat(BriefValidator.validate(facts(atRenewalOnly = false), text(a1 = "Release 7 seats now to save 1200 EUR."))).isNull()
+    }
+
+    @Test fun `a renewal date part does not excuse a hallucinated count on a 2SV action`() {
+        val text = textWithRenewal(
+            headline = "Two things to act on",
+            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+            a2 = "15 admins have no 2-step verification.",
+            a3 = "3 seats are likely to go unused by the renewal.",
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(), text)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+    }
+
+    @Test fun `the same date part is accepted on an AT_RISK_BEFORE_RENEWAL action and in the headline`() {
+        val onTheAction = textWithRenewal(
+            headline = "Two things to act on",
+            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+            a2 = "2 admins have no 2-step verification.",
+            a3 = "15 seats are likely to go unused by the renewal on the 15th.",
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(), onTheAction)).isNull()
+
+        val inTheHeadline = textWithRenewal(
+            headline = "Renews on the 15th",
+            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+            a2 = "2 admins have no 2-step verification.",
+            a3 = "3 seats are likely to go unused by the renewal.",
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(), inTheHeadline)).isNull()
+    }
+
+    @Test fun `now is rejected on an at-risk action when savings are realisable at renewal only`() {
+        val text = textWithRenewal(
+            headline = "Two things to act on",
+            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+            a2 = "2 admins have no 2-step verification.",
+            a3 = "Release these 3 seats now before the renewal.",
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(atRenewalOnly = true), text)).isEqualTo(RejectReason.PROMISES_NOW)
+    }
+
+    @Test fun `an over-length title is rejected`() {
+        val text = BriefText(
+            "Two things to act on",
+            listOf(
+                BriefActionText("a1", "x".repeat(81), "7 inactive seats cost 1,200.00 EUR a month."),
+                BriefActionText("a2", "Title", "2 admins have no 2-step verification."),
+            ),
+        )
+        assertThat(BriefValidator.validate(facts(), text)).isEqualTo(RejectReason.TOO_LONG)
     }
 }

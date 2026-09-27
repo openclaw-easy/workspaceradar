@@ -348,4 +348,15 @@ class SeatApiTest : ApiTestBase() {
         assertThat(row["atRisk"]["projectedDormantOn"].asText())
             .isEqualTo(snapshot.minusDays(45).plusDays(FixtureDomain.THRESHOLD_DAYS.toLong()).toString())
     }
+
+    @Test
+    fun `the never-used filter and row flag agree`() {
+        val (tenantId, _) = runFixtureScan("never-used-api")
+        jobs.backdateStartedAt(jobs.latest(tenantId)!!.id, java.time.Instant.now().minus(java.time.Duration.ofDays(31)))
+        val latest = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY).id
+        val flagged = allSeats(tenantId, latest).filter { it["neverUsed"].asBoolean() }.map { it["seatId"].asText() }
+        val filtered = allSeats(tenantId, latest, "&neverUsed=true").map { it["seatId"].asText() }
+        assertThat(flagged).hasSize(3)
+        assertThat(filtered).containsExactlyInAnyOrderElementsOf(flagged)
+    }
 }

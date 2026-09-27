@@ -428,6 +428,16 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         jdbc.sql("select scan_job_id from dormancy_verdict where tenant_id = ? and seat_id = ? and scan_job_id = ?")
             .params(tenantId, seatId, jobId).query(UUID::class.java).optional().orElse(null)
 
+    /** Seats whose licence has gone unused since it was first seen (AI insights spec §2.3) --
+     *  see [NEVER_USED]'s own KDoc for the predicate. */
+    fun neverUsedSeatIds(tenantId: UUID, jobId: UUID): Set<UUID> =
+        jdbc.sql(
+            """select dv.seat_id from dormancy_verdict dv
+               join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
+               join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ? and $NEVER_USED""",
+        ).params(tenantId, jobId).query(UUID::class.java).set()
+
     fun latestJobIdForSeat(tenantId: UUID, seatId: UUID): UUID? =
         jdbc.sql(
             """select dv.scan_job_id
@@ -462,10 +472,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         offset: Int,
         lastLoginMisleadingOnly: Boolean = false,
         atRiskOnly: Boolean = false,
+        neverUsedOnly: Boolean = false,
     ): List<SeatRow> {
         val whereState = if (state != null) " and dv.state = ?" else ""
         val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
         val whereAtRisk = if (atRiskOnly) " and $AT_RISK" else ""
+        val whereNeverUsed = if (neverUsedOnly) " and $NEVER_USED" else ""
         val params = buildList {
             add(tenantId)
             add(jobId)
@@ -477,11 +489,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             """select s.id as seat_id, s.primary_email, s.org_unit_path,
                       dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at,
                       dv.determining_signal,
-                      coalesce($LAST_LOGIN_MISLEADING, false) as last_login_misleading
+                      coalesce($LAST_LOGIN_MISLEADING, false) as last_login_misleading,
+                      coalesce($NEVER_USED, false) as never_used
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk$whereNeverUsed
                order by s.primary_email, s.id
                limit ? offset ?""",
         ).params(*params.toTypedArray()).query { rs, _ ->
@@ -496,6 +509,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 lastActivityAt = rs.getTimestamp("last_activity_at")?.toInstant(),
                 determiningSignal = rs.getString("determining_signal"),
                 lastLoginMisleading = rs.getBoolean("last_login_misleading"),
+                neverUsed = rs.getBoolean("never_used"),
             )
         }.list()
         if (base.isEmpty()) return emptyList()
@@ -522,6 +536,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 // provenance above being null for that case: 0, not a fabricated signal.
                 unpricedSkuCount = savings?.unpricedCount ?: 0,
                 lastLoginMisleading = row.lastLoginMisleading,
+                neverUsed = row.neverUsed,
             )
         }
     }
@@ -532,17 +547,19 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         state: DormancyState?,
         lastLoginMisleadingOnly: Boolean = false,
         atRiskOnly: Boolean = false,
+        neverUsedOnly: Boolean = false,
     ): Int {
         val whereState = if (state != null) " and dv.state = ?" else ""
         val whereMisleading = if (lastLoginMisleadingOnly) " and $LAST_LOGIN_MISLEADING" else ""
         val whereAtRisk = if (atRiskOnly) " and $AT_RISK" else ""
+        val whereNeverUsed = if (neverUsedOnly) " and $NEVER_USED" else ""
         val params = if (state != null) arrayOf(tenantId, jobId, state.name) else arrayOf(tenantId, jobId)
         return jdbc.sql(
             """select count(*)
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
-               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk""",
+               where dv.tenant_id = ? and dv.scan_job_id = ?$whereState$whereMisleading$whereAtRisk$whereNeverUsed""",
         ).params(*params).query(Int::class.java).single()
     }
 
@@ -550,7 +567,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
         val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
         val daysInactive: Int?, val lastActivityAt: Instant?, val determiningSignal: String?,
-        val lastLoginMisleading: Boolean,
+        val lastLoginMisleading: Boolean, val neverUsed: Boolean,
     )
 
     /**
@@ -617,6 +634,17 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         const val AT_RISK = """(dv.state = 'ACTIVE' and dv.confidence = 'HIGH'
                  and dv.last_activity_at is not null and j.usage_snapshot_date is not null
                  and (dv.last_activity_at at time zone 'UTC')::date < j.usage_snapshot_date - 30)"""
+
+        /** Never-used licences (AI insights spec §2.3), over aliases dv, s, j. ACTIVE only: a
+         *  DORMANT seat is already counted as dormant, and would otherwise be counted twice. */
+        const val NEVER_USED = """(dv.state = 'ACTIVE' and not dv.suspended and dv.last_activity_at is null
+                 and not exists (select 1 from seat_activity a
+                                 where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null)
+                 and exists (select 1 from seat_licence sl
+                             where sl.scan_job_id = dv.scan_job_id and sl.seat_id = dv.seat_id
+                               and (select min(j2.started_at) from seat_licence sl2 join scan_job j2 on j2.id = sl2.scan_job_id
+                                    where sl2.tenant_id = dv.tenant_id and sl2.seat_id = sl.seat_id and sl2.sku_id = sl.sku_id)
+                                   <= j.started_at - interval '30 days'))"""
     }
 }
 
@@ -637,6 +665,8 @@ data class SeatRow(
     /** True when this seat is one [ScanResultRepository.lastLoginMisleadingCount] counts --
      *  computed by the same shared predicate, never re-derived. */
     val lastLoginMisleading: Boolean,
+    /** [ScanResultRepository.NEVER_USED]. */
+    val neverUsed: Boolean,
 )
 
 /** One `seat_activity` row, as [ScanResultRepository.signalsForSeat] reads it back. [lastActiveAt]

@@ -60,6 +60,7 @@ class SeatController(
         @RequestParam(required = false) state: DormancyState?,
         @RequestParam(defaultValue = "false") lastLoginMisleading: Boolean,
         @RequestParam(defaultValue = "false") atRisk: Boolean,
+        @RequestParam(defaultValue = "false") neverUsed: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
         session: HttpSession,
@@ -72,12 +73,13 @@ class SeatController(
         val pageNumber = normalizedPage(page)
         val pageSize = normalizedSize(size)
         val total = results.seatRowCount(
-            tenantId, job.id, state, lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk,
+            tenantId, job.id, state,
+            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
         )
         val rows = results.seatRows(
             tenantId, job.id, state,
             limit = pageSize, offset = pageNumber * pageSize,
-            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk,
+            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
         )
         val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }
 

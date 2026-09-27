@@ -52,6 +52,8 @@ data class SeatDto(
     val why: String,
     /** A projection (AI insights spec §2.2), never a verdict; never part of a savings figure. */
     val atRisk: AtRiskDto?,
+    /** [SeatRow.neverUsed] -- AI insights spec §2.3. */
+    val neverUsed: Boolean,
 )
 
 /** A projection (AI insights spec §2.2), never a verdict; never part of a savings figure. */
@@ -75,6 +77,7 @@ fun SeatRow.toDto(currency: Currency, atRisk: AtRiskDto?) = SeatDto(
         SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading),
     ),
     atRisk = atRisk,
+    neverUsed = neverUsed,
 )
 
 /**

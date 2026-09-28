@@ -11,47 +11,35 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
 
 ## 0. Tomorrow, in order
 
-**AI insights Phase 1 is BUILT, all 12 tasks, on branch `ai-insights-phase1`, not merged to
-`master`.** Merging and pushing are the user's decision, not made here.
-- Spec: `docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`.
-- Plan: `docs/superpowers/plans/2026-09-27-ai-insights-phase1.md`.
-- **Done and reviewed:**
-  - Task 1, the per-seat "why";
-  - Task 2, at-risk projection, filter and flag;
-  - Task 3, never-used licences;
-  - Task 4, pricing for active seats and the renewal planner's at-risk group;
-  - Task 5, the brief facts builder;
-  - Task 6, the template brief writer and the number-by-number validator;
-  - Task 7, stored briefs, the AI-attempt daily cap, and the brief service with template
-    fallback;
-  - Task 8, the Bedrock brief writer (forced tool call), the `eu-west-1` region guards, and the
-    prompt-version-in-hash regeneration trigger;
-  - Task 9, the brief endpoint and the History never-used count;
-  - Task 10, the dashboard brief card (figures from facts, the AI label follows `writtenBy`);
-  - Task 11, the why tooltip, at-risk and never-used flags and filters, the renewal group, and
-    the History line;
-  - Task 12 (this task), docs — README, `docs/DATA-INVENTORY.md`, the legal drafts, this file
-    and `progress.md` — plus the full verification run below.
-- **Backend 593 tests, frontend 339 tests, both green with coverage gates on
-  `ai-insights-phase1`** (`./gradlew check`; `npx vitest run --coverage`, 2026-09-27, after the
-  final-review fix wave: brief links now open exactly the seats each action counts, the at-risk
-  group's money carries its provenance, number words and a "now" headline are rejected).
-- **Backend 599 tests, frontend 341 tests, both green with coverage gates on
-  `ai-insights-followups`** (2026-09-28): the daily AI cap is atomic per tenant and a template
-  never overwrites a same-facts AI brief; with AI off a stored AI brief is not served; the
-  never-used money prices only the never-used (seat, SKU) pairs; singular "none of its licences".
-- **Still to check once an AWS account exists** (spec §8; nothing below can be verified without
-  live Bedrock access):
-  - one real call from `eu-west-1` with `AI_ENABLED=true`, confirming the brief comes back
-    `writtenBy: AI`;
-  - that account retention mode `none` is accepted for Opus 5;
-  - the forced-tool response shape (`stop_reason` is `tool_use`, and the tool input parses).
-- **Flagged for the final review, unresolved:**
-  - the History screen's never-used count only appears once a **second** scan exists to compare
-    against; the dashboard brief's own never-used figure has no such gate and can show a count
-    from the **first** scan alone. The two surfaces read the same underlying data on different
-    conditions — worth reconciling before this ships.
+**Nothing is left to implement.** As of 2026-09-28, `master` (`e1989a2`, pushed) holds everything:
+the V1, the growth features, retention, and **AI insights Phase 1**, including its final-review fixes
+and four follow-up fixes. It is the only branch. What remains is in §7 and needs you, not code.
 
+- **Tests on `master`:** backend **599**, frontend **341**, both green with the 80% coverage gates
+  (`./gradlew check --rerun-tasks`; `npx vitest run --coverage`, 2026-09-28).
+- **AI insights Phase 1** ([spec](superpowers/specs/2026-09-27-ai-insights-phase1-design.md),
+  [plan](superpowers/plans/2026-09-27-ai-insights-phase1.md)):
+  - per-seat "why", at-risk projection, never-used licences priced per (seat, SKU), and the
+    renewal planner's at-risk group, whose money carries its provenance;
+  - the dashboard action brief. Its facts and figures always come from code. Bedrock (Claude
+    Opus 5, pinned to `eu-west-1`) only writes the wording, which a validator checks number by
+    number. Any failure shows the template;
+  - brief links open lists whose row count equals the action's count;
+  - the daily AI cap is atomic per tenant;
+  - with `AI_ENABLED=false`, only the template is ever shown.
+- **Never verified live:** no Bedrock call has run (no AWS account yet), and no Google OAuth round
+  trip has run (no test domain yet). Once an AWS account exists (spec §8):
+  - make one real call from `eu-west-1` with `AI_ENABLED=true`, and confirm the brief comes back
+    `writtenBy: AI`;
+  - check that account retention mode `none` is accepted for Opus 5;
+  - check the forced-tool response shape: `stop_reason` is `tool_use`, and the tool input parses;
+  - check that AWS credential lookup on ECS stays within the 8 s AI timeout.
+- **Known and accepted:**
+  - The History screen's never-used line only appears once a second scan exists. It lives in the
+    latest-change panel, as the spec says, and the dashboard brief shows the same seats from the
+    first scan.
+  - About 23 minor review findings were deferred, mostly missing edge-case tests. None blocks
+    launch or changes a figure.
 
 Everything below this section is reference. These steps are the work.
 
@@ -66,8 +54,8 @@ checks listed in that §0. A dev database must reconnect once, because the token
      (every seat is "not judged").
    - See `FEATURES.md` Batch 4 for what each feature does and its deliberate limits.
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (499 tests, ~3 min) and
-   `cd frontend && npx vitest run` (313 tests). If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` (599 tests, ~3 min) and
+   `cd frontend && npx vitest run` (341 tests). If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
 2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
    not by effort: `sku_price` seed data → a Workspace
@@ -575,7 +563,7 @@ record a decision that will look wrong until you read the reason.
 
 ## 7. Still open — needs you, not code
 
-Current as of 2026-09-27. Everything that can be built has been. What's below needs a decision, an
+Current as of 2026-09-28. Everything that can be built has been. What's below needs a decision, an
 account or a person.
 
 - **Terms of service, Privacy policy, Support: three URLs Google requires for any Marketplace
@@ -611,10 +599,9 @@ account or a person.
 - **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.
-- **An AI insights Phase 1 point surfaced during Task 12 review, unresolved:** the History
-  screen's never-used line only appears once a second scan exists (it lives inside
-  `LatestChange`, which needs a from/to pair); the dashboard brief's never-used figure has no
-  such gate and can show a count from the first scan alone.
+- **An AWS account in `eu-west-1`**, for AI insights: grant the task role Bedrock access, set
+  zero data retention, then `AI_ENABLED=true` (README "Deploying AI insights"), and run the live
+  checks in §0. Until then the dashboard brief is the template, which is complete on its own.
 
 ---
 

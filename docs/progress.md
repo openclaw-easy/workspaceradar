@@ -5,6 +5,47 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-28 (sixth session): AI insights Phase 1 merged, and four follow-up fixes
+
+**Tests:** backend 582 → **599**, frontend 331 → **341**, on `master`. Both
+`./gradlew check --rerun-tasks` and `npx vitest run --coverage` green, and the coverage gates held
+at 80%.
+
+- **Final whole-branch review of AI insights Phase 1.** It found five issues, all fixed in one
+  wave (`dcd786c`):
+  - the brief headline was not checked for "save now" promises on renewal-locked plans;
+  - the renewal planner's at-risk money had no provenance tag (Rule 3), and the unpriced count
+    was hidden;
+  - brief links opened lists that didn't match the action's count. They now match exactly, using
+    new filters `DORMANT_SUSPENDED`, `DORMANT_ENABLED` and `AT_RISK_BEFORE_RENEWAL` (Rule 9);
+  - the evidence panel's "why" never showed the last-login sentence;
+  - numbers written as words got past the validator.
+
+  The same wave fixed:
+  - plural wording at a count of 1;
+  - "seats" instead of "licences" where it is a seat count;
+  - sign-in no longer listed as app usage.
+
+  The prompt version went to `brief-v2`, with a rule to write numbers as digits.
+- **Merged `ai-insights-phase1` to `master` and pushed.** The feature branch was deleted locally
+  and on GitHub.
+- **Four follow-up fixes** (`b46aeba..e1989a2`), from the deferred review findings that could
+  affect behaviour:
+  - the daily AI cap is now atomic per tenant, using a transaction advisory lock around the count
+    and the insert. No lock is held across the Bedrock call. The concurrency test was proven by
+    deleting the lock and watching it fail. A template save never replaces a same-facts AI brief,
+    and a capped tenant no longer re-saves an identical row on every load;
+  - with AI off, a stored AI brief is never served. The template is shown, and the AI row is kept
+    for when AI is turned back on;
+  - never-used money prices only the (seat, SKU) pairs that are themselves never-used, per spec
+    §2.3. The per-seat count and filter are unchanged, so brief links still match;
+  - singular "none of its licences has a price yet".
+- **Left:** about 23 minor findings, mostly missing edge-case tests. Everything else is in
+  STATUS §7 and needs the user: legal placeholders, the scope check in the GCP console, a test
+  domain, an AWS account, invoice-checked prices, and a name and domain.
+
+---
+
 ## 2026-09-27 (fifth session): AI insights Phase 1, Tasks 5–12 (complete)
 
 **Tests:** backend 525 → **582**, frontend 313 → **331**, both on branch

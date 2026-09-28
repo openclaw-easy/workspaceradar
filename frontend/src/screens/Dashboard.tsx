@@ -217,6 +217,16 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
         onDeclarePlan={onDeclarePlan}
         onShowMissedSeats={onShowMissedSeats}
       />
+      {/* The figure, with its qualifiers, for whoever approves the cut -- they never log in
+          (docs/superpowers/specs/2026-09-28-savings-report-pdf-design.md). Only once there is a
+          figure: before dormancy completes the report would have nothing to say. */}
+      {jobId !== null && savings !== null && (
+        <Box sx={{ mt: 1.5 }}>
+          <Button href={`/api/v1/scans/${jobId}/report.pdf`} size="small" variant="outlined">
+            Download report (PDF)
+          </Button>
+        </Box>
+      )}
       {/* Annual-commitment tenants only: the plan for their renewal (docs/FEATURES.md, feature 3). */}
       {jobId !== null && savings?.planType === "ANNUAL_COMMITMENT" && (
         <RenewalPlan jobId={jobId} onDeclarePlan={onDeclarePlan} />

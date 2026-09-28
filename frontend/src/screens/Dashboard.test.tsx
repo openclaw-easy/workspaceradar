@@ -467,6 +467,36 @@ describe("Dashboard", () => {
     expect(screen.queryByText(/renewal plan|add your renewal date/i)).toBeNull();
   });
 
+  it("offers the savings report as a PDF for this scan once the figure has loaded", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({})),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const link = screen.getByRole("link", { name: /download report \(pdf\)/i });
+    expect(link).toHaveAttribute("href", "/api/v1/scans/job-1/report.pdf");
+  });
+
+  it("offers no report before dormancy has produced a figure", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "ROSTER_READY", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/monthly licence spend/i)).toBeVisible();
+    expect(screen.queryByRole("link", { name: /download report/i })).toBeNull();
+  });
+
   it("never lets a slow or down Bedrock hold up the rest of the dashboard (review focus 3)", async () => {
     // BriefCard fetches on its own effect, independent of Reconciliation's savings fetch. A
     // `/brief` request that never settles -- Bedrock slow or down -- must never block the figures

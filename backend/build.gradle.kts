@@ -25,6 +25,10 @@ dependencies {
     // Java SDK with its Bedrock backend. Only insight/ may use it (ArchitectureTest).
     implementation("com.anthropic:anthropic-java:2.65.0")
     implementation("com.anthropic:anthropic-java-bedrock:2.65.0")
+    // Savings report (docs/superpowers/specs/2026-09-28-savings-report-pdf-design.md): XHTML to
+    // PDF on Apache PDFBox 3. LGPL, used unmodified as a library. Tests read the PDF's text back
+    // with the PDFBox it brings in.
+    implementation("io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.1.87")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.assertj:assertj-core:3.26.3")

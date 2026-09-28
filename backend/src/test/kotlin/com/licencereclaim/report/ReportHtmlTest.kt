@@ -1,0 +1,204 @@
+package com.licencereclaim.report
+
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.savings.SavingsSummary
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+import javax.xml.parsers.DocumentBuilderFactory
+
+class ReportHtmlTest {
+
+    private fun eur(minor: Long) = Money(minor, Currency.EUR)
+
+    private fun seat(
+        email: String,
+        cost: Long?,
+        provenance: PriceProvenance? = cost?.let { PriceProvenance.LIST_PRICE_ESTIMATE },
+        suspended: Boolean = false,
+        daysInactive: Int? = 120,
+        neverUsed: Boolean = false,
+        unpriced: Int = 0,
+        orgUnit: String = "/Sales",
+    ) = ReportSeat(
+        primaryEmail = email, orgUnitPath = orgUnit, suspended = suspended, daysInactive = daysInactive,
+        neverUsed = neverUsed, licenceNames = listOf("Business Standard"), monthlyCost = cost?.let(::eur),
+        provenance = provenance, unpricedSkuCount = unpriced,
+    )
+
+    private fun summary(
+        planType: PlanType = PlanType.FLEXIBLE,
+        renewalDate: LocalDate? = null,
+        byProvenance: Map<PriceProvenance, Money> = mapOf(PriceProvenance.LIST_PRICE_ESTIMATE to eur(418_000)),
+        suspended: Int = 0,
+        unknown: Int = 0,
+        unpriced: Int = 0,
+    ) = SavingsSummary(
+        currency = Currency.EUR,
+        realisableNow = if (planType == PlanType.ANNUAL_COMMITMENT) null else eur(418_000),
+        realisableAtRenewal = if (planType == PlanType.FLEXIBLE) null else eur(418_000),
+        renewalDate = renewalDate,
+        planType = planType,
+        dormantSeatCount = 3,
+        unpricedDormantSeatCount = unpriced,
+        suspendedDormantSeatCount = suspended,
+        unknownSeatCount = unknown,
+        activeSeatCount = 9,
+        byProvenance = byProvenance,
+    )
+
+    private fun facts(
+        summary: SavingsSummary = summary(),
+        seats: List<ReportSeat> = listOf(seat("a@example.test", 1360)),
+        status: ScanStatus = ScanStatus.COMPLETE,
+        degraded: Int = 0,
+        lastLoginMisleading: Int = 0,
+        domain: String = "example.test",
+    ) = ReportFacts(
+        primaryDomain = domain,
+        generatedOn = LocalDate.of(2026, 9, 28),
+        jobId = UUID.fromString("00000000-0000-0000-0000-000000000042"),
+        status = status,
+        snapshotDate = LocalDate.of(2026, 9, 25),
+        pricedAt = Instant.parse("2026-09-26T08:00:00Z"),
+        thresholdDays = 60,
+        committedMonthly = eur(1_632_000),
+        summary = summary,
+        degradedVerdictCount = degraded,
+        lastLoginMisleadingCount = lastLoginMisleading,
+        seats = seats,
+    )
+
+    /** The report must be well-formed XHTML: openhtmltopdf refuses anything else. */
+    private fun render(facts: ReportFacts): String {
+        val html = ReportHtml.render(facts)
+        DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(html.byteInputStream())
+        return html
+    }
+
+    /** Text without the stylesheet, tags or entities, whitespace collapsed -- what a reader sees, near enough. */
+    private fun text(html: String) = html
+        .replace(Regex("<style>.*?</style>", RegexOption.DOT_MATCHES_ALL), " ")
+        .replace(Regex("<[^>]+>"), " ")
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+        .replace(Regex("\\s+"), " ")
+
+    @Test
+    fun `a flexible plan shows only the this-month figure`() {
+        val t = text(render(facts(summary(PlanType.FLEXIBLE))))
+        assertThat(t).contains("Releasable this month").doesNotContain("Releasable at renewal")
+        assertThat(t).doesNotContain("if you're on the Flexible plan")
+    }
+
+    @Test
+    fun `an annual plan shows only the at-renewal figure, with its date`() {
+        val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2027, 3, 31)))))
+        assertThat(t).contains("Releasable at renewal (31 March 2027)").doesNotContain("Releasable this month")
+    }
+
+    @Test
+    fun `an unknown plan shows both figures, the this-month one qualified`() {
+        val t = text(render(facts(summary(PlanType.UNKNOWN))))
+        assertThat(t).contains("Releasable this month, if you're on the Flexible plan")
+        assertThat(t).contains("Releasable at renewal (renewal date unknown)")
+    }
+
+    @Test
+    fun `a renewal date in the past is called out rather than shown as upcoming`() {
+        val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2026, 1, 31)))))
+        assertThat(t).contains("the date you gave, 31 January 2026, has passed")
+    }
+
+    @Test
+    fun `money is grouped with two decimals and the currency is stated`() {
+        val t = text(render(facts()))
+        assertThat(t).contains("4,180.00").contains("16,320.00").contains("EUR")
+    }
+
+    @Test
+    fun `list-price figures are marked and the mark is explained`() {
+        val t = text(render(facts()))
+        assertThat(t).contains("4,180.00*")
+        assertThat(t).contains("* Estimated, in whole or in part, from Google's published list price")
+    }
+
+    @Test
+    fun `declared-only figures carry no estimate mark and no footnote`() {
+        val declared = summary(byProvenance = mapOf(PriceProvenance.ADMIN_DECLARED to eur(418_000)))
+        val t = text(render(facts(declared, seats = listOf(seat("a@example.test", 1360, PriceProvenance.ADMIN_DECLARED)))))
+        assertThat(t).doesNotContain("*").contains("from rates you declared")
+    }
+
+    @Test
+    fun `the qualifying notes appear only when their counts are non-zero`() {
+        val quiet = text(render(facts()))
+        assertThat(quiet).doesNotContain("suspended seat").doesNotContain("could not judge")
+            .doesNotContain("could not fully price").doesNotContain("signed in recently")
+            .doesNotContain("incomplete evidence")
+
+        val loud = text(
+            render(
+                facts(
+                    summary(suspended = 1, unknown = 2, unpriced = 3),
+                    status = ScanStatus.PARTIAL, degraded = 4, lastLoginMisleading = 5,
+                ),
+            ),
+        )
+        assertThat(loud).contains("1 of these is a suspended seat, which can still hold a licence")
+        assertThat(loud).contains("2 seats we could not judge, counted as neither dormant nor active")
+        assertThat(loud).contains("3 seats we could not fully price")
+        assertThat(loud).contains("5 seats are in use but have not signed in recently")
+        assertThat(loud).contains("4 seats are judged on incomplete evidence")
+    }
+
+    @Test
+    fun `the method and the no-changes statement are always stated`() {
+        val t = text(render(facts()))
+        assertThat(t).contains("no activity for 60 days")
+        assertThat(t).contains("Google's usage report has no Calendar or Meet activity")
+        assertThat(t).contains("This report changed nothing")
+    }
+
+    @Test
+    fun `seats are listed in the order given, with never-used, suspended and partial pricing spelled out`() {
+        val seats = listOf(
+            seat("big@example.test", 2110),
+            seat("never@example.test", 1360, neverUsed = true, daysInactive = null),
+            seat("susp@example.test", 680, suspended = true, unpriced = 1),
+            seat("none@example.test", null, provenance = PriceProvenance.UNPRICED, unpriced = 1),
+            seat("quiet@example.test", null, provenance = PriceProvenance.UNPRICED, daysInactive = null),
+        )
+        val t = text(render(facts(seats = seats)))
+        assertThat(t.indexOf("big@example.test")).isLessThan(t.indexOf("never@example.test"))
+        assertThat(t.indexOf("never@example.test")).isLessThan(t.indexOf("susp@example.test"))
+        assertThat(t).contains("never used").contains("none recorded")
+        assertThat(t).contains("susp@example.test (suspended)")
+        assertThat(t).contains("list price*, 1 licence not priced")
+        assertThat(t).contains("not priced")
+    }
+
+    @Test
+    fun `tenant-supplied text is escaped, so the document stays well-formed`() {
+        val html = render(facts(seats = listOf(seat("o'brien@example.test", 680, orgUnit = "/R&D <lab>")), domain = "a&b.test"))
+        assertThat(html).contains("/R&amp;D &lt;lab&gt;").contains("a&amp;b.test")
+    }
+
+    @Test
+    fun `with no dormant seats the table is replaced by a sentence`() {
+        val t = text(render(facts(seats = emptyList())))
+        assertThat(t).contains("No seat was dormant in this scan.")
+    }
+
+    @Test
+    fun `the footer identifies the scan on every page`() {
+        val html = render(facts(status = ScanStatus.PARTIAL))
+        assertThat(html).contains("00000000-0000-0000-0000-000000000042").contains("PARTIAL").contains("25 September 2026")
+        assertThat(html).contains("counter(page)").contains("counter(pages)")
+    }
+}

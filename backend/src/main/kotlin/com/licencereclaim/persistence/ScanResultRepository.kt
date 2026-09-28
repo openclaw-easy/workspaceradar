@@ -369,6 +369,15 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      *  stale one. Every recompute replaces the job's entire `savings_line` set (delete-then-
      *  insert -- see [saveSavingsLines]), so every row's `priced_at` -- and therefore this max
      *  -- moves forward on every override, whether or not it touched the seat/SKU in question. */
+    /** Google's own name for every SKU held in this scan, by SKU id -- for surfaces a reader
+     *  outside the app sees (the PDF report), where a bare `1010020028` means nothing. */
+    fun skuNames(tenantId: UUID, jobId: UUID): Map<String, String> =
+        jdbc.sql("select distinct sku_id, sku_name from seat_licence where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId)
+            .query { rs, _ -> rs.getString("sku_id") to rs.getString("sku_name") }
+            .list()
+            .toMap()
+
     fun maxPricedAt(tenantId: UUID, jobId: UUID): Instant? =
         jdbc.sql("select max(priced_at) as max_priced_at from savings_line where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId)

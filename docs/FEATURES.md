@@ -191,6 +191,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
 | 7 | Gmail/Drive content features (sharing audit, DLP) | **RECONSIDERING** | Restricted scopes: annual CASA cost, and GAT's home ground |
 | 8 | Automated licence removal / offboarding | **RECONSIDERING** | Needs write scopes and breaks Rule 8; crowded territory |
 | 9 | Other SaaS platforms (Microsoft 365, Slack, …) | **RECONSIDERING** | A different company; dilutes the Workspace Marketplace position |
+| 10 | Savings report (PDF) | **DONE** 2026-09-28 | The figure, its qualifiers and the named dormant seats, for the approver who never logs in ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md)) |
 
 ### 1. AI seat utilisation — DONE 2026-09-25
 

@@ -1,13 +1,10 @@
 package com.licencereclaim.api
 
 import com.licencereclaim.api.dto.SavingsDto
-import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.persistence.ScanJobRepository
-import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
-import com.licencereclaim.savings.SavingsEngine
-import com.licencereclaim.savings.SeatSavings
+import com.licencereclaim.scan.SavingsReader
 import jakarta.servlet.http.HttpSession
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -18,10 +15,7 @@ import java.util.UUID
 
 /**
  * `GET /api/v1/scans/{id}/savings` -- the headline figure and its provenance breakdown (spec
- * section 10). `savings_line` and `dormancy_verdict` carry only stage 2's rows -- this
- * reconstructs the exact same [com.licencereclaim.savings.SavingsSummary]
- * [com.licencereclaim.scan.DormancyStage] computed at scan time, from the persisted rows,
- * rather than persisting a second, potentially-diverging copy of the summary itself.
+ * section 10). The figure itself is rebuilt by [SavingsReader], which the PDF report shares.
  *
  * Three status branches, none of which is allowed to produce a real-looking zero it does not
  * mean (see [SavingsDto]'s KDoc):
@@ -37,8 +31,7 @@ import java.util.UUID
 class SavingsController(
     private val jobs: ScanJobRepository,
     private val tenants: TenantRepository,
-    private val results: ScanResultRepository,
-    private val savingsEngine: SavingsEngine,
+    private val savingsReader: SavingsReader,
 ) {
 
     @GetMapping("/{id}/savings")
@@ -49,21 +42,12 @@ class SavingsController(
 
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
 
-        val verdicts = results.verdicts(tenantId, id)
-        val degradedCount = verdicts.count { it.confidence == Confidence.DEGRADED }
-
-        if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) {
-            return ResponseEntity.ok(SavingsDto.notYetComputed(job, tenant, degradedCount))
-        }
-
-        val licencesBySeat = results.savingsLines(tenantId, id).groupBy { it.seatId }
-        val seats = verdicts.map { SeatSavings(it, licencesBySeat[it.seatId].orEmpty()) }
-        val summary = savingsEngine.summarise(seats, tenant.planType, tenant.renewalDate, tenant.currency)
-        val pricedAt = results.maxPricedAt(tenantId, id)
-        val lastLoginMisleading = results.lastLoginMisleadingCount(tenantId, id)
+        val reading = savingsReader.read(tenant, job)
+        val summary = reading.summary
+            ?: return ResponseEntity.ok(SavingsDto.notYetComputed(job, tenant, reading.degradedVerdictCount))
 
         return ResponseEntity.ok(
-            SavingsDto.from(job, summary, degradedCount, pricedAt, lastLoginMisleading),
+            SavingsDto.from(job, summary, reading.degradedVerdictCount, reading.pricedAt, reading.lastLoginMisleadingCount),
         )
     }
 }

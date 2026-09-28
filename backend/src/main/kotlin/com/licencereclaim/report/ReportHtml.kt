@@ -1,0 +1,230 @@
+package com.licencereclaim.report
+
+import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.PlanType
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * The savings report as XHTML, for [PdfRenderer]. A pure function of [ReportFacts].
+ *
+ * The wording is the dashboard's own (`Reconciliation.tsx`, `lib/copy.ts`): a forwarded
+ * document must say exactly what the screen says, with every qualifier the screen shows. It
+ * is read by someone who never saw the screen, so a figure that loses its qualifier here
+ * overstates the saving to the person deciding on it (CLAUDE.md Risk 1, Rules 3 and 9).
+ *
+ * The CSS deliberately contains no `*`: that character is the estimate mark, and the tests
+ * check that it appears only where a list price feeds a figure.
+ */
+object ReportHtml {
+
+    private val longDate = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)
+    private val dateTime = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm 'UTC'", Locale.UK)
+
+    /** The same limit the dashboard states (`ACTIVITY_COVERAGE_NOTE` in `lib/copy.ts`). */
+    private const val ACTIVITY_COVERAGE_NOTE =
+        "Activity is read from sign-ins, Gmail, Drive and Chat. Google's usage report has no Calendar or Meet " +
+            "activity, so someone who only joins meetings can look inactive — check before removing their licence."
+
+    fun render(facts: ReportFacts): String {
+        val s = facts.summary
+        val declared = s.byProvenance[PriceProvenance.ADMIN_DECLARED]
+        val listPrice = s.byProvenance[PriceProvenance.LIST_PRICE_ESTIMATE]
+        val estimated = listPrice != null && listPrice.minorUnits > 0
+        val dormantTotal = listOfNotNull(declared, listPrice).reduceOrNull(Money::plus)
+        val totalSeats = s.dormantSeatCount + s.activeSeatCount + s.unknownSeatCount
+
+        val rows = buildString {
+            row("Monthly licence spend", facts.committedMonthly, mark = false, kind = "base")
+            row("Dormant seats (${s.dormantSeatCount} of $totalSeats)", dormantTotal, estimated && dormantTotal != null, "base rule")
+            if (declared != null) row("from rates you declared", declared, mark = false, kind = "sub")
+            if (listPrice != null) row("from list prices", listPrice, mark = true, kind = "sub")
+            if (s.suspendedDormantSeatCount > 0) {
+                val n = s.suspendedDormantSeatCount
+                note("$n of these ${if (n == 1) "is a suspended seat" else "are suspended seats"}, which can still hold a licence")
+            }
+            if (s.unknownSeatCount > 0) {
+                note("${plural(s.unknownSeatCount, "seat")} we could not judge, counted as neither dormant nor active")
+            }
+            if (s.unpricedDormantSeatCount > 0) note("${plural(s.unpricedDormantSeatCount, "seat")} we could not fully price")
+            if (s.planType != PlanType.ANNUAL_COMMITMENT) {
+                val label = if (s.planType == PlanType.UNKNOWN) {
+                    "Releasable this month, if you're on the Flexible plan"
+                } else {
+                    "Releasable this month"
+                }
+                row(label, s.realisableNow, estimated && s.realisableNow != null, "total rule")
+            }
+            if (s.planType != PlanType.FLEXIBLE) {
+                val kind = if (s.planType == PlanType.UNKNOWN) "total" else "total rule"
+                row(atRenewalLabel(s.renewalDate, facts.generatedOn), s.realisableAtRenewal, estimated && s.realisableAtRenewal != null, kind)
+            }
+        }
+
+        val notes = buildString {
+            if (facts.lastLoginMisleadingCount > 0) para("note", lastLoginNote(facts.lastLoginMisleadingCount))
+            if (facts.status == ScanStatus.PARTIAL) para("note warn", degradedNote(facts.degradedVerdictCount))
+            if (estimated) {
+                para("fine", "* Estimated, in whole or in part, from Google's published list price, not a rate you declared.")
+            }
+        }
+
+        val measured = listOfNotNull(
+            facts.snapshotDate?.let { "Measured ${it.format(longDate)}" },
+            facts.pricedAt?.let { "priced ${it.atOffset(ZoneOffset.UTC).format(dateTime)}" },
+        ).joinToString(", ")
+
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en-GB">
+<head>
+<meta charset="UTF-8" />
+<title>Licence savings report — ${esc(facts.primaryDomain)}</title>
+<style>
+${css(facts)}
+</style>
+</head>
+<body>
+<h1>Licence savings report</h1>
+<p class="meta">${esc(facts.primaryDomain)} · generated ${facts.generatedOn.format(longDate)}</p>
+
+<table class="recon">
+<thead><tr><th></th><th class="num">${s.currency}</th></tr></thead>
+<tbody>
+$rows</tbody>
+</table>
+$notes
+<h2>How this was measured</h2>
+<p>A seat counts as dormant when Google's own per-user usage reports show no activity for ${facts.thresholdDays} days. $ACTIVITY_COVERAGE_NOTE</p>
+<p>Each licence is priced by its own product: at the rate you declared where you gave one, otherwise at Google's published list price. ${esc(measured)}.</p>
+
+<h2>What this report does not do</h2>
+<p>This report changed nothing. Removing a licence is done by an administrator, in the Google Admin console.</p>
+
+<h2 class="break">Dormant seats</h2>
+${seatTable(facts)}
+</body>
+</html>
+"""
+    }
+
+    private fun css(facts: ReportFacts): String {
+        val footer = "Scan ${facts.jobId} · ${facts.status}" +
+            (facts.snapshotDate?.let { " · measured ${it.format(longDate)}" } ?: "")
+        return """
+@page { size: A4; margin: 18mm 16mm 20mm 16mm;
+  @bottom-left { content: "$footer"; font-family: 'IBM Plex Sans'; font-size: 7.5pt; color: #666; }
+  @bottom-right { content: "page " counter(page) " of " counter(pages); font-family: 'IBM Plex Sans'; font-size: 7.5pt; color: #666; } }
+body { font-family: 'IBM Plex Sans'; font-size: 9.5pt; color: #1a1a1a; line-height: 1.4; }
+h1 { font-size: 18pt; font-weight: 600; margin: 0 0 2pt 0; }
+h2 { font-size: 11pt; font-weight: 600; margin: 14pt 0 4pt 0; }
+h2.break { page-break-before: always; }
+p { margin: 0 0 6pt 0; }
+p.meta { color: #555; margin-bottom: 12pt; }
+p.note { border-left: 2pt solid #ccc; padding-left: 6pt; }
+p.warn { border-left-color: #c77700; }
+p.fine { font-size: 8pt; color: #555; }
+table { border-collapse: collapse; width: 100%; }
+.recon td, .recon th { padding: 3pt 0; }
+.recon th { text-align: left; color: #555; font-weight: 600; }
+.num { text-align: right; white-space: nowrap; }
+tr.rule td { border-top: 0.6pt solid #999; }
+tr.sub td.label, tr.note td.label { padding-left: 14pt; color: #444; }
+tr.total td { font-weight: 600; font-size: 11pt; }
+.seats { font-size: 8pt; }
+.seats th { text-align: left; border-bottom: 0.6pt solid #999; padding: 3pt 4pt 3pt 0; font-weight: 600; }
+.seats td { border-bottom: 0.3pt solid #ddd; padding: 3pt 4pt 3pt 0; vertical-align: top; }
+.seats tr { page-break-inside: avoid; }
+thead { display: table-header-group; }
+"""
+    }
+
+    private fun seatTable(facts: ReportFacts): String {
+        if (facts.seats.isEmpty()) return "<p>No seat was dormant in this scan.</p>"
+        val body = facts.seats.joinToString("\n") { seat ->
+            val email = esc(seat.primaryEmail) + if (seat.suspended) " (suspended)" else ""
+            val inactive = when {
+                seat.neverUsed -> "never used"
+                seat.daysInactive != null -> "${seat.daysInactive} days"
+                // The seat table shows a dash here; a reader outside the app needs the words.
+                else -> "none recorded"
+            }
+            "<tr><td>$email</td><td>${esc(seat.orgUnitPath)}</td><td>$inactive</td>" +
+                "<td>${esc(seat.licenceNames.joinToString(", "))}</td>" +
+                "<td class=\"num\">${seat.monthlyCost?.let(::amount) ?: "—"}</td><td>${basis(seat)}</td></tr>"
+        }
+        return """<table class="seats">
+<thead><tr><th>Account</th><th>Org unit</th><th>Inactive</th><th>Licences</th><th class="num">${facts.summary.currency} / month</th><th>Basis</th></tr></thead>
+<tbody>
+$body
+</tbody>
+</table>"""
+    }
+
+    private fun basis(seat: ReportSeat): String {
+        val priced = when (seat.provenance) {
+            PriceProvenance.ADMIN_DECLARED -> "declared"
+            PriceProvenance.LIST_PRICE_ESTIMATE -> "list price*"
+            PriceProvenance.UNPRICED, null -> return "not priced"
+        }
+        if (seat.unpricedSkuCount == 0) return priced
+        return "$priced, ${seat.unpricedSkuCount} ${if (seat.unpricedSkuCount == 1) "licence" else "licences"} not priced"
+    }
+
+    private fun StringBuilder.row(label: String, money: Money?, mark: Boolean, kind: String) {
+        val value = money?.let { amount(it) + if (mark) "*" else "" } ?: "—"
+        append("<tr class=\"$kind\"><td class=\"label\">${esc(label)}</td><td class=\"num\">$value</td></tr>\n")
+    }
+
+    private fun StringBuilder.note(label: String) {
+        append("<tr class=\"note\"><td class=\"label\">${esc(label)}</td><td class=\"num\">—</td></tr>\n")
+    }
+
+    private fun StringBuilder.para(cls: String, text: String) {
+        append("<p class=\"$cls\">${esc(text)}</p>\n")
+    }
+
+    /** "4,180.00" -- grouped whole units and two decimals, the currency stated once in the header. */
+    private fun amount(money: Money): String =
+        String.format(Locale.UK, "%,d.%02d", money.minorUnits / 100, money.minorUnits % 100)
+
+    private fun plural(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"
+
+    /** `atRenewalQualifier` in `lib/copy.ts`. */
+    private fun atRenewalLabel(renewalDate: LocalDate?, today: LocalDate): String = when {
+        renewalDate == null -> "Releasable at renewal (renewal date unknown)"
+        renewalDate.isBefore(today) ->
+            "Releasable at renewal (the date you gave, ${renewalDate.format(longDate)}, has passed — add the next one in Settings)"
+        else -> "Releasable at renewal (${renewalDate.format(longDate)})"
+    }
+
+    /** `lastLoginMisleadingNote` in `lib/copy.ts`. */
+    private fun lastLoginNote(count: Int): String {
+        val seats = if (count == 1) "1 seat is" else "$count seats are"
+        val have = if (count == 1) "has" else "have"
+        val them = if (count == 1) "it" else "them"
+        return "$seats in use but $have not signed in recently — a tool that judged by last sign-in " +
+            "alone would have told you to reclaim $them."
+    }
+
+    /** `degradedEvidenceNote` in `lib/copy.ts`. */
+    private fun degradedNote(count: Int): String =
+        "Some usage reports were missing, so ${plural(count, "seat")} ${if (count == 1) "is" else "are"} judged on incomplete evidence."
+
+    private fun esc(text: String): String = buildString(text.length) {
+        text.forEach { c ->
+            when (c) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&#39;")
+                else -> append(c)
+            }
+        }
+    }
+}

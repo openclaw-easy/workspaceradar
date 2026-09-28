@@ -29,6 +29,21 @@ dependencies {
     // PDF on Apache PDFBox 3. LGPL, used unmodified as a library. Tests read the PDF's text back
     // with the PDFBox it brings in.
     implementation("io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.1.87")
+    // Change digest email (docs/superpowers/specs/2026-09-28-change-digest-email-design.md): SES v2
+    // in eu-west-1, on the AWS SDK version the Bedrock client already brings in. Only the digest
+    // package may use it (ArchitectureTest).
+    //
+    // Its default HTTP clients are excluded on purpose. `apache5-client` puts Apache HttpClient 5
+    // on the classpath, and Spring's RestClient then silently switches to it for every Google
+    // call -- different retries, 404 handling and DEBUG wire logging (the log-leak guards in
+    // GoogleOAuthServiceTest caught it). SES gets the SDK's JDK-based client instead.
+    implementation(platform("software.amazon.awssdk:bom:2.46.8"))
+    implementation("software.amazon.awssdk:sesv2") {
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.assertj:assertj-core:3.26.3")

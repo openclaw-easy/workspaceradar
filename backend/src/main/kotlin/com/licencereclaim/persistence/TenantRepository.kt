@@ -20,6 +20,9 @@ data class Tenant(
     val monitoringEnabled: Boolean = true,
     /** When an admin last opened the app; retention's idle clock (docs/decisions/2026-09-27-scan-history-retention.md). */
     val lastAdminSeenAt: Instant? = null,
+    /** Who asked for change emails; null means off (docs/superpowers/specs/2026-09-28-change-digest-email-design.md). */
+    val digestRecipient: String? = null,
+    val digestOptedInAt: Instant? = null,
 )
 
 @Repository
@@ -56,6 +59,8 @@ class TenantRepository(private val jdbc: JdbcClient) {
         renewalDate = rs.getDate("renewal_date")?.toLocalDate(),
         monitoringEnabled = rs.getBoolean("monitoring_enabled"),
         lastAdminSeenAt = rs.getTimestamp("last_admin_seen_at")?.toInstant(),
+        digestRecipient = rs.getString("digest_recipient"),
+        digestOptedInAt = rs.getTimestamp("digest_opted_in_at")?.toInstant(),
     )
 
     /** An admin opened the app: restarts the idle clock that pauses monitoring and, after a
@@ -68,6 +73,24 @@ class TenantRepository(private val jdbc: JdbcClient) {
     internal fun backdateAdminSeen(tenantId: UUID, at: Instant) {
         jdbc.sql("update tenant set last_admin_seen_at = ? where id = ?").params(Timestamp.from(at), tenantId).update()
     }
+
+    /** Switches change emails on for [recipient], or off when it is null. */
+    fun setDigestRecipient(tenantId: UUID, recipient: String?) {
+        // Two statements rather than `case when ? is null`: Postgres cannot type a bare null
+        // parameter, so the switch-off would fail.
+        if (recipient == null) {
+            jdbc.sql("update tenant set digest_recipient = null, digest_opted_in_at = null where id = ?").param(tenantId).update()
+        } else {
+            jdbc.sql("update tenant set digest_recipient = ?, digest_opted_in_at = now() where id = ?").params(recipient, tenantId).update()
+        }
+    }
+
+    /** The unsubscribe link's write: switches change emails off only if they still go to
+     *  [recipient], so an old recipient's link can't stop a newer recipient's emails. */
+    fun clearDigestIfRecipient(tenantId: UUID, recipient: String): Boolean =
+        jdbc.sql(
+            "update tenant set digest_recipient = null, digest_opted_in_at = null where id = ? and digest_recipient = ?",
+        ).params(tenantId, recipient).update() > 0
 
     fun setMonitoring(tenantId: UUID, enabled: Boolean) {
         jdbc.sql("update tenant set monitoring_enabled = ? where id = ?").params(enabled, tenantId).update()
@@ -131,6 +154,7 @@ class TenantRepository(private val jdbc: JdbcClient) {
         val TRANSIENT_FAILURES = listOf("SCAN_REJECTED", "SCAN_ERROR", "SCAN_ABANDONED")
 
         private const val SELECT = """select id, google_customer_id, primary_domain, currency,
-                                     plan_type, renewal_date, monitoring_enabled, last_admin_seen_at from tenant"""
+                                     plan_type, renewal_date, monitoring_enabled, last_admin_seen_at,
+                                     digest_recipient, digest_opted_in_at from tenant"""
     }
 }

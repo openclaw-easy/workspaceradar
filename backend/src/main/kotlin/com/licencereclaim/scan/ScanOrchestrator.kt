@@ -2,6 +2,7 @@ package com.licencereclaim.scan
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
+import com.licencereclaim.digest.DigestEnqueuer
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleCredentialRejectedException
 import com.licencereclaim.google.GoogleWorkspaceClient
@@ -80,6 +81,7 @@ class ScanOrchestrator(
     private val aiSeats: AiSeatStage,
     private val hygiene: HygieneStage,
     private val recompute: SavingsRecomputeService,
+    private val digest: DigestEnqueuer,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -339,6 +341,9 @@ class ScanOrchestrator(
             // then must still reach its figures before they are published.
             recompute.recompute(tenant, job.id, today)
             jobs.markFinished(tenant.id, job.id, status, result.snapshotDate)
+            // After the scan is final, and outside its failure handling: the enqueuer swallows
+            // its own errors, so a digest can never fail or change a finished scan.
+            runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { digest.afterScan(tenant.id, it) }
         } catch (e: JobNoLongerInFlightException) {
             // Reaped mid-stage; DormancyStage's save refused to write behind the failure.
             log.warn("scan {} for tenant {} was reaped while running; its results were discarded", job.id, tenant.id)

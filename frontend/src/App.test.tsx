@@ -567,6 +567,52 @@ describe("App", () => {
     expect(screen.getByLabelText("Show")).toHaveValue("");
   });
 
+  it("opens the screen a link asks for with ?view=, then drops it from the address", async () => {
+    window.history.replaceState(null, "", "/?view=history&keep=1");
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/history": () => jsonResponse(500, {}),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 316,
+          committedMonthly: { minorUnits: 250000, currency: "EUR" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "What changed" })).toBeVisible();
+    expect(window.location.search).toBe("?keep=1");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("ignores a ?view= it does not know", async () => {
+    window.history.replaceState(null, "", "/?view=nonsense");
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
+    await act(async () => {
+      render(<App />);
+    });
+    expect(window.location.search).toBe("");
+    expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    window.history.replaceState(null, "", "/");
+  });
+
   it("renders a skip link ahead of the nav, pointing at the screen content", async () => {
     // `.skip-link` was fully styled in `base.css` and rendered by nothing -- with a three-button
     // nav ahead of every screen, that is the exact case a skip link exists for.

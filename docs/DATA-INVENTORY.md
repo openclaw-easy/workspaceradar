@@ -62,6 +62,8 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 | `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The AI-or-template weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`) |
 | `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |
+| `tenant.digest_recipient` | **The email of the admin who switched change emails on**, and when (`digest_opted_in_at`). Null unless they did | Where change emails go (`docs/superpowers/specs/2026-09-28-change-digest-email-design.md`). Off by default; cleared by the switch or the email's unsubscribe link |
+| `digest_outbox` | **The recipient's email**, and aggregate counts and money for one scan's change. Never a seat's name or email | The queued change email and whether it was delivered |
 
 The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`,
 held only between the redirect to Google and the callback, which removes it, to reject forged
@@ -82,6 +84,7 @@ from Google and refuse every sign-in).
 | Everything else in §2 | **Until the admin disconnects, or 12 months after an admin last opened the app** | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days` |
 | `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
 | `brief_ai_attempt` | **2 days** | `RetentionScheduler.kt`, `briefs.pruneAttempts(now - 2 days)` |
+| `digest_outbox` | **30 days**, or sooner with its scan or on disconnect | `DigestSender.sweep`, `PRUNE_AFTER = 30 days`; `V13__change_digest.sql` foreign key `on delete cascade` to `scan_job` |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
 first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades
@@ -115,6 +118,10 @@ collected (Rule 4).
     [Data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) and
     [Abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)
     (the storage exceptions for abuse detection name Claude Fable 5 and 5.1, not Opus 5)
+- **Amazon SES, in `eu-west-1`** (change emails, only when `DIGEST_ENABLED=true` and only to an
+  admin who switched them on). It receives the recipient's address and the email itself:
+  counts, amounts, dates and the domain name, never a seat's name or email (`DigestFlowTest`
+  checks the sent body). Not yet used live: no AWS account exists.
 - **Nobody else.** Checked, not assumed:
   - The frontend's runtime dependencies are React plus MUI and Emotion (since the MUI
     migration). None of them loads anything from a network: the icons are bundled SVG and the

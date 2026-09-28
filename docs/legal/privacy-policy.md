@@ -61,11 +61,17 @@ code makes a changing request to Google.
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
 | The raw responses Google returned | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
 | A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect |
+| If you switch on change emails: your email address, and a copy of each email's counts and amounts | To send you an email when a weekly rescan finds a change | The address until you switch the emails off or unsubscribe; each queued email **30 days** |
 
 **Weekly monitoring.** Weekly monitoring is on by default. The app rescans your domain once a
 week so it can show what changed. You can turn it off on the History screen, and then no request
 reaches Google unless you start one. If nobody from your organisation opens the app for 90 days,
 weekly scans pause on their own, and they resume the next time someone opens it.
+
+**Change emails.** Off unless you switch them on, on the History screen. They go only to the
+administrator who switched them on, only when a weekly rescan finds seats that became dormant or
+licences that were released, and they contain counts and amounts, never anyone's name or email
+address. Every email has a one-click unsubscribe link.
 
 ## 5. Deleting your data
 
@@ -85,6 +91,7 @@ automatically. Because we do not collect a contact address, we cannot warn you b
 |---|---|---|
 | Amazon Web Services ({{AWS_CONTRACTING_ENTITY — typically Amazon Web Services EMEA SARL for EEA accounts; confirm on the AWS agreement}}) | Hosting the app and its database | EU, Ireland (AWS region `eu-west-1`) |
 | Amazon Web Services (Amazon Bedrock) | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
 | {{ANY_OTHER_SUBPROCESSOR, e.g. email for support, or delete this row}} | | |
 
 We contact Google only to make the read requests in section 3, using your domain's own

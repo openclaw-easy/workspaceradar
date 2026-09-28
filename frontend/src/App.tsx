@@ -72,11 +72,28 @@ type SessionState =
 
 type View = "dashboard" | "seats" | "ai" | "history" | "security" | "settings";
 
+const VIEWS: readonly View[] = ["dashboard", "seats", "ai", "history", "security", "settings"];
+
+/**
+ * The view a link asked for with `?view=`, e.g. the change email's "See what changed", which
+ * opens History. Read once, then removed from the address bar, so a later reload does not keep
+ * jumping back to it.
+ */
+function initialView(): View {
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get("view");
+  if (requested === null) return "dashboard";
+  params.delete("view");
+  const query = params.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  return (VIEWS as readonly string[]).includes(requested) ? (requested as View) : "dashboard";
+}
+
 function App() {
   const [state, setState] = useState<SessionState>({ kind: "loading" });
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobCreationFailed, setJobCreationFailed] = useState(false);
-  const [view, setView] = useState<View>("dashboard");
+  const [view, setView] = useState<View>(initialView);
   // The filter the Seats view opens on. Only the dashboard's divergence sentence sets it to
   // anything but "All"; the nav's own Seats button resets it, so arriving at Seats the ordinary
   // way never silently inherits a filter from an earlier click.

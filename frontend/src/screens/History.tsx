@@ -118,6 +118,7 @@ function HistoryView({ history }: { history: HistoryDto }) {
   return (
     <Stack spacing={3}>
       <MonitoringSwitch history={history} />
+      {history.digestAvailable && <DigestSwitch history={history} />}
       <ReleasedCard history={history} />
       <LatestChange history={history} />
       <ScanList history={history} />
@@ -164,6 +165,62 @@ function MonitoringSwitch({ history }: { history: HistoryDto }) {
       {failed && (
         <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
           We couldn't save that. The switch shows what is still in effect.
+        </Alert>
+      )}
+    </Paper>
+  );
+}
+
+/**
+ * Change emails (docs/superpowers/specs/2026-09-28-change-digest-email-design.md). Off until the
+ * admin switches it on, and then sent to them -- the signed-in admin -- not to whoever installed
+ * the app. The helper line says exactly what arrives, so nobody switches it on expecting names.
+ */
+function DigestSwitch({ history }: { history: HistoryDto }) {
+  const [on, setOn] = useState(history.digestRecipient !== null);
+  const [recipient, setRecipient] = useState(history.digestRecipient);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(next: boolean) {
+    setSaving(true);
+    setError(null);
+    const result = await fetchJson<null>("/api/v1/tenant/digest", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: next }),
+    });
+    if (result.kind === "ok") {
+      // Saved: the switch follows what the server now has. The address is the server's
+      // decision, so it is read back; if that read fails, the line says "you" instead.
+      setOn(next);
+      const fresh = await fetchJson<HistoryDto>("/api/v1/history");
+      setRecipient(next && fresh.kind === "ok" ? fresh.value.digestRecipient : null);
+    } else if (result.kind === "unauthenticated" || result.kind === "scanFailed") {
+      // 409 is SIGN_IN_AGAIN here: this session doesn't know which admin it belongs to, and
+      // the server won't guess an address. (DIGEST_UNAVAILABLE never shows the switch at all.)
+      setError("Sign in again to change this, so we know which address to use.");
+    } else {
+      setError("We couldn't save that. The switch shows what is still in effect.");
+    }
+    setSaving(false);
+  }
+
+  return (
+    <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.5 } }}>
+      <FormControlLabel
+        control={<Switch checked={on} disabled={saving} onChange={(_, checked) => void toggle(checked)} />}
+        label="Email me when something changes"
+      />
+      <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
+        {on
+          ? `Sent to ${recipient ?? "you"}, only when a rescan finds seats that became dormant or licences that were released. Counts and amounts only — no names.`
+          : "Off. When it's on, you get a short email only when a rescan finds a change. Counts and amounts only — no names."}
+        {!history.monitoringEnabled && " It needs the weekly rescan, which is off."}
+      </Typography>
+      {error && (
+        <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
+          {error}
         </Alert>
       )}
     </Paper>

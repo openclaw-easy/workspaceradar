@@ -134,6 +134,7 @@ the content of email, files, calendars, chats or AI prompts.
 |---|---|---|
 | Amazon Web Services ({{AWS_CONTRACTING_ENTITY}}) | Hosting and database | EU, Ireland (`eu-west-1`) |
 | Amazon Web Services (Amazon Bedrock) | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
 | {{OTHERS or none}} | | |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.

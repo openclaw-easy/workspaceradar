@@ -444,9 +444,10 @@ class SettingsTest(
     /** Guards the other half of "no destructive endpoint": the settings writes on
      *  [TenantSettingsController] are the only `@PutMapping`s, named here by path so a new one
      *  is a deliberate edit. The third (monitoring, 2026-09-25) switches our own weekly rescan
-     *  on or off; like the other two it writes only this app's settings, never the Workspace. */
+     *  on or off; the fourth (digest, 2026-09-28) switches our own change emails. Like the first
+     *  two they write only this app's settings, never the Workspace. */
     @Test
-    fun `exactly three PUT handler methods exist, all settings writes on TenantSettingsController`() {
+    fun `exactly four PUT handler methods exist, all settings writes on TenantSettingsController`() {
         val putHandlers = handlerMapping.handlerMethods.entries
             .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
             .map { (info, handler) -> handler.beanType.simpleName to info.patternValues.single() }
@@ -454,6 +455,7 @@ class SettingsTest(
             "TenantSettingsController" to "/api/v1/tenant/plan",
             "TenantSettingsController" to "/api/v1/tenant/prices/{skuId}",
             "TenantSettingsController" to "/api/v1/tenant/monitoring",
+            "TenantSettingsController" to "/api/v1/tenant/digest",
         )
     }
 }

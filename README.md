@@ -85,6 +85,10 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `LR_RETIRED_TOKEN_KEYS` | *(empty)* | Keys that tokens may still be encrypted under after a rotation, as `id:base64`, comma-separated. A token under a key listed nowhere cannot be read, and that tenant must reconnect. |
 | `AI_ENABLED` | `false` | With AI on, `AWS_REGION` must be `eu-west-1` — the app refuses to start otherwise, and credentials come from the task role. |
 | `AI_MODEL` | `anthropic.claude-opus-5` | The Bedrock model id used for the AI-written brief. |
+| `DIGEST_ENABLED` | `false` | Change emails. Off: nothing is queued, no SES client exists, and the History switch is hidden. On: `AWS_REGION` must be `eu-west-1` and the three below must be set, or the app refuses to start. |
+| `DIGEST_FROM` | *(empty)* | The sender, e.g. `changes@<product domain>`. Must be a verified SES identity in `eu-west-1`. |
+| `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the email. |
+| `DIGEST_UNSUBSCRIBE_KEY` | *(empty)* | Base64 HMAC key that signs unsubscribe links. Rotating it breaks the links in emails already sent. |
 
 ### Deploying AI insights
 

@@ -7,6 +7,7 @@ import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.ReleasedLicenceDto
 import com.licencereclaim.api.dto.ReleasedSummaryDto
 import com.licencereclaim.api.dto.SeatRefDto
+import com.licencereclaim.digest.DigestProperties
 import com.licencereclaim.history.ReleasedLicence
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -32,6 +33,7 @@ class HistoryController(
     private val history: HistoryService,
     private val scheduler: MonitoringScheduler,
     private val results: ScanResultRepository,
+    private val digest: DigestProperties,
 ) {
 
     @GetMapping("/api/v1/history")
@@ -87,6 +89,8 @@ class HistoryController(
                     items = released.map(::dto),
                 ),
                 neverUsedLicenceCount = neverUsedLicenceCount,
+                digestAvailable = digest.enabled,
+                digestRecipient = tenant.digestRecipient.takeIf { digest.enabled },
             ),
         )
     }

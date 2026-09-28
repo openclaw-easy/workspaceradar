@@ -15,8 +15,14 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
 the V1, the growth features, retention, and **AI insights Phase 1**, including its final-review fixes
 and four follow-up fixes. It is the only branch. What remains is in §7 and needs you, not code.
 
-- **Tests on `master`:** backend **599**, frontend **341**, both green with the 80% coverage gates
-  (`./gradlew check --rerun-tasks`; `npx vitest run --coverage`, 2026-09-28).
+- **Tests on `master`:** backend **658**, frontend **354**, both green with the 80% coverage gates
+  (`./gradlew check --rerun-tasks`; `npx vitest run --coverage`, 2026-09-28, after the two
+  features below).
+- **Added 2026-09-28, borrowed from the competitor review:**
+  - the **savings report PDF** ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md));
+  - the opt-in **change digest email** ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)).
+    It's off (`DIGEST_ENABLED=false`) until an AWS account and a verified SES sender domain
+    exist. Like Bedrock, it has never run live.
 - **AI insights Phase 1** ([spec](superpowers/specs/2026-09-27-ai-insights-phase1-design.md),
   [plan](superpowers/plans/2026-09-27-ai-insights-phase1.md)):
   - per-seat "why", at-risk projection, never-used licences priced per (seat, SKU), and the

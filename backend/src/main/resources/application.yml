@@ -71,3 +71,13 @@ ai:
   model: ${AI_MODEL:anthropic.claude-opus-5}
   timeout: PT8S
   daily-generations-per-tenant: 20
+
+# Change digest email (docs/superpowers/specs/2026-09-28-change-digest-email-design.md). Off by
+# default: nothing is queued, no SES client is created, and the switch is not offered. When on,
+# AWS_REGION must be eu-west-1 and the three settings below must be set (DigestConfig refuses
+# otherwise). The sender address must be verified in SES first.
+digest:
+  enabled: ${DIGEST_ENABLED:false}
+  from: ${DIGEST_FROM:}
+  app-base-url: ${APP_BASE_URL:}
+  unsubscribe-key: ${DIGEST_UNSUBSCRIBE_KEY:}

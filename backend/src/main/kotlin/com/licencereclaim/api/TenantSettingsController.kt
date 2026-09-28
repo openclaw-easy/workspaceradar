@@ -1,6 +1,8 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.DigestUpdateRequestDto
 import com.licencereclaim.api.dto.MonitoringUpdateRequestDto
+import com.licencereclaim.digest.DigestProperties
 import com.licencereclaim.api.dto.PlanUpdateRequestDto
 import com.licencereclaim.api.dto.PriceOverrideRequestDto
 import com.licencereclaim.money.Money
@@ -36,6 +38,7 @@ class TenantSettingsController(
     private val credentials: CredentialRepository,
     private val recompute: SavingsRecomputeService,
     private val prices: SkuPriceRepository,
+    private val digest: DigestProperties,
 ) {
 
     @PutMapping("/api/v1/tenant/plan")
@@ -113,6 +116,27 @@ class TenantSettingsController(
         val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         tenants.setMonitoring(tenantId, body.enabled)
+        return ResponseEntity.noContent().build()
+    }
+
+    /**
+     * Switches change emails on or off (docs/superpowers/specs/2026-09-28-change-digest-email-design.md).
+     * On sends them to the admin signed in to *this* session, never to whoever installed the app:
+     * only the person who asked may receive them. A session that does not know its admin (one
+     * from before the callback recorded it) must sign in again rather than guess. 409 when the
+     * server cannot send email at all, so the switch never shows "on" for something that won't.
+     */
+    @PutMapping("/api/v1/tenant/digest")
+    fun updateDigest(@RequestBody body: DigestUpdateRequestDto, session: HttpSession): ResponseEntity<Map<String, String>> {
+        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        if (!body.enabled) {
+            tenants.setDigestRecipient(tenantId, null)
+            return ResponseEntity.noContent().build()
+        }
+        if (!digest.enabled) return ResponseEntity.status(409).body(mapOf("error" to "DIGEST_UNAVAILABLE"))
+        val recipient = session.adminEmail() ?: return ResponseEntity.status(409).body(mapOf("error" to "SIGN_IN_AGAIN"))
+        tenants.setDigestRecipient(tenantId, recipient)
         return ResponseEntity.noContent().build()
     }
 

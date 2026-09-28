@@ -1,10 +1,11 @@
 package com.licencereclaim.report
 
 import com.licencereclaim.money.Money
+import com.licencereclaim.money.MoneyText
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
-import java.time.LocalDate
+import com.licencereclaim.savings.SavingsLabels
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -22,7 +23,7 @@ import java.util.Locale
  */
 object ReportHtml {
 
-    private val longDate = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)
+    private val longDate = SavingsLabels.longDate
     private val dateTime = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm 'UTC'", Locale.UK)
 
     /** The same limit the dashboard states (`ACTIVITY_COVERAGE_NOTE` in `lib/copy.ts`). */
@@ -51,17 +52,12 @@ object ReportHtml {
                 note("${plural(s.unknownSeatCount, "seat")} we could not judge, counted as neither dormant nor active")
             }
             if (s.unpricedDormantSeatCount > 0) note("${plural(s.unpricedDormantSeatCount, "seat")} we could not fully price")
-            if (s.planType != PlanType.ANNUAL_COMMITMENT) {
-                val label = if (s.planType == PlanType.UNKNOWN) {
-                    "Releasable this month, if you're on the Flexible plan"
-                } else {
-                    "Releasable this month"
-                }
-                row(label, s.realisableNow, estimated && s.realisableNow != null, "total rule")
+            if (SavingsLabels.showsThisMonth(s.planType)) {
+                row(SavingsLabels.thisMonth(s.planType), s.realisableNow, estimated && s.realisableNow != null, "total rule")
             }
-            if (s.planType != PlanType.FLEXIBLE) {
+            if (SavingsLabels.showsAtRenewal(s.planType)) {
                 val kind = if (s.planType == PlanType.UNKNOWN) "total" else "total rule"
-                row(atRenewalLabel(s.renewalDate, facts.generatedOn), s.realisableAtRenewal, estimated && s.realisableAtRenewal != null, kind)
+                row(SavingsLabels.atRenewal(s.renewalDate, facts.generatedOn), s.realisableAtRenewal, estimated && s.realisableAtRenewal != null, kind)
             }
         }
 
@@ -188,19 +184,10 @@ $body
         append("<p class=\"$cls\">${esc(text)}</p>\n")
     }
 
-    /** "4,180.00" -- grouped whole units and two decimals, the currency stated once in the header. */
-    private fun amount(money: Money): String =
-        String.format(Locale.UK, "%,d.%02d", money.minorUnits / 100, money.minorUnits % 100)
+    /** "4,180.00": the currency is stated once, in the column header. */
+    private fun amount(money: Money): String = MoneyText.grouped(money.minorUnits)
 
     private fun plural(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"
-
-    /** `atRenewalQualifier` in `lib/copy.ts`. */
-    private fun atRenewalLabel(renewalDate: LocalDate?, today: LocalDate): String = when {
-        renewalDate == null -> "Releasable at renewal (renewal date unknown)"
-        renewalDate.isBefore(today) ->
-            "Releasable at renewal (the date you gave, ${renewalDate.format(longDate)}, has passed — add the next one in Settings)"
-        else -> "Releasable at renewal (${renewalDate.format(longDate)})"
-    }
 
     /** `lastLoginMisleadingNote` in `lib/copy.ts`. */
     private fun lastLoginNote(count: Int): String {

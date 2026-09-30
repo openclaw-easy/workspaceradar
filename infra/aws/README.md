@@ -1,7 +1,8 @@
 # Production deployment: AWS `eu-west-1`
 
-One CloudFormation stack (`template.yaml`) and one script (`deploy.sh`). It runs the whole product as
-one container: the React bundle, the API and the OAuth callback on a single origin, which is what the
+The app stack (`template.yaml`) is created by `deploy.sh`, and after that released from GitHub
+Actions (`release.sh`, "Releasing" below). A one-time bootstrap stack (`bootstrap.yaml`) lets GitHub
+deploy without stored AWS keys. It runs the whole product as one container: the React bundle, the API and the OAuth callback on a single origin, which is what the
 `__Host-SESSION` cookie and the same-origin write check rely on.
 
 ```
@@ -32,6 +33,16 @@ address, and its security group accepts traffic only from the load balancer.
 
 ## One-time setup
 
+0. **The CI/CD bootstrap stack**, once per AWS account. It owns the image repository, the role
+   CloudFormation acts as, and the role GitHub Actions assumes (no AWS keys are stored in GitHub):
+   ```sh
+   aws --profile P --region eu-west-1 cloudformation deploy --stack-name licence-reclamation-cicd \
+     --template-file infra/aws/bootstrap.yaml --capabilities CAPABILITY_IAM --tags project=licence-reclamation
+   # If the account already has GitHub's OIDC provider (another project), add:
+   #   --parameter-overrides ExistingOidcProviderArn=arn:aws:iam::<account>:oidc-provider/token.actions.githubusercontent.com
+   gh variable set AWS_DEPLOY_ROLE_ARN --body "$(aws --profile P --region eu-west-1 cloudformation describe-stacks \
+     --stack-name licence-reclamation-cicd --query "Stacks[0].Outputs[?OutputKey=='DeployRoleArn'].OutputValue" --output text)"
+   ```
 1. **A domain name** you control, for example `app.example.com`.
 2. **A certificate** for it in ACM, **in `eu-west-1`**, validated by DNS. Wait until it says *Issued*.
    ```sh
@@ -51,7 +62,10 @@ address, and its security group accepts traffic only from the load balancer.
    **If `LR_TOKEN_KEY` is lost, every connected customer has to connect again.** Rotating it is
    supported (`LR_TOKEN_KEY_ID`, `LR_RETIRED_TOKEN_KEYS`; see the main README).
 
-## Deploy
+## First deploy (by hand)
+
+Use this for the first deploy, and for changes to the domain, certificate, network or alarm
+address. Every other deploy is a release (below).
 
 Docker must be running. From a clean checkout of the commit you want live:
 
@@ -62,7 +76,7 @@ ALARM_EMAIL=you@example.com \
 ./infra/aws/deploy.sh <aws-profile>
 ```
 
-It checks the certificate and the secret, builds the image for `linux/amd64`, pushes it to ECR
+It checks the bootstrap stack, the certificate and the secret, builds the image for `linux/amd64`, pushes it to ECR
 tagged with the commit, creates or updates the stack, and waits until the service is stable. The
 first run takes about 15 minutes, mostly for the database.
 
@@ -72,10 +86,32 @@ Then:
 3. Check `https://app.example.com/actuator/health/liveness` answers `{"status":"UP"}`, then connect a
    test domain.
 
-**Rolling back:** deploy the previous commit again (each image is tagged with its commit). A deploy
-whose task never becomes healthy is rolled back automatically (ECS deployment circuit breaker).
+**Rolling back:** see Releasing below. A deploy whose task never becomes healthy is rolled back
+automatically (ECS deployment circuit breaker).
 
 **Logs:** `aws --profile P --region eu-west-1 logs tail /licence-reclamation/app --follow`
+
+## Releasing (CI/CD)
+
+Every push runs **CI** (`.github/workflows/ci.yml`): the backend check, the frontend build, lint
+and tests, and the image build. To deploy what is on `master`:
+
+```sh
+git tag v0.3.0 && git push origin v0.3.0
+gh run watch "$(gh run list --workflow Deploy --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+```
+
+The **Deploy** workflow runs CI again on the tag, pushes the image (tagged with the commit), updates
+the stack as the CloudFormation execution role (only `ImageUri` changes), waits for the service,
+then fails unless `https://<domain>/actuator/health/liveness` answers UP.
+
+- **Rolling back:** Actions → Deploy → Run workflow → choose the earlier tag. Its image is already
+  in ECR, so nothing is rebuilt. This only works for tags that contain `deploy.yml`.
+- **Deploying `master` without a tag:** Actions → Deploy → Run workflow → `master`.
+- **Refused:** a run from any other branch fails at the AWS step. The role trusts release tags and
+  `master` only.
+- **No approval gate:** GitHub Free has none for private repositories. Pushing a `v*` tag *is* the
+  approval, so only tag commits that CI passed on `master`.
 
 ## Alarms (emailed to `ALARM_EMAIL`)
 

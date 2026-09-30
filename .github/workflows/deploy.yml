@@ -1,0 +1,40 @@
+# Production deploys. Runs on a release tag (v1.2.3), or by hand from the Actions tab:
+#  - "Run workflow" on master deploys master;
+#  - "Run workflow" on an older tag redeploys that release (the rollback path).
+# Nothing deploys on a plain push. The AWS role this assumes trusts only these two kinds of
+# ref (infra/aws/bootstrap.yaml), so a run from any other branch fails at the AWS step.
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# One deploy at a time, and never cancel one halfway through a CloudFormation update.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to eu-west-1
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # the OIDC token AWS exchanges for the deploy role
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-1
+          role-session-name: deploy-${{ github.run_id }}
+      - run: ./infra/aws/release.sh

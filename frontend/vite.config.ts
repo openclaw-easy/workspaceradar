@@ -24,6 +24,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: false,
     css: true,
+    // CI runners are slower than a laptop, and one Settings test already timed out once at the
+    // 5 s default under local load. A real hang still fails, just 10 seconds later.
+    testTimeout: 15_000,
     setupFiles: ['./src/test/setup.ts'],
     coverage: {
       provider: 'v8',

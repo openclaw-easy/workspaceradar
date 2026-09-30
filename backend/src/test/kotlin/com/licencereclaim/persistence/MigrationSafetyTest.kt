@@ -21,12 +21,16 @@ class MigrationSafetyTest {
 
     @Test
     fun `a migration after rolling deploys began never breaks the release still running`() {
-        val files = migrations.listFiles { f -> f.name.matches(VERSIONED) }!!.toList()
-        assertThat(files).describedAs("guard the guard: the migrations were found").hasSizeGreaterThanOrEqualTo(13)
+        val sqlFiles = migrations.listFiles { f -> f.name.endsWith(".sql") }!!.toList()
+        // A name this guard cannot read would otherwise be skipped, never checked.
+        assertThat(sqlFiles.filter { versionOf(it.name) == null }.map { it.name })
+            .describedAs("migrations must be named V<version>__<description>.sql")
+            .isEmpty()
+        assertThat(sqlFiles).describedAs("guard the guard: the migrations were found").hasSizeGreaterThanOrEqualTo(13)
 
-        val offending = files
+        val offending = sqlFiles
             .filter { version(it) > LAST_BEFORE_ROLLING_DEPLOYS }
-            .filterNot { it.readText().contains(CONTRACT_MARKER) }
+            .filterNot { isContractMigration(it.readText()) }
             .flatMap { file ->
                 val sql = withoutComments(file.readText())
                 DESTRUCTIVE.filter { it.containsMatchIn(sql) }.map { "${file.name}: ${it.pattern}" }
@@ -47,13 +51,50 @@ class MigrationSafetyTest {
             "alter table seat alter column email type varchar(10);",
             "alter table seat alter column email set data type text;",
             "alter table seat alter column email set not null;",
+            // Postgres lets COLUMN be left out (final review):
+            "ALTER TABLE seat DROP email;",
+            "alter table seat drop if exists email;",
+            "ALTER TABLE seat ALTER email TYPE text;",
+            "alter table seat alter email set not null;",
+            // Other things the release still running can trip over:
+            "drop view seat_summary;",
+            "drop function price_of(text);",
+            "drop type seat_state;",
+            "truncate seat_activity;",
+            "alter table seat add constraint seat_email_uk unique (primary_email);",
+            "create unique index seat_email_uk on seat (primary_email);",
+            "alter table seat add column tier text not null;",
         ).forEach { sql -> assertThat(DESTRUCTIVE.any { it.containsMatchIn(sql) }).describedAs(sql).isTrue() }
 
         listOf(
             "alter table seat add column nickname text;",
             "create index seat_email_idx on seat (email);",
             "alter table seat alter column email drop not null;",
+            "alter table seat alter email drop not null;",
+            "alter table seat drop constraint seat_email_uk;",
+            "alter table seat alter column email drop default;",
+            "alter table seat add column tier text not null default 'basic';",
+            "create table seat_note (id uuid primary key, seat_id uuid not null references seat(id));",
+            "drop index if exists seat_email_idx;",
         ).forEach { sql -> assertThat(DESTRUCTIVE.any { it.containsMatchIn(sql) }).describedAs(sql).isFalse() }
+    }
+
+    /** A file the guard cannot read the version of used to be skipped, never checked. */
+    @Test
+    fun `every Flyway-legal versioned name is read, and any other sql file fails instead of being skipped`() {
+        assertThat(versionOf("V14__add_note.sql")).isEqualTo(14)
+        assertThat(versionOf("V14.1__add_note.sql")).isEqualTo(14)
+        assertThat(versionOf("V14_1__add_note.sql")).isEqualTo(14)
+        assertThat(versionOf("R__seat_view.sql")).isNull()
+        assertThat(versionOf("v14__lowercase.sql")).isNull()
+    }
+
+    @Test
+    fun `the contract marker exempts a file only with a reason after it`() {
+        assertThat(isContractMigration("-- contract-migration: v0.4 stopped reading seat.email\ndrop ...")).isTrue()
+        assertThat(isContractMigration("-- contract-migration:\ndrop ...")).isFalse()
+        assertThat(isContractMigration("-- contract-migration:   \ndrop ...")).isFalse()
+        assertThat(isContractMigration("drop ...")).isFalse()
     }
 
     @Test
@@ -61,7 +102,13 @@ class MigrationSafetyTest {
         assertThat(withoutComments("-- drop table seat;\n/* drop column x */ select 1;")).doesNotContain("drop")
     }
 
-    private fun version(file: File): Int = VERSIONED.matchEntire(file.name)!!.groupValues[1].toInt()
+    private fun version(file: File): Int = versionOf(file.name)!!
+
+    /** The major version; Flyway also accepts `V14.1__` and `V14_1__`. */
+    private fun versionOf(name: String): Int? = VERSIONED.matchEntire(name)?.groupValues?.get(1)?.toInt()
+
+    /** The marker only counts with a reason after it, on the same line. */
+    private fun isContractMigration(sql: String): Boolean = CONTRACT_WITH_REASON.containsMatchIn(sql)
 
     private fun withoutComments(sql: String): String =
         sql.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ").replace(Regex("--[^\n]*"), " ")
@@ -69,15 +116,25 @@ class MigrationSafetyTest {
     companion object {
         /** V13 is the last migration shipped before CI/CD; history before it is not re-judged. */
         const val LAST_BEFORE_ROLLING_DEPLOYS = 13
+        /** Followed by the reason on the same line: why no running release reads what it removes. */
         const val CONTRACT_MARKER = "-- contract-migration:"
-        private val VERSIONED = Regex("V(\\d+)__.+\\.sql")
+        private val VERSIONED = Regex("V(\\d+)(?:[._]\\d+)*__.+\\.sql")
+        private val CONTRACT_WITH_REASON = Regex(Regex.escape(CONTRACT_MARKER) + "[ \\t]*\\S")
         private val DESTRUCTIVE = listOf(
-            "drop\\s+table",
-            "drop\\s+column",
-            "rename\\s+column",
-            "rename\\s+to",
-            "alter\\s+column\\s+\\S+\\s+(set\\s+data\\s+)?type",
-            "alter\\s+column\\s+\\S+\\s+set\\s+not\\s+null",
+            // Removing things. Postgres lets `column` be left out, so any drop inside an
+            // `alter table` counts, except loosening ones (a constraint, a default, not null).
+            "drop\\s+(table|view|materialized\\s+view|function|procedure|type|schema|sequence)\\b",
+            "alter\\s+table\\b[^;]*\\bdrop\\b(?!\\s+(constraint|default|not\\s+null)\\b)",
+            "\\btruncate\\b",
+            // Renaming: the running release still uses the old name.
+            "\\brename\\b",
+            // Tightening what the running release may write.
+            "alter\\s+(column\\s+)?\\S+\\s+(set\\s+data\\s+)?type\\b",
+            "alter\\s+(column\\s+)?\\S+\\s+set\\s+not\\s+null",
+            "\\badd\\s+constraint\\b",
+            "create\\s+unique\\s+index",
+            // A new NOT NULL column without a default fails every insert the old release makes.
+            "add\\s+(column\\s+)?(if\\s+not\\s+exists\\s+)?[^;,]*\\bnot\\s+null\\b(?![^;,]*\\bdefault\\b)",
         ).map { Regex(it, RegexOption.IGNORE_CASE) }
     }
 }

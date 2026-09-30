@@ -37,9 +37,17 @@ findings are still open and are listed at the end.
 11. **Google error bodies stay out of logs and `error_detail`.** Only Google's reason code goes
     into the message; the body is still kept as evidence.
 
+**Fixed the same day, on `google-live-fixes` (backend 684 → 690):**
+- **A 400 "Data for dates later than … is not yet available" is now read as "not landed"**, the
+  same as a 404, on the first page only. The snapshot probe moves on to an older date instead of
+  failing the scan as `SCAN_ERROR`. Any other 400, and this one on a later page, is still permanent.
+- **Google's "never" sentinel, `1970-01-01T00:00:00Z`, is read as no activity** in both the
+  Directory `lastLoginTime` and the Reports timestamp signals (`google/GoogleTimes.kt`: anything at
+  or before 2000-01-01). Never-used seats now show no date and qualify for the never-used group.
+  This also turns an epoch-seconds value read as milliseconds into "no activity" rather than a 1970 date.
+- Both were confirmed by mutation: all five new tests fail with the fix reverted.
+
 **Still open from the audit, not security:**
-- Reports API "data not yet available" comes back as **400**, not 404, and would fail first scans.
-- A never-logged-in account (`1970-01-01`) is read as real activity.
 - The seeded EUR prices look like annual rates, not flexible ones.
 - Every tenant is treated as billed in EUR.
 - Committed spend shows 0.00 when nothing could be priced.

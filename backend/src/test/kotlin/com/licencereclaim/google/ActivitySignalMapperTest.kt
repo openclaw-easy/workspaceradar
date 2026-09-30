@@ -73,4 +73,24 @@ class ActivitySignalMapperTest {
         assertThat(keys).contains("chat:num_28day_conversations_read", "chat:num_28day_messages_and_reactions_sent")
         assertThat(keys).noneMatch { it.startsWith("calendar:") || it.startsWith("meet:") }
     }
+
+    /**
+     * Google reports a never-signed-in account's `accounts:last_login_time` as the epoch. Read
+     * as a date, the seat showed "last active 1 Jan 1970" and could never count as never used.
+     */
+    @Test
+    fun `Google's 1970 sentinel for never is no activity, in either encoding`() {
+        listOf("1970-01-01T00:00:00.000Z", "0", "1970-01-01T00:00:00Z").forEach { raw ->
+            val signals = mapper.map(UsageReportRow("u1", mapOf("gmail:timestamp_last_interaction" to raw)), date)
+            assertThat(signals.single().lastActiveAt).describedAs(raw).isNull()
+        }
+    }
+
+    /** Epoch seconds read as milliseconds land in January 1970: never a real date either. */
+    @Test
+    fun `a timestamp in the wrong unit is no activity rather than a date in 1970`() {
+        val seconds = Instant.parse("2026-09-14T10:15:00Z").epochSecond.toString()
+        val signals = mapper.map(UsageReportRow("u1", mapOf("gmail:timestamp_last_interaction" to seconds)), date)
+        assertThat(signals.single().lastActiveAt).isNull()
+    }
 }

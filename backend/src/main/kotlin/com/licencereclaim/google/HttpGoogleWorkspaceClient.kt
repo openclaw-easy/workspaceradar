@@ -259,6 +259,12 @@ class HttpGoogleWorkspaceClient(
                 // looks complete -- the same false-dormancy failure this task exists to
                 // prevent, through a different door (fix round 1, Finding 1).
                 raw.status == 404 && isFirstPage -> ReportPage.NotFound
+                // What Google actually sends for a date that has not landed: a 400 reading
+                // "Data for dates later than YYYY-MM-DD is not yet available. Please check back
+                // later" -- not a 404. As a permanent error it failed the whole scan on the
+                // resolver's very first probe instead of moving on to an older date. Same
+                // first-page-only rule as the 404, for the same reason.
+                isFirstPage && isNotYetAvailable(raw) -> ReportPage.NotFound
                 isRetryable(raw) ->
                     throw RetryableGoogleException("Google reports.userUsageReport.get returned ${raw.status}")
                 else ->
@@ -305,6 +311,16 @@ class HttpGoogleWorkspaceClient(
         val reason = error["errors"]?.takeIf { it.isArray }?.firstNotNullOfOrNull { it["reason"].textOrNull() }
             ?: error["status"].textOrNull()
         return reason?.takeIf { it.matches(ERROR_REASON) }?.let { " ($it)" } ?: ""
+    }
+
+    private fun isNotYetAvailable(raw: RawResponse): Boolean {
+        if (raw.status != 400) return false
+        val message = try {
+            json.readTree(raw.body)?.get("error")?.get("message").textOrNull()
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        return message.contains("not yet available", ignoreCase = true)
     }
 
     private fun isRateLimit(body: String): Boolean {
@@ -422,7 +438,8 @@ class HttpGoogleWorkspaceClient(
             archived = node["archived"]?.takeIf { !it.isNull }?.asBoolean() ?: false,
             orgUnitPath = node["orgUnitPath"].textOrNull() ?: "/",
             creationTime = Instant.parse(node["creationTime"].asText()),
-            lastLoginTime = node["lastLoginTime"].textOrNull()?.let { Instant.parse(it) },
+            // Never signed in is 1970-01-01, not an absent field: see GoogleTimes.kt.
+            lastLoginTime = node["lastLoginTime"].textOrNull()?.let { Instant.parse(it).orNullIfNever() },
         )
 
     private fun parseLicenceAssignment(node: JsonNode): LicenceAssignment =

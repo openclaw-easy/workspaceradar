@@ -76,6 +76,75 @@ class HttpGoogleWorkspaceClientTest {
         repeat(3) { assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16))).isFalse() }
     }
 
+    /** Google's real body for a date that hasn't landed (as reported by GAM users, March 2025). */
+    private val notYetAvailable = MockResponse().setResponseCode(400).setBody(
+        """{"error":{"code":400,"message":"Data for dates later than 2026-09-14 is not yet available. Please check back later",
+            "errors":[{"message":"Data for dates later than 2026-09-14 is not yet available. Please check back later",
+            "domain":"global","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}""",
+    )
+
+    /**
+     * Pre-launch audit blocker: Google answers a date that has not landed with a 400, not the
+     * 404 the fake client modelled. As a permanent error it failed the whole scan on the
+     * resolver's first probe; it must read as "not landed", exactly like the 404.
+     */
+    @Test
+    fun `Google's 400 for a date not yet available is data that has not landed, not an error`() {
+        server.enqueue(notYetAvailable)
+        server.enqueue(notYetAvailable)
+
+        assertThat(client(maxAttempts = 5).hasUsageData(LocalDate.of(2026, 9, 16))).isFalse()
+        val report = client(maxAttempts = 5).getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
+        assertThat(report.hasData).isFalse()
+        assertThat(server.requestCount).describedAs("never retried").isEqualTo(2)
+    }
+
+    /** The resolver end to end over HTTP: the two newest dates 400, the third has data. */
+    @Test
+    fun `the snapshot resolver moves past not-yet-available dates to the newest one with data`() {
+        server.enqueue(notYetAvailable)
+        server.enqueue(notYetAvailable)
+        server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow))
+
+        val resolved = SnapshotDateResolver(client()).resolve(LocalDate.of(2026, 9, 20))
+
+        assertThat(resolved).isEqualTo(LocalDate.of(2026, 9, 16))
+    }
+
+    @Test
+    fun `any other 400 is still a permanent error, and so is not-yet-available on a later page`() {
+        server.enqueue(
+            MockResponse().setResponseCode(400)
+                .setBody("""{"error":{"code":400,"message":"Invalid value 'foo:bar'. Values must match the following regular expression","errors":[{"reason":"invalid"}]}}"""),
+        )
+        assertThatThrownBy { client().hasUsageData(LocalDate.of(2026, 9, 16)) }
+            .isInstanceOf(PermanentGoogleException::class.java)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"nextPageToken\":\"PAGE2\",")))
+        server.enqueue(notYetAvailable)
+        assertThatThrownBy {
+            client().getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
+        }.isInstanceOf(PermanentGoogleException::class.java)
+    }
+
+    /** Google's "never signed in" is 1970-01-01, not an absent field. */
+    @Test
+    fun `a user who has never signed in has no last login time, not 1 January 1970`() {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"users":[
+                    {"id":"1","primaryEmail":"new@x.test","creationTime":"2026-09-01T00:00:00.000Z","lastLoginTime":"1970-01-01T00:00:00.000Z"},
+                    {"id":"2","primaryEmail":"old@x.test","creationTime":"2025-01-01T00:00:00.000Z","lastLoginTime":"2026-09-10T09:00:00.000Z"}
+                   ]}""",
+            ),
+        )
+
+        val users = client().listUsers().associateBy { it.id }
+
+        assertThat(users.getValue("1").lastLoginTime).isNull()
+        assertThat(users.getValue("2").lastLoginTime).isEqualTo(java.time.Instant.parse("2026-09-10T09:00:00Z"))
+    }
+
     // ---- Review Focus 4: retry classification ----
 
     @Test

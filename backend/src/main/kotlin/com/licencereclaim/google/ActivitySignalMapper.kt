@@ -46,10 +46,12 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
 
     private fun positive(raw: String?) = (raw?.toLongOrNull() ?: 0L) > 0L
 
+    /** Epoch milliseconds or RFC 3339. Google's "never" sentinel reads as null ([orNullIfNever]). */
     private fun parseInstant(raw: String?): Instant? {
         if (raw.isNullOrBlank()) return null
-        raw.toLongOrNull()?.let { return if (it <= 0L) null else Instant.ofEpochMilli(it) }
-        return runCatching { Instant.parse(raw) }.getOrNull()
+        val instant = raw.toLongOrNull()?.let { Instant.ofEpochMilli(it) }
+            ?: runCatching { Instant.parse(raw) }.getOrNull()
+        return instant?.orNullIfNever()
     }
 
     companion object {

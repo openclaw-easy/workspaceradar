@@ -287,6 +287,11 @@ export interface PlanUpdateRequestDto {
 }
 
 /** `PUT /api/v1/tenant/prices/{skuId}` request body -- a rate the admin told us they actually pay. */
+/** `PUT /api/v1/tenant/currency`: the currency the tenant's Google invoice is in. */
+export interface CurrencyUpdateRequestDto {
+  currency: Currency;
+}
+
 export interface PriceOverrideRequestDto {
   monthlyPriceMinor: number;
   currency: Currency;

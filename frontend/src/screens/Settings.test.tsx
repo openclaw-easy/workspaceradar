@@ -2,11 +2,10 @@
  * Settings -- plan declaration, per-SKU price overrides, and the CSV export (Task 25 brief).
  * The three tests the brief writes out verbatim are the point:
  *
- *  1. The currency-mismatch test: Batch 2's `TenantSettingsController.updatePrice` returns a
- *     plain 400 when a price override's currency does not match the tenant's own. The UI must
- *     catch that BEFORE sending, not let the admin discover it from a failed request -- so the
- *     assertion is that `fetch` is never called for a mismatched submission, not just that an
- *     error appears afterwards.
+ *  1. The currency test. It used to be a mismatch test: the override form had its own currency
+ *     control, and a mismatch with the tenant's was caught before sending. Since 2026-09-30 the
+ *     admin declares the billing currency itself, and an override is always sent in it, so the
+ *     test now pins that there is no second currency control to get wrong.
  *  2. The plan-consequence test: the annual-plan sentence must be visible as soon as that
  *     option is selected, before the admin has committed anything by clicking Save -- so the
  *     assertion runs before any submit.
@@ -80,18 +79,63 @@ describe("Settings", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows the currency it expects and rejects a mismatch before sending", async () => {
+  it("declares the invoice currency and hands the new currency up to the app", async () => {
+    const onSessionChange = vi.fn();
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" onSessionChange={onSessionChange} />);
+    const user = userEvent.setup();
+
+    // Nothing to save until the admin picks a different currency.
+    expect(screen.getByRole("button", { name: /save currency/i })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText(/invoice currency/i), "USD");
+    await user.click(screen.getByRole("button", { name: /save currency/i }));
+
+    expect(await screen.findByText("Saved.")).toBeVisible();
+    const [url, init] = putCalls()[0];
+    expect(url).toBe("/api/v1/tenant/currency");
+    expect(JSON.parse(init!.body as string)).toEqual({ currency: "USD" });
+    expect(onSessionChange).toHaveBeenCalledWith(expect.objectContaining({ currency: "USD" }));
+  });
+
+  it("says a running scan blocks the currency change, rather than 'try again'", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ jobId: "job-1", status: "ROSTER_READY", errorCode: "SCAN_IN_PROGRESS" }), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
     render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
     const user = userEvent.setup();
 
-    // The tenant bills in EUR; the admin picks USD for the override.
+    await user.selectOptions(screen.getByLabelText(/invoice currency/i), "GBP");
+    await user.click(screen.getByRole("button", { name: /save currency/i }));
+
+    expect(await screen.findByText(/a scan is running/i)).toBeVisible();
+  });
+
+  /** Audit: an expired session read as "try again", which never works. */
+  it("tells the admin to sign in again when their session has ended, on any save", async () => {
+    vi.mocked(fetch).mockResolvedValue(emptyResponse(401));
+    render(<Settings session={session()} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+
+    expect(await screen.findByText(/your session has ended/i)).toBeVisible();
+    expect(screen.queryByText(/try again/i)).toBeNull();
+  });
+
+  it("prices an override in the declared currency, with no currency control of its own to get wrong", async () => {
+    render(<Settings session={session({ currency: "GBP" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    expect(screen.getByLabelText(/monthly price you actually pay, in gbp/i)).toBeVisible();
+    expect(screen.queryByLabelText(/^currency$/i)).toBeNull();
     await user.type(screen.getByLabelText(/sku id/i), "1010020020");
-    await user.type(screen.getByLabelText(/monthly price/i), "12.34");
-    await user.selectOptions(screen.getByLabelText(/^currency$/i), "USD");
+    await user.type(screen.getByLabelText(/monthly price/i), "9.50");
     await user.click(screen.getByRole("button", { name: /save price/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/eur/i);
-    expect(putCalls()).toHaveLength(0);
+    await screen.findByText("Saved.");
+    expect(JSON.parse(putCalls()[0][1]!.body as string)).toEqual({ monthlyPriceMinor: 950, currency: "GBP" });
   });
 
   it("rejects an empty SKU id before sending, rather than PUTting to an empty-id URL", async () => {
@@ -208,7 +252,15 @@ describe("Settings", () => {
     // that does delete (our copy of the data, never anything in Workspace) appears only inside
     // that explanation and is pinned separately below as the single exception.
     // 2026-09-27 (audit B20): "Use the list price" withdraws a rate the admin declared to us.
-    expect(named).toEqual(["Disconnect this domain…", "Download seats as CSV", "Save plan", "Save price", "Use the list price"]);
+    // 2026-09-30: "Save currency" declares the invoice currency, a fact about the admin's own bill.
+    expect(named).toEqual([
+      "Disconnect this domain…",
+      "Download seats as CSV",
+      "Save currency",
+      "Save plan",
+      "Save price",
+      "Use the list price",
+    ]);
   });
 
   it("the only removal-worded control anywhere on the screen is the exact data-deletion button", async () => {

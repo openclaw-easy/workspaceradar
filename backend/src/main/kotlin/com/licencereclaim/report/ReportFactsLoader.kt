@@ -53,6 +53,7 @@ class ReportFactsLoader(
             pricedAt = reading.pricedAt,
             thresholdDays = job.thresholdDays,
             committedMonthly = job.committedMonthlyMinor?.let { Money(it, tenant.currency) },
+            unpricedSeatCount = job.unpricedSeatCount ?: 0,
             summary = summary,
             degradedVerdictCount = reading.degradedVerdictCount,
             lastLoginMisleadingCount = reading.lastLoginMisleadingCount,

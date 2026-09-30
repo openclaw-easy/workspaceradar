@@ -79,6 +79,19 @@ describe("Reconciliation", () => {
     expect(valueOf(/releasable this month/i)).toBe("—");
   });
 
+  /** Audit: an all-Enterprise domain showed "Monthly licence spend 0.00" (unpriced is not free). */
+  it("shows a dash for spend nothing could price, and names the seats a partial total leaves out", () => {
+    const { unmount } = render(
+      <Reconciliation committedMonthly={null} unpricedSeatCount={12} savings={null} sessionCurrency="EUR" />,
+    );
+    expect(valueOf(/monthly licence spend/i)).toBe("—");
+    expect(screen.getByText("not including 12 seats with a licence we could not price")).toBeVisible();
+    unmount();
+
+    render(<Reconciliation committedMonthly={committedMonthly} unpricedSeatCount={0} savings={null} sessionCurrency="EUR" />);
+    expect(screen.queryByText(/with a licence we could not price/)).toBeNull();
+  });
+
   it("never renders EITHER nullable releasable figure as zero, even when both can render (UNKNOWN plan)", () => {
     render(
       <Reconciliation

@@ -67,6 +67,11 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
         ).params(tenantId, skuId, money.currency.name, money.minorUnits, declaredBy).update()
     }
 
+    /** Drops every declared price not in [currency]: a rate in another currency no longer applies. */
+    fun deleteOverridesNotIn(tenantId: UUID, currency: Currency): Int =
+        jdbc.sql("delete from tenant_sku_price_override where tenant_id = ? and currency <> ?")
+            .params(tenantId, currency.name).update()
+
     /** Withdraws a declared price (audit B20); the SKU falls back to the list price, if any. */
     fun deleteOverride(tenantId: UUID, skuId: String) {
         jdbc.sql("delete from tenant_sku_price_override where tenant_id = ? and sku_id = ?").params(tenantId, skuId).update()

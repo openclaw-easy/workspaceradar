@@ -151,11 +151,16 @@ class AiSeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: J
             .list()
 
     /** Re-prices one AI seat in place after a price override; verdicts and activity are untouched. */
-    fun reprice(tenantId: UUID, jobId: UUID, seatId: UUID, skuId: String, monthlyAmountMinor: Long?, provenance: PriceProvenance) {
+    /** Writes the currency with the amount: a currency change reprices every kept scan (see
+     *  `SavingsRecomputeService.changeCurrency`), and an amount under its old label is wrong. */
+    fun reprice(
+        tenantId: UUID, jobId: UUID, seatId: UUID, skuId: String,
+        monthlyAmountMinor: Long?, currency: Currency, provenance: PriceProvenance,
+    ) {
         jdbc.sql(
-            """update ai_seat set monthly_amount_minor = ?, price_provenance = ?
+            """update ai_seat set monthly_amount_minor = ?, currency = ?, price_provenance = ?
                where tenant_id = ? and scan_job_id = ? and seat_id = ? and sku_id = ?""",
-        ).params(monthlyAmountMinor, provenance.name, tenantId, jobId, seatId, skuId).update()
+        ).params(monthlyAmountMinor, currency.name, provenance.name, tenantId, jobId, seatId, skuId).update()
     }
 
     fun delete(tenantId: UUID, jobId: UUID) {

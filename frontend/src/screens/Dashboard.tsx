@@ -211,6 +211,7 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
       )}
       <Reconciliation
         committedMonthly={poll.data?.committedMonthly ?? null}
+        unpricedSeatCount={poll.data?.unpricedSeatCount ?? null}
         savings={savings}
         sessionCurrency={sessionCurrency}
         animateDormant={!prefersReducedMotion}

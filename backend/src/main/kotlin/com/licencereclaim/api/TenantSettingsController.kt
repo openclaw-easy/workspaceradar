@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.CurrencyUpdateRequestDto
 import com.licencereclaim.api.dto.DigestUpdateRequestDto
 import com.licencereclaim.api.dto.MonitoringUpdateRequestDto
 import com.licencereclaim.digest.DigestProperties
@@ -7,6 +8,7 @@ import com.licencereclaim.api.dto.PlanUpdateRequestDto
 import com.licencereclaim.api.dto.PriceOverrideRequestDto
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.SavingsRecomputeService
@@ -19,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 
 /**
- * `PUT /api/v1/tenant/plan` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18), plus the
+ * `PUT /api/v1/tenant/plan`, `PUT /api/v1/tenant/currency` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18), plus the
  * monitoring switch and, since audit B20, `DELETE /api/v1/tenant/prices/{skuId}`. Each writes a
  * fact the admin declared about themselves (their plan, a price they actually pay), never a
  * Google-side mutation (CLAUDE.md rule 8, "we read; we do not delete" -- `SettingsTest` pins the
@@ -39,6 +41,7 @@ class TenantSettingsController(
     private val recompute: SavingsRecomputeService,
     private val prices: SkuPriceRepository,
     private val digest: DigestProperties,
+    private val jobs: ScanJobRepository,
 ) {
 
     @PutMapping("/api/v1/tenant/plan")
@@ -47,6 +50,22 @@ class TenantSettingsController(
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
 
         tenants.updatePlan(tenantId, body.planType, body.renewalDate)
+        return ResponseEntity.noContent().build()
+    }
+
+    /**
+     * Declares the currency the tenant's Google invoice is in. Every tenant starts in EUR, the
+     * only currency Google's list prices are seeded in; a US or UK admin sets theirs here, and
+     * every kept figure is repriced in it ([SavingsRecomputeService.changeCurrency]). With no
+     * list price in that currency, licences show as unpriced until the admin enters their rates.
+     * 409 while a scan runs, like a second scan would be.
+     */
+    @PutMapping("/api/v1/tenant/currency")
+    fun updateCurrency(@RequestBody body: CurrencyUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Void> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        jobs.inFlight(tenantId)?.let { throw ScanInProgressException(it.id, it.status) }
+        recompute.changeCurrency(tenant, body.currency)
         return ResponseEntity.noContent().build()
     }
 

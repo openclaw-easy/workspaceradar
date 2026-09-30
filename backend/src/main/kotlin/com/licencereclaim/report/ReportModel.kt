@@ -39,6 +39,8 @@ data class ReportFacts(
     val thresholdDays: Int,
     /** The roster's committed monthly spend (`scan_job.committed_monthly_minor`). */
     val committedMonthly: Money?,
+    /** Seats holding a licence we could not price, which [committedMonthly] therefore leaves out. */
+    val unpricedSeatCount: Int = 0,
     val summary: SavingsSummary,
     val degradedVerdictCount: Int,
     val lastLoginMisleadingCount: Int,

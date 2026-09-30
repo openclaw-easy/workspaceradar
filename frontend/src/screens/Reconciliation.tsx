@@ -52,7 +52,11 @@ import { formatMoney, formatMoneyOrDash } from "../format/money";
 import { ESTIMATE_SOURCE, atRenewalQualifier, degradedEvidenceNote, lastLoginMisleadingNote } from "../lib/copy";
 
 export interface ReconciliationProps {
+  /** Null before the roster lands, and also when no licence on it could be priced -- never a 0.00. */
   committedMonthly: Money | null;
+  /** Seats holding a licence we could not price (`ScanStatusDto.unpricedSeatCount`), which the
+   *  spend figure therefore leaves out. Said under it, so a partial total never reads as whole. */
+  unpricedSeatCount?: number | null;
   savings: SavingsDto | null;
   /** The tenant's own currency (`SessionDto.currency`) -- the stage-one fallback for the
    *  currency header while `savings` is still `null` and has not yet said what it priced in. */
@@ -97,6 +101,7 @@ function showsAtRenewal(planType: PlanType): boolean {
 
 function Reconciliation({
   committedMonthly,
+  unpricedSeatCount = null,
   savings,
   sessionCurrency,
   animateDormant = true,
@@ -145,6 +150,18 @@ function Reconciliation({
             <Row kind="base" label="Monthly licence spend">
               {formatMoneyOrDash(committedMonthly)}
             </Row>
+
+            {unpricedSeatCount !== null && unpricedSeatCount > 0 && (
+              // Same words as the PDF report (ReportHtml.unpricedSpendNote).
+              <Row
+                kind="sub"
+                label={`not including ${unpricedSeatCount} seat${
+                  unpricedSeatCount === 1 ? "" : "s"
+                } with a licence we could not price`}
+              >
+                —
+              </Row>
+            )}
 
             {savings && (
               <>

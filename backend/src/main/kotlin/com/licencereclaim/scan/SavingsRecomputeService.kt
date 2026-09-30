@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ScanJobRepository
@@ -8,6 +9,7 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.pricing.PricingEngine
 import com.licencereclaim.savings.PlanType
 import org.springframework.stereotype.Component
@@ -47,6 +49,7 @@ class SavingsRecomputeService(
     private val prices: SkuPriceRepository,
     private val pricingEngine: PricingEngine,
     private val aiSeats: AiSeatRepository,
+    private val tenants: TenantRepository,
 ) {
 
     /**
@@ -68,10 +71,38 @@ class SavingsRecomputeService(
         recomputeCurrent(tenant, asOf)
     }
 
-    /** The reverse of [applyPriceOverride] (audit B20), reaching the same figures the same way. */
+    /**
+     * The reverse of [applyPriceOverride] (audit B20), reaching the same figures the same way.
+     * [Transactional] for the same reason: without it the delete committed on its own, and
+     * the recompute ran unlocked, able to interleave with a scan's own repricing.
+     */
+    @Transactional
     fun clearPriceOverride(tenant: Tenant, skuId: String, asOf: LocalDate = LocalDate.now()) {
         prices.deleteOverride(tenant.id, skuId)
         recomputeCurrent(tenant, asOf)
+    }
+
+    /**
+     * Declares the currency the tenant is billed in, and reprices **every kept scan** in it.
+     *
+     * Stored figures (savings lines, committed spend, AI seat prices) carry no currency of their
+     * own on every table, and every reader labels them with `tenant.currency`. Repricing only the
+     * latest scan, as a price override does, would leave History and older reports showing EUR
+     * amounts under a USD label. So all of them are repriced, in one transaction: a list price
+     * exists only in the currency it was published in, so a licence with no price in the new
+     * currency becomes UNPRICED (an em dash), never a converted guess. Declared rates in the old
+     * currency no longer apply and are removed.
+     *
+     * The caller refuses this while a scan runs: its pipeline read the old currency when it
+     * started and would write figures in it after this returned.
+     */
+    @Transactional
+    fun changeCurrency(tenant: Tenant, currency: Currency, asOf: LocalDate = LocalDate.now()) {
+        if (currency == tenant.currency) return
+        tenants.updateCurrency(tenant.id, currency)
+        prices.deleteOverridesNotIn(tenant.id, currency)
+        val repriced = tenant.copy(currency = currency)
+        jobs.repriceableIds(tenant.id).forEach { recompute(repriced, it, asOf) }
     }
 
     private fun recomputeCurrent(tenant: Tenant, asOf: LocalDate) {
@@ -102,7 +133,7 @@ class SavingsRecomputeService(
                 skusBySeat.flatMap { (seatId, skus) -> skus.map { price(seatId, it) } },
                 tenant.currency,
             )
-            jobs.updateCommitted(tenant.id, job.id, committed.minorUnits, unpricedSeats)
+            jobs.updateCommitted(tenant.id, job.id, committed?.minorUnits, unpricedSeats)
         }
 
         val dormantSeatIds = results.verdicts(tenant.id, job.id)
@@ -113,7 +144,7 @@ class SavingsRecomputeService(
 
         aiSeats.seatSkus(tenant.id, job.id).forEach { (seatId, skuId) ->
             val priced = price(seatId, skuId)
-            aiSeats.reprice(tenant.id, job.id, seatId, skuId, priced.monthlyAmount?.minorUnits, priced.provenance)
+            aiSeats.reprice(tenant.id, job.id, seatId, skuId, priced.monthlyAmount?.minorUnits, tenant.currency, priced.provenance)
         }
     }
 }

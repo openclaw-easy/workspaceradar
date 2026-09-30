@@ -20,6 +20,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.mock.mockito.SpyBean
 import org.springframework.http.MediaType
@@ -48,7 +49,8 @@ class SettingsTest(
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val jdbc: JdbcClient,
     @Autowired val jobs: com.licencereclaim.persistence.ScanJobRepository,
-    @Autowired val handlerMapping: RequestMappingHandlerMapping,
+    // By name: the actuator adds a second mapping (its own endpoints), and this test is about ours.
+    @Autowired @Qualifier("requestMappingHandlerMapping") val handlerMapping: RequestMappingHandlerMapping,
 ) : PostgresTestBase() {
 
     /** Fix round finding 2's regression test forces a throw partway through the recompute --
@@ -133,6 +135,85 @@ class SettingsTest(
             contentType = MediaType.APPLICATION_JSON
             content = """{"planType":"FLEXIBLE","renewalDate":null}"""
         }.andExpect { status { isUnauthorized() } }
+    }
+
+    // ---- PUT /api/v1/tenant/currency ----
+
+    private fun putCurrency(tenantId: UUID?, currency: String) = mockMvc.put("/api/v1/tenant/currency") {
+        if (tenantId != null) signedIn(tenantId)
+        contentType = MediaType.APPLICATION_JSON
+        content = """{"currency":"$currency"}"""
+    }
+
+    /**
+     * A US admin used to see Irish EUR list prices under an EUR header, with no way to say
+     * otherwise. Declaring USD must reprice every kept scan -- History and older reports read
+     * the same stored rows -- and a SKU with no USD list price must become unpriced, never an
+     * EUR amount relabelled as dollars.
+     */
+    @Test
+    fun `declaring a billing currency reprices every kept scan in it, and a missing price is unpriced, never converted`() {
+        val (tenantId, firstJob) = runFixtureScan("currency")
+        val secondJob = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY).id
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            signedIn(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":2000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        putCurrency(tenantId, "USD").andExpect { status { isNoContent() } }
+
+        assertThat(tenants.find(tenantId)!!.currency.name).isEqualTo("USD")
+        // A rate declared in EUR no longer applies to a USD invoice.
+        assertThat(prices.overrides(tenantId)).isEmpty()
+        listOf(firstJob, secondJob).forEach { jobId ->
+            val job = jobs.find(tenantId, jobId)!!
+            assertThat(job.committedMonthlyMinor).describedAs("nothing has a USD price").isNull()
+            assertThat(job.unpricedSeatCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+            val lineCurrencies = jdbc.sql("select distinct currency from savings_line where scan_job_id = ?")
+                .param(jobId).query(String::class.java).list()
+            assertThat(lineCurrencies).containsExactly("USD")
+            val after = savings(tenantId, jobId)
+            assertThat(after["currency"].asText()).isEqualTo("USD")
+            assertThat(after["realisableNow"].isNull).isTrue()
+            assertThat(after["byProvenance"].has("LIST_PRICE_ESTIMATE")).isFalse()
+        }
+
+        // The way forward: a rate in the new currency prices that SKU again.
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            signedIn(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1600,"currency":"USD"}"""
+        }.andExpect { status { isNoContent() } }
+        val repriced = savings(tenantId, secondJob)
+        assertThat(repriced["byProvenance"]["ADMIN_DECLARED"]["currency"].asText()).isEqualTo("USD")
+        assertThat(jobs.find(tenantId, secondJob)!!.committedMonthlyMinor).isEqualTo(204 * 1600L)
+    }
+
+    @Test
+    fun `declaring the currency back restores list prices`() {
+        val (tenantId, jobId) = runFixtureScan("currency-back")
+        putCurrency(tenantId, "GBP").andExpect { status { isNoContent() } }
+        putCurrency(tenantId, "EUR").andExpect { status { isNoContent() } }
+
+        assertThat(savings(tenantId, jobId)["realisableNow"]["minorUnits"].asLong())
+            .isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+    }
+
+    /** A running scan read the old currency when it started, and would write figures in it after. */
+    @Test
+    fun `the currency cannot change while a scan runs, and bad input or no session is refused`() {
+        val (tenantId, _) = runFixtureScan("currency-busy")
+        val running = jobs.create(tenantId, FixtureDomain.THRESHOLD_DAYS)
+
+        putCurrency(tenantId, "USD").andExpect {
+            status { isConflict() }
+            jsonPath("$.jobId") { value(running.id.toString()) }
+        }
+        assertThat(tenants.find(tenantId)!!.currency.name).isEqualTo("EUR")
+
+        putCurrency(tenantId, "JPY").andExpect { status { isBadRequest() } }
+        putCurrency(null, "USD").andExpect { status { isUnauthorized() } }
     }
 
     // ---- PUT /api/v1/tenant/prices/{skuId} ----
@@ -445,10 +526,11 @@ class SettingsTest(
     /** Guards the other half of "no destructive endpoint": the settings writes on
      *  [TenantSettingsController] are the only `@PutMapping`s, named here by path so a new one
      *  is a deliberate edit. The third (monitoring, 2026-09-25) switches our own weekly rescan
-     *  on or off; the fourth (digest, 2026-09-28) switches our own change emails. Like the first
-     *  two they write only this app's settings, never the Workspace. */
+     *  on or off; the fourth (digest, 2026-09-28) switches our own change emails; the fifth
+     *  (currency, 2026-09-30) declares the tenant's billing currency. Like the first two they
+     *  write only this app's settings, never the Workspace. */
     @Test
-    fun `exactly four PUT handler methods exist, all settings writes on TenantSettingsController`() {
+    fun `exactly five PUT handler methods exist, all settings writes on TenantSettingsController`() {
         val putHandlers = handlerMapping.handlerMethods.entries
             .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
             .map { (info, handler) -> handler.beanType.simpleName to info.patternValues.single() }
@@ -457,6 +539,7 @@ class SettingsTest(
             "TenantSettingsController" to "/api/v1/tenant/prices/{skuId}",
             "TenantSettingsController" to "/api/v1/tenant/monitoring",
             "TenantSettingsController" to "/api/v1/tenant/digest",
+            "TenantSettingsController" to "/api/v1/tenant/currency",
         )
     }
 }

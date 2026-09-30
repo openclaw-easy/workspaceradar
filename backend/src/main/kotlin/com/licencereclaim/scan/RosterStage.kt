@@ -31,7 +31,8 @@ import java.time.LocalDate
  */
 data class RosterResult(
     val seatCount: Int,
-    val monthlyCommitted: Money,
+    /** Null when no licence on the roster could be priced; see [committedSpend]. */
+    val monthlyCommitted: Money?,
     val unpricedSeats: Int,
     val roster: Roster,
 )
@@ -86,7 +87,7 @@ class RosterStage(
         // reader can never observe ROSTER_READY with the figures still missing, and can never
         // read a committed-spend row out of savings_line and mistake it for a saving.
         jobs.markRosterReady(
-            tenant.id, job.id, seatIdByUser.size, monthlyCommitted.minorUnits, unpricedSeats,
+            tenant.id, job.id, seatIdByUser.size, monthlyCommitted?.minorUnits, unpricedSeats,
             archivedSkippedCount = users.count { it.archived },
         )
 
@@ -101,12 +102,22 @@ class RosterStage(
 
 /**
  * Committed monthly spend across [priced] -- every licence on the roster -- and the count of
- * seats none of whose licences could be priced. Shared by [RosterStage] and the price-override
- * recompute, so the figure means the same thing whichever of them wrote it last.
+ * seats holding at least one licence that could not be priced. Shared by [RosterStage] and the
+ * price-override recompute, so the figure means the same thing whichever of them wrote it last.
+ *
+ * **Null, not zero, when nothing could be priced.** A domain entirely on Enterprise or Frontline
+ * (deliberately unpriced) used to show "Monthly licence spend 0.00" -- a confident figure for
+ * something we do not know, the exact null-vs-zero case [com.licencereclaim.savings.SavingsEngine]
+ * already guards. A roster with no licences at all does cost 0.00, and says so.
+ *
+ * The unpriced count uses SavingsEngine's rule -- *any* licence unpriced -- because that is
+ * what the total leaves out: a seat with one priced and one unpriced licence is only partly in it.
  */
-internal fun committedSpend(priced: List<PricedLicence>, currency: Currency): Pair<Money, Int> {
-    val total = priced.mapNotNull { it.monthlyAmount }.fold(Money.zero(currency)) { sum, amount -> sum + amount }
+internal fun committedSpend(priced: List<PricedLicence>, currency: Currency): Pair<Money?, Int> {
+    val amounts = priced.mapNotNull { it.monthlyAmount }
+    val total = if (priced.isNotEmpty() && amounts.isEmpty()) null
+    else amounts.fold(Money.zero(currency)) { sum, amount -> sum + amount }
     val unpricedSeats = priced.groupBy { it.seatId }
-        .count { (_, licences) -> licences.all { it.provenance == PriceProvenance.UNPRICED } }
+        .count { (_, licences) -> licences.any { it.provenance == PriceProvenance.UNPRICED } }
     return total to unpricedSeats
 }

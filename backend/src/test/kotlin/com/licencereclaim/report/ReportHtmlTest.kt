@@ -60,6 +60,8 @@ class ReportHtmlTest {
         degraded: Int = 0,
         lastLoginMisleading: Int = 0,
         domain: String = "example.test",
+        committed: Money? = eur(1_632_000),
+        unpricedSeats: Int = 0,
     ) = ReportFacts(
         primaryDomain = domain,
         generatedOn = LocalDate.of(2026, 9, 28),
@@ -68,7 +70,8 @@ class ReportHtmlTest {
         snapshotDate = LocalDate.of(2026, 9, 25),
         pricedAt = Instant.parse("2026-09-26T08:00:00Z"),
         thresholdDays = 60,
-        committedMonthly = eur(1_632_000),
+        committedMonthly = committed,
+        unpricedSeatCount = unpricedSeats,
         summary = summary,
         degradedVerdictCount = degraded,
         lastLoginMisleadingCount = lastLoginMisleading,
@@ -133,6 +136,17 @@ class ReportHtmlTest {
         val declared = summary(byProvenance = mapOf(PriceProvenance.ADMIN_DECLARED to eur(418_000)))
         val t = text(render(facts(declared, seats = listOf(seat("a@example.test", 1360, PriceProvenance.ADMIN_DECLARED)))))
         assertThat(t).doesNotContain("*").contains("from rates you declared")
+    }
+
+    /** An all-Enterprise domain: no figure, never a 0.00; and a partial total says what it leaves out. */
+    @Test
+    fun `monthly spend is a dash when nothing could be priced, and names the seats it leaves out`() {
+        val none = text(render(facts(committed = null, unpricedSeats = 12)))
+        assertThat(none).contains("Monthly licence spend —").doesNotContain("Monthly licence spend 0.00")
+        assertThat(none).contains("not including 12 seats with a licence we could not price")
+
+        assertThat(text(render(facts(unpricedSeats = 1)))).contains("not including 1 seat with a licence we could not price")
+        assertThat(text(render(facts()))).doesNotContain("with a licence we could not price")
     }
 
     @Test

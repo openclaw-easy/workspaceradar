@@ -41,6 +41,7 @@ object ReportHtml {
 
         val rows = buildString {
             row("Monthly licence spend", facts.committedMonthly, mark = false, kind = "base")
+            if (facts.unpricedSeatCount > 0) note(unpricedSpendNote(facts.unpricedSeatCount))
             row("Dormant seats (${s.dormantSeatCount} of $totalSeats)", dormantTotal, estimated && dormantTotal != null, "base rule")
             if (declared != null) row("from rates you declared", declared, mark = false, kind = "sub")
             if (listPrice != null) row("from list prices", listPrice, mark = true, kind = "sub")
@@ -188,6 +189,10 @@ $body
     private fun amount(money: Money): String = MoneyText.grouped(money.minorUnits)
 
     private fun plural(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"
+
+    /** Same words as the dashboard's reconciliation row (`Reconciliation.tsx`). */
+    private fun unpricedSpendNote(n: Int) =
+        "not including ${plural(n, "seat")} with a licence we could not price"
 
     /** `lastLoginMisleadingNote` in `lib/copy.ts`. */
     private fun lastLoginNote(count: Int): String {

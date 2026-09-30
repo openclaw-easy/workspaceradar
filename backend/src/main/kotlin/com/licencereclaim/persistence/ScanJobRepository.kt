@@ -198,7 +198,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         tenantId: UUID,
         jobId: UUID,
         seatCount: Int,
-        committedMonthlyMinor: Long,
+        committedMonthlyMinor: Long?,
         unpricedSeatCount: Int,
         archivedSkippedCount: Int = 0,
     ) {
@@ -295,6 +295,13 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             ScanStatus.PARTIAL.name,
         ).query(::map).optional().orElse(null)
 
+    /** Every kept scan of this tenant that has figures to reprice: all but the FAILED ones. */
+    fun repriceableIds(tenantId: UUID): List<UUID> =
+        jdbc.sql("select id from scan_job where tenant_id = ? and status <> ? order by started_at")
+            .params(tenantId, ScanStatus.FAILED.name)
+            .query(UUID::class.java)
+            .list()
+
     /** Admin-started scans since [since], newest first -- what the scan rate limit counts. */
     fun manualStartsSince(tenantId: UUID, since: Instant): List<Instant> =
         jdbc.sql(
@@ -329,7 +336,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             .query(::map).optional().orElse(null)
 
     /** Replaces the roster stage's committed figures after a price override re-resolved them. */
-    fun updateCommitted(tenantId: UUID, jobId: UUID, committedMonthlyMinor: Long, unpricedSeatCount: Int) {
+    fun updateCommitted(tenantId: UUID, jobId: UUID, committedMonthlyMinor: Long?, unpricedSeatCount: Int) {
         jdbc.sql("update scan_job set committed_monthly_minor = ?, unpriced_seat_count = ? where id = ? and tenant_id = ?")
             .params(committedMonthlyMinor, unpricedSeatCount, jobId, tenantId).update()
     }

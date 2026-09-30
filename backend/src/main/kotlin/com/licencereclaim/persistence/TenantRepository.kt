@@ -43,6 +43,10 @@ class TenantRepository(private val jdbc: JdbcClient) {
     fun find(tenantId: UUID): Tenant? =
         jdbc.sql("$SELECT where id = ?").param(tenantId).query(::map).optional().orElse(null)
 
+    fun updateCurrency(tenantId: UUID, currency: Currency) {
+        jdbc.sql("update tenant set currency = ? where id = ?").params(currency.name, tenantId).update()
+    }
+
     fun updatePlan(tenantId: UUID, planType: PlanType, renewalDate: LocalDate?) {
         jdbc.sql(
             """update tenant set plan_type = ?, renewal_date = ?, plan_declared_at = now()

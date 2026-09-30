@@ -21,13 +21,12 @@
  * pressed. The sentence's own wording is reproduced verbatim from the brief -- not this
  * component's place to improve on it, the same convention `Connect`'s objection copy follows.
  *
- * The currency mismatch (brief's first test). `TenantSettingsController.updatePrice` 400s when
- * a price override's currency does not match the tenant's own (Batch 2's fix-round item 2) --
- * this screen must not make the admin discover that from a failed request. The price-currency
- * `<select>` defaults to the tenant's own currency, but stays a real, changeable control (an
- * admin can select the wrong one), so the mismatch is caught and reported HERE, before
- * `fetchJson` is ever called -- see `handleSavePrice`'s currency check, which runs before the
- * money parser and before the fetch.
+ * The billing currency (2026-09-30). Every tenant starts in EUR, the only currency Google's
+ * list prices are seeded in, and a US or UK admin used to be told "This tenant bills in EUR"
+ * with no way to say otherwise. They now declare it here (`PUT /api/v1/tenant/currency`), which
+ * reprices every kept scan server-side. A price override is always in that declared currency,
+ * so the override form has no currency control of its own and there is no mismatch to catch:
+ * the old per-override `<select>` only ever offered a way to be wrong.
  *
  * There is no SKU catalog endpoint anywhere in this application (checked: `TenantSettings-
  * Controller` takes a `skuId` path variable with no listing endpoint behind it), so this screen
@@ -67,6 +66,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { fetchJson } from "../api/client";
 import type {
   Currency,
+  CurrencyUpdateRequestDto,
   PlanType,
   PlanUpdateRequestDto,
   PriceOverrideRequestDto,
@@ -123,7 +123,15 @@ const PLAN_OPTIONS: Array<{ value: PlanType; label: string }> = [
 
 const CURRENCY_OPTIONS: Currency[] = ["EUR", "USD", "GBP"];
 
-type SaveState = "idle" | "saving" | "saved" | "error";
+type SaveState = "idle" | "saving" | "saved" | "error" | "signedOut" | "scanRunning";
+
+/** A write's outcome as the admin should read it. An expired session is not "try again": retrying never works. */
+function saveStateOf(result: { kind: string; errorCode?: string | null }): SaveState {
+  if (result.kind === "ok") return "saved";
+  if (result.kind === "unauthenticated") return "signedOut";
+  if (result.kind === "scanFailed" && result.errorCode === "SCAN_IN_PROGRESS") return "scanRunning";
+  return "error";
+}
 
 function exportUrl(jobId: string): string {
   return `/api/v1/scans/${jobId}/seats.csv`;
@@ -144,6 +152,20 @@ function SaveNotice({ state }: { state: SaveState }) {
     return (
       <Alert severity="error" variant="outlined">
         We couldn't save that. Try again.
+      </Alert>
+    );
+  }
+  if (state === "signedOut") {
+    return (
+      <Alert severity="warning" variant="outlined">
+        Your session has ended, so nothing was saved. Reload the page to sign in again.
+      </Alert>
+    );
+  }
+  if (state === "scanRunning") {
+    return (
+      <Alert severity="info" variant="outlined">
+        A scan is running. Change this once it has finished.
       </Alert>
     );
   }
@@ -178,9 +200,11 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
   const [planValidationError, setPlanValidationError] = useState<string | null>(null);
   const [planSaveState, setPlanSaveState] = useState<SaveState>("idle");
 
+  const [currency, setCurrency] = useState<Currency>(session.currency);
+  const [currencySaveState, setCurrencySaveState] = useState<SaveState>("idle");
+
   const [skuId, setSkuId] = useState("");
   const [priceInput, setPriceInput] = useState("");
-  const [priceCurrency, setPriceCurrency] = useState<Currency>(session.currency);
   const [priceValidationError, setPriceValidationError] = useState<string | null>(null);
   const [priceSaveState, setPriceSaveState] = useState<SaveState>("idle");
 
@@ -206,8 +230,21 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    setPlanSaveState(result.kind === "ok" ? "saved" : "error");
+    setPlanSaveState(saveStateOf(result));
     if (result.kind === "ok") onSessionChange?.({ ...session, ...body });
+  }
+
+  async function handleSaveCurrency(event: FormEvent) {
+    event.preventDefault();
+    setCurrencySaveState("saving");
+    const body: CurrencyUpdateRequestDto = { currency };
+    const result = await fetchJson<null>("/api/v1/tenant/currency", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    setCurrencySaveState(saveStateOf(result));
+    if (result.kind === "ok") onSessionChange?.({ ...session, currency });
   }
 
   async function handleSavePrice(event: FormEvent) {
@@ -216,15 +253,6 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
 
     if (skuId.trim() === "") {
       setPriceValidationError("Enter the SKU id from your seat list or CSV export.");
-      return;
-    }
-
-    // Caught here, before `fetchJson` is ever called -- the currency mismatch the backend 400s
-    // on (see this file's own doc comment) must never reach the admin as a failed request.
-    if (priceCurrency !== session.currency) {
-      setPriceValidationError(
-        `This tenant bills in ${session.currency}. Choose ${session.currency} to save this rate.`,
-      );
       return;
     }
 
@@ -237,13 +265,13 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
     setPriceValidationError(null);
     setPriceSaveState("saving");
 
-    const body: PriceOverrideRequestDto = { monthlyPriceMinor, currency: priceCurrency };
+    const body: PriceOverrideRequestDto = { monthlyPriceMinor, currency: session.currency };
     const result = await fetchJson<null>(`/api/v1/tenant/prices/${encodeURIComponent(skuId.trim())}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    setPriceSaveState(result.kind === "ok" ? "saved" : "error");
+    setPriceSaveState(saveStateOf(result));
   }
 
   /** Withdraws the declared rate for the SKU entered (audit B20): it goes back to list price. */
@@ -258,7 +286,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
     const result = await fetchJson<null>(`/api/v1/tenant/prices/${encodeURIComponent(skuId.trim())}`, {
       method: "DELETE",
     });
-    setPriceSaveState(result.kind === "ok" ? "saved" : "error");
+    setPriceSaveState(saveStateOf(result));
   }
 
   return (
@@ -328,6 +356,43 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
           </Stack>
         </SettingsCard>
 
+        <SettingsCard id="settings-currency-heading" title="Your billing currency">
+          <Hint>
+            Which currency is your Google Workspace invoice in? We hold Google's published list
+            prices in EUR only, so in USD or GBP each licence shows as not priced until you enter
+            the rate you pay below. We never convert a price. Changing this reprices every scan we
+            keep, and rates you entered in the old currency stop applying.
+          </Hint>
+          <Stack component="form" onSubmit={handleSaveCurrency} spacing={2.5} sx={{ maxWidth: 520 }}>
+            {/* Native, like the seat filter: the browser's own control. */}
+            <TextField
+              select
+              id="settings-billing-currency"
+              label="Invoice currency"
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value as Currency)}
+              slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+              sx={{ maxWidth: 200 }}
+            >
+              {CURRENCY_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </TextField>
+            <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={currencySaveState === "saving" || currency === session.currency}
+              >
+                Save currency
+              </Button>
+              <SaveNotice state={currencySaveState} />
+            </Stack>
+          </Stack>
+        </SettingsCard>
+
         <SettingsCard id="settings-price-heading" title="Price overrides">
           <Hint>
             Google's licensing API tells us which SKU a seat holds, not what you pay for it. Until
@@ -352,38 +417,14 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
               value={skuId}
               onChange={(event) => setSkuId(event.target.value)}
             />
-            <Box>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                <TextField
-                  id="settings-price-input"
-                  label="Monthly price you actually pay"
-                  placeholder="12.34"
-                  value={priceInput}
-                  onChange={(event) => setPriceInput(event.target.value)}
-                  slotProps={{ htmlInput: { inputMode: "decimal" }, inputLabel: { shrink: true } }}
-                  sx={{ flexGrow: 1 }}
-                />
-                {/* Native, like the seat filter: the browser's own control. */}
-                <TextField
-                  select
-                  id="settings-price-currency"
-                  label="Currency"
-                  value={priceCurrency}
-                  onChange={(event) => setPriceCurrency(event.target.value as Currency)}
-                  slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-                  sx={{ minWidth: 130 }}
-                >
-                  {CURRENCY_OPTIONS.map((currency) => (
-                    <option key={currency} value={currency}>
-                      {currency}
-                    </option>
-                  ))}
-                </TextField>
-              </Stack>
-              <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.75 }}>
-                This tenant bills in {session.currency}.
-              </Typography>
-            </Box>
+            <TextField
+              id="settings-price-input"
+              label={`Monthly price you actually pay, in ${session.currency}`}
+              placeholder="12.34"
+              value={priceInput}
+              onChange={(event) => setPriceInput(event.target.value)}
+              slotProps={{ htmlInput: { inputMode: "decimal" }, inputLabel: { shrink: true } }}
+            />
 
             {priceValidationError && (
               <Alert severity="error" variant="outlined">

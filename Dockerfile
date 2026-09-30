@@ -3,9 +3,13 @@
 # (__Host-, SameSite=Lax) and SameOriginWriteFilter assume. See infra/aws/README.md.
 #
 #   docker build -t licence-reclamation .
+#
+# Base images come from AWS's mirror of the Docker official images (public.ecr.aws/docker/library),
+# not Docker Hub: same images, no Docker Hub pull-rate limits on a deploy, and Docker Hub pulls
+# hung outright on the machine this was first built on.
 
 # ---- 1. frontend bundle --------------------------------------------------------------------
-FROM node:22-bookworm-slim AS frontend
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -13,7 +17,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- 2. the jar, with that bundle in it -----------------------------------------------------
-FROM eclipse-temurin:21-jdk AS backend
+FROM public.ecr.aws/docker/library/eclipse-temurin:21-jdk AS backend
 WORKDIR /src/backend
 # Wrapper and build scripts first, so dependency downloads cache across source-only changes.
 COPY backend/gradlew backend/settings.gradle.kts backend/build.gradle.kts ./
@@ -27,7 +31,7 @@ RUN ./gradlew --no-daemon bootJar -x buildFrontend \
  && jar tf /app.jar | grep -q '^BOOT-INF/classes/static/index.html$'
 
 # ---- 3. runtime ----------------------------------------------------------------------------
-FROM eclipse-temurin:21-jre
+FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre
 RUN groupadd --system app && useradd --system --gid app --home /app app
 COPY --from=backend /app.jar /app/app.jar
 USER app

@@ -14,8 +14,10 @@ browser ──HTTPS──▶ load balancer (TLS, HTTP→HTTPS redirect)
                    RDS Postgres 16 (private, encrypted, 7-day backups)
 ```
 
-**Not yet deployed or run against AWS.** `cfn-lint` passes, the image builds and runs locally (see
-below), but no stack has been created. Expect to fix something on the first deploy.
+**Not yet deployed or run against AWS.** `cfn-lint` passes, and the image builds and runs locally.
+It was checked against a Postgres 16 container: health checks, the page, the API, a non-root user,
+an 800 MB heap in 1 GB, and a graceful `docker stop`. But no stack has been created, so expect to
+fix something on the first deploy.
 
 `infra/aws-static/` (S3 + CloudFront in `eu-central-1`, frontend only) predates this and is
 superseded: the jar already serves the frontend. If that stack exists, remove it with its own

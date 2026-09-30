@@ -70,7 +70,10 @@ findings are still open and are listed at the end.
   - The jar was run against a throwaway Postgres 17: health checks, the SPA, no-store, the
     `__Host-SESSION` cookie, PKCE S256, the cross-site 403, `connect_error`, and a 1 s graceful
     exit all verified.
-  - **The Docker image itself was not built**: Docker Desktop's pulls hung on this machine.
+  - The image first failed to build: Docker Hub pulls hung on this machine. Base images now come
+    from `public.ecr.aws/docker/library` (the same official images, with no pull-rate limit). The
+    image builds (630 MB), and the container was smoke-tested against Postgres 16: health checks,
+    the SPA, the API's 401, the non-root user, the heap sizing and a graceful `docker stop`.
 
 **Then on `audit-followups` (backend 700 → 703, frontend 367 → 370):**
 - **Google retries match its quota windows.** Waits start at 1 s and double, each is capped at

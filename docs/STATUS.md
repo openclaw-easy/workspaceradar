@@ -11,13 +11,34 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
 
 ## 0. Tomorrow, in order
 
-**Nothing is left to implement.** As of 2026-09-28, `master` (`e1989a2`, pushed) holds everything:
-the V1, the growth features, retention, and **AI insights Phase 1**, including its final-review fixes
-and four follow-up fixes. It is the only branch. What remains is in §7 and needs you, not code.
+**As of 2026-09-30: code complete for launch, not yet deployed.** The pre-launch audit's fixes, the
+AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
+are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
 
-- **Tests on `master`:** backend **658**, frontend **354**, both green with the 80% coverage gates
-  (`./gradlew check --rerun-tasks`; `npx vitest run --coverage`, 2026-09-28, after the two
-  features below).
+- **Tests:** backend **706**, frontend **370**, both green with the 80% coverage gates.
+- **The weekend, in order** (the steps are in `infra/aws/README.md`):
+  1. **GitHub Actions is blocked on this account.** Jobs are refused with "an Actions budget is
+     preventing further use": the included minutes are used up and the budget is $0. Wait for the
+     monthly reset or raise the budget, then re-run CI on `master` (the first CI run has never
+     completed).
+  2. Create the bootstrap stack (`bootstrap.yaml`) **before** the first `deploy.sh`, because it
+     owns the ECR repository. Then set the `AWS_DEPLOY_ROLE_ARN` repository variable.
+  3. The certificate, the app secret (keep a copy of `LR_TOKEN_KEY` outside AWS) and the Google
+     redirect URI.
+  4. `deploy.sh`, then DNS, then confirm the alarm email.
+  5. Tag `v0.1.0`. The Deploy workflow must end with the smoke test `UP`.
+  6. The two live proofs from `docs/superpowers/plans/2026-09-30-ci-cd.md` Task 4: a deploy from a
+     non-release branch is refused, and a rollback to an earlier tag redeploys without rebuilding.
+  7. Connect a Workspace trial domain. Nothing has run against real Google yet.
+- **Still needs a person:** the Flexible-plan EUR prices checked on Google's page, and the legal
+  details for the Privacy, Terms and Support pages (§7).
+- **Releasing from now on:** push a `v*` tag, or run the Deploy workflow by hand
+  (`infra/aws/README.md`, "Releasing"). Migrations after V13 must be expand-only
+  (`README.md`, "Database migrations and rolling deploys").
+
+Below: the state as of 2026-09-28, kept for reference.
+
+- **Tests on `master` (2026-09-28):** backend **658**, frontend **354**.
 - **Added 2026-09-28, borrowed from the competitor review:**
   - the **savings report PDF** ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md));
   - the opt-in **change digest email** ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)).

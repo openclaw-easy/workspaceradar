@@ -5,6 +5,35 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-30 (evening): CI/CD built, not yet run
+
+Plan: `docs/superpowers/plans/2026-09-30-ci-cd.md`, executed on branch `ci-cd`.
+
+- **CI** (`.github/workflows/ci.yml`) runs on every branch push and pull request: the backend
+  check, the frontend build, lint and tests with coverage, and the image build. Actions are pinned
+  by SHA. **Dependabot** is weekly. The Vitest timeout is now 15 s, for slower runners.
+- **Migrations:** `MigrationSafetyTest` fails the build on a drop, rename, type change or
+  `set not null` in any migration after V13 unless it is marked `-- contract-migration:`. The rule
+  is in `README.md`. It passed on V1–V13, failed on a probe V14, and passed once the probe was
+  marked.
+- **CD:**
+  - `infra/aws/bootstrap.yaml`: GitHub OIDC; a deploy role that can only push to one ECR
+    repository and update one stack; a CloudFormation execution role.
+  - `.github/workflows/deploy.yml`: deploys on a `v*` tag or a manual run, calls CI first, runs
+    `infra/aws/release.sh`, and has no concurrency.
+  - `release.sh` changes only `ImageUri`, reuses an image already in ECR (fast rollback), and fails
+    unless the public health check answers UP.
+  - `deploy.sh` now relies on the bootstrap stack and always passes `--role-arn`.
+- **Verified:** `cfn-lint`, `actionlint` and `shellcheck` are clean. The script helpers were checked
+  with stubs: the tag, the rebuild-skip in both directions, and the smoke test passing and failing.
+- **Not verified:**
+  - The first CI run on GitHub never started: "an Actions budget is preventing further use"
+    (the included minutes are exhausted and the budget is $0).
+  - Nothing has run against AWS: no account yet.
+  - Both wait for the weekend (STATUS §0).
+
+---
+
 ## 2026-09-30: pre-launch audit, and every security finding fixed (branch `security-fixes`)
 
 A five-part audit ran before launch: security, scan pipeline, figures, frontend and launch readiness.

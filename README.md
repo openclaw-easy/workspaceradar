@@ -97,6 +97,20 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 limits: [`infra/aws/README.md`](infra/aws/README.md). The load balancer checks
 `/actuator/health/liveness`, the only actuator endpoint exposed.
 
+### Database migrations and rolling deploys
+
+A deploy replaces the running task with a new one, and for a minute or two both run. Flyway
+migrates when the new one starts, so **the old release runs against the new schema**. So:
+
+1. **Expand**: add, never remove. A new column is nullable or has a default; a rename is a new
+   column, written by both paths, backfilled.
+2. Ship, and wait until no running release reads the old thing.
+3. **Contract** in a later migration, which starts with `-- contract-migration: <why it is safe now>`.
+
+`MigrationSafetyTest` fails the build on a drop, rename, type change or `set not null` in any
+migration after V13 that is not marked this way. Never edit a migration that has shipped: Flyway
+refuses to start on a changed checksum.
+
 ### Deploying AI insights
 
 1. Grant the task role `bedrock-mantle:CreateInference` on `anthropic.claude-opus-5` in

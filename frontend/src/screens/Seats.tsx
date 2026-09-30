@@ -24,7 +24,7 @@
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { Currency, DormancyState, SeatPageDto } from "../api/types";
+import type { Currency, DormancyState, ScanStatus, SeatPageDto } from "../api/types";
 import EvidenceDrawer from "./EvidenceDrawer";
 import SeatTable from "./SeatTable";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
@@ -40,6 +40,13 @@ export interface SeatsProps {
    *  follows the dashboard's divergence sentence, so that sentence opens onto exactly the seats
    *  it counted instead of an unfiltered list they would have to search. Defaults to all. */
   initialFilter?: SeatsFilterValue;
+  /**
+   * The scan's status, from `App`'s one poller. The seat list joins each seat's verdict, so
+   * until the scan finishes it is empty -- and this screen used to fetch once and keep saying
+   * "No seats on this page." after the scan had finished (pre-launch audit). A new status
+   * refetches, as AiSeats, Security and History already do.
+   */
+  scanStatus?: ScanStatus | null;
 }
 
 const PAGE_SIZE = 50;
@@ -113,7 +120,7 @@ function noticeFor(error: SeatsError): string {
   }
 }
 
-function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
+function Seats({ jobId, sessionCurrency, initialFilter = "", scanStatus = null }: SeatsProps) {
   // The page we ask for. Rendering (the "Page X of Y" text, the Previous/Next disabled state)
   // trusts `data.page` -- the server's own echo of the page it actually returned, after its own
   // clamping (`SeatController.normalizedPage`) -- rather than this local request value, so the
@@ -154,12 +161,19 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
     return () => {
       cancelled = true;
     };
-  }, [jobId, requestedPage, stateFilter, requestKey]);
+    // `scanStatus` refetches without changing `requestKey`, so the rows already shown stay up
+    // while the fresh page loads rather than flashing back to "Loading seats…".
+  }, [jobId, requestedPage, stateFilter, requestKey, scanStatus]);
 
   function handleStateFilterChange(next: SeatsFilterValue) {
     setStateFilter(next);
     setRequestedPage(0);
   }
+
+  // Nothing judged yet: the list is empty because the scan is still running, not because the
+  // domain has no seats.
+  const stillScanning =
+    data !== null && data.seats.length === 0 && (data.status === "QUEUED" || data.status === "ROSTER_READY");
 
   const currentPage = data?.page ?? requestedPage;
   const totalPages = data ? Math.max(1, Math.ceil(data.totalCount / data.size)) : 1;
@@ -203,7 +217,17 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
       </Stack>
 
       {error && (
-        <Alert severity="error" variant="outlined">
+        <Alert
+          severity={error === "unauthenticated" ? "warning" : "error"}
+          variant="outlined"
+          action={
+            error === "unauthenticated" ? (
+              <Button href="/oauth2/authorize" size="small">
+                Reconnect Google Workspace
+              </Button>
+            ) : undefined
+          }
+        >
           {noticeFor(error)}
         </Alert>
       )}
@@ -215,7 +239,16 @@ function Seats({ jobId, sessionCurrency, initialFilter = "" }: SeatsProps) {
         </Stack>
       )}
 
-      {!error && data !== null && (
+      {!error && stillScanning && (
+        <Stack spacing={1.5} sx={{ maxWidth: 480 }}>
+          <Typography component="p">
+            Still checking which seats have been used. The list appears here as soon as the scan finishes.
+          </Typography>
+          <LinearProgress aria-hidden />
+        </Stack>
+      )}
+
+      {!error && data !== null && !stillScanning && (
         <>
           <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} />
 

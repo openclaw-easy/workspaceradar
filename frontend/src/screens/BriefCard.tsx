@@ -24,7 +24,9 @@ const PROVENANCE_NOTE: Record<BriefFigure["provenance"], string | null> = {
 function figureLabel(f: BriefFigure): string {
   const base = f.unit === "COUNT"
     ? `${f.value} ${f.value === 1 ? "seat" : "seats"}`
-    : `${formatMoney({ minorUnits: f.value, currency: f.currency! })} a month`;
+    // The currency is stated: every other money figure in the app carries it, and a bare
+    // "1,234.56 a month" reads as whatever currency the reader assumes (pre-launch audit).
+    : `${formatMoney({ minorUnits: f.value, currency: f.currency! })} ${f.currency} a month`;
   const note = PROVENANCE_NOTE[f.provenance];
   return note ? `${base} (${note})` : base;
 }

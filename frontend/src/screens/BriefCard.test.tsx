@@ -48,7 +48,8 @@ describe("BriefCard", () => {
     render(<BriefCard jobId="job-1" />);
     expect(await screen.findByText("Two things this week")).toBeVisible();
     expect(screen.getByText("7 seats")).toBeVisible();
-    expect(screen.getByText(/1,200\.00/)).toBeVisible();
+    // With its currency, like every other money figure in the app (pre-launch audit).
+    expect(screen.getByText("1,200.00 EUR a month (list-price estimate)")).toBeVisible();
     expect(screen.queryByText(/999 seats/)).toBeNull();
   });
 

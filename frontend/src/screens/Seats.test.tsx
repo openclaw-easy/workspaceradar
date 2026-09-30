@@ -433,4 +433,29 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     expect(last.searchParams.get("neverUsed")).toBe("true");
     expect(last.searchParams.has("state")).toBe(false);
   });
+
+  /** Pre-launch audit: opened mid-scan, the list said "No seats on this page." and never updated. */
+  it("says the scan is still running while nothing is judged, then shows the seats once it finishes", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse(200, seatPage({ status: "ROSTER_READY", seats: [], totalCount: 0 })))
+      .mockResolvedValueOnce(jsonResponse(200, seatPage({})));
+
+    const { rerender } = render(<Seats jobId="job-1" sessionCurrency="EUR" scanStatus="ROSTER_READY" />);
+    expect(await screen.findByText(/still checking which seats have been used/i)).toBeVisible();
+    expect(screen.queryByText(/no seats on this page/i)).toBeNull();
+
+    rerender(<Seats jobId="job-1" sessionCurrency="EUR" scanStatus="COMPLETE" />);
+
+    expect(await screen.findByText("a.person@example.com")).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers to reconnect when the session has expired", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
+    render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    expect(await screen.findByRole("link", { name: /reconnect google workspace/i })).toHaveAttribute(
+      "href",
+      "/oauth2/authorize",
+    );
+  });
 });

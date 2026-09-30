@@ -67,6 +67,7 @@ import type { ReactNode } from "react";
 type SessionState =
   | { kind: "loading" }
   | { kind: "unauthenticated" }
+  | { kind: "unavailable" }
   | { kind: "authenticated"; session: SessionDto }
   | { kind: "disconnected"; primaryDomain: string; revokedAtGoogle: boolean };
 
@@ -107,6 +108,9 @@ function App() {
   // (audit B26); it keeps a poller of its own only for when it is rendered with no `App` above it.
   const scanPoll = useScanPoll(jobId);
 
+  // Bumped by the unavailable notice's Retry, to ask for the session again.
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -114,10 +118,14 @@ function App() {
       if (cancelled) return;
       if (result.kind === "ok") {
         setState({ kind: "authenticated", session: result.value });
+      } else if (result.kind === "error") {
+        // The service is down or unreachable (a 5xx, or no response at all). Connect used to
+        // be shown here too, which sent a connected admin through Google's consent for
+        // nothing and back to Connect again, in a loop, for as long as the outage lasted.
+        setState({ kind: "unavailable" });
       } else {
-        // Any non-ok result -- unauthenticated, notFound, or a transient error -- lands on
-        // Connect. Zero-friction onboarding (CLAUDE.md rule 4) means there is nothing to lose
-        // by defaulting to the screen that just offers to connect again.
+        // Not signed in. Zero-friction onboarding (CLAUDE.md rule 4): the screen that offers
+        // to connect.
         setState({ kind: "unauthenticated" });
       }
     });
@@ -125,7 +133,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [sessionAttempt]);
 
   useEffect(() => {
     if (state.kind !== "authenticated") return;
@@ -152,6 +160,31 @@ function App() {
 
   if (state.kind === "loading") return null;
   if (state.kind === "unauthenticated") return <Connect />;
+  if (state.kind === "unavailable") {
+    return (
+      <NoticePage>
+        <Alert
+          severity="warning"
+          variant="outlined"
+          sx={{ maxWidth: 560 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => {
+                setState({ kind: "loading" });
+                setSessionAttempt((n) => n + 1);
+              }}
+            >
+              Retry
+            </Button>
+          }
+        >
+          We can't reach the service right now. Nothing is lost: try again in a minute.
+        </Alert>
+      </NoticePage>
+    );
+  }
   if (state.kind === "disconnected") {
     return (
       <NoticePage>
@@ -341,7 +374,12 @@ function App() {
               />
             )}
             {view === "seats" && (
-              <Seats jobId={jobId} sessionCurrency={state.session.currency} initialFilter={seatsFilter} />
+              <Seats
+                jobId={jobId}
+                sessionCurrency={state.session.currency}
+                initialFilter={seatsFilter}
+                scanStatus={scanPoll.data?.status ?? null}
+              />
             )}
             {view === "ai" && <AiSeats jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
             {view === "history" && <History scanStatus={scanPoll.data?.status ?? null} />}

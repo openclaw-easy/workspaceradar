@@ -59,14 +59,28 @@ describe("App", () => {
     expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
   });
 
-  it("shows Connect, not a blank page, when the session request fails at the network level", async () => {
+  it("says the service is unreachable, not a blank page and not Connect, when the session request fails", async () => {
     // A rejected `fetch` used to escape `fetchJson`, so the session state never left "loading"
-    // and the admin looked at an empty page with nothing to click.
+    // and the admin looked at an empty page with nothing to click. Then it showed Connect,
+    // which during an outage sent a connected admin through Google's consent in a loop.
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     render(<App />);
 
+    expect(await screen.findByText(/can't reach the service right now/i)).toBeVisible();
+    expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+  });
+
+  it("treats a server error like an outage, and Retry asks again", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(503)).mockResolvedValueOnce(emptyResponse(401));
+    const user = userEvent.setup();
+
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+
+    // The retry got the real answer: not signed in, so Connect.
     expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/session")).toHaveLength(2);
   });
 
   it("shows the scan-start error, not an endless spinner, when scan creation fails at the network level", async () => {

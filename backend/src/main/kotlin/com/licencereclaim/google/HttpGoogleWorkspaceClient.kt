@@ -38,8 +38,9 @@ class HttpGoogleWorkspaceClient(
     private val rawRecorder: RawResponseRecorder = RawResponseRecorder { _, _, _, _, _ -> },
     private val adminBaseUrl: String = DEFAULT_ADMIN_BASE_URL,
     private val licensingBaseUrl: String = DEFAULT_LICENSING_BASE_URL,
-    private val maxAttempts: Int = 5,
-    private val baseBackoffMs: Long = 250L,
+    private val maxAttempts: Int = GoogleRetry.DEFAULT_MAX_ATTEMPTS,
+    private val baseBackoffMs: Long = GoogleRetry.DEFAULT_BASE_BACKOFF_MS,
+    private val maxBackoffMs: Long = GoogleRetry.DEFAULT_MAX_BACKOFF_MS,
     /** The clock a future `endTime` is judged against (audit B24); a parameter so tests can fix it. */
     private val now: () -> Instant = Instant::now,
 ) : GoogleWorkspaceClient {
@@ -217,13 +218,13 @@ class HttpGoogleWorkspaceClient(
     }
 
     private fun fetchOptional(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): Optional =
-        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs) {
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs) {
             val raw = performGet(url)
             recordRaw(api, endpoint, requestParams, raw)
             when {
                 raw.status in 200..299 -> Optional.Body(raw.body)
                 isRetryable(raw) ->
-                    throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}")
+                    throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
                 raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
                 else -> Optional.Unavailable("HTTP_${raw.status}")
             }
@@ -232,7 +233,7 @@ class HttpGoogleWorkspaceClient(
     // ---- HTTP + retry plumbing ----
 
     private fun fetch(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): String =
-        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs) {
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs) {
             val raw = performGet(url)
             recordRaw(api, endpoint, requestParams, raw)
             classify(api, endpoint, raw)
@@ -244,7 +245,7 @@ class HttpGoogleWorkspaceClient(
     }
 
     private fun fetchReportPage(requestParams: Map<String, Any?>, url: String, isFirstPage: Boolean): ReportPage =
-        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs) {
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs) {
             val raw = performGet(url)
             recordRaw("reports", "userUsageReport.get", requestParams, raw)
             when {
@@ -266,7 +267,7 @@ class HttpGoogleWorkspaceClient(
                 // first-page-only rule as the 404, for the same reason.
                 isFirstPage && isNotYetAvailable(raw) -> ReportPage.NotFound
                 isRetryable(raw) ->
-                    throw RetryableGoogleException("Google reports.userUsageReport.get returned ${raw.status}")
+                    throw RetryableGoogleException("Google reports.userUsageReport.get returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
                 else ->
                     throw PermanentGoogleException("Google reports.userUsageReport.get returned ${raw.status}${errorReason(raw.body)}")
             }
@@ -275,7 +276,7 @@ class HttpGoogleWorkspaceClient(
     private fun classify(api: String, endpoint: String, raw: RawResponse): String = when {
         raw.status in 200..299 -> raw.body
         isRetryable(raw) ->
-            throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}")
+            throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
         else ->
             throw PermanentGoogleException("Google $api.$endpoint returned ${raw.status}${errorReason(raw.body)}")
     }
@@ -284,7 +285,8 @@ class HttpGoogleWorkspaceClient(
      *  `=`), so it goes back exactly as received. */
     private fun queryValue(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
 
-    private data class RawResponse(val status: Int, val body: String)
+    /** [retryAfterMs]: Google's `Retry-After`, in seconds or as an HTTP date, when it sent one. */
+    private data class RawResponse(val status: Int, val body: String, val retryAfterMs: Long? = null)
 
     /**
      * 429 and 5xx, and a 403 whose reason is a quota limit: the Admin SDK reports rate and
@@ -349,11 +351,24 @@ class HttpGoogleWorkspaceClient(
                 .uri(URI.create(url))
                 .header("Authorization", "Bearer ${accessToken()}")
                 .exchange { _, response ->
-                    RawResponse(response.statusCode.value(), response.body.readBytes().toString(Charsets.UTF_8))
+                    RawResponse(
+                        response.statusCode.value(),
+                        response.body.readBytes().toString(Charsets.UTF_8),
+                        retryAfterMs(response.headers.getFirst("Retry-After")),
+                    )
                 } ?: RawResponse(0, "")
         } catch (e: ResourceAccessException) {
             throw RetryableGoogleException("Google request failed: ${e.message}", e)
         }
+
+    private fun retryAfterMs(header: String?): Long? {
+        if (header.isNullOrBlank()) return null
+        header.trim().toLongOrNull()?.let { return (it * 1000).coerceAtLeast(0) }
+        return runCatching {
+            java.time.Duration.between(now(), java.time.ZonedDateTime.parse(header.trim(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant())
+                .toMillis().coerceAtLeast(0)
+        }.getOrNull()
+    }
 
     /** Never swallowed: a recorder failure propagates out of the call that triggered it. */
     private fun recordRaw(api: String, endpoint: String, requestParams: Map<String, Any?>, raw: RawResponse) {

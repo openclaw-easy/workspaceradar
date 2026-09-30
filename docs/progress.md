@@ -72,13 +72,21 @@ findings are still open and are listed at the end.
     exit all verified.
   - **The Docker image itself was not built**: Docker Desktop's pulls hung on this machine.
 
+**Then on `audit-followups` (backend 700 → 703, frontend 367 → 370):**
+- **Google retries match its quota windows.** Waits start at 1 s and double, each is capped at
+  32 s, and there are 7 attempts: about a minute in the worst case. The old schedule gave up
+  after about 4 s. A `Retry-After` from Google (seconds or an HTTP date) is the least we wait,
+  still within the cap.
+- **Seats refetches when the scan's status changes.** While nothing is judged it says "Still
+  checking…", not "No seats on this page.". Its expired-session notice offers Reconnect.
+- **An outage no longer sends a connected admin to Connect.** A 5xx or network failure on the
+  session check shows "We can't reach the service right now" with Retry. Only a real 401 or 404
+  shows Connect.
+- **The brief's money chips state their currency** ("1,200.00 EUR a month").
+
 **Still open from the audit:**
 - The seeded EUR prices look like annual rates, not flexible ones. Needs a person to check.
 - No Privacy, Terms or Support links (the legal placeholders need filling).
-- Retry backoff is too short for Google's per-minute quotas.
-- Seats doesn't refresh when a scan finishes.
-- A 5xx sends a connected admin to Connect.
-- The brief's money chips have no currency.
 
 ---
 

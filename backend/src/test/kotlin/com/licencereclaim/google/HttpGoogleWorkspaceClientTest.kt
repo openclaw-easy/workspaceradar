@@ -35,6 +35,7 @@ class HttpGoogleWorkspaceClientTest {
         rawRecorder: RawResponseRecorder = RawResponseRecorder { _, _, _, _, _ -> },
         maxAttempts: Int = 3,
         baseBackoffMs: Long = 5L,
+        maxBackoffMs: Long = GoogleRetry.DEFAULT_MAX_BACKOFF_MS,
     ): HttpGoogleWorkspaceClient {
         val baseUrl = server.url("").toString().trimEnd('/')
         return HttpGoogleWorkspaceClient(
@@ -46,6 +47,7 @@ class HttpGoogleWorkspaceClientTest {
             licensingBaseUrl = baseUrl,
             maxAttempts = maxAttempts,
             baseBackoffMs = baseBackoffMs,
+            maxBackoffMs = maxBackoffMs,
         )
     }
 
@@ -143,6 +145,46 @@ class HttpGoogleWorkspaceClientTest {
 
         assertThat(users.getValue("1").lastLoginTime).isNull()
         assertThat(users.getValue("2").lastLoginTime).isEqualTo(java.time.Instant.parse("2026-09-10T09:00:00Z"))
+    }
+
+    // ---- backoff sized to Google's quota windows (pre-launch audit) ----
+
+    /** Google says how long to wait; waiting less just spends another attempt on a 429. */
+    @Test
+    fun `a Retry-After from Google is the least the retry waits`() {
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"users":[]}"""))
+
+        val started = System.nanoTime()
+        client(maxAttempts = 3).listUsers()
+        val waitedMs = (System.nanoTime() - started) / 1_000_000
+
+        assertThat(waitedMs).isGreaterThanOrEqualTo(950L)
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    /** A huge or hostile Retry-After can never park a scan thread beyond the cap. */
+    @Test
+    fun `a Retry-After beyond the cap is capped`() {
+        server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "3600"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"users":[]}"""))
+
+        val started = System.nanoTime()
+        client(maxAttempts = 3, maxBackoffMs = 50).listUsers()
+
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(2_000L)
+    }
+
+    /**
+     * Admin SDK quotas refill per minute. The old schedule gave up after about 4 s, failing a
+     * scan over a burst that would have cleared. The default waits must span a full minute.
+     */
+    @Test
+    fun `the default retry schedule outlasts a one-minute quota window`() {
+        val shortestTotalWaitMs = (0 until GoogleRetry.DEFAULT_MAX_ATTEMPTS - 1).sumOf { attempt ->
+            ((1L shl attempt) * GoogleRetry.DEFAULT_BASE_BACKOFF_MS).coerceAtMost(GoogleRetry.DEFAULT_MAX_BACKOFF_MS)
+        }
+        assertThat(shortestTotalWaitMs).isGreaterThanOrEqualTo(60_000L)
     }
 
     // ---- Review Focus 4: retry classification ----

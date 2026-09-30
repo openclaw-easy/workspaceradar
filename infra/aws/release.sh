@@ -34,6 +34,7 @@ echo "==> Updating stack $APP_STACK to $REPO_URI:$TAG"
   --template-file "$HERE/template.yaml" \
   --role-arn "$EXECUTION_ROLE" \
   --capabilities CAPABILITY_IAM \
+  --tags "$STACK_TAGS" \
   --no-fail-on-empty-changeset \
   --parameter-overrides ImageUri="$REPO_URI:$TAG"
 

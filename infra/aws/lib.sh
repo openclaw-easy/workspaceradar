@@ -4,6 +4,10 @@
 
 APP_STACK="licence-reclamation"
 BOOTSTRAP_STACK="licence-reclamation-cicd"
+# Passed on EVERY stack deploy. Leaving --tags out does not keep the tags: the CLI then sends an
+# empty list, which CloudFormation reads as "remove all tags" from the stack and its resources.
+# shellcheck disable=SC2034 # used by deploy.sh and release.sh, which source this file
+STACK_TAGS="project=licence-reclamation"
 
 # One output of a stack, or the empty string.
 stack_output() { # <stack> <output key>

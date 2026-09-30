@@ -63,7 +63,7 @@ echo "==> Creating/updating stack $APP_STACK (the database takes ~10 minutes the
   --template-file "$HERE/template.yaml" \
   --role-arn "$EXECUTION_ROLE" \
   --capabilities CAPABILITY_IAM \
-  --tags project=licence-reclamation \
+  --tags "$STACK_TAGS" \
   --no-fail-on-empty-changeset \
   --parameter-overrides \
     DomainName="$DOMAIN_NAME" \

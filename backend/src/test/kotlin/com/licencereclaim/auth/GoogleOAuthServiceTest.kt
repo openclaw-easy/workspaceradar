@@ -68,7 +68,7 @@ class GoogleOAuthServiceTest {
 
     @Test
     fun `the authorization url requests offline access and forced consent`() {
-        val url = service().authorizationUrl("state-abc-123")
+        val url = service().authorizationUrl("state-abc-123", "challenge-xyz")
 
         // The url is already percent-encoded (authorizationUrl calls .encode()), so this
         // component parse must be told the query is encoded already -- build(true) -- and the
@@ -84,6 +84,18 @@ class GoogleOAuthServiceTest {
         assertThat(param("redirect_uri")).isEqualTo("https://app.example.com/oauth2/callback")
         assertThat(param("response_type")).isEqualTo("code")
         assertThat(param("scope")).isEqualTo(GoogleOAuthService.SCOPES.joinToString(" "))
+        assertThat(param("code_challenge")).isEqualTo("challenge-xyz")
+        assertThat(param("code_challenge_method")).isEqualTo("S256")
+    }
+
+    /** RFC 7636 Appendix B's own example pair, so the S256 derivation is checked against the spec. */
+    @Test
+    fun `the PKCE challenge is the S256 hash of the verifier, as RFC 7636 defines it`() {
+        assertThat(GoogleOAuthService.codeChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+            .isEqualTo("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        val verifier = GoogleOAuthService.newCodeVerifier()
+        assertThat(verifier).hasSize(43).matches("[A-Za-z0-9_-]+")
+        assertThat(GoogleOAuthService.newCodeVerifier()).isNotEqualTo(verifier)
     }
 
     // ---- authorization-code exchange ----
@@ -93,7 +105,7 @@ class GoogleOAuthServiceTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
         server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C01234567")))
 
-        val token = service().exchange("auth-code-xyz")
+        val token = service().exchange("auth-code-xyz", "verifier-123")
 
         assertThat(token.accessToken).isEqualTo("ya29.access-token-value")
         assertThat(token.refreshToken).isEqualTo("1//refresh-token-value")
@@ -111,6 +123,7 @@ class GoogleOAuthServiceTest {
         val tokenRequestBody = tokenRequest.body.readUtf8()
         assertThat(tokenRequestBody).contains("grant_type=authorization_code")
         assertThat(tokenRequestBody).contains("code=auth-code-xyz")
+        assertThat(tokenRequestBody).contains("code_verifier=verifier-123")
 
         val directoryRequest = server.takeRequest()
         assertThat(directoryRequest.method).isEqualTo("GET")
@@ -122,11 +135,57 @@ class GoogleOAuthServiceTest {
     @Test
     fun `exchange fails clearly rather than falling back to the domain when the Directory lookup fails`() {
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
-        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"insufficient permission"}"""))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"backend error"}"""))
+        server.enqueue(MockResponse().setResponseCode(200)) // the revoke of the refused grant
 
-        assertThatThrownBy { service().exchange("auth-code-xyz") }
+        assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
             .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("403")
+            .hasMessageContaining("500")
+    }
+
+    /** A Workspace user without admin rights is refused the Directory read of their own record. */
+    @Test
+    fun `a Directory 403 means the account is not a super administrator`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"insufficient permission"}"""))
+        server.enqueue(MockResponse().setResponseCode(200))
+
+        assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
+            .isInstanceOf(com.licencereclaim.google.NotSuperAdminException::class.java)
+    }
+
+    @Test
+    fun `a personal Google account, with no hosted domain, is refused and its grant revoked`() {
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(tokenResponseBody(idToken = fakeIdToken("someone@gmail.com", hostedDomain = null))),
+        )
+        server.enqueue(MockResponse().setResponseCode(200))
+
+        assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
+            .isInstanceOf(NotWorkspaceAccountException::class.java)
+        server.takeRequest()
+        val revoke = server.takeRequest()
+        assertThat(revoke.path).isEqualTo("/revoke")
+        assertThat(revoke.body.readUtf8()).isEqualTo("token=1%2F%2Frefresh-token-value")
+        assertThat(server.requestCount).isEqualTo(2) // never reached the Directory
+    }
+
+    /**
+     * Google revokes per account and client: revoking a refused re-consent from the admin whose
+     * grant a tenant already runs on would cut that tenant off. So that one case is not revoked.
+     */
+    @Test
+    fun `a refused grant is not revoked when that admin already holds a tenant's stored grant`() {
+        whenever(credentials.holdsGrantFor("admin@example.com")).thenReturn(true)
+        val partialScope = GoogleOAuthService.SCOPES
+            .filterNot { it == "https://www.googleapis.com/auth/admin.directory.user.readonly" }
+            .joinToString(" ")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = partialScope)))
+
+        assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
+            .isInstanceOf(PartialScopeGrantException::class.java)
+        assertThat(server.requestCount).isEqualTo(1)
     }
 
     /**
@@ -140,7 +199,7 @@ class GoogleOAuthServiceTest {
     fun `exchange fails clearly when the token endpoint returns a 2xx with an unparseable body`() {
         server.enqueue(MockResponse().setResponseCode(200).setBody("<html>not json</html>"))
 
-        assertThatThrownBy { service().exchange("auth-code-xyz") }
+        assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("unparseable response")
         // Only the token endpoint was ever called -- decodeIdTokenClaims and the Directory
@@ -159,13 +218,16 @@ class GoogleOAuthServiceTest {
         val malformedIdToken = "header." + java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString("not json".toByteArray()) + ".sig"
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(idToken = malformedIdToken)))
+        server.enqueue(MockResponse().setResponseCode(200)) // the revoke of the refused grant
 
-        assertThatThrownBy { service().exchange("auth-code-xyz") }
+        assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("id token payload could not be parsed")
         // The malformed id token is caught before the Directory customer-id lookup is ever
-        // attempted -- only the token endpoint request was made.
-        assertThat(server.requestCount).isEqualTo(1)
+        // attempted -- only the token endpoint and the revoke of the refused grant were called.
+        server.takeRequest()
+        assertThat(server.takeRequest().path).isEqualTo("/revoke")
+        assertThat(server.requestCount).isEqualTo(2)
     }
 
     /**
@@ -184,20 +246,25 @@ class GoogleOAuthServiceTest {
             .filterNot { it == "https://www.googleapis.com/auth/admin.directory.user.readonly" }
             .joinToString(" ")
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = partialScope)))
+        server.enqueue(MockResponse().setResponseCode(200)) // the revoke of the refused grant
         // Deliberately no Directory response queued -- a regression that calls the resolver
         // before checking scopes would either hang waiting on a response that was never
         // enqueued, or be caught directly by the request-count assertion below.
 
         var thrown: PartialScopeGrantException? = null
         try {
-            service().exchange("auth-code-xyz")
+            service().exchange("auth-code-xyz", "verifier-123")
         } catch (e: PartialScopeGrantException) {
             thrown = e
         }
 
         assertThat(thrown).isNotNull()
         assertThat(thrown!!.missing).containsExactly("https://www.googleapis.com/auth/admin.directory.user.readonly")
-        assertThat(server.requestCount).isEqualTo(1)
+        // Token endpoint, then the revoke: the Directory was never called, and the grant we
+        // refused does not stay authorised at Google.
+        server.takeRequest()
+        assertThat(server.takeRequest().path).isEqualTo("/revoke")
+        assertThat(server.requestCount).isEqualTo(2)
     }
 
     /**
@@ -213,7 +280,7 @@ class GoogleOAuthServiceTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = withoutAudit)))
         server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C01234567")))
 
-        val token = service().exchange("auth-code-xyz")
+        val token = service().exchange("auth-code-xyz", "verifier-123")
 
         assertThat(token.googleCustomerId).isEqualTo("C01234567")
         assertThat(token.grantedScopes).doesNotContain("https://www.googleapis.com/auth/admin.reports.audit.readonly")
@@ -226,14 +293,14 @@ class GoogleOAuthServiceTest {
                 .setBody(tokenResponseBody(idToken = fakeIdToken("admin1@sales.example.com", "sales.example.com"))),
         )
         server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
-        val tokenA = service().exchange("code-a")
+        val tokenA = service().exchange("code-a", "verifier-123")
 
         server.enqueue(
             MockResponse().setResponseCode(200)
                 .setBody(tokenResponseBody(idToken = fakeIdToken("admin2@marketing.example.com", "marketing.example.com"))),
         )
         server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
-        val tokenB = service().exchange("code-b")
+        val tokenB = service().exchange("code-b", "verifier-123")
 
         assertThat(tokenA.googleCustomerId).isEqualTo("C-shared-customer")
         assertThat(tokenB.googleCustomerId).isEqualTo("C-shared-customer")
@@ -282,7 +349,7 @@ class GoogleOAuthServiceTest {
 
         try {
             val oauth = service()
-            oauth.exchange("auth-code-xyz")
+            oauth.exchange("auth-code-xyz", "verifier-123")
             oauth.accessToken(tenantId)
         } finally {
             root.detachAppender(appender)
@@ -323,7 +390,7 @@ class GoogleOAuthServiceTest {
 
         var thrown: Throwable? = null
         try {
-            service().exchange("bad-code")
+            service().exchange("bad-code", "verifier-123")
         } catch (e: Throwable) {
             thrown = e
         } finally {

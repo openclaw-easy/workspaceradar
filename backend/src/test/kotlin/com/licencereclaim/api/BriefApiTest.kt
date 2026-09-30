@@ -3,6 +3,7 @@ package com.licencereclaim.api
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.savings.PlanType
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.get
@@ -17,7 +18,7 @@ class BriefApiTest : ApiTestBase() {
 
     @Test fun `a finished scan has a template brief when AI is off, with figures from the facts`() {
         val (tenantId, jobId) = runFixtureScan("brief")
-        val body = mockMvc.get("/api/v1/scans/$jobId/brief") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val body = mockMvc.get("/api/v1/scans/$jobId/brief") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString
         val json = objectMapper.readTree(body)
         assertThat(json["writtenBy"].asText()).isEqualTo("TEMPLATE")
@@ -32,10 +33,10 @@ class BriefApiTest : ApiTestBase() {
         val (_, jobId) = runFixtureScan("brief-guards")
         mockMvc.get("/api/v1/scans/$jobId/brief").andExpect { status { isUnauthorized() } }
         val other = tenants.create("C-brief-other", "brief-other.test").id
-        mockMvc.get("/api/v1/scans/$jobId/brief") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, other) }
+        mockMvc.get("/api/v1/scans/$jobId/brief") { signedIn(other) }
             .andExpect { status { isNotFound() } }
         val queued = jobs.create(other, 90)
-        mockMvc.get("/api/v1/scans/${queued.id}/brief") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, other) }
+        mockMvc.get("/api/v1/scans/${queued.id}/brief") { signedIn(other) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -43,7 +44,7 @@ class BriefApiTest : ApiTestBase() {
         val tenant = tenants.create("C-brief-failed", "brief-failed.test")
         val failed = jobs.create(tenant.id, 90)
         jobs.markFailed(tenant.id, failed.id, "NO_USAGE_DATA", null)
-        mockMvc.get("/api/v1/scans/${failed.id}/brief") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${failed.id}/brief") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -76,7 +77,7 @@ class BriefApiTest : ApiTestBase() {
         tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now(ZoneId.of("Europe/Berlin")).plusDays(100))
 
         val brief = objectMapper.readTree(
-            mockMvc.get("/api/v1/scans/$jobId/brief") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            mockMvc.get("/api/v1/scans/$jobId/brief") { signedIn(tenantId) }
                 .andExpect { status { isOk() } }.andReturn().response.contentAsString,
         )
         val linked = brief["actions"].filter { it["link"] != null && !it["link"].isNull && it["link"]["view"].asText() == "seats" }

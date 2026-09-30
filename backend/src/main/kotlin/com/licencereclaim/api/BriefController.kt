@@ -6,7 +6,7 @@ import com.licencereclaim.insight.BriefService
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -27,8 +27,8 @@ class BriefController(
     private val briefs: BriefService,
 ) {
     @GetMapping("/api/v1/scans/{id}/brief")
-    fun brief(@PathVariable id: UUID, session: HttpSession): ResponseEntity<BriefDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun brief(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<BriefDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return ResponseEntity.notFound().build()

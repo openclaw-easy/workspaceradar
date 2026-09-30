@@ -11,16 +11,26 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.web.client.RestClient
 
 class TenantProvisionerTest(
-    @Autowired val provisioner: TenantProvisioner,
     @Autowired val tenants: TenantRepository,
     @Autowired val credentials: CredentialRepository,
     @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
+
+    // Never the Spring bean: its revoke would reach real Google.
+    private val oauthRevoker: GoogleOAuthService = mock<GoogleOAuthService>().also {
+        whenever(it.revokeToken(any())).thenReturn(true)
+    }
+    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker)
 
     // A C-id-shaped default, not a domain -- the domain is the one thing this field must
     // never be (see the Task 16 fix report: a domain there 4xx's every real Directory/
@@ -50,6 +60,34 @@ class TenantProvisionerTest(
             .param("C01234567").query(Int::class.java).single()
         assertThat(rows).isEqualTo(1)
         assertThat(credentials.refreshToken(first.id)).isEqualTo("1//second-refresh-token")
+    }
+
+    /** Same admin: Google revokes per account and client, so revoking would kill the new token too. */
+    @Test
+    fun `the same admin re-consenting does not revoke anything`() {
+        provisioner.provision(token(refreshToken = "1//first-refresh-token"))
+        provisioner.provision(token(refreshToken = "1//second-refresh-token", adminEmail = "ADMIN@example.com"))
+
+        verify(oauthRevoker, never()).revokeToken(any())
+    }
+
+    /** Another admin's grant replaces this one; the old one must not stay authorised at Google. */
+    @Test
+    fun `a different admin connecting revokes the grant they replace`() {
+        val first = provisioner.provision(token(refreshToken = "1//first-admins-token"))
+        provisioner.provision(token(refreshToken = "1//second-admins-token", adminEmail = "other@example.com"))
+
+        verify(oauthRevoker).revokeToken("1//first-admins-token")
+        assertThat(credentials.refreshToken(first.id)).isEqualTo("1//second-admins-token")
+        assertThat(credentials.adminEmail(first.id)).isEqualTo("other@example.com")
+    }
+
+    @Test
+    fun `holdsGrantFor finds the stored admin case-insensitively, and no one else`() {
+        provisioner.provision(token(adminEmail = "admin@example.com"))
+
+        assertThat(credentials.holdsGrantFor("Admin@Example.com")).isTrue()
+        assertThat(credentials.holdsGrantFor("someone-else@example.com")).isFalse()
     }
 
     @Test
@@ -101,14 +139,14 @@ class TenantProvisionerTest(
                     .setBody(tokenResponseBody(idToken = fakeIdToken("admin1@sales.example.com", "sales.example.com"))),
             )
             server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
-            val tokenA = oauth.exchange("code-a")
+            val tokenA = oauth.exchange("code-a", "verifier")
 
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .setBody(tokenResponseBody(idToken = fakeIdToken("admin2@marketing.example.com", "marketing.example.com"))),
             )
             server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C-shared-customer")))
-            val tokenB = oauth.exchange("code-b")
+            val tokenB = oauth.exchange("code-b", "verifier")
 
             assertThat(tokenA.googleCustomerId).isEqualTo("C-shared-customer")
             assertThat(tokenB.googleCustomerId).isEqualTo("C-shared-customer")

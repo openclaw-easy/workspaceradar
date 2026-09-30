@@ -9,7 +9,7 @@ import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -31,8 +31,8 @@ class AiSeatsController(
 ) {
 
     @GetMapping("/{id}/ai-seats")
-    fun aiSeats(@PathVariable id: UUID, session: HttpSession): ResponseEntity<AiSeatsDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun aiSeats(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<AiSeatsDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)

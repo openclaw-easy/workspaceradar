@@ -112,7 +112,7 @@ class GoogleOAuthService(
      * returning admin re-authorizing after revoking access would get an access token only,
      * and every later silent scan would fail with no refresh token to fall back on.
      */
-    fun authorizationUrl(state: String): String =
+    fun authorizationUrl(state: String, codeChallenge: String): String =
         UriComponentsBuilder.fromHttpUrl(AUTHORIZATION_ENDPOINT)
             .queryParam("client_id", clientId)
             .queryParam("redirect_uri", redirectUri)
@@ -121,41 +121,71 @@ class GoogleOAuthService(
             .queryParam("access_type", "offline")
             .queryParam("prompt", "consent")
             .queryParam("state", state)
+            .queryParam("code_challenge", codeChallenge)
+            .queryParam("code_challenge_method", "S256")
             .build()
             .encode()
             .toUriString()
 
-    fun exchange(code: String): TokenResponse {
+    /**
+     * [codeVerifier] is the PKCE secret whose S256 hash [authorizationUrl] sent as
+     * `code_challenge`; it lives only in the session that started the flow. A `code` lifted
+     * from a proxy or access log is useless without it, even to someone who can also mint a
+     * valid `state` in a session of their own.
+     *
+     * **A grant we refuse is revoked at Google.** Once the token endpoint answers, the
+     * consenting account has authorised this app at Google whether or not we go on to accept
+     * it. If we then refuse (a partial grant, a consumer account, not a super admin, a failed
+     * Directory lookup), dropping the tokens would leave the app listed as authorised on an
+     * account we turned away. So every refusal after that point revokes -- except when that
+     * same account already holds a tenant's stored grant: Google revokes per user and client,
+     * so revoking here would also kill the grant a connected tenant's scans depend on.
+     */
+    fun exchange(code: String, codeVerifier: String): TokenResponse {
         val body = postForm(
             "grant_type" to "authorization_code",
             "code" to code,
+            "code_verifier" to codeVerifier,
             "client_id" to clientId,
             "client_secret" to clientSecret,
             "redirect_uri" to redirectUri,
         )
         val accessToken = body.requiredText("access_token")
         val refreshToken = body["refresh_token"].textOrNull()
-        val idToken = body.requiredText("id_token")
-        val grantedScopes = body["scope"].textOrNull()?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
+        val grantedToken = refreshToken ?: accessToken
+        var consentingEmail: String? = null
+        try {
+            val idToken = body.requiredText("id_token")
+            val grantedScopes = body["scope"].textOrNull()?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
+            val claims = decodeIdTokenClaims(idToken)
+            consentingEmail = claims.email
 
-        // Before anything else touches Google again: admin.directory.user.readonly is the
-        // scope customerIdResolver itself depends on, and the single scope a cautious admin
-        // is most likely to decline ("see all your users"). Checking here, before that call,
-        // is what lets a partial grant surface as a clear message rather than as a 403 from
-        // deep inside the resolver -- see PartialScopeGrantException's KDoc.
-        val missingScopes = SCOPES.toSet() - OAuthScopes.OPTIONAL - grantedScopes.toSet()
-        if (missingScopes.isNotEmpty()) throw PartialScopeGrantException(missingScopes)
+            // Before anything else touches Google again: admin.directory.user.readonly is the
+            // scope customerIdResolver itself depends on, and the single scope a cautious admin
+            // is most likely to decline ("see all your users"). Checking here, before that call,
+            // is what lets a partial grant surface as a clear message rather than as a 403 from
+            // deep inside the resolver -- see PartialScopeGrantException's KDoc.
+            val missingScopes = SCOPES.toSet() - OAuthScopes.OPTIONAL - grantedScopes.toSet()
+            if (missingScopes.isNotEmpty()) throw PartialScopeGrantException(missingScopes)
 
-        val claims = decodeIdTokenClaims(idToken)
-        val googleCustomerId = customerIdResolver.resolve(accessToken, claims.email)
-        return TokenResponse(
-            accessToken = accessToken,
-            refreshToken = refreshToken,
-            googleCustomerId = googleCustomerId,
-            adminEmail = claims.email,
-            primaryDomain = claims.primaryDomain,
-            grantedScopes = grantedScopes,
-        )
+            // Every Workspace account carries `hd`; a consumer (@gmail.com) account never does,
+            // and has no Directory, licences or usage reports to read.
+            val hostedDomain = claims.hostedDomain ?: throw NotWorkspaceAccountException()
+
+            val googleCustomerId = customerIdResolver.resolve(accessToken, claims.email)
+            return TokenResponse(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                googleCustomerId = googleCustomerId,
+                adminEmail = claims.email,
+                primaryDomain = hostedDomain,
+                grantedScopes = grantedScopes,
+            )
+        } catch (e: Exception) {
+            val email = consentingEmail
+            if (email == null || !credentials.holdsGrantFor(email)) revokeToken(grantedToken)
+            throw e
+        }
     }
 
     /** Silent refresh: no second consent screen, and the result is never cached in a field. */
@@ -217,11 +247,19 @@ class GoogleOAuthService(
      */
     fun revoke(tenantId: UUID): Boolean {
         val refreshToken = credentials.refreshToken(tenantId) ?: return false
+        return revokeToken(refreshToken)
+    }
+
+    /**
+     * Revokes one token at Google: a refresh token, or an access token (which revokes the
+     * grant behind it). Best effort, with [revoke]'s contract: false rather than throwing.
+     */
+    fun revokeToken(token: String): Boolean {
         return try {
             val status = restClient.post()
                 .uri(revokeEndpoint)
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .body("token=${URLEncoder.encode(refreshToken, StandardCharsets.UTF_8)}")
+                .body("token=${URLEncoder.encode(token, StandardCharsets.UTF_8)}")
                 .exchange { _, response -> response.statusCode.value() } ?: 0
             status in 200..299
         } catch (e: Exception) {
@@ -254,12 +292,7 @@ class GoogleOAuthService(
         }
     }
 
-    private data class IdTokenClaims(val email: String, val hostedDomain: String?) {
-        /** Falls back to the email's own domain only if `hd` is absent -- unusual for a
-         *  Workspace admin, but degrades gracefully rather than throwing on a claim Google
-         *  does not guarantee for every account type. */
-        val primaryDomain: String get() = hostedDomain ?: email.substringAfter("@")
-    }
+    private data class IdTokenClaims(val email: String, val hostedDomain: String?)
 
     private fun decodeIdTokenClaims(idToken: String): IdTokenClaims {
         val parts = idToken.split(".")
@@ -302,6 +335,18 @@ class GoogleOAuthService(
     }
 
     companion object {
+        /** A fresh PKCE verifier: 32 random bytes, base64url, 43 characters (RFC 7636 §4.1). */
+        fun newCodeVerifier(): String {
+            val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        }
+
+        /** The S256 `code_challenge` for [verifier] (RFC 7636 §4.2). */
+        fun codeChallenge(verifier: String): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        }
+
         /** How long before Google's stated expiry a scan's cached token is refreshed anyway. */
         val REFRESH_MARGIN: Duration = Duration.ofMinutes(5)
 

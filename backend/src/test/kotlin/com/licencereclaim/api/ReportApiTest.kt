@@ -4,6 +4,7 @@ import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.signedIn
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.text.PDFTextStripper
 import org.assertj.core.api.Assertions.assertThat
@@ -23,7 +24,7 @@ class ReportApiTest : ApiTestBase() {
     fun `the report is a PDF attachment named for the domain and the measured date`() {
         val (tenantId, jobId) = runFixtureScan("report-headers")
 
-        val response = mockMvc.get("/api/v1/scans/$jobId/report.pdf") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val response = mockMvc.get("/api/v1/scans/$jobId/report.pdf") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             .andReturn().response
 
@@ -37,14 +38,14 @@ class ReportApiTest : ApiTestBase() {
     fun `the report states the same figure the dashboard shows, and lists every dormant seat`() {
         val (tenantId, jobId) = runFixtureScan("report-figure")
         val savings = objectMapper.readTree(
-            mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
                 .andReturn().response.contentAsString,
         )
         val now = savings["realisableNow"]["minorUnits"].asLong()
         val dormantEmails = allSeats(tenantId, jobId, "&state=DORMANT").map { it["primaryEmail"].asText() }
 
         val text = pdfText(
-            mockMvc.get("/api/v1/scans/$jobId/report.pdf") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            mockMvc.get("/api/v1/scans/$jobId/report.pdf") { signedIn(tenantId) }
                 .andReturn().response.contentAsByteArray,
         )
 
@@ -60,7 +61,7 @@ class ReportApiTest : ApiTestBase() {
         val tenant = tenants.create("C-api-report-queued", "api-report-queued.test")
         val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
 
-        mockMvc.get("/api/v1/scans/${job.id}/report.pdf") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${job.id}/report.pdf") { signedIn(tenant.id) }
             .andExpect { status { isEqualTo(409) } }
     }
 
@@ -75,7 +76,7 @@ class ReportApiTest : ApiTestBase() {
         val job = orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.FAILED)
 
-        mockMvc.get("/api/v1/scans/${job.id}/report.pdf") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${job.id}/report.pdf") { signedIn(tenant.id) }
             .andExpect { status { isEqualTo(409) } }
     }
 
@@ -84,7 +85,7 @@ class ReportApiTest : ApiTestBase() {
         val (_, jobId) = runFixtureScan("report-cross-a")
         val tenantB = tenants.create("C-api-report-cross-b", "api-report-cross-b.test")
 
-        mockMvc.get("/api/v1/scans/$jobId/report.pdf") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+        mockMvc.get("/api/v1/scans/$jobId/report.pdf") { signedIn(tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -92,7 +93,7 @@ class ReportApiTest : ApiTestBase() {
     fun `no session, or a session whose tenant is gone, is 401`() {
         val jobId = UUID.randomUUID()
         mockMvc.get("/api/v1/scans/$jobId/report.pdf").andExpect { status { isUnauthorized() } }
-        mockMvc.get("/api/v1/scans/$jobId/report.pdf") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID()) }
+        mockMvc.get("/api/v1/scans/$jobId/report.pdf") { signedIn(UUID.randomUUID()) }
             .andExpect { status { isUnauthorized() } }
     }
 }

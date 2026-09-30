@@ -20,7 +20,7 @@ import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ReclamationCalculator
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -68,9 +68,9 @@ class SeatController(
         @RequestParam(defaultValue = "false") beforeRenewal: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
-        session: HttpSession,
+        http: HttpServletRequest,
     ): ResponseEntity<SeatPageDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
@@ -137,9 +137,9 @@ class SeatController(
         @RequestParam(defaultValue = "seat") scope: String,
         // The scan the caller is looking at (B4). Absent: the latest one to judge this seat.
         @RequestParam(required = false) jobId: UUID?,
-        session: HttpSession,
+        http: HttpServletRequest,
     ): ResponseEntity<JobEvidenceDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val seat = seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         val scopedToSeat = when (scope) {
@@ -230,9 +230,9 @@ class SeatController(
         @PathVariable id: UUID,
         // As on [evidenceForSeat]: the scan the caller is looking at, else the latest (B4).
         @RequestParam(required = false) jobId: UUID?,
-        session: HttpSession,
+        http: HttpServletRequest,
     ): ResponseEntity<SeatSignalsDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val seat = seats.find(tenantId, id) ?: return ResponseEntity.notFound().build()
 

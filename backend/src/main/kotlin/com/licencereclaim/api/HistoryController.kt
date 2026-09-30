@@ -15,7 +15,7 @@ import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.HistoryService
 import com.licencereclaim.scan.MonitoringScheduler
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
@@ -37,8 +37,8 @@ class HistoryController(
 ) {
 
     @GetMapping("/api/v1/history")
-    fun history(session: HttpSession): ResponseEntity<HistoryDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun history(http: HttpServletRequest): ResponseEntity<HistoryDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
 
         val h = history.history(tenantId)

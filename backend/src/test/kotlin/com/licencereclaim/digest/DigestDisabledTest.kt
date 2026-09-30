@@ -5,6 +5,7 @@ import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.ObjectProvider
@@ -48,14 +49,14 @@ class DigestDisabledTest : ApiTestBase() {
         tenants.setDigestRecipient(tenant.id, "admin@digest-disabled-ui.test")
 
         val history = objectMapper.readTree(
-            mockMvc.get("/api/v1/history") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            mockMvc.get("/api/v1/history") { signedIn(tenant.id) }
                 .andReturn().response.contentAsString,
         )
         assertThat(history["digestAvailable"].asBoolean()).isFalse()
         assertThat(history["digestRecipient"].isNull).isTrue()
 
         mockMvc.put("/api/v1/tenant/digest") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "admin@digest-disabled-ui.test")
             contentType = MediaType.APPLICATION_JSON
             content = """{"enabled": true}"""
@@ -65,7 +66,7 @@ class DigestDisabledTest : ApiTestBase() {
         }
 
         mockMvc.put("/api/v1/tenant/digest") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = """{"enabled": false}"""
         }.andExpect { status { isNoContent() } }

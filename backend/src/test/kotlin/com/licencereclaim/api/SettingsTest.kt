@@ -12,6 +12,7 @@ import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -78,7 +79,7 @@ class SettingsTest(
     }
 
     private fun savings(tenantId: UUID, jobId: UUID): JsonNode {
-        val result = mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             .andReturn()
         return objectMapper.readTree(result.response.contentAsString)
@@ -99,7 +100,7 @@ class SettingsTest(
         assertThat(before["planType"].asText()).isEqualTo("UNKNOWN")
 
         mockMvc.put("/api/v1/tenant/plan") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"planType":"ANNUAL_COMMITMENT","renewalDate":"2027-03-31"}"""
         }.andExpect { status { isNoContent() } }
@@ -128,7 +129,7 @@ class SettingsTest(
     @Test
     fun `updating the plan with a stale session -- tenant no longer exists -- is 401`() {
         mockMvc.put("/api/v1/tenant/plan") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID())
+            signedIn(UUID.randomUUID())
             contentType = MediaType.APPLICATION_JSON
             content = """{"planType":"FLEXIBLE","renewalDate":null}"""
         }.andExpect { status { isUnauthorized() } }
@@ -141,12 +142,12 @@ class SettingsTest(
     fun `clearing a price override returns the figure to the list price and its provenance to an estimate`() {
         val (tenantId, jobId) = runFixtureScan("override-clear")
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
 
-        mockMvc.delete("/api/v1/tenant/prices/1010020027") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.delete("/api/v1/tenant/prices/1010020027") { signedIn(tenantId) }
             .andExpect { status { isNoContent() } }
 
         assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
@@ -158,7 +159,7 @@ class SettingsTest(
     @Test
     fun `clearing an override that does not exist is a 204, and without a session a 401`() {
         val (tenantId, _) = runFixtureScan("override-clear-none")
-        mockMvc.delete("/api/v1/tenant/prices/1010020027") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.delete("/api/v1/tenant/prices/1010020027") { signedIn(tenantId) }
             .andExpect { status { isNoContent() } }
         mockMvc.delete("/api/v1/tenant/prices/1010020027").andExpect { status { isUnauthorized() } }
     }
@@ -169,7 +170,7 @@ class SettingsTest(
         val (tenantId, _) = runFixtureScan("override-unknown-sku")
 
         mockMvc.put("/api/v1/tenant/prices/not-a-real-sku") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isBadRequest() } }
@@ -185,7 +186,7 @@ class SettingsTest(
         ).param(tenantId).query(String::class.java).single()
 
         mockMvc.put("/api/v1/tenant/prices/$unlisted") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
@@ -197,7 +198,7 @@ class SettingsTest(
         val (tenantId, _) = runFixtureScan("override-who")
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "declarer@api-override-who.test")
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
@@ -219,7 +220,7 @@ class SettingsTest(
         assertThat(before["byProvenance"].has("ADMIN_DECLARED")).isFalse()
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
@@ -248,7 +249,7 @@ class SettingsTest(
         val (tenantId, jobId) = runFixtureScan("override-committed")
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":2000,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
@@ -274,7 +275,7 @@ class SettingsTest(
                 if (!declared) {
                     declared = true
                     mockMvc.put("/api/v1/tenant/prices/1010020027") {
-                        sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+                        signedIn(tenant.id)
                         contentType = MediaType.APPLICATION_JSON
                         content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
                     }.andExpect { status { isNoContent() } }
@@ -302,7 +303,7 @@ class SettingsTest(
         val (tenantId, _) = runFixtureScan("wrong-currency")
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"USD"}"""
         }.andExpect { status { isBadRequest() } }
@@ -315,7 +316,7 @@ class SettingsTest(
         val (tenantId, _) = runFixtureScan("negative-price")
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":-100,"currency":"EUR"}"""
         }.andExpect { status { isBadRequest() } }
@@ -333,13 +334,13 @@ class SettingsTest(
         val (tenantId, jobId) = runFixtureScan("huge-price")
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":9000000000000000000,"currency":"EUR"}"""
         }.andExpect { status { isBadRequest() } }
 
         assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
     }
 
@@ -349,7 +350,7 @@ class SettingsTest(
         val tenant = tenants.create("C-settings-no-scan", "settings-no-scan.test")
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
@@ -375,7 +376,7 @@ class SettingsTest(
         // failure.
         assertThrows<Exception> {
             mockMvc.put("/api/v1/tenant/prices/1010020027") {
-                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                signedIn(tenantId)
                 contentType = MediaType.APPLICATION_JSON
                 content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
             }
@@ -403,7 +404,7 @@ class SettingsTest(
     @Test
     fun `updating a price with a stale session -- tenant no longer exists -- is 401`() {
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID())
+            signedIn(UUID.randomUUID())
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isUnauthorized() } }

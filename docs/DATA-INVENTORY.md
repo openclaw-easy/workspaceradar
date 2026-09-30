@@ -65,12 +65,20 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `tenant.digest_recipient` | **The email of the admin who switched change emails on**, and when (`digest_opted_in_at`). Null unless they did | Where change emails go (`docs/superpowers/specs/2026-09-28-change-digest-email-design.md`). Off by default; cleared by the switch or the email's unsubscribe link |
 | `digest_outbox` | **The recipient's email**, and aggregate counts and money for one scan's change. Never a seat's name or email | The queued change email and whether it was delivered |
 
-The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`,
-held only between the redirect to Google and the callback, which removes it, to reject forged
-callbacks; and afterwards the tenant id and **the signed-in admin's email**, which a price override
-is attributed to. `POST /api/v1/session/logout` discards the session and nothing else. Its cookie is `HttpOnly`, `Secure` and
-`SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
-from Google and refuse every sign-in).
+The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`
+and a PKCE code verifier, held only between the redirect to Google and the callback, which removes
+both, to reject forged callbacks and stolen authorization codes; and afterwards the tenant id,
+**the signed-in admin's email**, which a price override is attributed to, and the sign-in time. A
+session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), and no API
+request creates one. `POST /api/v1/session/logout` discards the session and nothing else. Its
+cookie is `__Host-SESSION`, `HttpOnly`, `Secure` and `SameSite=Lax` (`application.yml`; Lax
+because Strict would drop the cookie on the redirect back from Google and refuse every sign-in).
+API responses carry `Cache-Control: no-store`, so no seat list, CSV or PDF is kept in a browser
+cache.
+
+A connect we refuse (a partial grant, a personal account, not a super administrator) revokes
+the grant Google just issued, and a grant replaced by another admin's is revoked too, so no
+authorisation stays behind at Google that we no longer hold.
 
 ---
 

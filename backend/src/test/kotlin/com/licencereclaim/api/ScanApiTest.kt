@@ -17,6 +17,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -40,7 +41,7 @@ class ScanApiTest : ApiTestBase() {
         val tenant = tenants.create("C-create-scan", "create-scan.test")
 
         val result = mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 90))
         }.andExpect { status { isAccepted() } }.andReturn()
@@ -53,7 +54,7 @@ class ScanApiTest : ApiTestBase() {
     @Test
     fun `creating a scan with no body defaults the threshold`() {
         val tenant = tenants.create("C-create-scan-default", "create-scan-default.test")
-        val result = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.post("/api/v1/scans") { signedIn(tenant.id) }
             .andExpect { status { isAccepted() } }.andReturn()
         val jobId = UUID.fromString(objectMapper.readTree(result.response.contentAsString)["jobId"].asText())
         awaitTerminal(tenant.id, jobId)
@@ -70,7 +71,7 @@ class ScanApiTest : ApiTestBase() {
         val inFlight = jobs.create(tenant.id, DormancyEngine.DEFAULT_THRESHOLD_DAYS)
         assertThat(jobCount(tenant.id)).isEqualTo(1)
 
-        val result = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.post("/api/v1/scans") { signedIn(tenant.id) }
             .andExpect { status { isAccepted() } }
             .andExpect { jsonPath("$.reused") { value(true) } }
             .andReturn()
@@ -86,7 +87,7 @@ class ScanApiTest : ApiTestBase() {
     fun `the first POST for a tenant with no reusable job starts one and says so`() {
         val tenant = tenants.create("C-scan-first", "scan-first.test")
 
-        val result = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.post("/api/v1/scans") { signedIn(tenant.id) }
             .andExpect { status { isAccepted() } }
             .andExpect { jsonPath("$.reused") { value(false) } }
             .andReturn()
@@ -103,7 +104,7 @@ class ScanApiTest : ApiTestBase() {
         val inFlight = jobs.create(tenant.id, DormancyEngine.DEFAULT_THRESHOLD_DAYS)
 
         mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(force = true))
         }.andExpect {
@@ -120,7 +121,7 @@ class ScanApiTest : ApiTestBase() {
         val inFlight = jobs.create(tenant.id, 180)
 
         mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 30))
         }.andExpect {
@@ -134,14 +135,16 @@ class ScanApiTest : ApiTestBase() {
     fun `force starts a new scan even when a reusable one exists`() {
         val tenant = tenants.create("C-scan-force", "scan-force.test")
 
-        val first = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val first = mockMvc.post("/api/v1/scans") { signedIn(tenant.id) }
             .andExpect { status { isAccepted() } }.andReturn()
         val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
-        // Finished first: forcing while it still ran would be a 409 (D2, next test).
+        // Finished first: forcing while it still ran would be a 409 (D2, next test). Aged past
+        // the force cooldown, which is the next thing a force right after a start would hit.
         awaitTerminal(tenant.id, firstId)
+        jobs.backdateStartedAt(firstId, Instant.now().minus(java.time.Duration.ofMinutes(11)))
 
         val forced = mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(force = true))
         }.andExpect { status { isAccepted() } }
@@ -160,7 +163,7 @@ class ScanApiTest : ApiTestBase() {
         val tenant = tenants.create("C-scan-threshold", "scan-threshold.test")
 
         val first = mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 90))
         }.andExpect { status { isAccepted() } }.andReturn()
@@ -169,7 +172,7 @@ class ScanApiTest : ApiTestBase() {
         awaitTerminal(tenant.id, firstId)
 
         val second = mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 30))
         }.andExpect { status { isAccepted() } }
@@ -185,12 +188,12 @@ class ScanApiTest : ApiTestBase() {
     @Test
     fun `an invalid threshold is still a 400 even when a reusable job exists`() {
         val tenant = tenants.create("C-scan-reuse-bad", "scan-reuse-bad.test")
-        val first = mockMvc.post("/api/v1/scans") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val first = mockMvc.post("/api/v1/scans") { signedIn(tenant.id) }
             .andExpect { status { isAccepted() } }.andReturn()
         val firstId = UUID.fromString(objectMapper.readTree(first.response.contentAsString)["jobId"].asText())
 
         mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 10))
         }.andExpect {
@@ -203,7 +206,7 @@ class ScanApiTest : ApiTestBase() {
     fun `creating a scan with an out-of-range threshold is a 400, not a 404`() {
         val tenant = tenants.create("C-create-scan-bad", "create-scan-bad.test")
         mockMvc.post("/api/v1/scans") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 10))
         }.andExpect { status { isBadRequest() } }
@@ -218,7 +221,7 @@ class ScanApiTest : ApiTestBase() {
     fun `a completed scan reports status, snapshot date and committed spend`() {
         val (tenantId, jobId) = runFixtureScan("status")
 
-        mockMvc.get("/api/v1/scans/$jobId") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("COMPLETE") }
@@ -236,14 +239,65 @@ class ScanApiTest : ApiTestBase() {
         val (_, jobId) = runFixtureScan("cross-a")
         val tenantB = tenants.create("C-cross-b", "cross-b.test")
 
-        mockMvc.get("/api/v1/scans/$jobId") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+        mockMvc.get("/api/v1/scans/$jobId") { signedIn(tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
 
     @Test
     fun `an unknown scan id is 404`() {
         val tenant = tenants.create("C-unknown-scan", "unknown-scan.test")
-        mockMvc.get("/api/v1/scans/${UUID.randomUUID()}") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${UUID.randomUUID()}") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
+    }
+
+    // ---- per-tenant rate limit: Admin SDK quota is shared by every tenant ----
+
+    private fun insertManualJobs(tenantId: UUID, count: Int, startedAt: Instant) {
+        repeat(count) {
+            jdbc.sql(
+                """insert into scan_job (id, tenant_id, status, threshold_days, trigger, started_at)
+                   values (?, ?, 'COMPLETE', 60, 'MANUAL', ?)""",
+            ).params(UUID.randomUUID(), tenantId, java.sql.Timestamp.from(startedAt)).update()
+        }
+    }
+
+    @Test
+    fun `force within the cooldown of the last manual scan is a 429 with Retry-After, and starts nothing`() {
+        val tenant = tenants.create("C-scan-cooldown", "scan-cooldown.test")
+        insertManualJobs(tenant.id, 1, Instant.now().minus(java.time.Duration.ofMinutes(2)))
+
+        val response = mockMvc.post("/api/v1/scans") {
+            signedIn(tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(force = true))
+        }.andExpect { status { isTooManyRequests() } }
+            .andExpect { jsonPath("$.error") { value(ApiExceptionHandler.SCAN_RATE_LIMITED) } }
+            .andReturn().response
+
+        // Eight minutes left of ten, give or take the test's own runtime.
+        assertThat(response.getHeader("Retry-After")!!.toLong()).isBetween(400L, 480L)
+        assertThat(jobCount(tenant.id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `the daily cap on manual scans holds even without force, and scheduled scans do not count`() {
+        val tenant = tenants.create("C-scan-daily-cap", "scan-daily-cap.test")
+        insertManualJobs(tenant.id, 50, Instant.now().minus(java.time.Duration.ofHours(2)))
+
+        // A threshold none of those jobs used, so reuse cannot answer it.
+        mockMvc.post("/api/v1/scans") {
+            signedIn(tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(ScanCreateRequestDto(thresholdDays = 90))
+        }.andExpect { status { isTooManyRequests() } }
+        assertThat(jobCount(tenant.id)).isEqualTo(50)
+
+        // Older than 24 hours: no longer counted.
+        val other = tenants.create("C-scan-daily-old", "scan-daily-old.test")
+        insertManualJobs(other.id, 50, Instant.now().minus(java.time.Duration.ofHours(25)))
+        jdbc.sql("update scan_job set trigger = 'SCHEDULED' where tenant_id = ?").param(other.id).update()
+        val started = mockMvc.post("/api/v1/scans") { signedIn(other.id) }
+            .andExpect { status { isAccepted() } }.andReturn()
+        awaitTerminal(other.id, UUID.fromString(objectMapper.readTree(started.response.contentAsString)["jobId"].asText()))
     }
 }

@@ -143,6 +143,23 @@ class HttpGoogleWorkspaceClientTest {
         assertThat(server.requestCount).isEqualTo(1)
     }
 
+    /**
+     * The exception message is logged and stored as the job's failure detail. Google error
+     * bodies can name users, so only Google's reason code goes in it; the body is evidence.
+     */
+    @Test
+    fun `a permanent error names Google's reason, never the response body`() {
+        server.enqueue(
+            MockResponse().setResponseCode(404)
+                .setBody("""{"error":{"code":404,"message":"Resource Not Found: jane.doe@example.com","errors":[{"reason":"notFound"}]}}"""),
+        )
+
+        assertThatThrownBy { client(maxAttempts = 5).listUsers() }
+            .isInstanceOf(PermanentGoogleException::class.java)
+            .hasMessageContaining("404 (notFound)")
+            .hasMessageNotContaining("jane.doe")
+    }
+
     @Test
     fun `a non-429 4xx is a permanent error and is never retried`() {
         server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":400}}"""))

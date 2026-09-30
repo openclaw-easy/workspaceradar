@@ -1,7 +1,7 @@
 package com.licencereclaim.api
 
 import com.licencereclaim.auth.DisconnectService
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.RestController
@@ -31,10 +31,10 @@ data class DisconnectResultDto(
 class DisconnectController(private val disconnect: DisconnectService) {
 
     @DeleteMapping("/api/v1/tenant")
-    fun disconnect(session: HttpSession): ResponseEntity<DisconnectResultDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun disconnect(http: HttpServletRequest): ResponseEntity<DisconnectResultDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val result = disconnect.disconnect(tenantId)
-        session.invalidate()
+        http.getSession(false)?.invalidate()
         return ResponseEntity.ok(DisconnectResultDto(result.revokedAtGoogle, result.dataDeleted))
     }
 }

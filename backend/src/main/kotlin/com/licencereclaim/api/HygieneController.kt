@@ -9,7 +9,7 @@ import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -30,8 +30,8 @@ class HygieneController(
 ) {
 
     @GetMapping("/api/v1/scans/{id}/hygiene")
-    fun hygiene(@PathVariable id: UUID, session: HttpSession): ResponseEntity<HygieneDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun hygiene(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<HygieneDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)

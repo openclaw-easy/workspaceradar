@@ -17,6 +17,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -39,7 +40,7 @@ import java.util.UUID
  * these tests protect (cross-tenant 404, the exception advice, JSON money shape) only hold if
  * they survive Spring's actual request pipeline.
  *
- * The session is seeded directly with `sessionAttr(OAuthController.TENANT_ATTRIBUTE, ...)`
+ * The session is seeded directly with `signedIn(...)`
  * rather than by going through the OAuth dance, which `OAuthControllerTest` already covers.
  *
  * **Why this is a base class.** Until 2026-09-25 all 49 of these tests lived in one 1,167-line
@@ -135,7 +136,7 @@ abstract class ApiTestBase : PostgresTestBase() {
         var page = 0
         while (true) {
             val body = mockMvc.get("/api/v1/scans/$jobId/seats?size=200&page=$page$query") {
-                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                signedIn(tenantId)
             }.andExpect { status { isOk() } }.andReturn().response.contentAsString
             val node = objectMapper.readTree(body)
             node["seats"].forEach { out.add(it) }
@@ -151,7 +152,7 @@ abstract class ApiTestBase : PostgresTestBase() {
         while (true) {
             val body = objectMapper.readTree(
                 mockMvc.get("/api/v1/seats/$seatId/evidence") {
-                    sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                    signedIn(tenantId)
                     param("page", page.toString())
                     param("size", "200")
                     param("scope", scope)

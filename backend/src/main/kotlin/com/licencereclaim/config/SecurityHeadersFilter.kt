@@ -28,6 +28,9 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
         // already `secure`, so this app is only usable over TLS anyway.
         response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         response.setHeader("Content-Security-Policy", CSP)
+        // Seat lists, CSVs and the PDF carry employee emails and org units: never written to a
+        // browser or proxy cache, where the next user of a shared machine could find them.
+        if (request.requestURI.startsWith("/api/")) response.setHeader("Cache-Control", "no-store")
         chain.doFilter(request, response)
     }
 

@@ -10,6 +10,7 @@ import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -125,7 +126,7 @@ class ExportTest(
     fun `the CSV carries content type, filename and a comment header with status, snapshot date and plan`() {
         val (tenantId, jobId) = runFixtureScan("headers")
 
-        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             .andReturn()
 
@@ -146,7 +147,7 @@ class ExportTest(
     fun `the CSV has one data row per seat and money is the bare integer minor unit, never a decimal`() {
         val (tenantId, jobId) = runFixtureScan("rows")
 
-        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             .andReturn()
 
@@ -198,7 +199,7 @@ class ExportTest(
         jdbc.sql("update seat set org_unit_path = ? where tenant_id = ? and id = ?")
             .params("/Sales, EMEA \"HQ\"", tenantId, dormantSeatId).update()
 
-        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             .andReturn()
 
@@ -239,7 +240,7 @@ class ExportTest(
         jdbc.sql("update seat set primary_email = ?, org_unit_path = ? where tenant_id = ? and id = ?")
             .params(maliciousEmail, maliciousOrgUnit, tenantId, seatId).update()
 
-        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             .andReturn()
 
@@ -265,7 +266,7 @@ class ExportTest(
         jdbc.sql("update seat set org_unit_path = ? where tenant_id = ? and id = ?")
             .params(orgUnitWithNewline, tenantId, seatId).update()
 
-        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/scans/$jobId/seats.csv") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             .andReturn()
         val content = result.response.contentAsString
@@ -305,7 +306,7 @@ class ExportTest(
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
 
-        val result = mockMvc.get("/api/v1/scans/${job.id}/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.get("/api/v1/scans/${job.id}/seats.csv") { signedIn(tenant.id) }
             .andExpect { status { isOk() } }
             .andReturn()
 
@@ -342,7 +343,7 @@ class ExportTest(
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
 
-        val result = mockMvc.get("/api/v1/scans/${job.id}/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.get("/api/v1/scans/${job.id}/seats.csv") { signedIn(tenant.id) }
             .andExpect { status { isOk() } }
             .andReturn()
 
@@ -360,7 +361,7 @@ class ExportTest(
         val job = orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.FAILED)
 
-        mockMvc.get("/api/v1/scans/${job.id}/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${job.id}/seats.csv") { signedIn(tenant.id) }
             .andExpect { status { isEqualTo(409) } }
     }
 
@@ -369,14 +370,14 @@ class ExportTest(
         val (_, jobId) = runFixtureScan("cross-a")
         val tenantB = tenants.create("C-export-cross-b", "export-cross-b.test")
 
-        mockMvc.get("/api/v1/scans/$jobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+        mockMvc.get("/api/v1/scans/$jobId/seats.csv") { signedIn(tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
 
     @Test
     fun `an unknown scan id's CSV is 404`() {
         val tenant = tenants.create("C-export-unknown", "export-unknown.test")
-        mockMvc.get("/api/v1/scans/${UUID.randomUUID()}/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${UUID.randomUUID()}/seats.csv") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -391,7 +392,7 @@ class ExportTest(
         val ghostTenantId = UUID.randomUUID()
         val randomJobId = UUID.randomUUID()
 
-        mockMvc.get("/api/v1/scans/$randomJobId/seats.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+        mockMvc.get("/api/v1/scans/$randomJobId/seats.csv") { signedIn(ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
     }
 }

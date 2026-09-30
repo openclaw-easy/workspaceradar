@@ -10,7 +10,7 @@ import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.SavingsRecomputeService
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -42,8 +42,8 @@ class TenantSettingsController(
 ) {
 
     @PutMapping("/api/v1/tenant/plan")
-    fun updatePlan(@RequestBody body: PlanUpdateRequestDto, session: HttpSession): ResponseEntity<Void> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun updatePlan(@RequestBody body: PlanUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Void> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
 
         tenants.updatePlan(tenantId, body.planType, body.renewalDate)
@@ -54,9 +54,9 @@ class TenantSettingsController(
     fun updatePrice(
         @PathVariable skuId: String,
         @RequestBody body: PriceOverrideRequestDto,
-        session: HttpSession,
+        http: HttpServletRequest,
     ): ResponseEntity<Void> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
 
         // Item 2 of the batch-2 fix wave: without this check, a currency mismatch reached
@@ -89,7 +89,7 @@ class TenantSettingsController(
             )
         }
 
-        val declaredBy = session.adminEmail() ?: credentials.adminEmail(tenantId) ?: "unknown"
+        val declaredBy = http.adminEmail() ?: credentials.adminEmail(tenantId) ?: "unknown"
         recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
 
         return ResponseEntity.noContent().build()
@@ -102,8 +102,8 @@ class TenantSettingsController(
      * Idempotent: clearing a price that was never declared is a 204.
      */
     @DeleteMapping("/api/v1/tenant/prices/{skuId}")
-    fun clearPrice(@PathVariable skuId: String, session: HttpSession): ResponseEntity<Void> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun clearPrice(@PathVariable skuId: String, http: HttpServletRequest): ResponseEntity<Void> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         recompute.clearPriceOverride(tenant, skuId)
         return ResponseEntity.noContent().build()
@@ -112,8 +112,8 @@ class TenantSettingsController(
     /** Turns the weekly monitoring rescan on or off (docs/FEATURES.md, Batch 4 feature 2). Off
      *  means no scan runs unless the admin starts one. */
     @PutMapping("/api/v1/tenant/monitoring")
-    fun updateMonitoring(@RequestBody body: MonitoringUpdateRequestDto, session: HttpSession): ResponseEntity<Void> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun updateMonitoring(@RequestBody body: MonitoringUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Void> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         tenants.setMonitoring(tenantId, body.enabled)
         return ResponseEntity.noContent().build()
@@ -127,15 +127,15 @@ class TenantSettingsController(
      * server cannot send email at all, so the switch never shows "on" for something that won't.
      */
     @PutMapping("/api/v1/tenant/digest")
-    fun updateDigest(@RequestBody body: DigestUpdateRequestDto, session: HttpSession): ResponseEntity<Map<String, String>> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun updateDigest(@RequestBody body: DigestUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Map<String, String>> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         if (!body.enabled) {
             tenants.setDigestRecipient(tenantId, null)
             return ResponseEntity.noContent().build()
         }
         if (!digest.enabled) return ResponseEntity.status(409).body(mapOf("error" to "DIGEST_UNAVAILABLE"))
-        val recipient = session.adminEmail() ?: return ResponseEntity.status(409).body(mapOf("error" to "SIGN_IN_AGAIN"))
+        val recipient = http.adminEmail() ?: return ResponseEntity.status(409).body(mapOf("error" to "SIGN_IN_AGAIN"))
         tenants.setDigestRecipient(tenantId, recipient)
         return ResponseEntity.noContent().build()
     }

@@ -15,6 +15,7 @@ import com.licencereclaim.hygiene.HygieneEngine.Companion.PASSWORD_STRENGTH
 import com.licencereclaim.hygiene.HygieneEngine.Companion.TWO_SV_ENFORCED
 import com.licencereclaim.hygiene.HygieneEngine.Companion.TWO_SV_ENROLLED
 import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.get
@@ -61,7 +62,7 @@ class HygieneApiTest : ApiTestBase() {
     }
 
     private fun view(tenantId: UUID, jobId: UUID): JsonNode = objectMapper.readTree(
-        mockMvc.get("/api/v1/scans/$jobId/hygiene") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/hygiene") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString,
     )
 
@@ -70,7 +71,7 @@ class HygieneApiTest : ApiTestBase() {
     private fun tally(node: JsonNode) = Triple(node["yes"].asInt(), node["no"].asInt(), node["unknown"].asInt())
 
     private fun assertSavingsUnchanged(tenantId: UUID, jobId: UUID) {
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect { jsonPath("$.realisableNow.minorUnits") { value(FixtureDomain.EXPECTED_REALISABLE_MINOR.toInt()) } }
     }
 
@@ -187,12 +188,12 @@ class HygieneApiTest : ApiTestBase() {
         mockMvc.get("/api/v1/scans/$jobId/hygiene").andExpect { status { isUnauthorized() } }
 
         val other = tenants.create("C-hyg-other", "hyg-other.test")
-        mockMvc.get("/api/v1/scans/$jobId/hygiene") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, other.id) }
+        mockMvc.get("/api/v1/scans/$jobId/hygiene") { signedIn(other.id) }
             .andExpect { status { isNotFound() } }
 
         val failed = jobs.create(tenantId, FixtureDomain.THRESHOLD_DAYS)
         jobs.markFailed(tenantId, failed.id, "NO_USAGE_DATA", null)
-        mockMvc.get("/api/v1/scans/${failed.id}/hygiene") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/${failed.id}/hygiene") { signedIn(tenantId) }
             .andExpect { status { isEqualTo(409) } }
     }
 }

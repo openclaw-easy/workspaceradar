@@ -5,6 +5,48 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-30: pre-launch audit, and every security finding fixed (branch `security-fixes`)
+
+A five-part audit ran before launch: security, scan pipeline, figures, frontend and launch readiness.
+This session fixed **all eleven security findings**. None was a cross-tenant leak. The other areas'
+findings are still open and are listed at the end.
+
+**Tests:** backend 658 → **684**, frontend 354 → **363**. `./gradlew check` and
+`npx vitest run --coverage` are both green, with the coverage gates held.
+
+1. **Scan rate limit.** Admin SDK quota is shared by every tenant. A `force` start now needs 10
+   minutes since the tenant's last manual scan, and a tenant gets at most 50 manual scans in 24
+   hours. Both answer 429 with `Retry-After`; a running scan still answers 409 first.
+   Settings: `scan.force-cooldown`, `scan.daily-manual-scans`.
+2. **PKCE (S256)** on the OAuth flow. The verifier stays in the session.
+3. **Refused and replaced grants are revoked at Google.** The exception is a refusal from the
+   account whose grant a tenant already runs on, because Google revokes per account and client.
+4. **Callback failures send the admin back to Connect with a reason** (`/?connect_error=`):
+   cancelled, expired state, partial grant, personal Gmail account (new: no `hd` claim), not a super
+   admin (a Directory 403 now counts as this), or any other failure. Previously these were a bare
+   403 or 500.
+5. **Page numbers are capped**, so `page * size` can no longer overflow into a 500.
+6. **`Cache-Control: no-store`** on `/api/**`.
+7. **The unsubscribe key is trimmed** where it's used, as it already was where it's validated.
+8. **Sessions end 12 hours after sign-in** (`MAX_SESSION_AGE`), so a demoted admin's open tab
+   stops working.
+9. **No API request creates a session.** Controllers read it with `getSession(false)`.
+10. **Same-origin check on writes** (`SameOriginWriteFilter`, using `Sec-Fetch-Site`, then
+    `Origin`), plus the `__Host-SESSION` cookie name, which together close the sibling-subdomain
+    gap that `SameSite=Lax` leaves open.
+11. **Google error bodies stay out of logs and `error_detail`.** Only Google's reason code goes
+    into the message; the body is still kept as evidence.
+
+**Still open from the audit, not security:**
+- Reports API "data not yet available" comes back as **400**, not 404, and would fail first scans.
+- A never-logged-in account (`1970-01-01`) is read as real activity.
+- The seeded EUR prices look like annual rates, not flexible ones.
+- Every tenant is treated as billed in EUR.
+- Committed spend shows 0.00 when nothing could be priced.
+- No Privacy, Terms or Support links; no production deployment.
+
+---
+
 ## 2026-09-28 (sixth session): AI insights Phase 1 merged, and four follow-up fixes
 
 **Tests:** backend 582 → **599**, frontend 331 → **341**, on `master`. Both

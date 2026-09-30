@@ -7,7 +7,7 @@ import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRow
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -42,8 +42,8 @@ class ExportController(
 ) {
 
     @GetMapping("/api/v1/scans/{id}/seats.csv")
-    fun seatsCsv(@PathVariable id: UUID, session: HttpSession): ResponseEntity<ByteArray> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun seatsCsv(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ByteArray> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)

@@ -17,6 +17,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -51,7 +52,7 @@ class SeatApiTest : ApiTestBase() {
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, archiving, FixtureDomain.TODAY)
 
         val body = objectMapper.readTree(
-            mockMvc.get("/api/v1/scans/${job.id}/seats?size=500") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            mockMvc.get("/api/v1/scans/${job.id}/seats?size=500") { signedIn(tenant.id) }
                 .andExpect { status { isOk() } }.andReturn().response.contentAsString,
         )
         assertThat(body["archivedSkippedCount"].asInt()).isEqualTo(1)
@@ -67,7 +68,7 @@ class SeatApiTest : ApiTestBase() {
         val (tenantId, jobId) = runFixtureScan("lastlogin-drilldown")
 
         val count = objectMapper.readTree(
-            mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+            mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
                 .andExpect { status { isOk() } }.andReturn().response.contentAsString,
         )["lastLoginMisleadingCount"].asInt()
         assertThat(count).describedAs("fixture must plant divergent seats, or this proves nothing").isEqualTo(4)
@@ -75,7 +76,7 @@ class SeatApiTest : ApiTestBase() {
         val filtered = allSeats(tenantId, jobId, "&lastLoginMisleading=true")
         val filteredTotal = objectMapper.readTree(
             mockMvc.get("/api/v1/scans/$jobId/seats?lastLoginMisleading=true") {
-                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                signedIn(tenantId)
             }.andReturn().response.contentAsString,
         )["totalCount"].asInt()
 
@@ -114,7 +115,7 @@ class SeatApiTest : ApiTestBase() {
         val (tenantId, jobId) = runFixtureScan("lastlogin-compose")
 
         mockMvc.get("/api/v1/scans/$jobId/seats?lastLoginMisleading=true&state=DORMANT") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
         }.andExpect {
             status { isOk() }
             // A divergent seat is ACTIVE by definition, so the intersection is empty. If the
@@ -128,7 +129,7 @@ class SeatApiTest : ApiTestBase() {
         val (tenantId, jobId) = runFixtureScan("seats")
 
         mockMvc.get("/api/v1/scans/$jobId/seats") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             param("state", "DORMANT")
             param("size", "200")
         }.andExpect {
@@ -143,7 +144,7 @@ class SeatApiTest : ApiTestBase() {
             jsonPath("$.seats[0].unpricedSkuCount") { exists() }
         }
 
-        mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/seats") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.totalCount") { value(FixtureDomain.EXPECTED_TOTAL_SEATS) }
@@ -165,7 +166,7 @@ class SeatApiTest : ApiTestBase() {
         val (tenantId, jobId) = runFixtureScan("unpriced-count")
 
         val result = mockMvc.get("/api/v1/scans/$jobId/seats") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             param("state", "DORMANT")
             param("size", "200")
         }.andExpect { status { isOk() } }.andReturn()
@@ -205,7 +206,7 @@ class SeatApiTest : ApiTestBase() {
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
 
-        val result = mockMvc.get("/api/v1/scans/${job.id}/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.get("/api/v1/scans/${job.id}/seats") { signedIn(tenant.id) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("PARTIAL") }
@@ -228,7 +229,7 @@ class SeatApiTest : ApiTestBase() {
         tenants.updatePlan(tenant.id, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
 
-        mockMvc.get("/api/v1/scans/${job.id}/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${job.id}/seats") { signedIn(tenant.id) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.planType") { value("ANNUAL_COMMITMENT") }
@@ -250,7 +251,7 @@ class SeatApiTest : ApiTestBase() {
         val job = orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.FAILED)
 
-        val result = mockMvc.get("/api/v1/scans/${job.id}/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.get("/api/v1/scans/${job.id}/seats") { signedIn(tenant.id) }
             .andExpect { status { isEqualTo(409) } }
             .andReturn()
 
@@ -269,7 +270,7 @@ class SeatApiTest : ApiTestBase() {
 
         while (true) {
             val result = mockMvc.get("/api/v1/scans/$jobId/seats") {
-                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                signedIn(tenantId)
                 param("page", page.toString())
                 param("size", pageSize.toString())
             }.andExpect { status { isOk() } }.andReturn()
@@ -302,7 +303,7 @@ class SeatApiTest : ApiTestBase() {
         val (_, jobId) = runFixtureScan("seats-cross-a")
         val tenantB = tenants.create("C-seats-cross-b", "seats-cross-b.test")
 
-        mockMvc.get("/api/v1/scans/$jobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+        mockMvc.get("/api/v1/scans/$jobId/seats") { signedIn(tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -409,5 +410,18 @@ class SeatApiTest : ApiTestBase() {
         assertThat(suspended).hasSize(5).allMatch { it["suspended"].asBoolean() }
         assertThat(enabled).noneMatch { it["suspended"].asBoolean() }
         assertThat(suspended.size + enabled.size).isEqualTo(dormant.size)
+    }
+
+    /** `page * size` in Int arithmetic used to overflow to a negative OFFSET and a 500. */
+    @Test
+    fun `an absurd page number is an empty page, never a 500`() {
+        val (tenantId, jobId) = runFixtureScan("seat-huge-page")
+        listOf(
+            "/api/v1/scans/$jobId/seats?page=10737419&size=200",
+            "/api/v1/scans/$jobId/seats?page=${Int.MAX_VALUE}",
+            "/api/v1/seats/${anySeatId(tenantId)}/evidence?page=${Int.MAX_VALUE}&size=200",
+        ).forEach { url ->
+            mockMvc.get(url) { signedIn(tenantId) }.andExpect { status { isOk() } }
+        }
     }
 }

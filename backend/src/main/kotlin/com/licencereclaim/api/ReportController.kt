@@ -6,7 +6,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.report.PdfRenderer
 import com.licencereclaim.report.ReportFactsLoader
 import com.licencereclaim.report.ReportHtml
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -32,8 +32,8 @@ class ReportController(
 ) {
 
     @GetMapping("/api/v1/scans/{id}/report.pdf")
-    fun report(@PathVariable id: UUID, session: HttpSession): ResponseEntity<ByteArray> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun report(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ByteArray> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)

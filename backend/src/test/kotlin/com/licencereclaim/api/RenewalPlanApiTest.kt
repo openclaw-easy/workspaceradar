@@ -7,6 +7,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.savings.PlanType
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -24,12 +25,12 @@ class RenewalPlanApiTest : ApiTestBase() {
     private val renewal = LocalDate.now(java.time.ZoneId.of("Europe/Berlin")).plusDays(100)
 
     private fun plan(tenantId: UUID, jobId: UUID): JsonNode = objectMapper.readTree(
-        mockMvc.get("/api/v1/scans/$jobId/renewal-plan") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/renewal-plan") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString,
     )
 
     private fun savings(tenantId: UUID, jobId: UUID): JsonNode = objectMapper.readTree(
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString,
     )
 
@@ -98,7 +99,7 @@ class RenewalPlanApiTest : ApiTestBase() {
     @Test
     fun `the CSV carries the plan in the same order, with its qualifiers on the first line`() {
         val (tenantId, jobId) = annualScan("renewal-csv")
-        val response = mockMvc.get("/api/v1/scans/$jobId/renewal-plan.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val response = mockMvc.get("/api/v1/scans/$jobId/renewal-plan.csv") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 header { string("Content-Disposition", "attachment; filename=\"renewal-plan-$jobId.csv\"") }
@@ -119,7 +120,7 @@ class RenewalPlanApiTest : ApiTestBase() {
     @Test
     fun `there is no CSV when there is no plan`() {
         val (tenantId, jobId) = runFixtureScan("renewal-csv-none")
-        mockMvc.get("/api/v1/scans/$jobId/renewal-plan.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/renewal-plan.csv") { signedIn(tenantId) }
             .andExpect { status { isConflict() } }
     }
 
@@ -131,15 +132,15 @@ class RenewalPlanApiTest : ApiTestBase() {
         assertThat(plan(tenant.id, running.id)["state"].asText()).isEqualTo("PENDING")
 
         jobs.markFailed(tenant.id, running.id, "NO_USAGE_DATA", null)
-        mockMvc.get("/api/v1/scans/${running.id}/renewal-plan") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${running.id}/renewal-plan") { signedIn(tenant.id) }
             .andExpect { status { isEqualTo(409) } }
-        mockMvc.get("/api/v1/scans/${running.id}/renewal-plan.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${running.id}/renewal-plan.csv") { signedIn(tenant.id) }
             .andExpect { status { isEqualTo(409) } }
 
         val (_, otherJob) = annualScan("renewal-other")
-        mockMvc.get("/api/v1/scans/$otherJob/renewal-plan") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/$otherJob/renewal-plan") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
-        mockMvc.get("/api/v1/scans/$otherJob/renewal-plan.csv") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/$otherJob/renewal-plan.csv") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
         mockMvc.get("/api/v1/scans/$otherJob/renewal-plan").andExpect { status { isUnauthorized() } }
         mockMvc.get("/api/v1/scans/$otherJob/renewal-plan.csv").andExpect { status { isUnauthorized() } }

@@ -17,6 +17,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -43,7 +44,7 @@ class SessionApiTest : ApiTestBase() {
                values (?, 'admin@session.test', ?, ARRAY['scope']::text[])""",
         ).params(tenant.id, ByteArray(16)).update()
 
-        mockMvc.get("/api/v1/session") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/session") { signedIn(tenant.id) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.tenantId") { value(tenant.id.toString()) }
@@ -63,7 +64,7 @@ class SessionApiTest : ApiTestBase() {
         val longAgo = Instant.now().minus(java.time.Duration.ofDays(100))
         tenants.backdateAdminSeen(tenant.id, longAgo)
 
-        mockMvc.get("/api/v1/session") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/session") { signedIn(tenant.id) }
             .andExpect { status { isOk() } }
 
         assertThat(tenants.find(tenant.id)!!.lastAdminSeenAt).isAfter(Instant.now().minusSeconds(60))
@@ -97,7 +98,7 @@ class SessionApiTest : ApiTestBase() {
         ).params(tenant.id, ByteArray(16)).update()
 
         mockMvc.get("/api/v1/session") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "signed-in@session-who.test")
         }.andExpect { jsonPath("$.adminEmail") { value("signed-in@session-who.test") } }
     }
@@ -124,15 +125,62 @@ class SessionApiTest : ApiTestBase() {
         val randomJobId = UUID.randomUUID()
         val randomSeatId = UUID.randomUUID()
 
-        mockMvc.get("/api/v1/scans/$randomJobId") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+        mockMvc.get("/api/v1/scans/$randomJobId") { signedIn(ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
-        mockMvc.get("/api/v1/scans/$randomJobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+        mockMvc.get("/api/v1/scans/$randomJobId/savings") { signedIn(ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
-        mockMvc.get("/api/v1/scans/$randomJobId/seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+        mockMvc.get("/api/v1/scans/$randomJobId/seats") { signedIn(ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
-        mockMvc.get("/api/v1/seats/$randomSeatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+        mockMvc.get("/api/v1/seats/$randomSeatId/evidence") { signedIn(ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
-        mockMvc.get("/api/v1/seats/$randomSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, ghostTenantId) }
+        mockMvc.get("/api/v1/seats/$randomSeatId/signals") { signedIn(ghostTenantId) }
             .andExpect { status { isUnauthorized() } }
+    }
+
+    // ---- session lifetime and creation ----
+
+    @Test
+    fun `a session older than its maximum age is ended and answers 401, however active`() {
+        val tenant = tenants.create("C-session-old", "session-old.test")
+        val old = org.springframework.mock.web.MockHttpSession().apply {
+            com.licencereclaim.signedInAttributes(tenant.id, Instant.now().minus(MAX_SESSION_AGE).minusSeconds(60))
+                .forEach(::setAttribute)
+        }
+
+        mockMvc.get("/api/v1/session") { session = old }.andExpect { status { isUnauthorized() } }
+
+        assertThat(old.isInvalid).isTrue()
+    }
+
+    @Test
+    fun `a session just inside its maximum age still works`() {
+        val tenant = tenants.create("C-session-young", "session-young.test")
+        mockMvc.get("/api/v1/session") {
+            signedIn(tenant.id, at = Instant.now().minus(MAX_SESSION_AGE).plusSeconds(60))
+        }.andExpect { status { isOk() } }
+    }
+
+    /** Only the OAuth callback authenticates a session, and it always records when. */
+    @Test
+    fun `a tenant attribute without a sign-in time does not authenticate`() {
+        val tenant = tenants.create("C-session-no-time", "session-no-time.test")
+        mockMvc.get("/api/v1/session") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            .andExpect { status { isUnauthorized() } }
+    }
+
+    /** An anonymous API request used to allocate a server-side session for nothing. */
+    @Test
+    fun `an anonymous API request never creates a session`() {
+        val tenant = tenants.create("C-session-anon", "session-anon.test")
+        listOf(
+            mockMvc.get("/api/v1/session"),
+            mockMvc.get("/api/v1/history"),
+            mockMvc.get("/api/v1/scans/${UUID.randomUUID()}/seats?page=3"),
+            mockMvc.post("/api/v1/scans"),
+        ).forEach { action ->
+            val result = action.andExpect { status { isUnauthorized() } }.andReturn()
+            assertThat(result.request.getSession(false)).isNull()
+        }
+        assertThat(tenants.find(tenant.id)).isNotNull()
     }
 }

@@ -15,7 +15,9 @@ import javax.crypto.spec.SecretKeySpec
  */
 class UnsubscribeTokens(keyBase64: String) {
 
-    private val key = SecretKeySpec(Base64.getDecoder().decode(keyBase64), "HmacSHA256")
+    // Trimmed exactly as DigestProperties validates it: a secret delivered with a trailing
+    // newline passed that check, then failed here on every send and every unsubscribe.
+    private val key = SecretKeySpec(Base64.getDecoder().decode(keyBase64.trim()), "HmacSHA256")
 
     fun issue(tenantId: UUID, recipient: String): String =
         "${enc(tenantId.toString().toByteArray())}.${enc(mac(tenantId, recipient))}"

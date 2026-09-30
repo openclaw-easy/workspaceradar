@@ -14,7 +14,7 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanTrigger
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ScanOrchestrator
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -31,7 +31,7 @@ import java.util.UUID
 
 /**
  * `POST /api/v1/scans` and `GET /api/v1/scans/{id}` (spec section 10). Every handler resolves
- * `tenantId` off the [HttpSession] via [tenantId] and passes it straight to the repository
+ * `tenantId` off the session via [tenantId] and passes it straight to the repository
  * layer -- no controller here builds SQL, and no controller takes a tenant id from the request.
  *
  * [createScan] validates `thresholdDays` itself, before calling [ScanOrchestrator.startIfIdle] at
@@ -50,6 +50,14 @@ import java.util.UUID
  * what keeps this endpoint's own response fast (the zero-friction promise, CLAUDE.md section 4).
  * It is [GoogleOAuthService.accessTokenSource]: one per scan, refreshing once and reusing the
  * token until shortly before it expires (audit B8).
+ *
+ * **Rate limit.** Admin SDK quota is charged to our one Cloud project, not to each customer,
+ * so one tenant scanning back to back would starve every other tenant's first scan -- and a
+ * first scan is the zero-friction moment (CLAUDE.md section 4). The reuse window already bounds
+ * the normal path to one scan per [reuseWindow] per threshold. The two ways around it are
+ * bounded here: a `force` start needs [forceCooldown] since the tenant's last manual start, and
+ * no tenant starts more than [dailyManualScans] manual scans in 24 hours, a number normal use
+ * never reaches. Both answer 429 with `Retry-After`. Scheduled scans are not counted.
  */
 @RestController
 @RequestMapping("/api/v1/scans")
@@ -61,14 +69,16 @@ class ScanController(
     private val oauth: GoogleOAuthService,
     private val restClient: RestClient,
     @Value("\${scan.reuse-window:PT30M}") private val reuseWindow: Duration,
+    @Value("\${scan.force-cooldown:PT10M}") private val forceCooldown: Duration,
+    @Value("\${scan.daily-manual-scans:50}") private val dailyManualScans: Int,
 ) {
 
     @PostMapping
     fun createScan(
         @RequestBody(required = false) request: ScanCreateRequestDto?,
-        session: HttpSession,
+        http: HttpServletRequest,
     ): ResponseEntity<ScanCreatedDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val thresholdDays = validatedThresholdDays(request?.thresholdDays)
 
@@ -82,6 +92,10 @@ class ScanController(
                     .body(ScanCreatedDto(reusable.id, reused = true))
             }
         }
+
+        // A scan already running is answered by startIfIdle below with a 409 naming it, which
+        // tells the admin more than a 429 would, and starts nothing either way.
+        if (jobs.inFlight(tenantId) == null) enforceRateLimit(tenantId, forced = request?.force == true, now = Instant.now())
 
         // One scan at a time per tenant (D2). A same-threshold request already got the running
         // job back above; `force` or a different threshold while one runs is a 409 naming it.
@@ -100,12 +114,29 @@ class ScanController(
     }
 
     @GetMapping("/{id}")
-    fun getScan(@PathVariable id: UUID, session: HttpSession): ResponseEntity<ScanStatusDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun getScan(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ScanStatusDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(job.toDto(results, tenant.currency))
     }
+
+    private fun enforceRateLimit(tenantId: UUID, forced: Boolean, now: Instant) {
+        val window = Duration.ofDays(1)
+        val starts = jobs.manualStartsSince(tenantId, now.minus(window))
+        if (forced) {
+            val latest = starts.firstOrNull()
+            if (latest != null && latest.plus(forceCooldown).isAfter(now)) {
+                throw ScanRateLimitedException(secondsUntil(latest.plus(forceCooldown), now))
+            }
+        }
+        if (starts.size >= dailyManualScans) {
+            throw ScanRateLimitedException(secondsUntil(starts[dailyManualScans - 1].plus(window), now))
+        }
+    }
+
+    private fun secondsUntil(then: Instant, now: Instant): Long =
+        Duration.between(now, then).seconds.coerceAtLeast(1)
 
     /** `thresholdDays` is the one piece of request input this whole API validates -- see the
      *  class KDoc for why a violation is [BadRequestException] rather than the range check

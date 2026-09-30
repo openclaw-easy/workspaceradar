@@ -7,7 +7,7 @@
  * is and is not requested.
  */
 import { render, screen } from "../test/render";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import Connect from "./Connect";
 
 describe("Connect", () => {
@@ -67,5 +67,36 @@ describe("Connect -- the licence permission disclosure", () => {
     expect(text).toMatch(/view and manage/i);
     // ...and the claim that makes it acceptable must travel with it.
     expect(text).toMatch(/makes no call that could change a licence/i);
+  });
+
+  describe("when the OAuth callback sends the admin back with a reason", () => {
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    it.each([
+      ["not_super_admin", /only a google workspace super administrator can connect/i],
+      ["not_workspace", /personal google account/i],
+      ["partial_scopes", /only some of the access we asked for/i],
+      ["cancelled", /sign-in was cancelled/i],
+      ["invalid_state", /expired or was already used/i],
+      ["failed", /couldn't finish connecting/i],
+      // An unknown reason still reads as a failed connect, never as silence.
+      ["something_new", /couldn't finish connecting/i],
+    ])("explains %s above the connect action", (reason, text) => {
+      window.history.replaceState(null, "", `/?connect_error=${reason}`);
+      render(<Connect />);
+      expect(screen.getByRole("alert")).toHaveTextContent(text);
+      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    });
+
+    it("removes the reason from the address bar, so a reload does not repeat it", () => {
+      window.history.replaceState(null, "", "/?connect_error=failed&view=history");
+      render(<Connect />);
+      expect(window.location.search).toBe("?view=history");
+    });
+
+    it("shows no alert on an ordinary visit", () => {
+      render(<Connect />);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
   });
 });

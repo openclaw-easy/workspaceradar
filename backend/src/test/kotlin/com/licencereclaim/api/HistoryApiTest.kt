@@ -8,6 +8,7 @@ import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.google.UsageReport
 import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
@@ -40,7 +41,7 @@ class HistoryApiTest : ApiTestBase() {
     }
 
     private fun history(tenantId: UUID): JsonNode = objectMapper.readTree(
-        mockMvc.get("/api/v1/history") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/history") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString,
     )
 
@@ -158,7 +159,7 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(Instant.parse(on["nextScanDueAfter"].asText())).isEqualTo(started.plus(Duration.ofDays(7)))
 
         mockMvc.put("/api/v1/tenant/monitoring") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"enabled": false}"""
         }.andExpect { status { isNoContent() } }

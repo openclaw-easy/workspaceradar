@@ -10,6 +10,7 @@ import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.ScanTrigger
 import com.licencereclaim.scan.ScanOrchestrator.StartOutcome
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -225,7 +226,7 @@ class DigestFlowTest : ApiTestBase() {
         val tenant = tenants.create("C-digest-switch", "digest-switch.test")
 
         mockMvc.put("/api/v1/tenant/digest") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "second-admin@digest-switch.test")
             contentType = MediaType.APPLICATION_JSON
             content = """{"enabled": true}"""
@@ -234,14 +235,14 @@ class DigestFlowTest : ApiTestBase() {
         assertThat(tenants.find(tenant.id)!!.digestOptedInAt).isNotNull()
 
         val history = objectMapper.readTree(
-            mockMvc.get("/api/v1/history") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+            mockMvc.get("/api/v1/history") { signedIn(tenant.id) }
                 .andReturn().response.contentAsString,
         )
         assertThat(history["digestAvailable"].asBoolean()).isTrue()
         assertThat(history["digestRecipient"].asText()).isEqualTo("second-admin@digest-switch.test")
 
         mockMvc.put("/api/v1/tenant/digest") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = """{"enabled": false}"""
         }.andExpect { status { isNoContent() } }
@@ -253,7 +254,7 @@ class DigestFlowTest : ApiTestBase() {
     fun `a session that does not know its admin must sign in again rather than guess an address`() {
         val tenant = tenants.create("C-digest-noadmin", "digest-noadmin.test")
         mockMvc.put("/api/v1/tenant/digest") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+            signedIn(tenant.id)
             contentType = MediaType.APPLICATION_JSON
             content = """{"enabled": true}"""
         }.andExpect {

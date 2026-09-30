@@ -3,17 +3,17 @@ package com.licencereclaim.auth
 import com.licencereclaim.google.NotSuperAdminException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import jakarta.servlet.http.HttpSession
 import org.slf4j.LoggerFactory
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.UUID
 
 /**
  * The two legs of the browser-facing OAuth dance. `state` is generated per authorize call and
- * stashed in the [HttpSession] rather than trusted from the callback's query string alone --
+ * stashed in the session rather than trusted from the callback's query string alone --
  * a callback whose `state` doesn't match what this session itself put there is a forged or
  * replayed request, and is rejected before the authorization `code` is ever exchanged (an
  * exchange call is not idempotent from Google's side, so a code must never be spent on an
@@ -32,6 +32,15 @@ import java.util.UUID
  * whole wedge is effortless connection, and a misleading error at that exact moment undermines
  * it more than most bugs would.
  *
+ * **Every refusal lands back in the app, never on a bare error page.** The callback is the
+ * very first thing a new admin sees after Google, so each outcome redirects to
+ * `/?connect_error=<code>` ([ConnectError]) and the Connect screen explains it in words. A
+ * bare container 403/500 here -- which is what a personal Gmail account, a non-super-admin
+ * or a reloaded callback used to get -- reads as "this product is broken".
+ *
+ * **PKCE.** [authorize] also stores an S256 code verifier next to `state`, and only that
+ * session can complete the exchange (see [GoogleOAuthService.exchange]).
+ *
  * Google can grant a *subset* of [GoogleOAuthService.SCOPES] (a partial consent). Provisioning
  * that anyway would create a tenant that looks connected right up until its first scan hits a
  * 403 far from this cause. [GoogleOAuthService.exchange] itself detects this and throws
@@ -44,49 +53,71 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
 
     private val log = LoggerFactory.getLogger(OAuthController::class.java)
 
+    /** The reasons a connect can fail, as the `connect_error` value the frontend reads. */
+    enum class ConnectError(val code: String) {
+        CANCELLED("cancelled"),
+        INVALID_STATE("invalid_state"),
+        PARTIAL_SCOPES("partial_scopes"),
+        NOT_WORKSPACE("not_workspace"),
+        NOT_SUPER_ADMIN("not_super_admin"),
+        FAILED("failed"),
+    }
+
     @GetMapping("/oauth2/authorize")
-    fun authorize(session: HttpSession, response: HttpServletResponse) {
+    fun authorize(request: HttpServletRequest, response: HttpServletResponse) {
+        val session = request.getSession(true)
         val state = UUID.randomUUID().toString()
+        val verifier = GoogleOAuthService.newCodeVerifier()
         session.setAttribute(STATE_ATTRIBUTE, state)
-        response.sendRedirect(oauth.authorizationUrl(state))
+        session.setAttribute(CODE_VERIFIER_ATTRIBUTE, verifier)
+        response.sendRedirect(oauth.authorizationUrl(state, GoogleOAuthService.codeChallenge(verifier)))
     }
 
     @GetMapping("/oauth2/callback")
     fun callback(
-        @RequestParam state: String,
+        @RequestParam(required = false) state: String?,
         @RequestParam(required = false) code: String?,
         @RequestParam(required = false) error: String?,
         request: HttpServletRequest,
-        session: HttpSession,
         response: HttpServletResponse,
     ) {
-        val expectedState = session.getAttribute(STATE_ATTRIBUTE) as? String
-        session.removeAttribute(STATE_ATTRIBUTE)
+        // Never creates a session: a callback without one cannot carry a state we issued.
+        val session = request.getSession(false)
+        val expectedState = session?.getAttribute(STATE_ATTRIBUTE) as? String
+        val verifier = session?.getAttribute(CODE_VERIFIER_ATTRIBUTE) as? String
+        session?.removeAttribute(STATE_ATTRIBUTE)
+        session?.removeAttribute(CODE_VERIFIER_ATTRIBUTE)
 
         if (error != null) {
             // `error` is attacker-controllable: log it only if it has the shape of an OAuth error code,
             // so a CR/LF in it cannot forge a log line.
             log.info("OAuth callback: admin did not complete consent (error={})", error.takeIf { it.matches(OAUTH_ERROR_CODE) } ?: "<unrecognised>")
-            response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Google sign-in was cancelled -- nothing was connected")
-            return
+            return refuse(response, ConnectError.CANCELLED)
         }
 
-        if (expectedState == null || !constantTimeEquals(expectedState, state) || code == null) {
+        if (session == null || expectedState == null || verifier == null || state == null ||
+            !constantTimeEquals(expectedState, state) || code == null
+        ) {
             log.warn("OAuth callback rejected: state mismatch or missing authorization code")
-            response.sendError(HttpServletResponse.SC_BAD_REQUEST, "invalid or expired OAuth state")
-            return
+            return refuse(response, ConnectError.INVALID_STATE)
         }
 
         val token = try {
-            oauth.exchange(code)
+            oauth.exchange(code, verifier)
         } catch (e: PartialScopeGrantException) {
             log.warn("OAuth callback rejected: ${e.message}")
-            response.sendError(HttpServletResponse.SC_BAD_REQUEST, e.message ?: "Google granted only partial access")
-            return
+            return refuse(response, ConnectError.PARTIAL_SCOPES)
+        } catch (e: NotWorkspaceAccountException) {
+            log.warn("OAuth callback rejected: the consenting account is not a Google Workspace account")
+            return refuse(response, ConnectError.NOT_WORKSPACE)
         } catch (e: NotSuperAdminException) {
             log.warn("OAuth callback rejected: the consenting account is not a super administrator")
-            response.sendError(HttpServletResponse.SC_FORBIDDEN, e.message)
-            return
+            return refuse(response, ConnectError.NOT_SUPER_ADMIN)
+        } catch (e: Exception) {
+            // A spent or expired code (a reloaded callback), Google unreachable, a Directory
+            // lookup that failed. The exception type only: messages can carry Google's text.
+            log.warn("OAuth callback failed: {}", e.javaClass.simpleName)
+            return refuse(response, ConnectError.FAILED)
         }
 
         val tenant = provisioner.provision(token)
@@ -94,7 +125,12 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
         request.changeSessionId()
         session.setAttribute(TENANT_ATTRIBUTE, tenant.id)
         session.setAttribute(ADMIN_EMAIL_ATTRIBUTE, token.adminEmail)
+        session.setAttribute(SIGNED_IN_AT_ATTRIBUTE, Instant.now())
         response.sendRedirect("/")
+    }
+
+    private fun refuse(response: HttpServletResponse, reason: ConnectError) {
+        response.sendRedirect("/?connect_error=${reason.code}")
     }
 
     private fun constantTimeEquals(a: String, b: String): Boolean =
@@ -102,9 +138,12 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
 
     companion object {
         const val STATE_ATTRIBUTE = "oauth_state"
+        const val CODE_VERIFIER_ATTRIBUTE = "oauth_code_verifier"
         const val TENANT_ATTRIBUTE = "tenantId"
         /** The admin who signed in to this session (audit B15): who an override or disconnect is attributed to. */
         const val ADMIN_EMAIL_ATTRIBUTE = "adminEmail"
+        /** When consent completed; [com.licencereclaim.api.tenantId] ends the session after its maximum age. */
+        const val SIGNED_IN_AT_ATTRIBUTE = "signedInAt"
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")
     }
 }

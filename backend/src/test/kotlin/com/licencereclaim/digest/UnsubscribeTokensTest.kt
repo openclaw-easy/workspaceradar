@@ -38,4 +38,14 @@ class UnsubscribeTokensTest {
         assertThat(tokens.verify("x.!!!", tenant, "a@example.test")).isFalse()
         assertThat(tokens.tenantOf("garbage")).isNull()
     }
+
+    /** Secrets managers often deliver a trailing newline; startup validation already trims it. */
+    @Test
+    fun `a key with surrounding whitespace works the same as the trimmed key`() {
+        val key = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        val tenant = java.util.UUID.randomUUID()
+        val token = UnsubscribeTokens(key).issue(tenant, "admin@example.com")
+
+        org.assertj.core.api.Assertions.assertThat(UnsubscribeTokens("$key\n").verify(token, tenant, "admin@example.com")).isTrue()
+    }
 }

@@ -17,6 +17,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -40,7 +41,7 @@ class SignalsApiTest : ApiTestBase() {
         val (tenantId, jobId) = runFixtureScan("signals")
         val dormantSeatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
 
-        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.jobId") { value(jobId.toString()) }
@@ -60,7 +61,7 @@ class SignalsApiTest : ApiTestBase() {
         val (tenantId, _) = runFixtureScan("signals-why")
         val dormantSeatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
 
-        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn()
 
         val why = objectMapper.readTree(result.response.contentAsString)["why"].asText()
@@ -75,12 +76,12 @@ class SignalsApiTest : ApiTestBase() {
         val secondJob = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY).id
         val seatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
 
-        mockMvc.get("/api/v1/seats/$seatId/signals?jobId=$firstJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/seats/$seatId/signals?jobId=$firstJob") { signedIn(tenantId) }
             .andExpect { status { isOk() }; jsonPath("$.jobId") { value(firstJob.toString()) } }
-        mockMvc.get("/api/v1/seats/$seatId/evidence?jobId=$firstJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/seats/$seatId/evidence?jobId=$firstJob") { signedIn(tenantId) }
             .andExpect { status { isOk() }; jsonPath("$.jobId") { value(firstJob.toString()) } }
         // Without one, the latest job, as before.
-        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/seats/$seatId/signals") { signedIn(tenantId) }
             .andExpect { jsonPath("$.jobId") { value(secondJob.toString()) } }
     }
 
@@ -90,9 +91,9 @@ class SignalsApiTest : ApiTestBase() {
         val (_, otherJob) = runFixtureScan("signals-pinned-b")
         val seatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
 
-        mockMvc.get("/api/v1/seats/$seatId/signals?jobId=$otherJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/seats/$seatId/signals?jobId=$otherJob") { signedIn(tenantId) }
             .andExpect { status { isNotFound() } }
-        mockMvc.get("/api/v1/seats/$seatId/evidence?jobId=$otherJob") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/seats/$seatId/evidence?jobId=$otherJob") { signedIn(tenantId) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -102,14 +103,14 @@ class SignalsApiTest : ApiTestBase() {
         val seatId = seatIdByEmailPrefix(tenantId, "bs-dormant-")
         val tenantB = tenants.create("C-signals-cross-b", "signals-cross-b.test")
 
-        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+        mockMvc.get("/api/v1/seats/$seatId/signals") { signedIn(tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
 
     @Test
     fun `signals for an unknown seat id is 404`() {
         val tenant = tenants.create("C-signals-unknown", "signals-unknown.test")
-        mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/signals") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -126,7 +127,7 @@ class SignalsApiTest : ApiTestBase() {
         val tenant = tenants.create("C-signals-no-scan", "signals-no-scan.test")
         val seatId = seatWithNoScanHistory(tenant.id)
 
-        mockMvc.get("/api/v1/seats/$seatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/seats/$seatId/signals") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -175,7 +176,7 @@ class SignalsApiTest : ApiTestBase() {
 
         val dormantSeatId = seatIdByEmailPrefix(tenant.id, "bp-dormant-")
 
-        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.get("/api/v1/seats/$dormantSeatId/signals") { signedIn(tenant.id) }
             .andExpect { status { isOk() } }
             .andReturn()
 
@@ -220,7 +221,7 @@ class SignalsApiTest : ApiTestBase() {
         val (tenantId, _) = runFixtureScan("signals-absent-seat")
         val unknownSeatId = seatIdByEmailPrefix(tenantId, "bs-unknown-")
 
-        val result = mockMvc.get("/api/v1/seats/$unknownSeatId/signals") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val result = mockMvc.get("/api/v1/seats/$unknownSeatId/signals") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.state") { value("UNKNOWN") }
@@ -246,7 +247,7 @@ class SignalsApiTest : ApiTestBase() {
 
         fun why(seatId: String): String = objectMapper.readTree(
             mockMvc.get("/api/v1/seats/$seatId/signals") {
-                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                signedIn(tenantId)
                 param("jobId", jobId.toString())
             }.andExpect { status { isOk() } }.andReturn().response.contentAsString,
         )["why"].asText()

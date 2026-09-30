@@ -20,7 +20,7 @@ import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.renewal.RenewalPlanState
 import com.licencereclaim.renewal.RenewalPlanner
 import com.licencereclaim.savings.SeatSavings
-import jakarta.servlet.http.HttpSession
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -49,8 +49,8 @@ class RenewalPlanController(
 ) {
 
     @GetMapping("/api/v1/scans/{id}/renewal-plan")
-    fun renewalPlan(@PathVariable id: UUID, session: HttpSession): ResponseEntity<RenewalPlanDto> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun renewalPlan(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<RenewalPlanDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
@@ -60,8 +60,8 @@ class RenewalPlanController(
     /** The READY plan as a file. Any other state has no plan to export, so it is a 409 -- the
      *  UI only offers the link when the plan is READY. */
     @GetMapping("/api/v1/scans/{id}/renewal-plan.csv")
-    fun renewalPlanCsv(@PathVariable id: UUID, session: HttpSession): ResponseEntity<ByteArray> {
-        val tenantId = session.tenantId() ?: return ResponseEntity.status(401).build()
+    fun renewalPlanCsv(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ByteArray> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)

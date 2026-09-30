@@ -33,6 +33,17 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
             .map { cipher.decrypt(it, tenantId) }
             .orElse(null)
 
+    /**
+     * True when [adminEmail] is the account whose grant some tenant's scans run on. Google
+     * revokes per account and client, so revoking that account's token would cut that tenant
+     * off too. Case-insensitive, as Google treats email addresses.
+     */
+    fun holdsGrantFor(adminEmail: String): Boolean =
+        jdbc.sql("select exists (select 1 from oauth_credential where lower(admin_email) = lower(?))")
+            .param(adminEmail)
+            .query(Boolean::class.java)
+            .single()
+
     /** For `GET /api/v1/session` -- the admin identity, never the token. */
     fun adminEmail(tenantId: UUID): String? =
         jdbc.sql("select admin_email from oauth_credential where tenant_id = ?")

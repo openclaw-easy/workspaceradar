@@ -45,6 +45,10 @@ class GoogleCustomerIdResolver(
             .exchange { _, response ->
                 response.statusCode.value() to response.body.readBytes().toString(Charsets.UTF_8)
             } ?: (0 to "")
+        // A Workspace user who is not an administrator is refused this read of their own
+        // record with 403 (the scope is an admin scope). That is the same answer as the
+        // `isAdmin` check below, and the admin deserves the same clear message.
+        if (status == 403) throw NotSuperAdminException()
         if (status !in 200..299) {
             throw IllegalStateException("Google Directory API returned HTTP $status while resolving the customer id")
         }

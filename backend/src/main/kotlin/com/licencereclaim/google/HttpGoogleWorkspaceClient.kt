@@ -262,7 +262,7 @@ class HttpGoogleWorkspaceClient(
                 isRetryable(raw) ->
                     throw RetryableGoogleException("Google reports.userUsageReport.get returned ${raw.status}")
                 else ->
-                    throw PermanentGoogleException("Google reports.userUsageReport.get returned ${raw.status}: ${raw.body}")
+                    throw PermanentGoogleException("Google reports.userUsageReport.get returned ${raw.status}${errorReason(raw.body)}")
             }
         }
 
@@ -271,7 +271,7 @@ class HttpGoogleWorkspaceClient(
         isRetryable(raw) ->
             throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}")
         else ->
-            throw PermanentGoogleException("Google $api.$endpoint returned ${raw.status}: ${raw.body}")
+            throw PermanentGoogleException("Google $api.$endpoint returned ${raw.status}${errorReason(raw.body)}")
     }
 
     /** Percent-encodes an opaque value Google handed us (a page token may carry `+`, `/`,
@@ -288,6 +288,24 @@ class HttpGoogleWorkspaceClient(
      */
     private fun isRetryable(raw: RawResponse): Boolean =
         raw.status == 429 || raw.status >= 500 || (raw.status == 403 && isRateLimit(raw.body))
+
+    /**
+     * Google's machine-readable reason for an error (`error.errors[].reason`, else
+     * `error.status`), for the exception message -- never the body itself. Error bodies can
+     * name users by email, and this message is logged and stored as the job's failure
+     * detail. The full body is already kept as raw evidence ([recordRaw]), which is where it
+     * belongs and where its retention is defined.
+     */
+    private fun errorReason(body: String): String {
+        val error = try {
+            json.readTree(body)?.get("error")
+        } catch (e: Exception) {
+            null
+        } ?: return ""
+        val reason = error["errors"]?.takeIf { it.isArray }?.firstNotNullOfOrNull { it["reason"].textOrNull() }
+            ?: error["status"].textOrNull()
+        return reason?.takeIf { it.matches(ERROR_REASON) }?.let { " ($it)" } ?: ""
+    }
 
     private fun isRateLimit(body: String): Boolean {
         val errors = try {
@@ -444,6 +462,8 @@ class HttpGoogleWorkspaceClient(
         private const val PROBE_PARAMETER = "accounts:last_login_time"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
         private val RATE_LIMIT_REASONS = setOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded")
+        /** A Google error reason or status is a bare identifier; anything else is not echoed. */
+        private val ERROR_REASON = Regex("[A-Za-z_]{1,64}")
 
         /**
          * The Enterprise License Manager exposes exactly one Google Workspace product --

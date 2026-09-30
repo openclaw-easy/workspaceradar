@@ -17,6 +17,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -54,7 +55,7 @@ class EvidenceApiTest : ApiTestBase() {
 
         while (true) {
             val result = mockMvc.get("/api/v1/seats/$seatId/evidence") {
-                sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+                signedIn(tenantId)
                 param("page", page.toString())
                 param("size", pageSize.toString())
                 param("scope", "job")
@@ -163,7 +164,7 @@ class EvidenceApiTest : ApiTestBase() {
     fun `an unrecognised scope is a 400, not a silent fallback to the whole job`() {
         val (tenantId, _) = runFixtureScan("evidence-badscope")
         mockMvc.get("/api/v1/seats/${anySeatId(tenantId)}/evidence") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             param("scope", "everything")
         }.andExpect { status { isBadRequest() } }
     }
@@ -174,14 +175,14 @@ class EvidenceApiTest : ApiTestBase() {
         val seatId = anySeatId(tenantId)
         val tenantB = tenants.create("C-evidence-cross-b", "evidence-cross-b.test")
 
-        mockMvc.get("/api/v1/seats/$seatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+        mockMvc.get("/api/v1/seats/$seatId/evidence") { signedIn(tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
 
     @Test
     fun `evidence for an unknown seat id is 404`() {
         val tenant = tenants.create("C-evidence-unknown", "evidence-unknown.test")
-        mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/seats/${UUID.randomUUID()}/evidence") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -197,7 +198,7 @@ class EvidenceApiTest : ApiTestBase() {
         val tenant = tenants.create("C-evidence-no-scan", "evidence-no-scan.test")
         val seatId = seatWithNoScanHistory(tenant.id)
 
-        mockMvc.get("/api/v1/seats/$seatId/evidence") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/seats/$seatId/evidence") { signedIn(tenant.id) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.seatId") { value(seatId.toString()) }

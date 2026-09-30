@@ -295,6 +295,15 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             ScanStatus.PARTIAL.name,
         ).query(::map).optional().orElse(null)
 
+    /** Admin-started scans since [since], newest first -- what the scan rate limit counts. */
+    fun manualStartsSince(tenantId: UUID, since: Instant): List<Instant> =
+        jdbc.sql(
+            """select started_at from scan_job where tenant_id = ? and trigger = ? and started_at >= ?
+               order by started_at desc""",
+        ).params(tenantId, ScanTrigger.MANUAL.name, Timestamp.from(since))
+            .query { rs, _ -> rs.getTimestamp("started_at").toInstant() }
+            .list()
+
     /**
      * Test support only -- same shape as [EvidenceRepository.backdate]: ages a job's
      * `started_at` so [StaleJobReaper][com.licencereclaim.scan.StaleJobReaper] tests can

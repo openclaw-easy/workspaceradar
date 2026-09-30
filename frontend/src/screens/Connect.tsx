@@ -27,6 +27,11 @@
  * any mutating Google call -- see `ArchitectureTest`), turns a trust-breaking surprise at the
  * moment of consent into a point in our favour.
  *
+ * **A failed connect comes back here.** The OAuth callback never shows a bare error page: it
+ * redirects to `/?connect_error=<reason>` and this screen says what happened, in words, above the
+ * one action that fixes it. The parameter is read once and removed from the address bar, so a
+ * reload does not repeat an old failure.
+ *
  * KEEP IN SYNC WITH index.html: its #root holds a static copy of this screen's text for crawlers
  * that do not run JavaScript. `src/landing.test.tsx` fails if any heading, paragraph or list item
  * differs, in either direction.
@@ -51,7 +56,7 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <InsightsRoundedIcon />, text: "Dormancy judged by real Workspace activity, not last sign-in" },
@@ -67,7 +72,56 @@ const SCOPES = [
   "See whether people holding a paid Gemini add-on used Gemini in Workspace apps",
 ];
 
+/** What each `connect_error` reason from the OAuth callback means to the admin. Nothing was connected in any of them. */
+const CONNECT_ERRORS: Record<string, { severity: "info" | "warning"; text: string }> = {
+  cancelled: {
+    severity: "info",
+    text: "Nothing was connected: the Google sign-in was cancelled. You can connect whenever you're ready.",
+  },
+  invalid_state: {
+    severity: "warning",
+    text: "That sign-in had expired or was already used, so nothing was connected. Please connect again.",
+  },
+  partial_scopes: {
+    severity: "warning",
+    text:
+      "Google gave us only some of the access we asked for, so nothing was connected. Connect again and keep " +
+      "the boxes on Google's screen ticked. Each permission is listed below with what it is for.",
+  },
+  not_workspace: {
+    severity: "warning",
+    text:
+      "That was a personal Google account, which has no Workspace licences to check. Sign in with an " +
+      "administrator account of your Google Workspace domain.",
+  },
+  not_super_admin: {
+    severity: "warning",
+    text:
+      "Only a Google Workspace super administrator can connect this app, and that account isn't one. Ask a " +
+      "super administrator to connect, or sign in as one.",
+  },
+  failed: {
+    severity: "warning",
+    text: "We couldn't finish connecting to Google, and nothing was saved. Please try again in a moment.",
+  },
+};
+
+/** Reads the callback's `connect_error` once and removes it from the address bar. */
+function takeConnectError(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const reason = params.get("connect_error");
+  if (reason === null) return null;
+  params.delete("connect_error");
+  const query = params.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  return reason;
+}
+
 function Connect(): ReactNode {
+  const [connectError] = useState(takeConnectError);
+  // An unrecognised reason still means the connect failed: say so rather than nothing.
+  const errorNotice = connectError === null ? null : (CONNECT_ERRORS[connectError] ?? CONNECT_ERRORS.failed);
+
   return (
     <Box component="main">
       {/* Hero */}
@@ -111,6 +165,12 @@ function Connect(): ReactNode {
               Licence Reclamation
             </Box>
           </Stack>
+
+          {errorNotice && (
+            <Alert severity={errorNotice.severity} variant="filled" role="alert" sx={{ mb: { xs: 4, md: 5 }, maxWidth: 760 }}>
+              {errorNotice.text}
+            </Alert>
+          )}
 
           <Grid container spacing={{ xs: 5, md: 8 }} sx={{ alignItems: "center" }}>
             <Grid size={{ xs: 12, md: 7 }}>

@@ -65,6 +65,13 @@ class BadRequestException(message: String) : RuntimeException(message)
  * is therefore left to propagate to Spring's own default handling (a logged 500), which is the
  * honest outcome for a bug nobody asked the client about.
  */
+/**
+ * A scan start refused by the per-tenant rate limit (see [ScanController]). Answered 429 with
+ * `Retry-After`, so a script backs off and the admin can be told when to try again.
+ */
+class ScanRateLimitedException(val retryAfterSeconds: Long) :
+    RuntimeException("scan rate limit reached; retry after $retryAfterSeconds s")
+
 @RestControllerAdvice
 class ApiExceptionHandler {
 
@@ -90,7 +97,14 @@ class ApiExceptionHandler {
     fun handleBadRequest(e: BadRequestException): ResponseEntity<Map<String, String?>> =
         ResponseEntity.status(HttpStatus.BAD_REQUEST).body(mapOf("error" to e.message))
 
+    @ExceptionHandler(ScanRateLimitedException::class)
+    fun handleScanRateLimited(e: ScanRateLimitedException): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header("Retry-After", e.retryAfterSeconds.toString())
+            .body(mapOf("error" to SCAN_RATE_LIMITED))
+
     companion object {
         const val SCAN_IN_PROGRESS = "SCAN_IN_PROGRESS"
+        const val SCAN_RATE_LIMITED = "SCAN_RATE_LIMITED"
     }
 }

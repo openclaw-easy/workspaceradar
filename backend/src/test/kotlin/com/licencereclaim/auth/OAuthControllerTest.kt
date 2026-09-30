@@ -51,125 +51,181 @@ class OAuthControllerTest {
         renewalDate = null,
     )
 
+    /** A session as [OAuthController.authorize] leaves it: a state and a PKCE verifier. */
+    private fun pendingSession() = MockHttpSession().apply {
+        setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        setAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE, "the-verifier")
+    }
+
     @Test
-    fun `authorize stores a random state in the session and redirects to Google`() {
-        whenever(oauth.authorizationUrl(any())).thenAnswer { "https://accounts.google.com/o/oauth2/v2/auth?state=${it.arguments[0]}" }
-        val session = MockHttpSession()
+    fun `authorize stores a random state and a PKCE verifier, and sends Google only the verifier's hash`() {
+        whenever(oauth.authorizationUrl(any(), any())).thenAnswer {
+            "https://accounts.google.com/o/oauth2/v2/auth?state=${it.arguments[0]}&code_challenge=${it.arguments[1]}"
+        }
+        val request = MockHttpServletRequest()
         val response = MockHttpServletResponse()
 
-        controller.authorize(session, response)
+        controller.authorize(request, response)
 
+        val session = request.getSession(false)!!
         val storedState = session.getAttribute(OAuthController.STATE_ATTRIBUTE) as String
+        val verifier = session.getAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE) as String
         assertThat(storedState).isNotBlank()
         assertThat(response.redirectedUrl).contains(storedState)
+        assertThat(response.redirectedUrl).contains("code_challenge=${GoogleOAuthService.codeChallenge(verifier)}")
+        assertThat(response.redirectedUrl).doesNotContain(verifier)
         assertThat(response.redirectedUrl).startsWith("https://accounts.google.com/")
     }
 
     @Test
     fun `the callback rejects a mismatched state`() {
-        val session = MockHttpSession()
-        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val session = pendingSession()
         val response = MockHttpServletResponse()
 
-        controller.callback("a-forged-state", "some-code", null, requestWithSession(session), session, response)
+        controller.callback("a-forged-state", "some-code", null, requestWithSession(session), response)
 
-        verify(oauth, never()).exchange(any())
+        verify(oauth, never()).exchange(any(), any())
         verify(provisioner, never()).provision(any())
-        assertThat(response.status).isEqualTo(400)
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
     }
 
     @Test
     fun `the callback rejects a missing authorization code even with a matching state`() {
-        val session = MockHttpSession()
-        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val session = pendingSession()
         val response = MockHttpServletResponse()
 
-        controller.callback("the-real-state", null, null, requestWithSession(session), session, response)
+        controller.callback("the-real-state", null, null, requestWithSession(session), response)
 
-        verify(oauth, never()).exchange(any())
+        verify(oauth, never()).exchange(any(), any())
         verify(provisioner, never()).provision(any())
-        assertThat(response.status).isEqualTo(400)
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
+    }
+
+    /** A callback with no session at all (a bookmarked or replayed URL) neither creates one nor exchanges. */
+    @Test
+    fun `a callback without a session is refused without creating one`() {
+        val request = MockHttpServletRequest()
+        val response = MockHttpServletResponse()
+
+        controller.callback("any-state", "some-code", null, request, response)
+
+        verify(oauth, never()).exchange(any(), any())
+        assertThat(request.getSession(false)).isNull()
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
+    }
+
+    /** PKCE: a state alone is not enough, the verifier must be in the same session. */
+    @Test
+    fun `a matching state without the PKCE verifier is refused`() {
+        val session = MockHttpSession().apply { setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state") }
+        val response = MockHttpServletResponse()
+
+        controller.callback("the-real-state", "some-code", null, requestWithSession(session), response)
+
+        verify(oauth, never()).exchange(any(), any())
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
     }
 
     @Test
     fun `the callback reports a declined consent distinctly rather than an invalid state`() {
-        val session = MockHttpSession()
-        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val session = pendingSession()
         val response = MockHttpServletResponse()
 
         // A real Cancel click: matching state, no code, an error param -- exactly the shape
         // that used to fall through to "invalid or expired OAuth state" (Finding 4).
-        controller.callback("the-real-state", null, "access_denied", requestWithSession(session), session, response)
+        controller.callback("the-real-state", null, "access_denied", requestWithSession(session), response)
 
-        verify(oauth, never()).exchange(any())
+        verify(oauth, never()).exchange(any(), any())
         verify(provisioner, never()).provision(any())
-        assertThat(response.status).isEqualTo(400)
-        assertThat(response.errorMessage).containsIgnoringCase("cancel")
-        assertThat(response.errorMessage).doesNotContainIgnoringCase("invalid or expired")
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=cancelled")
     }
 
     /**
      * [GoogleOAuthService.exchange] is the one that detects a partial grant and throws
      * [PartialScopeGrantException] -- see that exception's KDoc for why the check has to live
-     * there rather than out here on a returned [TokenResponse] (the earlier shape of this
-     * test, before that finding). This test only exercises the controller's own
-     * responsibility: catch that specific type and report its message, without provisioning.
-     * [GoogleOAuthServiceTest] covers the real detection path end to end against MockWebServer.
+     * there rather than out here on a returned [TokenResponse]. This test only exercises the
+     * controller's own responsibility: catch that specific type and report it, without
+     * provisioning. [GoogleOAuthServiceTest] covers the real detection path end to end.
      */
     @Test
     fun `the callback catches a partial scope grant and reports it rather than provisioning`() {
-        val session = MockHttpSession()
-        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val session = pendingSession()
         val response = MockHttpServletResponse()
         val missing = setOf("https://www.googleapis.com/auth/admin.directory.user.readonly")
-        whenever(oauth.exchange("real-code")).thenThrow(PartialScopeGrantException(missing))
+        whenever(oauth.exchange("real-code", "the-verifier")).thenThrow(PartialScopeGrantException(missing))
 
-        controller.callback("the-real-state", "real-code", null, requestWithSession(session), session, response)
+        controller.callback("the-real-state", "real-code", null, requestWithSession(session), response)
 
-        verify(oauth).exchange("real-code")
+        verify(oauth).exchange("real-code", "the-verifier")
         verify(provisioner, never()).provision(any())
-        assertThat(response.status).isEqualTo(400)
-        assertThat(response.errorMessage).contains("admin.directory.user.readonly")
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=partial_scopes")
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
     }
 
     @Test
     fun `the callback refuses a signer who is not a super administrator, without provisioning`() {
-        val session = MockHttpSession()
-        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val session = pendingSession()
         val response = MockHttpServletResponse()
-        whenever(oauth.exchange("real-code")).thenThrow(NotSuperAdminException())
+        whenever(oauth.exchange("real-code", "the-verifier")).thenThrow(NotSuperAdminException())
 
-        controller.callback("the-real-state", "real-code", null, requestWithSession(session), session, response)
+        controller.callback("the-real-state", "real-code", null, requestWithSession(session), response)
 
         verify(provisioner, never()).provision(any())
-        assertThat(response.status).isEqualTo(403)
-        assertThat(response.errorMessage).containsIgnoringCase("super administrator")
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=not_super_admin")
+        assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
+    }
+
+    @Test
+    fun `a personal Google account is sent back with its own reason`() {
+        val session = pendingSession()
+        val response = MockHttpServletResponse()
+        whenever(oauth.exchange("real-code", "the-verifier")).thenThrow(NotWorkspaceAccountException())
+
+        controller.callback("the-real-state", "real-code", null, requestWithSession(session), response)
+
+        verify(provisioner, never()).provision(any())
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=not_workspace")
+    }
+
+    /** A reloaded callback spends a used code: Google refuses it. That was an unhandled 500. */
+    @Test
+    fun `any other exchange failure is sent back to the app, never a 500`() {
+        val session = pendingSession()
+        val response = MockHttpServletResponse()
+        whenever(oauth.exchange("spent-code", "the-verifier"))
+            .thenThrow(com.licencereclaim.google.GoogleCredentialRejectedException("Google token endpoint returned HTTP 400"))
+
+        controller.callback("the-real-state", "spent-code", null, requestWithSession(session), response)
+
+        verify(provisioner, never()).provision(any())
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=failed")
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
     }
 
     @Test
     fun `a matching state exchanges the code, provisions the tenant, and redirects home`() {
-        val session = MockHttpSession()
-        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val session = pendingSession()
         val response = MockHttpServletResponse()
         val token = fullyGrantedToken()
         val tenantId = UUID.randomUUID()
-        whenever(oauth.exchange("real-code")).thenReturn(token)
+        whenever(oauth.exchange("real-code", "the-verifier")).thenReturn(token)
         whenever(provisioner.provision(token)).thenReturn(tenantFor(token, tenantId))
 
-        controller.callback("the-real-state", "real-code", null, requestWithSession(session), session, response)
+        controller.callback("the-real-state", "real-code", null, requestWithSession(session), response)
 
-        verify(oauth).exchange("real-code")
+        verify(oauth).exchange("real-code", "the-verifier")
         verify(provisioner).provision(token)
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isEqualTo(tenantId)
         // B15: who signed in, so what they change is attributed to them and not to whoever
         // consented last.
         assertThat(session.getAttribute(OAuthController.ADMIN_EMAIL_ATTRIBUTE)).isEqualTo(token.adminEmail)
+        // The session's age starts here; SessionSupport ends it after MAX_SESSION_AGE.
+        assertThat(session.getAttribute(OAuthController.SIGNED_IN_AT_ATTRIBUTE)).isNotNull()
         assertThat(response.redirectedUrl).isEqualTo("/")
-        // The state is single-use: a replay of the same callback must not still find it.
+        // The state and verifier are single-use: a replay of the same callback must not find them.
         assertThat(session.getAttribute(OAuthController.STATE_ATTRIBUTE)).isNull()
+        assertThat(session.getAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE)).isNull()
     }
 
     /**
@@ -180,17 +236,16 @@ class OAuthControllerTest {
      */
     @Test
     fun `a successful callback rotates the session id before marking it authenticated`() {
-        val session = MockHttpSession()
-        session.setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+        val session = pendingSession()
         val originalSessionId = session.id
         val request = requestWithSession(session)
         val response = MockHttpServletResponse()
         val token = fullyGrantedToken()
         val tenantId = UUID.randomUUID()
-        whenever(oauth.exchange("real-code")).thenReturn(token)
+        whenever(oauth.exchange("real-code", "the-verifier")).thenReturn(token)
         whenever(provisioner.provision(token)).thenReturn(tenantFor(token, tenantId))
 
-        controller.callback("the-real-state", "real-code", null, request, session, response)
+        controller.callback("the-real-state", "real-code", null, request, response)
 
         assertThat(session.id).isNotEqualTo(originalSessionId)
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isEqualTo(tenantId)

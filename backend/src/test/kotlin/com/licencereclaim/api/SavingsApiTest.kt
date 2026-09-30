@@ -17,6 +17,7 @@ import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -39,7 +40,7 @@ class SavingsApiTest : ApiTestBase() {
     fun `the savings response counts the seats a last-login tool would get wrong`() {
         val (tenantId, jobId) = runFixtureScan("lastlogin-divergence")
 
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect { status { isOk() } }
             // The fixture plants exactly four ACTIVE seats whose entire evidence of use is a
             // non-accounts signal and which carry NO accounts:last_login_time at all -- the
@@ -87,7 +88,7 @@ class SavingsApiTest : ApiTestBase() {
         val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
         rosterStage.run(tenants.find(tenant.id)!!, job, FixtureDomain.client, FixtureDomain.TODAY)
 
-        mockMvc.get("/api/v1/scans/${job.id}") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${job.id}") { signedIn(tenant.id) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("ROSTER_READY") }
@@ -95,7 +96,7 @@ class SavingsApiTest : ApiTestBase() {
                 jsonPath("$.snapshotDate") { doesNotExist() }
             }
 
-        mockMvc.get("/api/v1/scans/${job.id}/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${job.id}/savings") { signedIn(tenant.id) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("ROSTER_READY") }
@@ -108,7 +109,7 @@ class SavingsApiTest : ApiTestBase() {
     fun `the fixture domain's savings figure is served over HTTP as 916_90 EUR`() {
         val (tenantId, jobId) = runFixtureScan("savings")
 
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("COMPLETE") }
@@ -139,7 +140,7 @@ class SavingsApiTest : ApiTestBase() {
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
 
-        mockMvc.get("/api/v1/scans/${job.id}/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        mockMvc.get("/api/v1/scans/${job.id}/savings") { signedIn(tenant.id) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("PARTIAL") }
@@ -164,7 +165,7 @@ class SavingsApiTest : ApiTestBase() {
         val job = orchestrator.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.FAILED)
 
-        val result = mockMvc.get("/api/v1/scans/${job.id}/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenant.id) }
+        val result = mockMvc.get("/api/v1/scans/${job.id}/savings") { signedIn(tenant.id) }
             .andExpect { status { isEqualTo(409) } }
             .andReturn()
 
@@ -181,7 +182,7 @@ class SavingsApiTest : ApiTestBase() {
         val (_, jobId) = runFixtureScan("savings-cross-a")
         val tenantB = tenants.create("C-savings-cross-b", "savings-cross-b.test")
 
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantB.id) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantB.id) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -189,7 +190,7 @@ class SavingsApiTest : ApiTestBase() {
     fun `the savings response carries when it was priced`() {
         val (tenantId, jobId) = runFixtureScan("priced-at")
 
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.pricedAt") { exists() }
@@ -200,17 +201,17 @@ class SavingsApiTest : ApiTestBase() {
     fun `a price override moves pricedAt forward`() {
         val (tenantId, jobId) = runFixtureScan("priced-at-override")
 
-        val before = mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val before = mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn()
         val beforePricedAt = Instant.parse(objectMapper.readTree(before.response.contentAsString)["pricedAt"].asText())
 
         mockMvc.put("/api/v1/tenant/prices/1010020027") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
 
-        val after = mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val after = mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn()
         val afterPricedAt = Instant.parse(objectMapper.readTree(after.response.contentAsString)["pricedAt"].asText())
 

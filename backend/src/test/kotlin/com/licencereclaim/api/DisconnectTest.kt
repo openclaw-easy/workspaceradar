@@ -7,6 +7,7 @@ import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ScanOrchestrator
+import com.licencereclaim.signedInAttributes
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -94,7 +95,7 @@ class DisconnectTest(
         assertThat(populated).describedAs("tables holding this tenant's data before disconnect")
             .contains("oauth_credential", "seat", "seat_activity", "dormancy_verdict", "scan_evidence", "savings_line")
 
-        val session = MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val session = MockHttpSession().apply { signedInAttributes(tenantId).forEach(::setAttribute) }
         mockMvc.delete("/api/v1/tenant") { this.session = session }
             .andExpect {
                 status { isOk() }
@@ -114,7 +115,7 @@ class DisconnectTest(
         val staying = populatedTenant("staying")
         val before = tenantScopedTables().associateWith { rowsFor(it, staying) }
 
-        val session = MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, leaving) }
+        val session = MockHttpSession().apply { signedInAttributes(leaving).forEach(::setAttribute) }
         mockMvc.delete("/api/v1/tenant") { this.session = session }.andExpect { status { isOk() } }
 
         assertThat(tenantScopedTables().associateWith { rowsFor(it, staying) }).isEqualTo(before)
@@ -126,7 +127,7 @@ class DisconnectTest(
         doReturn(true).whenever(oauth).revoke(any())
         val tenantId = populatedTenant("order")
 
-        val session = MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val session = MockHttpSession().apply { signedInAttributes(tenantId).forEach(::setAttribute) }
         mockMvc.delete("/api/v1/tenant") { this.session = session }.andExpect { status { isOk() } }
 
         // Deleting first would destroy the refresh token revoke needs, and leave the app still
@@ -142,7 +143,7 @@ class DisconnectTest(
         doReturn(false).whenever(oauth).revoke(any())
         val tenantId = populatedTenant("norevoke")
 
-        val session = MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val session = MockHttpSession().apply { signedInAttributes(tenantId).forEach(::setAttribute) }
         mockMvc.delete("/api/v1/tenant") { this.session = session }
             .andExpect {
                 status { isOk() }
@@ -158,7 +159,7 @@ class DisconnectTest(
     fun `the session is ended, so it cannot go on answering as a domain that no longer exists`() {
         doReturn(true).whenever(oauth).revoke(any())
         val tenantId = populatedTenant("session")
-        val session = MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        val session = MockHttpSession().apply { signedInAttributes(tenantId).forEach(::setAttribute) }
 
         mockMvc.delete("/api/v1/tenant") { this.session = session }.andExpect { status { isOk() } }
 

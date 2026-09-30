@@ -24,10 +24,15 @@ spring:
 # Lax still withholds the cookie from every cross-site POST/PUT/DELETE, which is what protects
 # the settings writes, scan starts and disconnect; every GET endpoint is a read.
 # Pinned by SessionCookieTest.
+#
+# The `__Host-` name prefix makes the browser refuse the cookie unless it is Secure, Path=/ and
+# has no Domain attribute, so no sibling subdomain can set or overwrite it (session fixation
+# from a subdomain). SameOriginWriteFilter covers the other direction: requests *from* one.
 server:
   servlet:
     session:
       cookie:
+        name: __Host-SESSION
         http-only: true
         secure: true
         same-site: lax

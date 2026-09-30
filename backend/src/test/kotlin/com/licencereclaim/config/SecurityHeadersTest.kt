@@ -43,4 +43,13 @@ class SecurityHeadersTest : ApiTestBase() {
         }
         assertThat(csp.substringAfter("script-src").substringBefore(";")).doesNotContain("'unsafe-inline'")
     }
+
+    /** Seat lists, CSVs and the PDF name employees: never kept in a browser or proxy cache. */
+    @Test
+    fun `API responses are never cached, the page is left to its own caching`() {
+        assertThat(headersOf("/api/v1/session").getHeader("Cache-Control")).isEqualTo("no-store")
+        assertThat(headersOf("/api/v1/scans/00000000-0000-0000-0000-000000000000/seats.csv").getHeader("Cache-Control"))
+            .isEqualTo("no-store")
+        assertThat(headersOf("/").getHeader("Cache-Control")).isNotEqualTo("no-store")
+    }
 }

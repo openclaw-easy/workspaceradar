@@ -12,6 +12,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SkuPriceRepository
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -83,7 +84,7 @@ class AiSeatsApiTest : ApiTestBase() {
     }
 
     private fun aiView(tenantId: UUID, jobId: UUID): JsonNode = objectMapper.readTree(
-        mockMvc.get("/api/v1/scans/$jobId/ai-seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/ai-seats") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString,
     )
 
@@ -91,7 +92,7 @@ class AiSeatsApiTest : ApiTestBase() {
         this["seats"].single { it["primaryEmail"].asText().startsWith(prefix) }
 
     private fun assertSavingsUnchanged(tenantId: UUID, jobId: UUID) {
-        mockMvc.get("/api/v1/scans/$jobId/savings") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/$jobId/savings") { signedIn(tenantId) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.status") { value("COMPLETE") }
@@ -271,12 +272,12 @@ class AiSeatsApiTest : ApiTestBase() {
         mockMvc.get("/api/v1/scans/$jobId/ai-seats").andExpect { status { isUnauthorized() } }
 
         val other = tenants.create("C-ai-other", "ai-other.test")
-        mockMvc.get("/api/v1/scans/$jobId/ai-seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, other.id) }
+        mockMvc.get("/api/v1/scans/$jobId/ai-seats") { signedIn(other.id) }
             .andExpect { status { isNotFound() } }
 
         val failed = jobs.create(tenantId, FixtureDomain.THRESHOLD_DAYS)
         jobs.markFailed(tenantId, failed.id, "NO_USAGE_DATA", null)
-        mockMvc.get("/api/v1/scans/${failed.id}/ai-seats") { sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId) }
+        mockMvc.get("/api/v1/scans/${failed.id}/ai-seats") { signedIn(tenantId) }
             .andExpect { status { isEqualTo(409) } }
     }
 
@@ -311,7 +312,7 @@ class AiSeatsApiTest : ApiTestBase() {
         val (tenantId, jobId) = scan("override", AiClient())
 
         mockMvc.put("/api/v1/tenant/prices/$GEMINI_BUSINESS_SKU") {
-            sessionAttr(OAuthController.TENANT_ATTRIBUTE, tenantId)
+            signedIn(tenantId)
             contentType = org.springframework.http.MediaType.APPLICATION_JSON
             content = """{"monthlyPriceMinor":1800,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }

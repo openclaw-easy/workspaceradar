@@ -69,7 +69,9 @@ to {{HOW — the connecting administrator's email is the only contact the Proces
 When the Controller disconnects the domain (Settings → Disconnect this domain), the Processor
 deletes all personal data of the Controller at once, and withdraws its Google access. Earlier
 deletion applies as set out in Annex 1. No copies are retained except where Union or Member
-State law requires, or {{BACKUP_RETENTION — backups that expire within N days}}.
+State law requires, and except in the Processor's encrypted database backups, which expire and
+are overwritten within **7 days**. Technical logs, which may incidentally contain an
+administrator's email address in an error message, expire within **30 days**.
 
 ## 9. Audits
 
@@ -98,7 +100,10 @@ who connect the app or declare a price.
 | Users: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, less secure app access status | same |
 | Users holding a Gemini add-on: number of Gemini uses and latest use time | same |
 | Raw Google API responses containing the above | 30 days |
-| Administrators: email address; encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app |
+| Administrators: email address; encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app. A declared price, with its administrator's email, is also deleted when the Controller changes the billing currency |
+| Administrators: email address of one who switched on change emails | Until they switch them off or unsubscribe; each queued email 30 days |
+| Database backups containing any of the above | 7 days after the data left the live database |
+| Technical logs (record ids, error codes, error messages; no personal data by design, but an email provider's error can name the recipient) | 30 days |
 
 **No special categories of data** (Art. 9 GDPR) are processed. The Processor does not process
 the content of email, files, calendars, chats or AI prompts.
@@ -108,11 +113,14 @@ the content of email, files, calendars, chats or AI prompts.
 - **Encryption.**
   - In transit: HTTPS for all traffic.
   - At rest: Google access tokens are encrypted with AES-GCM, bound to the tenant as associated
-    data, with a key id for rotation. {{DATABASE_ENCRYPTION_AT_REST — hosting-provider disk
-    encryption}}
+    data, with a key id for rotation. The database, its backups and snapshots are encrypted at
+    rest by the hosting provider (Amazon RDS storage encryption, AWS-managed key).
 - **Access control and separation.**
   - Every query on customer data is scoped to the tenant, and the database enforces
     tenant-scoped foreign keys.
+  - The database sits in a private network, is not publicly accessible, and accepts
+    connections only from the application. Application credentials are held in AWS Secrets
+    Manager, not in code or images.
   - Sessions use `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
   - Administrator sign-in is through Google.
 - **Data minimisation.**
@@ -124,17 +132,21 @@ the content of email, files, calendars, chats or AI prompts.
 - **Deletion.**
   - Raw responses are deleted automatically after 30 days.
   - Full deletion on disconnect, verified by an automated test that checks every tenant table.
+  - Database backups are kept 7 days; technical logs 30 days.
 - **No third-party scripts.** There are no analytics, trackers, or externally loaded fonts.
+- **Availability.** Automated daily database backups with point-in-time recovery, kept 7 days.
 - **Organisational measures.** {{ACCESS_TO_PRODUCTION, STAFF_CONFIDENTIALITY, INCIDENT_PROCESS,
-  BACKUPS, LOGGING}}
+  WHO_CAN_READ_LOGS_AND_RESTORE_BACKUPS}}
 
 ## Annex 3: Sub-processors
 
 | Sub-processor | Service | Location |
 |---|---|---|
-| Amazon Web Services ({{AWS_CONTRACTING_ENTITY}}) | Hosting and database | EU, Ireland (`eu-west-1`) |
-| Amazon Web Services (Amazon Bedrock) | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
-| Amazon Web Services (Amazon SES) | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
+| Amazon Web Services ({{AWS_CONTRACTING_ENTITY}}) | Hosting, database, backups and logs | EU, Ireland (`eu-west-1`) |
+| Amazon Web Services (Amazon Bedrock) {{KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH}} | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
 | {{OTHERS or none}} | | |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.
+GitHub hosts the Processor's source code and build pipeline and receives no personal data of the
+Controller, so it is not a sub-processor either.

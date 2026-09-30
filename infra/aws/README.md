@@ -37,7 +37,7 @@ address, and its security group accepts traffic only from the load balancer.
    CloudFormation acts as, and the role GitHub Actions assumes (no AWS keys are stored in GitHub):
    ```sh
    aws --profile P --region eu-west-1 cloudformation deploy --stack-name licence-reclamation-cicd \
-     --template-file infra/aws/bootstrap.yaml --capabilities CAPABILITY_IAM --tags project=licence-reclamation
+     --template-file infra/aws/bootstrap.yaml --capabilities CAPABILITY_NAMED_IAM --tags project=licence-reclamation
    # If the account already has GitHub's OIDC provider (another project), add:
    #   --parameter-overrides ExistingOidcProviderArn=arn:aws:iam::<account>:oidc-provider/token.actions.githubusercontent.com
    gh variable set AWS_DEPLOY_ROLE_ARN --body "$(aws --profile P --region eu-west-1 cloudformation describe-stacks \
@@ -103,7 +103,8 @@ gh run watch "$(gh run list --workflow Deploy --limit 1 --json databaseId --jq '
 
 The **Deploy** workflow runs CI again on the tag, pushes the image (tagged with the commit), updates
 the stack as the CloudFormation execution role (only `ImageUri` changes), waits for the service,
-then fails unless `https://<domain>/actuator/health/liveness` answers UP.
+then fails unless, within a minute, `https://<domain>/actuator/health/liveness` answers UP and
+the home page loads (`smoke_test` in `lib.sh`).
 
 - **Rolling back:** Actions → Deploy → Run workflow → choose the earlier tag. Its image is already
   in ECR, so nothing is rebuilt. This only works for tags that contain `deploy.yml`.
@@ -112,6 +113,10 @@ then fails unless `https://<domain>/actuator/health/liveness` answers UP.
   `master` only.
 - **No approval gate:** GitHub Free has none for private repositories. Pushing a `v*` tag *is* the
   approval, so only tag commits that CI passed on `master`.
+- **What a tag can do:** a release can change anything in the app stack, because CloudFormation
+  acts with PowerUser rights there. It cannot create IAM administrator rights: the roles it may
+  create carry a permissions boundary that denies IAM and STS (`bootstrap.yaml`, checked in CI by
+  `tests/bootstrap_policy_test.py`). Only give push access to people you'd trust with that.
 
 ## Alarms (emailed to `ALARM_EMAIL`)
 
@@ -133,7 +138,7 @@ For an outside view as well, point a free uptime monitor at `/actuator/health/li
   `MultiAZ: true` doubles the database cost.
 - **Deletion protection is on**, and deleting the stack snapshots the database first. To really
   delete it, turn protection off on the instance, then delete the stack.
-- **A deploy interrupts running scans after a 60-second grace.** They are marked abandoned at
+- **A deploy interrupts running scans after a 60-second grace** (`scan.shutdown-grace`). They are marked abandoned at
   once, so the admin's next visit starts a fresh scan (`ScanOrchestrator.failUnfinishedScansOnShutdown`).
 
 ## Turning on AI insights or change emails later

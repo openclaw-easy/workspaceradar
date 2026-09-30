@@ -24,9 +24,11 @@ console.
 ## 2. Figures are estimates, not advice
 
 - **Prices.** Google does not tell apps what you pay. Unless you enter your own price, the cost
-  of a licence is estimated from Google's published list price. Each figure in the app is
-  labelled as measured, a list-price estimate, or declared by you. Your invoice may differ, for
-  example because of discounts, currency, reseller pricing or an annual plan.
+  of a licence is estimated from Google's published list price in the billing currency you set.
+  Where we hold no list price in that currency, the licence is shown as unpriced, never
+  converted from another currency. Each figure in the app is labelled as measured, a list-price
+  estimate, or declared by you. Your invoice may differ, for example because of discounts,
+  reseller pricing or an annual plan.
 - **Whether you can save it.** On an annual or commitment plan, Google usually does not let you
   reduce licences before renewal, so a saving may only be realisable then. The app shows savings
   realisable now and at renewal separately. It depends on the plan type you tell it.

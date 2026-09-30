@@ -20,6 +20,13 @@ business customer needs one, because the app processes their employees' data on 
   these drafts go stale the same way the inventory does.
 - **Nothing is invented.** Every business or legal choice is a `{{PLACEHOLDER}}`. Find them all
   with `grep -o '{{[^}]*' docs/legal/*.md | sort -u`.
+- **Technical facts filled 2026-09-30** from `infra/aws/template.yaml` (via DATA-INVENTORY §2.1),
+  no longer placeholders: hosting on AWS `eu-west-1` (Ireland); database encrypted at rest;
+  backups kept 7 days (DPA §8 `{{BACKUP_RETENTION}}` and Annex 2
+  `{{DATABASE_ENCRYPTION_AT_REST}}` are replaced); logs kept 30 days; the one cookie is
+  `__Host-SESSION`; backups outlive deletion by up to 7 days, which the privacy policy §5 and DPA
+  §8 now say. These describe the template; **re-check them once the stack is actually
+  deployed.**
 - **Retention text is final.** It follows `docs/decisions/2026-09-27-scan-history-retention.md`,
   which was decided and built on 2026-09-27.
 - **Google Limited Use wording.** The privacy policy includes the standard Limited Use sentence
@@ -36,11 +43,19 @@ business customer needs one, because the app processes their employees' data on 
    leaves this empty rather than copying a US-style disclaimer that German law would not
    enforce.
 4. **Fees**: free for now, or paid, and through which billing channel.
-5. **AWS contracting entity** (hosting is decided: AWS, `eu-west-1`, 2026-09-27), and any other sub-processor. Nothing is deployed yet.
-6. **Legal basis** for the administrator's own data, the **lead supervisory authority**, and
+5. **AWS contracting entity** (`{{AWS_CONTRACTING_ENTITY}}`; hosting itself is settled: AWS,
+   `eu-west-1`), and any other sub-processor (`{{ANY_OTHER_SUBPROCESSOR}}`, `{{OTHERS or none}}`),
+   for example a support mailbox provider. GitHub is not one: it receives no customer data.
+6. **Whether AI summaries and change emails are on at launch.** Keep or delete the Bedrock and
+   SES rows marked `{{KEEP_IF_…_ENABLED_AT_LAUNCH}}` in the privacy policy §6 and DPA Annex 3.
+   Both are off by default, and the AWS template grants the app neither permission yet.
+7. **Restore policy** (`{{RESTORE_POLICY}}`, privacy policy §5): what you commit to if a backup
+   is ever restored after deletions. Also decide who may read logs and restore backups (DPA
+   Annex 2).
+8. **Legal basis** for the administrator's own data, the **lead supervisory authority**, and
    whether a **DPO** is needed.
-7. **Notice periods**, breach-notice hours and audit terms in the DPA.
-8. **Product name**: the pages say `{{PRODUCT_NAME}}` throughout.
+9. **Notice periods**, breach-notice hours and audit terms in the DPA.
+10. **Product name**: the pages say `{{PRODUCT_NAME}}` throughout.
 
 ## What still has to happen after that
 

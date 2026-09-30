@@ -98,6 +98,17 @@ returns a provenance-tagged figure, with the evidence endpoint showing the API r
 - **Files:** `api/ExportController.kt`, `api/TenantSettingsController.kt`
 - **Delivers:** CSV export of the seat list; `PUT` for plan type, renewal date and per-SKU price overrides.
 - **Acceptance:** changing a price override changes the figure and flips its provenance to `ADMIN_DECLARED` without a rescan. **No destructive endpoint exists** (Rule 8).
+- **Added 2026-09-30 (`3e4238a`): billing currency.** `PUT /api/v1/tenant/currency` sets the
+  currency the tenant's Google invoice is in (`EUR`, `USD`, `GBP`; every tenant starts in `EUR`).
+  `SavingsRecomputeService.changeCurrency` reprices every kept, non-failed scan in it — savings
+  lines, committed spend and `ai_seat` prices — and deletes price overrides in any other
+  currency. A SKU with no list price in the new currency becomes unpriced; nothing is ever
+  converted. Refused with 409 while a scan runs. The override form always uses the tenant's
+  currency and has no currency control of its own. Settings shows it as "Your billing currency".
+- **Changed 2026-09-30 (`3e4238a`): committed spend is never a false 0.00.** When no licence on
+  the roster could be priced, `committedMonthly` is null and "Monthly licence spend" shows a dash
+  on the dashboard and in the PDF report. When only some could, a line under it names how many
+  seats the total leaves out (`unpricedSeatCount`), in the same words on both.
 
 ---
 

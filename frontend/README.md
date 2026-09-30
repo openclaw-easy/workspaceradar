@@ -1,32 +1,29 @@
-# React + TypeScript + Vite
+# Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + TypeScript + MUI v9 (Emotion), built with Vite. One typed theme in `src/theme.ts`; fonts
+are self-hosted. See the root `README.md` for the backend and the whole product.
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```
+npm install                 # once
+npm run dev                 # dev server on :5173
+npm test                    # vitest run
+npx vitest run --coverage   # what CI runs; 80% gate on lines, statements, branches, functions
+npm run lint                # oxlint
+npm run build               # tsc -b && vite build -> dist/
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Dev proxy
+
+In `npm run dev`, `vite.config.ts` proxies `/api`, `/oauth2` and `/digest` to the backend on
+`http://localhost:8080`, so start that first (`./gradlew bootRun` in `backend/`). The proxy is
+dev-only; it has no effect on a production build.
+
+## Production
+
+The frontend is not deployed on its own. `backend/build.gradle.kts` (`buildFrontend`,
+`copyFrontend`) builds `dist/` and copies it into the jar's `static/`, and the jar serves the
+UI, the API and the OAuth callback from one origin (see `Dockerfile` and
+`infra/aws/README.md`). `index.html` carries a crawlable static landing page;
+`src/landing.test.tsx` fails if it drifts from the Connect screen's copy.

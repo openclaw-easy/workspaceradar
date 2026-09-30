@@ -1,3 +1,4 @@
+# SUPERSEDED by infra/aws, where the jar serves the frontend (see infra/aws/README.md).
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
   licence-reclamation -- static frontend only (S3 + CloudFront), for testing access from

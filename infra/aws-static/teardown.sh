@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SUPERSEDED by infra/aws, where the jar serves the frontend (see infra/aws/README.md).
 # Remove everything deploy.sh created: empties the bucket (CloudFormation cannot delete a
 # non-empty one), then deletes the stack. Touches nothing outside that one stack.
 #

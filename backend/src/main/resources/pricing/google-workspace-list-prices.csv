@@ -4,7 +4,13 @@
 # Google page; a plausible-looking invented price is worse than no row at all, because the
 # product renders an em dash for a missing price and a confident number for a wrong one.
 #
-# What these prices ARE:
+# !! UNCONFIRMED, 2026-09-30 pre-launch audit: these three figures (6.80 / 13.60 / 21.10) match
+# !! the ANNUAL-commitment column of Google's EUR pricing page, not the Flexible one (in USD,
+# !! Starter is $7.00 annual vs $8.40 flexible). If so, they UNDERSTATE a flexible-plan tenant's
+# !! cost by ~16%. A person must read the Flexible toggle on workspace.google.com/intl/en_ie/pricing
+# !! and add corrected rows with a later effective_from (never edit these rows in place).
+#
+# What these prices ARE (as captured -- see the warning above):
 #   - Google's published STANDARD list price, in EUR, for the FLEXIBLE (monthly-billed) plan.
 #   - Captured from https://workspace.google.com/pricing.html on 2026-09-23.
 #   - Already inclusive of the Jan 2025 Gemini bundling -- that rise is in today's published

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SUPERSEDED by infra/aws, where the jar serves the frontend (see infra/aws/README.md).
 # Deploy the static frontend to S3 + CloudFront in eu-central-1.
 #
 #   ./deploy.sh <aws-profile>

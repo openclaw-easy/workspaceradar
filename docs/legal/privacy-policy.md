@@ -4,6 +4,8 @@ legal decision that has not been made; see docs/legal/README.md for the list. Ev
 below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the code changes,
 re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
 Retention text follows docs/decisions/2026-09-27-scan-history-retention.md (decided and built 2026-09-27).
+Hosting, backup, log and cookie facts re-checked 2026-09-30 against infra/aws/template.yaml and
+DATA-INVENTORY §2.1 (the stack is written, not yet deployed).
 -->
 
 # Privacy Policy
@@ -54,14 +56,16 @@ code makes a changing request to Google.
 
 | Data | Why we keep it | How long |
 |---|---|---|
-| Your domain's Google customer id and primary domain; the plan type and renewal date you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
+| Your domain's Google customer id and primary domain; the plan type, renewal date and billing currency you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
 | The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly monitoring is on, the weekly rescan | Until you disconnect, or 12 months without use (section 5) |
 | Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | 12 months, except that your two most recent completed scans are always kept. A person's directory details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
 | The raw responses Google returned | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
-| A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect |
+| A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect, or until you change the billing currency (prices in the old currency are deleted) |
 | If you switch on change emails: your email address, and a copy of each email's counts and amounts | To send you an email when a weekly rescan finds a change | The address until you switch the emails off or unsubscribe; each queued email **30 days** |
+| Database backups, containing all of the above | To recover from a failure | **7 days**, after which they are overwritten |
+| Technical logs: internal record ids, error codes and error messages. We do not write email addresses or anyone's data to them on purpose, but an error from our email provider can include the recipient's address | To run and fix the service | **30 days** |
 
 **Weekly monitoring.** Weekly monitoring is on by default. The app rescans your domain once a
 week so it can show what changed. You can turn it off on the History screen, and then no request
@@ -83,15 +87,21 @@ access in your Google Admin console yourself.
 After 12 months with nobody from your organisation opening the app, we do the same
 automatically. Because we do not collect a contact address, we cannot warn you beforehand.
 
+**Backups.** Deletion removes your data from our live database at once. Copies remain in our
+encrypted database backups for **up to 7 days** until those backups are overwritten; they cannot
+be edited to remove one domain. {{RESTORE_POLICY — e.g. "If we ever restore a backup, we delete
+again everything that had been deleted since it was taken." A commitment about how you operate;
+publish it only if it will be true}}
+
 ## 6. Who we share it with
 
 **Nobody, apart from the service providers who host or process it for us:**
 
 | Provider | What for | Where |
 |---|---|---|
-| Amazon Web Services ({{AWS_CONTRACTING_ENTITY — typically Amazon Web Services EMEA SARL for EEA accounts; confirm on the AWS agreement}}) | Hosting the app and its database | EU, Ireland (AWS region `eu-west-1`) |
-| Amazon Web Services (Amazon Bedrock) | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
-| Amazon Web Services (Amazon SES) | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
+| Amazon Web Services ({{AWS_CONTRACTING_ENTITY — typically Amazon Web Services EMEA SARL for EEA accounts; confirm on the AWS agreement}}) | Hosting the app, its database, backups and logs | EU, Ireland (AWS region `eu-west-1`) |
+| Amazon Web Services (Amazon Bedrock) {{KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH}} | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
 | {{ANY_OTHER_SUBPROCESSOR, e.g. email for support, or delete this row}} | | |
 
 We contact Google only to make the read requests in section 3, using your domain's own
@@ -101,15 +111,20 @@ contacts no other company. The CSV files you export are downloaded by you and se
 
 ## 7. Cookies
 
-The app sets **one cookie**, a session cookie that keeps you signed in. It is strictly
-necessary, it contains no personal data, and it is deleted when you sign out or your session
-ends. There are no analytics, advertising or third-party cookies.
+The app sets **one cookie**, `__Host-SESSION`, which keeps you signed in. It is strictly
+necessary and contains only a random identifier. The sign-in it refers to ends when you sign
+out, after 30 minutes without activity, or 12 hours after you signed in, whichever comes first;
+your browser deletes the cookie itself when you close it. There are no analytics, advertising or
+third-party cookies.
 
 ## 8. Security
 
 - Access tokens are encrypted at rest (AES-GCM), bound to your domain's record, and use a key
   that can be rotated.
 - All traffic uses HTTPS.
+- The database is encrypted at rest, runs in a private network reachable only by the app, and
+  is backed up automatically, with backups kept 7 days.
+- Technical logs are kept 30 days.
 - The session cookie is `HttpOnly`, `Secure` and `SameSite=Lax`.
 - Every database query for your data is scoped to your domain.
 - {{ORGANISATIONAL_MEASURES: who at {{LEGAL_ENTITY_NAME}} can access production, and how}}

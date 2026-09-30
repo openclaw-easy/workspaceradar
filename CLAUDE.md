@@ -2,9 +2,12 @@
 
 > **Status: V1 BUILT and hardened, on `master`.** Backend + frontend + schema exist and are
 > tested, with coverage gates at 80% enforced by both builds — see
-> [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here. Not
-> done: **no live Google OAuth round trip has ever run**, and list prices are seeded for only
-> three SKUs in EUR on the flexible plan (§9).
+> [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here.
+> Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`,
+> branch `ci-cd` as of 2026-09-30) exist but **have never run**: no AWS account yet, and GitHub
+> Actions is blocked by the account's budget. Not done: **no live Google OAuth round trip has
+> ever run**, and list prices are seeded for only three SKUs in EUR, which may be annual rather
+> than flexible rates (§9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
 > listing copy and security page were "drafted in prior work" — **they never existed** and were
 > designed fresh in [the V1 spec](docs/superpowers/specs/2026-09-21-licence-reclamation-design.md).
@@ -35,7 +38,7 @@ admin the **exact euro savings** from removing them.
 | DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
 | Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, fonts self-hosted |
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
-| Hosting | **AWS `eu-west-1` (Ireland)**, the same region as Bedrock, so the database and the model sit side by side (decided 2026-09-27) |
+| Hosting | **AWS `eu-west-1` (Ireland)**, the same region as Bedrock, so the database and the model sit side by side (decided 2026-09-27). Built as ECS Fargate + RDS Postgres 16 behind an ALB via CloudFormation in `infra/aws/`; not yet deployed |
 | AI / LLM | **AWS Bedrock**, Claude Opus 5 (`anthropic.claude-opus-5`) on the `bedrock-mantle` endpoint, in-region in `eu-west-1`; AWS stays the only sub-processor (decided 2026-09-27; see the AI insights spec) |
 
 ---
@@ -197,3 +200,9 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   every currency but EUR, and annual-plan rates (~16% below flexible, so the seeded figure
   *overstates* cost for an `ANNUAL_COMMITMENT` tenant). Someone commercial should check the
   three numbers against a real invoice before launch.
+  ⚠️ **2026-09-30 audit:** the seeded EUR figures appear to be **annual-commitment** rates, not
+  the flexible rates the price file claims. If so, flexible-plan figures are understated. A
+  person must confirm on Google's pricing page before launch.
+  **Currency, 2026-09-30:** admins can now declare USD or GBP as their billing currency
+  (Settings). No USD/GBP list price is seeded, so those licences show as unpriced until the
+  admin enters their own rates; nothing is ever converted.

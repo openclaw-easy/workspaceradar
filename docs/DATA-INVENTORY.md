@@ -9,7 +9,7 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features (migrations V2–V4), which were merged into `master` on 2026-09-27; a `growth-features` mention below is now on `master`. The privacy policy, terms, support and DPA drafts built from this inventory are in `docs/legal/`.*
+*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features (migrations V2–V4), which were merged into `master` on 2026-09-27; a `growth-features` mention below is now on `master`. The privacy policy, terms, support and DPA drafts built from this inventory are in `docs/legal/`. Updated 2026-09-30 for the admin-declared billing currency (`3e4238a`) and the AWS stack in `infra/aws/template.yaml` (§2.1, §3, §4).*
 
 ---
 
@@ -46,7 +46,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 
 | Table | Personal data in it | Why |
 |---|---|---|
-| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; whether weekly monitoring is on (`growth-features`) | Identify the connected Workspace domain |
+| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on (`growth-features`) | Identify the connected Workspace domain |
 | `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`; bound to its tenant as associated data, with a key id so the key can be rotated)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
@@ -55,10 +55,10 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `savings_line` | Per dormant user: the cost of their licence | The savings figure |
 | `scan_evidence` | **Raw Google API responses**, which contain everything above for every user in them | Rule 9: a figure traceable to the responses that produced it |
 | `ai_scan` | None. Whether the AI add-on listing and activity log were read, and the window | Show "could not check" as unknown, never as "none" |
-| `ai_seat` | Per Gemini add-on holder (keyed to `seat`): the add-on SKU, the verdict, **Gemini event count and last-used time**, and when our scans first saw them hold the add-on | The AI seat view. Only counts and a timestamp are kept from the activity log; the per-event records are not stored outside `scan_evidence` |
+| `ai_seat` | Per Gemini add-on holder (keyed to `seat`): the add-on SKU, the verdict, **Gemini event count and last-used time**, when our scans first saw them hold the add-on, and the add-on's monthly price with its currency and provenance (repriced in the new currency when the admin changes it) | The AI seat view. Only counts and a timestamp are kept from the activity log; the per-event records are not stored outside `scan_evidence` |
 | `hygiene_scan` | None. Whether the account report was read, and its date | Show "could not check" as unknown |
 | `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access**, and whether the account was suspended or archived at the scan | The Security screen. Never a password, only Google's label about it |
-| `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution |
+| `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution. Always in the tenant's currency: changing the billing currency **deletes every override in another currency**, attribution included (`SavingsRecomputeService.changeCurrency`, `SkuPriceRepository.deleteOverridesNotIn`) |
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 | `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The AI-or-template weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`) |
 | `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |
@@ -68,17 +68,52 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`
 and a PKCE code verifier, held only between the redirect to Google and the callback, which removes
 both, to reject forged callbacks and stolen authorization codes; and afterwards the tenant id,
-**the signed-in admin's email**, which a price override is attributed to, and the sign-in time. A
-session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), and no API
-request creates one. `POST /api/v1/session/logout` discards the session and nothing else. Its
-cookie is `__Host-SESSION`, `HttpOnly`, `Secure` and `SameSite=Lax` (`application.yml`; Lax
-because Strict would drop the cookie on the redirect back from Google and refuse every sign-in).
+**the signed-in admin's email**, which a price override and the change-email switch are
+attributed to, and the sign-in time. The session id is changed at sign-in
+(`changeSessionId`), so a cookie planted before consent is worthless afterwards. Sessions live in
+the application container's memory, never in the database, so a restart or redeploy ends them
+all. A session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), or
+after Spring Boot's default 30 minutes without a request (no `server.servlet.session.timeout` is
+set), and no API request creates one. `POST /api/v1/session/logout` discards the server-side
+session and nothing else. Its cookie is `__Host-SESSION`, `HttpOnly`, `Secure` and
+`SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
+from Google and refuse every sign-in). It holds only a random session id, and it has no
+`Max-Age`, so the browser drops it when it closes; after logout or expiry it still sits in the
+browser until then but points at nothing. It is the **only** cookie the product sets, and it is
+strictly necessary.
 API responses carry `Cache-Control: no-store`, so no seat list, CSV or PDF is kept in a browser
 cache.
 
 A connect we refuse (a partial grant, a personal account, not a super administrator) revokes
 the grant Google just issued, and a grant replaced by another admin's is revoked too, so no
 authorisation stays behind at Google that we no longer hold.
+
+### 2.1 Where it runs (`infra/aws/template.yaml`, `infra/aws/bootstrap.yaml`)
+
+Everything is in AWS `eu-west-1` (Ireland). **The stack is written but not yet deployed**
+(`infra/aws/README.md`), so these are facts about the template, not about a running system.
+
+| Place | What customer data it holds | Protection and lifetime |
+|---|---|---|
+| RDS Postgres 16 (`Database`) | Everything in §2 | Private subnet, not publicly accessible, reachable only from the app's task. **Encrypted at rest** (`StorageEncrypted: true`, AWS-managed key). **Automated backups kept 7 days** (`BackupRetentionPeriod: 7`). `DeletionPolicy: Snapshot`: deleting or replacing the stack leaves a **final snapshot**, which is kept until someone deletes it by hand. `DeletionProtection: true` |
+| Fargate task memory | Sessions (above), and a scan's data while it runs | Gone on restart or redeploy |
+| CloudWatch Logs `/licence-reclamation/app` | See below | **30 days** (`RetentionInDays: 30`) |
+| Secrets Manager | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `LR_TOKEN_KEY` (the key that encrypts refresh tokens) | Read only by the task's execution role. The GitHub deploy role cannot read any secret |
+| ECR (`licence-reclamation`) | None. The image is built from source only; `.dockerignore` keeps `docs` and `infra` out, and the app has no data baked in | — |
+| Load balancer | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | No access logs are configured |
+
+**What the application logs contain** (every `log.*` call in `backend/src/main/kotlin`, checked
+2026-09-30): internal tenant ids and scan ids (random UUIDs), counts, Google's HTTP status and
+error reason, the missing scope names or OAuth error code on a refused connect, and exception
+class names and stack traces. **No call logs an email address, a domain name, a person's name or
+any seat data**, and the HTTP client that carries the OAuth secret and refresh token is pinned
+below the level that logs bodies (`application.yml`). One caveat: `DigestSender` and
+`DigestEnqueuer` log the whole exception when an email fails, and an SES error message can name
+an email address (for example an unverified identity), so a change-email failure could put the
+recipient's address in the log for up to 30 days. The tenant id links a log line to a tenant row
+while that row exists; after disconnect it links to nothing.
+
+An alarm topic (SNS) emails the operator's own address; alarms carry metric values only.
 
 ---
 
@@ -93,12 +128,24 @@ authorisation stays behind at Google that we no longer hold.
 | `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
 | `brief_ai_attempt` | **2 days** | `RetentionScheduler.kt`, `briefs.pruneAttempts(now - 2 days)` |
 | `digest_outbox` | **30 days**, or sooner with its scan or on disconnect | `DigestSender.sweep`, `PRUNE_AFTER = 30 days`; `V13__change_digest.sql` foreign key `on delete cascade` to `scan_job` |
+| `tenant_sku_price_override` in a currency the tenant no longer uses | Deleted when the admin changes the billing currency | `SavingsRecomputeService.changeCurrency` |
+| **Database backups** (any of the above) | **Up to 7 days after it was deleted from the live database** | RDS automated backups, `BackupRetentionPeriod: 7` |
+| **Final snapshot** (only if the stack is ever deleted or the database replaced) | Until someone deletes it by hand | `DeletionPolicy` / `UpdateReplacePolicy: Snapshot` |
+| Application logs | **30 days** | `LogGroup`, `RetentionInDays: 30` |
+| Sessions | 12 hours at most; 30 minutes idle; any restart | `SessionSupport.kt`; Spring Boot default |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
 first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades
 from it. `DisconnectTest` doesn't rely on the cascade declarations: it asks the database for
 every table with a `tenant_id` column and checks each one is empty afterwards. A table added
 later without a cascade fails that test.
+
+**Deletion does not reach backups.** A disconnect, an expiry or a pruning deletes rows from the
+live database only. The same rows stay in RDS's automated backups for **up to 7 days**, and
+nothing removes one tenant from a backup. They are overwritten as the backups age out. A restore
+from a backup would bring deleted tenants back, so a restore would have to re-run the
+deletions. Any erasure promise has to say "within 7 days from backups", not "at once
+everywhere". A final snapshot, if one is ever taken, has no expiry at all.
 
 A failed revoke doesn't stop the deletion. The admin is told to remove the app's access in their
 Admin console themselves, because Google didn't confirm it.
@@ -114,9 +161,12 @@ collected (Rule 4).
 
 ## 4. Who it goes to
 
-- **Google.** Only the read calls in §1, made with the tenant's own OAuth token.
+- **Amazon Web Services, `eu-west-1`: hosting.** The database, the app container, logs and
+  secrets (§2.1). This is the one sub-processor that holds everything.
+- **Google.** Only the read calls in §1, made with the tenant's own OAuth token. Google is the
+  data source, not a recipient of anything we store.
 - **Amazon Bedrock, in `eu-west-1`** (AI insights Phase 1). It receives aggregate figures only —
-  counts, sums, dates, plan type — and never a name, email, Google id or org unit, which
+  counts, sums, dates, plan type — only when `AI_ENABLED=true`, and never a name, email, Google id or org unit, which
   `BriefPromptPrivacyTest` enforces at build time. Bedrock doesn't store inputs or outputs by
   default, the account is set to retention mode `none`, and Anthropic, the model's maker, has no
   access. Verified 2026-09-27 against:
@@ -130,6 +180,13 @@ collected (Rule 4).
   admin who switched them on). It receives the recipient's address and the email itself:
   counts, amounts, dates and the domain name, never a seat's name or email (`DigestFlowTest`
   checks the sent body). Not yet used live: no AWS account exists.
+- **Neither Bedrock nor SES is reachable in the template as written:** the task role
+  (`TaskRole`) has no permissions until someone adds them (`infra/aws/README.md`).
+- **GitHub: source code and CI only, no customer data.** `.github/workflows/ci.yml` builds and
+  tests with fixtures and a throwaway Testcontainers Postgres; `deploy.yml` pushes an image to ECR and
+  updates the CloudFormation stack through an OIDC role (`bootstrap.yaml`) that cannot read a
+  secret or reach the database. No workflow connects to the production database, reads logs or
+  calls a Google API.
 - **Nobody else.** Checked, not assumed:
   - The frontend's runtime dependencies are React plus MUI and Emotion (since the MUI
     migration). None of them loads anything from a network: the icons are bundled SVG and the
@@ -157,7 +214,8 @@ collected (Rule 4).
    *uninstall* isn't wired to disconnect; the product isn't Marketplace-installed yet, so there's
    no uninstall event to receive.
 2. **Hosting region is decided, not deployed.** AWS `eu-west-1` (Ireland), decided 2026-09-27
-   (CLAUDE.md §2). Nothing is deployed yet, so nothing is hosted anywhere yet.
+   (CLAUDE.md §2). Since 2026-09-30 the stack exists as `infra/aws/template.yaml` (§2.1), but no
+   stack has been created, so nothing is hosted anywhere yet.
 3. ~~**Third-party font loading**~~ **Closed 2026-09-25:** fonts are self-hosted (§4).
 4. ~~**Weekly rescans make "until disconnect" grow**~~ **Closed 2026-09-27:** scans are kept
    12 months (§3). The original note follows.
@@ -168,3 +226,7 @@ collected (Rule 4).
      for example keeping 12 months. Nothing expires today.
    - The privacy policy has to say either "until you disconnect" (true today) or whatever cap is
      chosen. The admin can already stop the growth by turning monitoring off.
+5. **Backups outlive deletion by up to 7 days** (§3). Not a bug, but the privacy policy and DPA
+   must say it, and there is no per-tenant purge from a backup.
+6. **A failed change email can log the recipient's address** (§2.1), kept 30 days. Small, and
+   only once change emails are on; fixable by logging the SES error code instead of the message.

@@ -1,10 +1,11 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-09-27 · **Next session starts at:** §0 Tomorrow, in order
-**State:** everything is on `master`: the V1, the MUI frontend, the four growth features (AI
-seats, monitoring/history, renewal planner, account hygiene) and the audit fixes. It was
-fast-forwarded on 2026-09-27, and the `mui-migration` and `growth-features` branches were
-deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retention).
+**Last worked:** 2026-09-30 · **Next session starts at:** §0 Tomorrow, in order
+**State:** `master` holds the V1, the MUI frontend, the four growth features, AI insights
+Phase 1, the savings PDF and change digest, the 2026-09-30 pre-launch audit fixes, billing
+currency, the `Dockerfile` and the `infra/aws/` stack. The CI/CD work (`.github/`,
+`infra/aws/bootstrap.yaml`, `release.sh`, `MigrationSafetyTest`) is on branch `ci-cd`, not yet
+merged into `master`. Test counts: §0.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
@@ -15,7 +16,7 @@ deleted. Backend 499 tests, frontend 313, both green (2026-09-27, after retentio
 AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
 are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
 
-- **Tests:** backend **706**, frontend **370**, both green with the 80% coverage gates.
+- **Tests:** backend **708**, frontend **370**, both green with the 80% coverage gates.
 - **The weekend, in order** (the steps are in `infra/aws/README.md`):
   1. **GitHub Actions is blocked on this account.** Jobs are refused with "an Actions budget is
      preventing further use": the included minutes are used up and the budget is $0. Wait for the
@@ -36,9 +37,10 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
   (`infra/aws/README.md`, "Releasing"). Migrations after V13 must be expand-only
   (`README.md`, "Database migrations and rolling deploys").
 
-Below: the state as of 2026-09-28, kept for reference.
+Below: the state as of 2026-09-28, kept for reference. Where it disagrees with the block above,
+the block above wins.
 
-- **Tests on `master` (2026-09-28):** backend **658**, frontend **354**.
+- **Tests on `master` (2026-09-28, history):** backend **658**, frontend **354**.
 - **Added 2026-09-28, borrowed from the competitor review:**
   - the **savings report PDF** ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md));
   - the opt-in **change digest email** ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)).
@@ -54,8 +56,8 @@ Below: the state as of 2026-09-28, kept for reference.
   - brief links open lists whose row count equals the action's count;
   - the daily AI cap is atomic per tenant;
   - with `AI_ENABLED=false`, only the template is ever shown.
-- **Never verified live:** no Bedrock call has run (no AWS account yet), and no Google OAuth round
-  trip has run (no test domain yet). Once an AWS account exists (spec §8):
+- **Never verified live (still true 2026-09-30):** no Bedrock call has run (no AWS account yet),
+  and no Google OAuth round trip has run (no test domain yet). Once an AWS account exists (spec §8):
   - make one real call from `eu-west-1` with `AI_ENABLED=true`, and confirm the brief comes back
     `writtenBy: AI`;
   - check that account retention mode `none` is accepted for Opus 5;
@@ -70,24 +72,27 @@ Below: the state as of 2026-09-28, kept for reference.
 
 Everything below this section is reference. These steps are the work.
 
+**History, as of 2026-09-27** (the numbered steps below are superseded by the weekend list above;
+test counts in them are from that date):
+
 **The 2026-09-27 audit is fully resolved.** Every bug (B1–B27) and decision (D1–D3) is done,
 and [`AUDIT-2026-09-27.md`](AUDIT-2026-09-27.md) §0 says how. Left from it: three live-API
 checks listed in that §0. A dev database must reconnect once, because the token format changed (B16).
 
-0. **Merged 2026-09-27.** One check remains from the merge decision:
+0. **Merged 2026-09-27.** One check remains from the merge decision (still open 2026-09-30, §7):
    - The growth features add one OAuth scope, `admin.reports.audit.readonly` (Gemini activity).
      Google's docs don't classify it. **Check it in the GCP console before launch.** If it is
      restricted, Rule 1 says drop it, and the AI seat view then only lists add-on holders
      (every seat is "not judged").
    - See `FEATURES.md` Batch 4 for what each feature does and its deliberate limits.
 1. **Confirm the build is still green** — Docker Desktop must be running first:
-   `cd backend && ./gradlew check` (599 tests, ~3 min) and
-   `cd frontend && npx vitest run` (341 tests). If the backend one fails in a way that looks
+   `cd backend && ./gradlew check` and `cd frontend && npx vitest run` (current counts in §0;
+   CI now runs the same checks on every push, once GitHub Actions is unblocked). If the backend one fails in a way that looks
    dramatic, **check the Docker daemon before debugging the test** — see §5d.
-2. **Pick ONE of the three launch paths in §6.** They are ordered by what blocks a release,
-   not by effort: `sku_price` seed data → a Workspace
-   test domain and a real OAuth round trip → the Marketplace listing. The first is research, not
-   engineering, and it gates every honest figure the product shows.
+2. **The launch paths in §6.** They are ordered by what blocks a release, not by effort:
+   `sku_price` seed data → a Workspace test domain and a real OAuth round trip → the Marketplace
+   listing. The first is research, not engineering, and it gates every honest figure the product
+   shows.
 3. **Before changing anything non-obvious, read the matching ruling** in `docs/decisions/`.
    Several guards look wrong until you read why they are that way.
 
@@ -101,38 +106,45 @@ them. `docker-compose.yml` brings up Postgres.
 
 ## 1. Where this stands in one paragraph
 
-**The V1 is built, and more is built on top of it on two unmerged branches.**
+**As of 2026-09-30: built, hardened, deployable as code, never deployed and never run against
+real Google.**
 
-- **`master`: the V1.** The pure engines, the persistence and scan pipeline with its REST
-  surface, and the admin screens. The whole path (session → scan → two-stage paint → seats →
-  evidence drawer → CSV) was driven end to end against the fixture domain on 2026-09-23. It had
-  285 backend and 156 frontend tests, with six sensitive scopes on the wire.
-- **`mui-migration`: the same app, rebuilt on MUI.** 197 frontend tests.
-- **`growth-features`: built from `mui-migration`.** It adds AI seats, history with a weekly
-  rescan, the renewal planner and the Security screen (`FEATURES.md` Batch 4).
-  - Tests: 430 backend (98.0% lines), 294 frontend.
-  - Re-verified by booting it on 2026-09-26: 4 migrations and 16 tables.
-  - Seven scopes on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
-    classified** sensitive or restricted; check it in the GCP console (§7).
+- **`master`:** the V1 (engines, persistence, scan pipeline, REST, admin screens), rebuilt on MUI;
+  the four growth features (AI seats, history with a weekly rescan, the renewal planner, the
+  Security screen; `FEATURES.md` Batch 4); AI insights Phase 1; the savings report PDF; the
+  opt-in change digest (off until SES exists); the fixes from both audits (2026-09-27 and
+  2026-09-30); the billing-currency setting; and the deployment (`Dockerfile`, `infra/aws/`).
+  The `mui-migration` and `growth-features` branches were merged and deleted on 2026-09-27.
+- **`ci-cd`:** GitHub Actions CI and a tag-triggered Deploy workflow, the OIDC bootstrap stack,
+  `release.sh`, and `MigrationSafetyTest`. Not yet merged. No workflow has ever completed: the
+  account's Actions budget blocks every job (§0).
+- **Scopes:** seven on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
+  confirmed** sensitive rather than restricted; check it in the GCP console (§7).
 
-Coverage is **enforced** at 80% by both builds on every branch. **Zero restricted content
-scopes**, which is what keeps annual CASA cost at zero.
+Coverage is **enforced** at 80% by both builds. **Zero restricted content scopes**, which is what
+keeps annual CASA cost at zero. Test counts: §0.
 
-**What gates launch is research, not engineering.** `sku_price` is seeded for three SKUs in EUR
-on the flexible plan only (see README known gap 1). Enterprise and Frontline stay `UNPRICED` and
-render as "no price", never as a fabricated figure. See §7.
+**What gates launch is research and accounts, not engineering.** `sku_price` is seeded for three
+SKUs in EUR only, and the 2026-09-30 audit found those figures look like **annual-commitment**
+rates rather than the flexible rates the price file claims (§7). Enterprise and Frontline stay
+`UNPRICED` and render as "no price", never as a fabricated figure.
 
-**No live Google OAuth round trip has ever been performed.** There is no Workspace test domain and
-no consenting admin, so every Google interaction to date is against the fixture. That is the
-single largest unknown in the project.
+**No live Google OAuth round trip has ever been performed**, and **nothing has run on AWS**: no
+Workspace test domain, no AWS account. Every Google interaction to date is against the fixture.
+That is the single largest unknown in the project.
+
+History, as of 2026-09-27 (test counts are from when each row was written):
 
 | Batch | What it delivers | State |
 |---|---|---|
 | 1 | The three pure engines, the fake client, the fixture | ✅ merged, 71 tests |
 | 2 | Schema, OAuth, repositories, evidence, pipeline, REST, export | ✅ merged |
 | 3 | The admin-facing React app, coverage enforcement, release readiness | ✅ merged, 285 backend / 156 frontend |
-| — | Frontend rebuilt on MUI | ✅ on `mui-migration`, pushed, not merged |
-| 4 | Growth features: AI seats, history + weekly rescan, renewal planner, account hygiene | ✅ on `growth-features`, pushed, not merged, 430 backend / 294 frontend (after the 2026-09-27 audit fixes) |
+| — | Frontend rebuilt on MUI | ✅ merged to `master` 2026-09-27 |
+| 4 | Growth features: AI seats, history + weekly rescan, renewal planner, account hygiene | ✅ merged to `master` 2026-09-27 |
+| — | AI insights Phase 1, savings PDF, change digest | ✅ merged 2026-09-28 |
+| — | Pre-launch audit fixes, billing currency, AWS deployment | ✅ on `master` 2026-09-30 |
+| — | CI/CD | built on `ci-cd` 2026-09-30, never run |
 
 **Read the decision records before changing anything non-obvious.**
 [`decisions/2026-09-22-batch2-rulings.md`](decisions/2026-09-22-batch2-rulings.md) holds 61 rulings
@@ -149,18 +161,22 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `CLAUDE.md` | The product contract. Rule 3 amended 2026-09-21 — see §5. |
 | `docs/IDEA.md` | Original research record. Untouched. |
 | `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` | **The V1 design.** |
+| `docs/superpowers/specs/` | Later designs: AI insights Phase 1, savings report PDF, change digest email. |
 | `docs/FEATURES.md` | The 27-task breakdown across the three V1 batches, plus Batch 4 (growth features: 4 built, 5 reconsidered). |
-| `docs/AUDIT-2026-09-27.md` | The whole-codebase audit: what was fixed, the open bug list (B1–B27) and three product decisions (D1–D3). |
+| `docs/AUDIT-2026-09-27.md` | The 2026-09-27 whole-codebase audit: B1–B27 and D1–D3, all resolved (its §0). The 2026-09-30 pre-launch audit is recorded in `progress.md`. |
 | `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual input for a privacy policy. |
 | `docs/legal/` | DRAFT privacy policy, terms, support page and DPA with placeholders (2026-09-27). Not published, not lawyer-reviewed. |
 | `docs/progress.md` | Dated history of each day's work. |
 | `docs/screenshots/` | Desktop and phone screenshots of every screen, refreshed 2026-09-25. |
-| `docs/superpowers/plans/` | The three batch implementation plans. |
-| `docs/decisions/` | Controller rulings preserved per batch — **read these before changing a guard or a copy string**. |
-| `README.md` | How to run it, the environment variables, the scheduled sweeps, and the known gaps. |
+| `docs/superpowers/plans/` | The three batch plans, the AI insights plan and the CI/CD plan. |
+| `docs/decisions/` | Controller rulings preserved per batch, plus the scan-history retention decision — **read these before changing a guard or a copy string**. |
+| `README.md` | How to run it, the environment variables, the scheduled sweeps, the known gaps, and the expand/contract rule for migrations. |
 | `docker-compose.yml` | Local Postgres. |
-| `backend/` | Kotlin + Spring Boot. 285 tests on `master`, 430 on `growth-features`; JaCoCo gate at 0.80 lines wired into `check`. |
-| `frontend/` | React + TypeScript + Vite + MUI (on the branches). 156 tests on `master`, 294 on `growth-features`; Vitest coverage gate at 80 on four metrics. |
+| `Dockerfile` | The production image (base images from ECR Public). Built and smoke-tested locally 2026-09-30. |
+| `infra/aws/` | CloudFormation for `eu-west-1`: `template.yaml` (HTTPS ALB, one ECS Fargate task, private encrypted RDS Postgres 16, Secrets Manager, logs, alarms), `bootstrap.yaml` (GitHub OIDC, deploy and execution roles, ECR; on `ci-cd`), `deploy.sh`, `release.sh`, and a README with the steps. `cfn-lint` clean; no stack created. |
+| `.github/` | CI and Deploy workflows and Dependabot (on `ci-cd`). No run has completed. |
+| `backend/` | Kotlin + Spring Boot, migrations V1–V13. JaCoCo gate at 0.80 lines wired into `check`. Count in §0. |
+| `frontend/` | React + TypeScript + Vite + MUI. Vitest coverage gate at 80 on four metrics. Count in §0. |
 | `docs/STATUS.md` | This file. |
 
 ---
@@ -243,6 +259,9 @@ with the original intent preserved:
 Everything else in CLAUDE.md, including all other rules, is unchanged.
 
 ---
+
+> **§5a–§6 are history.** Each is accurate as of its own date; test counts and "open" items in
+> them may since have changed. Current state is §0, §1 and §7.
 
 ## 5a. Batch 1 is built (2026-09-21/22)
 
@@ -563,7 +582,7 @@ own comment names that as the failure it exists to catch.
 
 ---
 
-## 6. Resume here
+## 6. Resume here (as of 2026-09-28; §0 now holds the ordered next steps)
 
 The build is done. What remains is not more code — it is the three things that stand between a
 working V1 and a released one, in this order:
@@ -590,7 +609,7 @@ record a decision that will look wrong until you read the reason.
 
 ## 7. Still open — needs you, not code
 
-Current as of 2026-09-28. Everything that can be built has been. What's below needs a decision, an
+Current as of 2026-09-30. Everything that can be built has been. What's below needs a decision, an
 account or a person.
 
 - **Terms of service, Privacy policy, Support: three URLs Google requires for any Marketplace
@@ -601,18 +620,24 @@ account or a person.
   `docs/DATA-INVENTORY.md`, and every business or legal choice is a `{{PLACEHOLDER}}`.
   `docs/legal/README.md` lists what only you can fill in. They still need a lawyer's review
   before publishing.
-  Erasure is now real (§5i), so the policy *can* promise it. One retention choice is yours:
-  should data from an account that's abandoned without disconnecting expire on its own?
+  Erasure is now real (§5i), so the policy *can* promise it, and abandoned accounts now expire
+  on their own (auto-disconnect after 12 months with no visit; see the retention item below).
 - **A Workspace test domain, and one live OAuth round trip.** Nothing has run against a real
   Google tenant. This is the largest technical unknown, and a free trial domain de-risks it.
-- **The three seeded list prices, checked against a real Google invoice.** They're researched,
-  not invented (§5d–5e), but a published list price isn't what a given customer pays.
-  Enterprise and Frontline have no published price at all and stay `UNPRICED`.
+- **The three seeded list prices, checked on Google's pricing page and against a real invoice.**
+  The price file says they are flexible-plan rates, but the 2026-09-30 audit found they **look
+  like annual-commitment rates** (`progress.md`, 2026-09-30). If so, every flexible-plan figure is
+  understated and the "annual overstates" warning points the wrong way. A person must confirm
+  before launch. Enterprise and Frontline have no published price at all and stay `UNPRICED`.
+- **Prices in other currencies.** Since 2026-09-30 an admin can declare USD or GBP in Settings;
+  every kept scan is repriced, and with no seeded USD/GBP prices each licence then shows as
+  unpriced until the admin enters their own rate. Seeding a currency needs that region's
+  published page, never a conversion.
 - **Classify `admin.reports.audit.readonly` in the GCP console.** If it is restricted, it goes
   (Rule 1), and the AI seats view keeps working with every seat "not judged". **Researched
   2026-09-27: very likely sensitive.** Google's restricted-scope list contains no `admin.*`
   scope (DATA-INVENTORY §1). The console check is still the final word.
-- ~~**A retention cap for scan history.**~~ With weekly rescans on by default, "until disconnect"
+- ~~**A retention cap for scan history.**~~ **Done 2026-09-27.** With weekly rescans on by default, "until disconnect"
   grows by about 52 scans per tenant per year (DATA-INVENTORY §5.4). **The options are written
   up in
   [`decisions/2026-09-27-scan-history-retention.md`](decisions/2026-09-27-scan-history-retention.md)**,
@@ -626,9 +651,13 @@ account or a person.
 - **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.
-- **An AWS account in `eu-west-1`**, for AI insights: grant the task role Bedrock access, set
-  zero data retention, then `AI_ENABLED=true` (README "Deploying AI insights"), and run the live
-  checks in §0. Until then the dashboard brief is the template, which is complete on its own.
+- **Hosting is decided and built as code, not yet run.** AWS `eu-west-1`: `infra/aws/` defines
+  the stack and CI/CD deploys it on a `v*` tag. What's missing is **an AWS account** and
+  **GitHub Actions minutes** (§0, the weekend steps). Once the account exists: grant the task
+  role Bedrock access, set zero data retention, then `AI_ENABLED=true` (README "Deploying AI
+  insights"), run the live Bedrock checks in §0, and verify an SES sender domain before
+  `DIGEST_ENABLED=true`. Until then the dashboard brief is the template, which is complete on
+  its own, and the digest is off.
 
 ---
 
@@ -637,7 +666,8 @@ account or a person.
 - GitHub: `OWNER/workspace-licence-reclamation`, **private**, default branch `master`
 - GCP project: exists; OAuth client configured, authorize redirect verified on the wire
 - Workspace test domain: **none** — the largest remaining unknown
-- Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27; nothing deployed yet. AI: Bedrock, Claude Opus 5, same region (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`)
+- GitHub Actions: workflows exist (branch `ci-cd`), but jobs are refused until the Actions budget is raised or resets
+- Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27; built as ECS Fargate + RDS Postgres 16 in `infra/aws/` (2026-09-30); no AWS account yet, nothing deployed. AI: Bedrock, Claude Opus 5, same region (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`)
 - Toolchain, verified working: JDK 21, Kotlin 2.0.21, Gradle 8.10, Node + Vite 8 / Vitest 5, Postgres via
   `docker-compose.yml`. Backend tests need Docker running (Testcontainers).
 - Both coverage gates fail the build below 80%; do not lower them to make a build pass.

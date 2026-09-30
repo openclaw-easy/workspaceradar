@@ -44,26 +44,36 @@ Started LicenceReclaimApplicationKt in 1.841 seconds (process running for 2.005)
 
 (On `master`, which has only the V1 schema, it is one migration and 12 tables.)
 
+*Note 2026-09-30:* those branches have since been merged, and `master` now carries thirteen
+migrations, `V1__init` through `V13__change_digest`. The boot above has not been re-captured
+against them.
+
 Run the test suite (backend, from `backend/`):
 
 ```
 ./gradlew test jacocoTestCoverageVerification
 ```
 
-404 tests on `growth-features`, all passing; line coverage 98.0% (branches 85.4%), enforced at 80% minimum by
-`jacocoTestCoverageVerification` (wired into `./gradlew check`). Needs Docker — `PostgresTestBase`
+708 tests (2026-09-30, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
+minimum by `jacocoTestCoverageVerification` (wired into `./gradlew check`). Needs Docker — `PostgresTestBase`
 starts a `postgres:16-alpine` Testcontainer per JVM run, independent of the `docker-compose.yml`
 instance used for `bootRun` above; both can run at once since Testcontainers picks its own port.
 
 ### Scheduled work
 
-Three schedulers run inside the app on a fixed delay; none needs configuring for local use:
+Four schedulers run inside the app on a fixed delay; none needs configuring for local use:
 
 | Sweep | Interval | What it does |
 |---|---|---|
-| `StaleJobReaper` | 5 min | Marks scans stuck in flight for 30 min as `FAILED` |
+| `StaleJobReaper` | 5 min | Marks scans stuck in flight for 30 min as `FAILED` (`SCAN_ABANDONED`) |
 | `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days. Deletes scans older than 12 months, except each tenant's two latest COMPLETE scans, its newest scan and any in flight. Deletes `seat` rows no kept scan refers to and not seen for 12 months. Disconnects (revoke, then delete) any tenant no admin has opened for 12 months. See `docs/decisions/2026-09-27-scan-history-retention.md` |
 | `MonitoringScheduler` | hourly (`monitoring.sweep-interval-ms`) | Rescans each connected tenant whose last scan is older than `monitoring.interval` (default `P7D`), unless they switched it off, a scan is in flight, or no admin has opened the app for `monitoring.idle-pause` (default `P90D`; `GET /api/v1/session` records each visit). It uses the stored refresh token, so it calls Google without anyone clicking. |
+| `DigestSender` | 5 min | Sends queued change emails and prunes old ones. Does nothing unless `DIGEST_ENABLED=true`. |
+
+Scans run on a pool of 4 threads (`AsyncConfig`); scheduled rescans have their own single thread.
+On shutdown, scans still running after `scan.shutdown-grace` (default `PT60S`) are marked
+`FAILED` with `SCAN_ABANDONED`, so the admin's next visit starts a fresh one
+(`ScanOrchestrator.failUnfinishedScansOnShutdown`).
 
 ### Backend environment variables
 
@@ -90,12 +100,41 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the email. |
 | `DIGEST_UNSUBSCRIBE_KEY` | *(empty)* | Base64 HMAC key that signs unsubscribe links. Rotating it breaks the links in emails already sent. |
 
+Tuning properties, all with working defaults in code (none is in `application.yml`). Set one as
+an environment variable in Spring's relaxed form, dots to underscores and dashes dropped, e.g.
+`SCAN_FORCECOOLDOWN=PT5M`:
+
+| Property | Default | What it does |
+|---|---|---|
+| `scan.reuse-window` | `PT30M` | A scan request with the same threshold reuses a job this recent (known gap 4). |
+| `scan.force-cooldown` | `PT10M` | Minimum gap between forced (`force: true`) scans per tenant; sooner answers 429 with `Retry-After`. |
+| `scan.daily-manual-scans` | `50` | Manual scans per tenant per day before 429. Scheduled rescans are not counted. |
+| `scan.shutdown-grace` | `PT60S` | How long running scans may finish on shutdown before they are marked abandoned. |
+| `monitoring.interval` / `monitoring.idle-pause` / `monitoring.sweep-interval-ms` | `P7D` / `P90D` / `3600000` | See `MonitoringScheduler` above. |
+| `licencereclaim.list-prices.seed-on-startup` | `true` | See known gap 1. |
+| `licencereclaim.business-zone` | `Europe/Berlin` | The time zone that dates a business day. |
+
+### Sessions and security
+
+- The session cookie is `__Host-SESSION` (Secure, HttpOnly, `SameSite=Lax`, no Domain
+  attribute), which assumes HTTPS in front of the app.
+- A session is created only by a successful OAuth callback; `/api` requests never create one.
+  It expires 12 hours after sign-in regardless of activity (`MAX_SESSION_AGE` in
+  `api/SessionSupport.kt`).
+- The OAuth flow uses PKCE (S256). A failed callback redirects to `/?connect_error=<code>`,
+  which the Connect screen explains. A grant we refuse, and a grant replaced by another admin of
+  the same domain, is revoked at Google.
+- `SameOriginWriteFilter` refuses cross-origin POST/PUT/DELETE; every `/api` response carries
+  `Cache-Control: no-store`.
+
 ### Deploying
 
 `Dockerfile` (repo root) builds the whole product as one image; `infra/aws/` deploys it to
 `eu-west-1` behind an HTTPS load balancer, with RDS Postgres, logs and alarms. Steps, costs and
 limits: [`infra/aws/README.md`](infra/aws/README.md). The load balancer checks
-`/actuator/health/liveness`, the only actuator endpoint exposed.
+`/actuator/health/liveness`. Health (with its liveness and readiness probes) is the only actuator
+endpoint exposed, with no detail shown. The server shuts down gracefully and trusts
+`X-Forwarded-Proto` from the load balancer (`forward-headers-strategy: native`).
 
 ### Database migrations and rolling deploys
 
@@ -127,7 +166,7 @@ npm install    # if node_modules isn't already present
 npm run dev    # dev server on :5173
 ```
 
-`vite.config.ts` proxies `/api` and `/oauth2` to `http://localhost:8080` in dev — that's what
+`vite.config.ts` proxies `/api`, `/oauth2` and `/digest` to `http://localhost:8080` in dev — that's what
 lets the dev server talk to a locally running backend without a CORS story; it has no effect on
 a production build. Observed dev-proxy config, verbatim:
 
@@ -136,6 +175,8 @@ server: {
   proxy: {
     '/api': 'http://localhost:8080',
     '/oauth2': 'http://localhost:8080',
+    // The change email's unsubscribe pages are served by the backend, not the SPA.
+    '/digest': 'http://localhost:8080',
   },
 },
 ```
@@ -152,15 +193,10 @@ gzipped), and one lazily loaded chunk per signed-in screen — Dashboard, Seats,
 History, Security and Settings — so a visitor who never signs in downloads none of them.
 Confirmed servable with `npx vite preview`.
 
-**Known gap, not one of the two named below but found while verifying this step:** nothing in
-`backend/build.gradle.kts` or `backend/src/main/resources` currently copies `frontend/dist` into
-a location Spring Boot serves as static content (there is no `src/main/resources/static`
-directory). `vite.config.ts` used to assert that same-origin production serving as fact; its
-comment now says plainly that the proxy is a dev-only story and points back at this gap — for
-now, running the built frontend against the backend means serving `frontend/dist` with a
-separate static file server (e.g. `vite preview`, or any static host) and relying on that
-server's own means of forwarding `/api` and `/oauth2` to the backend (there is no dev-proxy
-equivalent in production).
+~~**Known gap:** nothing copied `frontend/dist` into the jar, so production needed a separate
+static server.~~ **CLOSED 2026-09-23**, see known gap 3: `bootJar` copies the bundle into the
+jar's `static/`, and the jar serves UI, API and OAuth callback on one origin. The dev proxy is
+still dev-only.
 
 Frontend test suite:
 
@@ -168,8 +204,8 @@ Frontend test suite:
 npx vitest run --coverage
 ```
 
-263 tests on `growth-features`, all passing; line coverage 100% (statements 97.36%, branches
-92.99%, functions 99.47%), enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
+370 tests (2026-09-30, `docs/STATUS.md` §0), all passing, with lines, statements, branches and
+functions each enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
 
 ## Driving the whole path
 
@@ -240,11 +276,15 @@ Seven scopes, zero restricted content scopes:
 2. `https://www.googleapis.com/auth/admin.reports.usage.readonly`
 3. `https://www.googleapis.com/auth/admin.reports.audit.readonly` — **new on `growth-features`**,
    for the Gemini activity log behind the AI seats view. Google's docs do not say whether it is
-   sensitive or restricted; see known gap 6. `master` still requests only the other six.
+   sensitive or restricted; see known gap 6. *Since merged: `master` requests all seven, with this
+one optional (`OAuthScopes.OPTIONAL`): an admin who refuses it still connects.*
 4. `https://www.googleapis.com/auth/apps.licensing`
 5. `openid`
 6. `email`
 7. `profile`
+
+*Note 2026-09-30, not re-observed on the wire:* the URL now also carries
+`code_challenge=...&code_challenge_method=S256` (PKCE, `GoogleOAuthService`).
 
 Plus `access_type=offline` and `prompt=consent`, both present. No Gmail/Drive/Calendar *content*
 scope anywhere in the URL — this is what keeps the product out of Google's annual CASA
@@ -275,6 +315,10 @@ This is a release note, not a marketing page — these are the things that are g
      real, which Rule 3 exists to prevent.
    - **EUR only.** Google's pricing page is geo-localised; a figure seen from one region does
      not hold in another. A second currency must come from that region's own published page.
+     *Note 2026-09-30:* an admin can now declare their invoice currency on Settings
+     (`PUT /api/v1/tenant/currency`), which reprices every kept figure. With no list price in
+     that currency, seats show as unpriced until the admin enters rates, and committed spend
+     is shown as absent (null), not zero, when nothing could be priced (`RosterStage`).
    - **These are flexible (monthly-billed) rates.** A 1-year commitment is roughly 16%
      cheaper, so for an `ANNUAL_COMMITMENT` tenant **these rows overstate the real cost**. The
      admin's per-SKU override (Settings → `ADMIN_DECLARED`) takes precedence and is the right
@@ -352,13 +396,13 @@ This is a release note, not a marketing page — these are the things that are g
    Workspace domain are not — see "Driving the whole path" above for exactly what was and
    wasn't exercised instead.
 
-6. **The Gemini activity scope is unclassified** (`growth-features` only).
+6. **The Gemini activity scope is unclassified** (now on `master`).
    `admin.reports.audit.readonly` is an Admin SDK scope, not a content scope, but Google's
    documentation doesn't label it sensitive or restricted. **Check it in the GCP console before
    launch.** If it is restricted, Rule 1 says drop it. The AI seats view then still lists who
    holds a Gemini add-on, but judges nobody (every seat shows "not judged").
 
-7. **Weekly rescans run without a click** (`growth-features` only). They are on by default for
+7. **Weekly rescans run without a click** (now on `master`). They are on by default for
    every connected tenant, use the stored refresh token, and each one adds a full scan's worth
    of per-user rows that are kept until disconnect. The admin can switch it off on the History
    screen. Whether old scans should expire is a retention decision, recorded in

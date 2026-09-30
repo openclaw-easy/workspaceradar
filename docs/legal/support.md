@@ -33,6 +33,17 @@ it as an estimate. Enter your real price in Settings, and every figure is recalc
 and marked as declared by you. Some licences (for example Enterprise, Frontline and AI add-ons)
 have no published price, and they show "no price" until you enter one.
 
+**My invoice isn't in euros.**
+Set your billing currency in Settings (euros, US dollars or pounds). Every figure is recalculated
+in it. The app never converts between currencies, so a licence with no published price in your
+currency shows "no price" until you enter your rate. Prices you entered in the old currency are
+removed when you switch.
+
+**"Monthly licence spend" shows a dash.**
+No licence in your domain could be priced yet, and the app won't show 0.00 for a cost it doesn't
+know. Enter your prices in Settings. When only some licences are priced, the total says how many
+seats it leaves out.
+
 **It says I could save money "now", but I'm on an annual plan.**
 Tell the app your plan type and renewal date in Settings. On an annual or commitment plan,
 Google usually won't let you reduce licences before renewal, so the app then shows the saving as

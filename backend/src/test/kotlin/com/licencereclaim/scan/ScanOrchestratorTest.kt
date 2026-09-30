@@ -346,7 +346,58 @@ class ScanOrchestratorTest(
     }
 
     /**
-     * Finding 3: the real [AsyncConfig] executor is bounded (core 2 / max 4 / queue 50), and
+     * Pre-launch audit: a deploy stranded every running scan for 30-35 minutes, and the tenant
+     * could not rescan meanwhile. On shutdown, a scan still running after the grace period is
+     * marked abandoned at once. Its own orchestrator and pool, so the shared ones are untouched.
+     */
+    @Test
+    fun `a scan still running when the server shuts down is marked abandoned at once, a finished one is left alone`() {
+        seedPrices()
+        val stuckTenant = tenants.create("C-orch-shutdown", "orch-shutdown.test")
+        val doneTenant = tenants.create("C-orch-shutdown-done", "orch-shutdown-done.test")
+        val release = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val blocking = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers(): List<com.licencereclaim.google.GoogleUser> {
+                entered.countDown()
+                release.await(30, java.util.concurrent.TimeUnit.SECONDS)
+                return FixtureDomain.client.listUsers()
+            }
+        }
+        val pool = org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor().apply { corePoolSize = 2; initialize() }
+        val shuttingDown = ScanOrchestrator(
+            tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, pool, pool,
+            failures, aiSeatStage, hygieneStage, recompute, digestEnqueuer, java.time.Duration.ofMillis(300),
+        )
+        try {
+            val finished = shuttingDown.start(doneTenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+            awaitTerminal(doneTenant.id, finished.id)
+            val stuck = shuttingDown.start(stuckTenant.id, FixtureDomain.THRESHOLD_DAYS, blocking, FixtureDomain.TODAY)
+            assertThat(entered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+
+            shuttingDown.failUnfinishedScansOnShutdown()
+
+            val after = jobs.find(stuckTenant.id, stuck.id)!!
+            assertThat(after.status).isEqualTo(ScanStatus.FAILED)
+            assertThat(after.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
+            assertThat(jobs.find(doneTenant.id, finished.id)!!.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        } finally {
+            release.countDown()
+            pool.shutdown()
+        }
+    }
+
+    private fun awaitTerminal(tenantId: java.util.UUID, jobId: java.util.UUID) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline) {
+            if (jobs.find(tenantId, jobId)!!.status in setOf(ScanStatus.COMPLETE, ScanStatus.PARTIAL, ScanStatus.FAILED)) return
+            Thread.sleep(50)
+        }
+        error("scan $jobId never finished")
+    }
+
+    /**
+     * Finding 3: the real [AsyncConfig] executor is bounded (4 threads, queue 50), and
      * under load `executor.execute` can throw [RejectedExecutionException] -- after
      * `jobs.create` has already persisted a QUEUED row the pipeline will now never advance.
      * Rather than shrinking the real pool to force a rejection (which would leak into every

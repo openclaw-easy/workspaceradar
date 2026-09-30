@@ -90,6 +90,13 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the email. |
 | `DIGEST_UNSUBSCRIBE_KEY` | *(empty)* | Base64 HMAC key that signs unsubscribe links. Rotating it breaks the links in emails already sent. |
 
+### Deploying
+
+`Dockerfile` (repo root) builds the whole product as one image; `infra/aws/` deploys it to
+`eu-west-1` behind an HTTPS load balancer, with RDS Postgres, logs and alarms. Steps, costs and
+limits: [`infra/aws/README.md`](infra/aws/README.md). The load balancer checks
+`/actuator/health/liveness`, the only actuator endpoint exposed.
+
 ### Deploying AI insights
 
 1. Grant the task role `bedrock-mantle:CreateInference` on `anthropic.claude-opus-5` in

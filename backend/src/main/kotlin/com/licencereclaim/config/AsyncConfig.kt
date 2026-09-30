@@ -20,7 +20,11 @@ class AsyncConfig {
 
     @Bean(BEAN_NAME)
     fun scanTaskExecutor(): TaskExecutor = ThreadPoolTaskExecutor().apply {
-        corePoolSize = 2
+        // Core equals max. A ThreadPoolExecutor only grows past its core size once the queue
+        // is full, so core 2 / max 4 / queue 50 really ran two scans at a time, with up to 50
+        // waiting -- long enough, on launch day, for a queued first scan to be reaped as
+        // abandoned before it ever started (pre-launch audit).
+        corePoolSize = 4
         maxPoolSize = 4
         queueCapacity = 50
         setThreadNamePrefix("scan-")

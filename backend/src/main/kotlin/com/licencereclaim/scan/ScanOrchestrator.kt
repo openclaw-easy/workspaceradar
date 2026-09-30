@@ -19,14 +19,20 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
+import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.task.TaskExecutor
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import java.time.Duration
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 /**
  * Drives one scan end to end: create the job, run the roster stage, then the dormancy stage,
@@ -82,6 +88,9 @@ class ScanOrchestrator(
     private val hygiene: HygieneStage,
     private val recompute: SavingsRecomputeService,
     private val digest: DigestEnqueuer,
+    /** See [failUnfinishedScansOnShutdown]. Inside ECS's 120 s stop timeout, after the web
+     *  server's own graceful drain. */
+    @Value("\${scan.shutdown-grace:PT60S}") private val shutdownGrace: Duration = Duration.ofSeconds(60),
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -107,7 +116,7 @@ class ScanOrchestrator(
         val tenant = requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
         try {
-            executor.execute { runPipeline(tenant, job, client, today) }
+            submit(executor, tenant, job, client, today)
         } catch (e: RejectedExecutionException) {
             log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
             failJob(tenant, job, "SCAN_REJECTED", e.message)
@@ -145,7 +154,7 @@ class ScanOrchestrator(
         val job = jobs.create(tenantId, thresholdDays)
         val client = buildHttpClient(restClient, accessToken, customerId, tenant.id, job.id, adminBaseUrl, licensingBaseUrl)
         try {
-            executor.execute { runPipeline(tenant, job, client, today) }
+            submit(executor, tenant, job, client, today)
         } catch (e: RejectedExecutionException) {
             log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
             failJob(tenant, job, "SCAN_REJECTED", e.message)
@@ -185,7 +194,7 @@ class ScanOrchestrator(
         try {
             val client = clientFor(job)
             val pool = if (trigger == ScanTrigger.SCHEDULED) monitoringExecutor else executor
-            pool.execute { runPipeline(tenant, job, client, today) }
+            submit(pool, tenant, job, client, today)
         } catch (e: RejectedExecutionException) {
             log.error("scan {} for tenant {} rejected by the executor", job.id, tenant.id, e)
             failJob(tenant, job, "SCAN_REJECTED", e.message)
@@ -270,6 +279,58 @@ class ScanOrchestrator(
      */
     private fun heartbeat(tenantId: UUID, jobId: UUID) {
         if (!jobs.recordProgress(tenantId, jobId)) throw JobNoLongerInFlightException(jobId)
+    }
+
+    /** Scans this JVM has handed to an executor and not yet seen finish: job id -> tenant id. */
+    private val running = ConcurrentHashMap<UUID, UUID>()
+
+    private fun submit(pool: TaskExecutor, tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate) {
+        running[job.id] = tenant.id
+        try {
+            pool.execute {
+                try {
+                    runPipeline(tenant, job, client, today)
+                } finally {
+                    running.remove(job.id)
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            running.remove(job.id)
+            throw e
+        }
+    }
+
+    /**
+     * A deploy or restart used to strand every scan this JVM was running at QUEUED or
+     * ROSTER_READY until [StaleJobReaper] swept it 30-35 minutes later. Meanwhile the tenant
+     * could not start another (one scan at a time), and an admin who opened the app was handed
+     * that dead job to poll.
+     *
+     * On shutdown the executors stop taking work and get [shutdownGrace] to finish what they
+     * have -- most scans take well under a minute. Whatever is still unfinished is then marked
+     * [StaleJobReaper.ERROR_CODE] at once, exactly as the reaper would, so the next request
+     * after the restart starts a fresh scan. A pipeline thread still running after that stops
+     * at its next progress check, which sees the job is no longer in flight.
+     *
+     * Only jobs *this* JVM started are touched, so a second instance's scans (a rolling
+     * deploy) are never failed by the one going away.
+     */
+    @PreDestroy
+    fun failUnfinishedScansOnShutdown() {
+        val deadline = System.nanoTime() + shutdownGrace.toNanos()
+        listOf(executor, monitoringExecutor).filterIsInstance<ThreadPoolTaskExecutor>().forEach { it.threadPoolExecutor.shutdown() }
+        listOf(executor, monitoringExecutor).filterIsInstance<ThreadPoolTaskExecutor>().forEach {
+            it.threadPoolExecutor.awaitTermination((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
+        }
+        running.forEach { (jobId, tenantId) ->
+            try {
+                if (failures.failAndClear(tenantId, jobId, StaleJobReaper.ERROR_CODE, "interrupted by a server restart")) {
+                    log.warn("scan {} for tenant {} was interrupted by shutdown; marked {}", jobId, tenantId, StaleJobReaper.ERROR_CODE)
+                }
+            } catch (e: Exception) {
+                log.error("could not mark interrupted scan {} for tenant {}; the reaper will", jobId, tenantId, e)
+            }
+        }
     }
 
     private fun runPipeline(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate) {
@@ -405,6 +466,7 @@ class ScanOrchestrator(
     }
 
     companion object {
+
         /** The stored Google grant was refused; the admin has to reconnect. See [TenantRepository.dueForMonitoring]. */
         const val AUTH_FAILED = "AUTH_FAILED"
     }

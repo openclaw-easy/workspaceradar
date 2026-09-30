@@ -47,11 +47,38 @@ findings are still open and are listed at the end.
   This also turns an epoch-seconds value read as milliseconds into "no activity" rather than a 1970 date.
 - Both were confirmed by mutation: all five new tests fail with the fix reverted.
 
-**Still open from the audit, not security:**
-- The seeded EUR prices look like annual rates, not flexible ones.
-- Every tenant is treated as billed in EUR.
-- Committed spend shows 0.00 when nothing could be priced.
-- No Privacy, Terms or Support links; no production deployment.
+**Then on `launch-readiness` (backend 690 → 700, frontend 363 → 367):**
+- **Billing currency.** Settings gains "Your billing currency" (`PUT /api/v1/tenant/currency`). A
+  change reprices **every kept scan** in one transaction, because readers label stored amounts
+  with `tenant.currency`. A SKU with no list price in that currency becomes unpriced, never
+  converted. Overrides in the old currency are removed. The change is refused with 409 while a
+  scan runs. The override form lost its own currency control and always uses the tenant's.
+  `ai_seat.currency` is now repriced too.
+- **Committed spend is null, not 0.00, when nothing could be priced.** "Unpriced seat" now means
+  any unpriced licence, SavingsEngine's rule. The dashboard and the PDF both say "not including
+  N seats with a licence we could not price".
+- `clearPriceOverride` is now `@Transactional`, as the audit found.
+- Settings shows "Your session has ended" on a 401 instead of "try again".
+- **Deployment:**
+  - `Dockerfile` and `infra/aws/` (CloudFormation plus `deploy.sh`): HTTPS ALB, one Fargate task,
+    private encrypted RDS 16 with 7-day backups, logs, and email alarms.
+  - `cfn-lint` passes, but no stack has been created.
+  - Actuator exposes `/actuator/health` only. Graceful shutdown and `forward-headers-strategy: native`.
+  - On shutdown, scans still running after a 60 s grace are marked `SCAN_ABANDONED` at once
+    (`ScanOrchestrator.failUnfinishedScansOnShutdown`). The scan pool is 4 real threads (was
+    effectively 2).
+  - The jar was run against a throwaway Postgres 17: health checks, the SPA, no-store, the
+    `__Host-SESSION` cookie, PKCE S256, the cross-site 403, `connect_error`, and a 1 s graceful
+    exit all verified.
+  - **The Docker image itself was not built**: Docker Desktop's pulls hung on this machine.
+
+**Still open from the audit:**
+- The seeded EUR prices look like annual rates, not flexible ones. Needs a person to check.
+- No Privacy, Terms or Support links (the legal placeholders need filling).
+- Retry backoff is too short for Google's per-minute quotas.
+- Seats doesn't refresh when a scan finishes.
+- A 5xx sends a connected admin to Connect.
+- The brief's money chips have no currency.
 
 ---
 

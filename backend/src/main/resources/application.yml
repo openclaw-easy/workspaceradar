@@ -9,6 +9,9 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  # How long the web server drains in-flight requests on shutdown (server.shutdown below).
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
 
 # Item 7 of the batch-2 fix wave: no Spring Security is on the classpath, so nothing else sets
 # Secure/HttpOnly/SameSite on the session cookie, and PUT /api/v1/tenant/plan and
@@ -28,7 +31,14 @@ spring:
 # The `__Host-` name prefix makes the browser refuse the cookie unless it is Secure, Path=/ and
 # has no Domain attribute, so no sibling subdomain can set or overwrite it (session fixation
 # from a subdomain). SameOriginWriteFilter covers the other direction: requests *from* one.
+#
+# Deployment (infra/aws): TLS ends at the load balancer, which forwards X-Forwarded-Proto.
+# `native` lets Tomcat trust that header from private-network proxies only, so the app knows the
+# request was HTTPS. `graceful` lets in-flight requests finish when ECS stops a task; running
+# scans get their own grace (ScanOrchestrator.failUnfinishedScansOnShutdown).
 server:
+  shutdown: graceful
+  forward-headers-strategy: native
   servlet:
     session:
       cookie:
@@ -56,6 +66,20 @@ server:
 # cannot depend on this alone; GoogleOAuthService.silenceRestClientBodyLogging() below pins the
 # same logger in code, defensively, for exactly that reason -- this entry documents and backs
 # up that pin for the real application, where startup order could otherwise beat it.
+# The load balancer's health check: /actuator/health/liveness says the JVM is up without
+# depending on the database, so a database blip never gets healthy tasks replaced. Nothing else
+# under /actuator is exposed, and no health detail is shown.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
 logging:
   level:
     org.springframework.web.client.DefaultRestClient: INFO

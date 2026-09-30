@@ -10,10 +10,9 @@ export default defineConfig({
     // while every test that mocks fetch stays green -- a passing suite over a broken dev
     // experience. This block has no effect on a production build.
     //
-    // It is a DEV-ONLY story. Nothing in `backend/build.gradle.kts` or
-    // `backend/src/main/resources` copies `frontend/dist` anywhere Spring Boot serves as
-    // static content, so there is no same-origin production deployment yet -- see known gap 3
-    // in the README. An earlier version of this comment asserted that end state as fact.
+    // It is a DEV-ONLY story. In production the jar serves `frontend/dist` itself
+    // (`backend/build.gradle.kts`, `copyFrontend`), so UI, API and OAuth callback share one
+    // origin behind the load balancer -- see infra/aws/README.md.
     proxy: {
       '/api': 'http://localhost:8080',
       '/oauth2': 'http://localhost:8080',

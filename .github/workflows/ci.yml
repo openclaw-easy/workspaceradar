@@ -75,11 +75,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lint the CloudFormation templates and shell scripts
         run: |
-          python3 -m pip install --quiet --user cfn-lint==1.* shellcheck-py==0.*
+          python3 -m pip install --quiet --user cfn-lint==1.* shellcheck-py==0.* pyyaml==6.*
           cfn-lint --regions eu-west-1 -- infra/aws/template.yaml infra/aws/bootstrap.yaml
           shellcheck -x -s bash infra/aws/deploy.sh infra/aws/release.sh infra/aws/lib.sh infra/aws/tests/*.sh
       - name: release.sh makes the CloudFormation call it should
         run: infra/aws/tests/release_test.sh
+      - name: A release cannot mint an IAM administrator
+        run: python3 infra/aws/tests/bootstrap_policy_test.py
 
   image:
     name: Production image builds

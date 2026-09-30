@@ -44,12 +44,35 @@ Resources:
           "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},
           "action":{"type":"expire"}}]}
 
-  # What CloudFormation acts as when it changes the app stack. Broad, because that stack
-  # creates a database, a load balancer, ECS, alarms and two IAM roles -- but only
-  # CloudFormation can assume it, and its IAM rights stop at roles named after the stack.
+  # The ceiling on every role the app stack creates: whatever a role's own policies say, it
+  # can never touch IAM or assume another role. The execution role below may create a role only
+  # with this boundary on it, which is what stops a release from minting an IAM administrator.
+  AppRoleBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: licence-reclamation-app-role-boundary
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: "*"
+            Resource: "*"
+          - Effect: Deny
+            Action: ["iam:*", "sts:*", "organizations:*", "account:*"]
+            Resource: "*"
+
+  # What CloudFormation acts as when it changes the app stack. Broad (PowerUserAccess), because
+  # that stack creates a database, a load balancer, ECS, alarms and two IAM roles -- but only
+  # CloudFormation can assume it, and its IAM rights are fenced:
+  #  - it manages only roles named licence-reclamation-*, which excludes the two roles here
+  #    (fixed names outside that prefix), so no release can rewrite the role it deploys as;
+  #  - it can create a role, or give one permissions, only with AppRoleBoundary on it;
+  #  - the only managed policy it can attach is the ECS task execution policy.
+  # So a release can change anything the app stack could, but not escalate to IAM admin.
   CloudFormationExecutionRole:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: lr-cicd-cloudformation
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -62,30 +85,47 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Effect: Allow
+              - Sid: CreateAndGrantOnlyWithinTheBoundary
+                Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePolicy]
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/licence-reclamation-*"
+                Condition:
+                  StringEquals: { iam:PermissionsBoundary: !Ref AppRoleBoundary }
+              - Sid: AttachOnlyTheEcsTaskExecutionPolicy
+                Effect: Allow
+                Action: iam:AttachRolePolicy
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/licence-reclamation-*"
+                Condition:
+                  StringEquals: { iam:PermissionsBoundary: !Ref AppRoleBoundary }
+                  ArnEquals:
+                    iam:PolicyARN: arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+              # Reading, removing and passing roles cannot raise anyone's rights.
+              - Sid: ReadRemoveAndPassAppRoles
+                Effect: Allow
                 Action:
-                  - iam:CreateRole
-                  - iam:DeleteRole
                   - iam:GetRole
+                  - iam:DeleteRole
+                  - iam:UpdateRole
                   - iam:UpdateAssumeRolePolicy
-                  - iam:PutRolePolicy
                   - iam:GetRolePolicy
                   - iam:DeleteRolePolicy
-                  - iam:AttachRolePolicy
                   - iam:DetachRolePolicy
                   - iam:ListRolePolicies
                   - iam:ListAttachedRolePolicies
+                  - iam:ListInstanceProfilesForRole
                   - iam:TagRole
                   - iam:UntagRole
                   - iam:PassRole
                 Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/licence-reclamation-*"
 
-  # What a GitHub Actions run becomes. It can only: push to the one repository, ask
-  # CloudFormation to update the one stack (as the role above), and read the service's state.
-  # It cannot create IAM, touch the database, or read any secret's value.
+  # What a GitHub Actions run becomes. Directly, it can only push to the one repository, ask
+  # CloudFormation to update the one stack (as the role above), and read the service's state:
+  # no IAM, database or secret-value access of its own. Through CloudFormation it can change
+  # whatever the app stack could, within the fences described on the execution role.
   GitHubDeployRole:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: lr-cicd-github-deploy
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -161,5 +201,8 @@ Outputs:
     Value: !GetAtt GitHubDeployRole.Arn
   CloudFormationExecutionRoleArn:
     Value: !GetAtt CloudFormationExecutionRole.Arn
+  AppRoleBoundaryArn:
+    Description: Passed to the app stack as PermissionsBoundaryArn by deploy.sh.
+    Value: !Ref AppRoleBoundary
   ImageRepositoryUri:
     Value: !GetAtt ImageRepository.RepositoryUri

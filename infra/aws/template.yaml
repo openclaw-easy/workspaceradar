@@ -33,6 +33,11 @@ Parameters:
     Type: Number
     Default: 1
     Description: Keep at 1. The scheduled sweeps have no cross-instance lock (README).
+  PermissionsBoundaryArn:
+    Type: String
+    Description: >
+      The bootstrap stack's AppRoleBoundaryArn. Both roles below carry it; the CloudFormation
+      execution role may create a role only with it (bootstrap.yaml). deploy.sh passes it.
 
 Resources:
   # ---- network -------------------------------------------------------------------------
@@ -171,6 +176,7 @@ Resources:
   ExecutionRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -190,6 +196,7 @@ Resources:
   TaskRole:
     Type: AWS::IAM::Role
     Properties:
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:

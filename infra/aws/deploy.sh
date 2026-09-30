@@ -53,6 +53,7 @@ echo "==> Validating the template"
 
 REPO_URI="$(stack_output "$BOOTSTRAP_STACK" ImageRepositoryUri)"
 EXECUTION_ROLE="$(stack_output "$BOOTSTRAP_STACK" CloudFormationExecutionRoleArn)"
+ROLE_BOUNDARY="$(stack_output "$BOOTSTRAP_STACK" AppRoleBoundaryArn)"
 TAG="$(commit_tag)"
 push_image "$REPO_URI" "$TAG"
 
@@ -72,7 +73,8 @@ echo "==> Creating/updating stack $APP_STACK (the database takes ~10 minutes the
     VpcId="$VPC_ID" \
     SubnetIds="$SUBNET_IDS" \
     AppSecretArn="$APP_SECRET_ARN" \
-    AlarmEmail="$ALARM_EMAIL"
+    AlarmEmail="$ALARM_EMAIL" \
+    PermissionsBoundaryArn="$ROLE_BOUNDARY"
 
 wait_for_service
 

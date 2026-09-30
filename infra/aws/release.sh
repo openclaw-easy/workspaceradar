@@ -16,7 +16,7 @@ AWS=(aws --region "$REGION")
 source "$HERE/lib.sh"
 
 require_bootstrap
-"${AWS[@]}" cloudformation describe-stacks --stack-name "$APP_STACK" >/dev/null 2>&1 || {
+stack_exists "$APP_STACK" || {
   echo "Stack $APP_STACK does not exist yet -- the first deploy is by hand, with deploy.sh" >&2
   exit 1
 }
@@ -25,6 +25,9 @@ REPO_URI="$(stack_output "$BOOTSTRAP_STACK" ImageRepositoryUri)"
 EXECUTION_ROLE="$(stack_output "$BOOTSTRAP_STACK" CloudFormationExecutionRoleArn)"
 TAG="$(commit_tag)"
 push_image "$REPO_URI" "$TAG"
+
+wait_until_stack_idle "$APP_STACK"
+PREVIOUS_IMAGE="$(app_parameter ImageUri)"
 
 echo "==> Updating stack $APP_STACK to $REPO_URI:$TAG"
 # Parameters not named here keep their previous values (the CLI's deploy does that for an
@@ -39,5 +42,12 @@ echo "==> Updating stack $APP_STACK to $REPO_URI:$TAG"
   --parameter-overrides ImageUri="$REPO_URI:$TAG"
 
 wait_for_service
-smoke_test "$(app_parameter DomainName)"
+# Not rolled back automatically: the stack update itself succeeded, and a smoke test can also
+# fail on DNS or the certificate, which a redeploy would not fix. The operator decides.
+smoke_test "$(app_parameter DomainName)" || {
+  echo "The stack now runs $REPO_URI:$TAG, and the site did not answer." >&2
+  echo "Before this deploy it ran $PREVIOUS_IMAGE." >&2
+  echo "To roll back: Actions -> Deploy -> Run workflow -> choose the previous release tag." >&2
+  exit 1
+}
 echo "Deployed $REPO_URI:$TAG"

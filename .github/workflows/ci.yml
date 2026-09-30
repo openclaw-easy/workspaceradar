@@ -4,17 +4,20 @@
 name: CI
 
 on:
-  # Branches only: a release tag is tested by deploy.yml's own call, not a second time here.
+  # Every branch push. Branches only: a release tag is tested by deploy.yml's own call. No
+  # `pull_request` trigger: in this private repo every pull request (Dependabot's included)
+  # comes from a branch here, which `push` already tests -- the trigger only ran CI twice.
   push:
     branches: ["**"]
-  pull_request:
   workflow_call:
 
-# A newer push to the same branch makes an older run's result irrelevant. When deploy.yml calls
-# this workflow, github.workflow is "Deploy", so a release's tests never cancel a branch's.
+# A newer push to the same branch makes an older run's result irrelevant -- except on master,
+# where every commit keeps its result, because a release tag should point at a commit CI passed.
+# When deploy.yml calls this workflow, github.workflow is "Deploy", so a release's tests never
+# cancel a branch's.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
@@ -85,8 +88,18 @@ jobs:
 
   image:
     name: Production image builds
+    # A release builds the image itself right after this (release.sh), so building it here too
+    # would only double the Actions minutes. Branch pushes still prove the Dockerfile.
+    if: github.workflow != 'Deploy'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build --platform linux/amd64 -t licence-reclamation:ci .
+      # Retried: anonymous base-image pulls from shared runners (public.ecr.aws) can be throttled.
+      # A real build error fails all three attempts.
+      - run: |
+          for attempt in 1 2 3; do
+            docker build --platform linux/amd64 --provenance=false -t licence-reclamation:ci . && exit 0
+            echo "Build attempt $attempt failed"; sleep 20
+          done
+          exit 1

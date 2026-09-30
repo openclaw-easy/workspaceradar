@@ -5,6 +5,33 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-09-30 (late): the 10 deferred CI/CD minors fixed
+
+All from the CI/CD final review. None needed an AWS account.
+
+- `release.sh`, `lib.sh` (tested by `infra/aws/tests/release_test.sh`, 17 checks, 5 scenarios):
+  - waits while the stack is still `*_IN_PROGRESS`, which is what a cancelled run leaves behind;
+  - a failed smoke test prints the image that was live before and how to roll back (no automatic
+    rollback: the cause can be DNS or the certificate);
+  - AWS errors are reported as they are, not as "does not exist";
+  - image builds use `--provenance=false` and are retried 3 times (ECR Public throttling);
+  - the smoke test reads the whole body before matching (no `pipefail`/SIGPIPE false negative).
+- ECR (checked by `bootstrap_policy_test.py`): tags are immutable, and a first lifecycle rule
+  keeps only 3 dirty-tree builds, so they can't push release images out of the 20 kept.
+- CI:
+  - no `pull_request` trigger, which ran twice alongside `push`;
+  - runs on `master` are never cancelled;
+  - the image job is skipped when the Deploy workflow calls CI (`release.sh` builds it anyway);
+  - the image build is retried.
+- `infra/aws/README.md` "Releasing":
+  - the tag's whole template is applied, not only the image;
+  - rollback also reverts infrastructure, within the last 20 images;
+  - a failed smoke test means the operator decides;
+  - GitHub keeps only the newest waiting release;
+  - push at most 3 tags at once.
+
+---
+
 ## 2026-09-30 (evening): CI/CD built, not yet run
 
 Plan: `docs/superpowers/plans/2026-09-30-ci-cd.md`, executed on branch `ci-cd`.

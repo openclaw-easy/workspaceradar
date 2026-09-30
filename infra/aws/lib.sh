@@ -21,11 +21,38 @@ app_parameter() { # <parameter key>
     --query "Stacks[0].Parameters[?ParameterKey=='$1'].ParameterValue" --output text
 }
 
+# True when the stack exists, false when AWS says it does not. Any other failure (expired
+# credentials, a missing permission, no network) stops the script with AWS's own message,
+# rather than being mistaken for "does not exist".
+stack_exists() { # <stack>
+  local err
+  if err="$("${AWS[@]}" cloudformation describe-stacks --stack-name "$1" 2>&1 >/dev/null)"; then
+    return 0
+  fi
+  [[ "$err" == *"does not exist"* ]] && return 1
+  echo "Could not read stack $1: $err" >&2
+  exit 1
+}
+
 require_bootstrap() {
-  "${AWS[@]}" cloudformation describe-stacks --stack-name "$BOOTSTRAP_STACK" >/dev/null 2>&1 || {
+  stack_exists "$BOOTSTRAP_STACK" || {
     echo "Stack $BOOTSTRAP_STACK does not exist -- create it first (infra/aws/README.md, one-time setup)" >&2
     exit 1
   }
+}
+
+# A deploy cannot start while the stack is still changing -- which it is after a cancelled or
+# timed-out run, because CloudFormation carries on without the runner. Waits up to 30 minutes.
+wait_until_stack_idle() { # <stack>
+  local status
+  for _ in $(seq 1 120); do
+    status="$("${AWS[@]}" cloudformation describe-stacks --stack-name "$1" --query "Stacks[0].StackStatus" --output text)"
+    [[ "$status" == *_IN_PROGRESS ]] || return 0
+    echo "==> $1 is $status; waiting for it to finish before deploying"
+    sleep 15
+  done
+  echo "Stack $1 is still $status after 30 minutes -- look at its events in the CloudFormation console" >&2
+  return 1
 }
 
 # The image tag for the checked-out commit. A dirty tree gets a unique suffix, so an image
@@ -46,7 +73,16 @@ push_image() { # <repository uri> <tag>
     return
   fi
   echo "==> Building $repo_uri:$tag (linux/amd64, what Fargate runs)"
-  docker build --platform linux/amd64 -t "$repo_uri:$tag" "$ROOT"
+  # --provenance=false: one image per tag, with no attestation manifests for the ECR lifecycle
+  # rule to count. Retried because anonymous base-image pulls from shared CI runners can be
+  # throttled (public.ecr.aws); a real build error fails all three times.
+  local attempt
+  for attempt in 1 2 3; do
+    docker build --platform linux/amd64 --provenance=false -t "$repo_uri:$tag" "$ROOT" && break
+    [[ "$attempt" == 3 ]] && { echo "Image build failed three times" >&2; return 1; }
+    echo "==> Build attempt $attempt failed; retrying in 20 s"
+    sleep 20
+  done
   "${AWS[@]}" ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
   docker push "$repo_uri:$tag"
 }
@@ -62,8 +98,12 @@ wait_for_service() {
 smoke_test() { # <domain>
   local url="https://$1/actuator/health/liveness"
   echo "==> Smoke test: $url"
+  local body
   for _ in $(seq 1 10); do
-    if curl -fsS --max-time 10 "$url" | grep -q '"status":"UP"'; then
+    # Read the whole body first: piping curl into `grep -q` lets grep exit early, and the
+    # SIGPIPE curl then gets fails the pipeline under pipefail on a healthy site.
+    body="$(curl -fsS --max-time 10 "$url" 2>/dev/null || true)"
+    if [[ "$body" == *'"status":"UP"'* ]]; then
       curl -fsS --max-time 10 -o /dev/null "https://$1/" && { echo "    UP"; return 0; }
     fi
     sleep 6

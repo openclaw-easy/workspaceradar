@@ -101,13 +101,24 @@ git tag v0.3.0 && git push origin v0.3.0
 gh run watch "$(gh run list --workflow Deploy --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 ```
 
-The **Deploy** workflow runs CI again on the tag, pushes the image (tagged with the commit), updates
-the stack as the CloudFormation execution role (only `ImageUri` changes), waits for the service,
-then fails unless, within a minute, `https://<domain>/actuator/health/liveness` answers UP and
-the home page loads (`smoke_test` in `lib.sh`).
+The **Deploy** workflow runs CI again on the tag, pushes the image (tagged with the commit), and
+updates the stack as the CloudFormation execution role. The stack gets **that tag's whole
+`template.yaml`**, with its image as `ImageUri`; every other parameter keeps its value. It waits
+for the service, then fails unless `https://<domain>/actuator/health/liveness` answers UP and the
+home page loads. If the stack is still busy (a cancelled run's update carries on in
+CloudFormation), it waits up to 30 minutes first.
 
 - **Rolling back:** Actions → Deploy → Run workflow → choose the earlier tag. Its image is already
-  in ECR, so nothing is rebuilt. This only works for tags that contain `deploy.yml`.
+  in ECR (tags are immutable), so nothing is rebuilt. Because the tag's own template is applied,
+  this also rolls back any infrastructure change made since. It only works for tags that contain
+  `deploy.yml`, and for the last 20 images kept in ECR.
+- **A failed smoke test is not rolled back automatically.** The run goes red and prints the image
+  that was live before. The cause can be DNS or the certificate, which a redeploy would not fix,
+  so decide, then roll back as above if the release is at fault.
+- **One release at a time.** A deploy never runs alongside another, and GitHub keeps only the
+  **newest** waiting run: push `v1.2` and `v1.3` during a deploy, and only `v1.3` deploys (it
+  contains `v1.2`). Push tags one by one: GitHub starts nothing when more than three tags are
+  pushed at once (`git push --tags`).
 - **Deploying `master` without a tag:** Actions → Deploy → Run workflow → `master`.
 - **Refused:** a run from any other branch fails at the AWS step. The role trusts release tags and
   `master` only.

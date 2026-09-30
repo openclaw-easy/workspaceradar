@@ -96,4 +96,16 @@ for name, policy in boundaries.items():
 for name, role in resources(app, "AWS::IAM::Role").items():
     check("PermissionsBoundary" in role["Properties"], f"app role {name} carries the permissions boundary")
 
+# 5. The image repository: a release tag always means the image it first meant, and builds from
+#    a dirty tree cannot crowd release images out of the lifecycle window (a rollback reuses the
+#    exact image only while it is still there).
+import json
+
+repo = bootstrap["Resources"]["ImageRepository"]["Properties"]
+check(repo.get("ImageTagMutability") == "IMMUTABLE", "image tags are immutable")
+rules = json.loads(repo["LifecyclePolicy"]["LifecyclePolicyText"])["rules"]
+dirty_first = sorted(rules, key=lambda r: r["rulePriority"])[0]["selection"]
+check(dirty_first.get("tagPatternList") == ["*-dirty-*"],
+      "the first lifecycle rule expires dirty-tree builds on their own")
+
 sys.exit(1 if failures else 0)

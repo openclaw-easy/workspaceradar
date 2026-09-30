@@ -29,18 +29,26 @@ Resources:
       ClientIdList: [sts.amazonaws.com]
 
   # Every image deploy.sh and the release workflow push. Retained if this stack is deleted:
-  # the running service still pulls from it.
+  # the running service still pulls from it. Tags are immutable: a commit's tag always means
+  # the image first built for it, which is what a rollback relies on (push_image skips a tag
+  # that already exists). Builds from a dirty tree (deploy.sh by hand) expire on their own, so
+  # they never push release images out of the 20 kept.
   ImageRepository:
     Type: AWS::ECR::Repository
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
       RepositoryName: licence-reclamation
+      ImageTagMutability: IMMUTABLE
       ImageScanningConfiguration: { ScanOnPush: true }
       EncryptionConfiguration: { EncryptionType: AES256 }
       LifecyclePolicy:
         LifecyclePolicyText: >
-          {"rules":[{"rulePriority":1,"description":"keep the last 20 images",
+          {"rules":[
+          {"rulePriority":1,"description":"keep the last 3 dirty-tree builds",
+          "selection":{"tagStatus":"tagged","tagPatternList":["*-dirty-*"],
+          "countType":"imageCountMoreThan","countNumber":3},"action":{"type":"expire"}},
+          {"rulePriority":2,"description":"keep the last 20 images",
           "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},
           "action":{"type":"expire"}}]}
 

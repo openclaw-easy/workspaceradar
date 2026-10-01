@@ -33,6 +33,10 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
   7. Connect a Workspace trial domain. Nothing has run against real Google yet.
 - **Still needs a person:** the Flexible-plan EUR prices checked on Google's page, and the legal
   details for the Privacy, Terms and Support pages (§7).
+- **No code work is needed for launch (2026-10-01).** Every remaining launch step needs an account
+  or a person. What's left in code is optional: the deferred minors in §7a, and two Dependabot
+  pull requests (Spring Boot 3.3.5 → 4.1.1, mockito-kotlin 5 → 6). Both are major upgrades, so
+  keep them out of the first release.
 - **Releasing from now on:** push a `v*` tag, or run the Deploy workflow by hand
   (`infra/aws/README.md`, "Releasing"). Migrations after V13 must be expand-only
   (`README.md`, "Database migrations and rolling deploys").
@@ -67,7 +71,7 @@ the block above wins.
   - The History screen's never-used line only appears once a second scan exists. It lives in the
     latest-change panel, as the spec says, and the dashboard brief shows the same seats from the
     first scan.
-  - About 23 minor review findings were deferred, mostly missing edge-case tests. None blocks
+  - About 23 minor review findings were deferred, mostly missing edge-case tests (listed in §7a). None blocks
     launch or changes a figure.
 
 Everything below this section is reference. These steps are the work.
@@ -658,6 +662,50 @@ account or a person.
   insights"), run the live Bedrock checks in §0, and verify an SES sender domain before
   `DIGEST_ENABLED=true`. Until then the dashboard brief is the template, which is complete on
   its own, and the digest is off.
+
+---
+
+## 7a. Optional code backlog: deferred AI-insights minors
+
+Triaged as "defer" by the AI insights Phase 1 reviews (2026-09-27). None blocks launch or
+changes a figure. Spot-checked as still open on 2026-10-01. Grouped by kind:
+
+**Missing tests**
+- `SeatExplainer`: the "In use." branch for an ACTIVE seat with a null `lastActivityAt`.
+- No API test pins that a list row's "why" never has the per-app clause.
+- No API test of `atRisk.beforeRenewal` through the endpoint.
+- Never-used: the exactly-30-days boundary (29 and 31 are pinned).
+- Renewal plan: the at-risk group's `monthlyTotal` / `unpricedLicenceCount` arithmetic, and a
+  null group in non-READY states.
+- `DECLARE_PLAN` using a renewal-date part.
+- A loader/builder failure propagating out of `briefFor`.
+- The positive `BedrockBriefWriter` bean path (enabled + `eu-west-1`).
+- History: `neverUsedLicenceCount` comes from the latest COMPLETE scan across several scans.
+- `/brief` on a PARTIAL scan.
+- The price-override brief test edits `savings_line` directly instead of going through
+  `SavingsRecomputeService.applyPriceOverride`.
+
+**Tidiness and small efficiencies**
+- `SeatController`: hoist `calendar.today()` out of the per-row map.
+- `RenewalPlanController.build` reads verdicts twice per request.
+- Never-used: the first-seen subquery has no `seat_licence(tenant_id, seat_id, sku_id)` index,
+  and is evaluated twice when filtering.
+- `RetentionScheduler.pruneBriefAttempts` logs nothing, unlike the other prunes.
+- A capped tenant with a matching-hash TEMPLATE brief re-saves the same row on every load.
+- `com.licencereclaim.insight` is not in `ArchitectureTest`'s pure-engine list, so
+  `BriefFactsBuilder`'s "pure" claim is not enforced.
+- `BriefController`'s `textById.getValue` relies on the validator's id-set equality, so a
+  divergence would be a 500.
+- The `write_brief` tool schema lacks `maxItems: 5` and `additionalProperties: false`.
+- `BriefCard` sets state synchronously in an effect (oxlint `set-state-in-effect`).
+- `EvidenceDrawer` has two adjacent `signalsState` ok blocks that could merge.
+- Test hygiene: the timeout test takes ~4 s (MockWebServer shutdown), and `AiConfigTest`
+  assumes sequential JUnit and a shell without `ANTHROPIC_BEDROCK_MANTLE_BASE_URL`.
+
+**Behaviour to watch once Bedrock is live, not fix now**
+- AI wording like "no one" or "two-factor" is rejected as a number word, and the brief falls
+  back to the template. Watch the rejection rate.
+- AWS credential lookup on a cold ECS task runs outside the 8 s AI timeout (§0's live checks).
 
 ---
 

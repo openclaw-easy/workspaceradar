@@ -22,6 +22,10 @@ A dated record of what was done each day and why. For **where things stand now**
     database error could print.
   - Three tests: two in `SesMailSenderTest`, and one in `DigestFlowTest` that captures every log
     level and checks the outbox. Backend 708 → 711.
+- **Code is complete for launch.** Pushed as `4f62780`. Everything left before launch needs an AWS
+  account, a Workspace trial domain or a person's decision (STATUS §0, §7). The deferred
+  AI-insights minors had been recorded only outside the repo, so they are now listed in
+  STATUS §7a as an optional backlog.
 
 ## 2026-09-30 (late): the 10 deferred CI/CD minors fixed
 

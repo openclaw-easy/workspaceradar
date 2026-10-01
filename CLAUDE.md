@@ -3,9 +3,9 @@
 > **Status: V1 BUILT and hardened, on `master`.** Backend + frontend + schema exist and are
 > tested, with coverage gates at 80% enforced by both builds — see
 > [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here.
-> Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`,
-> branch `ci-cd` as of 2026-09-30) exist but **have never run**: no AWS account yet, and GitHub
-> Actions is blocked by the account's budget. Not done: **no live Google OAuth round trip has
+> Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`) are
+> on `master`. CI passed on GitHub on 2026-10-01; **nothing has been deployed**, because there
+> is no AWS account yet. Not done: **no live Google OAuth round trip has
 > ever run**, and list prices are seeded for only three SKUs in EUR, which may be annual rather
 > than flexible rates (§9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,

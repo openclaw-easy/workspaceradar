@@ -3,6 +3,8 @@ package com.licencereclaim.digest
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import software.amazon.awssdk.awscore.exception.AwsServiceException
+import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.sesv2.SesV2Client
@@ -28,6 +30,13 @@ fun interface MailSender {
     fun send(email: OutgoingEmail): String?
 }
 
+/**
+ * A send the provider refused or never reached. [message] carries only an error code, a status
+ * or an exception type, never the provider's own text: SES names the recipient in its errors,
+ * and the caller logs and stores this message (DATA-INVENTORY gap 6).
+ */
+class MailSendFailed(message: String) : RuntimeException(message)
+
 /** AWS SES v2, pinned to eu-west-1. The only class allowed to use the SES SDK (ArchitectureTest). */
 class SesMailSender(private val client: SesV2Client, private val from: String) : MailSender, AutoCloseable {
 
@@ -46,7 +55,13 @@ class SesMailSender(private val client: SesV2Client, private val from: String) :
                 ).build(),
             )
             .build()
-        return client.sendEmail(request).messageId()
+        return try {
+            client.sendEmail(request).messageId()
+        } catch (e: AwsServiceException) {
+            throw MailSendFailed("SES ${e.awsErrorDetails()?.errorCode() ?: "error"} (HTTP ${e.statusCode()})")
+        } catch (e: SdkException) {
+            throw MailSendFailed("SES client ${e.javaClass.simpleName}")
+        }
     }
 
     override fun close() = client.close()

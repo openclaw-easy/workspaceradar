@@ -1,5 +1,9 @@
 package com.licencereclaim.digest
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.api.ApiTestBase
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.FixtureDomain
@@ -20,6 +24,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.reset
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.mock.mockito.MockBean
 import org.springframework.http.MediaType
@@ -173,12 +178,12 @@ class DigestFlowTest : ApiTestBase() {
     fun `a failed send is recorded and retried later, not straight away`() {
         val tenantId = tenantWithFirstScan("fails")
         enqueuer.afterScan(tenantId, scheduledSecondScan(tenantId))
-        whenever(mail.send(any())).thenThrow(IllegalStateException("SES says no"))
+        whenever(mail.send(any())).thenThrow(MailSendFailed("SES Throttling (HTTP 400)"))
 
         assertThat(sender.sendDue()).isZero()
         val row = outboxRows(tenantId).single()
         assertThat(row["attempts"]).isEqualTo(1)
-        assertThat(row["last_error"] as String).contains("SES says no")
+        assertThat(row["last_error"]).isEqualTo("MailSendFailed: SES Throttling (HTTP 400)")
         assertThat(sender.sendDue()).isZero()
 
         // Half an hour later it is due again, and goes.
@@ -187,6 +192,33 @@ class DigestFlowTest : ApiTestBase() {
         whenever(mail.send(any())).thenReturn("ses-message-2")
         assertThat(sender.sendDue()).isEqualTo(1)
         assertThat(outboxRows(tenantId).single()["attempts"]).isEqualTo(2)
+    }
+
+    /** DATA-INVENTORY gap 6: a failure whose message carries the address must not put it in
+     *  the logs (kept 30 days) or in digest_outbox.last_error. Only the exception type goes. */
+    @Test
+    fun `an unexpected failure that names the recipient keeps the address out of the logs and the outbox`() {
+        val tenantId = tenantWithFirstScan("leaky")
+        enqueuer.afterScan(tenantId, scheduledSecondScan(tenantId))
+        whenever(mail.send(any())).thenThrow(IllegalStateException("could not deliver to admin@example.test", RuntimeException("admin@example.test")))
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        val originalLevel = root.level
+        root.level = Level.TRACE
+        root.addAppender(appender)
+
+        try {
+            assertThat(sender.sendDue()).isZero()
+        } finally {
+            root.detachAppender(appender)
+            root.level = originalLevel
+        }
+
+        assertThat(outboxRows(tenantId).single()["last_error"]).isEqualTo("IllegalStateException")
+        val logged = appender.list.joinToString("\n") { event ->
+            event.formattedMessage + generateSequence(event.throwableProxy) { it.cause }.joinToString { it.message.orEmpty() }
+        }
+        assertThat(logged).contains("IllegalStateException").doesNotContain("admin@example.test")
     }
 
     @Test

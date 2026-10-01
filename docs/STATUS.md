@@ -1,11 +1,11 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-09-30 · **Next session starts at:** §0 Tomorrow, in order
+**Last worked:** 2026-10-01 · **Next session starts at:** §0 Tomorrow, in order
 **State:** `master` holds the V1, the MUI frontend, the four growth features, AI insights
 Phase 1, the savings PDF and change digest, the 2026-09-30 pre-launch audit fixes, billing
-currency, the `Dockerfile` and the `infra/aws/` stack. The CI/CD work (`.github/`,
-`infra/aws/bootstrap.yaml`, `release.sh`, `MigrationSafetyTest`) is on branch `ci-cd`, not yet
-merged into `master`. Test counts: §0.
+currency, the `Dockerfile`, the `infra/aws/` stack and the CI/CD work (`.github/`,
+`infra/aws/bootstrap.yaml`, `release.sh`, `MigrationSafetyTest`; merged 2026-09-30). CI ran
+green on GitHub for the first time on 2026-10-01. Test counts: §0.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
@@ -16,12 +16,12 @@ merged into `master`. Test counts: §0.
 AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
 are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
 
-- **Tests:** backend **708**, frontend **370**, both green with the 80% coverage gates.
+- **Tests:** backend **711**, frontend **370**, both green with the 80% coverage gates.
 - **The weekend, in order** (the steps are in `infra/aws/README.md`):
-  1. **GitHub Actions is blocked on this account.** Jobs are refused with "an Actions budget is
-     preventing further use": the included minutes are used up and the budget is $0. Wait for the
-     monthly reset or raise the budget, then re-run CI on `master` (the first CI run has never
-     completed).
+  1. ~~**GitHub Actions is blocked on this account.**~~ **Done 2026-10-01:** the monthly minutes
+     reset, and CI on `master` (27de9a1, run 36780884534) passed all four jobs: backend,
+     frontend, infrastructure and the production image. The budget is still $0, so a month that
+     uses up the included minutes blocks CI again.
   2. Create the bootstrap stack (`bootstrap.yaml`) **before** the first `deploy.sh`, because it
      owns the ECR repository. Then set the `AWS_DEPLOY_ROLE_ARN` repository variable.
   3. The certificate, the app secret (keep a copy of `LR_TOKEN_KEY` outside AWS) and the Google
@@ -115,9 +115,9 @@ real Google.**
   opt-in change digest (off until SES exists); the fixes from both audits (2026-09-27 and
   2026-09-30); the billing-currency setting; and the deployment (`Dockerfile`, `infra/aws/`).
   The `mui-migration` and `growth-features` branches were merged and deleted on 2026-09-27.
-- **`ci-cd`:** GitHub Actions CI and a tag-triggered Deploy workflow, the OIDC bootstrap stack,
-  `release.sh`, and `MigrationSafetyTest`. Not yet merged. No workflow has ever completed: the
-  account's Actions budget blocks every job (§0).
+- **CI/CD (merged 2026-09-30):** GitHub Actions CI and a tag-triggered Deploy workflow, the
+  OIDC bootstrap stack, `release.sh`, and `MigrationSafetyTest`. CI passed on GitHub on
+  2026-10-01. The Deploy workflow has never run (no AWS account).
 - **Scopes:** seven on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
   confirmed** sensitive rather than restricted; check it in the GCP console (§7).
 
@@ -144,7 +144,7 @@ History, as of 2026-09-27 (test counts are from when each row was written):
 | 4 | Growth features: AI seats, history + weekly rescan, renewal planner, account hygiene | ✅ merged to `master` 2026-09-27 |
 | — | AI insights Phase 1, savings PDF, change digest | ✅ merged 2026-09-28 |
 | — | Pre-launch audit fixes, billing currency, AWS deployment | ✅ on `master` 2026-09-30 |
-| — | CI/CD | built on `ci-cd` 2026-09-30, never run |
+| — | CI/CD | merged 2026-09-30; CI green on GitHub 2026-10-01, Deploy never run |
 
 **Read the decision records before changing anything non-obvious.**
 [`decisions/2026-09-22-batch2-rulings.md`](decisions/2026-09-22-batch2-rulings.md) holds 61 rulings
@@ -173,8 +173,8 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `README.md` | How to run it, the environment variables, the scheduled sweeps, the known gaps, and the expand/contract rule for migrations. |
 | `docker-compose.yml` | Local Postgres. |
 | `Dockerfile` | The production image (base images from ECR Public). Built and smoke-tested locally 2026-09-30. |
-| `infra/aws/` | CloudFormation for `eu-west-1`: `template.yaml` (HTTPS ALB, one ECS Fargate task, private encrypted RDS Postgres 16, Secrets Manager, logs, alarms), `bootstrap.yaml` (GitHub OIDC, deploy and execution roles, ECR; on `ci-cd`), `deploy.sh`, `release.sh`, and a README with the steps. `cfn-lint` clean; no stack created. |
-| `.github/` | CI and Deploy workflows and Dependabot (on `ci-cd`). No run has completed. |
+| `infra/aws/` | CloudFormation for `eu-west-1`: `template.yaml` (HTTPS ALB, one ECS Fargate task, private encrypted RDS Postgres 16, Secrets Manager, logs, alarms), `bootstrap.yaml` (GitHub OIDC, deploy and execution roles, ECR), `deploy.sh`, `release.sh`, and a README with the steps. `cfn-lint` clean; no stack created. |
+| `.github/` | CI and Deploy workflows and Dependabot. CI passed on GitHub 2026-10-01; Deploy has never run. |
 | `backend/` | Kotlin + Spring Boot, migrations V1–V13. JaCoCo gate at 0.80 lines wired into `check`. Count in §0. |
 | `frontend/` | React + TypeScript + Vite + MUI. Vitest coverage gate at 80 on four metrics. Count in §0. |
 | `docs/STATUS.md` | This file. |
@@ -666,7 +666,7 @@ account or a person.
 - GitHub: `OWNER/workspace-licence-reclamation`, **private**, default branch `master`
 - GCP project: exists; OAuth client configured, authorize redirect verified on the wire
 - Workspace test domain: **none** — the largest remaining unknown
-- GitHub Actions: workflows exist (branch `ci-cd`), but jobs are refused until the Actions budget is raised or resets
+- GitHub Actions: CI green on `master` since 2026-10-01. The budget is $0, so jobs are refused again whenever a month's included minutes run out
 - Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27; built as ECS Fargate + RDS Postgres 16 in `infra/aws/` (2026-09-30); no AWS account yet, nothing deployed. AI: Bedrock, Claude Opus 5, same region (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`)
 - Toolchain, verified working: JDK 21, Kotlin 2.0.21, Gradle 8.10, Node + Vite 8 / Vitest 5, Postgres via
   `docker-compose.yml`. Backend tests need Docker running (Testcontainers).

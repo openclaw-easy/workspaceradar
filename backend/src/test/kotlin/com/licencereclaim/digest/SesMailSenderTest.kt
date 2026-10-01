@@ -1,13 +1,18 @@
 package com.licencereclaim.digest
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.verify
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails
+import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.services.sesv2.SesV2Client
+import software.amazon.awssdk.services.sesv2.model.MessageRejectedException
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest
 import software.amazon.awssdk.services.sesv2.model.SendEmailResponse
 
@@ -40,5 +45,36 @@ class SesMailSenderTest {
         assertThat(message.headers().associate { it.name() to it.value() }).containsExactlyInAnyOrderEntriesOf(
             mapOf("List-Unsubscribe" to "<https://app.test/u>", "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click"),
         )
+    }
+
+    private val email = OutgoingEmail("admin@example.test", "s", "t", "<p>h</p>", emptyMap())
+
+    /** DATA-INVENTORY gap 6: SES puts the recipient's address in its error messages, and the
+     *  caller logs and stores what it is given. Only the error code and status may leave here. */
+    @Test
+    fun `a refused send reports the SES error code and status, never SES's message or the address`() {
+        val refused = MessageRejectedException.builder()
+            .message("Email address is not verified. The following identities failed the check in region EU-WEST-1: admin@example.test")
+            .statusCode(400)
+            .awsErrorDetails(AwsErrorDetails.builder().errorCode("MessageRejected").errorMessage("... admin@example.test").build())
+            .build()
+        val client = mock<SesV2Client> { on { sendEmail(any<SendEmailRequest>()) } doThrow refused }
+
+        val thrown = catchThrowable { SesMailSender(client, "changes@app.test").send(email) }
+
+        assertThat(thrown).isInstanceOf(MailSendFailed::class.java).hasNoCause()
+        assertThat(thrown.message).isEqualTo("SES MessageRejected (HTTP 400)")
+    }
+
+    @Test
+    fun `a send that never reaches SES reports the exception type only`() {
+        val client = mock<SesV2Client> {
+            on { sendEmail(any<SendEmailRequest>()) } doThrow SdkClientException.create("Unable to execute HTTP request for admin@example.test")
+        }
+
+        val thrown = catchThrowable { SesMailSender(client, "changes@app.test").send(email) }
+
+        assertThat(thrown).isInstanceOf(MailSendFailed::class.java).hasNoCause()
+        assertThat(thrown.message).isEqualTo("SES client SdkClientException")
     }
 }

@@ -62,8 +62,12 @@ class DigestSender(
             outbox.markSent(row.id, sender.send(email))
             true
         } catch (e: Exception) {
-            log.warn("change digest {} for tenant {} failed on attempt {}", row.id, row.tenantId, row.attempts, e)
-            outbox.markFailed(row.id, e.javaClass.simpleName + ": " + (e.message ?: ""))
+            // Neither the exception's message nor its stack trace is logged or stored: either can
+            // carry the recipient's address (DATA-INVENTORY gap 6). MailSendFailed's message is
+            // built to be safe; anything else is named by its type and where it was thrown.
+            val reason = if (e is MailSendFailed) "MailSendFailed: ${e.message}" else e.javaClass.simpleName
+            log.warn("change digest {} for tenant {} failed on attempt {}: {} at {}", row.id, row.tenantId, row.attempts, reason, e.stackTrace.firstOrNull())
+            outbox.markFailed(row.id, reason)
             false
         }
     }

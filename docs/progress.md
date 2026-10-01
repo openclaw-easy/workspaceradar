@@ -5,6 +5,24 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-01: CI runs on GitHub for the first time; change-email failures no longer log the address
+
+- **GitHub Actions unblocked.** The monthly minutes reset. Re-running CI on `master` (27de9a1,
+  run 36780884534) passed all four jobs: backend `./gradlew check`, frontend build/lint/tests,
+  the infrastructure checks and the production image. This is the first CI run ever to complete.
+  The Actions budget is still $0.
+- **DATA-INVENTORY gap 6 closed.** SES names the recipient in some error messages (for example
+  an unverified identity), and `DigestSender` logged the whole exception and stored its message
+  in `digest_outbox.last_error`. Now:
+  - `SesMailSender` turns every SES failure into `MailSendFailed`, carrying only the error code
+    and HTTP status, or the client exception's type, and no cause;
+  - `DigestSender` logs and stores only that, or an unexpected exception's type and where it
+    was thrown, never a message or a stack trace.
+  - `DigestEnqueuer` is unchanged: it never talks to SES, and the recipient is in no key a
+    database error could print.
+  - Three tests: two in `SesMailSenderTest`, and one in `DigestFlowTest` that captures every log
+    level and checks the outbox. Backend 708 → 711.
+
 ## 2026-09-30 (late): the 10 deferred CI/CD minors fixed
 
 All from the CI/CD final review. None needed an AWS account.

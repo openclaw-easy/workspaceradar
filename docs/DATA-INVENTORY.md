@@ -107,10 +107,10 @@ Everything is in AWS `eu-west-1` (Ireland). **The stack is written but not yet d
 error reason, the missing scope names or OAuth error code on a refused connect, and exception
 class names and stack traces. **No call logs an email address, a domain name, a person's name or
 any seat data**, and the HTTP client that carries the OAuth secret and refresh token is pinned
-below the level that logs bodies (`application.yml`). One caveat: `DigestSender` and
-`DigestEnqueuer` log the whole exception when an email fails, and an SES error message can name
-an email address (for example an unverified identity), so a change-email failure could put the
-recipient's address in the log for up to 30 days. The tenant id links a log line to a tenant row
+below the level that logs bodies (`application.yml`). A failed change email is logged, and
+stored in `digest_outbox.last_error`, as the SES error code and HTTP status only, or the
+exception's type and where it was thrown; never SES's message or a stack trace, either of which
+can name the recipient (closed 2026-10-01, gap 6). The tenant id links a log line to a tenant row
 while that row exists; after disconnect it links to nothing.
 
 An alarm topic (SNS) emails the operator's own address; alarms carry metric values only.
@@ -228,5 +228,7 @@ collected (Rule 4).
      chosen. The admin can already stop the growth by turning monitoring off.
 5. **Backups outlive deletion by up to 7 days** (§3). Not a bug, but the privacy policy and DPA
    must say it, and there is no per-tenant purge from a backup.
-6. **A failed change email can log the recipient's address** (§2.1), kept 30 days. Small, and
-   only once change emails are on; fixable by logging the SES error code instead of the message.
+6. ~~**A failed change email can log the recipient's address**~~ **Closed 2026-10-01:**
+   `SesMailSender` turns every SES failure into the error code and HTTP status, and
+   `DigestSender` logs and stores only that, or an exception's type (§2.1). Tested in
+   `SesMailSenderTest` and `DigestFlowTest`.

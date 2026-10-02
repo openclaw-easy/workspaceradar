@@ -52,7 +52,8 @@ class HttpGoogleWorkspaceClient(
         var pageToken: String? = null
         while (true) {
             val url = buildString {
-                append("$adminBaseUrl/admin/directory/v1/users?customer=$customerId&maxResults=500&projection=full")
+                append("$adminBaseUrl/admin/directory/v1/users?customer=$customerId&maxResults=500&projection=basic")
+                append("&fields=${queryValue(USER_FIELDS)}")
                 if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
             }
             val requestParams = requestParamsOf("customer" to customerId, "pageToken" to pageToken)
@@ -71,6 +72,7 @@ class HttpGoogleWorkspaceClient(
             while (true) {
                 val url = buildString {
                     append("$licensingBaseUrl/apps/licensing/v1/product/$productId/users?customerId=$customerId&maxResults=100")
+                        append("&fields=${queryValue(LICENCE_FIELDS)}")
                     if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
                 }
                 val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
@@ -137,6 +139,7 @@ class HttpGoogleWorkspaceClient(
                 while (true) {
                     val url = buildString {
                         append("$licensingBaseUrl/apps/licensing/v1/product/$productId/users?customerId=$customerId&maxResults=100")
+                        append("&fields=${queryValue(LICENCE_FIELDS)}")
                         if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
                     }
                     val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
@@ -179,7 +182,7 @@ class HttpGoogleWorkspaceClient(
                 while (true) {
                     val url = buildString {
                         append("$adminBaseUrl/admin/reports/v1/activity/users/${queryValue(email)}/applications/gemini_in_workspace_apps")
-                        append("?startTime=$start$endParam&maxResults=1000")
+                        append("?startTime=$start$endParam&maxResults=1000&fields=${queryValue(GEMINI_ACTIVITY_FIELDS)}")
                         if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
                     }
                     val requestParams = requestParamsOf(
@@ -491,6 +494,27 @@ class HttpGoogleWorkspaceClient(
     private fun JsonNode?.textOrNull(): String? = this?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
 
     companion object {
+        /*
+         * Field masks (pre-launch audit 2026-10-02, data minimisation). Every raw body is stored
+         * as evidence and served back by the evidence endpoint, so what Google returns is what we
+         * keep. Each mask is exactly what the matching parser reads plus `nextPageToken` -- widen
+         * it in the same change that teaches the parser a new field, never otherwise.
+         *
+         *  - Users: `projection=full` with no mask stored phone numbers, postal and recovery
+         *    addresses and custom schema fields, none of which the product reads.
+         *  - Gemini log: the event's time and each event's `name` (the parser only counts
+         *    events); drops `ipAddress`, `actor` and the event parameters.
+         *  - Licences: the four fields [parseLicenceAssignment] reads.
+         *
+         * The usage report gets no mask: `parameters=` already limits it to the activity
+         * parameters asked for, what is left (entity ids, `warnings`) is all read, and a mask
+         * that dropped a parameter by mistake would turn real activity into a false dormant
+         * verdict without failing anything.
+         */
+        private const val USER_FIELDS =
+            "nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime)"
+        private const val GEMINI_ACTIVITY_FIELDS = "nextPageToken,items(id/time,events/name)"
+        private const val LICENCE_FIELDS = "nextPageToken,items(userId,productId,skuId,skuName)"
         private const val PROBE_PARAMETER = "accounts:last_login_time"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
         private val RATE_LIMIT_REASONS = setOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded")

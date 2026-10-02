@@ -4,6 +4,7 @@ import com.licencereclaim.google.NotSuperAdminException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -47,9 +48,20 @@ import java.util.UUID
  * [PartialScopeGrantException] -- this controller only catches it and reports its message, it
  * does not recompute the missing set; see that exception's KDoc for why the check has to live
  * inside `exchange`, before the Directory customer-id lookup, rather than out here afterward.
+ *
+ * **Pre-auth sessions are short-lived** (pre-launch audit 2026-10-02). [authorize] creates a
+ * server session for anyone who asks, so a flood of anonymous requests at the container's
+ * normal idle timeout could exhaust the single task's memory. The pre-auth session idles out
+ * after [PRE_AUTH_SESSION_TIMEOUT_SECONDS]; a successful callback restores the configured
+ * `server.servlet.session.timeout` ([serverProperties], Spring Boot's 30-minute default when
+ * unset), read from configuration so the two can never drift apart.
  */
 @RestController
-class OAuthController(private val oauth: GoogleOAuthService, private val provisioner: TenantProvisioner) {
+class OAuthController(
+    private val oauth: GoogleOAuthService,
+    private val provisioner: TenantProvisioner,
+    private val serverProperties: ServerProperties = ServerProperties(),
+) {
 
     private val log = LoggerFactory.getLogger(OAuthController::class.java)
 
@@ -66,6 +78,8 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
     @GetMapping("/oauth2/authorize")
     fun authorize(request: HttpServletRequest, response: HttpServletResponse) {
         val session = request.getSession(true)
+        // A signed-in admin reconnecting keeps their session's normal lifetime.
+        if (session.getAttribute(TENANT_ATTRIBUTE) == null) session.maxInactiveInterval = PRE_AUTH_SESSION_TIMEOUT_SECONDS
         val state = UUID.randomUUID().toString()
         val verifier = GoogleOAuthService.newCodeVerifier()
         session.setAttribute(STATE_ATTRIBUTE, state)
@@ -120,9 +134,17 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
             return refuse(response, ConnectError.FAILED)
         }
 
-        val tenant = provisioner.provision(token)
+        val tenant = try {
+            provisioner.provision(token)
+        } catch (e: Exception) {
+            // A database error can repeat the values it was writing (the admin's email, the
+            // customer id): the exception type only, as for the exchange failures above.
+            log.warn("OAuth callback failed while provisioning the tenant: {}", e.javaClass.simpleName)
+            return refuse(response, ConnectError.FAILED)
+        }
         // Rotate before marking authenticated -- see the class KDoc.
         request.changeSessionId()
+        serverProperties.servlet.session.timeout?.let { session.maxInactiveInterval = it.seconds.toInt() }
         session.setAttribute(TENANT_ATTRIBUTE, tenant.id)
         session.setAttribute(ADMIN_EMAIL_ATTRIBUTE, token.adminEmail)
         session.setAttribute(SIGNED_IN_AT_ATTRIBUTE, Instant.now())
@@ -144,6 +166,8 @@ class OAuthController(private val oauth: GoogleOAuthService, private val provisi
         const val ADMIN_EMAIL_ATTRIBUTE = "adminEmail"
         /** When consent completed; [com.licencereclaim.api.tenantId] ends the session after its maximum age. */
         const val SIGNED_IN_AT_ATTRIBUTE = "signedInAt"
+        /** Ten minutes: ample for one consent round trip, short enough that a flood drains fast. */
+        const val PRE_AUTH_SESSION_TIMEOUT_SECONDS = 600
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")
     }
 }

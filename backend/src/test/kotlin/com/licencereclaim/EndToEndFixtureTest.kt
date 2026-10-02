@@ -139,6 +139,53 @@ class EndToEndFixtureTest {
         assertThat(result.sampledDates).contains(throwingDate)
         assertThat(result.fetchedDates).doesNotContain(throwingDate)
         assertThat(result.fetchedDates.containsAll(result.sampledDates)).isFalse()
+        // An older date missing keeps the spec's behaviour (spec section 8): dormant, degraded.
+        assertThat(result.seats).anySatisfy {
+            assertThat(it.verdict.state).isEqualTo(com.licencereclaim.dormancy.DormancyState.DORMANT)
+            assertThat(it.verdict.suspended).isFalse()
+            assertThat(it.verdict.confidence).isEqualTo(com.licencereclaim.dormancy.Confidence.DEGRADED)
+        }
+    }
+
+    /**
+     * Pre-launch audit 2026-10-02: the snapshot-date report is the only one carrying the most
+     * recent ~30 days of activity timestamps. With it missing, a user who came back last week
+     * looks idle on the older reports alone, and was priced into the headline figure as
+     * dormant. Now every such seat is UNKNOWN, and only what needs no activity data -- a
+     * suspended seat -- is still counted.
+     */
+    @Test
+    fun `a missing snapshot report leaves no activity-judged seat dormant and none priced`() {
+        val snapshot = FixtureDomain.SNAPSHOT_DATE
+        val noSnapshotReport = object : GoogleWorkspaceClient by client {
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
+                if (date == snapshot) {
+                    throw RetryableGoogleException("simulated exhausted retry for $date")
+                } else {
+                    client.getUserUsageReport(date, parameters)
+                }
+        }
+        val result = ReclamationCalculator(
+            client = noSnapshotReport,
+            resolver = SnapshotDateResolver(noSnapshotReport),
+            mapper = ActivitySignalMapper(),
+            dormancyEngine = DormancyEngine(),
+            pricingEngine = PricingEngine(),
+            savingsEngine = SavingsEngine(),
+        ).calculate(FixtureDomain.TODAY, config())
+
+        assertThat(result.snapshotDate).isEqualTo(snapshot)
+        assertThat(result.fetchedDates).doesNotContain(snapshot).isNotEmpty()
+        val dormant = result.seats.filter { it.verdict.state == com.licencereclaim.dormancy.DormancyState.DORMANT }
+        assertThat(dormant).allSatisfy { assertThat(it.verdict.suspended).isTrue() }
+        assertThat(result.seats).anySatisfy {
+            assertThat(it.verdict.state).isEqualTo(com.licencereclaim.dormancy.DormancyState.UNKNOWN)
+            assertThat(it.verdict.confidence).isEqualTo(com.licencereclaim.dormancy.Confidence.DEGRADED)
+        }
+        val suspendedCost = dormant.flatMap { it.licences }.mapNotNull { it.monthlyAmount }
+            .fold(Money.zero(Currency.EUR)) { acc, m -> acc + m }
+        assertThat(result.summary.realisableNow).isEqualTo(suspendedCost)
+        assertThat(result.summary.realisableNow).isNotEqualTo(Money(FixtureDomain.EXPECTED_REALISABLE_MINOR, Currency.EUR))
     }
 
     /**

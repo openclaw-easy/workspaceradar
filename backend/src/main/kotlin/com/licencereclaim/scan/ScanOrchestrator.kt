@@ -374,7 +374,7 @@ class ScanOrchestrator(
             } catch (e: JobNoLongerInFlightException) {
                 throw e
             } catch (e: Exception) {
-                log.warn("AI seat view for scan {} tenant {} could not be built", job.id, tenant.id, e)
+                log.warn("AI seat view for scan {} tenant {} could not be built: {}", job.id, tenant.id, describe(e))
                 runCatching { aiSeats.recordUnavailable(tenant, job, "AI_STAGE_ERROR") }
             }
 
@@ -385,7 +385,7 @@ class ScanOrchestrator(
             } catch (e: JobNoLongerInFlightException) {
                 throw e
             } catch (e: Exception) {
-                log.warn("hygiene view for scan {} tenant {} could not be built", job.id, tenant.id, e)
+                log.warn("hygiene view for scan {} tenant {} could not be built: {}", job.id, tenant.id, describe(e))
                 runCatching { hygiene.recordUnavailable(tenant, job, "HYGIENE_STAGE_ERROR", result.snapshotDate) }
             }
 
@@ -416,17 +416,24 @@ class ScanOrchestrator(
             log.warn("scan {} for tenant {} failed: no usage data", job.id, tenant.id, e)
             failJob(tenant, job, "NO_USAGE_DATA", e.message)
         } catch (e: Exception) {
+            // Neither the message nor the stack trace is stored or logged (pre-launch audit
+            // 2026-10-02): a Postgres error repeats the values it was writing -- emails, Google
+            // user ids -- and so can a Google error wrapped on the way up. The type, and where
+            // it was thrown, is what diagnosis needs; the same rule as DigestSender's.
             // A refused grant is the one failure only the admin can fix, and monitoring must not
             // retry it within hours (D3), so it gets its own code wherever in the chain it sits.
             if (generateSequence<Throwable>(e) { it.cause }.any { it is GoogleCredentialRejectedException }) {
-                log.warn("scan {} for tenant {} failed: Google refused the stored credential", job.id, tenant.id)
-                failJob(tenant, job, AUTH_FAILED, e.message)
+                log.warn("scan {} for tenant {} failed: Google refused the stored credential ({})", job.id, tenant.id, describe(e))
+                failJob(tenant, job, AUTH_FAILED, e.javaClass.simpleName)
             } else {
-                log.error("scan {} for tenant {} failed", job.id, tenant.id, e)
-                failJob(tenant, job, "SCAN_ERROR", e.message)
+                log.error("scan {} for tenant {} failed: {}", job.id, tenant.id, describe(e))
+                failJob(tenant, job, "SCAN_ERROR", e.javaClass.simpleName)
             }
         }
     }
+
+    /** An exception's type and the frame it was thrown from -- never its message (see above). */
+    private fun describe(e: Throwable): String = "${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull()}"
 
     /**
      * The single path that puts a job into FAILED. Two independent guarantees live here
@@ -459,8 +466,8 @@ class ScanOrchestrator(
             failures.failAndClear(tenant.id, job.id, errorCode, detail)
         } catch (e: Exception) {
             log.error(
-                "failed to mark scan {} tenant {} as FAILED ({}) -- job may be stranded",
-                job.id, tenant.id, errorCode, e,
+                "failed to mark scan {} tenant {} as FAILED ({}) -- job may be stranded: {}",
+                job.id, tenant.id, errorCode, describe(e),
             )
         }
     }

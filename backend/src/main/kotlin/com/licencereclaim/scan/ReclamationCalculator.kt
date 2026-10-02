@@ -173,8 +173,8 @@ class ReclamationCalculator(
                     sampledDates = sampled.toSet(),
                     fetchedDates = fetched,
                     presentInAnyReport = user.id in present,
-                    // Null when the snapshot report was not fetched: that date is already missing,
-                    // so absence from it says nothing more.
+                    // Null when the snapshot report was not fetched. The value is then unused:
+                    // DormancyEngine judges every activity-dependent seat UNKNOWN (rule 4c).
                     presentInSnapshotReport = inSnapshot?.contains(user.id) ?: true,
                 ),
                 snapshot,

@@ -31,7 +31,9 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
   6. The two live proofs from `docs/superpowers/plans/2026-09-30-ci-cd.md` Task 4: a deploy from a
      non-release branch is refused, and a rollback to an earlier tag redeploys without rebuilding.
   7. Connect a Workspace trial domain. Nothing has run against real Google yet.
-- **Still needs a person:** the Flexible-plan EUR prices checked on Google's page, and the legal
+- **Still needs a person:** Google's Flexible-plan EUR prices read off the pricing page (the seeded
+  ones were confirmed on 2026-10-02 to be the annual-commitment rates; flexible is JS-rendered and
+  was not machine-readable), and the legal
   details for the Privacy, Terms and Support pages (§7). Since 2026-10-02 the app serves those
   pages from `docs/legal/` at `/privacy`, `/terms`, `/support` and `/dpa`, as drafts (banner plus
   `noindex`) until every placeholder is filled (`docs/legal/README.md`).
@@ -131,8 +133,9 @@ Coverage is **enforced** at 80% by both builds. **Zero restricted content scopes
 keeps annual CASA cost at zero. Test counts: §0.
 
 **What gates launch is research and accounts, not engineering.** `sku_price` is seeded for three
-SKUs in EUR only, and the 2026-09-30 audit found those figures look like **annual-commitment**
-rates rather than the flexible rates the price file claims (§7). Enterprise and Frontline stay
+SKUs in EUR only, at Google's **annual-commitment** rates (confirmed 2026-10-02 on
+`workspace.google.com/intl/en_ie/pricing.html`; the price file, provenance and copy now say so).
+For a Flexible tenant they understate cost, and the product says that per plan (§7). Enterprise and Frontline stay
 `UNPRICED` and render as "no price", never as a fabricated figure.
 
 **No live Google OAuth round trip has ever been performed**, and **nothing has run on AWS**: no
@@ -420,23 +423,24 @@ closed; the one that is research is not, and cannot be closed by writing code.
 
 | Gap | State | What changed |
 |---|---|---|
-| 1. `sku_price` has no seed data | **NARROWED** | `ListPriceSeeder` + a traceable price file. 3 SKUs, EUR, flexible plan. See below — what is left is commercial, not code. |
+| 1. `sku_price` has no seed data | **NARROWED** | `ListPriceSeeder` + a traceable price file. 3 SKUs, EUR, annual-commitment plan (confirmed 2026-10-02). See below — what is left is commercial, not code. |
 | 2. `StaleJobReaper` race | **CLOSED** | `scan/ScanFailureWriter.kt` — mark first, delete only on a claimed row, one transaction. |
 | 3. Frontend not served by the backend | **CLOSED** | `bootJar` now packages `frontend/dist` into `static/`. One runnable artifact. |
 | 4. Every page load re-scans the domain | **CLOSED** | `POST /scans` reuses an in-flight or recent job for the same threshold; `force` opts out. |
 
 **Gap 1 is narrowed, not closed, and the difference matters.** `ListPriceSeeder` loads a
-maintained, idempotent, fully-traceable price table; Google's published standard flexible-plan
-EUR rates for Business Starter/Standard/Plus are seeded, each row carrying its source page and
-capture date. What is *not* covered, and cannot be fixed by writing code:
+maintained, idempotent, fully-traceable price table; Google's published standard
+annual-commitment EUR rates for Business Starter/Standard/Plus are seeded, each row carrying its
+source page, plan and confirmation date. What is *not* covered, and cannot be fixed by writing code:
 
 - **Enterprise and Frontline have no published per-seat price** — Google says "contact sales".
   Those seats stay `UNPRICED`, an honest "we don't know" rather than a guess.
 - **EUR only.** Google's pricing page is geo-localised; a second source disagreed on
   promotional detail, which is what confirmed these pages are volatile and regional.
-- **These are flexible (monthly) rates; annual commitment is ~16% cheaper**, so for an
-  `ANNUAL_COMMITMENT` tenant the seeded figure **overstates** cost. The admin override exists
-  for exactly this and takes precedence.
+- **These are annual-commitment rates; flexible costs more per seat** ($8.40 vs $7.00 for
+  Starter in Google's USD prices), so for a `FLEXIBLE` tenant the seeded figure **understates**
+  cost and saving, and the product says so. No flexible EUR rate is seeded until a person reads
+  it off Google's page. The admin override exists for exactly this and takes precedence.
 
 **Someone commercial should check the three numbers against a real Google invoice before
 launch.** They were researched from primary sources, not invented — but a published list price
@@ -594,9 +598,9 @@ The build is done. What remains is not more code — it is the three things that
 working V1 and a released one, in this order:
 
 **Step 1 — finish `sku_price`.** Launch-gating, and narrowed since this was first written: three
-SKUs (Business Starter, Standard, Plus) are seeded in EUR at flexible-plan rates. Still missing are
-other currencies, annual-plan rates (the renewal planner warns that flexible rates overstate an
-annual plan) and a check of the three numbers against a real invoice. Rule 3 forbids inventing any
+SKUs (Business Starter, Standard, Plus) are seeded in EUR at annual-commitment rates (confirmed
+2026-10-02). Still missing are other currencies, flexible-plan rates (the product tells a
+Flexible tenant the estimate is likely low) and a check of the three numbers against a real invoice. Rule 3 forbids inventing any
 of it. AI add-ons have no published price at all and stay unpriced until an admin declares one.
 
 **Step 2 — get a Workspace test domain and perform a real OAuth round trip.** Everything to date is
@@ -630,11 +634,13 @@ account or a person.
   on their own (auto-disconnect after 12 months with no visit; see the retention item below).
 - **A Workspace test domain, and one live OAuth round trip.** Nothing has run against a real
   Google tenant. This is the largest technical unknown, and a free trial domain de-risks it.
-- **The three seeded list prices, checked on Google's pricing page and against a real invoice.**
-  The price file says they are flexible-plan rates, but the 2026-09-30 audit found they **look
-  like annual-commitment rates** (`progress.md`, 2026-09-30). If so, every flexible-plan figure is
-  understated and the "annual overstates" warning points the wrong way. A person must confirm
-  before launch. Enterprise and Frontline have no published price at all and stay `UNPRICED`.
+- **Flexible-plan EUR prices, and the seeded ones checked against a real invoice.** Confirmed
+  2026-10-02: the three seeded figures are Google's **annual-commitment** rates
+  (`workspace.google.com/intl/en_ie/pricing.html`, Annual toggle on). The price file, the
+  seeder's `source` tag (plus migration V14 for already-seeded rows) and every customer-facing
+  note now say so: an annual tenant's estimate matches its plan, a Flexible tenant is told its
+  real cost is likely higher. Still open: Google's flexible EUR figures are rendered by
+  JavaScript, so a person must read them off the page before any flexible row is added. Enterprise and Frontline have no published price at all and stay `UNPRICED`.
 - **Prices in other currencies.** Since 2026-09-30 an admin can declare USD or GBP in Settings;
   every kept scan is repriced, and with no seeded USD/GBP prices each licence then shows as
   unpriced until the admin enters their own rate. Seeding a currency needs that region's

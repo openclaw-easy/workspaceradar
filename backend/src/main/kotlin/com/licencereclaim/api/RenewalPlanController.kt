@@ -70,10 +70,10 @@ class RenewalPlanController(
 
         val csv = buildString {
             // The qualifiers travel with the file, as they do on the seats export: a plan emailed
-            // around must still say which scan, which renewal, and that list prices overstate.
+            // around must still say which scan, which renewal, and which plan's list prices fed it.
             append("# status=${job.status} snapshot_date=${job.usageSnapshotDate ?: ""} renewal_date=${plan.renewalDate}")
             append(" at_renewal_total_minor=${plan.atRenewalTotal?.minorUnits ?: ""} currency=${tenant.currency}")
-            if (plan.listPriceOnAnnualPlan) append(" note=list_prices_are_flexible_plan_rates")
+            if (plan.listPriceOnAnnualPlan) append(" note=list_prices_are_annual_plan_rates")
             append('\n')
             append(HEADER).append('\n')
             plan.seats.forEachIndexed { i, s ->

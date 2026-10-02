@@ -1,5 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { atRenewalQualifier, lastLoginMisleadingNote } from "./copy";
+import { ESTIMATE_SOURCE, atRenewalQualifier, lastLoginMisleadingNote, listPriceNote } from "./copy";
+
+// The seeded list prices are Google's annual-commitment rates (pricing CSV, confirmed 2026-10-02).
+// These strings must match the backend's SavingsLabels.listPriceNote word for word.
+describe("listPriceNote", () => {
+  it("tells an annual tenant the estimate matches their plan, with no overstatement warning", () => {
+    expect(listPriceNote("ANNUAL_COMMITMENT")).toBe(
+      "Estimates use Google's annual-commitment list price, which matches the plan you declared.",
+    );
+  });
+
+  it("tells a flexible tenant the estimate is low, because flexible costs more per seat", () => {
+    expect(listPriceNote("FLEXIBLE")).toBe(
+      "Estimates use Google's annual-commitment list price. The Flexible plan costs more per seat, so the real amounts are likely higher than shown.",
+    );
+  });
+
+  it("tells an undeclared plan which list price was used, and what Flexible would mean", () => {
+    expect(listPriceNote("UNKNOWN")).toBe(
+      "Estimates use Google's annual-commitment list price. If you're on the Flexible plan, the real amounts are likely higher than shown.",
+    );
+  });
+
+  it("never says a list price overstates, and the per-figure description names the annual plan", () => {
+    for (const plan of ["ANNUAL_COMMITMENT", "FLEXIBLE", "UNKNOWN"] as const) {
+      expect(listPriceNote(plan)).not.toMatch(/overstate/i);
+    }
+    expect(ESTIMATE_SOURCE).toContain("annual-commitment list price");
+  });
+});
 
 describe("lastLoginMisleadingNote", () => {
   it("agrees in number for one seat -- 'has', not 'have'", () => {

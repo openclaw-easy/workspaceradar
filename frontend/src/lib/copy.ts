@@ -15,15 +15,33 @@
  * Every string here is user-visible, so every dash here is a real em dash. A `--` is a source
  * comment convention, not typography, and must never reach the screen.
  */
-import type { ScanStatus } from "../api/types";
+import type { PlanType, ScanStatus } from "../api/types";
 import { formatLongDate, todayIsoDate } from "../format/date";
 
 /**
  * The accessible description carried on every `LIST_PRICE_ESTIMATE` figure, as both `title` and
- * `aria-description` -- see `Reconciliation.tsx`'s doc comment for why both are needed.
+ * `aria-description` -- see `Reconciliation.tsx`'s doc comment for why both are needed. The
+ * seeded list prices are Google's annual-commitment rates (pricing CSV, confirmed 2026-10-02).
  */
 export const ESTIMATE_SOURCE =
-  "Estimated from Google's published list price for this SKU — not a rate you told us you pay.";
+  "Estimated from Google's published annual-commitment list price for this SKU — not a rate you told us you pay.";
+
+/**
+ * Which plan a list-price estimate is priced at, and which way it errs for this tenant. Flexible
+ * is billed more per seat than annual, so for a `FLEXIBLE` tenant the estimate is low -- the safe
+ * direction; nothing is ever scaled up by a guessed factor. Mirrors the backend's
+ * `SavingsLabels.listPriceNote` word for word, so the PDF and the email say what the screen says.
+ */
+export function listPriceNote(planType: PlanType): string {
+  switch (planType) {
+    case "ANNUAL_COMMITMENT":
+      return "Estimates use Google's annual-commitment list price, which matches the plan you declared.";
+    case "FLEXIBLE":
+      return "Estimates use Google's annual-commitment list price. The Flexible plan costs more per seat, so the real amounts are likely higher than shown.";
+    case "UNKNOWN":
+      return "Estimates use Google's annual-commitment list price. If you're on the Flexible plan, the real amounts are likely higher than shown.";
+  }
+}
 
 /**
  * What a dormancy verdict can see (audit B2). Google's user usage report carries sign-ins,

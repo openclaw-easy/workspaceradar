@@ -6,6 +6,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.io.File
 import java.time.LocalDate
 
 /**
@@ -19,6 +21,7 @@ import java.time.LocalDate
 class ListPriceSeederTest(
     @Autowired val seeder: ListPriceSeeder,
     @Autowired val prices: SkuPriceRepository,
+    @Autowired val jdbc: JdbcClient,
 ) : PostgresTestBase() {
 
     private val wellAfterAnyEffectiveDate = LocalDate.of(2099, 1, 1)
@@ -48,6 +51,67 @@ class ListPriceSeederTest(
                 .isEqualTo(ListPriceSeeder.SOURCE)
             assertThat(it.source).contains("workspace.google.com")
         }
+    }
+
+    /**
+     * Confirmed 2026-10-02: the seeded EUR figures are Google's annual-commitment rates. The
+     * provenance must say so, and must never again claim the flexible plan (Rules 3 and 9).
+     */
+    @Test
+    fun `the provenance names the annual-commitment plan, the page and the confirmation date`() {
+        assertThat(ListPriceSeeder.SOURCE)
+            .contains("workspace.google.com/intl/en_ie/pricing.html")
+            .contains("annual-commitment")
+            .contains("EUR")
+            .contains("2026-10-02")
+            .doesNotContainIgnoringCase("flexible")
+    }
+
+    @Test
+    fun `V14 relabels rows seeded under the old flexible label, and only those`() {
+        insert("1010020027", 680, ListPriceSeeder.PREVIOUS_SOURCE)
+        insert("1010020028", 1360, "fixture")
+
+        runV14()
+
+        assertThat(sources()).containsExactlyInAnyOrder(
+            "1010020027" to ListPriceSeeder.SOURCE,
+            "1010020028" to "fixture",
+        )
+        // The relabelled row is exactly what the seeder writes, so it adds no second copy of it.
+        seeder.seed()
+        assertThat(sources().filter { it.first == "1010020027" })
+            .describedAs("one price per SKU, not a flexible-labelled copy beside the annual one")
+            .containsExactly("1010020027" to ListPriceSeeder.SOURCE)
+    }
+
+    @Test
+    fun `V14 drops the mislabelled copy when the correctly labelled row already exists`() {
+        insert("1010020027", 680, ListPriceSeeder.PREVIOUS_SOURCE)
+        insert("1010020027", 680, ListPriceSeeder.SOURCE)
+
+        runV14()
+
+        assertThat(sources()).containsExactly("1010020027" to ListPriceSeeder.SOURCE)
+    }
+
+    private fun insert(skuId: String, minor: Long, source: String) {
+        jdbc.sql(
+            """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
+               values (?, 'EUR', ?, ?, ?)""",
+        ).params(skuId, minor, source, LocalDate.of(2026, 9, 23)).update()
+    }
+
+    private fun sources(): List<Pair<String, String>> =
+        jdbc.sql("select sku_id, source from sku_price")
+            .query { rs, _ -> rs.getString("sku_id") to rs.getString("source") }.list()
+
+    /** Flyway already ran V14 on an empty table; this replays it against rows a dev DB could hold. */
+    private fun runV14() {
+        File("src/main/resources/db/migration/V14__list_price_source_annual.sql").readText()
+            .replace(Regex("--[^\\n]*"), "")
+            .split(";").map(String::trim).filter(String::isNotEmpty)
+            .forEach { jdbc.sql(it).update() }
     }
 
     @Test

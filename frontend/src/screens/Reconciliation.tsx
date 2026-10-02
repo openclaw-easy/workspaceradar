@@ -49,7 +49,7 @@ import type { ReactNode } from "react";
 import type { Currency, Money, PlanType, SavingsDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
-import { ESTIMATE_SOURCE, atRenewalQualifier, degradedEvidenceNote, lastLoginMisleadingNote } from "../lib/copy";
+import { ESTIMATE_SOURCE, atRenewalQualifier, degradedEvidenceNote, lastLoginMisleadingNote, listPriceNote } from "../lib/copy";
 
 export interface ReconciliationProps {
   /** Null before the roster lands, and also when no licence on it could be priced -- never a 0.00. */
@@ -304,7 +304,7 @@ function Reconciliation({
           {listPrice !== null && (
             <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
               Figures with a dotted underline are estimated, in whole or in part, from Google's
-              published list price, not a rate you declared.
+              published list price, not a rate you declared. {savings && listPriceNote(savings.planType)}
             </Typography>
           )}
 

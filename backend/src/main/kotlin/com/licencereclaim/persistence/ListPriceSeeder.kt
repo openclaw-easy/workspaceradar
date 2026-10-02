@@ -37,9 +37,11 @@ import java.time.LocalDate
  * never part of it. It was written into `pricing` first and the guard caught it, which is
  * precisely the invisible trade that test's KDoc warns about.
  *
- * **These prices are estimates and the product says so.** They are Google's standard *flexible*
- * (monthly-billed) EUR rates. An ANNUAL_COMMITMENT tenant pays roughly 16% less, so for that
- * tenant these rows overstate cost -- which is exactly why an admin override exists and takes
+ * **These prices are estimates and the product says so.** They are Google's standard
+ * *annual-commitment* EUR rates (confirmed 2026-10-02; an earlier version of this comment called
+ * them flexible-plan rates, which was wrong). A FLEXIBLE tenant pays more per seat, so for that
+ * tenant these rows understate cost and saving -- the safe direction, and the product says so
+ * (`SavingsLabels.listPriceNote`). The admin override exists for exactly this and takes
  * precedence over anything here. The data file carries the full caveat list; read it before
  * adding a row.
  */
@@ -95,8 +97,16 @@ class ListPriceSeeder(
          * alone -- not from whoever happens to remember. Changing this string makes every row a
          * NEW row (it is part of the primary key), which is correct: a different provenance is
          * a different price claim, even at the same amount.
+         *
+         * The date is when the plan column was confirmed (2026-10-02), not the row's
+         * `effective_from` (2026-09-23, first capture). Migration V14 relabels rows seeded under
+         * [PREVIOUS_SOURCE], which wrongly said "flexible", so a database seeded before this
+         * change does not keep a second, mislabelled copy of the same price.
          */
-        const val SOURCE = "workspace.google.com/pricing.html:flexible-standard:EUR:2026-09-23"
+        const val SOURCE = "workspace.google.com/intl/en_ie/pricing.html:annual-commitment-standard:EUR:2026-10-02"
+
+        /** The wrong label the same three rows carried until 2026-10-02. Only V14 and its test use it. */
+        const val PREVIOUS_SOURCE = "workspace.google.com/pricing.html:flexible-standard:EUR:2026-09-23"
 
         internal fun parse(text: String): List<Row> =
             text.lineSequence()

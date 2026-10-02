@@ -5,6 +5,7 @@ import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
+import com.licencereclaim.savings.SavingsLabels
 import com.licencereclaim.savings.SavingsSummary
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -129,6 +130,16 @@ class ReportHtmlTest {
         val t = text(render(facts()))
         assertThat(t).contains("4,180.00*")
         assertThat(t).contains("* Estimated, in whole or in part, from Google's published list price")
+        // The fixture is FLEXIBLE: the annual-commitment list price understates their cost.
+        assertThat(t).contains(SavingsLabels.listPriceNote(PlanType.FLEXIBLE))
+    }
+
+    @Test
+    fun `the list-price note follows the declared plan`() {
+        val annual = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT))))
+        assertThat(annual).contains(SavingsLabels.listPriceNote(PlanType.ANNUAL_COMMITMENT)).doesNotContain("overstate")
+        val unknown = text(render(facts(summary(PlanType.UNKNOWN))))
+        assertThat(unknown).contains(SavingsLabels.listPriceNote(PlanType.UNKNOWN))
     }
 
     @Test

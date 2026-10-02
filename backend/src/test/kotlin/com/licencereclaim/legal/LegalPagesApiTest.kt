@@ -31,7 +31,7 @@ class LegalPagesApiTest : ApiTestBase() {
 
         assertThat(body).startsWith("<!DOCTYPE html>")
         assertThat(body).contains("<title>$title</title>", "<h1>$title</h1>")
-        assertThat(body).contains("href=\"/privacy\"", "href=\"/terms\"", "href=\"/support\"", "href=\"/\"")
+        assertThat(body).contains("href=\"/privacy\"", "href=\"/terms\"", "href=\"/support\"", "href=\"/dpa\"", "href=\"/\"")
         assertThat(body).doesNotContain("<!--")
     }
 

@@ -2,6 +2,8 @@
 DRAFT, not legal advice, and not reviewed by a lawyer. Every {{PLACEHOLDER}} is a business or
 legal decision that has not been made; see docs/legal/README.md. Product claims (read-only,
 estimates, provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
+§2 price wording and the §3 employee-information and works-council duty revised 2026-10-02
+after the pre-launch audit; see docs/legal/README.md.
 -->
 
 # Terms of Service
@@ -28,7 +30,7 @@ console.
   Where we hold no list price in that currency, the licence is shown as unpriced, never
   converted from another currency. Each figure in the app is labelled as measured, a list-price
   estimate, or declared by you. Your invoice may differ, for example because of discounts,
-  reseller pricing or an annual plan.
+  reseller pricing, or a payment plan other than the one the list price is published for.
 - **Whether you can save it.** On an annual or commitment plan, Google usually does not let you
   reduce licences before renewal, so a saving may only be realisable then. The app shows savings
   realisable now and at renewal separately. It depends on the plan type you tell it.
@@ -47,6 +49,11 @@ You agree to:
 - have a lawful basis to let us process your users' data as described in our [Privacy Policy](/privacy)
   and [Data Processing Agreement](/dpa), which form part of these
   terms;
+- inform your employees and other users about the analysis, as Art. 13 and 14 GDPR require of
+  you as controller;
+- obtain any consent or agreement your employees' representatives must give before you use the
+  service, for example a works council's co-determination under §87(1) No. 6 of the German Works
+  Constitution Act (BetrVG), since the service analyses how people use their accounts;
 - not attempt to access another customer's data, disrupt the service, or reverse-engineer it
   beyond what the law allows.
 

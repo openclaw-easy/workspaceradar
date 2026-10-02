@@ -9,7 +9,7 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features (migrations V2–V4), which were merged into `master` on 2026-09-27; a `growth-features` mention below is now on `master`. The privacy policy, terms, support and DPA drafts built from this inventory are in `docs/legal/`. Updated 2026-09-30 for the admin-declared billing currency (`3e4238a`) and the AWS stack in `infra/aws/template.yaml` (§2.1, §3, §4).*
+*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features (migrations V2–V4), which were merged into `master` on 2026-09-27; a `growth-features` mention below is now on `master`. The privacy policy, terms, support and DPA drafts built from this inventory are in `docs/legal/`. Updated 2026-09-30 for the admin-declared billing currency (`3e4238a`) and the AWS stack in `infra/aws/template.yaml` (§2.1, §3, §4). Updated 2026-10-02 after the pre-launch audit: `fields=`-restricted raw responses, `scan_job`, scan-failure logging, `logServerErrorDetail=false`, the change-email recipient cleared on reconnect, the database's network placement and the final-snapshot runbook.*
 
 ---
 
@@ -24,9 +24,9 @@ picker is the final word, so check it there before launch.
 
 | Scope | What it lets us read | Read-only? |
 |---|---|---|
-| `admin.directory.user.readonly` | The user list: email, org unit, suspension, creation and last sign-in time | **Yes** |
+| `admin.directory.user.readonly` | The user list, restricted with `fields=` to id, primary email, suspended, archived, org unit path, creation time and last sign-in time; no names, phones, addresses or other profile fields | **Yes** |
 | `admin.reports.usage.readonly` | Per-user usage reports: when each app was last used; and, for the Security screen, account facts (2-step verification, admin role count, third-party app count, password strength and length compliance, less secure app access) | **Yes** |
-| `admin.reports.audit.readonly` | The Gemini-in-Workspace-apps activity log: **when** each person used Gemini (event count, latest time). Never prompts or content. Only requested for a scan when someone holds a Gemini add-on. | **Yes** |
+| `admin.reports.audit.readonly` | The Gemini-in-Workspace-apps activity log: **when** each person used Gemini (event count, latest time). Never prompts or content, and the call is restricted with `fields=` so no IP address is returned or stored. The scope is requested from **every** domain at consent (`OAuthScopes.SENSITIVE`, optional to grant); the log is only **read** in a scan when someone holds a Gemini add-on. | **Yes** |
 | `apps.licensing` | Which licence (SKU) each user holds | **No. Google offers no read-only licensing scope.** Documented by Google as "read/write". |
 | `openid`, `email`, `profile` | The signing-in admin's identity | n/a |
 
@@ -53,7 +53,8 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `seat_activity` | Per user, per sampled date, per signal: **when they last used that app** | The dormancy evidence (Rule 2) |
 | `dormancy_verdict` | Per user: the verdict, days inactive, and the signal that decided it | The result |
 | `savings_line` | Per dormant user: the cost of their licence | The savings figure |
-| `scan_evidence` | **Raw Google API responses**, which contain everything above for every user in them | Rule 9: a figure traceable to the responses that produced it |
+| `scan_job` | None. Per scan: status, trigger, threshold, timestamps, sampled and fetched dates, seat and unpriced counts, committed spend; on failure `error_code` and `error_detail`, which holds only an exception class name and error code, never a message | The scan itself; every per-scan table hangs off it |
+| `scan_evidence` | **Raw Google API responses**. Each call asks Google for only what it uses: users (`fields=` id, primary email, suspended, archived, org unit path, creation time, last sign-in time), usage reports (`parameters=` the activity and account-security values used; each entry also names the user's email and Google profile id), licence assignments (user email, product, SKU) and Gemini activity (`fields=` restricted, no IP address). So it holds the personal data in `seat`, `seat_licence`, `seat_activity`, `seat_hygiene` and `ai_seat` for every user in them, and nothing broader | Rule 9: a figure traceable to the responses that produced it |
 | `ai_scan` | None. Whether the AI add-on listing and activity log were read, and the window | Show "could not check" as unknown, never as "none" |
 | `ai_seat` | Per Gemini add-on holder (keyed to `seat`): the add-on SKU, the verdict, **Gemini event count and last-used time**, when our scans first saw them hold the add-on, and the add-on's monthly price with its currency and provenance (repriced in the new currency when the admin changes it) | The AI seat view. Only counts and a timestamp are kept from the activity log; the per-event records are not stored outside `scan_evidence` |
 | `hygiene_scan` | None. Whether the account report was read, and its date | Show "could not check" as unknown |
@@ -62,7 +63,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 | `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The AI-or-template weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`) |
 | `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |
-| `tenant.digest_recipient` | **The email of the admin who switched change emails on**, and when (`digest_opted_in_at`). Null unless they did | Where change emails go (`docs/superpowers/specs/2026-09-28-change-digest-email-design.md`). Off by default; cleared by the switch or the email's unsubscribe link |
+| `tenant.digest_recipient` | **The email of the admin who switched change emails on**, and when (`digest_opted_in_at`). Null unless they did | Where change emails go (`docs/superpowers/specs/2026-09-28-change-digest-email-design.md`). Off by default; cleared by the switch, the email's unsubscribe link, or another admin reconnecting the domain |
 | `digest_outbox` | **The recipient's email**, and aggregate counts and money for one scan's change. Never a seat's name or email | The queued change email and whether it was delivered |
 
 The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`
@@ -95,7 +96,7 @@ Everything is in AWS `eu-west-1` (Ireland). **The stack is written but not yet d
 
 | Place | What customer data it holds | Protection and lifetime |
 |---|---|---|
-| RDS Postgres 16 (`Database`) | Everything in §2 | Private subnet, not publicly accessible, reachable only from the app's task. **Encrypted at rest** (`StorageEncrypted: true`, AWS-managed key). **Automated backups kept 7 days** (`BackupRetentionPeriod: 7`). `DeletionPolicy: Snapshot`: deleting or replacing the stack leaves a **final snapshot**, which is kept until someone deletes it by hand. `DeletionProtection: true` |
+| RDS Postgres 16 (`Database`) | Everything in §2 | In the subnets passed as `SubnetIds`, which the template describes as **public** subnets (the default VPC's are fine), but `PubliclyAccessible: false`, so it has no public address, and its security group (`DatabaseSecurityGroup`) accepts port 5432 only from the app's security group. **Encrypted at rest** (`StorageEncrypted: true`, AWS-managed key). **Automated backups kept 7 days** (`BackupRetentionPeriod: 7`). `DeletionPolicy: Snapshot`: deleting or replacing the stack leaves a **final snapshot**, which is kept until the operator deletes it; the runbook (`infra/aws/README.md`) tells the operator to delete it within 7 days. `DeletionProtection: true` |
 | Fargate task memory | Sessions (above), and a scan's data while it runs | Gone on restart or redeploy |
 | CloudWatch Logs `/licence-reclamation/app` | See below | **30 days** (`RetentionInDays: 30`) |
 | Secrets Manager | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `LR_TOKEN_KEY` (the key that encrypts refresh tokens) | Read only by the task's execution role. The GitHub deploy role cannot read any secret |
@@ -105,7 +106,10 @@ Everything is in AWS `eu-west-1` (Ireland). **The stack is written but not yet d
 **What the application logs contain** (every `log.*` call in `backend/src/main/kotlin`, checked
 2026-09-30): internal tenant ids and scan ids (random UUIDs), counts, Google's HTTP status and
 error reason, the missing scope names or OAuth error code on a refused connect, and exception
-class names and stack traces. **No call logs an email address, a domain name, a person's name or
+class names. A failed scan is logged with the exception type and its first stack frame only, no
+message (`ScanOrchestrator`). Other failures can still log an exception message and stack trace.
+The production database URL sets `logServerErrorDetail=false`, so a Postgres error message does
+not carry the row values that caused it. **No call logs an email address, a domain name, a person's name or
 any seat data**, and the HTTP client that carries the OAuth secret and refresh token is pinned
 below the level that logs bodies (`application.yml`). A failed change email is logged, and
 stored in `digest_outbox.last_error`, as the SES error code and HTTP status only, or the
@@ -130,7 +134,7 @@ An alarm topic (SNS) emails the operator's own address; alarms carry metric valu
 | `digest_outbox` | **30 days**, or sooner with its scan or on disconnect | `DigestSender.sweep`, `PRUNE_AFTER = 30 days`; `V13__change_digest.sql` foreign key `on delete cascade` to `scan_job` |
 | `tenant_sku_price_override` in a currency the tenant no longer uses | Deleted when the admin changes the billing currency | `SavingsRecomputeService.changeCurrency` |
 | **Database backups** (any of the above) | **Up to 7 days after it was deleted from the live database** | RDS automated backups, `BackupRetentionPeriod: 7` |
-| **Final snapshot** (only if the stack is ever deleted or the database replaced) | Until someone deletes it by hand | `DeletionPolicy` / `UpdateReplacePolicy: Snapshot` |
+| **Final snapshot** (only if the stack is ever deleted or the database replaced) | Until the operator deletes it: **within 7 days** per the runbook. A manual step, not enforced by code | `DeletionPolicy` / `UpdateReplacePolicy: Snapshot`; `infra/aws/README.md` |
 | Application logs | **30 days** | `LogGroup`, `RetentionInDays: 30` |
 | Sessions | 12 hours at most; 30 minutes idle; any restart | `SessionSupport.kt`; Spring Boot default |
 
@@ -145,7 +149,8 @@ live database only. The same rows stay in RDS's automated backups for **up to 7 
 nothing removes one tenant from a backup. They are overwritten as the backups age out. A restore
 from a backup would bring deleted tenants back, so a restore would have to re-run the
 deletions. Any erasure promise has to say "within 7 days from backups", not "at once
-everywhere". A final snapshot, if one is ever taken, has no expiry at all.
+everywhere". A final snapshot, if one is ever taken, has no automatic expiry; the legal drafts promise it is
+deleted within 7 days, which holds only if the operator follows the runbook.
 
 A failed revoke doesn't stop the deletion. The admin is told to remove the app's access in their
 Admin console themselves, because Google didn't confirm it.

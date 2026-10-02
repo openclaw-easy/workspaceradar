@@ -46,9 +46,15 @@ business customer needs one, because the app processes their employees' data on 
 5. **AWS contracting entity** (`{{AWS_CONTRACTING_ENTITY}}`; hosting itself is settled: AWS,
    `eu-west-1`), and any other sub-processor (`{{ANY_OTHER_SUBPROCESSOR}}`, `{{OTHERS or none}}`),
    for example a support mailbox provider. GitHub is not one: it receives no customer data.
-6. **Whether AI summaries and change emails are on at launch.** Keep or delete the Bedrock and
-   SES rows marked `{{KEEP_IF_…_ENABLED_AT_LAUNCH}}` in the privacy policy §6 and DPA Annex 3.
-   Both are off by default, and the AWS template grants the app neither permission yet.
+6. **Whether AI summaries and change emails are on at launch.** Both are **off at launch**
+   unless you decide otherwise: off by default, and the AWS template grants the app neither
+   permission yet. Every passage that describes one of them starts with a marker:
+   `{{KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH}}` or `{{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}}`.
+   For a feature that stays off, delete each marked row, paragraph or bullet; for one you turn
+   on, delete only the marker. Marked today: privacy policy §4 (change-email row and paragraph),
+   §6 (Bedrock and SES rows), §9 (AI summary paragraph); DPA Annex 1 (change-email row), Annex 2
+   (AI summary bullet), Annex 3 (Bedrock and SES rows). Find them with
+   `grep -n 'KEEP_IF_' docs/legal/*.md`.
 7. **Restore policy** (`{{RESTORE_POLICY}}`, privacy policy §5): what you commit to if a backup
    is ever restored after deletions. Also decide who may read logs and restore backups (DPA
    Annex 2).
@@ -56,6 +62,38 @@ business customer needs one, because the app processes their employees' data on 
    whether a **DPO** is needed.
 9. **Notice periods**, breach-notice hours and audit terms in the DPA.
 10. **Product name**: the pages say `{{PRODUCT_NAME}}` throughout.
+
+## Legal choices a lawyer must confirm (pre-launch audit, 2026-10-02)
+
+The audit found places where the drafts were inconsistent or incomplete. Where the fix was a
+legal choice, the most conservative consistent text was written. A lawyer must confirm each:
+
+1. **Controller split for administrators.** Privacy policy §2 and DPA Annex 1 now agree: the
+   administrator's **sign-in identity** (the sign-in email, held in the session and as the
+   connecting administrator in `oauth_credential`) is ours as controller; everything else about
+   administrators (their directory and usage data as users of the domain, who declared a price,
+   who receives change emails) is processed for the customer under the DPA. Confirm the split,
+   and the legal basis for the controller part (`{{LEGAL_BASIS}}`).
+2. **International transfers (DPA §10).** Says data is stored in Ireland, names the AWS DPA's
+   Standard Contractual Clauses and Amazon.com, Inc.'s EU-US Data Privacy Framework
+   certification as covering any transfer arising from AWS's US parent, and adds Art. 28(3)(a)'s
+   "including with regard to transfers" to DPA §2. Confirm against the AWS DPA actually signed
+   (`{{AWS_CONTRACTING_ENTITY}}`) and AWS's current DPF listing.
+3. **Return of data (DPA §8, Art. 28(3)(g)).** "Deletion or return at the Controller's choice",
+   where return is the CSV export of scan results (`api/ExportController.kt`) the Controller
+   downloads itself before disconnecting. Raw responses and history are not in it. Confirm that
+   satisfies "return".
+4. **Customer's duties to employees (Terms §3).** The customer must inform its users
+   (Art. 13/14 GDPR) and obtain any works-council or employee-representative agreement, with
+   §87(1) No. 6 BetrVG as the German example. Confirm the wording, and whether the terms should
+   also offer an information template.
+5. **Final snapshot (privacy policy §5, DPA §8 and Annex 1).** Promises any final snapshot
+   (taken if the database is deleted or replaced) is deleted within 7 days. This is a manual
+   operator step in the infra runbook, not code; it is only true if the runbook is followed,
+   and the runbook must cover database replacement as well as stack deletion.
+6. **Logs (privacy policy §4, DPA §8 and Annex 1).** Now say logs are "not designed to" contain
+   personal data, rather than promising they never do: some failures other than a failed scan
+   still log an exception message and stack trace.
 
 ## What still has to happen after that
 

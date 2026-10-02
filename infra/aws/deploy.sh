@@ -10,6 +10,9 @@
 #
 # Optional: VPC_ID and SUBNET_IDS (comma-separated, two or more public subnets in different
 # zones). Without them the account's default VPC and its subnets are used.
+# Optional: DB_SNAPSHOT_ID rebuilds the database from that snapshot, REPLACING the instance
+# (README, "Restoring the database"). Left unset, the stack keeps whatever it had.
+# Refuses a working tree with uncommitted changes unless ALLOW_DIRTY=1.
 #
 # Needs the bootstrap stack (bootstrap.yaml) first: it owns the image repository and the role
 # CloudFormation acts as. One-time setup is in README.md and is checked, not created, here.
@@ -51,32 +54,71 @@ echo "    VPC $VPC_ID, subnets $SUBNET_IDS"
 echo "==> Validating the template"
 "${AWS[@]}" cloudformation validate-template --template-body "file://$HERE/template.yaml" >/dev/null
 
+# A first create runs without database deletion protection: if it fails, its rollback can then
+# delete the new, empty database instead of leaving the stack stuck in ROLLBACK_FAILED. It is
+# switched on as soon as the create has succeeded (below).
+if stack_exists "$APP_STACK"; then
+  FIRST_CREATE=false
+  STATUS="$("${AWS[@]}" cloudformation describe-stacks --stack-name "$APP_STACK" --query "Stacks[0].StackStatus" --output text)"
+  case "$STATUS" in
+    ROLLBACK_COMPLETE|ROLLBACK_FAILED|DELETE_FAILED)
+      echo "Stack $APP_STACK is $STATUS, left by a failed first create (or delete). It cannot be updated, only deleted." >&2
+      echo "Read its events, then follow README.md, \"A failed first deploy\", and run this again." >&2
+      exit 1 ;;
+  esac
+  wait_until_stack_idle "$APP_STACK"
+else
+  FIRST_CREATE=true
+fi
+
 REPO_URI="$(stack_output "$BOOTSTRAP_STACK" ImageRepositoryUri)"
 EXECUTION_ROLE="$(stack_output "$BOOTSTRAP_STACK" CloudFormationExecutionRoleArn)"
 ROLE_BOUNDARY="$(stack_output "$BOOTSTRAP_STACK" AppRoleBoundaryArn)"
 TAG="$(commit_tag)"
 push_image "$REPO_URI" "$TAG"
 
-echo "==> Creating/updating stack $APP_STACK (the database takes ~10 minutes the first time)"
-# --role-arn: the stack remembers it, so the Deploy workflow's updates run as the same role.
-"${AWS[@]}" cloudformation deploy \
-  --stack-name "$APP_STACK" \
-  --template-file "$HERE/template.yaml" \
-  --role-arn "$EXECUTION_ROLE" \
-  --capabilities CAPABILITY_IAM \
-  --tags "$STACK_TAGS" \
-  --no-fail-on-empty-changeset \
-  --parameter-overrides \
-    DomainName="$DOMAIN_NAME" \
-    CertificateArn="$CERTIFICATE_ARN" \
-    ImageUri="$REPO_URI:$TAG" \
-    VpcId="$VPC_ID" \
-    SubnetIds="$SUBNET_IDS" \
-    AppSecretArn="$APP_SECRET_ARN" \
-    AlarmEmail="$ALARM_EMAIL" \
-    PermissionsBoundaryArn="$ROLE_BOUNDARY"
+SNAPSHOT_OVERRIDE=()
+if [[ -n "${DB_SNAPSHOT_ID:-}" ]]; then
+  echo "==> DB_SNAPSHOT_ID is set: the database will be REPLACED by a restore of $DB_SNAPSHOT_ID"
+  SNAPSHOT_OVERRIDE=(DatabaseSnapshotIdentifier="$DB_SNAPSHOT_ID")
+fi
 
-wait_for_service
+deploy_stack() { # <database deletion protection: true|false>
+  # --role-arn: the stack remembers it, so the Deploy workflow's updates run as the same role.
+  "${AWS[@]}" cloudformation deploy \
+    --stack-name "$APP_STACK" \
+    --template-file "$HERE/template.yaml" \
+    --role-arn "$EXECUTION_ROLE" \
+    --capabilities CAPABILITY_IAM \
+    --tags "$STACK_TAGS" \
+    --no-fail-on-empty-changeset \
+    --parameter-overrides \
+      DomainName="$DOMAIN_NAME" \
+      CertificateArn="$CERTIFICATE_ARN" \
+      ImageUri="$REPO_URI:$TAG" \
+      VpcId="$VPC_ID" \
+      SubnetIds="$SUBNET_IDS" \
+      AppSecretArn="$APP_SECRET_ARN" \
+      AlarmEmail="$ALARM_EMAIL" \
+      PermissionsBoundaryArn="$ROLE_BOUNDARY" \
+      DatabaseDeletionProtection="$1" \
+      ${SNAPSHOT_OVERRIDE[@]+"${SNAPSHOT_OVERRIDE[@]}"}
+}
+
+if [[ "$FIRST_CREATE" == true ]]; then
+  echo "==> Creating stack $APP_STACK (the database takes ~10 minutes; deletion protection off until it succeeds)"
+  deploy_stack false
+  wait_for_service
+  echo "==> Turning on database deletion protection"
+  deploy_stack true || {
+    echo "The stack is up, but deletion protection is still OFF. Run this script again to turn it on." >&2
+    exit 1
+  }
+else
+  echo "==> Updating stack $APP_STACK"
+  deploy_stack true
+  wait_for_service
+fi
 
 echo
 echo "Deployed $REPO_URI:$TAG"

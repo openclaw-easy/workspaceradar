@@ -30,7 +30,9 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
   5. Tag `v0.1.0`. The Deploy workflow must end with the smoke test `UP`.
   6. The two live proofs from `docs/superpowers/plans/2026-09-30-ci-cd.md` Task 4: a deploy from a
      non-release branch is refused, and a rollback to an earlier tag redeploys without rebuilding.
-  7. Connect a Workspace trial domain. Nothing has run against real Google yet.
+  7. Connect a Workspace trial domain. Nothing has run against real Google yet. The Google
+     Cloud, consent screen and Marketplace SDK steps, and the first-connect checklist, are in
+     [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md). Set the consent screen to "In production" first.
 - **Still needs a person:** Google's Flexible-plan EUR prices read off the pricing page (the seeded
   ones were confirmed on 2026-10-02 to be the annual-commitment rates; flexible is JS-rendered and
   was not machine-readable), and the legal

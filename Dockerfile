@@ -39,6 +39,9 @@ RUN groupadd --system app && useradd --system --gid app --home /app app
 COPY --from=backend /app.jar /app/app.jar
 USER app
 EXPOSE 8080
-# Container memory, not host memory, sizes the heap.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+# Container memory, not host memory, sizes the heap. 65%, not 75%: in the 1024 MB task that
+# leaves ~360 MB, not ~256 MB, for what lives outside the heap (metaspace, thread stacks, code
+# cache, direct buffers, GC structures), which otherwise gets the task OOM-killed by Fargate
+# with no Java OutOfMemoryError to log.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError"
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

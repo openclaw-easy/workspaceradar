@@ -1,0 +1,123 @@
+# Google Cloud and Marketplace setup
+
+The Google side of a launch, in order. The AWS side is [`infra/aws/README.md`](../infra/aws/README.md).
+`app.example.com` stands for the product domain throughout.
+
+**Nothing here has been done yet (2026-10-03).** No live OAuth round trip has ever run.
+
+## 1. The Google Cloud project
+
+1. In the project that owns the OAuth client, enable three APIs (APIs & Services → Library):
+   - **Admin SDK API** (`admin.googleapis.com`): Directory and Reports.
+   - **Enterprise License Manager API** (`licensing.googleapis.com`).
+   - **Google Workspace Marketplace SDK** (`appsmarket-component.googleapis.com`).
+
+   Docs: <https://support.google.com/googleapi/answer/6158841>,
+   <https://developers.google.com/workspace/marketplace/enable-configure-sdk>.
+
+## 2. The OAuth consent screen
+
+Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
+<https://developers.google.com/workspace/guides/configure-oauth-consent>.
+
+1. **Audience: External.** Customers are other Workspace domains.
+2. **Branding:** the app name, a support email, and on the product domain:
+   - home page `https://app.example.com/`
+   - privacy policy `https://app.example.com/privacy`
+   - terms of service `https://app.example.com/terms`
+
+   The legal pages are served as drafts until `docs/legal/README.md`'s placeholders are filled.
+   Google reviews those pages, so fill them first.
+3. **Authorized domain:** `example.com`, verified in Google Search Console by the same Google
+   account that owns the project (<https://support.google.com/webmasters/answer/9008080>).
+4. **Data access (scopes):** add exactly the seven scopes the code requests, copied from
+   `backend/src/main/kotlin/com/licencereclaim/auth/OAuthScopes.kt`:
+   ```
+   https://www.googleapis.com/auth/admin.directory.user.readonly
+   https://www.googleapis.com/auth/admin.reports.usage.readonly
+   https://www.googleapis.com/auth/admin.reports.audit.readonly
+   https://www.googleapis.com/auth/apps.licensing
+   openid
+   email
+   profile
+   ```
+   The console may list `email` and `profile` by their long names
+   (`https://www.googleapis.com/auth/userinfo.email`, `.../userinfo.profile`). They are the same
+   scopes, and the code accepts both forms.
+   **Still pending:** confirm here that `admin.reports.audit.readonly` shows as *sensitive*, not
+   *restricted* ([`STATUS.md`](STATUS.md) §7). If it is restricted, CLAUDE.md Rule 1 applies:
+   drop it before submitting.
+5. **Credentials:** the OAuth client (Web application) gets the authorized redirect URI
+   `https://app.example.com/oauth2/callback`. Its ID and secret go in the app secret
+   (`infra/aws/README.md`, one-time setup step 4).
+6. **Publishing status: "In production", BEFORE onboarding anyone, including the trial
+   domain.** In "Testing", refresh tokens expire after 7 days
+   (<https://developers.google.com/identity/protocols/oauth2#expiration>, "Refresh token
+   expiration"). Every connected domain's weekly rescan would then fail with `AUTH_FAILED`, and
+   its admin would have to connect again.
+7. **Verification.** Until the app is verified, Google shows an "unverified app" warning on the
+   consent screen, and the app is capped at 100 users
+   (<https://support.google.com/cloud/answer/7454865>). Submitting needs
+   (<https://support.google.com/cloud/answer/13463073>):
+   - a demo video showing the consent screen, with the client ID visible, and then each scope in
+     use in the app;
+   - a written justification for every sensitive scope: what feature uses it, and why a
+     narrower scope would not do. `apps.licensing` is Google's only licensing scope; the code
+     never calls a write endpoint (`ArchitectureTest`).
+
+## 3. The Marketplace SDK
+
+Console → Google Workspace Marketplace SDK → App configuration. Docs:
+<https://developers.google.com/workspace/marketplace/enable-configure-sdk>.
+
+1. **App visibility: decide before saving.** Google: *"Once you choose a visibility option and
+   save the App Configuration page, you can't change your selection later."* The product needs
+   **Public**.
+2. **Installation settings: Admin Only Install.** The scopes read the whole domain, so only an
+   admin can grant them.
+3. **App integration: Web app**, with Universal Navigation URL `https://app.example.com/`.
+4. **OAuth scopes:** the same seven as step 2.4, identically. A scope list that differs from
+   the consent screen's is a review failure.
+5. **Developer information**, then the store listing. The listing also needs the terms, privacy
+   and support URLs (`/terms`, `/privacy`, `/support`).
+
+## 4. First live connect checklist (the trial domain)
+
+Do this with a Workspace trial domain, after the stack is deployed and step 2.6 is done. Keep
+every raw response you look at (item 5): CLAUDE.md Rule 9.
+
+1. **A full connect works.** From `https://app.example.com/`, connect as the trial domain's super
+   admin, accept the consent screen, and land on the dashboard with a first scan. Check the log
+   for `AUTH_FAILED` or a partial-scope warning.
+2. **Every usage parameter name is accepted.** The scan asks the Reports API for all of these in
+   one request (`ActivitySignalMapper.DEFAULT_SIGNALS`), and one name Google rejects fails the
+   whole request with a 400:
+   ```
+   accounts:last_login_time        (also the probe, HttpGoogleWorkspaceClient PROBE_PARAMETER)
+   gmail:timestamp_last_interaction
+   gmail:num_emails_sent
+   gmail:num_emails_received
+   drive:timestamp_last_active_usage
+   drive:num_items_created
+   chat:num_28day_conversations_read
+   chat:num_28day_messages_and_reactions_sent
+   ```
+   Request each one **on its own**, once, with the admin's token, using
+   [`userUsageReport.get`](https://developers.google.com/workspace/admin/reports/v1/reference/userUsageReport/get)
+   (`/admin/reports/v1/usage/users/all/dates/<a date 3-4 days ago>?parameters=<name>&maxResults=5`).
+   **`accounts:last_login_time` is the one most at risk.** Google's docs contradict themselves:
+   the Accounts parameter page
+   ([users-accounts](https://developers.google.com/workspace/admin/reports/v1/reference/usage-ref-appendix-a/users-accounts),
+   read 2026-10-03) lists `timestamp_last_login` and no `last_login_time`, while other pages use
+   `last_login_time`. Whichever name answers, the code must use that one.
+3. **SSO logins.** On a domain that signs in through Okta or Entra, users may never have a Google
+   login, so they have no login signal and can be judged dormant on mail and Drive alone. Ask for
+   `accounts:last_sso_time` and `accounts:timestamp_last_sso` (the name on the page above) the
+   same way. Whichever exists is a candidate signal to add; until then, say so to SSO customers.
+4. **Licences not read today.** Only the `Google-Apps` product (every Workspace edition) and the
+   Gemini add-ons (`101047`, `101068`) are read. **Archived User (`101034`) and Google Voice
+   (`101033`) licences are not**, so their cost is in no figure. Note whether the trial domain has
+   any (Licensing API, `product/<id>/users`), to decide whether they are worth adding.
+5. **Keep the evidence.** Save the raw JSON of each response above, with date, request URL and
+   the trial domain's name, under a private folder outside the repository (it names real users).
+   It is the proof of which names work, and the baseline if Google changes them.

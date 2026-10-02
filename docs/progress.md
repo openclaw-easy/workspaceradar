@@ -5,6 +5,118 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-02/03: second pre-launch audit, and its fixes
+
+Six read-only reviewers covered:
+- security;
+- the AWS deploy against the real account;
+- Google API correctness against Google's docs;
+- figures and product rules;
+- privacy and legal consistency;
+- the frontend first-run experience.
+
+Each finding was checked in the code before it was fixed. Five fixers then worked in parallel,
+each in its own git worktree, and their branches were merged into `master`.
+
+**Blockers found and fixed**
+- **Every real connect would have been refused** (`3a7924d`). Google's token response names
+  `email` and `profile` as `…/auth/userinfo.email` and `…/auth/userinfo.profile`, and the
+  granted-scope check compared literally, so every grant looked partial. The test fixture echoed
+  the request back, which hid it. Granted scopes are now normalised, and the fixture answers the
+  way Google does.
+- **The seeded prices are annual-commitment rates** (`04576bf`). On 2026-10-02,
+  workspace.google.com/intl/en_ie/pricing.html showed 6.80 / 13.60 / 21.10 EUR with the
+  "Annual" toggle on. The code, provenance and copy called them flexible rates.
+  - Provenance, the CSV, the PDF, the digest, the renewal plan and the dashboard legend now say
+    "annual-commitment list price".
+  - A Flexible tenant is told the real amounts are likely higher. No flexible price was
+    invented.
+  - V14 is a data-only migration that relabels already-seeded rows.
+  - Flexible EUR rates still need a person to read them off the page.
+- **Stale spend after repricing** (`24c1dd7`). After a currency or price change, the dashboard
+  showed the old spend under the new currency. The scan status is now fetched again after any
+  repricing save.
+- **Stored raw responses held more personal data than the privacy policy said.** The Directory
+  call used `projection=full`, and Gemini activity kept IP addresses. *Fix in progress in the
+  backend batch (below).*
+- **A missing newest usage report could count returning users as dormant and price them.**
+  *Fix in progress in the backend batch.*
+
+**Important findings, fixed**
+- **Legal drafts** (`b5a89a4`):
+  - the Gemini scope wording;
+  - which fields the raw responses hold;
+  - the controller/processor split for administrator data;
+  - logs and database errors;
+  - the final-snapshot promise;
+  - the AWS transfer safeguards;
+  - Art. 28(3)(a) and (g);
+  - the customer's duty to inform employees (works council);
+  - `KEEP_IF` markers around AI and change emails, which are off at launch;
+  - the subnet wording;
+  - a DPA link on every legal page.
+
+  New lawyer-check notes are in `docs/legal/README.md`.
+- **Frontend** (`24c1dd7`):
+  - AUTH_FAILED offers "Connect Google Workspace", and an abandoned or timed-out scan offers
+    "Start a new scan";
+  - a 429 says when to try again;
+  - the Connect error banners pass contrast;
+  - a Meet/Calendar caveat sits under "Dormant seats";
+  - an unknown SKU id gets its own message.
+- **Infra** (`95cea55`):
+  - database deletion protection is off for the first create and on afterwards, so a failed
+    first deploy can be cleaned up;
+  - a stuck stack is refused with recovery steps;
+  - restore runbook and `DatabaseSnapshotIdentifier`;
+  - the final snapshot must be deleted within 7 days;
+  - secrets go through a `chmod 600` file, never the command line;
+  - dirty trees are refused unless `ALLOW_DIRTY=1`;
+  - `MaxRAMPercentage=65`;
+  - `logServerErrorDetail=false`;
+  - OK actions on two alarms.
+- **Google setup:** new [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md) covers:
+  - the APIs to enable;
+  - the consent screen, which must be set to **"In production" before onboarding anyone**,
+    because in Testing, refresh tokens expire after 7 days and the weekly rescan fails;
+  - the 7 scopes, listed identically in the Marketplace SDK;
+  - verification and the 100-user cap;
+  - the first live connect checklist.
+
+**Backend batch, in progress** at the time of writing (pre-auth sessions, data minimisation,
+callback robustness, digest recipient, scan error detail, the snapshot-missing dormancy rule).
+STATUS §0 will show it as merged once it is.
+
+**Checked and found sound**
+- tenant isolation on every endpoint and query;
+- super-admin-only connect;
+- PKCE and state;
+- cookie flags and same-origin writes;
+- SQL, HTML, CSV and PDF escaping;
+- no mutating Google call (Rule 8);
+- integer money math;
+- no currency conversion;
+- dormancy never decided by last-login alone;
+- the frontend/backend contract;
+- the AWS account's quotas, VPC, RDS version and absence of name collisions;
+- the IAM fence;
+- the TLS policy.
+
+**Open, needs a decision or a live check (not fixed)**
+- **`accounts:last_login_time` vs `timestamp_last_login`.** Google's reference lists only the
+  latter, while the usage guide and GAM use the former. One bad name fails every scan with a
+  400. Test it first on the trial domain (GOOGLE-SETUP checklist (b)).
+- **SSO-only users** (Okta/Entra) have no login signal and may look dormant. Adding
+  `accounts:last_sso_time` waits on that same live check.
+- **Every tenant defaults to EUR.** A US tenant that never opens Settings sees EUR list
+  prices. Prompting for the billing currency is a product decision.
+- **Unpriced (Enterprise/Frontline) admins** must type SKU ids by hand. **A failed rescan hides
+  the last good result.** Both are larger frontend changes, deferred.
+- **Spring Boot 3.3.5 is out of OSS support.** Moving to 3.5.x is recommended, but not on
+  launch weekend.
+- **Archived User (101034) and Voice (101033) licences are not read.**
+- **The `profile` scope is unused** and could be dropped.
+
 ## 2026-10-02: the app serves its legal pages
 
 Google requires a privacy policy, terms and support URL before it verifies the OAuth consent

@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-10-01 · **Next session starts at:** §0 Tomorrow, in order
+**Last worked:** 2026-10-03 · **Next session starts at:** §0 Tomorrow, in order
 **State:** `master` holds the V1, the MUI frontend, the four growth features, AI insights
 Phase 1, the savings PDF and change digest, the 2026-09-30 pre-launch audit fixes, billing
 currency, the `Dockerfile`, the `infra/aws/` stack and the CI/CD work (`.github/`,
@@ -16,7 +16,11 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
 are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
 
-- **Tests:** backend **723**, frontend **371**, both green with the 80% coverage gates.
+- **Tests:** backend **734**, frontend **406** (2026-10-03, before the backend audit batch is
+  merged), both green with the 80% coverage gates.
+- **Second pre-launch audit, 2026-10-02/03:** findings, fixes and what's still open are in
+  `progress.md` under that date. Before connecting a real domain, read the open items there,
+  especially the Reports parameter-name check in `GOOGLE-SETUP.md`.
 - **The weekend, in order** (the steps are in `infra/aws/README.md`):
   1. ~~**GitHub Actions is blocked on this account.**~~ **Done 2026-10-01:** the monthly minutes
      reset, and CI on `master` (27de9a1, run 36780884534) passed all four jobs: backend,

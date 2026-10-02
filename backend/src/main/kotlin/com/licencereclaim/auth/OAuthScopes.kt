@@ -33,4 +33,16 @@ internal object OAuthScopes {
      * optional feature (CLAUDE.md Rule 4).
      */
     val OPTIONAL: Set<String> get() = setOf(GEMINI_AUDIT)
+
+    /**
+     * Google's token response names `email` and `profile` by their long forms, so a granted
+     * scope is compared after mapping those back to the names we request. Without this every
+     * real connect looked partial (pre-launch audit 2026-10-02).
+     */
+    private val GRANTED_ALIASES = mapOf(
+        "https://www.googleapis.com/auth/userinfo.email" to "email",
+        "https://www.googleapis.com/auth/userinfo.profile" to "profile",
+    )
+
+    fun normaliseGranted(granted: Collection<String>): Set<String> = granted.map { GRANTED_ALIASES[it] ?: it }.toSet()
 }

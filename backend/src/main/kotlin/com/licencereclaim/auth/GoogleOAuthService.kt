@@ -165,7 +165,7 @@ class GoogleOAuthService(
             // is most likely to decline ("see all your users"). Checking here, before that call,
             // is what lets a partial grant surface as a clear message rather than as a 403 from
             // deep inside the resolver -- see PartialScopeGrantException's KDoc.
-            val missingScopes = SCOPES.toSet() - OAuthScopes.OPTIONAL - grantedScopes.toSet()
+            val missingScopes = SCOPES.toSet() - OAuthScopes.OPTIONAL - OAuthScopes.normaliseGranted(grantedScopes)
             if (missingScopes.isNotEmpty()) throw PartialScopeGrantException(missingScopes)
 
             // Every Workspace account carries `hd`; a consumer (@gmail.com) account never does,

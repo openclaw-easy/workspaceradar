@@ -116,7 +116,8 @@ class GoogleOAuthServiceTest {
         // ?customerId= on live Directory/Licensing calls, which reject a domain there.
         assertThat(token.googleCustomerId).isEqualTo("C01234567")
         assertThat(token.googleCustomerId).isNotEqualTo(token.primaryDomain)
-        assertThat(token.grantedScopes).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES)
+        // Stored as Google granted them; compared with what we requested only after normalising.
+        assertThat(OAuthScopes.normaliseGranted(token.grantedScopes)).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES)
 
         val tokenRequest = server.takeRequest()
         assertThat(tokenRequest.method).isEqualTo("POST")
@@ -284,6 +285,36 @@ class GoogleOAuthServiceTest {
 
         assertThat(token.googleCustomerId).isEqualTo("C01234567")
         assertThat(token.grantedScopes).doesNotContain("https://www.googleapis.com/auth/admin.reports.audit.readonly")
+    }
+
+    /**
+     * Pre-launch audit 2026-10-02, blocker: Google's token response reports `email` and `profile`
+     * by their long names, so comparing the requested short names literally refused every real
+     * connect as `partial_scopes`. The fixture used to echo the request back, which hid it.
+     */
+    @Test
+    fun `Google naming email and profile by their full URLs is a complete grant`() {
+        val asGoogleReportsIt = GoogleOAuthService.SCOPES.joinToString(" ") {
+            when (it) {
+                "email" -> "https://www.googleapis.com/auth/userinfo.email"
+                "profile" -> "https://www.googleapis.com/auth/userinfo.profile"
+                else -> it
+            }
+        }
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = asGoogleReportsIt)))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(directoryUserBody("C01234567")))
+
+        assertThat(service().exchange("auth-code-xyz", "verifier-123").googleCustomerId).isEqualTo("C01234567")
+    }
+
+    @Test
+    fun `a grant without the email permission in either spelling is still partial`() {
+        val withoutEmail = GoogleOAuthService.SCOPES.filterNot { it == "email" }.joinToString(" ")
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(scope = withoutEmail)))
+        server.enqueue(MockResponse().setResponseCode(200)) // the revoke of the refused grant
+
+        assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
+            .isInstanceOf(PartialScopeGrantException::class.java)
     }
 
     @Test

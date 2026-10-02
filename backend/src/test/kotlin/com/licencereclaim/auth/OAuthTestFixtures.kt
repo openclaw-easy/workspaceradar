@@ -24,7 +24,14 @@ internal object OAuthTestFixtures {
         accessToken: String = "ya29.access-token-value",
         refreshToken: String? = "1//refresh-token-value",
         idToken: String = fakeIdToken("admin@example.com", "example.com"),
-        scope: String = GoogleOAuthService.SCOPES.joinToString(" "),
+        // As Google really reports it: `email` and `profile` come back by their long names.
+        scope: String = GoogleOAuthService.SCOPES.joinToString(" ") {
+            when (it) {
+                "email" -> "https://www.googleapis.com/auth/userinfo.email"
+                "profile" -> "https://www.googleapis.com/auth/userinfo.profile"
+                else -> it
+            }
+        },
     ): String {
         val refreshField = if (refreshToken != null) """"refresh_token":"$refreshToken",""" else ""
         return """{"access_token":"$accessToken",$refreshField"id_token":"$idToken",""" +

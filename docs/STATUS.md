@@ -16,7 +16,7 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
 are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
 
-- **Tests:** backend **711**, frontend **370**, both green with the 80% coverage gates.
+- **Tests:** backend **723**, frontend **371**, both green with the 80% coverage gates.
 - **The weekend, in order** (the steps are in `infra/aws/README.md`):
   1. ~~**GitHub Actions is blocked on this account.**~~ **Done 2026-10-01:** the monthly minutes
      reset, and CI on `master` (27de9a1, run 36780884534) passed all four jobs: backend,
@@ -32,7 +32,9 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
      non-release branch is refused, and a rollback to an earlier tag redeploys without rebuilding.
   7. Connect a Workspace trial domain. Nothing has run against real Google yet.
 - **Still needs a person:** the Flexible-plan EUR prices checked on Google's page, and the legal
-  details for the Privacy, Terms and Support pages (§7).
+  details for the Privacy, Terms and Support pages (§7). Since 2026-10-02 the app serves those
+  pages from `docs/legal/` at `/privacy`, `/terms`, `/support` and `/dpa`, as drafts (banner plus
+  `noindex`) until every placeholder is filled (`docs/legal/README.md`).
 - **No code work is needed for launch (2026-10-01).** Every remaining launch step needs an account
   or a person. What's left in code is optional: the deferred minors in §7a, and two Dependabot
   pull requests (Spring Boot 3.3.5 → 4.1.1, mockito-kotlin 5 → 6). Both are major upgrades, so

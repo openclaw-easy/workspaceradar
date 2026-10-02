@@ -18,6 +18,11 @@ export default defineConfig({
       '/oauth2': 'http://localhost:8080',
       // The change email's unsubscribe pages are served by the backend, not the SPA.
       '/digest': 'http://localhost:8080',
+      // So are the legal pages (LegalController), rendered from docs/legal/.
+      '/privacy': 'http://localhost:8080',
+      '/terms': 'http://localhost:8080',
+      '/support': 'http://localhost:8080',
+      '/dpa': 'http://localhost:8080',
     },
   },
   test: {

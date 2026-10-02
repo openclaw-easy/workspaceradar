@@ -13,7 +13,7 @@
  * the mock now routes by URL so the scan-creation POST gets a real `ScanCreatedDto`, and the
  * assertion is POSITIVE -- a real, working Dashboard element -- not an absence.
  */
-import { act, fireEvent, render, screen, waitFor } from "./test/render";
+import { act, fireEvent, render, screen, waitFor, within } from "./test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -135,6 +135,10 @@ describe("App", () => {
     expect(await screen.findByRole("columnheader", { name: "USD" })).toBeVisible();
     expect(await screen.findByText("2,500.00")).toBeVisible();
     expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+    // A signed-in admin can still reach the privacy policy and support from every view.
+    const legal = screen.getByRole("navigation", { name: "Legal" });
+    expect(within(legal).getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
+    expect(within(legal).getByRole("link", { name: "Support" })).toHaveAttribute("href", "/support");
   });
 
   it("attaches to the scan already running when starting one is refused as in progress", async () => {

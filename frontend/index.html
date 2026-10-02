@@ -48,6 +48,8 @@
       .static-landing .connect__action { display: inline-block; margin: 8px 0 24px; padding: 12px 24px;
         border-radius: 10px; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff;
         font-weight: 600; text-decoration: none; }
+      .static-landing .legal-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 40px; font-size: 0.875rem; }
+      .static-landing .legal-links a { color: #475569; }
     </style>
 
     <!-- IBM Plex is self-hosted (src/styles/fonts.css, files in public/fonts/). It used to load
@@ -127,6 +129,12 @@
           We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
           removing a licence is something you do in the Admin console, never here.
         </p>
+
+        <nav class="legal-links" aria-label="Legal">
+          <a href="/privacy">Privacy policy</a>
+          <a href="/terms">Terms of service</a>
+          <a href="/support">Support</a>
+        </nav>
       </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>

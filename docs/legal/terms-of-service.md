@@ -44,8 +44,8 @@ Removing a licence can affect a person's access to their data.
 You agree to:
 
 - connect only a domain you are authorised to administer;
-- have a lawful basis to let us process your users' data as described in our Privacy Policy
-  ({{PRIVACY_POLICY_URL}}) and Data Processing Agreement ({{DPA_URL}}), which form part of these
+- have a lawful basis to let us process your users' data as described in our [Privacy Policy](/privacy)
+  and [Data Processing Agreement](/dpa), which form part of these
   terms;
 - not attempt to access another customer's data, disrupt the service, or reverse-engineer it
   beyond what the law allows.

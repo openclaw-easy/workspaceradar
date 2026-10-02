@@ -27,8 +27,8 @@ domain, what we keep, for how long, and who sees it.
   signing in with Google. We decide why we use it, so for this data **we are the controller**.
 - **Data about the people in your Workspace domain.** This is their directory details and usage
   timestamps (section 3). Your organisation decides to have it analysed, so **your organisation
-  is the controller and we process it on your organisation's behalf**, under our Data Processing
-  Agreement ({{DPA_URL}}).
+  is the controller and we process it on your organisation's behalf**, under our [Data Processing
+  Agreement](/dpa).
 
 ## 3. What we read from Google
 

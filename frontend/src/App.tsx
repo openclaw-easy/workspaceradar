@@ -25,6 +25,7 @@ import { fetchJson, scanJobFrom } from "./api/client";
 import type { ScanCreatedDto, SessionDto } from "./api/types";
 import { useScanPoll } from "./hooks/useScanPoll";
 import Connect from "./screens/Connect";
+import LegalLinks from "./screens/LegalLinks";
 import { DisconnectedNotice } from "./screens/DisconnectSection";
 import type { SeatsFilterValue } from "./screens/Seats";
 
@@ -402,6 +403,9 @@ function App() {
           </Suspense>
         </Container>
       </Box>
+      <Container component="footer" maxWidth="lg">
+        <LegalLinks />
+      </Container>
     </>
   );
 }

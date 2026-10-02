@@ -54,6 +54,19 @@ describe("the static landing copy in index.html", () => {
     expect(htmlHref).toBe(reactHref);
   });
 
+  it("links the legal pages exactly as the Connect screen does (Google checks the homepage for them)", () => {
+    const { container } = render(<Connect />);
+    const links = (root: ParentNode) =>
+      [...root.querySelectorAll('nav[aria-label="Legal"] a')].map((a) => [a.getAttribute("href"), a.textContent?.trim()]);
+
+    expect(links(container)).toEqual([
+      ["/privacy", "Privacy policy"],
+      ["/terms", "Terms of service"],
+      ["/support", "Support"],
+    ]);
+    expect(links(staticLanding())).toEqual(links(container));
+  });
+
   it("captures nothing -- no form, no input (zero-friction onboarding, CLAUDE.md rule 4)", () => {
     expect(staticLanding().querySelector("form, input, textarea, select")).toBeNull();
   });

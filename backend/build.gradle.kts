@@ -46,6 +46,10 @@ dependencies {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
     implementation("software.amazon.awssdk:url-connection-client")
+    // Legal pages (/privacy, /terms, /support, /dpa): docs/legal/*.md rendered to HTML at startup.
+    // Raw HTML in the markdown is escaped and link URLs are sanitised (LegalPages).
+    implementation("org.commonmark:commonmark:0.30.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.30.0")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.assertj:assertj-core:3.26.3")
@@ -168,5 +172,18 @@ tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
     if (!skipFrontend) {
         dependsOn(copyFrontend)
         classpath += files(layout.buildDirectory.dir("frontend-static"))
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The legal pages are written once, in docs/legal/, and served from the jar (LegalPages). The
+// Dockerfile copies docs/legal next to backend/ for the same reason. README.md there is notes
+// for the operator, not a page.
+// ---------------------------------------------------------------------------------------
+tasks.named<ProcessResources>("processResources") {
+    from(rootProject.layout.projectDirectory.dir("../docs/legal")) {
+        include("*.md")
+        exclude("README.md")
+        into("legal")
     }
 }

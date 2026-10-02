@@ -24,11 +24,14 @@ COPY backend/gradlew backend/settings.gradle.kts backend/build.gradle.kts ./
 COPY backend/gradle ./gradle
 RUN ./gradlew --no-daemon -q dependencies > /dev/null
 COPY backend/src ./src
+# The legal pages are rendered from docs/legal, which processResources copies in as ../docs/legal.
+COPY docs/legal /src/docs/legal
 COPY --from=frontend /src/frontend/dist /src/frontend/dist
 # The bundle is already built above: skip the npm step, keep the copy into the jar.
 RUN ./gradlew --no-daemon bootJar -x buildFrontend \
  && find build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /app.jar \; \
- && jar tf /app.jar | grep -q '^BOOT-INF/classes/static/index.html$'
+ && jar tf /app.jar | grep -q '^BOOT-INF/classes/static/index.html$' \
+ && jar tf /app.jar | grep -q '^BOOT-INF/classes/legal/privacy-policy.md$'
 
 # ---- 3. runtime ----------------------------------------------------------------------------
 FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre

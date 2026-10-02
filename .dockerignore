@@ -10,5 +10,7 @@
 .superpowers
 .vscode
 docs
+# ...except the legal pages, which the jar serves (backend/build.gradle.kts, LegalController).
+!docs/legal
 infra
 **/.DS_Store

@@ -57,6 +57,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useState, type ReactNode } from "react";
+import LegalLinks from "./LegalLinks";
 
 const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <InsightsRoundedIcon />, text: "Dormancy judged by real Workspace activity, not last sign-in" },
@@ -280,6 +281,7 @@ function Connect(): ReactNode {
             </Card>
           </Grid>
         </Grid>
+        <LegalLinks />
       </Container>
     </Box>
   );

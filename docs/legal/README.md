@@ -61,5 +61,16 @@ business customer needs one, because the app processes their employees' data on 
 
 - A lawyer's review before publishing. It's cheap for a fixed-scope review of four short
   documents. Rule 7 says no legal spend before the first customer, so decide when.
-- Publish them as static pages on the product domain, and link them from the app's footer and
-  from `frontend/index.html`.
+- ~~Publish them as static pages and link them from the app.~~ **Built 2026-10-02.** The app
+  serves these files itself, at `/privacy`, `/terms`, `/support` and `/dpa` (`LegalController`).
+  This directory is the only copy: edit a file here, and the next build serves it. The Connect
+  screen, the signed-in app and the static `frontend/index.html` all link Privacy, Terms and
+  Support.
+  - **While any `{{PLACEHOLDER}}` is left, a page is served as a draft.** It shows a "Draft, not
+    yet in force" banner and a `noindex` tag, and the app logs a warning at startup naming each
+    unfilled placeholder. The banner and the tag go away by themselves once the last one is
+    filled. Google will not verify the app against a draft.
+  - The authoring comment at the top of each file is never served. Raw HTML in a file is shown
+    as text, not run.
+  - The URL placeholders are filled in: `/privacy`, `/terms`, `/dpa`. `{{PRICING_URL}}` is
+    left, because no pricing page exists.

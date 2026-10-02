@@ -5,6 +5,31 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-02: the app serves its legal pages
+
+Google requires a privacy policy, terms and support URL before it verifies the OAuth consent
+screen or accepts a Marketplace listing, and its verification checks that the homepage links
+the privacy policy. Until today the drafts existed only in `docs/legal/`.
+
+- **Backend:** `LegalController` serves `/privacy`, `/terms`, `/support` and `/dpa`, rendered
+  once at startup from `docs/legal/*.md` (commonmark 0.30 with GFM tables). `processResources`
+  copies the files into the jar, and the Dockerfile copies `docs/legal` into the build and checks
+  the jar has them.
+  - Raw HTML is escaped and link URLs are sanitised.
+  - The authoring comment is stripped.
+  - A file without a `# Title` stops startup.
+  - While any `{{PLACEHOLDER}}` is left, a page carries a "Draft, not yet in force" banner and
+    `noindex`, and the app logs each unfilled placeholder at startup.
+- **Frontend:** a `Legal` nav (Privacy policy, Terms of service, Support) on the Connect screen
+  and under every signed-in view. `frontend/index.html` has the same links for crawlers and
+  no-JS visitors, and `landing.test.tsx` fails if the two differ.
+- **Docs:** the URL placeholders in the drafts are filled in (`/privacy`, `/terms`, `/dpa`).
+- **Verified:** I rebuilt the image and ran it against a local Postgres. All four pages and the
+  homepage return 200 HTML, and the drafts log their placeholders.
+- Backend 711 → 723, frontend 370 → 371.
+- AI summaries and change emails: assumed **off at launch**, the recommendation; not yet
+  confirmed by the owner.
+
 ## 2026-10-02: correction, the AWS account already exists
 
 The docs said "no AWS account yet". That was never checked, and it was wrong. The CLI is signed in to

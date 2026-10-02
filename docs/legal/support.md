@@ -68,5 +68,5 @@ all of your domain's data at once. If Google doesn't confirm the withdrawal, rem
 Admin console → Security → Access and data control → API controls → Manage
 third-party app access.
 
-**Privacy and data processing:** [Privacy Policy]({{PRIVACY_POLICY_URL}}) ·
-[Data Processing Agreement]({{DPA_URL}}) · [Terms of Service]({{TERMS_URL}})
+**Privacy and data processing:** [Privacy Policy](/privacy) ·
+[Data Processing Agreement](/dpa) · [Terms of Service](/terms)

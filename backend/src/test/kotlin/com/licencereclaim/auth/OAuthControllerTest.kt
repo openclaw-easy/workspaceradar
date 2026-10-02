@@ -1,5 +1,9 @@
 package com.licencereclaim.auth
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.google.NotSuperAdminException
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.Tenant
@@ -11,9 +15,13 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.web.ServerProperties
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.mock.web.MockHttpSession
+import java.time.Duration
 import java.util.UUID
 
 /**
@@ -249,5 +257,91 @@ class OAuthControllerTest {
 
         assertThat(session.id).isNotEqualTo(originalSessionId)
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isEqualTo(tenantId)
+    }
+
+    // ---- pre-launch audit 2026-10-02: anonymous sessions, and a failed provisioning ----
+
+    /**
+     * Every anonymous GET /oauth2/authorize creates a server session. At the container's
+     * 30-minute idle timeout a flood of them could exhaust the single task's memory; a consent
+     * round trip takes a minute or two, so the pre-auth session lives ten minutes.
+     */
+    @Test
+    fun `the pre-auth session authorize creates expires after ten idle minutes`() {
+        whenever(oauth.authorizationUrl(any(), any())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth")
+        val request = MockHttpServletRequest()
+
+        controller.authorize(request, MockHttpServletResponse())
+
+        assertThat(request.getSession(false)!!.maxInactiveInterval).isEqualTo(600)
+    }
+
+    @Test
+    fun `reconnecting from a signed-in session does not shorten that session`() {
+        whenever(oauth.authorizationUrl(any(), any())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth")
+        val session = MockHttpSession().apply {
+            setAttribute(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID())
+            maxInactiveInterval = 1800
+        }
+
+        controller.authorize(requestWithSession(session), MockHttpServletResponse())
+
+        assertThat(session.maxInactiveInterval).isEqualTo(1800)
+    }
+
+    private fun connectSuccessfully(controller: OAuthController): MockHttpSession {
+        val session = pendingSession().apply { maxInactiveInterval = 600 }
+        val token = fullyGrantedToken()
+        whenever(oauth.exchange("real-code", "the-verifier")).thenReturn(token)
+        whenever(provisioner.provision(token)).thenReturn(tenantFor(token, UUID.randomUUID()))
+        controller.callback("the-real-state", "real-code", null, requestWithSession(session), MockHttpServletResponse())
+        return session
+    }
+
+    /** No timeout is configured in application.yml, so the restored value is Spring Boot's default. */
+    @Test
+    fun `a successful callback restores the application's normal session timeout`() {
+        val session = connectSuccessfully(controller)
+
+        assertThat(session.maxInactiveInterval).isEqualTo(Duration.ofMinutes(30).seconds.toInt())
+    }
+
+    @Test
+    fun `the restored timeout is whatever server servlet session timeout is configured to`() {
+        val configured = ServerProperties().apply { servlet.session.timeout = Duration.ofMinutes(45) }
+
+        val session = connectSuccessfully(OAuthController(oauth, provisioner, configured))
+
+        assertThat(session.maxInactiveInterval).isEqualTo(45 * 60)
+    }
+
+    /** The provisioning write sat outside the try: a database error was a bare 500 page. */
+    @Test
+    fun `a provisioning failure is sent back to the app, never a 500, and logs no personal data`() {
+        val session = pendingSession()
+        val response = MockHttpServletResponse()
+        val token = fullyGrantedToken()
+        whenever(oauth.exchange("real-code", "the-verifier")).thenReturn(token)
+        whenever(provisioner.provision(token))
+            .thenThrow(DataIntegrityViolationException("duplicate key: (admin@example.com, C01234567)"))
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        val originalLevel = root.level
+        root.level = Level.TRACE
+        root.addAppender(appender)
+
+        try {
+            controller.callback("the-real-state", "real-code", null, requestWithSession(session), response)
+        } finally {
+            root.detachAppender(appender)
+            root.level = originalLevel
+        }
+
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=failed")
+        assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
+        val logged = appender.list.joinToString("\n") { event ->
+            event.formattedMessage + generateSequence(event.throwableProxy) { it.cause }.joinToString { it.message.orEmpty() }
+        }
+        assertThat(logged).contains("DataIntegrityViolationException").doesNotContain("admin@example.com")
     }
 }

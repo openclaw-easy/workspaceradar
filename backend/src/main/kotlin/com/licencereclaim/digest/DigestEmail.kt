@@ -82,7 +82,10 @@ object DigestEmail {
             add("${SavingsLabels.atRenewal(f.renewalDate, today)}: ${money(f.realisableAtRenewalMinor, f, f.figureEstimated)}.")
         }
         if (f.anyEstimated) {
-            add("* Estimated, in whole or in part, from Google's published list price, not a rate you declared.")
+            add(
+                "* Estimated, in whole or in part, from Google's published list price, not a rate you declared. " +
+                    SavingsLabels.listPriceNote(f.planType),
+            )
         }
     }
 

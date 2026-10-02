@@ -69,7 +69,7 @@ class RenewalPlanApiTest : ApiTestBase() {
         }
         // Each seat says how sure the verdict is.
         assertThat(seats).allMatch { it["confidence"].asText() in setOf("HIGH", "DEGRADED") }
-        // Fixture prices are list prices, and on an annual plan the screen must say they overstate.
+        // Fixture prices are list prices, and the screen must say which plan's list price they are.
         assertThat(body["listPriceOnAnnualPlan"].asBoolean()).isTrue()
     }
 
@@ -109,7 +109,8 @@ class RenewalPlanApiTest : ApiTestBase() {
         assertThat(lines[0]).startsWith("# status=COMPLETE")
             .contains("renewal_date=$renewal")
             .contains("at_renewal_total_minor=${FixtureDomain.EXPECTED_REALISABLE_MINOR}")
-            .contains("note=list_prices_are_flexible_plan_rates")
+            .contains("note=list_prices_are_annual_plan_rates")
+            .doesNotContain("flexible")
         assertThat(lines[1]).startsWith("rank,primary_email,")
         assertThat(lines).hasSize(2 + FixtureDomain.EXPECTED_DORMANT_SEATS)
         assertThat(lines[2]).startsWith("1,ent-dormant-")

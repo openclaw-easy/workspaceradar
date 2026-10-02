@@ -6,8 +6,8 @@
 > Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`) are
 > on `master`. CI passed on GitHub on 2026-10-01. The AWS account exists (`123456789012`, shared
 > with other products) but **nothing has been deployed to it yet**. Not done: **no live Google OAuth round trip has
-> ever run**, and list prices are seeded for only three SKUs in EUR, which may be annual rather
-> than flexible rates (§9).
+> ever run**, and list prices are seeded for only three SKUs in EUR, at Google's
+> annual-commitment rates (confirmed 2026-10-02; no flexible rate seeded yet, §9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
 > listing copy and security page were "drafted in prior work" — **they never existed** and were
 > designed fresh in [the V1 spec](docs/superpowers/specs/2026-09-21-licence-reclamation-design.md).
@@ -194,15 +194,16 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   can be derived from the code; see `docs/STATUS.md` §7.
 - **Narrowed 2026-09-23, not closed:** `sku_price` is seeded by `ListPriceSeeder` from
   `backend/src/main/resources/pricing/google-workspace-list-prices.csv` — Google's published
-  standard **flexible-plan EUR** rates for Business Starter/Standard/Plus, each row traceable to
-  its source page and capture date. Current published prices already include the Jan 2025
-  Gemini bundling. **Still open:** Enterprise and Frontline (Google publishes no per-seat price),
-  every currency but EUR, and annual-plan rates (~16% below flexible, so the seeded figure
-  *overstates* cost for an `ANNUAL_COMMITMENT` tenant). Someone commercial should check the
-  three numbers against a real invoice before launch.
-  ⚠️ **2026-09-30 audit:** the seeded EUR figures appear to be **annual-commitment** rates, not
-  the flexible rates the price file claims. If so, flexible-plan figures are understated. A
-  person must confirm on Google's pricing page before launch.
+  standard **annual-commitment EUR** rates for Business Starter/Standard/Plus, each row traceable
+  to its source page, plan and confirmation date. Current published prices already include the
+  Jan 2025 Gemini bundling. **Corrected 2026-10-02:** these were long described as flexible-plan
+  rates; re-checking `workspace.google.com/intl/en_ie/pricing.html` showed the Annual toggle on
+  and exactly these figures. Provenance, price file and copy now say annual; an annual tenant's
+  estimate matches its plan, and a `FLEXIBLE` tenant is told the estimate *understates* its cost
+  (flexible is ~20% more per seat in Google's USD prices). **Still open:** Enterprise and
+  Frontline (Google publishes no per-seat price), every currency but EUR, and flexible-plan EUR
+  rates (JS-rendered; a person must read them off the page — never scale annual up by a guess).
+  Someone commercial should check the three numbers against a real invoice before launch.
   **Currency, 2026-09-30:** admins can now declare USD or GBP as their billing currency
   (Settings). No USD/GBP list price is seeded, so those licences show as unpriced until the
   admin enters their own rates; nothing is ever converted.

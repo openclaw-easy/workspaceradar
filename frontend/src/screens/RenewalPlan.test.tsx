@@ -133,14 +133,18 @@ describe("RenewalPlan", () => {
     expect(within(fourth).queryByText(/0\.00/)).toBeNull();
   });
 
-  it("warns that list prices overstate an annual plan, only when list prices are used", async () => {
+  it("says list prices are annual-commitment rates that match the plan, only when list prices are used", async () => {
     await renderWith(jsonResponse(200, plan()));
-    expect(screen.getByText(/flexible-plan list prices/i)).toBeVisible();
+    const note = screen.getByText(/annual-commitment list price/i);
+    expect(note).toBeVisible();
+    expect(note).toHaveTextContent(/matches the plan you declared/);
+    // The seeded prices ARE annual rates: an annual tenant is never told they overstate.
+    expect(note.textContent).not.toMatch(/overstate|flexible/i);
   });
 
   it("drops the list-price warning when every price is declared", async () => {
     await renderWith(jsonResponse(200, plan({ listPriceOnAnnualPlan: false })));
-    expect(screen.queryByText(/flexible-plan list prices/i)).toBeNull();
+    expect(screen.queryByText(/annual-commitment list price/i)).toBeNull();
   });
 
   it("offers the whole plan as a CSV", async () => {
@@ -312,7 +316,7 @@ describe("RenewalPlan", () => {
     expect(figure).toHaveAttribute("data-provenance", "estimated");
     expect(figure).toHaveAttribute("title", ESTIMATE_SOURCE);
     expect(screen.getByText(/1 more licence has no price\./)).toBeVisible();
-    expect(screen.getByText(/flexible-plan list prices/)).toBeVisible();
+    expect(screen.getByText(/annual-commitment list price/)).toBeVisible();
     expect(document.querySelectorAll("[data-provenance='estimated']")).toHaveLength(1);
   });
 
@@ -333,7 +337,7 @@ describe("RenewalPlan", () => {
       ),
     );
 
-    expect(screen.getAllByText(/flexible-plan list prices/)).toHaveLength(1);
+    expect(screen.getAllByText(/annual-commitment list price/)).toHaveLength(1);
     expect(screen.getByText(/2 more licences have no price\./)).toBeVisible();
     const sentence = screen.getByText(/1 seat is projected to go unused before your renewal/);
     expect(within(sentence).getByText("13.80 EUR")).toHaveAttribute("data-provenance", "estimated");
@@ -359,7 +363,7 @@ describe("RenewalPlan", () => {
 
     expect(screen.getByText("10.00 EUR")).not.toHaveAttribute("data-provenance");
     expect(screen.queryByText(/no price/)).toBeNull();
-    expect(screen.queryByText(/flexible-plan list prices/)).toBeNull();
+    expect(screen.queryByText(/annual-commitment list price/)).toBeNull();
   });
 
   it("does not show the at-risk group when there is none", async () => {

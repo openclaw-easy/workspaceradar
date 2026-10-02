@@ -18,6 +18,7 @@ import type { AtRiskGroupDto, Money, RenewalPlanDto, RenewalSeatDto } from "../a
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import ProvenanceFigure from "./ProvenanceFigure";
+import { listPriceNote } from "../lib/copy";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import {
   Alert,
@@ -42,10 +43,9 @@ export interface RenewalPlanProps {
   onDeclarePlan?: () => void;
 }
 
-/** Shown under a list-price total on an annual plan (this screen is annual-only). */
-const LIST_PRICE_ON_ANNUAL_NOTE =
-  "Estimated prices are Google's flexible-plan list prices. Annual plans are usually billed lower, so this " +
-  "likely overstates the saving. Enter what you pay in Settings for an exact figure.";
+/** Shown under a list-price total. This screen is annual-only, and the seeded list prices are
+ *  Google's annual-commitment rates, so the note says they match the plan rather than warning. */
+const LIST_PRICE_ON_ANNUAL_NOTE = `${listPriceNote("ANNUAL_COMMITMENT")} Enter what you pay in Settings for an exact figure.`;
 
 /** How many seats show before "Show all". The CSV always has every one. */
 const RENEWAL_PREVIEW_ROWS = 10;

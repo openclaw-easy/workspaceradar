@@ -66,7 +66,11 @@ object ReportHtml {
             if (facts.lastLoginMisleadingCount > 0) para("note", lastLoginNote(facts.lastLoginMisleadingCount))
             if (facts.status == ScanStatus.PARTIAL) para("note warn", degradedNote(facts.degradedVerdictCount))
             if (estimated) {
-                para("fine", "* Estimated, in whole or in part, from Google's published list price, not a rate you declared.")
+                para(
+                    "fine",
+                    "* Estimated, in whole or in part, from Google's published list price, not a rate you declared. " +
+                        SavingsLabels.listPriceNote(s.planType),
+                )
             }
         }
 

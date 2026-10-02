@@ -2,6 +2,7 @@ package com.licencereclaim.digest
 
 import com.licencereclaim.money.Currency
 import com.licencereclaim.savings.PlanType
+import com.licencereclaim.savings.SavingsLabels
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -49,6 +50,15 @@ class DigestEmailTest {
         assertThat(text).contains("2 licences were released from dormant seats — they cost 27.60 EUR a month while idle.")
         assertThat(text).contains("In total, as of this scan:\n\nReleasable this month: 4,180.00 EUR*.")
         assertThat(text).contains("* Estimated, in whole or in part, from Google's published list price")
+        assertThat(text).contains(SavingsLabels.listPriceNote(PlanType.FLEXIBLE))
+    }
+
+    @Test
+    fun `the list-price note follows the plan, and an annual plan is not told it is overstated`() {
+        val annual = render(facts(plan = PlanType.ANNUAL_COMMITMENT, renewal = LocalDate.of(2027, 3, 31), now = null, atRenewal = 418_000)).text
+        assertThat(annual).contains(SavingsLabels.listPriceNote(PlanType.ANNUAL_COMMITMENT)).doesNotContain("overstate")
+        val unknown = render(facts(plan = PlanType.UNKNOWN, atRenewal = 418_000)).text
+        assertThat(unknown).contains(SavingsLabels.listPriceNote(PlanType.UNKNOWN))
     }
 
     @Test

@@ -287,8 +287,10 @@ now, for the recorded reason; revisit only if that reason stops being true.
     with the seats export.
   - The plan is rendered on the Dashboard, and only for `ANNUAL_COMMITMENT` (a test asserts a
     flexible tenant never even requests it).
-  - **List-price caveat:** seeded prices are flexible-plan rates, which overstate an annual
-    plan (CLAUDE.md §9). The plan says so whenever a list price is in it.
+  - **List-price caveat:** seeded prices are Google's annual-commitment rates (confirmed
+    2026-10-02, CLAUDE.md §9), so on this annual-only plan the estimate matches the declared
+    plan. The plan says which list price it used whenever one is in it (CSV:
+    `note=list_prices_are_annual_plan_rates`).
 
 ### 4. Security hygiene — DONE 2026-09-25
 

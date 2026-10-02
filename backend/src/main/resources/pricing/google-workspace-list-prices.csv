@@ -4,23 +4,34 @@
 # Google page; a plausible-looking invented price is worse than no row at all, because the
 # product renders an em dash for a missing price and a confident number for a wrong one.
 #
-# !! UNCONFIRMED, 2026-09-30 pre-launch audit: these three figures (6.80 / 13.60 / 21.10) match
-# !! the ANNUAL-commitment column of Google's EUR pricing page, not the Flexible one (in USD,
-# !! Starter is $7.00 annual vs $8.40 flexible). If so, they UNDERSTATE a flexible-plan tenant's
-# !! cost by ~16%. A person must read the Flexible toggle on workspace.google.com/intl/en_ie/pricing
-# !! and add corrected rows with a later effective_from (never edit these rows in place).
+# CONFIRMED 2026-10-02: these three figures (6.80 / 13.60 / 21.10) are Google's ANNUAL-
+# commitment rates, not the Flexible ones. Re-checked on 2026-10-02 against
+# https://workspace.google.com/intl/en_ie/pricing.html (and /intl/de/pricing.html): the page as
+# served has the "Annual (Save 16% with one-year commitment)" toggle on and shows exactly these
+# figures. An earlier version of this header called them flexible-plan rates; that was wrong.
 #
-# What these prices ARE (as captured -- see the warning above):
-#   - Google's published STANDARD list price, in EUR, for the FLEXIBLE (monthly-billed) plan.
-#   - Captured from https://workspace.google.com/pricing.html on 2026-09-23.
+# STILL OPEN: Google's flexible EUR rates. The Flexible toggle is rendered by JavaScript and
+# could not be read by machine, so no flexible row exists. A person must read the Flexible
+# figures off that page and add them as their own rows with their own provenance -- never by
+# scaling these up by a guessed factor, and never by editing these rows in place.
+#
+# What these prices ARE:
+#   - Google's published STANDARD list price, in EUR, for the ANNUAL-COMMITMENT plan, per user
+#     per month.
+#   - First captured from https://workspace.google.com/pricing.html on 2026-09-23 (that is the
+#     effective_from below); confirmed as the annual-commitment column on 2026-10-02 from
+#     https://workspace.google.com/intl/en_ie/pricing.html, which is what the seeder's source
+#     tag records.
 #   - Already inclusive of the Jan 2025 Gemini bundling -- that rise is in today's published
 #     figure, so do NOT add the ~+$2/seat adjustment mentioned in CLAUDE.md on top of these.
 #
 # What these prices are NOT, and every one of these is a reason the product tags them
 # LIST_PRICE_ESTIMATE rather than a measured fact:
-#   - NOT the annual/fixed-term rate. A 1-year commitment is ~16% cheaper, so for an
-#     ANNUAL_COMMITMENT tenant these rows OVERSTATE the real cost. The admin's per-SKU
-#     override (Settings -> ADMIN_DECLARED) is the correct fix and takes precedence.
+#   - NOT the flexible (monthly, no-commitment) rate. Flexible costs more per seat (in Google's
+#     USD prices Starter is $8.40 flexible vs $7.00 annual, ~20% more), so for a FLEXIBLE tenant
+#     these rows UNDERSTATE the real cost and the real saving. That is the safe direction; the
+#     product says so, and the admin's per-SKU override (Settings -> ADMIN_DECLARED) is the
+#     correct fix and takes precedence.
 #   - NOT promotional. Google was running introductory discounts at capture time; those expire
 #     and are deliberately excluded.
 #   - NOT currency-general. EUR only. Google's pricing page is geo-localised, and a figure

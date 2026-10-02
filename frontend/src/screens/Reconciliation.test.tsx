@@ -461,6 +461,27 @@ describe("Reconciliation", () => {
     expect(screen.getByText(/dotted underline/i)).toBeVisible();
   });
 
+  it("says which plan's list price the estimate uses, and that a flexible tenant's real cost is higher", () => {
+    const { unmount } = render(
+      <Reconciliation committedMonthly={committedMonthly} savings={baseSavings} sessionCurrency="EUR" />,
+    );
+    expect(screen.getByText(/dotted underline/i)).toHaveTextContent(
+      "The Flexible plan costs more per seat, so the real amounts are likely higher than shown.",
+    );
+    unmount();
+
+    render(
+      <Reconciliation
+        committedMonthly={committedMonthly}
+        savings={{ ...baseSavings, planType: "ANNUAL_COMMITMENT", renewalDate: "2027-03-31" }}
+        sessionCurrency="EUR"
+      />,
+    );
+    const legend = screen.getByText(/dotted underline/i);
+    expect(legend).toHaveTextContent("which matches the plan you declared");
+    expect(legend.textContent).not.toMatch(/overstate|higher/);
+  });
+
   it("shows seats that could not be priced as a dash, not a zero, and names the count", () => {
     render(
       <Reconciliation

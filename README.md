@@ -301,11 +301,13 @@ This is a release note, not a marketing page — these are the things that are g
 
    **What now works.** `ListPriceSeeder` loads
    `backend/src/main/resources/pricing/google-workspace-list-prices.csv` into `sku_price` at
-   startup, idempotently. Google's published **standard, flexible-plan, EUR** rates for
-   Business Starter, Business Standard and Business Plus are in that file, captured from
-   `workspace.google.com/pricing.html` on 2026-09-23. Every row carries that page, plan and
-   capture date in its `source` column, so any figure on screen can be walked back to a
-   published number (Rule 9). Disable with
+   startup, idempotently. Google's published **standard, annual-commitment, EUR** rates for
+   Business Starter, Business Standard and Business Plus are in that file, first captured on
+   2026-09-23 and confirmed as the annual-commitment column on 2026-10-02 from
+   `workspace.google.com/intl/en_ie/pricing.html` (earlier docs wrongly called them
+   flexible-plan rates; migration V14 relabels any row seeded under that label). Every row
+   carries that page, plan and confirmation date in its `source` column, so any figure on
+   screen can be walked back to a published number (Rule 9). Disable with
    `licencereclaim.list-prices.seed-on-startup=false`.
 
    **What is still missing, and none of it is a coding task:**
@@ -319,8 +321,13 @@ This is a release note, not a marketing page — these are the things that are g
      (`PUT /api/v1/tenant/currency`), which reprices every kept figure. With no list price in
      that currency, seats show as unpriced until the admin enters rates, and committed spend
      is shown as absent (null), not zero, when nothing could be priced (`RosterStage`).
-   - **These are flexible (monthly-billed) rates.** A 1-year commitment is roughly 16%
-     cheaper, so for an `ANNUAL_COMMITMENT` tenant **these rows overstate the real cost**. The
+   - **These are annual-commitment rates; no flexible rate is seeded.** Flexible costs more
+     per seat (in Google's USD prices, Starter is $8.40 flexible vs $7.00 annual), so for a
+     `FLEXIBLE` tenant **these rows understate the real cost and saving**. That is the safe
+     direction, and the dashboard, PDF report and change email say so per plan
+     (`SavingsLabels.listPriceNote` / `listPriceNote` in `lib/copy.ts`). Google's flexible EUR
+     figures are rendered by JavaScript and were not machine-readable; a person must read them
+     off the page and add them as their own rows. Never scale these up by a guessed factor. The
      admin's per-SKU override (Settings → `ADMIN_DECLARED`) takes precedence and is the right
      fix; the product tags everything from this table `LIST_PRICE_ESTIMATE` precisely because
      of gaps like this one.

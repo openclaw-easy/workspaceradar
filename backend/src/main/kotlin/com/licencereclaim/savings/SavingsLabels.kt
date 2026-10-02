@@ -21,6 +21,24 @@ object SavingsLabels {
     fun thisMonth(planType: PlanType): String =
         if (planType == PlanType.UNKNOWN) "Releasable this month, if you're on the Flexible plan" else "Releasable this month"
 
+    /**
+     * Which plan the list-price estimate is priced at, and which way it errs for this tenant.
+     * The seeded list prices are Google's annual-commitment rates (pricing CSV, confirmed
+     * 2026-10-02). Flexible is billed more per seat, so for a FLEXIBLE tenant an estimate
+     * understates both cost and saving -- the safe direction, and never scaled up by a guess.
+     * Mirrors `listPriceNote` in `frontend/src/lib/copy.ts` word for word.
+     */
+    fun listPriceNote(planType: PlanType): String = when (planType) {
+        PlanType.ANNUAL_COMMITMENT ->
+            "Estimates use Google's annual-commitment list price, which matches the plan you declared."
+        PlanType.FLEXIBLE ->
+            "Estimates use Google's annual-commitment list price. The Flexible plan costs more per seat, " +
+                "so the real amounts are likely higher than shown."
+        PlanType.UNKNOWN ->
+            "Estimates use Google's annual-commitment list price. If you're on the Flexible plan, " +
+                "the real amounts are likely higher than shown."
+    }
+
     fun atRenewal(renewalDate: LocalDate?, today: LocalDate): String = when {
         renewalDate == null -> "Releasable at renewal (renewal date unknown)"
         renewalDate.isBefore(today) ->

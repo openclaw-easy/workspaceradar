@@ -38,6 +38,24 @@ Parameters:
     Description: >
       The bootstrap stack's AppRoleBoundaryArn. Both roles below carry it; the CloudFormation
       execution role may create a role only with it (bootstrap.yaml). deploy.sh passes it.
+  DatabaseDeletionProtection:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: >
+      RDS deletion protection. deploy.sh passes false only while it creates the stack for the
+      first time, so a failed first create can roll back instead of sticking in ROLLBACK_FAILED,
+      and turns it on as soon as that create succeeds. Every later deploy and release passes true.
+  DatabaseSnapshotIdentifier:
+    Type: String
+    Default: ""
+    Description: >
+      Empty for a new, empty database. A snapshot name or ARN rebuilds the database from it: the
+      instance is REPLACED and the app points at the new one (README, "Restoring the database").
+      Once set, keep it; clearing it later replaces the database with an empty one.
+
+Conditions:
+  FromSnapshot: !Not [!Equals [!Ref DatabaseSnapshotIdentifier, ""]]
 
 Resources:
   # ---- network -------------------------------------------------------------------------
@@ -91,6 +109,10 @@ Resources:
 
   # Private (no public address), encrypted, 7 days of automated backups. Deletion protection
   # plus a final snapshot: this holds every customer's roster and encrypted refresh token.
+  # That final snapshot (on stack delete, or when the instance is replaced) is a manual one: it
+  # outlives the 7-day backup window until someone deletes it (README, "Restoring the database").
+  # Restored from a snapshot, the name, credentials and encryption come from the snapshot, and
+  # RDS refuses them as properties.
   Database:
     Type: AWS::RDS::DBInstance
     DeletionPolicy: Snapshot
@@ -100,17 +122,24 @@ Resources:
       # A full version: RDS no longer creates an instance from a bare major. Tests run on 16 too.
       EngineVersion: "16.10"
       DBInstanceClass: !Ref DbInstanceClass
-      DBName: licencereclaim
-      MasterUsername: !Sub "{{resolve:secretsmanager:${DatabaseSecret}:SecretString:username}}"
-      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DatabaseSecret}:SecretString:password}}"
+      DBSnapshotIdentifier: !If [FromSnapshot, !Ref DatabaseSnapshotIdentifier, !Ref AWS::NoValue]
+      DBName: !If [FromSnapshot, !Ref AWS::NoValue, licencereclaim]
+      MasterUsername: !If
+        - FromSnapshot
+        - !Ref AWS::NoValue
+        - !Sub "{{resolve:secretsmanager:${DatabaseSecret}:SecretString:username}}"
+      MasterUserPassword: !If
+        - FromSnapshot
+        - !Ref AWS::NoValue
+        - !Sub "{{resolve:secretsmanager:${DatabaseSecret}:SecretString:password}}"
       AllocatedStorage: "20"
       MaxAllocatedStorage: 100
       StorageType: gp3
-      StorageEncrypted: true
+      StorageEncrypted: !If [FromSnapshot, !Ref AWS::NoValue, true]
       PubliclyAccessible: false
       MultiAZ: false
       BackupRetentionPeriod: 7
-      DeletionProtection: true
+      DeletionProtection: !Ref DatabaseDeletionProtection
       AutoMinorVersionUpgrade: true
       CopyTagsToSnapshot: true
       DBSubnetGroupName: !Ref DatabaseSubnetGroup
@@ -221,7 +250,10 @@ Resources:
           # Web drain (20 s) plus running scans' grace (60 s), with margin.
           StopTimeout: 120
           Environment:
-            - { Name: DB_URL, Value: !Sub "jdbc:postgresql://${Database.Endpoint.Address}:${Database.Endpoint.Port}/licencereclaim?sslmode=require" }
+            # logServerErrorDetail=false: PgJDBC leaves Postgres's DETAIL text, which can repeat
+            # the values written (an email in a unique violation, say), out of exception
+            # messages, so it never reaches a log.
+            - { Name: DB_URL, Value: !Sub "jdbc:postgresql://${Database.Endpoint.Address}:${Database.Endpoint.Port}/licencereclaim?sslmode=require&logServerErrorDetail=false" }
             - { Name: GOOGLE_REDIRECT_URI, Value: !Sub "https://${DomainName}/oauth2/callback" }
             - { Name: AWS_REGION, Value: !Ref AWS::Region }
           Secrets:
@@ -300,6 +332,9 @@ Resources:
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!Ref AlarmTopic]
+      # The all-clear says when users stopped getting errors. Alarms email only on a change of
+      # state, so this is one extra email per incident.
+      OKActions: [!Ref AlarmTopic]
 
   AppErrorLogFilter:
     Type: AWS::Logs::MetricFilter
@@ -310,6 +345,8 @@ Resources:
         - { MetricNamespace: LicenceReclamation, MetricName: AppErrorLogLines, MetricValue: "1", DefaultValue: 0 }
 
   # Failed scans, failed digests and failed sweeps log at ERROR without ever returning a 5xx.
+  # No all-clear here: most of these are one-off lines, so an OK email five minutes later would
+  # double every notice without saying anything the log does not.
   AppErrorLogAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -337,6 +374,7 @@ Resources:
       Threshold: 2000000000
       ComparisonOperator: LessThanThreshold
       AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
 
 Outputs:
   LoadBalancerDnsName:
@@ -348,3 +386,8 @@ Outputs:
     Value: !GetAtt Service.Name
   LogGroupName:
     Value: !Ref LogGroup
+  DatabaseInstanceId:
+    Description: The RDS instance, for a point-in-time restore (README, "Restoring the database").
+    Value: !Ref Database
+  DatabaseSubnetGroupName:
+    Value: !Ref DatabaseSubnetGroup

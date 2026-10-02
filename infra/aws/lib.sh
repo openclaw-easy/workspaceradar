@@ -55,12 +55,21 @@ wait_until_stack_idle() { # <stack>
   return 1
 }
 
-# The image tag for the checked-out commit. A dirty tree gets a unique suffix, so an image
-# built from uncommitted changes can never pass for the commit.
+# The image tag for the checked-out commit. A dirty tree is refused: ECR keeps only the 3
+# newest dirty builds (bootstrap.yaml), so a dirty image left live could be deleted under the
+# running service, and nothing in git says what it contained. ALLOW_DIRTY=1 overrides that
+# for a throwaway test; the tag then gets a unique suffix, so it can never pass for the commit.
 commit_tag() {
   local tag
   tag="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
-  [[ -z "$(git -C "$ROOT" status --porcelain)" ]] || tag="$tag-dirty-$(date +%s)"
+  if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
+    if [[ "${ALLOW_DIRTY:-}" != "1" ]]; then
+      echo "The working tree has uncommitted changes -- commit or stash them, then deploy again." >&2
+      echo "(ALLOW_DIRTY=1 deploys them anyway, as a short-lived -dirty- image ECR may delete.)" >&2
+      return 1
+    fi
+    tag="$tag-dirty-$(date +%s)"
+  fi
   echo "$tag"
 }
 

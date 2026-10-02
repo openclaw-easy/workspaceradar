@@ -17,7 +17,8 @@ browser ──HTTPS──▶ load balancer (TLS, HTTP→HTTPS redirect)
 
 **Not yet deployed or run against AWS.** `cfn-lint` passes, and the image builds and runs locally.
 It was checked against a Postgres 16 container: health checks, the page, the API, a non-root user,
-an 800 MB heap in 1 GB, and a graceful `docker stop`. But no stack has been created, so expect to
+a heap sized from container memory in 1 GB (now 65%, ~665 MB, leaving room outside the heap),
+and a graceful `docker stop`. But no stack has been created, so expect to
 fix something on the first deploy.
 
 `infra/aws-static/` (S3 + CloudFront in `eu-central-1`, frontend only) predates this and is
@@ -49,16 +50,24 @@ address, and its security group accepts traffic only from the load balancer.
    aws --profile P --region eu-west-1 acm request-certificate --domain-name app.example.com --validation-method DNS
    ```
 3. **The Google OAuth client** (GCP console → APIs & Services → Credentials): add
-   `https://app.example.com/oauth2/callback` as an authorised redirect URI.
+   `https://app.example.com/oauth2/callback` as an authorised redirect URI. The rest of the
+   Google side (APIs, consent screen, scopes, Marketplace SDK) is in
+   [`docs/GOOGLE-SETUP.md`](../../docs/GOOGLE-SETUP.md).
 4. **The app secret**, which holds the Google client and the key that encrypts every stored refresh
-   token:
+   token. No secret value goes on a command line, so none lands in your shell history:
    ```sh
-   LR_TOKEN_KEY="$(openssl rand -base64 32)"
-   echo "$LR_TOKEN_KEY"   # store this somewhere safe OUTSIDE AWS too
+   SECRET_FILE="$(mktemp)" && chmod 600 "$SECRET_FILE"
+   # The key is generated straight into the file; only the literal "$(openssl ...)" is in history.
+   printf '{"GOOGLE_CLIENT_ID":"PASTE","GOOGLE_CLIENT_SECRET":"PASTE","LR_TOKEN_KEY":"%s"}\n' \
+     "$(openssl rand -base64 32)" > "$SECRET_FILE"
+   "${EDITOR:-nano}" "$SECRET_FILE"   # replace both PASTE values with the OAuth client's
    aws --profile P --region eu-west-1 secretsmanager create-secret --name licence-reclamation/app \
-     --tags Key=project,Value=licence-reclamation \
-     --secret-string "{\"GOOGLE_CLIENT_ID\":\"...\",\"GOOGLE_CLIENT_SECRET\":\"...\",\"LR_TOKEN_KEY\":\"$LR_TOKEN_KEY\"}"
+     --tags Key=project,Value=licence-reclamation --secret-string "file://$SECRET_FILE"
    ```
+   1. Before deleting the file, copy the `LR_TOKEN_KEY` value from the editor into your password
+      manager, so a copy exists **outside AWS**. Don't `echo` or `cat` it into the terminal.
+   2. Then delete the file: `rm "$SECRET_FILE"`.
+
    **If `LR_TOKEN_KEY` is lost, every connected customer has to connect again.** Rotating it is
    supported (`LR_TOKEN_KEY_ID`, `LR_RETIRED_TOKEN_KEYS`; see the main README).
 
@@ -80,6 +89,15 @@ It checks the bootstrap stack, the certificate and the secret, builds the image 
 tagged with the commit, creates or updates the stack, and waits until the service is stable. The
 first run takes about 15 minutes, mostly for the database.
 
+- **Uncommitted changes are refused.** Commit first. `ALLOW_DIRTY=1` overrides this for a
+  throwaway test only: the image is tagged `-dirty-`, and ECR keeps just the 3 newest of those,
+  so a dirty image left live can be deleted from under the service.
+- **Database deletion protection is off during the very first create**, and nothing else is.
+  If that create fails, its rollback can then delete the new, empty database. Once the service
+  is stable, the script updates the stack again to turn protection on. If it stops before that
+  (it says so), run it again. Every later `deploy.sh` and every release passes it as on.
+  To check: `aws --profile P --region eu-west-1 rds describe-db-instances --query 'DBInstances[].[DBInstanceIdentifier,DeletionProtection]'`.
+
 Then:
 1. Point `DOMAIN_NAME` at the load balancer name it prints (a CNAME, or a Route 53 alias).
 2. Confirm the alarm subscription email AWS sends to `ALARM_EMAIL`.
@@ -90,6 +108,42 @@ Then:
 automatically (ECS deployment circuit breaker).
 
 **Logs:** `aws --profile P --region eu-west-1 logs tail /licence-reclamation/app --follow`
+
+### A failed first deploy
+
+When the very first create fails, CloudFormation rolls it back, and `deploy.sh` refuses to run
+again until the stack is gone. Read the cause first:
+`aws --profile P --region eu-west-1 cloudformation describe-stack-events --stack-name licence-reclamation --max-items 30`.
+
+**`ROLLBACK_COMPLETE`** (the usual case): nothing is left running.
+1. Delete the empty stack:
+   ```sh
+   aws --profile P --region eu-west-1 cloudformation delete-stack --stack-name licence-reclamation
+   aws --profile P --region eu-west-1 cloudformation wait stack-delete-complete --stack-name licence-reclamation
+   ```
+2. If the database got as far as being created, the rollback left a final snapshot of it
+   (empty). Delete it: list with
+   `aws --profile P --region eu-west-1 rds describe-db-snapshots --snapshot-type manual --query 'DBSnapshots[].[DBSnapshotIdentifier,SnapshotCreateTime]'`,
+   then `aws ... rds delete-db-snapshot --db-snapshot-identifier <id>`.
+3. Fix the cause and run `deploy.sh` again.
+
+**`ROLLBACK_FAILED` or `DELETE_FAILED`** (a stack created before deletion protection was a
+parameter, or one where protection was switched on by hand): the database could not be deleted.
+1. Find it and turn its protection off:
+   ```sh
+   DB_ID="$(aws --profile P --region eu-west-1 cloudformation describe-stack-resource --stack-name licence-reclamation \
+     --logical-resource-id Database --query StackResourceDetail.PhysicalResourceId --output text)"
+   aws --profile P --region eu-west-1 rds modify-db-instance --db-instance-identifier "$DB_ID" \
+     --no-deletion-protection --apply-immediately
+   ```
+2. Delete the stack and wait, as in step 1 above. If it fails again, the events say which
+   resource is holding it.
+3. Delete the leftover snapshot (step 2 above), then run `deploy.sh` again.
+
+**Only for a first create.** A failed *update* of a live stack ends in `UPDATE_ROLLBACK_COMPLETE`
+(nothing to do; the old version runs) or `UPDATE_ROLLBACK_FAILED`. Never delete a live stack to
+get out of that: fix what the events name, then run
+`aws ... cloudformation continue-update-rollback --stack-name licence-reclamation`.
 
 ## Releasing (CI/CD)
 
@@ -103,7 +157,8 @@ gh run watch "$(gh run list --workflow Deploy --limit 1 --json databaseId --jq '
 
 The **Deploy** workflow runs CI again on the tag, pushes the image (tagged with the commit), and
 updates the stack as the CloudFormation execution role. The stack gets **that tag's whole
-`template.yaml`**, with its image as `ImageUri`; every other parameter keeps its value. It waits
+`template.yaml`**, with its image as `ImageUri` and database deletion protection on; every
+other parameter keeps its value. It waits
 for the service, then fails unless `https://<domain>/actuator/health/liveness` answers UP and the
 home page loads. If the stack is still busy (a cancelled run's update carries on in
 CloudFormation), it waits up to 30 minutes first.
@@ -138,7 +193,82 @@ CloudFormation), it waits up to 30 minutes first.
 | ERROR lines in the log | A failed scan, sweep or email, which never shows as a 5xx |
 | Database under 2 GB free | Storage auto-grows to 100 GB, so this is early warning |
 
+All but the ERROR-lines alarm also email an all-clear when they recover, so an incident's end
+is in the inbox too. ERROR lines are mostly one-offs, and an all-clear for each would double
+the mail.
+
 For an outside view as well, point a free uptime monitor at `/actuator/health/liveness`.
+
+## Restoring the database
+
+RDS keeps 7 days of automated backups, so the database can go back to any second in that window
+(point-in-time), or to a manual snapshot. A restore always makes a **new** instance. The stack
+moves the app to it through the `DatabaseSnapshotIdentifier` parameter (`DB_SNAPSHOT_ID` in
+`deploy.sh`): CloudFormation creates the instance from that snapshot, points `DB_URL` at it,
+and rolls the task. Everything written after the restore point is lost.
+
+1. **Point in time only: turn the moment into a snapshot.** Skip this step when restoring a
+   snapshot you already have (a final snapshot, say). Times are UTC, and no later than
+   `LatestRestorableTime` from `rds describe-db-instances`.
+   ```sh
+   out() { aws --profile P --region eu-west-1 cloudformation describe-stacks --stack-name licence-reclamation \
+     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+   RDS=(aws --profile P --region eu-west-1 rds)
+   "${RDS[@]}" restore-db-instance-to-point-in-time --source-db-instance-identifier "$(out DatabaseInstanceId)" \
+     --target-db-instance-identifier lr-restore-tmp --restore-time 2026-10-01T09:00:00Z \
+     --db-instance-class db.t4g.micro --db-subnet-group-name "$(out DatabaseSubnetGroupName)" \
+     --no-publicly-accessible --no-multi-az --tags Key=project,Value=licence-reclamation
+   "${RDS[@]}" wait db-instance-available --db-instance-identifier lr-restore-tmp
+   "${RDS[@]}" create-db-snapshot --db-instance-identifier lr-restore-tmp --db-snapshot-identifier lr-restore-20261001-0900
+   "${RDS[@]}" wait db-snapshot-available --db-snapshot-identifier lr-restore-20261001-0900
+   "${RDS[@]}" delete-db-instance --db-instance-identifier lr-restore-tmp --skip-final-snapshot --delete-automated-backups
+   ```
+2. **Rebuild from the snapshot.** From a clean checkout of the release that is live now, with
+   the same settings as the first deploy:
+   ```sh
+   DB_SNAPSHOT_ID=lr-restore-20261001-0900 DOMAIN_NAME=... CERTIFICATE_ARN=... ALARM_EMAIL=... ./infra/aws/deploy.sh P
+   ```
+   The old instance is replaced. It has deletion protection, so CloudFormation's cleanup cannot
+   delete it: expect a `DELETE_FAILED` event for it, while the update itself completes. That
+   leaves it for you to delete once the app runs on the restored data (step 4).
+3. **Check:** `/actuator/health/liveness` is UP, the dashboard of a known domain shows the
+   expected scans, and the log has no Flyway or connection errors.
+4. **Clean up within 7 days** (see "Snapshots outlive backups" below): delete the old instance
+   (`rds modify-db-instance --no-deletion-protection --apply-immediately`, then
+   `rds delete-db-instance --skip-final-snapshot`), and the snapshot from step 1.
+   Deleting the snapshot the stack was restored from *should* be safe, since CloudFormation does
+   not read it again while the parameter is unchanged. **That is untried:** run a release
+   afterwards and check it succeeds.
+5. **Redo deletions made after the restore point.** A domain that disconnected or was erased
+   between the restore point and now is back in the database. Erase it again before anything
+   else runs against it; the privacy policy's restore promise depends on this.
+
+**Keep the parameter.** The stack remembers `DatabaseSnapshotIdentifier`, and `deploy.sh`
+without `DB_SNAPSHOT_ID`, like every release, leaves it as it is. Clearing it would replace the
+database with an empty one.
+
+**Same stack only.** The restored database keeps the master password it had, which matches this
+stack's `DatabaseSecret`. A new stack (after the old one was deleted) generates a new password,
+so the app cannot log in until the instance's master password is set to it
+(`rds modify-db-instance --master-user-password`, from that stack's secret). Stored refresh
+tokens also need the `LR_TOKEN_KEY` that encrypted them (or it in `LR_RETIRED_TOKEN_KEYS`).
+
+### Snapshots outlive backups
+
+Automated backups expire after 7 days. **Manual snapshots never do.** RDS keeps them until
+someone deletes them. These are all manual:
+- the final snapshot CloudFormation takes when the stack is deleted (`DeletionPolicy: Snapshot`);
+- the one it takes when the instance is replaced, by a restore or a property change
+  (`UpdateReplacePolicy: Snapshot`);
+- any snapshot made for a restore (step 1 above).
+
+The privacy policy promises that backups are gone within **7 days**. So delete each manual
+snapshot within 7 days of it being taken, or as soon as it's not needed:
+```sh
+aws --profile P --region eu-west-1 rds describe-db-snapshots --snapshot-type manual \
+  --query 'DBSnapshots[].[DBSnapshotIdentifier,SnapshotCreateTime]' --output table
+aws --profile P --region eu-west-1 rds delete-db-snapshot --db-snapshot-identifier <id>
+```
 
 ## Deliberate limits
 
@@ -147,8 +277,9 @@ For an outside view as well, point a free uptime monitor at `/actuator/health/li
   stays at 1 until ShedLock or similar is added. A deploy briefly runs two tasks; that is fine.
 - **Single-AZ database.** A zone outage means downtime, not data loss (backups and a final snapshot).
   `MultiAZ: true` doubles the database cost.
-- **Deletion protection is on**, and deleting the stack snapshots the database first. To really
-  delete it, turn protection off on the instance, then delete the stack.
+- **Deletion protection is on** (from the end of the first create), and deleting the stack
+  snapshots the database first. To really delete it, turn protection off on the instance, then
+  delete the stack, then delete that final snapshot within 7 days ("Snapshots outlive backups").
 - **A deploy interrupts running scans after a 60-second grace** (`scan.shutdown-grace`). They are marked abandoned at
   once, so the admin's next visit starts a fresh scan (`ScanOrchestrator.failUnfinishedScansOnShutdown`).
 

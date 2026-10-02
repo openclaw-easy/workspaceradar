@@ -3,7 +3,8 @@
 # Deploys the checked-out commit to production. Run by .github/workflows/deploy.yml, with AWS
 # credentials from OIDC. Also works by hand with AWS_PROFILE set.
 #
-# Only the image changes here: every other stack parameter keeps its current value, and the
+# Only the image changes here (and database deletion protection is kept on): every other stack
+# parameter keeps its current value, and the
 # template itself is applied as committed. The first deploy is deploy.sh's job, because it
 # needs the domain, the certificate and the alarm address that this never asks for.
 set -euo pipefail
@@ -31,7 +32,9 @@ PREVIOUS_IMAGE="$(app_parameter ImageUri)"
 
 echo "==> Updating stack $APP_STACK to $REPO_URI:$TAG"
 # Parameters not named here keep their previous values (the CLI's deploy does that for an
-# existing stack). --role-arn: CloudFormation acts as the execution role, never as this caller.
+# existing stack). DatabaseDeletionProtection=true re-asserts what deploy.sh sets after a first
+# create, in case that run stopped before it could. --role-arn: CloudFormation acts as the
+# execution role, never as this caller.
 "${AWS[@]}" cloudformation deploy \
   --stack-name "$APP_STACK" \
   --template-file "$HERE/template.yaml" \
@@ -39,7 +42,7 @@ echo "==> Updating stack $APP_STACK to $REPO_URI:$TAG"
   --capabilities CAPABILITY_IAM \
   --tags "$STACK_TAGS" \
   --no-fail-on-empty-changeset \
-  --parameter-overrides ImageUri="$REPO_URI:$TAG"
+  --parameter-overrides ImageUri="$REPO_URI:$TAG" DatabaseDeletionProtection=true
 
 wait_for_service
 # Not rolled back automatically: the stack update itself succeeded, and a smoke test can also

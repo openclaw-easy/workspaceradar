@@ -62,15 +62,42 @@ class DormancyEngineTest {
         assertThat(verdict.state).isEqualTo(DormancyState.ACTIVE)
     }
 
+    /**
+     * Changed by the pre-launch audit, 2026-10-02. This used to expect DORMANT/DEGRADED, on the
+     * reasoning that the missing date already degraded the verdict. But the snapshot report is
+     * the only one carrying the most recent ~30 days of activity timestamps: without it a user
+     * who came back last week looks idle on the older reports alone, and that seat was priced
+     * into the headline figure. Without the snapshot report there is no current data, so the
+     * seat is UNKNOWN -- the same rule as 4b, whether or not the seat "appears" in it.
+     */
     @Test
-    fun `when the snapshot report itself was not fetched, absence from it proves nothing new`() {
-        // That case is already DEGRADED by the missing date; it is not also forced to UNKNOWN.
-        val verdict = engine.judge(
-            input(fetched = sampled - snapshot, inSnapshot = false),
-            snapshot, threshold,
+    fun `when the snapshot report itself was not fetched, an idle-looking seat is unknown, not dormant`() {
+        for (inSnapshot in listOf(true, false)) {
+            val verdict = engine.judge(
+                input(
+                    signals = listOf(ActivitySignal("accounts:last_login_time", snapshot.minusDays(30), at(snapshot.minusDays(200)))),
+                    fetched = sampled - snapshot,
+                    inSnapshot = inSnapshot,
+                ),
+                snapshot, threshold,
+            )
+            assertThat(verdict.state).isEqualTo(DormancyState.UNKNOWN)
+            assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+        }
+    }
+
+    @Test
+    fun `without the snapshot report, suspended, new and visibly active seats are still judged`() {
+        val withoutSnapshot = sampled - snapshot
+        assertThat(engine.judge(input(suspended = true, fetched = withoutSnapshot), snapshot, threshold).state)
+            .isEqualTo(DormancyState.DORMANT)
+        assertThat(engine.judge(input(createdAt = at(snapshot.minusDays(5)), fetched = withoutSnapshot), snapshot, threshold).state)
+            .isEqualTo(DormancyState.ACTIVE)
+        val active = input(
+            signals = listOf(ActivitySignal("drive:timestamp_last_active_usage", snapshot.minusDays(30), at(snapshot.minusDays(31)))),
+            fetched = withoutSnapshot,
         )
-        assertThat(verdict.state).isEqualTo(DormancyState.DORMANT)
-        assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+        assertThat(engine.judge(active, snapshot, threshold).state).isEqualTo(DormancyState.ACTIVE)
     }
 
     @Test

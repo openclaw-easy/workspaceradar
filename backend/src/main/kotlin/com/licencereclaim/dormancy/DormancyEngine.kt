@@ -66,6 +66,14 @@ class DormancyEngine {
             return verdict(DormancyState.UNKNOWN, null, confidence = Confidence.DEGRADED)
         }
 
+        // 4c. The newest report itself was not fetched (pre-launch audit 2026-10-02). It is the
+        // only one carrying the most recent ~30 days of activity timestamps, so without it a
+        // user who came back last week looks idle on the older reports alone. No current data
+        // for any seat: UNKNOWN, never priced. A missing *older* date still falls through to 5.
+        if (snapshotDate !in input.fetchedDates) {
+            return verdict(DormancyState.UNKNOWN, null, confidence = Confidence.DEGRADED)
+        }
+
         // 5. Genuinely dormant. Confidence reflects how completely we covered the window.
         return verdict(
             DormancyState.DORMANT,

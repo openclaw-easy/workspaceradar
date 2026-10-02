@@ -16,8 +16,8 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
 are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
 
-- **Tests:** backend **734**, frontend **406** (2026-10-03, before the backend audit batch is
-  merged), both green with the 80% coverage gates.
+- **Tests:** backend **749**, frontend **406** (2026-10-03, after every audit fix was merged),
+  both green with the 80% coverage gates.
 - **Second pre-launch audit, 2026-10-02/03:** findings, fixes and what's still open are in
   `progress.md` under that date. Before connecting a real domain, read the open items there,
   especially the Reports parameter-name check in `GOOGLE-SETUP.md`.

@@ -37,10 +37,16 @@ each in its own git worktree, and their branches were merged into `master`.
   showed the old spend under the new currency. The scan status is now fetched again after any
   repricing save.
 - **Stored raw responses held more personal data than the privacy policy said.** The Directory
-  call used `projection=full`, and Gemini activity kept IP addresses. *Fix in progress in the
-  backend batch (below).*
+  call used `projection=full`, and Gemini activity kept IP addresses. Fixed in `cbebd38`: every
+  Directory, licence and Gemini read now asks Google for only the fields the parsers read, and
+  `GoogleFieldMaskTest` checks that nothing else reaches stored evidence. The usage report has
+  no field mask, on purpose: `parameters=` already limits it, and a wrong mask would quietly
+  turn real activity into a false dormant verdict.
 - **A missing newest usage report could count returning users as dormant and price them.**
-  *Fix in progress in the backend batch.*
+  Fixed in `e0dd7a1`. When the snapshot date's report wasn't fetched, a seat with no in-window
+  signal is now UNKNOWN (DEGRADED), and UNKNOWN seats are never priced. A missing *older* date
+  still gives DORMANT/DEGRADED, as the spec says. This changes a deliberate test, and the test
+  now records why.
 
 **Important findings, fixed**
 - **Legal drafts** (`b5a89a4`):
@@ -83,9 +89,19 @@ each in its own git worktree, and their branches were merged into `master`.
   - verification and the 100-user cap;
   - the first live connect checklist.
 
-**Backend batch, in progress** at the time of writing (pre-auth sessions, data minimisation,
-callback robustness, digest recipient, scan error detail, the snapshot-missing dormancy rule).
-STATUS §0 will show it as merged once it is.
+- **Backend** (`8ab1269`, `139c39b`, `843bcb6`):
+  - the pre-sign-in session lives 10 minutes, not 30, so anonymous `/oauth2/authorize` floods
+    can't fill the heap; the normal timeout is restored after sign-in;
+  - a provisioning failure in the OAuth callback redirects to `connect_error=failed` instead
+    of a bare 500;
+  - another admin connecting clears the old admin's change-email recipient;
+  - scan failures store and log only the exception type and first stack frame, never a
+    message that could repeat an email. This applies in the orchestrator, AI-seat, hygiene and
+    `failJob` paths.
+
+All merged and pushed. After the merge: backend **749**, frontend **406**, both green with the
+80% gates. Docker Desktop crashed twice during the work (`dev-environment-gotchas`); a Testcontainers
+run that stops making progress means checking `docker info` first.
 
 **Checked and found sound**
 - tenant isolation on every endpoint and query;

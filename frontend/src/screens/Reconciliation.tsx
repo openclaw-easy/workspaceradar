@@ -49,7 +49,13 @@ import type { ReactNode } from "react";
 import type { Currency, Money, PlanType, SavingsDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
-import { ESTIMATE_SOURCE, atRenewalQualifier, degradedEvidenceNote, lastLoginMisleadingNote } from "../lib/copy";
+import {
+  ESTIMATE_SOURCE,
+  MEETINGS_ONLY_NOTE,
+  atRenewalQualifier,
+  degradedEvidenceNote,
+  lastLoginMisleadingNote,
+} from "../lib/copy";
 
 export interface ReconciliationProps {
   /** Null before the roster lands, and also when no licence on it could be priced -- never a 0.00. */
@@ -173,6 +179,12 @@ function Reconciliation({
                   label={`Dormant seats (${savings.dormantSeatCount} of ${totalSeats})`}
                 >
                   {formatMoneyOrDash(dormantTotal)}
+                </Row>
+
+                {/* Where the count is read, not only in one seat's evidence drawer: the drawer's
+                    own coverage note says the same thing, from the same clause. */}
+                <Row kind="sub" writeIn={writeIn} label={MEETINGS_ONLY_NOTE}>
+                  —
                 </Row>
 
                 {declared !== null && (

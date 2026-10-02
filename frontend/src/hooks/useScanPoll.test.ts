@@ -207,4 +207,73 @@ describe("useScanPoll", () => {
     });
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it("asks again when refreshKey changes, after it had stopped on a terminal status", async () => {
+    // A currency or price change reprices a finished scan server-side. The poll had stopped for
+    // good at COMPLETE, so without this the spend row kept the old figure under the new header.
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 250000, currency: "EUR" } })),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 99900, currency: "USD" } })),
+      );
+
+    const { result, rerender } = renderHook(({ key }) => useScanPoll("job-1", key), { initialProps: { key: 0 } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(result.current.data?.committedMonthly?.currency).toBe("EUR");
+
+    rerender({ key: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.current.data?.committedMonthly).toEqual({ minorUnits: 99900, currency: "USD" });
+  });
+
+  it("clears a timeout the moment it is asked again, rather than showing it until the first answer", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => jsonResponse(200, statusDto({ status: "ROSTER_READY" })))
+      .mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+
+    const { result, rerender } = renderHook(({ key }) => useScanPoll("job-1", key), { initialProps: { key: 0 } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1);
+    });
+    expect(result.current.error).toBe("timeout");
+
+    rerender({ key: 1 });
+    expect(result.current.error).toBeNull();
+    // The figures already known stay on screen while it asks: a refresh is not a new scan.
+    expect(result.current.data?.status).toBe("ROSTER_READY");
+
+    await act(async () => {
+      answer(jsonResponse(200, statusDto({ status: "COMPLETE" })));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.data?.status).toBe("COMPLETE");
+  });
+
+  it("never shows a previous job's status as the new job's", async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) =>
+      String(input) === "/api/v1/scans/job-1"
+        ? jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" }))
+        : new Promise<Response>(() => {}),
+    );
+
+    const { result, rerender } = renderHook(({ id }) => useScanPoll(id), { initialProps: { id: "job-1" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.data?.status).toBe("FAILED");
+
+    rerender({ id: "job-2" });
+
+    expect(result.current.data).toBeNull();
+  });
 });

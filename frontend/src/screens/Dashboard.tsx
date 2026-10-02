@@ -28,12 +28,20 @@
  *  - A 401 on the savings fetch is the same expired session the poller can report, so it gets
  *    the same reconnect prompt rather than the generic "couldn't load its figures", which told
  *    the admin to reload a page that would only fail the same way.
+ *
+ * Pre-launch audit: three failure states told the admin what to do and gave them nothing to do
+ * it with. `AUTH_FAILED` now carries the Connect link; an abandoned scan and the client-side
+ * timeout carry "Start a new scan", which sends `force: true` so the button means what it says
+ * (a plain start may hand back an earlier scan from the reuse window) and then follows whatever
+ * job the server names -- including the same stuck job, when it answers that one is still
+ * running, which is why the poll is asked again rather than only re-targeted.
  */
 import { useEffect, useRef, useState } from "react";
-import { fetchJson, scanJobFrom } from "../api/client";
-import type { Currency, ScanCreatedDto, SavingsDto } from "../api/types";
+import { fetchJson, startScan, type StartScanOutcome } from "../api/client";
+import type { Currency, SavingsDto } from "../api/types";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
+import { scanLimitNotice } from "../lib/copy";
 import BriefCard from "./BriefCard";
 import Reconciliation from "./Reconciliation";
 import RenewalPlan from "./RenewalPlan";
@@ -60,28 +68,44 @@ export interface DashboardProps {
    * absent, Dashboard polls for itself, so it still works rendered on its own.
    */
   poll?: UseScanPollResult;
+  /**
+   * Called with the job "Start a new scan" leads to, by the caller that owns `jobId` and `poll`
+   * (`App`), which must then follow it and poll it again -- even when it is the same id. Absent,
+   * Dashboard follows the new job with a poll of its own.
+   */
+  onScanStarted?: (jobId: string) => void;
 }
 
-function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMissedSeats, onOpenLink, poll: pollProp }: DashboardProps) {
+type CreationFailure = Exclude<StartScanOutcome, { kind: "started" }>;
+type RestartState = { kind: "idle" } | { kind: "starting" } | CreationFailure;
+
+function Dashboard({
+  jobId: jobIdProp,
+  sessionCurrency,
+  onDeclarePlan,
+  onShowMissedSeats,
+  onOpenLink,
+  poll: pollProp,
+  onScanStarted,
+}: DashboardProps) {
   const [ownJobId, setOwnJobId] = useState<string | null>(null);
-  const [creationFailed, setCreationFailed] = useState(false);
-  const jobId = jobIdProp ?? ownJobId;
+  const [creationFailure, setCreationFailure] = useState<CreationFailure | null>(null);
+  // A scan this screen started itself from a failure state, when no caller took it over.
+  const [restartedJobId, setRestartedJobId] = useState<string | null>(null);
+  const [ownRefresh, setOwnRefresh] = useState(0);
+  const [restart, setRestart] = useState<RestartState>({ kind: "idle" });
+  const jobId = restartedJobId ?? jobIdProp ?? ownJobId;
 
   useEffect(() => {
     if (jobIdProp !== undefined) return;
     let cancelled = false;
 
-    fetchJson<ScanCreatedDto>("/api/v1/scans", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    }).then((result) => {
+    startScan({}).then((outcome) => {
       if (cancelled) return;
-      const started = scanJobFrom(result);
-      if (started) {
-        setOwnJobId(started);
+      if (outcome.kind === "started") {
+        setOwnJobId(outcome.jobId);
       } else {
-        setCreationFailed(true);
+        setCreationFailure(outcome);
       }
     });
 
@@ -90,9 +114,32 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
     };
   }, [jobIdProp]);
 
-  const ownPoll = useScanPoll(pollProp ? null : jobId);
-  const poll = pollProp ?? ownPoll;
+  const pollOwnedHere = !pollProp || restartedJobId !== null;
+  const ownPoll = useScanPoll(pollOwnedHere ? jobId : null, ownRefresh);
+  const poll = pollProp && !pollOwnedHere ? pollProp : ownPoll;
   const status = poll.data?.status ?? null;
+
+  async function startNewScan() {
+    setRestart({ kind: "starting" });
+    const outcome = await startScan({ force: true });
+    if (outcome.kind !== "started") {
+      setRestart(outcome);
+      return;
+    }
+    setRestart({ kind: "idle" });
+    if (onScanStarted) {
+      onScanStarted(outcome.jobId);
+    } else {
+      setRestartedJobId(outcome.jobId);
+      setOwnRefresh((n) => n + 1);
+    }
+  }
+
+  const newScanAction = (
+    <Button color="inherit" size="small" onClick={startNewScan} disabled={restart.kind === "starting"}>
+      Start a new scan
+    </Button>
+  );
 
   const [savings, setSavings] = useState<SavingsDto | null>(null);
   const [savingsError, setSavingsError] = useState<"unauthenticated" | "error" | null>(null);
@@ -115,11 +162,13 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
 
   const prefersReducedMotion = usePrefersReducedMotion();
 
-  if (creationFailed) {
+  if (creationFailure) {
     return (
       <DashboardFrame>
         <Alert severity="error" variant="outlined">
-          We could not start a scan. Reload the page to try again.
+          {creationFailure.kind === "rateLimited"
+            ? scanLimitNotice("daily", creationFailure.retryAfterSeconds)
+            : "We could not start a scan. Reload the page to try again."}
         </Alert>
       </DashboardFrame>
     );
@@ -132,9 +181,10 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
   if (poll.error === "timeout") {
     return (
       <DashboardFrame>
-        <Alert severity="error" variant="outlined">
-          This scan isn't responding. Try again in a few minutes.
+        <Alert severity="error" variant="outlined" action={newScanAction}>
+          This scan isn't responding.
         </Alert>
+        <RestartNotice state={restart} />
       </DashboardFrame>
     );
   }
@@ -185,11 +235,20 @@ function Dashboard({ jobId: jobIdProp, sessionCurrency, onDeclarePlan, onShowMis
 
   if (status === "FAILED") {
     const errorCode = poll.data?.errorCode ?? null;
+    const action =
+      errorCode === "AUTH_FAILED" ? (
+        <Button href="/oauth2/authorize" color="inherit" size="small">
+          Connect Google Workspace
+        </Button>
+      ) : errorCode === "SCAN_ABANDONED" ? (
+        newScanAction
+      ) : undefined;
     return (
       <DashboardFrame>
-        <Alert severity="error" variant="outlined">
+        <Alert severity="error" variant="outlined" action={action}>
           {failureCopy(errorCode)}
         </Alert>
+        <RestartNotice state={restart} />
       </DashboardFrame>
     );
   }
@@ -264,13 +323,32 @@ function DashboardFrame({ children }: { children: ReactNode }) {
   );
 }
 
+/** What became of "Start a new scan", when it did not simply lead to the new scan. */
+function RestartNotice({ state }: { state: RestartState }) {
+  if (state.kind === "rateLimited") {
+    return (
+      <Alert severity="info" variant="outlined" sx={{ mt: 1.5 }}>
+        {scanLimitNotice("any", state.retryAfterSeconds)}
+      </Alert>
+    );
+  }
+  if (state.kind === "failed") {
+    return (
+      <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
+        We couldn't start a new scan. Try again in a minute.
+      </Alert>
+    );
+  }
+  return null;
+}
+
 /** Why a scan failed, per error code: each needs a different next step from the admin. */
 function failureCopy(errorCode: string | null): string {
   switch (errorCode) {
     case "NO_USAGE_DATA":
       return "Google hasn't published usage data for the last few days, so we stopped rather than guess. Try again tomorrow.";
     case "SCAN_ABANDONED":
-      return "This scan stopped before it finished. Start another.";
+      return "This scan stopped before it finished.";
     case "AUTH_FAILED":
       return "Google no longer accepts our access to your domain — the app may have been removed in your Admin console. Connect again to scan.";
     default:

@@ -167,8 +167,12 @@ function Connect(): ReactNode {
             </Box>
           </Stack>
 
+          {/* Standard, not filled: the filled warning put white text on the theme's amber, about
+              3.2:1 against WCAG AA's 4.5:1. The standard alert's dark text on its own pale
+              ground reads on the gradient behind it, and the amber stays the warning colour
+              for every other use of it. */}
           {errorNotice && (
-            <Alert severity={errorNotice.severity} variant="filled" role="alert" sx={{ mb: { xs: 4, md: 5 }, maxWidth: 760 }}>
+            <Alert severity={errorNotice.severity} variant="standard" role="alert" sx={{ mb: { xs: 4, md: 5 }, maxWidth: 760 }}>
               {errorNotice.text}
             </Alert>
           )}

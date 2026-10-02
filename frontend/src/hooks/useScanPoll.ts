@@ -18,6 +18,11 @@ import type { ScanStatusDto } from "../api/types";
  * had arrived, so a slow reply could land after a newer one and move the status backwards (a
  * late `QUEUED` overwriting `ROSTER_READY`). A response that arrives after unmount or after
  * `jobId` changes is dropped by the same `cancelled` flag that stops the chain.
+ *
+ * `refreshKey` asks again. Polling stops for good at a terminal status, but a finished scan's
+ * figures can still change: a currency or price change in Settings reprices every kept scan
+ * server-side (`SavingsRecomputeService`), and `committedMonthly` comes from this endpoint. The
+ * caller bumps the key after such a save, and the same job is polled again from the start.
  */
 
 const POLL_INTERVAL_MS = 2000;
@@ -36,18 +41,20 @@ export interface UseScanPollResult {
   error: ScanPollError;
 }
 
-export function useScanPoll(jobId: string | null): UseScanPollResult {
-  const [data, setData] = useState<ScanStatusDto | null>(null);
-  const [error, setError] = useState<ScanPollError>(null);
+export function useScanPoll(jobId: string | null, refreshKey = 0): UseScanPollResult {
+  // Each answer is kept with the request it answers and read back only while that request is
+  // still the current one, so nothing is reset by hand (a synchronous `setState` in the effect)
+  // when `jobId` or `refreshKey` changes. Data is keyed on the job alone: a refresh of the same
+  // scan keeps its known figures on screen until the new ones arrive, but a new job ("Start a
+  // new scan") never shows the previous job's FAILED status, even before its first answer. An
+  // error is keyed on the request, so a timeout clears the moment the job is asked about again.
+  const [answer, setAnswer] = useState<{ jobId: string; data: ScanStatusDto } | null>(null);
+  const [failure, setFailure] = useState<{ request: string; error: ScanPollError } | null>(null);
+  const request = `${jobId}#${refreshKey}`;
 
   useEffect(() => {
-    // No reset-to-null here for a changed `jobId`: this app only ever moves a given
-    // `useScanPoll` call from `null` to a single real id (Dashboard never re-targets an
-    // in-flight poll at a different job), so `data`/`error` are already at their initial values
-    // the one time this matters. Resetting unconditionally on every effect run would call
-    // `setState` synchronously inside the effect on every run, including the routine one where
-    // `jobId` did not meaningfully change -- an extra render for no observable benefit here.
     if (jobId === null) return;
+    const thisJob = jobId;
 
     let cancelled = false;
     let nextPollId: ReturnType<typeof setTimeout> | undefined;
@@ -56,6 +63,10 @@ export function useScanPoll(jobId: string | null): UseScanPollResult {
       cancelled = true;
       clearTimeout(deadlineId);
       if (nextPollId !== undefined) clearTimeout(nextPollId);
+    }
+
+    function setError(error: ScanPollError) {
+      setFailure({ request, error });
     }
 
     /** Runs one poll, then -- unless it stopped the chain -- schedules the next. */
@@ -72,11 +83,11 @@ export function useScanPoll(jobId: string | null): UseScanPollResult {
     }, DEADLINE_MS);
 
     async function poll() {
-      const result = await fetchJson<ScanStatusDto>(`/api/v1/scans/${jobId}`);
+      const result = await fetchJson<ScanStatusDto>(`/api/v1/scans/${thisJob}`);
       if (cancelled) return;
 
       if (result.kind === "ok") {
-        setData(result.value);
+        setAnswer({ jobId: thisJob, data: result.value });
         setError(null);
         if (TERMINAL_STATUSES.has(result.value.status)) stop();
         return;
@@ -105,7 +116,10 @@ export function useScanPoll(jobId: string | null): UseScanPollResult {
     void pollThenSchedule();
 
     return stop;
-  }, [jobId]);
+  }, [jobId, request]);
 
-  return { data, error };
+  return {
+    data: answer !== null && answer.jobId === jobId ? answer.data : null,
+    error: failure !== null && failure.request === request ? failure.error : null,
+  };
 }

@@ -19,11 +19,18 @@
  * loaded at sign-in, so no screen -- Settings itself, on its next visit -- seeds from the old
  * plan. A confirmed disconnect moves the state machine to `disconnected`: the nav, the screens
  * and the poller all go, and only the outcome remains, with its way back to Connect.
+ *
+ * A third (pre-launch audit): a currency change or a price override reprices the scan
+ * server-side, but the poll had stopped for good when the scan settled, so the dashboard's spend
+ * row kept the old amount under the new currency's header. Settings now reports each repricing
+ * save through `onRepriced`, which asks the poll for the scan again (`scanRefresh`). A plan save
+ * does not: nothing the status endpoint returns depends on the plan.
  */
 import { lazy, Suspense, useEffect, useState } from "react";
-import { fetchJson, scanJobFrom } from "./api/client";
-import type { ScanCreatedDto, SessionDto } from "./api/types";
+import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
+import type { SessionDto } from "./api/types";
 import { useScanPoll } from "./hooks/useScanPoll";
+import { scanLimitNotice } from "./lib/copy";
 import Connect from "./screens/Connect";
 import LegalLinks from "./screens/LegalLinks";
 import { DisconnectedNotice } from "./screens/DisconnectSection";
@@ -94,7 +101,12 @@ function initialView(): View {
 function App() {
   const [state, setState] = useState<SessionState>({ kind: "loading" });
   const [jobId, setJobId] = useState<string | null>(null);
-  const [jobCreationFailed, setJobCreationFailed] = useState(false);
+  const [jobCreationFailure, setJobCreationFailure] = useState<Exclude<StartScanOutcome, { kind: "started" }> | null>(
+    null,
+  );
+  // Bumped to ask for the scan again: after Settings reprices it, or when the dashboard's "Start
+  // a new scan" leads back to the same job (one still running), whose poll had already stopped.
+  const [scanRefresh, setScanRefresh] = useState(0);
   const [view, setView] = useState<View>(initialView);
   // The filter the Seats view opens on. Only the dashboard's divergence sentence sets it to
   // anything but "All"; the nav's own Seats button resets it, so arriving at Seats the ordinary
@@ -107,7 +119,7 @@ function App() {
   // `useScanPoll` stops the moment it reaches one, so this costs nothing once a scan settles.
   // `Dashboard` is handed this same poll rather than running a second one for the same job
   // (audit B26); it keeps a poller of its own only for when it is rendered with no `App` above it.
-  const scanPoll = useScanPoll(jobId);
+  const scanPoll = useScanPoll(jobId, scanRefresh);
 
   // Bumped by the unavailable notice's Retry, to ask for the session again.
   const [sessionAttempt, setSessionAttempt] = useState(0);
@@ -140,17 +152,12 @@ function App() {
     if (state.kind !== "authenticated") return;
     let cancelled = false;
 
-    fetchJson<ScanCreatedDto>("/api/v1/scans", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    }).then((result) => {
+    startScan({}).then((outcome) => {
       if (cancelled) return;
-      const started = scanJobFrom(result);
-      if (started) {
-        setJobId(started);
+      if (outcome.kind === "started") {
+        setJobId(outcome.jobId);
       } else {
-        setJobCreationFailed(true);
+        setJobCreationFailure(outcome);
       }
     });
 
@@ -200,11 +207,15 @@ function App() {
     );
   }
 
-  if (jobCreationFailed) {
+  if (jobCreationFailure) {
     return (
       <NoticePage>
         <Alert severity="error" variant="outlined">
-          We could not start a scan. Reload the page to try again.
+          {/* A reload would only send the same request into the same 429. This start carries no
+              `force`, so only the daily cap can refuse it. */}
+          {jobCreationFailure.kind === "rateLimited"
+            ? scanLimitNotice("daily", jobCreationFailure.retryAfterSeconds)
+            : "We could not start a scan. Reload the page to try again."}
         </Alert>
       </NoticePage>
     );
@@ -225,7 +236,7 @@ function App() {
   const signOut = () => {
     void fetchJson<void>("/api/v1/session/logout", { method: "POST" }).then(() => {
       setJobId(null);
-      setJobCreationFailed(false);
+      setJobCreationFailure(null);
       setView("dashboard");
       setState({ kind: "unauthenticated" });
     });
@@ -353,6 +364,10 @@ function App() {
               <Dashboard
                 jobId={jobId}
                 poll={scanPoll}
+                onScanStarted={(startedJobId) => {
+                  setJobId(startedJobId);
+                  setScanRefresh((n) => n + 1);
+                }}
                 sessionCurrency={state.session.currency}
                 onDeclarePlan={() => setView("settings")}
                 onShowMissedSeats={() => {
@@ -393,6 +408,7 @@ function App() {
                 // The session is fetched once, at sign-in. A saved plan replaces it here so that
                 // Settings, remounted on the next visit, never seeds its form from the old plan.
                 onSessionChange={(session) => setState({ kind: "authenticated", session })}
+                onRepriced={() => setScanRefresh((n) => n + 1)}
                 onDisconnected={({ revokedAtGoogle }) => {
                   // Dropping the job stops the poller: there is no tenant left for it to ask about.
                   setJobId(null);

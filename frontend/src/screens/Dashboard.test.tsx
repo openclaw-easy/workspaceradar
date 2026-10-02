@@ -8,7 +8,7 @@
  * unreachable in exactly the case it exists for), and a failed savings fetch. All three are
  * tested explicitly below, because untested is how they were invisible the first time.
  */
-import { act, render, screen } from "../test/render";
+import { act, fireEvent, render, screen } from "../test/render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "./Dashboard";
 import type { SavingsDto, ScanStatusDto } from "../api/types";
@@ -256,7 +256,140 @@ describe("Dashboard", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
 
-    expect(screen.getByText(/this scan stopped before it finished\. start another\./i)).toBeVisible();
+    expect(screen.getByText(/this scan stopped before it finished/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start a new scan" })).toBeVisible();
+  });
+
+  it("gives AUTH_FAILED a real way back: a link to connect again, not just the words", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode: "AUTH_FAILED" })),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByRole("link", { name: /connect google workspace/i })).toHaveAttribute(
+      "href",
+      "/oauth2/authorize",
+    );
+    // Reconnecting is the only way past it; a new scan would fail the same way.
+    expect(screen.queryByRole("button", { name: "Start a new scan" })).toBeNull();
+  });
+
+  it("starts a new scan from an abandoned one, forcing past reuse, and follows it", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" })),
+      "/api/v1/scans/job-2": () =>
+        jsonResponse(
+          200,
+          statusDto({ jobId: "job-2", status: "ROSTER_READY", committedMonthly: { minorUnits: 533420, currency: "EUR" } }),
+        ),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-2", reused: false }),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const post = vi.mocked(fetch).mock.calls.find((call) => call[1]?.method === "POST");
+    expect(post?.[0]).toBe("/api/v1/scans");
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ force: true });
+    expect(screen.getByText("5,334.20")).toBeVisible();
+    expect(screen.queryByText(/stopped before it finished/i)).toBeNull();
+  });
+
+  it("hands a new scan to the caller that owns the poll, rather than polling it a second time", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-2", reused: false }),
+    });
+    const onScanStarted = vi.fn();
+    const poll = { data: statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" }), error: null };
+
+    render(<Dashboard jobId="job-1" poll={poll} onScanStarted={onScanStarted} sessionCurrency="EUR" />);
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onScanStarted).toHaveBeenCalledWith("job-2");
+    expect(vi.mocked(fetch).mock.calls.map((call) => String(call[0]))).toEqual(["/api/v1/scans"]);
+  });
+
+  it("offers a new scan from the timeout too, and polls again even when it is the same stuck job", async () => {
+    // A job still running answers the start with a 409 naming itself. Following that same id
+    // must still poll again: the poll for it stopped when the deadline fired.
+    let statusCalls = 0;
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => {
+        statusCalls += 1;
+        return jsonResponse(200, statusDto({ status: "ROSTER_READY" }));
+      },
+      "/api/v1/scans": () =>
+        jsonResponse(409, { jobId: "job-1", status: "ROSTER_READY", errorCode: "SCAN_IN_PROGRESS" }),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1);
+    });
+    expect(screen.getByText(/isn't responding/i)).toBeVisible();
+    const callsAtTimeout = statusCalls;
+
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(statusCalls).toBe(callsAtTimeout + 1);
+    expect(screen.queryByText(/isn't responding/i)).toBeNull();
+    expect(screen.getByText(/checking which seats have actually been used/i)).toBeVisible();
+  });
+
+  it("says when a new scan can start when it is refused by the rate limit, rather than inviting a retry", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" })),
+      "/api/v1/scans": () =>
+        new Response(JSON.stringify({ error: "SCAN_RATE_LIMITED" }), { status: 429, headers: { "Retry-After": "540" } }),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(
+      screen.getByText("A new scan can't start yet: there's a limit on how often scans can be started. Try again in about 9 minutes."),
+    ).toBeVisible();
+  });
+
+  it("says so when a new scan could not be started at all", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" })),
+      "/api/v1/scans": () => emptyResponse(500),
+    });
+
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/couldn't start a new scan/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start a new scan" })).toBeEnabled();
   });
 
   it.each([

@@ -30,8 +30,42 @@ export const ESTIMATE_SOURCE =
  * Gmail, Drive and Chat, but no Calendar or Meet activity, so the limit is stated wherever a
  * verdict's evidence is shown rather than left for the admin to discover.
  */
-export const DORMANCY_COVERAGE_NOTE =
-  "Activity is read from sign-ins, Gmail, Drive and Chat. Google's usage report has no Calendar or Meet activity, so someone who only joins meetings can look inactive — check before removing their licence.";
+const MEETINGS_ONLY_CONSEQUENCE = "so someone who only joins meetings can look inactive";
+
+/** Kept word for word with `ReportHtml`'s coverage note in the PDF report. */
+export const DORMANCY_COVERAGE_NOTE = `Activity is read from sign-ins, Gmail, Drive and Chat. Google's usage report has no Calendar or Meet activity, ${MEETINGS_ONLY_CONSEQUENCE} — check before removing their licence.`;
+
+/**
+ * The same blind spot, short enough for the line under the dashboard's "Dormant seats" row:
+ * the headline count is where an admin decides, and until this the limit was only stated inside
+ * one seat's evidence drawer. Shares its consequence clause with `DORMANCY_COVERAGE_NOTE`.
+ */
+export const MEETINGS_ONLY_NOTE = `Meet and Calendar use alone isn't counted as activity, ${MEETINGS_ONLY_CONSEQUENCE}.`;
+
+/**
+ * A scan start refused by `ScanController`'s rate limit (a 429). Retrying at once can only be
+ * refused again, so the notice says when to come back, from the server's `Retry-After`, rounded
+ * up so it never sends the admin back early. `"daily"` is for a request only the daily cap can
+ * refuse (one without `force`); `"any"` also covers the cooldown between forced scans, so it
+ * claims no particular limit.
+ */
+export function scanLimitNotice(limit: "daily" | "any", retryAfterSeconds: number | null): string {
+  const lead =
+    limit === "daily"
+      ? "You've reached today's limit for starting scans."
+      : "A new scan can't start yet: there's a limit on how often scans can be started.";
+  return `${lead} Try again ${retryWhen(retryAfterSeconds)}.`;
+}
+
+function retryWhen(seconds: number | null): string {
+  if (seconds === null) return "later today";
+  if (seconds <= 3600) {
+    const minutes = Math.max(1, Math.ceil(seconds / 60));
+    return `in about ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  }
+  const hours = Math.ceil(seconds / 3600);
+  return `in about ${hours} hours`;
+}
 
 /**
  * A `ScanStatus` as a human sentence fragment. The raw enum name is a wire value, never copy:

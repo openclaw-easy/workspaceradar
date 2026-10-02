@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchJson } from "./client";
+import { fetchJson, startScan } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -116,5 +116,55 @@ describe("fetchJson", () => {
     } else {
       throw new Error("expected ok");
     }
+  });
+});
+
+describe("startScan", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("posts the request and follows the job it started", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(202, { jobId: "job-2", reused: false }));
+
+    const outcome = await startScan({ force: true });
+
+    expect(outcome).toEqual({ kind: "started", jobId: "job-2" });
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/v1/scans");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ force: true });
+  });
+
+  it("follows the scan already running when refused as in progress", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse(409, { jobId: "job-1", status: "ROSTER_READY", errorCode: "SCAN_IN_PROGRESS" }),
+    );
+
+    expect(await startScan({})).toEqual({ kind: "started", jobId: "job-1" });
+  });
+
+  it("reports a 429 as rate-limited, with the server's Retry-After in seconds", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "SCAN_RATE_LIMITED" }), { status: 429, headers: { "Retry-After": "5400" } }),
+    );
+
+    expect(await startScan({})).toEqual({ kind: "rateLimited", retryAfterSeconds: 5400 });
+  });
+
+  it("reports a 429 with no usable Retry-After as rate-limited with no time", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "soon" } }));
+
+    expect(await startScan({})).toEqual({ kind: "rateLimited", retryAfterSeconds: null });
+  });
+
+  it("reports anything else as failed", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
+
+    expect(await startScan({})).toEqual({ kind: "failed" });
   });
 });

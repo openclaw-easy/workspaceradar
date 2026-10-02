@@ -103,6 +103,18 @@ All merged and pushed. After the merge: backend **749**, frontend **406**, both 
 80% gates. Docker Desktop crashed twice during the work (`dev-environment-gotchas`); a Testcontainers
 run that stops making progress means checking `docker info` first.
 
+**CI and deploy, as of 2026-10-03:**
+- **No deploy until the owner says so.** Pushing and merging to `master` (and so CI) is fine.
+- The CI runs for `d7d205a` and `8188604` (the final audit commit) were cancelled, so
+  `8188604` has **no CI result on GitHub**. Locally, the backend passes all 749 tests. The
+  frontend passed all 406 before the backend merge, which touched no frontend file.
+- The last green CI run on `master` is for the first audit push, `d7ef5b3`.
+- One CI failure is on a Dependabot branch, not `master`: "Bump the backend-minor-and-patch group
+  (10 updates)". `AnthropicBriefModelClientTest` "with ai disabled, or unset, there is no
+  BriefWriter bean at all" fails there (`AnthropicBriefModelClientTest.kt:116`), so that bump
+  group is not safe to merge as it stands.
+- CI on `master` must be green before the first deploy.
+
 **Checked and found sound**
 - tenant isolation on every endpoint and query;
 - super-admin-only connect;

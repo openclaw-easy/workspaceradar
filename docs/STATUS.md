@@ -18,6 +18,9 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
 
 - **Tests:** backend **749**, frontend **406** (2026-10-03, after every audit fix was merged),
   both green with the 80% coverage gates.
+- **Deploy is on hold until the owner says so (2026-10-03).** Pushing to `master` is fine. CI on
+  `master` must be green before the first deploy. Details in
+  `progress.md`, 2026-10-02/03.
 - **Second pre-launch audit, 2026-10-02/03:** findings, fixes and what's still open are in
   `progress.md` under that date. Before connecting a real domain, read the open items there,
   especially the Reports parameter-name check in `GOOGLE-SETUP.md`.

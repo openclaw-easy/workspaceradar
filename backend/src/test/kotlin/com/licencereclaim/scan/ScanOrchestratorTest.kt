@@ -519,6 +519,52 @@ class ScanOrchestratorTest(
         assertThat(job.status).isNotEqualTo(ScanStatus.FAILED)
     }
 
+    /**
+     * Pre-launch audit 2026-10-02: a Postgres error message repeats the values it was writing
+     * (emails, Google user ids), and the job stored `e.message` as its failure detail and logged
+     * the whole exception. Only the type is kept, and the log names the type and where it was
+     * thrown -- the same treatment DigestSender gives the identical problem.
+     */
+    @Test
+    fun `a failed scan stores and logs the exception type, never its message`() {
+        seedPrices()
+        val leak = "jane.doe@leak.test"
+        val tenant = tenants.create("C-orch-leak", "orch-leak.test")
+        val failing = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers() = throw IllegalStateException(
+                "duplicate key value violates unique constraint: ($leak, 1001234)", RuntimeException("cause: $leak"),
+            )
+        }
+        val refused = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers() = throw IllegalStateException(
+                "wrapped for $leak", com.licencereclaim.google.GoogleCredentialRejectedException("refused for $leak"),
+            )
+        }
+        val refusedTenant = tenants.create("C-orch-leak-auth", "orch-leak-auth.test")
+        val appender = ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>().apply { start() }
+        val root = org.slf4j.LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
+        val originalLevel = root.level
+        root.level = ch.qos.logback.classic.Level.TRACE
+        root.addAppender(appender)
+
+        try {
+            orchestrator.runNow(tenant.id, 90, failing, FixtureDomain.TODAY)
+            orchestrator.runNow(refusedTenant.id, 90, refused, FixtureDomain.TODAY)
+        } finally {
+            root.detachAppender(appender)
+            root.level = originalLevel
+        }
+
+        fun detail(tenantId: java.util.UUID) = jdbc.sql("select error_code, error_detail from scan_job where tenant_id = ?")
+            .param(tenantId).query { rs, _ -> rs.getString(1) to rs.getString(2) }.single()
+        assertThat(detail(tenant.id)).isEqualTo("SCAN_ERROR" to "IllegalStateException")
+        assertThat(detail(refusedTenant.id)).isEqualTo("AUTH_FAILED" to "IllegalStateException")
+        val logged = appender.list.joinToString("\n") { event ->
+            event.formattedMessage + generateSequence(event.throwableProxy) { it.cause }.joinToString { it.message.orEmpty() }
+        }
+        assertThat(logged).contains("IllegalStateException").contains(tenant.id.toString()).doesNotContain(leak)
+    }
+
     private fun countActivity(jobId: java.util.UUID): Int =
         jdbc.sql("select count(*) from seat_activity where scan_job_id = ?")
             .param(jobId).query(Int::class.java).single()

@@ -65,7 +65,7 @@ class LegalController {
 <title>${esc(page.title)}</title>
 <style>$STYLE</style></head>
 <body>
-<nav><a href="/">Home</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a></nav>
+<nav><a href="/">Home</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/dpa">DPA</a></nav>
 <main>
 $banner${page.html}</main>
 </body></html>"""

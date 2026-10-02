@@ -163,4 +163,28 @@ class TenantProvisionerTest(
             server.shutdown()
         }
     }
+
+    /**
+     * Pre-launch audit 2026-10-02: the change emails went on going to the admin whose grant was
+     * just replaced and revoked -- someone who may have left. The new admin can switch them on.
+     */
+    @Test
+    fun `a different admin connecting switches off change emails addressed to the previous one`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-digest-1", refreshToken = "1//first-admins-token"))
+        tenants.setDigestRecipient(tenant.id, "admin@example.com")
+
+        provisioner.provision(token(googleCustomerId = "C-digest-1", refreshToken = "1//second-admins-token", adminEmail = "other@example.com"))
+
+        assertThat(tenants.find(tenant.id)!!.digestRecipient).isNull()
+    }
+
+    @Test
+    fun `the same admin re-consenting keeps their change emails`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-digest-2"))
+        tenants.setDigestRecipient(tenant.id, "admin@example.com")
+
+        provisioner.provision(token(googleCustomerId = "C-digest-2", refreshToken = "1//again", adminEmail = "ADMIN@example.com"))
+
+        assertThat(tenants.find(tenant.id)!!.digestRecipient).isEqualTo("admin@example.com")
+    }
 }

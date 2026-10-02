@@ -21,6 +21,11 @@ import org.springframework.stereotype.Component
  * effort. The *same* admin re-consenting is not revoked: Google revokes per account and client,
  * so that would kill the new token too.
  *
+ * **Change emails follow the connecting admin** (pre-launch audit 2026-10-02). When an admin
+ * other than the stored `digest_recipient` connects, the digest is switched off rather than
+ * left going to someone whose grant was just replaced -- who may have left the organisation.
+ * The new admin switches it back on for themselves in Settings.
+ *
  * A repeat consent can, in principle, come back with no refresh token (Google issuing one is
  * not contractually guaranteed even with `access_type=offline&prompt=consent`) -- when that
  * happens the previously stored token is left in place rather than being overwritten with
@@ -46,6 +51,13 @@ class TenantProvisioner(
                 log.info("tenant {}: grant replaced by another admin; previous grant revokedAtGoogle={}", tenant.id, revoked)
             }
             credentials.save(tenant.id, token.adminEmail, refreshToken, token.grantedScopes)
+        }
+        val recipient = tenant.digestRecipient
+        if (recipient != null && !recipient.equals(token.adminEmail, ignoreCase = true)) {
+            // Conditional on the recipient read above, so a concurrent opt-in is never undone.
+            tenants.clearDigestIfRecipient(tenant.id, recipient)
+            log.info("tenant {}: change emails switched off; another admin connected", tenant.id)
+            return tenant.copy(digestRecipient = null, digestOptedInAt = null)
         }
         return tenant
     }

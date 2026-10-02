@@ -179,7 +179,7 @@ collected (Rule 4).
 - **Amazon SES, in `eu-west-1`** (change emails, only when `DIGEST_ENABLED=true` and only to an
   admin who switched them on). It receives the recipient's address and the email itself:
   counts, amounts, dates and the domain name, never a seat's name or email (`DigestFlowTest`
-  checks the sent body). Not yet used live: no AWS account exists.
+  checks the sent body). Not yet used live: nothing is deployed yet.
 - **Neither Bedrock nor SES is reachable in the template as written:** the task role
   (`TaskRole`) has no permissions until someone adds them (`infra/aws/README.md`).
 - **GitHub: source code and CI only, no customer data.** `.github/workflows/ci.yml` builds and

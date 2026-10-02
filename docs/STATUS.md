@@ -48,8 +48,8 @@ the block above wins.
 - **Added 2026-09-28, borrowed from the competitor review:**
   - the **savings report PDF** ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md));
   - the opt-in **change digest email** ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)).
-    It's off (`DIGEST_ENABLED=false`) until an AWS account and a verified SES sender domain
-    exist. Like Bedrock, it has never run live.
+    It's off (`DIGEST_ENABLED=false`) until the app is deployed and an SES sender domain is
+    verified. Like Bedrock, it has never run live.
 - **AI insights Phase 1** ([spec](superpowers/specs/2026-09-27-ai-insights-phase1-design.md),
   [plan](superpowers/plans/2026-09-27-ai-insights-phase1.md)):
   - per-seat "why", at-risk projection, never-used licences priced per (seat, SKU), and the
@@ -60,8 +60,8 @@ the block above wins.
   - brief links open lists whose row count equals the action's count;
   - the daily AI cap is atomic per tenant;
   - with `AI_ENABLED=false`, only the template is ever shown.
-- **Never verified live (still true 2026-09-30):** no Bedrock call has run (no AWS account yet),
-  and no Google OAuth round trip has run (no test domain yet). Once an AWS account exists (spec §8):
+- **Never verified live (still true 2026-10-02):** no Bedrock call has run (nothing deployed yet),
+  and no Google OAuth round trip has run (no test domain yet). Once the stack is deployed (spec §8):
   - make one real call from `eu-west-1` with `AI_ENABLED=true`, and confirm the brief comes back
     `writtenBy: AI`;
   - check that account retention mode `none` is accepted for Opus 5;
@@ -121,7 +121,7 @@ real Google.**
   The `mui-migration` and `growth-features` branches were merged and deleted on 2026-09-27.
 - **CI/CD (merged 2026-09-30):** GitHub Actions CI and a tag-triggered Deploy workflow, the
   OIDC bootstrap stack, `release.sh`, and `MigrationSafetyTest`. CI passed on GitHub on
-  2026-10-01. The Deploy workflow has never run (no AWS account).
+  2026-10-01. The Deploy workflow has never run (nothing deployed yet; §8).
 - **Scopes:** seven on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
   confirmed** sensitive rather than restricted; check it in the GCP console (§7).
 
@@ -134,7 +134,7 @@ rates rather than the flexible rates the price file claims (§7). Enterprise and
 `UNPRICED` and render as "no price", never as a fabricated figure.
 
 **No live Google OAuth round trip has ever been performed**, and **nothing has run on AWS**: no
-Workspace test domain, no AWS account. Every Google interaction to date is against the fixture.
+Workspace test domain, and no stack deployed yet (the account exists; §8). Every Google interaction to date is against the fixture.
 That is the single largest unknown in the project.
 
 History, as of 2026-09-27 (test counts are from when each row was written):
@@ -656,8 +656,9 @@ account or a person.
   canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
   `index.html` until these exist.
 - **Hosting is decided and built as code, not yet run.** AWS `eu-west-1`: `infra/aws/` defines
-  the stack and CI/CD deploys it on a `v*` tag. What's missing is **an AWS account** and
-  **GitHub Actions minutes** (§0, the weekend steps). Once the account exists: grant the task
+  the stack and CI/CD deploys it on a `v*` tag. What's missing is **the deploy itself**
+  (§0, the weekend steps): the account exists (§8) and CI runs again since 2026-10-01. Once
+  the stack is up: grant the task
   role Bedrock access, set zero data retention, then `AI_ENABLED=true` (README "Deploying AI
   insights"), run the live Bedrock checks in §0, and verify an SES sender domain before
   `DIGEST_ENABLED=true`. Until then the dashboard brief is the template, which is complete on
@@ -715,7 +716,14 @@ changes a figure. Spot-checked as still open on 2026-10-01. Grouped by kind:
 - GCP project: exists; OAuth client configured, authorize redirect verified on the wire
 - Workspace test domain: **none** — the largest remaining unknown
 - GitHub Actions: CI green on `master` since 2026-10-01. The budget is $0, so jobs are refused again whenever a month's included minutes run out
-- Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27; built as ECS Fargate + RDS Postgres 16 in `infra/aws/` (2026-09-30); no AWS account yet, nothing deployed. AI: Bedrock, Claude Opus 5, same region (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`)
+- Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27; built as ECS Fargate + RDS Postgres 16 in `infra/aws/` (2026-09-30); nothing deployed yet. AI: Bedrock, Claude Opus 5, same region (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`)
+- AWS account: **`123456789012`**, which already exists and also hosts other products (ViralMint,
+  another project, another project; their stacks are in `us-east-1` and `eu-central-1`). `eu-west-1` was
+  empty and there was no GitHub OIDC provider as of 2026-10-02. The local CLI runs as the IAM user
+  `local-admin-user` (PowerUser plus inline IAM, ECR, ECS and Secrets Manager policies). A
+  policy simulation on 2026-10-02 allowed every action the bootstrap and app stacks need. The CLI's
+  default region is `us-east-1`, so pass `--region eu-west-1` or `AWS_REGION=eu-west-1`.
+  Correction: docs before 2026-10-02 said "no AWS account yet". That was wrong.
 - Toolchain, verified working: JDK 21, Kotlin 2.0.21, Gradle 8.10, Node + Vite 8 / Vitest 5, Postgres via
   `docker-compose.yml`. Backend tests need Docker running (Testcontainers).
 - Both coverage gates fail the build below 80%; do not lower them to make a build pass.

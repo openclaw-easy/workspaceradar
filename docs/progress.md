@@ -5,6 +5,14 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-02: correction, the AWS account already exists
+
+The docs said "no AWS account yet". That was never checked, and it was wrong. The CLI is signed in to
+account `123456789012`, which also hosts other products. `eu-west-1` is empty. A policy simulation
+for the CLI user allows every action the bootstrap and app stacks need. STATUS §8 has the details.
+STATUS, CLAUDE.md, DATA-INVENTORY and FEATURES are corrected. Nothing has been deployed yet: what
+gates the first deploy is the deploy itself, not an account.
+
 ## 2026-10-01: CI runs on GitHub for the first time; change-email failures no longer log the address
 
 - **GitHub Actions unblocked.** The monthly minutes reset. Re-running CI on `master` (27de9a1,

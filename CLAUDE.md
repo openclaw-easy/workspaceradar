@@ -4,8 +4,8 @@
 > tested, with coverage gates at 80% enforced by both builds — see
 > [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here.
 > Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`) are
-> on `master`. CI passed on GitHub on 2026-10-01; **nothing has been deployed**, because there
-> is no AWS account yet. Not done: **no live Google OAuth round trip has
+> on `master`. CI passed on GitHub on 2026-10-01. The AWS account exists (`123456789012`, shared
+> with other products) but **nothing has been deployed to it yet**. Not done: **no live Google OAuth round trip has
 > ever run**, and list prices are seeded for only three SKUs in EUR, which may be annual rather
 > than flexible rates (§9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,

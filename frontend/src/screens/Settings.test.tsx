@@ -197,6 +197,77 @@ describe("Settings", () => {
     expect(deletes.map((call) => call[0])).toEqual(["/api/v1/tenant/prices/1010020020"]);
   });
 
+  it("tells its caller about every save that reprices the scan, and only those", async () => {
+    // A currency change and a price override (declared or withdrawn) reprice the kept scans
+    // server-side; App re-reads the scan on this signal. A plan save changes no stored figure.
+    const onRepriced = vi.fn();
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" onRepriced={onRepriced} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /save plan/i }));
+    await screen.findByText("Saved.");
+    expect(onRepriced).not.toHaveBeenCalled();
+
+    await user.selectOptions(screen.getByLabelText(/invoice currency/i), "USD");
+    await user.click(screen.getByRole("button", { name: /save currency/i }));
+    await waitFor(() => expect(onRepriced).toHaveBeenCalledTimes(1));
+
+    await user.type(screen.getByLabelText(/sku id/i), "1010020020");
+    await user.type(screen.getByLabelText(/monthly price/i), "9.50");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+    await waitFor(() => expect(onRepriced).toHaveBeenCalledTimes(2));
+
+    await user.click(screen.getByRole("button", { name: "Use the list price" }));
+    await waitFor(() => expect(onRepriced).toHaveBeenCalledTimes(3));
+  });
+
+  it("does not report a repricing for a save the server refused", async () => {
+    vi.mocked(fetch).mockResolvedValue(emptyResponse(500));
+    const onRepriced = vi.fn();
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" onRepriced={onRepriced} />);
+    const user = userEvent.setup();
+
+    await user.selectOptions(screen.getByLabelText(/invoice currency/i), "USD");
+    await user.click(screen.getByRole("button", { name: /save currency/i }));
+
+    expect(await screen.findByText(/couldn't save that/i)).toBeVisible();
+    expect(onRepriced).not.toHaveBeenCalled();
+  });
+
+  it("says an unknown SKU id is not one of the domain's licences, rather than 'try again'", async () => {
+    // TenantSettingsController answers an SKU it has no price for and no seat holds with a 400.
+    // Retrying the same id can never work, so "Try again" was the wrong advice.
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ error: "SKU 999 is not on the price list and no seat in this domain holds it" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/sku id/i), "999");
+    await user.type(screen.getByLabelText(/monthly price/i), "9.50");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That SKU id isn't one of your domain's licences. Copy it from your seat list or CSV export.",
+    );
+    expect(screen.queryByText(/try again/i)).toBeNull();
+  });
+
+  it("rejects a price above the server's per-seat maximum before sending, so a 400 can only mean the SKU", async () => {
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/sku id/i), "1010020020");
+    await user.type(screen.getByLabelText(/monthly price/i), "10000.01");
+    await user.click(screen.getByRole("button", { name: /save price/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/10,000\.00 or less/);
+    expect(putCalls()).toHaveLength(0);
+  });
+
   it("asks for the SKU before withdrawing a price, rather than calling an empty-id URL", async () => {
     render(<Settings session={session()} jobId="job-1" />);
     const user = userEvent.setup();

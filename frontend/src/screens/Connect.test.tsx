@@ -10,6 +10,23 @@ import { render, screen } from "../test/render";
 import { afterEach, describe, expect, it } from "vitest";
 import Connect from "./Connect";
 
+/** WCAG 2 contrast ratio of two computed `rgb(...)`/`rgba(...)` colours. Throws on anything else,
+ *  so a colour the DOM did not resolve fails the test rather than passing it. */
+function contrastRatio(foreground: string, background: string): number {
+  const luminance = (css: string) => {
+    const match = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(css);
+    if (!match) throw new Error(`not a resolved colour: "${css}"`);
+    if (match[4] !== undefined && Number(match[4]) < 1) throw new Error(`translucent colour: "${css}"`);
+    const [r, g, b] = match.slice(1, 4).map((channel) => {
+      const c = Number(channel) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 describe("Connect", () => {
   it("offers connection with no email capture, no card and no demo booking", () => {
     render(<Connect />);
@@ -87,6 +104,19 @@ describe("Connect -- the licence permission disclosure", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(text);
       expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
     });
+
+    it.each(["failed", "cancelled"])(
+      "draws the %s notice with text that meets WCAG AA contrast (4.5:1) on its own background",
+      (reason) => {
+        // The filled warning alert put white text on #D97706: about 3.2:1.
+        window.history.replaceState(null, "", `/?connect_error=${reason}`);
+        render(<Connect />);
+
+        const alert = screen.getByRole("alert");
+        const style = getComputedStyle(alert);
+        expect(contrastRatio(style.color, style.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+      },
+    );
 
     it("removes the reason from the address bar, so a reload does not repeat it", () => {
       window.history.replaceState(null, "", "/?connect_error=failed&view=history");

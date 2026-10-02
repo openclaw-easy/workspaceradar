@@ -11,6 +11,8 @@
  *     see `ApiExceptionHandler.handleScanFailed`, body is `ScanFailedDto` -- or, with
  *     `errorCode: "SCAN_IN_PROGRESS"`, a scan refused because `jobId` is already running)
  *   - 2xx -> `{ kind: "ok", value }`
+ *   - 429 -> `{ kind: "error", status: 429, retryAfterSeconds }`, the server's `Retry-After` in
+ *     seconds, or null when it sent none it could be read from (`ScanController`'s rate limit)
  *   - anything else, OR a 2xx/409 whose body is not valid JSON -> `{ kind: "error", status }`
  *   - no response at all (offline, DNS failure, a CORS refusal) -> `{ kind: "error", status: 0 }`
  *
@@ -30,12 +32,14 @@
  * mid-response) resolves as an error carrying the status that did arrive.
  */
 
+import type { ScanCreateRequestDto, ScanCreatedDto } from "./types";
+
 export type FetchResult<T> =
   | { kind: "ok"; value: T }
   | { kind: "unauthenticated" }
   | { kind: "notFound" }
   | { kind: "scanFailed"; errorCode: string | null; jobId: string | null }
-  | { kind: "error"; status: number };
+  | { kind: "error"; status: number; retryAfterSeconds?: number | null };
 
 interface ScanFailedBody {
   errorCode: string | null;
@@ -70,7 +74,18 @@ export async function fetchJson<T>(input: string, init?: RequestInit): Promise<F
     return { kind: "ok", value: body.value as T };
   }
 
+  if (response.status === 429) {
+    return { kind: "error", status: 429, retryAfterSeconds: retryAfterSecondsOf(response.headers.get("Retry-After")) };
+  }
+
   return { kind: "error", status: response.status };
+}
+
+/** `Retry-After` as whole seconds. The backend only ever sends seconds; an HTTP date, or
+ *  anything else, reads as unknown rather than as a guess. */
+function retryAfterSecondsOf(header: string | null): number | null {
+  if (header === null || !/^\d+$/.test(header.trim())) return null;
+  return Number.parseInt(header.trim(), 10);
 }
 
 type BodyReadResult<T> = { ok: true; value: T | null } | { ok: false };
@@ -104,4 +119,29 @@ export function scanJobFrom(result: FetchResult<{ jobId: string }>): string | nu
   if (result.kind === "ok") return result.value?.jobId ?? null;
   if (result.kind === "scanFailed" && result.errorCode === "SCAN_IN_PROGRESS") return result.jobId;
   return null;
+}
+
+/** What asking for a scan came to, as the screen that asked has to explain it. */
+export type StartScanOutcome =
+  | { kind: "started"; jobId: string }
+  | { kind: "rateLimited"; retryAfterSeconds: number | null }
+  | { kind: "failed" };
+
+/**
+ * `POST /api/v1/scans`, for `App`'s first scan and `Dashboard`'s "Start a new scan". A 429 is
+ * kept apart from every other failure: reloading or clicking again cannot get past a rate limit,
+ * so the admin must be told when they can, not invited to retry now.
+ */
+export async function startScan(request: ScanCreateRequestDto): Promise<StartScanOutcome> {
+  const result = await fetchJson<ScanCreatedDto>("/api/v1/scans", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const jobId = scanJobFrom(result);
+  if (jobId) return { kind: "started", jobId };
+  if (result.kind === "error" && result.status === 429) {
+    return { kind: "rateLimited", retryAfterSeconds: result.retryAfterSeconds ?? null };
+  }
+  return { kind: "failed" };
 }

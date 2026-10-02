@@ -280,6 +280,116 @@ describe("App", () => {
     expect(screen.queryByText(/reading your directory/i)).toBeNull();
   });
 
+  it.each([
+    ["7200", "You've reached today's limit for starting scans. Try again in about 2 hours."],
+    [null, "You've reached today's limit for starting scans. Try again later today."],
+  ])("says the daily scan limit was reached (Retry-After %s), not to reload into the same 429", async (retryAfter, notice) => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1", adminEmail: "admin@example.com", primaryDomain: "example.com",
+          currency: "EUR", planType: "FLEXIBLE", renewalDate: null,
+        }),
+      "/api/v1/scans": () =>
+        new Response(JSON.stringify({ error: "SCAN_RATE_LIMITED" }), {
+          status: 429,
+          headers: retryAfter === null ? {} : { "Retry-After": retryAfter },
+        }),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(notice);
+    expect(screen.queryByText(/reload/i)).toBeNull();
+  });
+
+  it("refetches the spend after Settings changes the currency, so it never shows the old figure under the new header", async () => {
+    // The scan poll stops for good once a scan settles. A currency change reprices the scan
+    // server-side and the savings refetch, but the spend row kept the poll's last EUR amount
+    // under a USD column header.
+    let repriced = false;
+    const money = (eur: number, usd: number) =>
+      repriced ? { minorUnits: usd, currency: "USD" } : { minorUnits: eur, currency: "EUR" };
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1", adminEmail: "admin@example.com", primaryDomain: "example.com",
+          currency: "EUR", planType: "FLEXIBLE", renewalDate: null,
+        }),
+      "/api/v1/tenant/currency": () => {
+        repriced = true;
+        return emptyResponse(204);
+      },
+      "/api/v1/scans/job-1/savings": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "COMPLETE", snapshotDate: "2026-09-16", currency: repriced ? "USD" : "EUR",
+          realisableNow: money(91690, 12300), realisableAtRenewal: null, renewalDate: null,
+          planType: "FLEXIBLE", dormantSeatCount: 60, unpricedDormantSeatCount: 0,
+          suspendedDormantSeatCount: 0, unknownSeatCount: 0, activeSeatCount: 256,
+          byProvenance: { ADMIN_DECLARED: money(91690, 12300) }, degradedVerdictCount: 0,
+          pricedAt: "2026-09-16T08:00:00Z",
+        }),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "COMPLETE", thresholdDays: 90, snapshotDate: "2026-09-16",
+          seatCount: 316, committedMonthly: money(533420, 99900), unpricedSeatCount: 0,
+          degradedVerdictCount: 0, errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    expect(await screen.findByText("5,334.20")).toBeVisible();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.selectOptions(await screen.findByLabelText(/invoice currency/i), "USD");
+    await user.click(screen.getByRole("button", { name: /save currency/i }));
+    expect(await screen.findByText(/^saved\.?$/i)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+
+    expect(await screen.findByRole("columnheader", { name: "USD" })).toBeVisible();
+    expect(await screen.findByText("999.00")).toBeVisible();
+    expect(screen.queryByText("5,334.20")).toBeNull();
+  });
+
+  it("follows the new scan the dashboard starts from an abandoned one, on every screen", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1", adminEmail: "admin@example.com", primaryDomain: "example.com",
+          currency: "EUR", planType: "FLEXIBLE", renewalDate: null,
+        }),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1", status: "FAILED", thresholdDays: 90, snapshotDate: null, seatCount: null,
+          committedMonthly: null, unpricedSeatCount: null, degradedVerdictCount: 0, errorCode: "SCAN_ABANDONED",
+        }),
+      "/api/v1/scans/job-2": () =>
+        jsonResponse(200, {
+          jobId: "job-2", status: "ROSTER_READY", thresholdDays: 90, snapshotDate: null, seatCount: 316,
+          committedMonthly: { minorUnits: 533420, currency: "EUR" }, unpricedSeatCount: 0,
+          degradedVerdictCount: 0, errorCode: null,
+        }),
+      "/api/v1/scans": () => {
+        const posts = vi.mocked(fetch).mock.calls.filter((c) => c[1]?.method === "POST").length;
+        return jsonResponse(202, { jobId: posts === 1 ? "job-1" : "job-2" });
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Start a new scan" }));
+
+    expect(await screen.findByText("5,334.20")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    expect(await screen.findByRole("link", { name: /download.*csv/i })).toHaveAttribute(
+      "href",
+      "/api/v1/scans/job-2/seats.csv",
+    );
+  });
+
   it("reaches the Seats screen through the nav switch, using the same job the Dashboard sees", async () => {
     // Task 21 flagged an unwired screen as a real defect; Task 23's ruling closes it for Seats.
     // The job id must be the SAME one Dashboard polls -- App creates it once and passes it to

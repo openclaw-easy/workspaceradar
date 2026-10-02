@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { ESTIMATE_SOURCE, atRenewalQualifier, lastLoginMisleadingNote, listPriceNote } from "./copy";
+import {
+  ESTIMATE_SOURCE,
+  atRenewalQualifier,
+  DORMANCY_COVERAGE_NOTE,
+  lastLoginMisleadingNote,
+  listPriceNote,
+  MEETINGS_ONLY_NOTE,
+  scanLimitNotice,
+} from "./copy";
 
 // The seeded list prices are Google's annual-commitment rates (pricing CSV, confirmed 2026-10-02).
 // These strings must match the backend's SavingsLabels.listPriceNote word for word.
@@ -27,6 +35,45 @@ describe("listPriceNote", () => {
       expect(listPriceNote(plan)).not.toMatch(/overstate/i);
     }
     expect(ESTIMATE_SOURCE).toContain("annual-commitment list price");
+  });
+});
+
+describe("scanLimitNotice", () => {
+  it("says the daily limit was reached and when to try again, in minutes under an hour", () => {
+    expect(scanLimitNotice("daily", 420)).toBe(
+      "You've reached today's limit for starting scans. Try again in about 7 minutes.",
+    );
+    expect(scanLimitNotice("daily", 30)).toBe(
+      "You've reached today's limit for starting scans. Try again in about 1 minute.",
+    );
+  });
+
+  it("rounds up to whole hours past an hour, so it never says 'try again' too early", () => {
+    expect(scanLimitNotice("daily", 3601)).toBe(
+      "You've reached today's limit for starting scans. Try again in about 2 hours.",
+    );
+  });
+
+  it("says 'later today' when the server gave no time", () => {
+    expect(scanLimitNotice("daily", null)).toBe(
+      "You've reached today's limit for starting scans. Try again later today.",
+    );
+  });
+
+  it("does not claim the daily limit for a refusal that may be the cooldown between forced scans", () => {
+    expect(scanLimitNotice("any", 600)).toBe(
+      "A new scan can't start yet: there's a limit on how often scans can be started. Try again in about 10 minutes.",
+    );
+  });
+});
+
+describe("MEETINGS_ONLY_NOTE", () => {
+  it("is the same blind spot the evidence drawer states, in the same words", () => {
+    // The dashboard row and the drawer say one fact; built from one clause, they cannot drift.
+    expect(MEETINGS_ONLY_NOTE).toBe(
+      "Meet and Calendar use alone isn't counted as activity, so someone who only joins meetings can look inactive.",
+    );
+    expect(DORMANCY_COVERAGE_NOTE).toContain("so someone who only joins meetings can look inactive");
   });
 });
 

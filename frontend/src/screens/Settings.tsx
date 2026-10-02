@@ -63,7 +63,7 @@
  * included, starts from what the server actually holds.
  */
 import { type FormEvent, type ReactNode, useState } from "react";
-import { fetchJson } from "../api/client";
+import { type FetchResult, fetchJson } from "../api/client";
 import type {
   Currency,
   CurrencyUpdateRequestDto,
@@ -113,7 +113,20 @@ export interface SettingsProps {
   onSessionChange?: (session: SessionDto) => void;
   /** Passed straight through to `DisconnectSection.onDisconnected`. */
   onDisconnected?: (outcome: DisconnectOutcome) => void;
+  /**
+   * Called after each accepted save that reprices the kept scans server-side: the currency, and
+   * a price override declared or withdrawn. `App` asks for the scan again on it, since its poll
+   * stopped when the scan settled and the dashboard's spend row reads from that poll. A plan
+   * save does not call it: the scan's stored figures do not depend on the plan.
+   */
+  onRepriced?: () => void;
 }
+
+/**
+ * `TenantSettingsController.MAX_MONTHLY_PRICE_MINOR`: 10,000.00 a seat a month. Checked here
+ * too, so the server's 400 on an override can only mean the SKU it names is not this domain's.
+ */
+const MAX_MONTHLY_PRICE_MINOR = 1_000_000;
 
 const PLAN_OPTIONS: Array<{ value: PlanType; label: string }> = [
   { value: "UNKNOWN", label: "Not sure yet" },
@@ -123,7 +136,7 @@ const PLAN_OPTIONS: Array<{ value: PlanType; label: string }> = [
 
 const CURRENCY_OPTIONS: Currency[] = ["EUR", "USD", "GBP"];
 
-type SaveState = "idle" | "saving" | "saved" | "error" | "signedOut" | "scanRunning";
+type SaveState = "idle" | "saving" | "saved" | "error" | "signedOut" | "scanRunning" | "unknownSku";
 
 /** A write's outcome as the admin should read it. An expired session is not "try again": retrying never works. */
 function saveStateOf(result: { kind: string; errorCode?: string | null }): SaveState {
@@ -131,6 +144,17 @@ function saveStateOf(result: { kind: string; errorCode?: string | null }): SaveS
   if (result.kind === "unauthenticated") return "signedOut";
   if (result.kind === "scanFailed" && result.errorCode === "SCAN_IN_PROGRESS") return "scanRunning";
   return "error";
+}
+
+/**
+ * A price override's outcome. The server's 400s carry a message but no code; this form sends the
+ * declared currency and rejects a negative or over-maximum price before sending, so the one 400
+ * it can still receive is for an SKU id with no list price that no seat in the domain holds --
+ * which no amount of retrying will fix.
+ */
+function priceSaveStateOf(result: FetchResult<null>): SaveState {
+  if (result.kind === "error" && result.status === 400) return "unknownSku";
+  return saveStateOf(result);
 }
 
 function exportUrl(jobId: string): string {
@@ -152,6 +176,13 @@ function SaveNotice({ state }: { state: SaveState }) {
     return (
       <Alert severity="error" variant="outlined">
         We couldn't save that. Try again.
+      </Alert>
+    );
+  }
+  if (state === "unknownSku") {
+    return (
+      <Alert severity="error" variant="outlined">
+        That SKU id isn't one of your domain's licences. Copy it from your seat list or CSV export.
       </Alert>
     );
   }
@@ -194,7 +225,7 @@ function Hint({ children }: { children: ReactNode }) {
   );
 }
 
-function Settings({ session, jobId, scanStatus = null, onSessionChange, onDisconnected }: SettingsProps) {
+function Settings({ session, jobId, scanStatus = null, onSessionChange, onDisconnected, onRepriced }: SettingsProps) {
   const [planType, setPlanType] = useState<PlanType>(session.planType);
   const [renewalDate, setRenewalDate] = useState<string>(session.renewalDate ?? "");
   const [planValidationError, setPlanValidationError] = useState<string | null>(null);
@@ -244,7 +275,10 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       body: JSON.stringify(body),
     });
     setCurrencySaveState(saveStateOf(result));
-    if (result.kind === "ok") onSessionChange?.({ ...session, currency });
+    if (result.kind === "ok") {
+      onSessionChange?.({ ...session, currency });
+      onRepriced?.();
+    }
   }
 
   async function handleSavePrice(event: FormEvent) {
@@ -261,6 +295,10 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       setPriceValidationError("Enter a monthly price like 12.34.");
       return;
     }
+    if (monthlyPriceMinor > MAX_MONTHLY_PRICE_MINOR) {
+      setPriceValidationError("Enter a monthly price per seat of 10,000.00 or less.");
+      return;
+    }
 
     setPriceValidationError(null);
     setPriceSaveState("saving");
@@ -271,7 +309,8 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    setPriceSaveState(saveStateOf(result));
+    setPriceSaveState(priceSaveStateOf(result));
+    if (result.kind === "ok") onRepriced?.();
   }
 
   /** Withdraws the declared rate for the SKU entered (audit B20): it goes back to list price. */
@@ -287,6 +326,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       method: "DELETE",
     });
     setPriceSaveState(saveStateOf(result));
+    if (result.kind === "ok") onRepriced?.();
   }
 
   return (

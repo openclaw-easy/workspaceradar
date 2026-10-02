@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Reconciliation from "./Reconciliation";
 import type { SavingsDto } from "../api/types";
+import { MEETINGS_ONLY_NOTE } from "../lib/copy";
 
 const baseSavings: SavingsDto = {
   jobId: "job-1",
@@ -331,6 +332,19 @@ describe("Reconciliation", () => {
     expect(unknownRow).toHaveTextContent(/neither dormant nor active/i);
     // Counted, never priced -- an unjudged seat has no money of its own on this statement.
     expect(valueOf(/we could not judge/i)).toBe("—");
+  });
+
+  it("says, directly under the dormant row, that Meet and Calendar use alone isn't counted", () => {
+    // The blind spot was only stated inside one seat's evidence drawer, while the headline count
+    // is where an admin decides. Same shared string as the drawer's clause, so they cannot drift.
+    render(<Reconciliation committedMonthly={committedMonthly} savings={baseSavings} sessionCurrency="EUR" />);
+
+    const dormantRow = screen.getByText(/dormant seats \(60 of 316\)/i).closest("tr") as HTMLElement;
+    const noteRow = screen.getByText(MEETINGS_ONLY_NOTE).closest("tr") as HTMLElement;
+    expect(noteRow).toBeVisible();
+    expect(dormantRow.nextElementSibling).toBe(noteRow);
+    // A qualifier, not a figure: it carries no money of its own.
+    expect(valueOf(/meet and calendar use alone/i)).toBe("—");
   });
 
   it("says nothing about unjudged seats when every seat was judged", () => {

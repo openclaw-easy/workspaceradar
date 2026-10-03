@@ -145,7 +145,10 @@ by Google's own docs, forums and thin vendor blogs, which a small new site can b
 
 All checked 2026-10-03 via Route 53 Domains (`check-domain-availability`, read-only; nothing
 registered) and the registries (Verisign RDAP, DENIC whois). Route 53 prices per year:
-`.com` $16, `.de` $9, `.app` $20, `.co` $38, `.io` $71.
+`.com` $16, `.app` $20, `.co` $38, `.io` $71.
+
+**`.com` only (owner's decision, 2026-10-03).** German search volume is too low to justify a
+`.de` domain. Germany is served, if at all, by German pages on the `.com` domain.
 
 **Brand rules for any name:**
 - No "Google", "Workspace" or "G Suite": Google's trademark rules forbid it, and it would tie the
@@ -155,9 +158,9 @@ registered) and the registries (Verisign RDAP, DENIC whois). Route 53 prices per
 
 | Domain | Available | Fit with the data |
 |---|---|---|
-| **licensecosts.com** (+ `.de`) | ✅ | **Best.** Combines the two strongest families. "license costs" is 100–1k/mo in the US, and it matches the cost/pricing pages (1k–100k/mo). Covers Microsoft 365, Slack and so on later. Risk: can read as a price-list site, which suits the content plan. |
-| **saaslicenses.com** (+ `.de`) | ✅ | Runner-up. "saas licenses" is 100–1k/mo in the US, the broadest scope. Generic, and could be mistaken for a licence reseller. |
-| licensespend.com (+ `.de`) | ✅ | Reads well and "spend" attracts high bids, but the phrase "license spend" has no measurable volume. Was the first pick before the Keyword Planner data. |
+| **licensecosts.com** | ✅ | **Best.** Combines the two strongest families. "license costs" is 100–1k/mo in the US, and it matches the cost/pricing pages (1k–100k/mo). Covers Microsoft 365, Slack and so on later. Risk: can read as a price-list site, which suits the content plan. |
+| **saaslicenses.com** | ✅ | Runner-up. "saas licenses" is 100–1k/mo in the US, the broadest scope. Generic, and could be mistaken for a licence reseller. |
+| licensespend.com | ✅ | Reads well and "spend" attracts high bids, but the phrase "license spend" has no measurable volume. Was the first pick before the Keyword Planner data. |
 | wastedlicenses.com, idlelicenses.com, unusedsaas.com | ✅ | Names the problem, but the words have ~no search demand, and the scope (waste only) is narrow. |
 | saasseats.com, idleseats.io, seataudit.io | ✅ | "seat" is weak in the data. Dropped. |
 | seatscan.com, seataudit.com, licensecost.com, saascost(s).com | ❌ taken | |

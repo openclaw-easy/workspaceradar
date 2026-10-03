@@ -139,6 +139,7 @@ describe("App", () => {
     const legal = screen.getByRole("navigation", { name: "Legal" });
     expect(within(legal).getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
     expect(within(legal).getByRole("link", { name: "Support" })).toHaveAttribute("href", "/support");
+    expect(within(legal).getByRole("link", { name: "Impressum" })).toHaveAttribute("href", "/impressum");
   });
 
   it("attaches to the scan already running when starting one is refused as in progress", async () => {

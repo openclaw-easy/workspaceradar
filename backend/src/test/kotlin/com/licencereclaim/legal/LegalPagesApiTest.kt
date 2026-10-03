@@ -21,6 +21,7 @@ class LegalPagesApiTest : ApiTestBase() {
         "/terms, Terms of Service",
         "/support, Support",
         "/dpa, Data Processing Agreement",
+        "/impressum, Impressum",
     )
     fun `each page is public HTML, rendered from docs-legal, with links to the others`(path: String, title: String) {
         val body = mockMvc.get(path).andExpect {
@@ -31,7 +32,7 @@ class LegalPagesApiTest : ApiTestBase() {
 
         assertThat(body).startsWith("<!DOCTYPE html>")
         assertThat(body).contains("<title>$title</title>", "<h1>$title</h1>")
-        assertThat(body).contains("href=\"/privacy\"", "href=\"/terms\"", "href=\"/support\"", "href=\"/dpa\"", "href=\"/\"")
+        assertThat(body).contains("href=\"/privacy\"", "href=\"/terms\"", "href=\"/support\"", "href=\"/dpa\"", "href=\"/impressum\"", "href=\"/\"")
         assertThat(body).doesNotContain("<!--")
     }
 
@@ -49,5 +50,23 @@ class LegalPagesApiTest : ApiTestBase() {
     fun `an unknown legal path is a 404, not some other page`() {
         mockMvc.get("/privacy/../etc").andExpect { status { is4xxClientError() } }
         mockMvc.get("/imprint").andExpect { status { isNotFound() } }
+    }
+
+    /** The operator's address is kept once, in docs/legal/operator.properties, and every page
+     *  that names the operator shows it, so moving to a business address is a one-line edit. */
+    @Test
+    fun `the operator address from operator properties appears on the Impressum and the policies`() {
+        for (path in listOf("/impressum", "/privacy", "/terms", "/dpa")) {
+            val body = mockMvc.get(path).andReturn().response.contentAsString
+            assertThat(body).describedAs(path).contains("Musterstraße 1, 12345 Musterstadt")
+            assertThat(body).describedAs(path).doesNotContain("{{LEGAL_ENTITY_ADDRESS}}")
+        }
+    }
+
+    @Test
+    fun `the Impressum names the law it answers to`() {
+        val body = mockMvc.get("/impressum").andReturn().response.contentAsString
+
+        assertThat(body).contains("§ 5 DDG")
     }
 }

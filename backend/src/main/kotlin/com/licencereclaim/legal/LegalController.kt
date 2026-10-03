@@ -8,22 +8,31 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import java.time.Duration
+import java.util.Properties
 
 /**
  * The privacy policy, terms, support page and DPA: the three URLs Google requires for a
- * Marketplace listing and OAuth verification, plus the DPA they link to. Public, no session.
+ * Marketplace listing and OAuth verification, plus the DPA they link to. Also the Impressum
+ * that German law (§ 5 DDG) requires of a business website. Public, no session.
  *
  * They're written in `docs/legal/` and copied into the jar by `processResources`; that directory
- * is the only copy, so what's reviewed is what's served. All four are rendered once at startup,
+ * is the only copy, so what's reviewed is what's served. All five are rendered once at startup,
  * and a missing or untitled file stops the app from starting rather than serving a 500 later.
+ * Operator details shared by several pages (the address) come from `operator.properties` there.
  */
 @RestController
 class LegalController {
 
     private val log = LoggerFactory.getLogger(LegalController::class.java)
 
+    private val operator: Map<String, String> = Properties().apply {
+        // A Reader, not an InputStream: Properties would read the stream as ISO-8859-1 and mangle
+        // the umlauts in a German address.
+        ClassPathResource("legal/operator.properties").inputStream.reader(Charsets.UTF_8).use(::load)
+    }.entries.associate { (k, v) -> k.toString() to v.toString().trim() }.filterValues { it.isNotEmpty() }
+
     private val pages: Map<String, LegalPage> = FILES.mapValues { (_, file) ->
-        LegalPage.render(ClassPathResource("legal/$file").getContentAsString(Charsets.UTF_8))
+        LegalPage.render(ClassPathResource("legal/$file").getContentAsString(Charsets.UTF_8), operator)
     }
 
     init {
@@ -43,6 +52,9 @@ class LegalController {
 
     @GetMapping("/dpa", produces = [MediaType.TEXT_HTML_VALUE])
     fun dpa() = serve("/dpa")
+
+    @GetMapping("/impressum", produces = [MediaType.TEXT_HTML_VALUE])
+    fun impressum() = serve("/impressum")
 
     private fun serve(path: String): ResponseEntity<String> {
         val page = pages.getValue(path)
@@ -65,7 +77,7 @@ class LegalController {
 <title>${esc(page.title)}</title>
 <style>$STYLE</style></head>
 <body>
-<nav><a href="/">Home</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/dpa">DPA</a></nav>
+<nav><a href="/">Home</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/dpa">DPA</a> · <a href="/impressum">Impressum</a></nav>
 <main>
 $banner${page.html}</main>
 </body></html>"""
@@ -80,6 +92,7 @@ $banner${page.html}</main>
             "/terms" to "terms-of-service.md",
             "/support" to "support.md",
             "/dpa" to "data-processing-agreement.md",
+            "/impressum" to "impressum.md",
         )
 
         private val STYLE = """

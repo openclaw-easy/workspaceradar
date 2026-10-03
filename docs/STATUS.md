@@ -16,7 +16,7 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
 are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
 
-- **Tests:** backend **749**, frontend **406** (2026-10-03, after every audit fix was merged),
+- **Tests:** backend **755**, frontend **406** (2026-10-03, after the Impressum and the flaky-test fix),
   both green with the 80% coverage gates.
 - **Deploy is on hold until the owner says so (2026-10-03).** Pushing to `master` is fine. CI on
   `master` must be green before the first deploy. Details in

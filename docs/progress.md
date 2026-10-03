@@ -5,6 +5,28 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-03: Impressum, and a flaky test fixed
+
+- **Impressum** at `/impressum` (German, § 5 DDG), for a sole trader.
+  - Operator details now live once in `docs/legal/operator.properties` and fill `{{KEY}}`
+    placeholders on every legal page.
+  - The address is filled in (the home address in Erlangen for now; switching to a business
+    address is a one-line edit). Name, contact emails and phone are still empty, so the
+    Impressum, privacy policy, terms and DPA stay drafts (banner + `noindex`) until they are
+    filled.
+  - The Impressum is linked from every legal page, the Connect screen, the signed-in app and
+    the static `index.html`.
+  - The privacy policy and terms no longer ask for a company register number. A GmbH/UG later
+    needs those again, plus the company name and managing director on the Impressum.
+  - Address options were researched: Postflex SMART (c/o address, about €214 a year with VAT)
+    against a Clevver Registered Office (no c/o, can be a registered seat, about €856 a year with
+    VAT). The decision was home address now, business address maybe later.
+- **Flaky test fixed:** `ScanOrchestratorTest`'s shutdown test, which failed CI run
+  37072354694. Its own thread pool didn't wait on shutdown, so the released "stuck" scan kept
+  inserting rows after the test returned, and `PostgresTestBase.truncateAll` deadlocked against
+  it. The pool now waits for its tasks. Five consecutive runs were clean.
+- Backend **755**, frontend **406**, both green.
+
 ## 2026-10-02/03: second pre-launch audit, and its fixes
 
 Six read-only reviewers covered:

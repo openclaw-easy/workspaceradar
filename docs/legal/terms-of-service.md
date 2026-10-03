@@ -104,5 +104,4 @@ These terms are governed by the law of **{{GOVERNING_LAW}}**. The courts of
 
 ## 11. Contact
 
-{{LEGAL_ENTITY_NAME}} · {{LEGAL_ENTITY_ADDRESS}} · {{CONTACT_EMAIL}}
-{{IMPRINT_DETAILS_IF_REQUIRED — e.g. managing director, register court, VAT ID}}
+{{LEGAL_ENTITY_NAME}} · {{LEGAL_ENTITY_ADDRESS}} · {{CONTACT_EMAIL}} · [Impressum](/impressum)

@@ -364,7 +364,15 @@ class ScanOrchestratorTest(
                 return FixtureDomain.client.listUsers()
             }
         }
-        val pool = org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor().apply { corePoolSize = 2; initialize() }
+        // shutdown() must wait for the released scan to finish its writes. Otherwise the test
+        // returns while that scan is still inserting seat rows, and the next test's TRUNCATE in
+        // PostgresTestBase deadlocks against it (seen on CI and locally, 2026-10-03).
+        val pool = org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor().apply {
+            corePoolSize = 2
+            setWaitForTasksToCompleteOnShutdown(true)
+            setAwaitTerminationSeconds(30)
+            initialize()
+        }
         val shuttingDown = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, pool, pool,
             failures, aiSeatStage, hygieneStage, recompute, digestEnqueuer, java.time.Duration.ofMillis(300),

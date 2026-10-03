@@ -69,4 +69,4 @@ Admin console → Security → Access and data control → API controls → Mana
 third-party app access.
 
 **Privacy and data processing:** [Privacy Policy](/privacy) ·
-[Data Processing Agreement](/dpa) · [Terms of Service](/terms)
+[Data Processing Agreement](/dpa) · [Terms of Service](/terms) · [Impressum](/impressum)

@@ -182,7 +182,7 @@ tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
 // ---------------------------------------------------------------------------------------
 tasks.named<ProcessResources>("processResources") {
     from(rootProject.layout.projectDirectory.dir("../docs/legal")) {
-        include("*.md")
+        include("*.md", "operator.properties")
         exclude("README.md")
         into("legal")
     }

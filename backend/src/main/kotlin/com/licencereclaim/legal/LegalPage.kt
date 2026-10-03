@@ -11,6 +11,10 @@ import org.commonmark.renderer.html.HtmlRenderer
  * with any is a draft, and [LegalController] says so on the page rather than letting it pass as
  * final. The authoring comment at the top of each file is dropped before anything else, so its
  * own mention of `{{PLACEHOLDER}}` neither reaches the page nor counts.
+ *
+ * `values` fills a plain `{{NAME}}` from `docs/legal/operator.properties`, so a detail that appears
+ * on several pages (the operator's address) is written once. Conditional placeholders such as
+ * `{{IF_PAID: …}}` are never filled: they are decisions to make in the text itself.
  */
 class LegalPage private constructor(val title: String, val html: String, val placeholders: List<String>) {
 
@@ -28,8 +32,10 @@ class LegalPage private constructor(val title: String, val html: String, val pla
         // in them is shown as text, and javascript:/data: links are dropped.
         private val renderer = HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build()
 
-        fun render(markdown: String): LegalPage {
-            val source = COMMENT.replace(markdown, "")
+        fun render(markdown: String, values: Map<String, String> = emptyMap()): LegalPage {
+            val source = values.entries.fold(COMMENT.replace(markdown, "")) { text, (name, value) ->
+                text.replace("{{$name}}", value)
+            }
             val title = requireNotNull(TITLE.find(source)) { "a legal page needs a '# Title' heading" }.groupValues[1].trim()
             val placeholders = PLACEHOLDER.findAll(source).map { it.groupValues[1] }.distinct().toList()
             return LegalPage(title, renderer.render(parser.parse(source)), placeholders)

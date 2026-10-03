@@ -83,4 +83,29 @@ class LegalPageTest {
 
         assertThat(thrown).isInstanceOf(IllegalArgumentException::class.java)
     }
+
+    @Test
+    fun `operator values fill their placeholders, and only the unfilled ones keep the page a draft`() {
+        val page = LegalPage.render(
+            "# Impressum\n\n**{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}",
+            mapOf("LEGAL_ENTITY_ADDRESS" to "Musterstraße 1, 12345 Musterstadt, Germany"),
+        )
+
+        assertThat(page.html).contains("Musterstraße 1, 12345 Musterstadt, Germany")
+        assertThat(page.placeholders).containsExactly("LEGAL_ENTITY_NAME")
+    }
+
+    @Test
+    fun `a value is text, never markup`() {
+        val page = LegalPage.render("# T\n\n{{LEGAL_ENTITY_NAME}}", mapOf("LEGAL_ENTITY_NAME" to "<script>x</script>"))
+
+        assertThat(page.html).doesNotContain("<script>").contains("&lt;script&gt;")
+    }
+
+    @Test
+    fun `a conditional placeholder is never filled by a value of the same name`() {
+        val page = LegalPage.render("# T\n\n{{IF_VAT_ID: VAT id {{VAT_ID}}}}", mapOf("IF_VAT_ID" to "x", "VAT_ID" to "DE123"))
+
+        assertThat(page.placeholders).contains("IF_VAT_ID")
+    }
 }

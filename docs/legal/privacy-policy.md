@@ -18,8 +18,8 @@ domain, what we keep, for how long, and who sees it.
 
 ## 1. Who we are
 
-{{PRODUCT_NAME}} is operated by **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}
-({{COMPANY_REGISTER_AND_NUMBER}}). Contact for anything in this policy: **{{PRIVACY_CONTACT_EMAIL}}**.
+{{PRODUCT_NAME}} is operated by **{{LEGAL_ENTITY_NAME}}**, a sole trader, {{LEGAL_ENTITY_ADDRESS}}
+([Impressum](/impressum)). Contact for anything in this policy: **{{PRIVACY_CONTACT_EMAIL}}**.
 {{IF_REQUIRED: Our data protection officer is {{DPO_NAME_AND_CONTACT}}.}}
 
 ## 2. Two kinds of data, two roles

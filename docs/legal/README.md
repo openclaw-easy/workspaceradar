@@ -12,6 +12,8 @@ business customer needs one, because the app processes their employees' data on 
 | `terms-of-service.md` | Terms of service URL |
 | `support.md` | Support URL |
 | `data-processing-agreement.md` | Not a listing field; linked from the privacy policy and terms |
+| `impressum.md` | Not a listing field. Required by German law (§ 5 DDG) for a business website; served at `/impressum` |
+| `operator.properties` | Not a page. The operator details every page shares (name, address, contacts), written once |
 
 ## How they were written
 
@@ -35,8 +37,17 @@ business customer needs one, because the app processes their employees' data on 
 
 ## What only you can fill in
 
-1. **Operating entity**: legal name, address, register and number, VAT id, and imprint details
-   if you operate from Germany.
+1. **Operating entity**: fill it in **once, in `operator.properties`**. Each key fills the
+   matching `{{KEY}}` on every page. Started as a **sole trader** (decided 2026-10-03), so there is
+   no register court or number; a GmbH/UG later needs those, the company name and the managing
+   director(s) on the Impressum.
+   - **Filled:** `LEGAL_ENTITY_ADDRESS` (the home address for now; switching to a business
+     address later is a one-line edit there).
+   - **Still empty:** `LEGAL_ENTITY_NAME` (full first and last name), `CONTACT_EMAIL`,
+     `PRIVACY_CONTACT_EMAIL`, `SUPPORT_EMAIL`, and `CONTACT_PHONE` (a phone number or a
+     contact-form URL: § 5 DDG wants a second fast way to reach you besides email).
+   - **Impressum:** replace the `{{IF_VAT_ID: …}}` line with your VAT id, or delete that section
+     if you have none.
 2. **Contact addresses**: a privacy contact and a support address. The support address can be
    the same one; Rule 5 means email only, no calls.
 3. **Governing law and courts**, and the matching **liability clause**. The draft deliberately

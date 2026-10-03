@@ -5,6 +5,15 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-03: keyword research for the domain
+
+Search volumes from the owner's Google Ads Keyword Planner (US and Germany, Sept 2025 – Aug
+2026), an earlier free-tool pass, and availability checks via Route 53 Domains (read-only) and
+the registries. Families ranked: cost > license ≈ SaaS > spend > seat ≈ unused/wasted.
+"license spend" has no measurable volume, so `licensespend.com` dropped from first place;
+`licensecosts.com` fits the data best. Nothing was registered. Details and the content plan are in
+[`SEO-KEYWORDS.md`](SEO-KEYWORDS.md).
+
 ## 2026-10-03: Impressum, and a flaky test fixed
 
 - **Impressum** at `/impressum` (German, § 5 DDG), for a sole trader.

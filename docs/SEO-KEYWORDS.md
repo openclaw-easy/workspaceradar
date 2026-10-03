@@ -1,6 +1,27 @@
 # SEO keyword research and domain choice
 
-*Researched 2026-10-03. No domain bought yet. The decision is the owner's.*
+*Researched 2026-10-03. **Decision (owner, 2026-10-03): `workspacecost.com`**, not yet registered.*
+
+**Why `workspacecost.com`, and what was corrected along the way**
+- The test that decided it: does an admin who sees the domain know it's about Google Workspace?
+  `licensecosts.com` (the earlier pick) fails that test.
+- **Correction:** the "license costs" volume (100–1k/mo, US) that made `licensecosts.com` look
+  strong is mostly the wrong audience. Google's top results for it are driver's, business and
+  professional licence pricing, not software.
+- "Google", "G Suite" and "Google Workspace" are Google's trademarks and can't be in the domain.
+  The plain word "workspace" is the closest legal option. Slack, Zoom and Microsoft use it too,
+  and an app named "Workspace Audit" is already listed on Google's own Marketplace.
+- It matches the largest relevant search family: "google workspace cost" (1k–10k/mo, US) and
+  "google workspace pricing" (10k–100k/mo, US).
+- **Risks accepted:**
+  - Low-to-moderate trademark exposure. Mitigate with a visible "not affiliated with Google"
+    line and an official trademark search ([TMview](https://www.tmdn.org/tmview/) and the
+    [USPTO](https://tmsearch.uspto.gov/), classes 9 and 42) before or right after buying. A web
+    search on 2026-10-03 found no product called "WorkspaceCost".
+  - "workspace cost" can also mean coworking-desk prices; page titles disambiguate this on the
+    search results page.
+- Other free "workspace" names on 2026-10-03: workspacecosts.com, workspaceseats.com,
+  workspacelicense.com, workspacelicensing.com, workspacespend.com.
 
 **Why this exists.** We need a domain, and the site's traffic will come from search (CLAUDE.md
 Rule 6: SEO/GEO and Marketplace only). This file records what people actually search for, so the
@@ -158,7 +179,7 @@ registered) and the registries (Verisign RDAP, DENIC whois). Route 53 prices per
 
 | Domain | Available | Fit with the data |
 |---|---|---|
-| **licensecosts.com** | ✅ | **Best.** Combines the two strongest families. "license costs" is 100–1k/mo in the US, and it matches the cost/pricing pages (1k–100k/mo). Covers Microsoft 365, Slack and so on later. Risk: can read as a price-list site, which suits the content plan. |
+| licensecosts.com (superseded: "license costs" searches are mostly driver's and business licences) | ✅ | Was the first pick. Combines the two strongest families on paper. "license costs" is 100–1k/mo in the US, and it matches the cost/pricing pages (1k–100k/mo). Covers Microsoft 365, Slack and so on later. Risk: can read as a price-list site, which suits the content plan. |
 | **saaslicenses.com** | ✅ | Runner-up. "saas licenses" is 100–1k/mo in the US, the broadest scope. Generic, and could be mistaken for a licence reseller. |
 | licensespend.com | ✅ | Reads well and "spend" attracts high bids, but the phrase "license spend" has no measurable volume. Was the first pick before the Keyword Planner data. |
 | wastedlicenses.com, idlelicenses.com, unusedsaas.com | ✅ | Names the problem, but the words have ~no search demand, and the scope (waste only) is narrow. |

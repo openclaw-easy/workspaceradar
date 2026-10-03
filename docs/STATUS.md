@@ -21,9 +21,9 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
 - **Deploy is on hold until the owner says so (2026-10-03).** Pushing to `master` is fine. CI on
   `master` must be green before the first deploy. Details in
   `progress.md`, 2026-10-02/03.
-- **Domain: not bought yet.** Keyword research and the shortlist are in
-  [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md). On the data, `licensecosts.com` fits best, with
-  `saaslicenses.com` as runner-up (both free on 2026-10-03). The owner decides.
+- **Domain: `workspacecost.com`, chosen 2026-10-03, not yet registered.** The reasoning and the
+  keyword data are in [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md). Run a TMview/USPTO trademark search
+  around the purchase.
 - **Second pre-launch audit, 2026-10-02/03:** findings, fixes and what's still open are in
   `progress.md` under that date. Before connecting a real domain, read the open items there,
   especially the Reports parameter-name check in `GOOGLE-SETUP.md`.

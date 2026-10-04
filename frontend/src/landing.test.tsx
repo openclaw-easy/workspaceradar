@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
+import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -66,6 +67,24 @@ describe("the static landing copy in index.html", () => {
       ["/impressum", "Impressum"],
     ]);
     expect(links(staticLanding())).toEqual(links(container));
+  });
+
+  it("names the product WorkspaceCost in the title, the structured data and the page itself", () => {
+    const { container } = render(<Connect />);
+    const doc = parsed();
+    const jsonLd = JSON.parse(doc.querySelector('script[type="application/ld+json"]')?.textContent ?? "{}");
+
+    expect(doc.title).toContain(PRODUCT_NAME);
+    expect(jsonLd.name).toBe(PRODUCT_NAME);
+    expect(container.textContent).toContain(PRODUCT_NAME);
+    expect(PRODUCT_NAME).toBe("WorkspaceCost");
+  });
+
+  it("says, on the page and in the static copy, that the product is not Google's", () => {
+    const { container } = render(<Connect />);
+
+    expect(container.textContent).toContain(NOT_AFFILIATED_NOTE);
+    expect(staticLanding().textContent?.replace(/\s+/g, " ")).toContain(NOT_AFFILIATED_NOTE);
   });
 
   it("captures nothing -- no form, no input (zero-friction onboarding, CLAUDE.md rule 4)", () => {

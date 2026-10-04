@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Find unused Google Workspace licences, and what they cost — Licence Reclamation</title>
+    <title>Find unused Google Workspace licences, and what they cost — WorkspaceCost</title>
     <meta
       name="description"
       content="Connect your Google Workspace domain and see which licences nobody is using, judged by real activity from the Reports API rather than last sign-in, and what each idle seat costs. Read-only. No email, no card, no sales call."
@@ -22,7 +22,7 @@
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
-        "name": "Licence Reclamation",
+        "name": "WorkspaceCost",
         "applicationCategory": "BusinessApplication",
         "operatingSystem": "Web",
         "description": "Finds Google Workspace licences nobody is using, judged by Admin SDK Reports API activity rather than last sign-in, and shows what each idle seat costs. Read-only: it cannot remove a licence."
@@ -50,6 +50,7 @@
         font-weight: 600; text-decoration: none; }
       .static-landing .legal-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 40px; font-size: 0.875rem; }
       .static-landing .legal-links a { color: #475569; }
+      .static-landing .legal-note { font-size: 0.75rem; color: #64748b; margin-top: 12px; }
     </style>
 
     <!-- IBM Plex is self-hosted (src/styles/fonts.css, files in public/fonts/). It used to load
@@ -136,6 +137,10 @@
           <a href="/support">Support</a>
           <a href="/impressum">Impressum</a>
         </nav>
+
+        <p class="legal-note">
+          WorkspaceCost is not affiliated with or endorsed by Google. Google Workspace is a trademark of Google LLC.
+        </p>
       </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>

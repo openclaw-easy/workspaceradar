@@ -158,3 +158,13 @@ export function lastLoginMisleadingNote(count: number): string {
 /** AI seats: what the Gemini activity log covers. Shown wherever a no-activity count is. */
 export const AI_COVERAGE_NOTE =
   "Google's Gemini activity log covers Gemini inside Gmail, Docs, Sheets, Slides, Meet and the other Workspace apps. It does not cover the standalone Gemini app, so someone with no activity here may still be using Gemini there.";
+
+/** The product's name (decided 2026-10-03, after the domain workspacecost.com). One constant, so
+ *  the headers and the page title can't drift; `index.html` repeats it and `landing.test.tsx`
+ *  checks that copy. */
+export const PRODUCT_NAME = "WorkspaceCost";
+
+/** The name uses the word "Workspace", so every page says plainly whose product it is not
+ *  (docs/SEO-KEYWORDS.md, the trademark note). Repeated word for word in `index.html`. */
+export const NOT_AFFILIATED_NOTE =
+  "WorkspaceCost is not affiliated with or endorsed by Google. Google Workspace is a trademark of Google LLC.";

@@ -1,4 +1,8 @@
-# Google Workspace Licence Reclamation
+# WorkspaceCost
+
+Google Workspace licence reclamation: finds licences nobody is using and what they cost. The
+product was called "Licence Reclamation" until 2026-10-03; the repo and the code packages keep
+that name.
 
 A self-serve Google Workspace Marketplace app that finds genuinely inactive licences and shows
 the admin the exact euro savings from removing them. See `CLAUDE.md` for the product contract
@@ -54,7 +58,7 @@ Run the test suite (backend, from `backend/`):
 ./gradlew test jacocoTestCoverageVerification
 ```
 
-755 tests (2026-10-03, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
+756 tests (2026-10-04, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
 minimum by `jacocoTestCoverageVerification` (wired into `./gradlew check`). Needs Docker — `PostgresTestBase`
 starts a `postgres:16-alpine` Testcontainer per JVM run, independent of the `docker-compose.yml`
 instance used for `bootRun` above; both can run at once since Testcontainers picks its own port.
@@ -204,7 +208,7 @@ Frontend test suite:
 npx vitest run --coverage
 ```
 
-406 tests (2026-10-03, `docs/STATUS.md` §0), all passing, with lines, statements, branches and
+408 tests (2026-10-04, `docs/STATUS.md` §0), all passing, with lines, statements, branches and
 functions each enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
 
 ## Driving the whole path
@@ -374,7 +378,7 @@ This is a release note, not a marketing page — these are the things that are g
    backend-only jar.
 
    Verified by running it, not by trusting the build: `java -jar` on the packaged jar serves
-   `GET /` as 200 `text/html` with `<title>Licence Reclamation</title>`, its hashed JS and CSS
+   `GET /` as 200 `text/html` with `<title>` naming the product, its hashed JS and CSS
    assets as 200, `GET /api/v1/session` as 401 and `GET /oauth2/authorize` as 302 -- UI, API
    and OAuth on one origin. (The first attempt at this check produced a 200 from an unrelated
    app already holding port 8080; the title is what caught it. A status code alone would have

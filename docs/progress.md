@@ -5,6 +5,20 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-04: renamed to WorkspaceCost
+
+- **The product is WorkspaceCost** (owner's decision, after the domain).
+  - The frontend has one `PRODUCT_NAME` constant (`lib/copy.ts`) for the Connect and app
+    headers.
+  - `index.html` carries it in the `<title>` and the JSON-LD, and `landing.test.tsx` checks both.
+  - The legal pages get it from `PRODUCT_NAME` in `docs/legal/operator.properties`.
+- **"Not affiliated with or endorsed by Google. Google Workspace is a trademark of Google LLC."**
+  now sits under the legal links on every screen and in the static `index.html`. This is the
+  trademark mitigation noted when the domain was chosen.
+- **Kept the old working name on purpose:** the repo, `com.licencereclaim` and the AWS stack and
+  resource names. No user sees them, and renaming them would only add risk.
+- Backend 756, frontend 408, both green.
+
 ## 2026-10-04: domain decided, site checked locally, docs swept
 
 - **Domain: `workspacecost.com`** (owner's decision). `.com` only: German search volume is too

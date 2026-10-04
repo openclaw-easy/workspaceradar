@@ -25,15 +25,16 @@ locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs
 2. **Fill `docs/legal/operator.properties`:** full name, contact/privacy/support email, phone. The
    address is filled (the home address in Erlangen). Then the other placeholders in
    `docs/legal/README.md`.
-3. **Product name:** "Licence Reclamation" is still the working title in the UI and
-   `{{PRODUCT_NAME}}` in the legal pages. Whether it becomes "WorkspaceCost" (after the domain)
-   is undecided.
+3. ~~**Product name.**~~ **Done 2026-10-04: WorkspaceCost.** It's in the UI headers, the page
+   title, the JSON-LD and the legal pages (`PRODUCT_NAME` in `operator.properties`). Every page
+   now carries "not affiliated with or endorsed by Google". Code packages, the repo and the AWS
+   stack names keep the old working name on purpose.
 4. **The flexible-plan EUR prices** read off Google's page, and the GCP console check that
    `admin.reports.audit.readonly` is sensitive.
 5. **Google Cloud setup** per [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md), including "In production"
    before onboarding anyone, and a Workspace trial domain for the first live connect.
 
-- **Tests:** backend **755**, frontend **406** (2026-10-03, after the Impressum and the flaky-test fix),
+- **Tests:** backend **756**, frontend **408** (2026-10-04, after the rename to WorkspaceCost),
   both green with the 80% coverage gates.
 - **Deploy is on hold until the owner says so (2026-10-03).** Pushing to `master` is fine. CI on
   `master` must be green before the first deploy. Details in
@@ -692,8 +693,7 @@ account or a person.
   - the domain is auto-disconnected after 12 months with no visit.
   Migration V11.
 - **A product name and a domain.** The domain is decided, **`workspacecost.com`** (2026-10-03,
-  [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md)), not yet registered. "Licence Reclamation" is still the
-  working title. `og:url`, the canonical link, `og:image` and any pricing in the JSON-LD are
+  [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md)), not yet registered. The product name is **WorkspaceCost** (2026-10-04). `og:url`, the canonical link, `og:image` and any pricing in the JSON-LD are
   deliberately absent from `index.html` until the domain is live and the name is settled.
 - **Hosting is decided and built as code, not yet run.** AWS `eu-west-1`: `infra/aws/` defines
   the stack and CI/CD deploys it on a `v*` tag. What's missing is **the deploy itself**

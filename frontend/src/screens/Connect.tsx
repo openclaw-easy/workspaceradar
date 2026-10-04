@@ -36,6 +36,7 @@
  * that do not run JavaScript. `src/landing.test.tsx` fails if any heading, paragraph or list item
  * differs, in either direction.
  */
+import { PRODUCT_NAME } from "../lib/copy";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
 import LockRoundedIcon from "@mui/icons-material/LockRounded";
@@ -163,7 +164,7 @@ function Connect(): ReactNode {
               <LockRoundedIcon fontSize="small" />
             </Box>
             <Box component="span" sx={{ fontWeight: 600, letterSpacing: "-0.01em" }}>
-              Licence Reclamation
+              {PRODUCT_NAME}
             </Box>
           </Stack>
 

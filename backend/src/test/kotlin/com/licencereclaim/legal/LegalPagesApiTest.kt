@@ -64,6 +64,14 @@ class LegalPagesApiTest : ApiTestBase() {
     }
 
     @Test
+    fun `the legal pages name the product WorkspaceCost`() {
+        for (path in listOf("/privacy", "/terms")) {
+            val body = mockMvc.get(path).andReturn().response.contentAsString
+            assertThat(body).describedAs(path).contains("WorkspaceCost").doesNotContain("{{PRODUCT_NAME}}")
+        }
+    }
+
+    @Test
     fun `the Impressum names the law it answers to`() {
         val body = mockMvc.get("/impressum").andReturn().response.contentAsString
 

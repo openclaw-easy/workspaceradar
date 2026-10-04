@@ -1,4 +1,8 @@
-# Google Workspace Licence Reclamation — Implementation Reference
+# WorkspaceCost (Google Workspace licence reclamation) — Implementation Reference
+
+> **Product name: WorkspaceCost** (decided 2026-10-03, after the domain `workspacecost.com`). The
+> repo, the Kotlin packages (`com.licencereclaim`) and the AWS stack names keep the old working
+> name on purpose: no user sees them, and renaming them would be risk for nothing.
 
 > **Status: V1 BUILT and hardened, on `master`.** Backend + frontend + schema exist and are
 > tested, with coverage gates at 80% enforced by both builds — see

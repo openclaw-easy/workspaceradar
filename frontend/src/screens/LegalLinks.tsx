@@ -1,4 +1,5 @@
-import { Box, Link } from "@mui/material";
+import { Box, Link, Typography } from "@mui/material";
+import { NOT_AFFILIATED_NOTE } from "../lib/copy";
 
 /**
  * The privacy policy, terms, support page and Impressum, served by the backend (LegalController) from
@@ -17,12 +18,17 @@ const LEGAL_LINKS = [
 
 function LegalLinks() {
   return (
-    <Box component="nav" aria-label="Legal" sx={{ display: "flex", flexWrap: "wrap", gap: 2.5, py: 3 }}>
-      {LEGAL_LINKS.map(({ href, label }) => (
-        <Link key={href} href={href} variant="body2" color="text.secondary" underline="hover">
-          {label}
-        </Link>
-      ))}
+    <Box sx={{ py: 3 }}>
+      <Box component="nav" aria-label="Legal" sx={{ display: "flex", flexWrap: "wrap", gap: 2.5 }}>
+        {LEGAL_LINKS.map(({ href, label }) => (
+          <Link key={href} href={href} variant="body2" color="text.secondary" underline="hover">
+            {label}
+          </Link>
+        ))}
+      </Box>
+      <Typography variant="caption" component="p" sx={{ color: "text.secondary", mt: 1.5 }}>
+        {NOT_AFFILIATED_NOTE}
+      </Typography>
     </Box>
   );
 }

@@ -30,7 +30,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
 import { useScanPoll } from "./hooks/useScanPoll";
-import { scanLimitNotice } from "./lib/copy";
+import { scanLimitNotice, PRODUCT_NAME } from "./lib/copy";
 import Connect from "./screens/Connect";
 import LegalLinks from "./screens/LegalLinks";
 import { DisconnectedNotice } from "./screens/DisconnectSection";
@@ -300,7 +300,7 @@ function App() {
                 <LockRoundedIcon sx={{ fontSize: 18 }} />
               </Box>
               <Box component="span" sx={{ fontWeight: 600, display: { xs: "none", lg: "inline" } }}>
-                Licence Reclamation
+                {PRODUCT_NAME}
               </Box>
             </Stack>
 

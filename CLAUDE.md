@@ -5,7 +5,9 @@
 > [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here.
 > Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`) are
 > on `master`. CI passed on GitHub on 2026-10-01. The AWS account exists (`123456789012`, shared
-> with other products) but **nothing has been deployed to it yet**. Not done: **no live Google OAuth round trip has
+> with other products) but **nothing has been deployed to it yet, and deploy is on hold until
+> the owner says go**. Domain chosen 2026-10-03: `workspacecost.com` (not yet registered; see
+> `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are served as drafts. Not done: **no live Google OAuth round trip has
 > ever run**, and list prices are seeded for only three SKUs in EUR, at Google's
 > annual-commitment rates (confirmed 2026-10-02; no flexible rate seeded yet, §9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
@@ -187,7 +189,9 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   site or SEO content. That is a distribution project, not a missing page.
 - **Newly identified 2026-09-24, launch-blocking, needs you:** Google requires three URLs for
   any Marketplace listing: **Terms of service**, **Privacy policy** and **Support** (confirmed
-  against Google's listing docs). None exists. The first two are legal documents that need the
+  against Google's listing docs). **Since 2026-10-02/03 the app serves them, plus the DPA and a
+  German Impressum, as drafts** until the operator details are filled in
+  (`docs/legal/operator.properties`; the business starts as a sole trader). Originally none existed. The first two are legal documents that need the
   operating entity, a contact address and governing law, and the third needs a real support
   channel. Those are your decisions, so they're not drafted here with invented details. The
   factual input a privacy policy needs, meaning what data is stored, where, for how long and why,

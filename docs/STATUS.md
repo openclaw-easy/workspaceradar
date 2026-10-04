@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-10-03 · **Next session starts at:** §0 Tomorrow, in order
+**Last worked:** 2026-10-04 · **Next session starts at:** §0 Tomorrow, in order
 **State:** `master` holds the V1, the MUI frontend, the four growth features, AI insights
 Phase 1, the savings PDF and change digest, the 2026-09-30 pre-launch audit fixes, billing
 currency, the `Dockerfile`, the `infra/aws/` stack and the CI/CD work (`.github/`,
@@ -12,9 +12,26 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 
 ## 0. Tomorrow, in order
 
-**As of 2026-09-30: code complete for launch, not yet deployed.** The pre-launch audit's fixes, the
-AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/workflows/`, the bootstrap stack)
-are built. The dated history is in `docs/progress.md`. First deploy: the weekend of 2026-10-03/04.
+**As of 2026-10-04: code complete for launch, not yet deployed, deploy on hold.** Both pre-launch
+audits are fixed (2026-09-30 and 2026-10-02/03), the legal pages and the Impressum are served (as
+drafts), the AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD are built, and the app runs
+locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs/progress.md`.
+**No deploy until the owner says so**; there is no date.
+
+**Needs the owner before launch (nothing here is code):**
+1. **Register `workspacecost.com`** (chosen 2026-10-03; Route 53, $16/yr, auto-renew and privacy
+   protection on). Needs the registrant's full name, email and phone and an explicit go-ahead.
+   Run a TMview/USPTO trademark search around the purchase.
+2. **Fill `docs/legal/operator.properties`:** full name, contact/privacy/support email, phone. The
+   address is filled (the home address in Erlangen). Then the other placeholders in
+   `docs/legal/README.md`.
+3. **Product name:** "Licence Reclamation" is still the working title in the UI and
+   `{{PRODUCT_NAME}}` in the legal pages. Whether it becomes "WorkspaceCost" (after the domain)
+   is undecided.
+4. **The flexible-plan EUR prices** read off Google's page, and the GCP console check that
+   `admin.reports.audit.readonly` is sensitive.
+5. **Google Cloud setup** per [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md), including "In production"
+   before onboarding anyone, and a Workspace trial domain for the first live connect.
 
 - **Tests:** backend **755**, frontend **406** (2026-10-03, after the Impressum and the flaky-test fix),
   both green with the 80% coverage gates.
@@ -27,7 +44,7 @@ are built. The dated history is in `docs/progress.md`. First deploy: the weekend
 - **Second pre-launch audit, 2026-10-02/03:** findings, fixes and what's still open are in
   `progress.md` under that date. Before connecting a real domain, read the open items there,
   especially the Reports parameter-name check in `GOOGLE-SETUP.md`.
-- **The weekend, in order** (the steps are in `infra/aws/README.md`):
+- **First deploy, in order, once the owner says go** (the steps are in `infra/aws/README.md`):
   1. ~~**GitHub Actions is blocked on this account.**~~ **Done 2026-10-01:** the monthly minutes
      reset, and CI on `master` (27de9a1, run 36780884534) passed all four jobs: backend,
      frontend, infrastructure and the production image. The budget is still $0, so a month that
@@ -186,7 +203,9 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `docs/FEATURES.md` | The 27-task breakdown across the three V1 batches, plus Batch 4 (growth features: 4 built, 5 reconsidered). |
 | `docs/AUDIT-2026-09-27.md` | The 2026-09-27 whole-codebase audit: B1–B27 and D1–D3, all resolved (its §0). The 2026-09-30 pre-launch audit is recorded in `progress.md`. |
 | `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual input for a privacy policy. |
-| `docs/legal/` | DRAFT privacy policy, terms, support page and DPA with placeholders (2026-09-27). Not published, not lawyer-reviewed. |
+| `docs/legal/` | DRAFT privacy policy, terms, support page, DPA and Impressum, served by the app at `/privacy`, `/terms`, `/support`, `/dpa`, `/impressum` as drafts (banner + `noindex`) until every placeholder is filled. Shared operator details in `operator.properties`. Not lawyer-reviewed. |
+| `docs/SEO-KEYWORDS.md` | Keyword search volumes (Google Keyword Planner, US and DE), who ranks, the domain decision (`workspacecost.com`) and the content plan. |
+| `docs/GOOGLE-SETUP.md` | Google Cloud, consent screen and Marketplace SDK setup, and the first live connect checklist. |
 | `docs/progress.md` | Dated history of each day's work. |
 | `docs/screenshots/` | Desktop and phone screenshots of every screen, refreshed 2026-09-25. |
 | `docs/superpowers/plans/` | The three batch plans, the AI insights plan and the CI/CD plan. |
@@ -672,9 +691,10 @@ account or a person.
   - monitoring pauses after 90 days with no admin visit;
   - the domain is auto-disconnected after 12 months with no visit.
   Migration V11.
-- **A product name and a domain.** "Licence Reclamation" is a working title. `og:url`, the
-  canonical link, `og:image` and any pricing in the JSON-LD are deliberately absent from
-  `index.html` until these exist.
+- **A product name and a domain.** The domain is decided, **`workspacecost.com`** (2026-10-03,
+  [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md)), not yet registered. "Licence Reclamation" is still the
+  working title. `og:url`, the canonical link, `og:image` and any pricing in the JSON-LD are
+  deliberately absent from `index.html` until the domain is live and the name is settled.
 - **Hosting is decided and built as code, not yet run.** AWS `eu-west-1`: `infra/aws/` defines
   the stack and CI/CD deploys it on a `v*` tag. What's missing is **the deploy itself**
   (§0, the weekend steps): the account exists (§8) and CI runs again since 2026-10-01. Once

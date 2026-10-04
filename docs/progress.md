@@ -5,6 +5,28 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-04: domain decided, site checked locally, docs swept
+
+- **Domain: `workspacecost.com`** (owner's decision). `.com` only: German search volume is too
+  low for a `.de`.
+  - It replaced `licensecosts.com` after a check showed the "license costs" volume is mostly
+    driver's and business licence searches, and the name says nothing about Google Workspace.
+  - "workspace" is the closest word that can legally signal Google Workspace. "Google" and
+    "G Suite" are trademarks.
+  - Confirmed available on Route 53 and at the registry. **Not registered:** that needs the
+    registrant's name, email and phone, and an explicit go-ahead. Run a TMview/USPTO trademark
+    search around the purchase.
+  - Details: [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md).
+- **Local run checked.** `docker compose up -d` plus `./gradlew bootRun` with a generated
+  `LR_TOKEN_KEY`. Flyway applied V14. `/`, `/privacy`, `/terms`, `/support`, `/dpa` and
+  `/impressum` return 200, each legal page logs its unfilled placeholders, and
+  `/api/v1/session` is 401 while signed out. Without Google credentials and a Workspace domain,
+  only the public pages can be seen locally.
+- **Living docs swept:** STATUS §0 now lists what the owner must do before launch (register the
+  domain, fill `operator.properties`, settle the product name, check prices and the scope, do the
+  Google Cloud setup). README test counts, CLAUDE.md status and the legal-URL open question are
+  also updated.
+
 ## 2026-10-03: keyword research for the domain
 
 Search volumes from the owner's Google Ads Keyword Planner (US and Germany, Sept 2025 – Aug

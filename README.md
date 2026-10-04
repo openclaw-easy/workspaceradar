@@ -54,7 +54,7 @@ Run the test suite (backend, from `backend/`):
 ./gradlew test jacocoTestCoverageVerification
 ```
 
-708 tests (2026-09-30, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
+755 tests (2026-10-03, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
 minimum by `jacocoTestCoverageVerification` (wired into `./gradlew check`). Needs Docker — `PostgresTestBase`
 starts a `postgres:16-alpine` Testcontainer per JVM run, independent of the `docker-compose.yml`
 instance used for `bootRun` above; both can run at once since Testcontainers picks its own port.
@@ -204,7 +204,7 @@ Frontend test suite:
 npx vitest run --coverage
 ```
 
-370 tests (2026-09-30, `docs/STATUS.md` §0), all passing, with lines, statements, branches and
+406 tests (2026-10-03, `docs/STATUS.md` §0), all passing, with lines, statements, branches and
 functions each enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
 
 ## Driving the whole path

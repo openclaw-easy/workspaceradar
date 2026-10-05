@@ -22,12 +22,15 @@ business customer needs one, because the app processes their employees' data on 
   these drafts go stale the same way the inventory does.
 - **Nothing is invented.** Every business or legal choice is a `{{PLACEHOLDER}}`. Find them all
   with `grep -o '{{[^}]*' docs/legal/*.md | sort -u`.
-- **Technical facts filled 2026-09-30** from `infra/aws/template.yaml` (via DATA-INVENTORY §2.1),
+- **Technical facts filled 2026-09-30, re-checked 2026-10-05** against the live Lightsail setup
+  (`infra/lightsail/`, DATA-INVENTORY §2.1): an encrypted attached disk, daily snapshots kept 7
+  days, and container logs in the journal for 30 days. They were first filled from
+  `infra/aws/template.yaml`, the earlier, deleted ECS stack.
   no longer placeholders: hosting on AWS `eu-west-1` (Ireland); database encrypted at rest;
   backups kept 7 days (DPA §8 `{{BACKUP_RETENTION}}` and Annex 2
   `{{DATABASE_ENCRYPTION_AT_REST}}` are replaced); logs kept 30 days; the one cookie is
   `__Host-SESSION`; backups outlive deletion by up to 7 days, which the privacy policy §5 and DPA
-  §8 now say. These describe the template; **re-check them once the stack is actually
+  §8 now say. These were written for the template; **re-check them whenever the hosting changes,
   deployed.**
 - **Retention text is final.** It follows `docs/decisions/2026-09-27-scan-history-retention.md`,
   which was decided and built on 2026-09-27.

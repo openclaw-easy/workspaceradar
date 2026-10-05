@@ -5,7 +5,7 @@ below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the c
 re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
 Retention text follows docs/decisions/2026-09-27-scan-history-retention.md (decided and built 2026-09-27).
 Hosting, backup, log and cookie facts re-checked 2026-10-05 against infra/lightsail/ (the live setup) and
-DATA-INVENTORY §2.1 (the stack is written, not yet deployed). Raw-response, log, final-snapshot
+DATA-INVENTORY §2.1 (live since 2026-10-05). Raw-response, log, final-snapshot
 and controller-role text revised 2026-10-02 after the pre-launch audit; see docs/legal/README.md.
 -->
 
@@ -102,9 +102,9 @@ automatically. Because we do not collect a contact address, we cannot warn you b
 
 **Backups.** Deletion removes your data from our live database at once. Copies remain in our
 encrypted database backups for **up to 7 days** until those backups are overwritten; they cannot
-be edited to remove one domain. If our database itself is ever deleted or replaced, for example
-when we move or shut down our hosting, an encrypted final snapshot of it is taken automatically;
-we delete that snapshot within **7 days**. {{RESTORE_POLICY — e.g. "If we ever restore a backup, we delete
+be edited to remove one domain. If we move or shut down our hosting, any copy of the database made
+for that (for example a final snapshot or an export) is encrypted, and we delete it within
+**7 days**. {{RESTORE_POLICY — e.g. "If we ever restore a backup, we delete
 again everything that had been deleted since it was taken." A commitment about how you operate;
 publish it only if it will be true}}
 

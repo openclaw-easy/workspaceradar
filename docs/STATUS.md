@@ -103,9 +103,10 @@ https://workspaceradar.com since 2026-10-05.** Test counts: §0.
   or a person. What's left in code is optional: the deferred minors in §7a, and two Dependabot
   pull requests (Spring Boot 3.3.5 → 4.1.1, mockito-kotlin 5 → 6). Both are major upgrades, so
   keep them out of the first release.
-- **Releasing from now on:** push a `v*` tag, or run the Deploy workflow by hand
-  (`infra/aws/README.md`, "Releasing"). Migrations after V13 must be expand-only
-  (`README.md`, "Database migrations and rolling deploys").
+- **Releasing from now on:** `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh` from a
+  clean, committed tree. **Not a `v*` tag:** the Deploy workflow targets the deleted ECS stack.
+  Migrations after V13 must be expand-only (`README.md`, "Database migrations and rolling
+  deploys").
 
 Below: the state as of 2026-09-28, kept for reference. Where it disagrees with the block above,
 the block above wins.
@@ -126,13 +127,15 @@ the block above wins.
   - brief links open lists whose row count equals the action's count;
   - the daily AI cap is atomic per tenant;
   - with `AI_ENABLED=false`, only the template is ever shown.
-- **Never verified live (still true 2026-10-02):** no Bedrock call has run (nothing deployed yet),
-  and no Google OAuth round trip has run (no test domain yet). Once the stack is deployed (spec §8):
+- **Never verified live (still true 2026-10-05):** no Bedrock call has run (AI is off; the
+  Lightsail instance has no AWS credentials), and no Google OAuth round trip has run (no test
+  domain yet). Once AI is switched on (spec §8):
   - make one real call from `eu-west-1` with `AI_ENABLED=true`, and confirm the brief comes back
     `writtenBy: AI`;
   - check that account retention mode `none` is accepted for Opus 5;
   - check the forced-tool response shape: `stop_reason` is `tool_use`, and the tool input parses;
-  - check that AWS credential lookup on ECS stays within the 8 s AI timeout.
+  - check that AWS credential lookup stays within the 8 s AI timeout. On Lightsail the
+    credentials are static keys in `.env`, so this mainly matters after a move back to ECS.
 - **Known and accepted:**
   - The History screen's never-used line only appears once a second scan exists. It lives in the
     latest-change panel, as the spec says, and the dashboard brief shows the same seats from the
@@ -183,11 +186,14 @@ real Google.**
   the four growth features (AI seats, history with a weekly rescan, the renewal planner, the
   Security screen; `FEATURES.md` Batch 4); AI insights Phase 1; the savings report PDF; the
   opt-in change digest (off until SES exists); the fixes from both audits (2026-09-27 and
-  2026-09-30); the billing-currency setting; and the deployment (`Dockerfile`, `infra/aws/`).
+  2026-09-30); the billing-currency setting; the deployment (`Dockerfile`, `infra/lightsail/`,
+  live since 2026-10-05; `infra/aws/` kept for a move back); the legal pages, Impressum and
+  contact form.
   The `mui-migration` and `growth-features` branches were merged and deleted on 2026-09-27.
 - **CI/CD (merged 2026-09-30):** GitHub Actions CI and a tag-triggered Deploy workflow, the
-  OIDC bootstrap stack, `release.sh`, and `MigrationSafetyTest`. CI passed on GitHub on
-  2026-10-01. The Deploy workflow has never run (nothing deployed yet; §8).
+  OIDC bootstrap stack, `release.sh`, and `MigrationSafetyTest`. CI is green on GitHub. The
+  Deploy workflow targets the ECS stack, which was deleted on 2026-10-05, so don't tag `v*`
+  until it's adapted to Lightsail or you move back.
 - **Scopes:** seven on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
   confirmed** sensitive rather than restricted; check it in the GCP console (§7).
 
@@ -246,8 +252,9 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `README.md` | How to run it, the environment variables, the scheduled sweeps, the known gaps, and the expand/contract rule for migrations. |
 | `docker-compose.yml` | Local Postgres. |
 | `Dockerfile` | The production image (base images from ECR Public). Built and smoke-tested locally 2026-09-30. |
-| `infra/aws/` | CloudFormation for `eu-west-1`: `template.yaml` (HTTPS ALB, one ECS Fargate task, private encrypted RDS Postgres 16, Secrets Manager, logs, alarms), `bootstrap.yaml` (GitHub OIDC, deploy and execution roles, ECR), `deploy.sh`, `release.sh`, and a README with the steps. `cfn-lint` clean; no stack created. |
-| `.github/` | CI and Deploy workflows and Dependabot. CI passed on GitHub 2026-10-01; Deploy has never run. |
+| `infra/lightsail/` | **The live hosting (since 2026-10-05).** `docker-compose.yml` (app + Postgres 16 + Caddy), `Caddyfile`, `user-data.sh`, `init-env.sh`, `deploy.sh`, `check-secret-sync.sh`, and a README with the runbook, the safeguards and the move back to ECS. |
+| `infra/aws/` | CloudFormation for `eu-west-1`: `template.yaml` (HTTPS ALB, one ECS Fargate task, encrypted RDS Postgres 16, Secrets Manager, logs, alarms), `bootstrap.yaml` (GitHub OIDC, deploy and execution roles, ECR), `deploy.sh`, `release.sh`, tests (including `hosting_parity_test.py`), README. The app stack was deployed and deleted on 2026-10-05 for cost and is kept for a move back; the bootstrap stack still exists. `cfn-lint` clean. |
+| `.github/` | CI (backend, frontend, infrastructure including the hosting parity test, image) and Dependabot; CI green. The Deploy workflow targets the deleted ECS stack, so it's unused for now. |
 | `backend/` | Kotlin + Spring Boot, migrations V1–V13. JaCoCo gate at 0.80 lines wired into `check`. Count in §0. |
 | `frontend/` | React + TypeScript + Vite + MUI. Vitest coverage gate at 80 on four metrics. Count in §0. |
 | `docs/STATUS.md` | This file. |
@@ -727,14 +734,15 @@ account or a person.
 - **A product name and a domain.** The domain is **`workspaceradar.com`**, registered 2026-10-05
   ([`SEO-KEYWORDS.md`](SEO-KEYWORDS.md)). The product name is **WorkspaceRadar**. `og:url`, the canonical link, `og:image` and any pricing in the JSON-LD are
   deliberately absent from `index.html` until the domain is live and the name is settled.
-- **Hosting is decided and built as code, not yet run.** AWS `eu-west-1`: `infra/aws/` defines
-  the stack and CI/CD deploys it on a `v*` tag. What's missing is **the deploy itself**
-  (§0, the weekend steps): the account exists (§8) and CI runs again since 2026-10-01. Once
-  the stack is up: grant the task
-  role Bedrock access, set zero data retention, then `AI_ENABLED=true` (README "Deploying AI
-  insights"), run the live Bedrock checks in §0, and verify an SES sender domain before
-  `DIGEST_ENABLED=true`. Until then the dashboard brief is the template, which is complete on
-  its own, and the digest is off.
+- ~~**Hosting is decided and built as code, not yet run.**~~ **Live since 2026-10-05 on Lightsail**
+  (§0). The instance has no AWS credentials. To turn on AI or email:
+  1. Give it a scoped IAM user's keys in `.env`.
+  2. For AI: set zero data retention, then `AI_ENABLED=true` (README "Deploying AI insights"), and
+     run the live Bedrock checks in §0.
+  3. For email: verify the SES sender domain before `DIGEST_ENABLED=true` or `CONTACT_ENABLED=true`.
+
+  Until then the dashboard brief is the template, which is complete on its own, and the digest
+  and the contact form are off.
 
 ---
 
@@ -778,7 +786,8 @@ changes a figure. Spot-checked as still open on 2026-10-01. Grouped by kind:
 **Behaviour to watch once Bedrock is live, not fix now**
 - AI wording like "no one" or "two-factor" is rejected as a number word, and the brief falls
   back to the template. Watch the rejection rate.
-- AWS credential lookup on a cold ECS task runs outside the 8 s AI timeout (§0's live checks).
+- AWS credential lookup on a cold ECS task runs outside the 8 s AI timeout (§0's live checks). It
+  doesn't apply on Lightsail, which uses static keys; it does apply after a move back to ECS.
 
 ---
 
@@ -786,12 +795,18 @@ changes a figure. Spot-checked as still open on 2026-10-01. Grouped by kind:
 
 - GitHub: `OWNER/workspace-licence-reclamation`, **private**, default branch `master`
 - GCP project: exists; OAuth client configured, authorize redirect verified on the wire
-- Workspace test domain: **none** — the largest remaining unknown
+- Workspace test domain: **none yet**, the largest remaining unknown. The owner's own Google
+  Workspace on `workspaceradar.com` will be the first (planned)
 - GitHub Actions: CI green on `master` since 2026-10-01. The budget is $0, so jobs are refused again whenever a month's included minutes run out
-- Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27; built as ECS Fargate + RDS Postgres 16 in `infra/aws/` (2026-09-30); nothing deployed yet. AI: Bedrock, Claude Opus 5, same region (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`)
+- Hosting: **AWS `eu-west-1` (Ireland)**, decided 2026-09-27. **Live since 2026-10-05 on one Lightsail instance:**
+  `workspaceradar-web`, static IP 203.0.113.10, encrypted data disk `workspaceradar-data`,
+  `infra/lightsail/`. The ECS Fargate + RDS stack (`infra/aws/`) was deployed and deleted that
+  day. AI: Bedrock, Claude Opus 5, same region
+  (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`).
 - AWS account: **`123456789012`**, which already exists and also hosts other products (ViralMint,
   another project, another project; their stacks are in `us-east-1` and `eu-central-1`). `eu-west-1` was
-  empty and there was no GitHub OIDC provider as of 2026-10-02. The local CLI runs as the IAM user
+  empty and there was no GitHub OIDC provider as of 2026-10-02 (another project created one on
+  2026-10-03, which the bootstrap stack now reuses). The local CLI runs as the IAM user
   `local-admin-user` (PowerUser plus inline IAM, ECR, ECS and Secrets Manager policies). A
   policy simulation on 2026-10-02 allowed every action the bootstrap and app stacks need. The CLI's
   default region is `us-east-1`, so pass `--region eu-west-1` or `AWS_REGION=eu-west-1`.

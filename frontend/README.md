@@ -25,5 +25,5 @@ dev-only; it has no effect on a production build.
 The frontend is not deployed on its own. `backend/build.gradle.kts` (`buildFrontend`,
 `copyFrontend`) builds `dist/` and copies it into the jar's `static/`, and the jar serves the
 UI, the API and the OAuth callback from one origin (see `Dockerfile` and
-`infra/aws/README.md`). `index.html` carries a crawlable static landing page;
+`infra/lightsail/README.md`). `index.html` carries a crawlable static landing page;
 `src/landing.test.tsx` fails if it drifts from the Connect screen's copy.

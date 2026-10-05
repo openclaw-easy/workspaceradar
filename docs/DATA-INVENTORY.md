@@ -149,8 +149,10 @@ live database only. The same rows stay in the daily snapshots for **up to 7 days
 nothing removes one tenant from a backup. They are overwritten as the backups age out. A restore
 from a backup would bring deleted tenants back, so a restore would have to re-run the
 deletions. Any erasure promise has to say "within 7 days from backups", not "at once
-everywhere". A final snapshot, if one is ever taken, has no automatic expiry; the legal drafts promise it is
-deleted within 7 days, which holds only if the operator follows the runbook.
+everywhere". A copy made when moving or shutting down the hosting (a final snapshot, an export such as
+`move.dump`) has no automatic expiry. The legal drafts promise it is deleted within 7 days,
+which holds only if the operator follows the runbook (`infra/lightsail/README.md`). On
+2026-10-05 the ECS stack's final RDS snapshot was deleted the same day.
 
 A failed revoke doesn't stop the deletion. The admin is told to remove the app's access in their
 Admin console themselves, because Google didn't confirm it.
@@ -193,11 +195,12 @@ collected (Rule 4).
 - **Amazon SES, in `eu-west-1`** (change emails, only when `DIGEST_ENABLED=true` and only to an
   admin who switched them on). It receives the recipient's address and the email itself:
   counts, amounts, dates and the domain name, never a seat's name or email (`DigestFlowTest`
-  checks the sent body). Not yet used live: nothing is deployed yet.
-- **Neither Bedrock nor SES is reachable in the template as written:** the task role
-  (`TaskRole`) has no permissions until someone adds them (`infra/aws/README.md`).
+  checks the sent body). Not used live yet: change emails are off.
+- **Neither Bedrock nor SES is reachable from the live instance:** a Lightsail instance has no IAM
+  role, and no AWS credentials are on it. Each one needs a scoped access key added to `.env`
+  first (`infra/lightsail/README.md`).
 - **GitHub: source code and CI only, no customer data.** `.github/workflows/ci.yml` builds and
-  tests with fixtures and a throwaway Testcontainers Postgres; `deploy.yml` pushes an image to ECR and
+  tests with fixtures and a throwaway Testcontainers Postgres; `deploy.yml` (for the ECS stack, unused since the move to Lightsail) pushes an image to ECR and
   updates the CloudFormation stack through an OIDC role (`bootstrap.yaml`) that cannot read a
   secret or reach the database. No workflow connects to the production database, reads logs or
   calls a Google API.
@@ -227,9 +230,8 @@ collected (Rule 4).
    expire on their own since 2026-09-27. Also, a Marketplace
    *uninstall* isn't wired to disconnect; the product isn't Marketplace-installed yet, so there's
    no uninstall event to receive.
-2. **Hosting region is decided, not deployed.** AWS `eu-west-1` (Ireland), decided 2026-09-27
-   (CLAUDE.md §2). Since 2026-09-30 the stack exists as `infra/aws/template.yaml` (§2.1), but no
-   stack has been created, so nothing is hosted anywhere yet.
+2. ~~**Hosting region is decided, not deployed.**~~ **Closed 2026-10-05:** live in AWS
+   `eu-west-1` (Ireland) on one Lightsail instance (§2.1). No customer has connected yet.
 3. ~~**Third-party font loading**~~ **Closed 2026-09-25:** fonts are self-hosted (§4).
 4. ~~**Weekly rescans make "until disconnect" grow**~~ **Closed 2026-09-27:** scans are kept
    12 months (§3). The original note follows.

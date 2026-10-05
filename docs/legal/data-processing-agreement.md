@@ -81,8 +81,8 @@ Controller's choice:
 
 No copies are retained except where Union or Member State law requires, and except in the
 Processor's encrypted database backups, which expire and are overwritten within **7 days**. If
-the Processor's database itself is ever deleted or replaced, an encrypted final snapshot of it
-is taken automatically, and the Processor deletes that snapshot within **7 days**. Technical
+the Processor moves or shuts down its hosting, any copy of the database made for that (for
+example a final snapshot or an export) is encrypted and deleted within **7 days**. Technical
 logs, which are not designed to contain personal data, expire within **30 days**.
 
 ## 9. Audits
@@ -129,7 +129,7 @@ know who connected the domain, as described in the Privacy Policy, section 2.
 | The Controller's encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app. A declared price, with its administrator's email, is also deleted when the Controller changes the billing currency |
 | {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} Administrators: email address of one who switched on change emails | Until they switch them off or unsubscribe, or another administrator reconnects the domain; each queued email 30 days |
 | Database backups containing any of the above | 7 days after the data left the live database |
-| A final snapshot of the database, taken automatically only if the database itself is deleted or replaced | Deleted by the Processor within 7 days |
+| A copy of the database made only when moving or shutting down the hosting (a final snapshot or an export) | Deleted by the Processor within 7 days |
 | Technical logs (record ids, error codes, error types, and for some errors an error message and code location; no personal data by design. A failed scan is logged with its error type and location only, and the database is set not to put data values in its error messages) | 30 days |
 
 **No special categories of data** (Art. 9 GDPR) are processed. The Processor does not process
@@ -159,8 +159,8 @@ the content of email, files, calendars, chats or AI prompts.
 - **Deletion.**
   - Raw responses are deleted automatically after 30 days.
   - Full deletion on disconnect, verified by an automated test that checks every tenant table.
-  - Database backups are kept 7 days; a final snapshot, if the database is ever deleted or
-    replaced, is deleted within 7 days; technical logs are kept 30 days.
+  - Database backups are kept 7 days; a copy made when moving or shutting down the hosting is
+    deleted within 7 days; technical logs are kept 30 days.
 - **No third-party scripts.** There are no analytics, trackers, or externally loaded fonts.
 - **Availability.** Automated daily database backups with point-in-time recovery, kept 7 days.
 - **Organisational measures.** {{ACCESS_TO_PRODUCTION, STAFF_CONFIDENTIALITY, INCIDENT_PROCESS,

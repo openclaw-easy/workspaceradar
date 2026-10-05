@@ -1,6 +1,8 @@
 # Google Cloud and Marketplace setup
 
-The Google side of a launch, in order. The AWS side is [`infra/aws/README.md`](../infra/aws/README.md).
+The Google side of a launch, in order. The server side is
+[`infra/lightsail/README.md`](../infra/lightsail/README.md) (live since 2026-10-05).
+The live domain is `workspaceradar.com`.
 `app.example.com` stands for the product domain throughout.
 
 **Nothing here has been done yet (2026-10-03).** No live OAuth round trip has ever run.
@@ -48,8 +50,10 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
    *restricted* ([`STATUS.md`](STATUS.md) §7). If it is restricted, CLAUDE.md Rule 1 applies:
    drop it before submitting.
 5. **Credentials:** the OAuth client (Web application) gets the authorized redirect URI
-   `https://app.example.com/oauth2/callback`. Its ID and secret go in the app secret
-   (`infra/aws/README.md`, one-time setup step 4).
+   `https://app.example.com/oauth2/callback`, i.e. `https://workspaceradar.com/oauth2/callback`.
+   Its ID and secret go into Secrets Manager (`licence-reclamation/app`) first, then into the
+   instance's `.env`. Then run `infra/lightsail/check-secret-sync.sh` (`infra/lightsail/README.md`,
+   "Common tasks").
 6. **Publishing status: "In production", BEFORE onboarding anyone, including the trial
    domain.** In "Testing", refresh tokens expire after 7 days
    (<https://developers.google.com/identity/protocols/oauth2#expiration>, "Refresh token

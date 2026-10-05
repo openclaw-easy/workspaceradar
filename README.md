@@ -1,7 +1,7 @@
 # WorkspaceRadar
 
 Google Workspace licence reclamation: finds licences nobody is using and what they cost, at
-[workspaceradar.com](https://workspaceradar.com) (registered, not yet deployed). The product was
+[workspaceradar.com](https://workspaceradar.com) (live since 2026-10-05). The product was
 called "Licence Reclamation" until 2026-10-03 (briefly "WorkspaceCost"); the repo and the code
 packages keep the old name.
 
@@ -98,7 +98,7 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8080/oauth2/callback` | Outside `dev`: fails to start. Must match whatever is registered in the Google Cloud OAuth client for a real round trip. |
 | `LR_TOKEN_KEY_ID` | `1` | The id stored beside each encrypted refresh token (audit B16). Change it together with `LR_TOKEN_KEY` when rotating. |
 | `LR_RETIRED_TOKEN_KEYS` | *(empty)* | Keys that tokens may still be encrypted under after a rotation, as `id:base64`, comma-separated. A token under a key listed nowhere cannot be read, and that tenant must reconnect. |
-| `AI_ENABLED` | `false` | With AI on, `AWS_REGION` must be `eu-west-1` — the app refuses to start otherwise, and credentials come from the task role. |
+| `AI_ENABLED` | `false` | With AI on, `AWS_REGION` must be `eu-west-1` — the app refuses to start otherwise. Credentials come from the standard AWS chain: an access key in `.env` on Lightsail, the task role on ECS. |
 | `AI_MODEL` | `anthropic.claude-opus-5` | The Bedrock model id used for the AI-written brief. |
 | `DIGEST_ENABLED` | `false` | Change emails. Off: nothing is queued, no SES client exists, and the History switch is hidden. On: `AWS_REGION` must be `eu-west-1` and the three below must be set, or the app refuses to start. |
 | `DIGEST_FROM` | *(empty)* | The sender, e.g. `changes@<product domain>`. Must be a verified SES identity in `eu-west-1`. |
@@ -134,17 +134,30 @@ an environment variable in Spring's relaxed form, dots to underscores and dashes
 
 ### Deploying
 
-`Dockerfile` (repo root) builds the whole product as one image; `infra/aws/` deploys it to
-`eu-west-1` behind an HTTPS load balancer, with RDS Postgres, logs and alarms. Steps, costs and
-limits: [`infra/aws/README.md`](infra/aws/README.md). The load balancer checks
-`/actuator/health/liveness`. Health (with its liveness and readiness probes) is the only actuator
-endpoint exposed, with no detail shown. The server shuts down gracefully and trusts
-`X-Forwarded-Proto` from the load balancer (`forward-headers-strategy: native`).
+`Dockerfile` (repo root) builds the whole product as one image.
+
+**Live since 2026-10-05: one Amazon Lightsail instance in `eu-west-1`** (`infra/lightsail/`, about
+€12–13 a month). Docker Compose runs the image with Postgres 16 and Caddy (HTTPS from Let's Encrypt).
+- Deploy with `LIGHTSAIL_HOST=… ./infra/lightsail/deploy.sh`. It ships the image over SSH.
+- Runbook, costs, safeguards and the move back:
+  [`infra/lightsail/README.md`](infra/lightsail/README.md).
+
+`infra/aws/` (ECS Fargate + RDS + load balancer, via CloudFormation) was deployed and deleted the
+same day for cost. It's kept for moving back once paid usage needs a managed database
+([`infra/aws/README.md`](infra/aws/README.md)). `infra/aws/tests/hosting_parity_test.py` keeps the
+two setups giving the app the same settings.
+
+`deploy.sh` checks `/actuator/health/liveness` after a deploy. Health (with its liveness and
+readiness probes) is the only actuator endpoint exposed, with no detail shown. The server shuts
+down gracefully and trusts `X-Forwarded-*` from the proxy in front of it, Caddy or a load balancer
+(`forward-headers-strategy: native`).
 
 ### Database migrations and rolling deploys
 
-A deploy replaces the running task with a new one, and for a minute or two both run. Flyway
-migrates when the new one starts, so **the old release runs against the new schema**. So:
+On ECS, a deploy replaces the running task with a new one, and for a minute or two both run.
+Flyway migrates when the new one starts, so **the old release runs against the new schema**. On
+Lightsail the old container stops first, but a rollback still runs an older release against the
+newer schema, so the rule holds on both:
 
 1. **Expand**: add, never remove. A new column is nullable or has a default; a rename is a new
    column, written by both paths, backfilled.
@@ -157,8 +170,10 @@ refuses to start on a changed checksum.
 
 ### Deploying AI insights
 
-1. Grant the task role `bedrock-mantle:CreateInference` on `anthropic.claude-opus-5` in
-   `eu-west-1`.
+1. Give the app AWS credentials allowed `bedrock-mantle:CreateInference` on
+   `anthropic.claude-opus-5` in `eu-west-1`. On Lightsail (no instance role): an IAM user limited
+   to that, with its keys in the instance's `.env` as `AWS_ACCESS_KEY_ID` /
+   `AWS_SECRET_ACCESS_KEY`, plus the same names in the compose file. On ECS: the task role.
 2. Set zero data retention for the region once:
    `curl -X PUT https://bedrock-mantle.eu-west-1.api.aws/v1/data_retention -H "x-api-key: $BEDROCK_API_KEY" -H "Content-Type: application/json" -d '{"mode":"none"}'`.
 3. Set `AI_ENABLED=true`.

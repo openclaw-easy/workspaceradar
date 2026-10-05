@@ -13,6 +13,15 @@ Parameters:
       The Lightsail instance the Deploy workflow releases to (live hosting since 2026-10-05). The
       deploy role may then read and set that one instance's firewall, to open SSH to its runner
       for the length of a deploy (infra/lightsail/ssh-access.sh). Empty grants nothing.
+  GitHubSubjectPrefix:
+    Type: String
+    Default: "repo:OWNER@0000000/workspace-licence-reclamation@0000000000"
+    Description: >-
+      The OIDC subject prefix GitHub actually sends for this repository. It uses GitHub's
+      immutable subject format (owner@owner-id/name@repo-id; see
+      gh api repos/<owner>/<repo>/actions/oidc/customization/sub), so a renamed or re-created
+      repository can't inherit the trust. Found 2026-10-05: the first OIDC run was refused
+      because only the name-based form was trusted.
   GitHubRepository:
     Type: String
     Default: OWNER/workspace-licence-reclamation
@@ -165,6 +174,9 @@ Resources:
                   # and v* tags can read its deploy key), and GitHub then names the environment,
                   # not the ref, in the OIDC subject.
                   - !Sub "repo:${GitHubRepository}:environment:production"
+                  - !Sub "${GitHubSubjectPrefix}:ref:refs/tags/v*"
+                  - !Sub "${GitHubSubjectPrefix}:ref:refs/heads/master"
+                  - !Sub "${GitHubSubjectPrefix}:environment:production"
       Policies:
         - PolicyName: deploy-app-stack
           PolicyDocument:

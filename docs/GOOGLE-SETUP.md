@@ -19,7 +19,9 @@ unrelated project). Done:
   Manager and on the instance (`sync-google-client.sh`, `check-secret-sync.sh` green), and
   `/oauth2/authorize` redirects to Google with that client ID.
 
-**Still open:** step 6 (publishing status is still **Testing**), step 7 (verification), §3, and
+Step 6 is done too: the publishing status is **In production** (2026-10-05).
+
+**Still open:** step 7 (verification; until then the unverified-app warning and the 100-user cap apply), §3, and
 the first live connect (§4). No live OAuth round trip has ever run.
 
 ## 1. The Google Cloud project

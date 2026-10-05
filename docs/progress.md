@@ -21,7 +21,7 @@ browser, in a new project **`workspaceradar`** (the owner's other project belong
   match). `/oauth2/authorize` now 302s to Google with the client ID and all seven scopes.
 
 **Left to the owner:**
-- "Publish app" (Testing → In production). In Testing, refresh tokens expire after 7 days.
+- ~~"Publish app"~~ **done by the owner**: In production (unverified, 100-user cap until Google verifies).
 - ~~Replace the client secret~~: handled by the owner. The
   client also holds a second, unused secret, which can
   be deleted.

@@ -240,7 +240,7 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
     ],
     ["Days inactive", signals.daysInactive === null ? "—" : signals.daysInactive],
     ["Last activity", signals.lastActivityAt ? formatShortDateTime(signals.lastActivityAt) : "—"],
-    ["Determining signal", signals.determiningSignal ? <Identifier value={signals.determiningSignal} /> : "—"],
+    ["Determining signal", signals.determiningSignal ? <Identifier key="determining-signal" value={signals.determiningSignal} /> : "—"],
   ];
 
   return (

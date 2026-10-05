@@ -5,6 +5,26 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (night): five money and security features, in batches, all deployed
+
+Owner's goal: finish all chosen features in batches, each with tests and its own commit, then run
+every automated test and verify. Done in this order (each also on the dashboard and/or the PDF):
+1. **Savings banked** (`66547dd`): released licences as money saved, by plan.
+2. **Paid but unassigned seats** (`a4344e7`): seats on the invoice minus seats assigned (V15).
+3. **Mail forwarded outside the domain** (`53797a1`): login audit log, domain only kept (V16).
+4. **Wrong edition for the whole domain** (`0204478`): pooled storage + Vault vs cheaper editions (V17).
+5. **Shared role mailboxes on paid seats** (`245de51`): from stored scan data, no new Google call.
+Plus the UI polish (`e9e197c`, `713f6fc`). Privacy policy, DPA, data inventory and the OAuth
+verification text were updated with each new read.
+
+**Final verification (2026-10-05):** clean backend build 862 tests / 0 failed; frontend 479 tests,
+build and lint clean (3 old warnings in untouched files); infra tests (hosting parity, deploy
+policy, release, SSH access) pass; CI green on GitHub for every batch; all six screens driven in a
+browser against a mock API with no errors; deployed (`7a89e52`), migrations V15–V17 applied on
+production, public pages 200, new endpoints 401 without a session, legal pages final. Not verified
+live: the new scan stages against real Google data -- the owner's domain has no usage data yet
+(rescan due 8–9 Oct).
+
 ## 2026-10-05 (late): billing decisions so far (parked until the feature set is settled)
 
 Brainstormed with the owner; **no spec, no code yet**. The owner paused it to add features first,

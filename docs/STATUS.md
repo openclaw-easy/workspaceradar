@@ -26,7 +26,9 @@ locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs
    use `workspaceradar.com` for the certificate and the Google redirect URI, and make
    `workspace-radar.com` a permanent redirect to it (an extra name on the certificate and a load
    balancer rule in `infra/aws/template.yaml`).
-2. **Fill `docs/legal/operator.properties`:** full name, contact/privacy/support email, phone. The
+2. **Fill `docs/legal/operator.properties`:** full name and contact/privacy/support email (no
+   phone: removed at the owner's request, 2026-10-05; a contact form may be needed instead, see
+   `docs/legal/README.md`). The
    address is filled (the home address in Erlangen). Then the other placeholders in
    `docs/legal/README.md`.
 3. ~~**Product name.**~~ **Done 2026-10-05: WorkspaceRadar** (WorkspaceCost for a day; why it

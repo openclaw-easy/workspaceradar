@@ -44,8 +44,12 @@ business customer needs one, because the app processes their employees' data on 
    - **Filled:** `LEGAL_ENTITY_ADDRESS` (the home address for now; switching to a business
      address later is a one-line edit there).
    - **Still empty:** `LEGAL_ENTITY_NAME` (full first and last name), `CONTACT_EMAIL`,
-     `PRIVACY_CONTACT_EMAIL`, `SUPPORT_EMAIL`, and `CONTACT_PHONE` (a phone number or a
-     contact-form URL: § 5 DDG wants a second fast way to reach you besides email).
+     `PRIVACY_CONTACT_EMAIL`, `SUPPORT_EMAIL`.
+   - **No phone number** on the Impressum (owner's decision, 2026-10-05). § 5 DDG asks for a
+     second fast, direct way to reach you besides email. The EU Court of Justice (C-298/07, 2008)
+     held that this need not be a phone: an online contact form is enough. **Open:** add a contact
+     form before the site goes public, or have a lawyer confirm that email alone is acceptable.
+     A form collects personal data, so the privacy policy would need a line about it.
    - **Impressum:** replace the `{{IF_VAT_ID: …}}` line with your VAT id, or delete that section
      if you have none.
 2. **Contact addresses**: a privacy contact and a support address. The support address can be

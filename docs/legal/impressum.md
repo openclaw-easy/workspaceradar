@@ -16,8 +16,7 @@ Angaben gemäß § 5 DDG
 
 ## Kontakt
 
-E-Mail: {{CONTACT_EMAIL}}\
-Telefon: {{CONTACT_PHONE}}
+E-Mail: {{CONTACT_EMAIL}}
 
 ## Umsatzsteuer
 

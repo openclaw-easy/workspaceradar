@@ -7,6 +7,11 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ## 2026-10-05: the domain is registered, and the product is WorkspaceRadar
 
+- **No phone number on the Impressum** (owner's request). The empty `{{CONTACT_PHONE}}` line and
+  key are gone; no number had ever been filled in. Open item: § 5 DDG wants a second fast contact
+  channel besides email, and a contact form satisfies it (CJEU C-298/07). Add one before going
+  public, or have a lawyer confirm email alone is acceptable (`docs/legal/README.md`).
+
 - **The name was reconsidered before buying.**
   - "Cost" limits the brand to saving money, while security, AI usage and audit features are
     planned. "Workspace" stays.

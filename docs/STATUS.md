@@ -1,11 +1,12 @@
 # Project Status — pick-up notes
 
-**Last worked:** 2026-10-04 · **Next session starts at:** §0 Tomorrow, in order
+**Last worked:** 2026-10-05 · **Next session starts at:** §0 Tomorrow, in order
 **State:** `master` holds the V1, the MUI frontend, the four growth features, AI insights
 Phase 1, the savings PDF and change digest, the 2026-09-30 pre-launch audit fixes, billing
 currency, the `Dockerfile`, the `infra/aws/` stack and the CI/CD work (`.github/`,
-`infra/aws/bootstrap.yaml`, `release.sh`, `MigrationSafetyTest`; merged 2026-09-30). CI ran
-green on GitHub for the first time on 2026-10-01. Test counts: §0.
+`infra/aws/bootstrap.yaml`, `release.sh`, `MigrationSafetyTest`; merged 2026-09-30), the legal
+pages, Impressum and contact form, and the Lightsail hosting (`infra/lightsail/`). **Live at
+https://workspaceradar.com since 2026-10-05.** Test counts: §0.
 **Repo:** https://github.com/OWNER/workspace-licence-reclamation (private, branch `master`)
 
 ---
@@ -44,14 +45,13 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 1. ~~**Register the domain.**~~ **Done 2026-10-05: `workspaceradar.com` and
    `workspace-radar.com`** (Route 53, account `123456789012`, $16/yr each, auto-renew and WHOIS
    privacy on). **Click ICANN's verification email** within 15 days or the domains get suspended.
-   Still to do: a TMview/USPTO trademark search for "WorkspaceRadar". Before the first deploy:
-   use `workspaceradar.com` for the certificate and the Google redirect URI, and make
-   `workspace-radar.com` a permanent redirect to it (an extra name on the certificate and a load
-   balancer rule in `infra/aws/template.yaml`).
+   Still to do: a TMview/USPTO trademark search for "WorkspaceRadar". Done 2026-10-05: HTTPS
+   for both names, and `workspace-radar.com` 301-redirects to `workspaceradar.com` (Caddy on
+   Lightsail).
 2. **Fill `docs/legal/operator.properties`:** full name and contact/privacy/support email. No
    phone: the **contact form at `/contact`** (built 2026-10-05) is the second contact channel. To
-   switch it on at deploy time, verify the domain in SES and set `CONTACT_FORWARD_TO`
-   (`infra/aws/README.md`, "Contact form"). **Mailbox: decided 2026-10-05, Google Workspace** on
+   switch it on: verify the domain in SES, then set `CONTACT_ENABLED`, `CONTACT_FORWARD_TO`
+   and SES access keys in the instance's `.env` (`infra/lightsail/README.md`, "Common tasks"). **Mailbox: decided 2026-10-05, Google Workspace** on
    `workspaceradar.com` (has a GDPR data processing agreement; free Gmail doesn't), set up later
    by the owner. It doubles as the **real Workspace domain for the first live connect** (step 5).
    Still to decide: how long contact messages are kept (`docs/legal/README.md`). The
@@ -77,22 +77,22 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 - **Second pre-launch audit, 2026-10-02/03:** findings, fixes and what's still open are in
   `progress.md` under that date. Before connecting a real domain, read the open items there,
   especially the Reports parameter-name check in `GOOGLE-SETUP.md`.
-- **First deploy, in order, once the owner says go** (the steps are in `infra/aws/README.md`):
-  1. ~~**GitHub Actions is blocked on this account.**~~ **Done 2026-10-01:** the monthly minutes
-     reset, and CI on `master` (27de9a1, run 36780884534) passed all four jobs: backend,
-     frontend, infrastructure and the production image. The budget is still $0, so a month that
-     uses up the included minutes blocks CI again.
-  2. Create the bootstrap stack (`bootstrap.yaml`) **before** the first `deploy.sh`, because it
-     owns the ECR repository. Then set the `AWS_DEPLOY_ROLE_ARN` repository variable.
-  3. The certificate, the app secret (keep a copy of `LR_TOKEN_KEY` outside AWS) and the Google
-     redirect URI.
-  4. `deploy.sh`, then DNS, then confirm the alarm email.
-  5. Tag `v0.1.0`. The Deploy workflow must end with the smoke test `UP`.
-  6. The two live proofs from `docs/superpowers/plans/2026-09-30-ci-cd.md` Task 4: a deploy from a
-     non-release branch is refused, and a rollback to an earlier tag redeploys without rebuilding.
-  7. Connect a Workspace trial domain. Nothing has run against real Google yet. The Google
-     Cloud, consent screen and Marketplace SDK steps, and the first-connect checklist, are in
-     [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md). Set the consent screen to "In production" first.
+- ~~**First deploy, in order.**~~ **Done 2026-10-05** (`progress.md`):
+  - Deployed to ECS/RDS, then moved to Lightsail the same day for cost.
+  - Now obsolete for the live setup: the `v*` tag release and the two CI/CD live proofs. They
+    apply again only after moving back (`infra/lightsail/README.md`, "Moving back to ECS/RDS").
+  - **Still open from that list:** the first live Google connect. Set the consent screen to
+    "In production" first; the checklist is in [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md). It needs the
+    Google OAuth client values on the instance and a Workspace domain: the owner's own, once
+    Google Workspace exists.
+- **Next, in order (2026-10-05):**
+  1. The owner confirms ICANN's email and backs up `LR_TOKEN_KEY`.
+  2. Google Workspace on `workspaceradar.com`, which gives the mailbox and the live-test domain.
+  3. Google OAuth client values into Secrets Manager and `.env`, then `check-secret-sync.sh`.
+  4. The first live connect, per the `GOOGLE-SETUP.md` checklist.
+  5. SES and the contact form.
+  6. Legal placeholders; a lawyer's review.
+  7. Optional: a Lightsail uptime alarm, and adapting the Deploy workflow to Lightsail.
 - **Still needs a person:** Google's Flexible-plan EUR prices read off the pricing page (the seeded
   ones were confirmed on 2026-10-02 to be the annual-commitment rates; flexible is JS-rendered and
   was not machine-readable), and the legal

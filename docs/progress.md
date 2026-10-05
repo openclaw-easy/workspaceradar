@@ -5,6 +5,26 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05: day summary
+
+- **Name and domain:** the product is **WorkspaceRadar**. `workspaceradar.com` and
+  `workspace-radar.com` were registered on Route 53. WorkspaceCost was too narrow;
+  WorkspaceLens clashed with Google Lens.
+- **Legal:**
+  - no phone on the Impressum (owner's wish);
+  - a contact form at `/contact` instead, forwarding via SES;
+  - the mailbox will be Google Workspace (it has a GDPR DPA);
+  - the Impressum names Max Mustermann (sole trader), home address in Erlangen.
+- **Live:** https://workspaceradar.com. It was deployed to ECS/RDS first (~€45–50 a month), then
+  moved the same day to **one Lightsail instance (~€12–13 a month)** at the owner's request.
+  The old stack and its database were deleted, final snapshot included.
+- **Safeguards for moving back later:**
+  - a settings parity test in CI;
+  - a secret-sync check;
+  - a step-by-step runbook.
+- **Tests:** backend 769, frontend 408. CI is green on `master` (`b39c5fc`).
+- **Next:** STATUS §0, "Next, in order".
+
 ## 2026-10-05 (late): safeguards for moving back to ECS later
 
 The owner plans to move back to the ECS/RDS stack once paid usage needs it. To keep that easy:

@@ -102,7 +102,9 @@ or recorded; `progress.md` has the list.
   4. The first live connect, per the `GOOGLE-SETUP.md` checklist.
   5. SES and the contact form.
   6. Legal placeholders; a lawyer's review.
-  7. Optional: alerting (a Lightsail status-check alarm, an external uptime and certificate check).
+  7. ~~Alerting.~~ **Lightsail alarms set up 2026-10-05** (status check, CPU credits) to the owner's
+     email; the owner verifies the contact once. Optional: an external HTTPS uptime check for app
+     or certificate failures.
 - **Still needs a person:** Google's Flexible-plan EUR prices read off the pricing page (the seeded
   ones were confirmed on 2026-10-02 to be the annual-commitment rates; flexible is JS-rendered and
   was not machine-readable), and the legal

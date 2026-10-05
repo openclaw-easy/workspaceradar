@@ -119,8 +119,8 @@ exception's type and where it was thrown; never SES's message or a stack trace, 
 can name the recipient (closed 2026-10-01, gap 6). The tenant id links a log line to a tenant row
 while that row exists; after disconnect it links to nothing.
 
-No alerting exists since the move to Lightsail; the ECS stack's SNS alarm emails went with it
-(`infra/lightsail/README.md`, "Common tasks").
+Lightsail alarms (instance status, CPU credits) email the operator's own address; they carry
+metric values only (`infra/lightsail/README.md`, "Common tasks").
 
 ---
 

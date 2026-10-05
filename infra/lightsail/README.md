@@ -119,9 +119,17 @@ Each deploy means about a minute of 502s while the app starts.
   4. Verify the domain in SES first (`infra/aws/README.md`, "Contact form", step 1).
 
   **Not set up yet.**
-- **Alerts:** none exist yet. The ECS stack's alarm emails went with it. Options: a Lightsail
-  metric alarm on the instance status check (email contact in the Lightsail console), and an
-  external uptime and certificate check on `https://workspaceradar.com/actuator/health/liveness`.
+- **Alerts** (Lightsail, since 2026-10-05): they email the owner's alarm address (the Lightsail
+  email contact, which must be verified once) when they fire and again when they clear.
+  - `workspaceradar-status-check-failed`: the instance's status check fails for 10 minutes. A
+    missing metric counts as failing.
+  - `workspaceradar-cpu-credits-low`: CPU burst credits at or below 10% for 15 minutes. With the
+    credits gone, the instance is throttled to its baseline and the site becomes very slow.
+  - **Not covered:** the app or Caddy failing while the instance is fine, or the certificate
+    expiring. Docker restarts crashed containers; an external HTTPS check on
+    `/actuator/health/liveness` would catch the rest (Route 53 health check, ~$2.75/month, or a
+    free external monitor).
+  - Test one with `aws lightsail test-alarm --region eu-west-1 --alarm-name <name> --state ALARM`.
 
 ## Restoring
 

@@ -102,9 +102,11 @@ or recorded; `progress.md` has the list.
   4. The first live connect, per the `GOOGLE-SETUP.md` checklist.
   5. SES and the contact form.
   6. Legal placeholders; a lawyer's review.
-  7. ~~Alerting.~~ **Lightsail alarms set up 2026-10-05** (status check, CPU credits) to the owner's
-     email; the owner verifies the contact once. Optional: an external HTTPS uptime check for app
-     or certificate failures.
+  7. ~~Alerting.~~ **Set up 2026-10-05**, all emailing the owner:
+     - Lightsail alarms: status check and CPU credits (verify the Lightsail contact once).
+     - A Route 53 HTTPS health check with a CloudWatch alarm, `workspaceradar-site-down` in
+       us-east-1 (confirm the SNS subscription email once).
+     - Runbook: `infra/lightsail/README.md`, "Common tasks".
 - **Still needs a person:** Google's Flexible-plan EUR prices read off the pricing page (the seeded
   ones were confirmed on 2026-10-02 to be the annual-commitment rates; flexible is JS-rendered and
   was not machine-readable), and the legal

@@ -125,10 +125,18 @@ Each deploy means about a minute of 502s while the app starts.
     missing metric counts as failing.
   - `workspaceradar-cpu-credits-low`: CPU burst credits at or below 10% for 15 minutes. With the
     credits gone, the instance is throttled to its baseline and the site becomes very slow.
-  - **Not covered:** the app or Caddy failing while the instance is fine, or the certificate
-    expiring. Docker restarts crashed containers; an external HTTPS check on
-    `/actuator/health/liveness` would catch the rest (Route 53 health check, ~$2.75/month, or a
-    free external monitor).
+  - **`workspaceradar-site-down`** (CloudWatch, **us-east-1**, where Route 53 publishes its
+    metrics): the Route 53 HTTPS health check `HEALTH_CHECK_ID` calls
+    `https://workspaceradar.com/actuator/health/liveness` every 30 s from ~16 locations. It fires
+    after 3 minutes of failure and emails via the SNS topic `workspaceradar-uptime`, which has its
+    own subscription confirmation. It catches the app or Caddy down while the instance is fine.
+    About $1.50–2.75 a month.
+  - **Not covered:** certificate expiry as such (Route 53 doesn't validate certificates), though
+    Caddy renews automatically and a broken certificate usually also fails the request.
+  - **First-day note (2026-10-05):** the CPU-credit alarm fired on day one. A new instance starts
+    with almost no credits, and setting it up used what it earned. The instance was idle (~1%
+    CPU) and the credits were climbing about 3% an hour, so it was expected, and it clears by
+    itself.
   - Test one with `aws lightsail test-alarm --region eu-west-1 --alarm-name <name> --state ALARM`.
 
 ## Restoring

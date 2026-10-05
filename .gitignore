@@ -3,3 +3,6 @@
 .superpowers/
 .kotlin/
 .vscode/
+
+# Agent worktrees (temporary checkouts; never committed)
+.claude/worktrees/

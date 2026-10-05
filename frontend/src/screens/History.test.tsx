@@ -109,6 +109,35 @@ describe("History", () => {
     expect(screen.getByText(/comparing 14 sept with 21 sept/i)).toBeVisible();
   });
 
+  it("names a released licence by Google's product name, falling back to its SKU id", async () => {
+    await renderWith(
+      jsonResponse(
+        200,
+        history({
+          latestChange: {
+            ...history({}).latestChange!,
+            released: [
+              released({ skuName: "Google Workspace Business Starter" }),
+              released({ seatId: "s9", primaryEmail: "other@example.com", skuId: "1010020028", skuName: null }),
+            ],
+          },
+        }),
+      ),
+    );
+    const releasedList = within(screen.getByRole("list", { name: "Released" }));
+    expect(releasedList.getByText(/Business Starter ·/)).toBeVisible();
+    expect(releasedList.queryByText(/Google Workspace/)).toBeNull();
+    expect(releasedList.getByText(/SKU 1010020028 ·/)).toBeVisible();
+  });
+
+  it("puts the monitoring switches after the story, under their own heading", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    const heading = screen.getByRole("heading", { name: "Monitoring" });
+    const recent = screen.getByRole("heading", { name: "Recent scans" });
+    // DOCUMENT_POSITION_FOLLOWING: the Monitoring heading comes after Recent scans.
+    expect(recent.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("says how many seats have a licence bought at least 30 days ago and never used (Task 11)", async () => {
     await renderWith(jsonResponse(200, history({ neverUsedLicenceCount: 3 })));
     expect(screen.getByText("3 seats have a licence bought at least 30 days ago and never used.")).toBeVisible();

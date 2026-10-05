@@ -98,6 +98,21 @@ describe("Security", () => {
     expect(card("Third-party app authorisations").getByText(/across 3 people; 1 unknown/)).toBeVisible();
   });
 
+  it("colours each fact by how healthy its share is, counting 'no' as good where the fact is a risk", async () => {
+    const base = view({});
+    await renderWith(
+      jsonResponse(200, view({ summary: { ...base.summary!, adminsTwoSvEnrolled: t(1, 1, 0), lessSecureAppsAllowed: t(0, 40, 2), twoSvEnforced: t(0, 0, 4) } })),
+    );
+    const tile = (label: string) => screen.getByText(label).closest("[data-tone]");
+    // 1 of 2 admins: at risk.
+    expect(tile("Admins with 2-step verification")).toHaveAttribute("data-tone", "error");
+    // Nobody allows less secure apps: that is the good answer.
+    expect(tile("Less secure app access allowed")).toHaveAttribute("data-tone", "success");
+    // Reported for nobody: no colour at all, never a pass.
+    expect(tile("2-step verification enforced")).toHaveAttribute("data-tone", "unknown");
+    expect(screen.getByRole("progressbar", { name: /admins with 2-step verification: 50%/i })).toBeVisible();
+  });
+
   it("says Unknown for a fact Google reported for nobody -- not 0 of 0", async () => {
     const base = view();
     await renderWith(jsonResponse(200, view({ summary: { ...base.summary!, twoSvEnforced: t(0, 0, 4) } })));

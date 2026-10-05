@@ -16,10 +16,11 @@
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { HistoryDto, Money, ReleasedLicenceDto, SeatRefDto } from "../api/types";
+import type { HistoryDto, Money, ReleasedLicenceDto, ScanStatus, SeatRefDto } from "../api/types";
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { SCAN_STATUS_LABEL } from "../lib/copy";
+import { shortLicenceName } from "../lib/licence";
 import ProvenanceFigure from "./ProvenanceFigure";
 import {
   Alert,
@@ -116,12 +117,27 @@ function History({ scanStatus }: HistoryProps) {
 
 function HistoryView({ history }: { history: HistoryDto }) {
   return (
-    <Stack spacing={3}>
-      <MonitoringSwitch history={history} />
-      {history.digestAvailable && <DigestSwitch history={history} />}
+    // The story first -- what the scans found and what it saved -- then the settings that keep it
+    // running, which an admin sets once.
+    <Stack spacing={3.5}>
       <ReleasedCard history={history} />
       <LatestChange history={history} />
       <ScanList history={history} />
+      <Box component="section" aria-labelledby="monitoring-heading">
+        <Typography id="monitoring-heading" variant="h5" component="h2" sx={{ mb: 1.5 }}>
+          Monitoring
+        </Typography>
+        <Grid container spacing={2}>
+          <Grid size={{ xs: 12, md: history.digestAvailable ? 6 : 12 }}>
+            <MonitoringSwitch history={history} />
+          </Grid>
+          {history.digestAvailable && (
+            <Grid size={{ xs: 12, md: 6 }}>
+              <DigestSwitch history={history} />
+            </Grid>
+          )}
+        </Grid>
+      </Box>
     </Stack>
   );
 }
@@ -238,10 +254,16 @@ function ReleasedCard({ history }: { history: HistoryDto }) {
     );
   }
   return (
-    <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.5 } }}>
+    <Paper
+      variant="outlined"
+      sx={(theme) => ({
+        p: { xs: 2, md: 2.5 },
+        borderLeft: `4px solid ${released.count > 0 ? theme.palette.success.main : theme.palette.divider}`,
+      })}
+    >
       <Grid container spacing={2} sx={{ alignItems: "baseline" }}>
         <Grid size={{ xs: 12, md: 5 }}>
-          <Typography variant="h3" component="p">
+          <Typography variant="figure" component="p" sx={{ fontSize: "1.75rem", lineHeight: 1.2 }}>
             {released.count} {released.count === 1 ? "licence" : "licences"}
           </Typography>
           <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
@@ -327,7 +349,7 @@ function releasedLine(r: ReleasedLicenceDto): Line {
     primary: r.primaryEmail,
     secondary: (
       <>
-        SKU {r.skuId} ·{" "}
+        {shortLicenceName(r.skuName) ?? `SKU ${r.skuId}`} ·{" "}
         {r.monthlyCost ? (
           <ProvenanceFigure estimated={isEstimated(r)}>{withCode(r.monthlyCost)} a month</ProvenanceFigure>
         ) : (
@@ -396,7 +418,14 @@ function ScanList({ history }: { history: HistoryDto }) {
               <TableRow key={scan.jobId}>
                 <TableCell>{formatShortDate(scan.startedAt.slice(0, 10))}</TableCell>
                 <TableCell>{scan.trigger === "SCHEDULED" ? "Weekly rescan" : "You"}</TableCell>
-                <TableCell>{SCAN_STATUS_LABEL[scan.status]}</TableCell>
+                <TableCell>
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={SCAN_STATUS_COLOR[scan.status]}
+                    label={SCAN_STATUS_LABEL[scan.status]}
+                  />
+                </TableCell>
                 <TableCell align="right">{scan.thresholdDays} days</TableCell>
               </TableRow>
             ))}
@@ -406,6 +435,15 @@ function ScanList({ history }: { history: HistoryDto }) {
     </Box>
   );
 }
+
+/** A finished scan reads calm, an unfinished one stands out; a running one is neutral. */
+const SCAN_STATUS_COLOR: Record<ScanStatus, "success" | "warning" | "error" | "default"> = {
+  QUEUED: "default",
+  ROSTER_READY: "default",
+  COMPLETE: "success",
+  PARTIAL: "warning",
+  FAILED: "error",
+};
 
 /** "20.00 EUR" -- the app names currencies by ISO code, never by symbol. */
 function withCode(money: Money): string {

@@ -299,6 +299,22 @@ export interface PriceOverrideRequestDto {
   currency: Currency;
 }
 
+/** `GET /api/v1/tenant/prices`: every SKU the domain holds, with the price each is costed at. A
+ *  declared price wins over the list price; both null means unpriced, never zero. */
+export interface TenantPricesDto {
+  currency: Currency;
+  skus: TenantSkuPriceDto[];
+}
+
+export interface TenantSkuPriceDto {
+  skuId: string;
+  /** Google's own product name. */
+  skuName: string;
+  seatCount: number;
+  listPrice: Money | null;
+  declaredPrice: Money | null;
+}
+
 /** `DELETE /api/v1/tenant` response. `revokedAtGoogle` is false when Google did not confirm the
  *  revocation -- the data is deleted either way, but the admin must then withdraw the app's access
  *  in their Admin console themselves, and the UI has to say so. */

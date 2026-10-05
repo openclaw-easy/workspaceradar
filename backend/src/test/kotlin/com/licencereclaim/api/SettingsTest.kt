@@ -219,6 +219,49 @@ class SettingsTest(
     // ---- PUT /api/v1/tenant/prices/{skuId} ----
 
     /** B20: an override could be changed but never withdrawn. */
+    // ---- GET /api/v1/tenant/prices ----
+
+    @Test
+    fun `the price list names every SKU the domain holds, with its seats, list price and declared rate`() {
+        val (tenantId, _) = runFixtureScan("price-list")
+        mockMvc.put("/api/v1/tenant/prices/1010020020") {
+            signedIn(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1999,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        val body = objectMapper.readTree(
+            mockMvc.get("/api/v1/tenant/prices") { signedIn(tenantId) }
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+        assertThat(body["currency"].asText()).isEqualTo("EUR")
+        val bySku = body["skus"].associateBy { it["skuId"].asText() }
+        // Every licence on every seat is counted once, under the SKU it is.
+        assertThat(bySku.values.sumOf { it["seatCount"].asInt() }).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        // Most-held first.
+        assertThat(body["skus"].map { it["seatCount"].asInt() }).isSortedAccordingTo(compareByDescending { it })
+
+        with(bySku.getValue("1010020027")) {
+            assertThat(this["skuName"].asText()).isEqualTo("1010020027") // FixtureDomain names SKUs by id
+            assertThat(this["listPrice"]["minorUnits"].asLong()).isEqualTo(1380)
+            assertThat(this["declaredPrice"].isNull).isTrue()
+        }
+        assertThat(bySku.getValue("1010020020")["declaredPrice"]["minorUnits"].asLong()).isEqualTo(1999)
+        // Frontline has no list price in the fixture: shown as unpriced, never as zero.
+        with(bySku.getValue("1010020030")) {
+            assertThat(this["listPrice"].isNull).isTrue()
+            assertThat(this["declaredPrice"].isNull).isTrue()
+        }
+    }
+
+    @Test
+    fun `the price list is empty before any scan, and needs a session`() {
+        val tenant = tenants.create("C-settings-price-list-empty", "settings-price-list-empty.test")
+        mockMvc.get("/api/v1/tenant/prices") { signedIn(tenant.id) }
+            .andExpect { status { isOk() }; jsonPath("$.skus.length()") { value(0) } }
+        mockMvc.get("/api/v1/tenant/prices").andExpect { status { isUnauthorized() } }
+    }
+
     @Test
     fun `clearing a price override returns the figure to the list price and its provenance to an estimate`() {
         val (tenantId, jobId) = runFixtureScan("override-clear")

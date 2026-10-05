@@ -97,7 +97,8 @@ describe("Settings", () => {
   });
 
   it("says a running scan blocks the currency change, rather than 'try again'", async () => {
-    vi.mocked(fetch).mockResolvedValue(
+    // A fresh Response per call: a body can only be read once, and the licence list reads one too.
+    vi.mocked(fetch).mockImplementation(async () =>
       new Response(JSON.stringify({ jobId: "job-1", status: "ROSTER_READY", errorCode: "SCAN_IN_PROGRESS" }), {
         status: 409,
         headers: { "Content-Type": "application/json" },
@@ -237,7 +238,8 @@ describe("Settings", () => {
   it("says an unknown SKU id is not one of the domain's licences, rather than 'try again'", async () => {
     // TenantSettingsController answers an SKU it has no price for and no seat holds with a 400.
     // Retrying the same id can never work, so "Try again" was the wrong advice.
-    vi.mocked(fetch).mockResolvedValue(
+    // A fresh Response per call: a body can only be read once, and the licence list reads one too.
+    vi.mocked(fetch).mockImplementation(async () =>
       new Response(JSON.stringify({ error: "SKU 999 is not on the price list and no seat in this domain holds it" }), {
         status: 400,
         headers: { "Content-Type": "application/json" },
@@ -254,6 +256,35 @@ describe("Settings", () => {
       "That SKU id isn't one of your domain's licences. Copy it from your seat list or CSV export.",
     );
     expect(screen.queryByText(/try again/i)).toBeNull();
+  });
+
+  it("'Set rate' on a listed licence fills the form with its SKU and current rate, ready to type", async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/v1/tenant/prices") {
+        return new Response(
+          JSON.stringify({
+            currency: "EUR",
+            skus: [
+              { skuId: "1010020025", skuName: "Google Workspace Business Plus", seatCount: 7, listPrice: { minorUnits: 2110, currency: "EUR" }, declaredPrice: { minorUnits: 123456, currency: "EUR" } },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 204 });
+    });
+    render(<Settings session={session({ currency: "EUR" })} jobId="job-1" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Set your rate for Business Plus" }));
+
+    expect(screen.getByLabelText(/sku id/i)).toHaveValue("1010020025");
+    // Grouping commas dropped, so the value parses back exactly.
+    expect(screen.getByLabelText(/monthly price/i)).toHaveValue("1234.56");
+    expect(screen.getByLabelText(/monthly price/i)).toHaveFocus();
+    // Still nothing removal-worded among the new controls (Rule 8).
+    expect(screen.queryAllByRole("button", { name: REMOVAL_WORDS })).toEqual([]);
   });
 
   it("rejects a price above the server's per-seat maximum before sending, so a 400 can only mean the SKU", async () => {

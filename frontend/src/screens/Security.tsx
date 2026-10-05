@@ -20,6 +20,7 @@ import {
   Button,
   LinearProgress,
   Paper,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -171,7 +172,7 @@ function Ready({ view, summary }: { view: HygieneDto; summary: HygieneSummary })
         <Fact label="2-step verification enforced" tally={summary.twoSvEnforced} of="people" />
         <Fact label="Strong password" tally={summary.strongPassword} of="people" />
         <Fact label="Password meets the length policy" tally={summary.passwordLengthCompliant} of="people" />
-        <Fact label="Less secure app access allowed" tally={summary.lessSecureAppsAllowed} of="people" />
+        <Fact label="Less secure app access allowed" tally={summary.lessSecureAppsAllowed} of="people" goodWhen="no" />
         <Grid size={{ xs: 12, sm: 6, md: 4 }}>
           <Paper variant="outlined" sx={{ p: 2, height: "100%" }}>
             <Typography variant="h4" component="p">
@@ -252,17 +253,50 @@ function Ready({ view, summary }: { view: HygieneDto; summary: HygieneSummary })
   );
 }
 
-function Fact({ label, tally, of }: { label: string; tally: Tally; of: "admins" | "people" }) {
+/**
+ * One hygiene fact as a share of the people Google reported on, with a bar whose colour says how
+ * healthy that share is. `goodWhen` is "no" for a fact that is bad when true (less secure app
+ * access allowed). Unknown is never counted as either answer, so it is outside the bar too.
+ */
+function Fact({
+  label,
+  tally,
+  of,
+  goodWhen = "yes",
+}: {
+  label: string;
+  tally: Tally;
+  of: "admins" | "people";
+  goodWhen?: "yes" | "no";
+}) {
   const known = tally.yes + tally.no;
+  const goodShare = known === 0 ? null : (goodWhen === "yes" ? tally.yes : tally.no) / known;
+  const tone = goodShare === null ? null : goodShare >= 0.95 ? "success" : goodShare >= 0.7 ? "warning" : "error";
   return (
     <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-      <Paper variant="outlined" sx={{ p: 2, height: "100%" }}>
-        <Typography variant="h4" component="p">
-          {known === 0 ? "Unknown" : `${tally.yes} of ${known}`}
-        </Typography>
+      <Paper variant="outlined" sx={{ p: 2, height: "100%" }} data-tone={tone ?? "unknown"}>
+        <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "baseline" }}>
+          <Typography variant="h4" component="p">
+            {known === 0 ? "Unknown" : `${tally.yes} of ${known}`}
+          </Typography>
+          {tone && (
+            <Typography component="span" variant="caption" sx={{ color: `${tone}.dark`, fontWeight: 600 }}>
+              {tone === "success" ? "Good" : tone === "warning" ? "Needs attention" : "At risk"}
+            </Typography>
+          )}
+        </Stack>
         <Typography component="p" variant="body2">
           {label}
         </Typography>
+        {goodShare !== null && tone && (
+          <LinearProgress
+            variant="determinate"
+            value={Math.round(goodShare * 100)}
+            color={tone}
+            aria-label={`${label}: ${Math.round(goodShare * 100)}% in good shape`}
+            sx={{ my: 1, height: 6, borderRadius: 3 }}
+          />
+        )}
         <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
           {known === 0
             ? `Google didn't report this for any of the ${of}.`

@@ -5,7 +5,11 @@ import com.licencereclaim.api.dto.DigestUpdateRequestDto
 import com.licencereclaim.api.dto.MonitoringUpdateRequestDto
 import com.licencereclaim.digest.DigestProperties
 import com.licencereclaim.api.dto.PlanUpdateRequestDto
+import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.PriceOverrideRequestDto
+import com.licencereclaim.api.dto.TenantPricesDto
+import com.licencereclaim.api.dto.TenantSkuPriceDto
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.ScanJobRepository
@@ -15,6 +19,7 @@ import com.licencereclaim.scan.SavingsRecomputeService
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -42,6 +47,7 @@ class TenantSettingsController(
     private val prices: SkuPriceRepository,
     private val digest: DigestProperties,
     private val jobs: ScanJobRepository,
+    private val calendar: BusinessCalendar,
 ) {
 
     @PutMapping("/api/v1/tenant/plan")
@@ -67,6 +73,33 @@ class TenantSettingsController(
         jobs.inFlight(tenantId)?.let { throw ScanInProgressException(it.id, it.status) }
         recompute.changeCurrency(tenant, body.currency)
         return ResponseEntity.noContent().build()
+    }
+
+    /** What Settings lists to price: the domain's SKUs with their list and declared prices. */
+    @GetMapping("/api/v1/tenant/prices")
+    fun listPrices(http: HttpServletRequest): ResponseEntity<TenantPricesDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+
+        // The same resolution as PricingEngine: the most recent effective price, ties by source.
+        val list = prices.listPrices(tenant.currency, calendar.today())
+            .groupBy { it.skuId }
+            .mapValues { (_, ps) -> ps.maxWith(compareBy({ it.effectiveFrom }, { it.source })) }
+        val declared = prices.overrides(tenantId).filterValues { it.monthlyPrice.currency == tenant.currency }
+        return ResponseEntity.ok(
+            TenantPricesDto(
+                currency = tenant.currency,
+                skus = prices.domainSkus(tenantId).map { sku ->
+                    TenantSkuPriceDto(
+                        skuId = sku.skuId,
+                        skuName = sku.skuName,
+                        seatCount = sku.seatCount,
+                        listPrice = list[sku.skuId]?.monthlyPrice?.let { MoneyDto(it.minorUnits, it.currency) },
+                        declaredPrice = declared[sku.skuId]?.monthlyPrice?.let { MoneyDto(it.minorUnits, it.currency) },
+                    )
+                },
+            ),
+        )
     }
 
     @PutMapping("/api/v1/tenant/prices/{skuId}")

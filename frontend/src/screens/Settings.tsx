@@ -62,7 +62,7 @@
  * values up through `onSessionChange`, so every screen `App` renders afterwards, this one
  * included, starts from what the server actually holds.
  */
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { type FetchResult, fetchJson } from "../api/client";
 import type {
   Currency,
@@ -73,9 +73,10 @@ import type {
   ScanStatus,
   SessionDto,
 } from "../api/types";
-import { parseMoneyInputMinorUnits } from "../format/money";
+import { formatMoney, parseMoneyInputMinorUnits } from "../format/money";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import DisconnectSection, { type DisconnectOutcome } from "./DisconnectSection";
+import SkuPriceList from "./SkuPriceList";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import {
@@ -128,10 +129,14 @@ export interface SettingsProps {
  */
 const MAX_MONTHLY_PRICE_MINOR = 1_000_000;
 
-const PLAN_OPTIONS: Array<{ value: PlanType; label: string }> = [
-  { value: "UNKNOWN", label: "Not sure yet" },
-  { value: "FLEXIBLE", label: "Flexible plan" },
-  { value: "ANNUAL_COMMITMENT", label: "Annual or multi-year commitment plan" },
+const PLAN_OPTIONS: Array<{ value: PlanType; label: string; detail: string }> = [
+  { value: "UNKNOWN", label: "Not sure yet", detail: "We show both figures, each qualified." },
+  { value: "FLEXIBLE", label: "Flexible plan", detail: "Monthly billing: a licence you drop stops costing you this month." },
+  {
+    value: "ANNUAL_COMMITMENT",
+    label: "Annual or multi-year commitment plan",
+    detail: "Seats are committed until renewal, so savings start then.",
+  },
 ];
 
 const CURRENCY_OPTIONS: Currency[] = ["EUR", "USD", "GBP"];
@@ -238,6 +243,8 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
   const [priceInput, setPriceInput] = useState("");
   const [priceValidationError, setPriceValidationError] = useState<string | null>(null);
   const [priceSaveState, setPriceSaveState] = useState<SaveState>("idle");
+  const [pricesVersion, setPricesVersion] = useState(0);
+  const priceInputRef = useRef<HTMLInputElement>(null);
 
   const renewalRequired = planType === "ANNUAL_COMMITMENT";
 
@@ -310,7 +317,10 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       body: JSON.stringify(body),
     });
     setPriceSaveState(priceSaveStateOf(result));
-    if (result.kind === "ok") onRepriced?.();
+    if (result.kind === "ok") {
+      setPricesVersion((v) => v + 1);
+      onRepriced?.();
+    }
   }
 
   /** Withdraws the declared rate for the SKU entered (audit B20): it goes back to list price. */
@@ -326,7 +336,10 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       method: "DELETE",
     });
     setPriceSaveState(saveStateOf(result));
-    if (result.kind === "ok") onRepriced?.();
+    if (result.kind === "ok") {
+      setPricesVersion((v) => v + 1);
+      onRepriced?.();
+    }
   }
 
   return (
@@ -355,9 +368,40 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
                 Which plan are you on?
               </FormLabel>
               <RadioGroup name="planType" value={planType} onChange={(event) => setPlanType(event.target.value as PlanType)}>
-                {PLAN_OPTIONS.map((option) => (
-                  <FormControlLabel key={option.value} value={option.value} control={<Radio />} label={option.label} />
-                ))}
+                {PLAN_OPTIONS.map((option) => {
+                  const selected = planType === option.value;
+                  return (
+                    <FormControlLabel
+                      key={option.value}
+                      value={option.value}
+                      control={<Radio />}
+                      // A bordered option card: the whole card is the click target, and the line
+                      // under the label says what choosing it changes.
+                      label={
+                        <Box sx={{ py: 0.75 }}>
+                          <Typography component="span" sx={{ display: "block", fontWeight: 500 }}>
+                            {option.label}
+                          </Typography>
+                          <Typography component="span" variant="body2" sx={{ display: "block", color: "text.secondary" }}>
+                            {option.detail}
+                          </Typography>
+                        </Box>
+                      }
+                      sx={{
+                        m: 0,
+                        mb: 1,
+                        pr: 2,
+                        border: 1,
+                        borderRadius: 2,
+                        borderColor: selected ? "primary.main" : "divider",
+                        bgcolor: selected ? "brand.soft" : "background.paper",
+                        alignItems: "flex-start",
+                        "& .MuiRadio-root": { mt: 0.5 },
+                        transition: "border-color 120ms, background-color 120ms",
+                      }}
+                    />
+                  );
+                })}
               </RadioGroup>
             </FormControl>
 
@@ -450,6 +494,17 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
             is shown; <strong>Use the list price</strong> takes a declared rate back.
           </Hint>
 
+          <SkuPriceList
+            refreshKey={pricesVersion}
+            onPick={(sku) => {
+              setSkuId(sku.skuId);
+              setPriceInput(sku.declaredPrice ? formatMoney(sku.declaredPrice).replace(/,/g, "") : "");
+              setPriceValidationError(null);
+              setPriceSaveState("idle");
+              priceInputRef.current?.focus();
+            }}
+          />
+
           <Stack component="form" onSubmit={handleSavePrice} spacing={2.5} sx={{ maxWidth: 520 }}>
             <TextField
               id="settings-sku-id"
@@ -463,6 +518,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
               placeholder="12.34"
               value={priceInput}
               onChange={(event) => setPriceInput(event.target.value)}
+              inputRef={priceInputRef}
               slotProps={{ htmlInput: { inputMode: "decimal" }, inputLabel: { shrink: true } }}
             />
 

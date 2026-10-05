@@ -78,6 +78,37 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
     }
 
     /**
+     * The SKUs the domain holds, by Google's name, with how many seats hold each: from the latest
+     * scan that recorded licences, plus the AI add-ons the latest AI view recorded (they are kept
+     * apart, in `ai_seat`). What Settings lists for the admin to price.
+     */
+    fun domainSkus(tenantId: UUID): List<DomainSku> =
+        jdbc.sql(
+            """with lic as (
+                 select sl.sku_id, max(sl.sku_name) as sku_name, count(distinct sl.seat_id) as seats
+                 from seat_licence sl
+                 where sl.tenant_id = ? and sl.scan_job_id = (
+                   select j.id from scan_job j
+                   where j.tenant_id = ? and exists (select 1 from seat_licence x where x.scan_job_id = j.id)
+                   order by j.started_at desc limit 1)
+                 group by sl.sku_id),
+               ai as (
+                 select a.sku_id, max(a.sku_name) as sku_name, count(distinct a.seat_id) as seats
+                 from ai_seat a
+                 where a.tenant_id = ? and a.scan_job_id = (
+                   select j.id from scan_job j
+                   where j.tenant_id = ? and exists (select 1 from ai_seat x where x.scan_job_id = j.id)
+                   order by j.started_at desc limit 1)
+                 group by a.sku_id)
+               select sku_id, sku_name, seats from lic
+               union all
+               select sku_id, sku_name, seats from ai where sku_id not in (select sku_id from lic)
+               order by seats desc, sku_id""",
+        ).params(tenantId, tenantId, tenantId, tenantId).query { rs, _ ->
+            DomainSku(rs.getString("sku_id"), rs.getString("sku_name"), rs.getInt("seats"))
+        }.list()
+
+    /**
      * Whether [skuId] is one an override may name (audit B19): on our list-price table, or held
      * by one of this tenant's seats as a licence or an AI add-on in any scan we kept. Anything
      * else is not a SKU this product will ever price, and an unbounded row per tenant besides.
@@ -89,3 +120,6 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                    or exists (select 1 from ai_seat where tenant_id = ? and sku_id = ?)""",
         ).params(skuId, tenantId, skuId, tenantId, skuId).query(Boolean::class.java).single()
 }
+
+/** A SKU the domain holds, as Settings lists it. */
+data class DomainSku(val skuId: String, val skuName: String, val seatCount: Int)

@@ -99,7 +99,7 @@ or recorded; `progress.md` has the list.
     Google Workspace exists.
 - **Next, in order (2026-10-05):**
   1. The owner confirms ICANN's email and backs up `LR_TOKEN_KEY`.
-  2. Google Workspace on `workspaceradar.com`, which gives the mailbox and the live-test domain.
+  2. ~~Google Workspace on `workspaceradar.com`~~ **Done 2026-10-05** (trial until 19 Oct; mail, SPF, DKIM, DMARC set; `contact@` alias on the legal pages).
   3. ~~Google OAuth client values into Secrets Manager and `.env`.~~ **Done 2026-10-05**;
      `check-secret-sync.sh` green. The consent screen is **In production** (2026-10-05). The owner chose (2026-10-05) not to rotate the client secret.
   4. The first live connect, per the `GOOGLE-SETUP.md` checklist.

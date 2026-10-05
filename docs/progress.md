@@ -5,6 +5,28 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (night, later): legal pages final, branding verified, Google Workspace on the domain
+
+- **Legal pages final** (`9fe5f35`): every placeholder filled with the owner's answers (AI summary
+  and change emails off; German law, Erlangen) and conservative defaults, each listed in
+  `docs/legal/README.md` for a lawyer. `LegalPagesApiTest` now fails if a page turns draft again.
+- **OAuth branding verified and published** by Google the same evening. Data-access verification
+  material: `docs/OAUTH-VERIFICATION.md`.
+- **Google Workspace Business Starter** on `workspaceradar.com`. The owner signed up (account,
+  password and payment are the owner's). Flexible plan, 14-day trial; billing from
+  **19 Oct 2026** at €8.10/user/month. A calendar reminder on 16 Oct covers the keep-or-cancel
+  decision. The owner read Google's **flexible EUR Starter price, €8.10**, off the checkout page
+  (§9 of CLAUDE.md; Standard and Plus flexible prices still unread).
+  - Super admin `admin@workspaceradar.com`; `contact@workspaceradar.com` is a free alias of it.
+  - Route 53: a second `google-site-verification` TXT (Workspace) next to the Search Console one;
+    MX `1 smtp.google.com`; SPF `v=spf1 include:_spf.google.com ~all`; DKIM
+    `google._domainkey` (2048-bit, authenticating); DMARC `v=DMARC1; p=none`. The SES contact
+    form will need SES's own DKIM records when it is switched on.
+  - Legal pages now show `contact@workspaceradar.com` (`be6eb32`, deployed).
+- **Owner still to do:** accept Google's Cloud Data Processing Addendum (Admin console → Account
+  settings → Legal and compliance); the first live connect as `admin@workspaceradar.com`; the
+  demo video.
+
 ## 2026-10-05 (night): Google Cloud project, consent screen and OAuth client
 
 Fixes "Access blocked: Missing required parameter: client_id" on Connect. Done in the owner's

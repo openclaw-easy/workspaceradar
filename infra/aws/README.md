@@ -27,9 +27,14 @@ superseded: the jar already serves the frontend. If that stack exists, remove it
 
 ## Cost
 
-About **€55–65 a month** at rest: load balancer ~€18, Fargate 0.5 vCPU / 1 GB ~€18, RDS
-`db.t4g.micro` with 20 GB ~€16, public IPv4 addresses ~€8, plus small amounts for Secrets Manager,
-CloudWatch and ECR. There is no NAT gateway: the task sits in a public subnet with a public
+About **€45–50 a month** at rest, as deployed (minimal-cost choices, 2026-10-05): load balancer
+~€18, **Fargate Spot** 0.5 vCPU / 1 GB ~€6 (regular Fargate ~€18, the `FargateCapacity` parameter),
+RDS `db.t4g.micro` with 20 GB ~€16, public IPv4 addresses ~€10 (the load balancer in **two** subnets
+plus the task), plus small amounts for Secrets Manager, CloudWatch, ECR and the Route 53 zones.
+**Spot** means AWS can reclaim the task with two minutes' notice; ECS starts a replacement, so
+expect the odd minute or two of downtime. Use `FARGATE` once there is paying traffic. The next
+saving would be removing the load balancer, which needs TLS and health handling inside the app: a
+bigger change, not done. There is no NAT gateway: the task sits in a public subnet with a public
 address, and its security group accepts traffic only from the load balancer.
 
 ## One-time setup

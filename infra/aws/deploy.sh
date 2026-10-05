@@ -12,6 +12,8 @@
 # zones). Without them the account's default VPC and its subnets are used.
 # Optional: DB_SNAPSHOT_ID rebuilds the database from that snapshot, REPLACING the instance
 # (README, "Restoring the database"). Left unset, the stack keeps whatever it had.
+# Optional: REDIRECT_DOMAIN_NAME, a second name answered with a 301 to DOMAIN_NAME (the certificate
+# must cover it).
 # Optional: CONTACT_FORWARD_TO, the mailbox contact-form messages go to (README, "Contact form").
 # Left unset, the stack keeps whatever it had (off on a first create).
 # Refuses a working tree with uncommitted changes unless ALLOW_DIRTY=1.
@@ -85,6 +87,11 @@ if [[ -n "${DB_SNAPSHOT_ID:-}" ]]; then
   SNAPSHOT_OVERRIDE=(DatabaseSnapshotIdentifier="$DB_SNAPSHOT_ID")
 fi
 
+REDIRECT_OVERRIDE=()
+if [[ -n "${REDIRECT_DOMAIN_NAME:-}" ]]; then
+  REDIRECT_OVERRIDE=(RedirectDomainName="$REDIRECT_DOMAIN_NAME")
+fi
+
 CONTACT_OVERRIDE=()
 if [[ -n "${CONTACT_FORWARD_TO:-}" ]]; then
   CONTACT_OVERRIDE=(ContactForwardTo="$CONTACT_FORWARD_TO")
@@ -110,7 +117,8 @@ deploy_stack() { # <database deletion protection: true|false>
       PermissionsBoundaryArn="$ROLE_BOUNDARY" \
       DatabaseDeletionProtection="$1" \
       ${SNAPSHOT_OVERRIDE[@]+"${SNAPSHOT_OVERRIDE[@]}"} \
-      ${CONTACT_OVERRIDE[@]+"${CONTACT_OVERRIDE[@]}"}
+      ${CONTACT_OVERRIDE[@]+"${CONTACT_OVERRIDE[@]}"} \
+      ${REDIRECT_OVERRIDE[@]+"${REDIRECT_OVERRIDE[@]}"}
 }
 
 if [[ "$FIRST_CREATE" == true ]]; then

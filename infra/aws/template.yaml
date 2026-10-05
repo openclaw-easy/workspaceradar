@@ -54,6 +54,23 @@ Parameters:
       instance is REPLACED and the app points at the new one (README, "Restoring the database").
       Once set, keep it; clearing it later replaces the database with an empty one.
 
+  RedirectDomainName:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional second name (e.g. workspace-radar.com) answered with a permanent redirect to
+      DomainName, path and query kept, so search engines see one site. The certificate must
+      cover it too.
+
+  FargateCapacity:
+    Type: String
+    Default: FARGATE_SPOT
+    AllowedValues: [FARGATE_SPOT, FARGATE]
+    Description: >-
+      FARGATE_SPOT runs the app about 70% cheaper (owner's call, 2026-10-05: minimal cost before
+      launch). AWS can reclaim a Spot task with two minutes' notice; ECS starts a replacement, so
+      expect the odd minute or two of downtime. Switch to FARGATE for steady paying traffic.
+
   ContactForwardTo:
     Type: String
     Default: ""
@@ -66,6 +83,7 @@ Parameters:
 Conditions:
   FromSnapshot: !Not [!Equals [!Ref DatabaseSnapshotIdentifier, ""]]
   ContactOn: !Not [!Equals [!Ref ContactForwardTo, ""]]
+  RedirectOn: !Not [!Equals [!Ref RedirectDomainName, ""]]
 
 Resources:
   # ---- network -------------------------------------------------------------------------
@@ -190,6 +208,18 @@ Resources:
       Certificates: [{ CertificateArn: !Ref CertificateArn }]
       DefaultActions: [{ Type: forward, TargetGroupArn: !Ref TargetGroup }]
 
+  # The second domain only redirects (301), so there is one canonical site.
+  RedirectDomainRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Condition: RedirectOn
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 10
+      Conditions: [{ Field: host-header, HostHeaderConfig: { Values: [!Ref RedirectDomainName] } }]
+      Actions:
+        - Type: redirect
+          RedirectConfig: { Protocol: HTTPS, Port: "443", Host: !Ref DomainName, Path: "/#{path}", Query: "#{query}", StatusCode: HTTP_301 }
+
   HttpRedirectListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
     Properties:
@@ -211,6 +241,7 @@ Resources:
     Type: AWS::ECS::Cluster
     Properties:
       ClusterSettings: [{ Name: containerInsights, Value: disabled }]
+      CapacityProviders: [FARGATE, FARGATE_SPOT]
 
   ExecutionRole:
     Type: AWS::IAM::Role
@@ -301,7 +332,10 @@ Resources:
     DependsOn: HttpsListener
     Properties:
       Cluster: !Ref Cluster
-      LaunchType: FARGATE
+      # Spot or regular Fargate, per the FargateCapacity parameter. A capacity provider instead of
+      # LaunchType, so switching between them is a parameter change.
+      CapacityProviderStrategy:
+        - { CapacityProvider: !Ref FargateCapacity, Weight: 1 }
       TaskDefinition: !Ref TaskDefinition
       DesiredCount: !Ref DesiredCount
       # Boot plus Flyway on a first start; the load balancer's verdict is ignored until then.

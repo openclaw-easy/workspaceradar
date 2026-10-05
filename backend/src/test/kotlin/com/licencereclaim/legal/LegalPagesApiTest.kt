@@ -36,14 +36,15 @@ class LegalPagesApiTest : ApiTestBase() {
         assertThat(body).doesNotContain("<!--")
     }
 
-    /** The drafts still hold business and legal decisions nobody has made. Until they're filled
-     *  in, a page must say it is a draft and keep out of search results, never pass as final. */
-    @Test
-    fun `a page with unfilled placeholders says it is a draft and asks not to be indexed`() {
-        val body = mockMvc.get("/privacy").andReturn().response.contentAsString
+    /** Every placeholder was filled on 2026-10-05, so Google's verification reviewers and the
+     *  Marketplace see final pages. A placeholder added later makes its page a draft again
+     *  (banner + noindex, LegalPageTest), and this test says so before it ships. */
+    @ParameterizedTest
+    @CsvSource("/privacy", "/terms", "/support", "/dpa", "/impressum")
+    fun `every page is final, with no draft banner, no noindex and no unfilled placeholder`(path: String) {
+        val body = mockMvc.get(path).andReturn().response.contentAsString
 
-        assertThat(body).contains("<meta name=\"robots\" content=\"noindex\"/>")
-        assertThat(body).contains("Draft")
+        assertThat(body).doesNotContain("noindex", "Draft, not yet in force", "{{")
     }
 
     @Test

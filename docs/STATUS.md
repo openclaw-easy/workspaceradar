@@ -104,7 +104,7 @@ or recorded; `progress.md` has the list.
      `check-secret-sync.sh` green. The consent screen is **In production** (2026-10-05). The owner chose (2026-10-05) not to rotate the client secret.
   4. The first live connect, per the `GOOGLE-SETUP.md` checklist.
   5. SES and the contact form.
-  6. Legal placeholders; a lawyer's review.
+  6. ~~Legal placeholders~~ **filled 2026-10-05** (defaults in `docs/legal/README.md`); a lawyer's review is still open.
   7. ~~Alerting.~~ **Set up 2026-10-05**, all emailing the owner:
      - Lightsail alarms: status check and CPU credits (verify the Lightsail contact once).
      - A Route 53 HTTPS health check with a CloudWatch alarm, `workspaceradar-site-down` in
@@ -115,7 +115,7 @@ or recorded; `progress.md` has the list.
   was not machine-readable), and the legal
   details for the Privacy, Terms and Support pages (§7). Since 2026-10-02 the app serves those
   pages from `docs/legal/` at `/privacy`, `/terms`, `/support` and `/dpa`, as drafts (banner plus
-  `noindex`) until every placeholder is filled (`docs/legal/README.md`).
+  `noindex`) until every placeholder is filled (`docs/legal/README.md`). **All filled 2026-10-05**: final pages.
 - **No code work is needed for launch (2026-10-01).** Every remaining launch step needs an account
   or a person. What's left in code is optional: the deferred minors in §7a, and two Dependabot
   pull requests (Spring Boot 3.3.5 → 4.1.1, mockito-kotlin 5 → 6). Both are major upgrades, so
@@ -259,7 +259,7 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `docs/FEATURES.md` | The 27-task breakdown across the three V1 batches, plus Batch 4 (growth features: 4 built, 5 reconsidered). |
 | `docs/AUDIT-2026-09-27.md` | The 2026-09-27 whole-codebase audit: B1–B27 and D1–D3, all resolved (its §0). The 2026-09-30 pre-launch audit is recorded in `progress.md`. |
 | `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual input for a privacy policy. |
-| `docs/legal/` | DRAFT privacy policy, terms, support page, DPA and Impressum, served by the app at `/privacy`, `/terms`, `/support`, `/dpa`, `/impressum` as drafts (banner + `noindex`) until every placeholder is filled. Shared operator details in `operator.properties`. Not lawyer-reviewed. |
+| `docs/legal/` | (final since 2026-10-05, not lawyer-reviewed) privacy policy, terms, support page, DPA and Impressum, served by the app at `/privacy`, `/terms`, `/support`, `/dpa`, `/impressum` as drafts (banner + `noindex`) until every placeholder is filled. Shared operator details in `operator.properties`. Not lawyer-reviewed. |
 | `docs/SEO-KEYWORDS.md` | Keyword search volumes (Google Keyword Planner, US and DE), who ranks, the domain decision (`workspaceradar.com`, registered) and the content plan. |
 | `docs/GOOGLE-SETUP.md` | Google Cloud, consent screen and Marketplace SDK setup, and the first live connect checklist. |
 | `docs/progress.md` | Dated history of each day's work. |

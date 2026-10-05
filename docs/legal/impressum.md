@@ -19,10 +19,6 @@ Angaben gemäß § 5 DDG
 E-Mail: {{CONTACT_EMAIL}}\
 Kontaktformular: [workspaceradar.com/contact](/contact)
 
-## Umsatzsteuer
-
-{{IF_VAT_ID: Umsatzsteuer-Identifikationsnummer gemäß § 27a Umsatzsteuergesetz: DE…}}
-
 ## Verbraucherstreitbeilegung
 
 Unser Angebot richtet sich ausschließlich an Unternehmen. Wir sind nicht verpflichtet und nicht

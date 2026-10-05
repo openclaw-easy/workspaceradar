@@ -8,7 +8,7 @@ after the pre-launch audit; see docs/legal/README.md.
 
 # Terms of Service
 
-**{{PRODUCT_NAME}}** · Last updated: {{EFFECTIVE_DATE}}
+**{{PRODUCT_NAME}}** · Last updated: 5 October 2026
 
 These terms are an agreement between **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}
 ("we"), and the organisation whose Google Workspace domain is connected to {{PRODUCT_NAME}}
@@ -59,12 +59,8 @@ You agree to:
 
 ## 4. Fees
 
-{{FEES — choose one and delete the others:
- (a) The service is currently free. We will give at least {{NOTICE_DAYS}} days' notice in the
-     app before introducing charges, and nothing will be charged without your explicit consent.
- (b) Paid plans are described at {{PRICING_URL}}. Fees are billed {{BILLING_PERIOD}} in advance
-     through {{BILLING_CHANNEL, e.g. Google Workspace Marketplace}}, exclusive of VAT.
-     {{REFUND_AND_CANCELLATION_TERMS}}}}
+The service is currently free. We will give at least 30 days' notice in the app before
+introducing charges, and nothing will be charged without your explicit consent.
 
 ## 5. Your data
 
@@ -76,31 +72,39 @@ Policy and the Data Processing Agreement. You can delete all of it at any time i
 
 We aim to keep the service available, but we do not guarantee uninterrupted operation. It also
 depends on Google's APIs, which we do not control. We may change or discontinue features.
-{{IF_PAID: If we discontinue the service, we will give {{NOTICE_DAYS}} days' notice and refund
-any prepaid fees for the unused period.}}
+If we discontinue the service, we will give at least 30 days' notice in the app.
 
 ## 7. Liability
 
-{{LIABILITY_CLAUSE — this is jurisdiction-specific and must be written for {{GOVERNING_LAW}}.
-Under German law, for example, standard terms cannot exclude liability for intent, gross
-negligence or injury to life, body or health, and a blanket cap is often unenforceable. Do not
-publish a generic US-style disclaimer here.}}
+We are liable without limitation for intent and gross negligence, for injury to life, body or
+health, under the German Product Liability Act, and where we have given a guarantee.
+
+For slight negligence we are liable only if we breach an essential obligation (one whose
+fulfilment makes the proper performance of this agreement possible at all, and on which you may
+regularly rely), and then only for the typical damage that was foreseeable when the agreement
+was made. Otherwise, liability for slight negligence is excluded.
+
+While the service is free, we are liable only for intent and gross negligence, except for injury
+to life, body or health.
+
+The savings figures are estimates based on Google's data and list prices (see the app). Decisions
+to remove or keep a licence remain yours.
 
 ## 8. Ending the agreement
 
 You can stop at any time by disconnecting your domain, which deletes your data. We may suspend
-or end access if you breach these terms or misuse the service. {{IF_PAID: Termination terms for
-paid plans.}}
+or end access if you breach these terms or misuse the service.
 
 ## 9. Changes to these terms
 
-We will show material changes in the app at least {{NOTICE_DAYS}} days before they take effect.
+We will show material changes in the app at least 30 days before they take effect.
 If you continue to use the service after that, you accept them.
 
 ## 10. Governing law
 
-These terms are governed by the law of **{{GOVERNING_LAW}}**. The courts of
-**{{JURISDICTION_CITY}}** have jurisdiction, as far as the law allows.
+These terms are governed by the law of **the Federal Republic of Germany**, excluding the UN Convention on Contracts for
+the International Sale of Goods. The courts of
+**Erlangen, Germany** have jurisdiction, as far as the law allows.
 
 ## 11. Contact
 

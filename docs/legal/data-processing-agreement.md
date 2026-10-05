@@ -11,7 +11,7 @@ responses, logs, final snapshot); the legal choices made then are listed in docs
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-{{EFFECTIVE_DATE}}. It forms part of the Terms of Service.
+5 October 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 
@@ -46,8 +46,7 @@ improve them, but must not lower the level of protection.
 ## 5. Sub-processors
 
 The Controller gives general authorisation for the sub-processors in Annex 3. The Processor will
-announce any addition or replacement {{NOTICE_DAYS}} days in advance {{HOW — e.g. on the Annex 3
-page and in the app}}. The Controller may object on reasonable data protection grounds. If the
+announce any addition or replacement 30 days in advance on this page and in the app. The Controller may object on reasonable data protection grounds. If the
 objection can't be resolved, the Controller may terminate. The Processor imposes the same data
 protection obligations on each sub-processor, and remains liable for them.
 
@@ -56,7 +55,7 @@ protection obligations on each sub-processor, and remains liable for them.
 The Processor helps the Controller, taking the nature of the processing into account:
 
 - **Data subject requests.** The app lets the Controller export scan results and delete all
-  data itself. For anything else, the Processor responds within {{DAYS}} days of a request to
+  data itself. For anything else, the Processor responds within 30 days of a request to
   {{PRIVACY_CONTACT_EMAIL}}.
 - **Security, breach notification, DPIAs and consultation with authorities**
   (Art. 32–36 GDPR). The Processor provides the information it holds.
@@ -64,9 +63,10 @@ The Processor helps the Controller, taking the nature of the processing into acc
 ## 7. Personal data breaches
 
 The Processor notifies the Controller without undue delay, and at the latest within
-{{BREACH_NOTICE_HOURS, e.g. 48}} hours, after becoming aware of a personal data breach. The notice
+48 hours, after becoming aware of a personal data breach. The notice
 includes the information required by Art. 33(3) GDPR as far as it is available. The notice goes
-to {{HOW — the connecting administrator's email is the only contact the Processor holds}}.
+to the email address of the administrator who connected the domain, the only contact the
+Processor holds.
 
 ## 8. Deletion or return at the end
 
@@ -89,15 +89,16 @@ logs, which are not designed to contain personal data, expire within **30 days**
 
 The Processor makes available the information needed to demonstrate compliance with Art. 28
 GDPR, and allows audits by the Controller or an auditor it mandates. Audits need reasonable
-notice ({{AUDIT_NOTICE_DAYS}} days), take place during business hours, and happen no more than
-once a year unless there is a breach. {{COST_ALLOCATION}}
+notice (at least 30 days), take place during business hours, and happen no more than
+once a year unless there is a breach. Each party bears its own costs; the Controller bears the costs of an auditor
+it mandates.
 
 ## 10. International transfers
 
 Personal data is processed and stored in the EU, in Ireland (AWS region `eu-west-1`). The
 Processor does not itself transfer it outside the EEA.
 
-Amazon Web Services ({{AWS_CONTRACTING_ENTITY}}), the sub-processor in Annex 3, belongs to a
+Amazon Web Services (Amazon Web Services EMEA SARL), the sub-processor in Annex 3, belongs to a
 group whose parent company is in the United States, so access from outside the EEA cannot be
 ruled out entirely (for example, for support, or under a legal order to the parent). Any such
 transfer is covered by the Standard Contractual Clauses in the AWS Data Processing Addendum,
@@ -127,7 +128,6 @@ know who connected the domain, as described in the Privacy Policy, section 2.
 | Users holding a Gemini add-on: number of Gemini uses and latest use time | same |
 | Raw Google API responses, restricted by the Processor's requests to the fields above: Google user id, email address, organisational unit, suspended/archived status, creation and last sign-in time, licence held, the usage and security values above, and, for Gemini add-on holders, when they used Gemini. No IP addresses, names, other profile details or content | 30 days |
 | The Controller's encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app. A declared price, with its administrator's email, is also deleted when the Controller changes the billing currency |
-| {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} Administrators: email address of one who switched on change emails | Until they switch them off or unsubscribe, or another administrator reconnects the domain; each queued email 30 days |
 | Database backups containing any of the above | 7 days after the data left the live database |
 | A copy of the database made only when moving or shutting down the hosting (a final snapshot or an export) | Deleted by the Processor within 7 days |
 | Technical logs (record ids, error codes, error types, and for some errors an error message and code location; no personal data by design. A failed scan is logged with its error type and location only, and the database is set not to put data values in its error messages) | 30 days |
@@ -155,7 +155,6 @@ the content of email, files, calendars, chats or AI prompts.
   - No content scopes.
   - Only counts and timestamps are kept from activity logs.
   - An automated build check fails if the code makes a changing request to Google.
-  - {{KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH}} The AI summary receives aggregate figures only.
 - **Deletion.**
   - Raw responses are deleted automatically after 30 days.
   - Full deletion on disconnect, verified by an automated test that checks every tenant table.
@@ -163,17 +162,16 @@ the content of email, files, calendars, chats or AI prompts.
     deleted within 7 days; technical logs are kept 30 days.
 - **No third-party scripts.** There are no analytics, trackers, or externally loaded fonts.
 - **Availability.** Automated daily snapshots of the database disk, kept 7 days.
-- **Organisational measures.** {{ACCESS_TO_PRODUCTION, STAFF_CONFIDENTIALITY, INCIDENT_PROCESS,
-  WHO_CAN_READ_LOGS_AND_RESTORE_BACKUPS}}
+- **Organisational measures.** The Processor is a sole trader. Only the Processor
+  personally can access production, read logs or restore backups, using personal credentials and
+  SSH keys; the server accepts SSH only from the Processor's own network address. No staff or
+  contractors have access. A suspected incident is investigated at once and notified under §7.
 
 ## Annex 3: Sub-processors
 
 | Sub-processor | Service | Location |
 |---|---|---|
-| Amazon Web Services ({{AWS_CONTRACTING_ENTITY}}) | Hosting, database, backups and logs | EU, Ireland (`eu-west-1`) |
-| Amazon Web Services (Amazon Bedrock) {{KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH}} | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
-| Amazon Web Services (Amazon SES) {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
-| {{OTHERS or none}} | | |
+| Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting, database, backups and logs | EU, Ireland (`eu-west-1`) |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.
 GitHub hosts the Processor's source code and build pipeline and receives no personal data of the

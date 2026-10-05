@@ -1,7 +1,10 @@
 # Legal and support drafts
 
-**Status: DRAFTS, written 2026-09-27. Not legal advice, not reviewed by a lawyer, not
-published.** The Google Workspace Marketplace requires a Terms of service URL, a Privacy policy
+**Status: every placeholder filled on 2026-10-05, so the pages are served as final (no draft
+banner, indexable).** Written 2026-09-27; still **not legal advice and not reviewed by a lawyer**.
+The owner chose to fill the open choices with conservative defaults so Google's OAuth
+verification can start; each default is listed in "Filled by default on 2026-10-05" below for a
+lawyer to confirm. `LegalPagesApiTest` fails if any page becomes a draft again. The Google Workspace Marketplace requires a Terms of service URL, a Privacy policy
 URL and a Support URL. These are drafts of those pages, plus a Data Processing Agreement. An EU
 business customer needs one, because the app processes their employees' data on their behalf
 (Art. 28 GDPR).
@@ -38,7 +41,35 @@ business customer needs one, because the app processes their employees' data on 
   that apps use to state they follow Google's User Data Policy. Google requires the policy to
   disclose how Google user data is accessed, used, stored and shared, and section 9 covers that.
 
-## What only you can fill in
+## Filled by default on 2026-10-05 (a lawyer should confirm each)
+
+Owner's decisions: contact, privacy and support email = the owner's Gmail for now (switch to a
+`workspaceradar.com` address once Google Workspace exists, in `operator.properties`); AI summaries
+and change emails **off** at launch (their passages are deleted; restore them from git history
+before turning either on); German law, courts of Erlangen. The rest are defaults the owner
+allowed:
+
+| Item | Filled with |
+|---|---|
+| Effective date | 5 October 2026 |
+| Data protection officer | none named (sole trader; § 38 BDSG threshold not reached) |
+| Contact-message retention | at most 12 months |
+| Restore policy | after restoring a backup, re-delete everything deleted since it was taken |
+| AWS contracting entity | Amazon Web Services EMEA SARL, Luxembourg (**check on an AWS invoice**; the CLI user can't read it) |
+| Mailbox provider | Google Ireland Limited (Gmail), data possibly in the USA under the EU-US DPF. Free Gmail has no Art. 28 DPA; see "The contact form" below |
+| Other sub-processors | none |
+| Organisational measures | only the operator has production access (personal credentials, SSH keys, SSH only from the operator's address) |
+| Supervisory authority | BayLDA, Ansbach |
+| Legal basis (admin sign-in identity) | Art. 6(1)(b) and (f) GDPR |
+| Fees | free; 30 days' notice before charges, none without consent |
+| Liability | standard German B2B clause (unlimited for intent, gross negligence, life/body/health, ProdHaftG, guarantees; essential obligations capped at foreseeable typical damage; only intent and gross negligence while free) |
+| Notice periods | 30 days (terms changes, discontinuation, sub-processor changes, audits); DSAR answers within 30 days |
+| Breach notice | within 48 hours, to the connecting administrator's email |
+| Audit costs | each party its own; the Controller pays its auditor |
+| VAT id | section removed from the Impressum (none known); add it back if one is issued |
+| Support response time | two working days |
+
+## What only you can fill in (original list; all filled as above)
 
 1. **Operating entity**: fill it in **once, in `operator.properties`**. Each key fills the
    matching `{{KEY}}` on every page. Started as a **sole trader** (decided 2026-10-03), so there is

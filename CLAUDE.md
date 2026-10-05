@@ -12,7 +12,7 @@
 > with other products). **Live since 2026-10-05 at https://workspaceradar.com**, on one Lightsail
 > instance in eu-west-1 (`infra/lightsail/`, ~€15/month with the domains). The ECS/RDS stack in `infra/aws/`
 > was deleted the same day for cost, and is kept only as a template for later. Domain registered 2026-10-05: `workspaceradar.com`, plus
-> `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are served as drafts. Not done: **no live Google OAuth round trip has
+> `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are final since 2026-10-05 (every placeholder filled, conservative defaults; not lawyer-reviewed, `docs/legal/README.md`). Not done: **no live Google OAuth round trip has
 > ever run**, and list prices are seeded for only three SKUs in EUR, at Google's
 > annual-commitment rates (confirmed 2026-10-02; no flexible rate seeded yet, §9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
@@ -195,7 +195,8 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
 - **Newly identified 2026-09-24, launch-blocking, needs you:** Google requires three URLs for
   any Marketplace listing: **Terms of service**, **Privacy policy** and **Support** (confirmed
   against Google's listing docs). **Since 2026-10-02/03 the app serves them, plus the DPA and a
-  German Impressum, as drafts** until the operator details are filled in
+  German Impressum, as drafts** until the operator details are filled in. **Filled 2026-10-05**:
+  final, not lawyer-reviewed; defaults listed in `docs/legal/README.md`
   (`docs/legal/operator.properties`; the business starts as a sole trader). Originally none existed. The first two are legal documents that need the
   operating entity, a contact address and governing law, and the third needs a real support
   channel. Those are your decisions, so they're not drafted here with invented details. The

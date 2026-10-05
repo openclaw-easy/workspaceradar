@@ -27,4 +27,11 @@ interface GoogleWorkspaceClient {
      *  holders being judged, never the whole domain (audit B9). Same contract as
      *  [listAiAddOnAssignments]: unavailability is reported, not thrown. */
     fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity
+
+    /**
+     * Who turned on forwarding of their mail to an outside address in [start]..[end] (feature 14).
+     * Optional like the Gemini log: a client that can't read it says "could not check".
+     */
+    fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
+        ForwardingActivity.unavailable(start, end, "NOT_SUPPORTED")
 }

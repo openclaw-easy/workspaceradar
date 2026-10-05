@@ -642,4 +642,23 @@ export interface HygieneDto {
   reportDate: string | null;
   summary: HygieneSummary | null;
   seats: SeatHygieneDto[];
+  /** Mail forwarded outside the domain (feature 14); its own state, since it is a separate read.
+   *  Absent from a server older than the feature. */
+  forwarding?: ForwardingViewDto | null;
+}
+
+/** Who turned on forwarding to an outside address (login audit log). UNAVAILABLE is "couldn't
+ *  check", never "nobody"; only the destination's domain is held. */
+export interface ForwardingViewDto {
+  state: HygieneViewState;
+  unavailableReason: string | null;
+  windowStart: string | null;
+  windowEnd: string | null;
+  events: ForwardingEventDto[];
+}
+
+export interface ForwardingEventDto {
+  primaryEmail: string;
+  destinationDomain: string;
+  turnedOnAt: string;
 }

@@ -18,7 +18,7 @@ internal object OAuthScopes {
         "https://www.googleapis.com/auth/admin.reports.usage.readonly",
         // Added 2026-09-25 for the AI seat view (docs/FEATURES.md, Batch 4 feature 1): the
         // Gemini-in-Workspace-apps log is an activity report, which the usage scope above cannot
-        // read. Read-only, and an Admin SDK scope rather than a Gmail/Drive/Calendar content
+        // read (since 2026-10-05 also the login log's out-of-domain forwarding events). Read-only, and an Admin SDK scope rather than a Gmail/Drive/Calendar content
         // scope. The Google Cloud console lists it as sensitive, not restricted (checked
         // 2026-10-05), so CLAUDE.md Rule 1 doesn't apply.
         GEMINI_AUDIT,

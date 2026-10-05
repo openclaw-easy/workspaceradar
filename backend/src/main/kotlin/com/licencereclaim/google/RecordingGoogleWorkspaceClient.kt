@@ -83,6 +83,15 @@ class RecordingGoogleWorkspaceClient(
                 )
             }
 
+    override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
+        delegate.getMailForwardingEvents(start, end)
+            .also {
+                record(
+                    "reports", "activities.list login email_forwarding_out_of_domain",
+                    mapOf("startTime" to start.toString(), "endTime" to end.toString()), it,
+                )
+            }
+
     private fun record(api: String, endpoint: String, params: Any, response: Any) {
         evidence.record(
             tenantId, scanJobId, api, endpoint,

@@ -86,6 +86,7 @@ class ScanOrchestrator(
     private val failures: ScanFailureWriter,
     private val aiSeats: AiSeatStage,
     private val hygiene: HygieneStage,
+    private val forwarding: ForwardingStage,
     private val recompute: SavingsRecomputeService,
     private val digest: DigestEnqueuer,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
@@ -388,6 +389,17 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("hygiene view for scan {} tenant {} could not be built: {}", job.id, tenant.id, describe(e))
                 runCatching { hygiene.recordUnavailable(tenant, job, "HYGIENE_STAGE_ERROR", result.snapshotDate) }
+            }
+
+            // Mail forwarded outside the domain: the same isolation; a failure is "could not check".
+            if (!stillInFlight("mail forwarding")) return
+            try {
+                forwarding.run(tenant, job, recording, today)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("forwarding view for scan {} tenant {} could not be built: {}", job.id, tenant.id, describe(e))
+                runCatching { forwarding.recordUnavailable(tenant, job, "FORWARDING_STAGE_ERROR", today) }
             }
 
             // COMPLETE requires every sampled date to have actually been fetched; any

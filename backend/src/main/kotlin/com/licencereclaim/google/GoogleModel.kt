@@ -71,6 +71,28 @@ data class GeminiActivity(
 )
 
 /**
+ * A user turned on forwarding of their mail to an address outside the domain (Reports API, login
+ * audit log, `email_forwarding_out_of_domain`). Only the destination's domain is kept: the outside
+ * address belongs to someone who is not the customer's user, and the domain is all the finding needs.
+ * Google logs the switch being turned on, not off, so this says forwarding was set up, not that it
+ * is still running.
+ */
+data class ForwardingEvent(val actorEmail: String, val destinationDomain: String, val at: Instant)
+
+/** The forwarding audit read for one window. [fetched] false means "could not check", never "none". */
+data class ForwardingActivity(
+    val events: List<ForwardingEvent>,
+    val fetched: Boolean,
+    val windowStart: Instant,
+    val windowEnd: Instant,
+    val unavailableReason: String? = null,
+) {
+    companion object {
+        fun unavailable(start: Instant, end: Instant, reason: String) = ForwardingActivity(emptyList(), false, start, end, reason)
+    }
+}
+
+/**
  * Re-keys licence assignments from what Google's Licensing API names a holder by -- their
  * current primary email, in whatever case it chooses -- to the Directory user id every seat,
  * activity row and price line in this product is keyed by. Done once, where the assignments

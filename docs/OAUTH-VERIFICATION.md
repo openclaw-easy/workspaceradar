@@ -32,10 +32,13 @@ Data is fetched only when the connected administrator starts a scan or the weekl
 > this scope. We read aggregated counters and dates, never message, file or event content.
 
 **`admin.reports.audit.readonly`**
-> Optional feature: for Gemini add-on licences, WorkspaceRadar reads the Reports API activity log
-> for the `gemini_in_workspace_apps` application (`activities.list`) to show whether each
-> licensed user actually uses Gemini. The usage scope above cannot read activity logs. If an
-> administrator declines it, the app still works and marks those seats "not judged".
+> Two optional features read the Reports API activity logs (`activities.list`), which the usage
+> scope above cannot read: (1) for Gemini add-on licences, the `gemini_in_workspace_apps` log, to
+> show whether each licensed user actually uses Gemini; (2) the `login` log's
+> `email_forwarding_out_of_domain` event, to warn the administrator who turned on forwarding of
+> their mail to an outside address. Only the outside domain is kept, never the address. If an
+> administrator declines the scope, the app still works: Gemini seats are "not judged" and the
+> forwarding check says it could not check.
 
 **`apps.licensing`**
 > The Enterprise License Manager API (`licenseAssignments.listForProduct`) tells us which SKU
@@ -62,7 +65,7 @@ bar** on the consent screen, then each sensitive scope being used in the app.
    - the user list / seat table (Directory: `admin.directory.user.readonly`);
    - a user flagged inactive with its activity evidence (Reports usage: `admin.reports.usage.readonly`);
    - the SKU and euro figure per seat (Licensing: `apps.licensing`);
-   - the Gemini/AI seat view (Reports audit: `admin.reports.audit.readonly`).
+   - the Gemini/AI seat view and the Security screen's forwarding warning (Reports audit: `admin.reports.audit.readonly`).
 6. Show Settings → disconnect, to show the grant is revoked.
 
 ## Other fields

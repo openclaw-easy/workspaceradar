@@ -19,7 +19,14 @@ class FakeGoogleWorkspaceClient(
     private val geminiEvents: List<Pair<String, Instant>> = emptyList(),
     /** False simulates a tenant who has not granted the activity-report permission. */
     private val geminiActivityAvailable: Boolean = true,
+    /** Out-of-domain forwarding turned on, as the login audit log reports it. Null simulates a
+     *  log that could not be read. Defaults to a read log with nobody forwarding. */
+    private val forwardingEvents: List<ForwardingEvent>? = emptyList(),
 ) : GoogleWorkspaceClient {
+
+    override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
+        forwardingEvents?.let { es -> ForwardingActivity(es.filter { it.at >= start && it.at < end }, fetched = true, windowStart = start, windowEnd = end) }
+            ?: ForwardingActivity.unavailable(start, end, "HTTP_403")
 
     /** Every date asked about, by a probe or a full report. */
     val requestedDates: MutableList<LocalDate> = mutableListOf()

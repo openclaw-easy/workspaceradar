@@ -27,6 +27,7 @@ class HygieneController(
     private val seats: SeatRepository,
     private val hygiene: HygieneRepository,
     private val engine: HygieneEngine,
+    private val forwarding: com.licencereclaim.persistence.ForwardingRepository,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/hygiene")
@@ -46,6 +47,24 @@ class HygieneController(
         }
         val rows = if (state == HygieneViewState.READY) hygiene.seats(tenantId, id) else emptyList()
         val emails = if (rows.isEmpty()) emptyMap() else seats.emails(tenantId)
+        val fwdScan = forwarding.scan(tenantId, id)
+        val fwdState = when {
+            !finished -> HygieneViewState.PENDING
+            fwdScan == null -> HygieneViewState.NOT_RECORDED
+            !fwdScan.fetched -> HygieneViewState.UNAVAILABLE
+            else -> HygieneViewState.READY
+        }
+        val forwardingView = com.licencereclaim.api.dto.ForwardingViewDto(
+            state = fwdState,
+            unavailableReason = fwdScan?.takeIf { !it.fetched }?.unavailableReason,
+            windowStart = fwdScan?.windowStart,
+            windowEnd = fwdScan?.windowEnd,
+            events = if (fwdState == HygieneViewState.READY) {
+                forwarding.rows(tenantId, id).map { com.licencereclaim.api.dto.ForwardingEventDto(it.actorEmail, it.destinationDomain, it.turnedOnAt) }
+            } else {
+                emptyList()
+            },
+        )
         return ResponseEntity.ok(
             HygieneDto(
                 jobId = job.id,
@@ -71,6 +90,7 @@ class HygieneController(
                         archived = it.archived,
                     )
                 }.sortedBy { it.primaryEmail },
+                forwarding = forwardingView,
             ),
         )
     }

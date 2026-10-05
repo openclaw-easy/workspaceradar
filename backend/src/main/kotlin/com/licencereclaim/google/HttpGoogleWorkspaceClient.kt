@@ -213,6 +213,70 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity {
+        fun unavailable(reason: String) = ForwardingActivity.unavailable(start, end, reason)
+        val sentEnd = end.takeUnless { it.isAfter(now()) }
+        val endParam = sentEnd?.let { "&endTime=$it" } ?: ""
+        return try {
+            val events = mutableListOf<ForwardingEvent>()
+            var pageToken: String? = null
+            while (true) {
+                val url = buildString {
+                    append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/login")
+                    append("?eventName=$FORWARDING_EVENT&startTime=$start$endParam&maxResults=1000")
+                    append("&fields=${queryValue(FORWARDING_FIELDS)}")
+                    if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+                }
+                val requestParams = requestParamsOf(
+                    "eventName" to FORWARDING_EVENT, "startTime" to start.toString(), "endTime" to sentEnd?.toString(),
+                    "pageToken" to pageToken,
+                )
+                // The outside address belongs to someone who is not the customer's user: its local
+                // part is blanked before the raw response is kept, so the evidence holds the domain
+                // the finding names and nothing more.
+                val body = when (val r = fetchOptional("reports", "activities.list login $FORWARDING_EVENT", requestParams, url, ::redactForwardingAddresses)) {
+                    is Optional.Unavailable -> return unavailable(r.reason)
+                    is Optional.Body -> r.body
+                }
+                val page = parsePage("reports.activities.list", body, "items", ::parseForwardingItem)
+                events += page.items.flatten()
+                pageToken = page.nextPageToken
+                if (pageToken == null) break
+            }
+            ForwardingActivity(events, fetched = true, windowStart = start, windowEnd = end)
+        } catch (e: RetryableGoogleException) {
+            unavailable("TRANSIENT_ERROR")
+        } catch (e: PermanentGoogleException) {
+            unavailable("UNREADABLE_RESPONSE")
+        }
+    }
+
+    private fun parseForwardingItem(node: JsonNode): List<ForwardingEvent> {
+        val actor = node["actor"]?.get("email").textOrNull()?.lowercase() ?: return emptyList()
+        val time = Instant.parse(node["id"]["time"].asText())
+        return node["events"]?.filter { it["name"].textOrNull() == FORWARDING_EVENT }.orEmpty().mapNotNull { event ->
+            val address = event["parameters"]?.firstOrNull { it["name"].textOrNull() == FORWARDING_PARAMETER }?.get("value").textOrNull()
+            val domain = address?.substringAfterLast('@', "")?.lowercase()?.trim()?.takeIf { it.isNotEmpty() }
+            domain?.let { ForwardingEvent(actor, it, time) }
+        }
+    }
+
+    /** Keeps the domain of every forwarding destination in a raw body and blanks the rest. */
+    private fun redactForwardingAddresses(body: String): String {
+        val root = try { json.readTree(body) } catch (e: Exception) { return body }
+        root["items"]?.forEach { item ->
+            item["events"]?.forEach { event ->
+                event["parameters"]?.forEach { p ->
+                    if (p["name"].textOrNull() == FORWARDING_PARAMETER && p is com.fasterxml.jackson.databind.node.ObjectNode) {
+                        val domain = p["value"].textOrNull()?.substringAfterLast('@', "") ?: ""
+                        p.replace("value", com.fasterxml.jackson.databind.node.TextNode.valueOf(if (domain.isEmpty()) "***" else "***@$domain"))
+                    }
+                }
+            }
+        }
+        return json.writeValueAsString(root)
+    }
+
     /** A read the product can do without. 2xx is a body; 429/5xx/quota-403 is retried; any other status
      *  is reported as unavailable -- never thrown, and never mistaken for an empty result. */
     private sealed interface Optional {
@@ -220,10 +284,16 @@ class HttpGoogleWorkspaceClient(
         data class Unavailable(val reason: String) : Optional
     }
 
-    private fun fetchOptional(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): Optional =
+    private fun fetchOptional(
+        api: String,
+        endpoint: String,
+        requestParams: Map<String, Any?>,
+        url: String,
+        redactForRecord: (String) -> String = { it },
+    ): Optional =
         GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs) {
             val raw = performGet(url)
-            recordRaw(api, endpoint, requestParams, raw)
+            recordRaw(api, endpoint, requestParams, if (raw.status in 200..299) raw.copy(body = redactForRecord(raw.body)) else raw)
             when {
                 raw.status in 200..299 -> Optional.Body(raw.body)
                 isRetryable(raw) ->
@@ -514,6 +584,9 @@ class HttpGoogleWorkspaceClient(
         private const val USER_FIELDS =
             "nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime)"
         private const val GEMINI_ACTIVITY_FIELDS = "nextPageToken,items(id/time,events/name)"
+        private const val FORWARDING_EVENT = "email_forwarding_out_of_domain"
+        private const val FORWARDING_PARAMETER = "email_forwarding_destination_address"
+        private const val FORWARDING_FIELDS = "nextPageToken,items(id/time,actor/email,events(name,parameters(name,value)))"
         private const val LICENCE_FIELDS = "nextPageToken,items(userId,productId,skuId,skuName)"
         private const val PROBE_PARAMETER = "accounts:last_login_time"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")

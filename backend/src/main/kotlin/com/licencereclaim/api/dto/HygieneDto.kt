@@ -38,4 +38,25 @@ data class HygieneDto(
     val reportDate: LocalDate?,
     val summary: HygieneSummary?,
     val seats: List<SeatHygieneDto>,
+    /** Mail forwarded outside the domain (feature 14), with its own state: it is a separate read. */
+    val forwarding: ForwardingViewDto? = null,
+)
+
+/**
+ * Who turned on forwarding of their mail to an outside address in the window (login audit log).
+ * UNAVAILABLE means the log could not be read -- never "nobody forwards". Only the destination's
+ * domain is held, never the outside address.
+ */
+data class ForwardingViewDto(
+    val state: HygieneViewState,
+    val unavailableReason: String?,
+    val windowStart: java.time.Instant?,
+    val windowEnd: java.time.Instant?,
+    val events: List<ForwardingEventDto>,
+)
+
+data class ForwardingEventDto(
+    val primaryEmail: String,
+    val destinationDomain: String,
+    val turnedOnAt: java.time.Instant,
 )

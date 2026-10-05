@@ -5,6 +5,28 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (late): billing decisions so far (parked until the feature set is settled)
+
+Brainstormed with the owner; **no spec, no code yet**. The owner paused it to add features first,
+since the price should follow what the product offers. Decided so far:
+- **Stripe Managed Payments** (Stripe is merchant of record: VAT, invoices, receipts, disputes;
+  ~3.5% on top of card fees; Germany supported; tax code `txcd_10103001` SaaS business use).
+  Customers manage subscriptions on link.com; statements read `LINK.COM* WORKSPACERADAR`.
+  Owner to do: enable Managed Payments and accept its terms in the Dashboard.
+- **A new, separate Stripe account for WorkspaceRadar** (the CLI is logged into the owner's
+  "Openclaw Easy" account; don't use it).
+- **Two size tiers, same features:** Small ≤25 licensed users €5/month (€50/year); Business 26+
+  €15/month (€150/year). Tier chosen by the server from the scan's licensed-user count; a domain
+  that grows keeps its price until renewal. Owner: "do not over-charge, we want more payers"; the
+  numbers may change once more features exist.
+- **Free vs paid:** free = one full scan (number + seat list) every 30 days; paid = scan any time,
+  weekly rescans, history, AI seats, exports.
+- **Integration approach (recommended, not yet approved):** server-created Checkout Session
+  (`managed_payments[enabled]=true`, `client_reference_id` = tenant) + webhooks into one
+  subscription record per tenant.
+- Terms §4 and the privacy policy need updating (with the 30 days' notice the terms promise)
+  before charging.
+
 ## 2026-10-05 (evening, last): the first live Google connect
 
 The owner connected `admin@workspaceradar.com`. The first attempt, with a personal Gmail, was

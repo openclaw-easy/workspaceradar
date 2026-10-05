@@ -11,20 +11,29 @@ object PublicPage {
         val robots = if (noindex) "\n<meta name=\"robots\" content=\"noindex\"/>" else ""
         return """<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>$robots
-<title>${esc(title)}</title>
+<title>${esc(title)} — WorkspaceRadar</title>
+$ICONS
 <style>$STYLE</style></head>
 <body>
+<a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"/>WorkspaceRadar</a>
 <nav><a href="/">Home</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/dpa">DPA</a> · <a href="/impressum">Impressum</a> · <a href="/contact">Contact</a></nav>
 <main>
 $body</main>
 </body></html>"""
     }
 
+    /** The favicon set every page links (frontend/public), so a legal page's tab shows the mark too. */
+    const val ICONS = "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\"/>" +
+        "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\"/>" +
+        "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\"/>"
+
     fun esc(text: String): String =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     private val STYLE = """
         body{font-family:system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:1.5rem 1rem 4rem;line-height:1.6;color:#1a1a1a;background:#fff}
+        .brand{display:inline-flex;align-items:center;gap:.55rem;font-weight:700;font-size:1.1rem;color:inherit;text-decoration:none;margin-bottom:.75rem}
+        .brand img{border-radius:7px}
         nav{font-size:.95rem;margin-bottom:2rem}
         h1{font-size:1.8rem;line-height:1.25}h2{font-size:1.3rem;margin-top:2rem}
         table{border-collapse:collapse;width:100%;display:block;overflow-x:auto}

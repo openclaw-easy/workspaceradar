@@ -31,7 +31,9 @@ class LegalPagesApiTest : ApiTestBase() {
         }.andReturn().response.contentAsString
 
         assertThat(body).startsWith("<!DOCTYPE html>")
-        assertThat(body).contains("<title>$title</title>", "<h1>$title</h1>")
+        assertThat(body).contains("<title>$title — WorkspaceRadar</title>", "<h1>$title</h1>")
+        // The brand travels with every public page: the tab's favicon and the mark beside the name.
+        assertThat(body).contains("href=\"/favicon.ico\"", "href=\"/favicon.svg\"", "<img src=\"/logo.svg\"")
         assertThat(body).contains("href=\"/privacy\"", "href=\"/terms\"", "href=\"/support\"", "href=\"/dpa\"", "href=\"/impressum\"", "href=\"/\"")
         assertThat(body).doesNotContain("<!--")
     }

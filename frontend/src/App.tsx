@@ -41,6 +41,7 @@ import type { SeatsFilterValue } from "./screens/Seats";
 // fallback is hidden before first paint to avoid a flash) -- so the tables, drawer and forms
 // behind sign-in must not ride along in the first download.
 const Dashboard = lazy(() => import("./screens/Dashboard"));
+import Logo from "./screens/Logo";
 const Seats = lazy(() => import("./screens/Seats"));
 const Settings = lazy(() => import("./screens/Settings"));
 const AiSeats = lazy(() => import("./screens/AiSeats"));
@@ -49,7 +50,6 @@ const Security = lazy(() => import("./screens/Security"));
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
 import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
@@ -285,20 +285,7 @@ function App() {
         <Container maxWidth="lg">
           <Toolbar disableGutters sx={{ gap: { xs: 1, sm: 2 }, minHeight: { xs: 60, md: 68 } }}>
             <Stack direction="row" spacing={1.25} sx={{ alignItems: "center", mr: { md: 3 } }}>
-              <Box
-                aria-hidden
-                sx={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 2,
-                  background: (t) => t.palette.brand.gradient,
-                  color: "common.white",
-                  display: "grid",
-                  placeItems: "center",
-                }}
-              >
-                <LockRoundedIcon sx={{ fontSize: 18 }} />
-              </Box>
+              <Logo size={32} />
               <Box component="span" sx={{ fontWeight: 600, display: { xs: "none", lg: "inline" } }}>
                 {PRODUCT_NAME}
               </Box>

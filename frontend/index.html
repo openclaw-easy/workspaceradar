@@ -2,7 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#4F46E5" />
+    <link rel="canonical" href="https://workspaceradar.com/" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Find unused Google Workspace licences, and what they cost — WorkspaceRadar</title>
     <meta
@@ -15,14 +20,27 @@
       property="og:description"
       content="Dormancy judged by real Workspace activity, not last sign-in, joined to what each licence costs. Read-only by design."
     />
-    <!-- Deliberately absent until they exist: og:url, canonical and og:image all need the
-         production domain, and a pricing `offers` block needs a decided price. Inventing any of
-         them would put a false claim in front of every crawler. -->
+    <meta property="og:url" content="https://workspaceradar.com/" />
+    <meta property="og:site_name" content="WorkspaceRadar" />
+    <meta property="og:image" content="https://workspaceradar.com/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="WorkspaceRadar: find the Google Workspace licences nobody is using" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!-- Still deliberately absent: a pricing `offers` block needs a decided price. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "WorkspaceRadar",
+        "url": "https://workspaceradar.com/",
+        "image": "https://workspaceradar.com/og-image.jpg",
+        "publisher": {
+          "@type": "Organization",
+          "name": "WorkspaceRadar",
+          "url": "https://workspaceradar.com/",
+          "logo": "https://workspaceradar.com/icon-512.png"
+        },
         "applicationCategory": "BusinessApplication",
         "operatingSystem": "Web",
         "description": "Finds Google Workspace licences nobody is using, judged by Admin SDK Reports API activity rather than last sign-in, and shows what each idle seat costs. Read-only: it cannot remove a licence."

@@ -39,7 +39,7 @@
 import { PRODUCT_NAME } from "../lib/copy";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
+import Logo from "./Logo";
 import SellRoundedIcon from "@mui/icons-material/SellRounded";
 import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import {
@@ -150,19 +150,7 @@ function Connect(): ReactNode {
       >
         <Container maxWidth="lg" sx={{ position: "relative", zIndex: 1 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: { xs: 5, md: 7 } }}>
-            <Box
-              aria-hidden
-              sx={{
-                width: 32,
-                height: 32,
-                borderRadius: 2,
-                bgcolor: "rgba(255,255,255,0.18)",
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              <LockRoundedIcon fontSize="small" />
-            </Box>
+            <Logo size={32} onColour />
             <Box component="span" sx={{ fontWeight: 600, letterSpacing: "-0.01em" }}>
               {PRODUCT_NAME}
             </Box>

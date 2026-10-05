@@ -1,0 +1,8 @@
+# WorkspaceRadar. The public pages may be indexed; the signed-in app and its API may not.
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /oauth2/
+Disallow: /digest/
+
+Sitemap: https://workspaceradar.com/sitemap.xml

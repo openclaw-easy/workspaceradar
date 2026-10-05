@@ -1,0 +1,14 @@
+{
+  "name": "WorkspaceRadar",
+  "short_name": "WorkspaceRadar",
+  "description": "Find the Google Workspace licences nobody is using, and what they cost.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#4F46E5",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

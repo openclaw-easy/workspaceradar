@@ -64,7 +64,7 @@ class DigestUnsubscribeController(
 
     private fun page(title: String, body: String) = """<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-<meta name="robots" content="noindex"/><title>${esc(title)}</title></head>
+<meta name="robots" content="noindex"/><title>${esc(title)}</title>${com.licencereclaim.legal.PublicPage.ICONS}</head>
 <body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.5;color:#1a1a1a">
 <h1 style="font-size:1.4rem">${esc(title)}</h1>
 $body

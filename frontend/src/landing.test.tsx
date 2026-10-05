@@ -9,8 +9,8 @@
  * a crawler reads must be word-for-word what a signed-out visitor sees once React renders.
  */
 import { render } from "./test/render";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
@@ -112,16 +112,33 @@ describe("the page's machine-readable description", () => {
     expect(description).toMatch(/not last sign-in|rather than last sign-in/i);
   });
 
-  it("ships JSON-LD that parses, and invents no price, URL or image", () => {
+  it("ships JSON-LD that parses, names only the real domain and files, and invents no price or rating", () => {
     const raw = parsed().querySelector('script[type="application/ld+json"]')?.textContent;
     expect(raw).toBeTruthy();
     const ld = JSON.parse(raw!);
 
     expect(ld["@type"]).toBe("SoftwareApplication");
-    // None of these exist yet. A fabricated one would be a false claim served to every crawler
-    // and every AI answer engine that reads this page -- the Rule 9 problem, in metadata.
+    // The domain and the images exist since 2026-10-05, so they may be named -- and every image
+    // named must be a file this site actually serves (frontend/public).
+    expect(ld.url).toBe("https://workspaceradar.com/");
+    expect(ld.publisher.logo).toBe("https://workspaceradar.com/icon-512.png");
+    for (const url of [ld.image, ld.publisher.logo]) {
+      expect(existsSync(resolve(__dirname, "../public", new URL(url).pathname.slice(1)))).toBe(true);
+    }
+    // Still none of these: a fabricated one would be a false claim served to every crawler and
+    // every AI answer engine that reads this page -- the Rule 9 problem, in metadata.
     expect(ld).not.toHaveProperty("offers");
-    expect(ld).not.toHaveProperty("url");
     expect(ld).not.toHaveProperty("aggregateRating");
+  });
+
+  it("links the favicon set, manifest and share image, all served from public/", () => {
+    const doc = parsed();
+    const hrefs = [...doc.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]')].map((l) => l.getAttribute("href")!);
+    expect(hrefs).toEqual(expect.arrayContaining(["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/site.webmanifest"]));
+    const og = doc.querySelector('meta[property="og:image"]')?.getAttribute("content");
+    expect(og).toBe("https://workspaceradar.com/og-image.jpg");
+    for (const path of [...hrefs, new URL(og!).pathname]) {
+      expect(existsSync(resolve(__dirname, "../public", path.slice(1)))).toBe(true);
+    }
   });
 });

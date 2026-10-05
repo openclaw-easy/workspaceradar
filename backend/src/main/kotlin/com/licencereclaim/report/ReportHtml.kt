@@ -33,6 +33,12 @@ object ReportHtml {
         "Activity is read from sign-ins, Gmail, Drive and Chat. Google's usage report has no Calendar or Meet " +
             "activity, so someone who only joins meetings can look inactive — check before removing their licence."
 
+    /** The WorkspaceRadar mark, inlined so the PDF needs nothing outside itself (resources/report/logo.png). */
+    private val LOGO_DATA_URI: String by lazy {
+        val bytes = ReportHtml::class.java.getResourceAsStream("/report/logo.png")!!.use { it.readBytes() }
+        "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+    }
+
     fun render(facts: ReportFacts): String {
         val s = facts.summary
         val declared = s.byProvenance[PriceProvenance.ADMIN_DECLARED]
@@ -96,6 +102,7 @@ ${css(facts)}
 </style>
 </head>
 <body>
+<p class="brand"><img src="$LOGO_DATA_URI" width="22" height="22" alt="" /> WorkspaceRadar</p>
 <h1>Licence savings report</h1>
 <p class="meta">${esc(facts.primaryDomain)} · generated ${facts.generatedOn.format(longDate)}</p>
 
@@ -128,6 +135,8 @@ ${seatTable(facts)}
   @bottom-right { content: "page " counter(page) " of " counter(pages); font-family: 'IBM Plex Sans'; font-size: 7.5pt; color: #666; } }
 body { font-family: 'IBM Plex Sans'; font-size: 9.5pt; color: #1a1a1a; line-height: 1.4; }
 h1 { font-size: 18pt; font-weight: 600; margin: 0 0 2pt 0; }
+p.brand { font-weight: 600; color: #4F46E5; margin: 0 0 8pt 0; }
+p.brand img { vertical-align: middle; }
 h2 { font-size: 11pt; font-weight: 600; margin: 14pt 0 4pt 0; }
 h2.break { page-break-before: always; }
 p { margin: 0 0 6pt 0; }

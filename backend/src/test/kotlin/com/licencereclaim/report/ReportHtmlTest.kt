@@ -107,6 +107,13 @@ class ReportHtmlTest {
     )
 
     @Test
+    fun `the report carries the WorkspaceRadar mark, inlined so the PDF needs no outside file`() {
+        val html = render(facts())
+        assertThat(html).contains("<img src=\"data:image/png;base64,")
+        assertThat(text(html)).contains("WorkspaceRadar Licence savings report")
+    }
+
+    @Test
     fun `no released licence means no saved-so-far line`() {
         assertThat(text(render(facts()))).doesNotContain("Saved since")
         assertThat(text(render(facts(banked = banked(count = 0, monthly = null, accrued = null, from = null)))))

@@ -1,0 +1,31 @@
+# WorkspaceRadar
+
+> WorkspaceRadar finds the Google Workspace licences an organisation pays for and nobody uses, and shows what each costs in euros. It judges idle seats by Google's Admin SDK Reports API activity (sign-ins, Gmail, Drive and Chat on several dates over 90 days), not by last sign-in alone. It is read-only: it never removes or changes a licence.
+
+Built for small and mid-sized Google Workspace admins who want a number in minutes, with no sales call, no card and no email sign-up. Hosted in the EU (Ireland). Operated by a sole trader in Erlangen, Germany.
+
+## What one scan finds
+
+- Idle seats: licences held by people who haven't used Gmail, Drive or Chat for months, including suspended accounts that still hold one.
+- Paid but unassigned licences: seats on the invoice that sit on no one (the admin enters how many they pay for).
+- A plan bigger than you need: whether the whole domain would fit a cheaper Business edition, judged from its real pooled storage, with what to check first (Meet recording, meeting size).
+- Shared mailboxes on paid seats: info@ and office@ inboxes that receive mail but never create a file; a free Google Group or an alias does the same job.
+- Unused Gemini add-ons: who holds a paid Gemini licence and whether they used Gemini in Workspace apps.
+- Security gaps: admins without 2-step verification, weak passwords, and mail forwarded to addresses outside the domain.
+- What you've already saved: a weekly rescan shows what changed and adds up removed licences as money saved.
+
+Every figure is qualified by the admin's plan: savings on a Flexible plan are realisable this month; on an annual commitment, at renewal.
+
+## Pages
+
+- [Home](https://workspaceradar.com/): what it does and the permissions it asks for
+- [Support](https://workspaceradar.com/support): common questions and how to reach us
+- [Privacy policy](https://workspaceradar.com/privacy): exactly what is read, kept and for how long
+- [Terms of service](https://workspaceradar.com/terms)
+- [Data processing agreement](https://workspaceradar.com/dpa)
+
+## Facts
+
+- Permissions: Admin SDK Directory (read-only), Reports usage and audit (read-only), Enterprise License Manager (listed by Google as "view and manage"; the app only lists). No Gmail, Drive or Calendar content scopes.
+- Price: free while starting out; at least 30 days' notice in the app before any charge.
+- Not affiliated with or endorsed by Google. Google Workspace is a trademark of Google LLC.

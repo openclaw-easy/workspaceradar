@@ -9,16 +9,16 @@
     <meta name="theme-color" content="#4F46E5" />
     <link rel="canonical" href="https://workspaceradar.com/" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Find unused Google Workspace licences, and what they cost — WorkspaceRadar</title>
+    <title>Find unused Google Workspace licences and cut your Workspace cost — WorkspaceRadar</title>
     <meta
       name="description"
-      content="Connect your Google Workspace domain and see which licences nobody is using, judged by real activity from the Reports API rather than last sign-in, and what each idle seat costs. Read-only. No email, no card, no sales call."
+      content="Find the Google Workspace licences you pay for and nobody uses: idle seats judged by Google's Reports API activity, not last sign-in, plus paid but unassigned licences, a plan bigger than you need and shared mailboxes on paid seats, priced in euros. Read-only. No email, no card, no sales call."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Find the Google Workspace licences nobody is using" />
+    <meta property="og:title" content="Find the Google Workspace licences you pay for and nobody uses" />
     <meta
       property="og:description"
-      content="Dormancy judged by real Workspace activity, not last sign-in, joined to what each licence costs. Read-only by design."
+      content="Idle seats, unassigned licences, an oversized plan and shared mailboxes on paid seats, judged by real Workspace activity and priced per licence. Read-only by design."
     />
     <meta property="og:url" content="https://workspaceradar.com/" />
     <meta property="og:site_name" content="WorkspaceRadar" />
@@ -31,19 +31,86 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "WorkspaceRadar",
-        "url": "https://workspaceradar.com/",
-        "image": "https://workspaceradar.com/og-image.jpg",
-        "publisher": {
-          "@type": "Organization",
-          "name": "WorkspaceRadar",
-          "url": "https://workspaceradar.com/",
-          "logo": "https://workspaceradar.com/icon-512.png"
-        },
-        "applicationCategory": "BusinessApplication",
-        "operatingSystem": "Web",
-        "description": "Finds Google Workspace licences nobody is using, judged by Admin SDK Reports API activity rather than last sign-in, and shows what each idle seat costs. Read-only: it cannot remove a licence."
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "WorkspaceRadar",
+            "url": "https://workspaceradar.com/",
+            "image": "https://workspaceradar.com/og-image.jpg",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "description": "Finds Google Workspace licences you pay for and nobody uses: idle seats judged by Admin SDK Reports API activity rather than last sign-in, paid but unassigned licences, a Business edition bigger than the domain needs, and shared role mailboxes on paid seats, each priced per licence. Also flags admins without 2-step verification and mail forwarded outside the domain. Read-only: it cannot remove a licence.",
+            "featureList": [
+              "Idle seats: Licences held by people who haven't used Gmail, Drive or Chat for months, including suspended accounts that still hold one.",
+              "Paid but unassigned licences: Seats on your invoice that sit on no one. Enter the number you pay for, and see what the empty ones cost.",
+              "A plan bigger than you need: Whether your whole domain would fit a cheaper Business edition, judged from its real storage use, with what to check before you switch.",
+              "Shared mailboxes on paid seats: info@ and office@ inboxes that receive mail but never create a file: a free Google Group or an alias does the same job.",
+              "Unused Gemini add-ons: Who holds a paid Gemini licence, and whether they have used Gemini in Workspace apps.",
+              "Security gaps: Admins without 2-step verification, weak passwords, and mail forwarded to addresses outside your domain.",
+              "What you've already saved: A weekly rescan shows what changed, and adds up the licences you removed as money saved."
+            ],
+            "keywords": "Google Workspace cost, reduce Google Workspace cost, Google Workspace license audit, unused Google Workspace licenses, Google Workspace license management, Lizenzmanagement",
+            "publisher": {
+              "@type": "Organization",
+              "name": "WorkspaceRadar",
+              "url": "https://workspaceradar.com/",
+              "logo": "https://workspaceradar.com/icon-512.png"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does WorkspaceRadar remove licences?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. It only reads. Removing or reassigning a licence is something you do yourself in the Google Admin console, never here."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does it know a seat is idle?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, checked on several dates across the last 90 days. A recent sign-in alone doesn't count as use."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does it read our email or files?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. It reads counts and dates, such as how many emails someone received on a day, never the content of email, files, calendars or chats."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can we save money on an annual plan?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. WorkspaceRadar then shows what you can release at renewal, and when."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where is our data kept?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "In the EU, in Ireland (AWS eu-west-1). Scan history is kept for 12 months, your two latest scans always, and disconnecting deletes everything at once."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does it cost?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "It's free while we're starting out. We'll give at least 30 days' notice in the app before introducing any charge, and nothing is charged without your consent."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
 
@@ -99,20 +166,49 @@
         paragraph or list item here differs from what Connect renders, so it cannot drift silently.
       -->
       <main class="static-landing connect">
-        <h1>Find the licences nobody is using</h1>
+        <h1>Find the Google Workspace licences you pay for and nobody uses</h1>
 
         <p>
-          Connect your Google Workspace domain and see what your dormant seats cost. Usually under
-          a minute. We only read: this app cannot remove a licence, and does not offer to.
+          Connect your domain and see, in euros, what idle seats, unassigned licences and an oversized
+          plan cost you. Usually under a minute. We only read: this app cannot remove a licence, and does
+          not offer to.
         </p>
 
         <a class="connect__action" href="/oauth2/authorize">Connect Google Workspace</a>
 
         <ul>
-          <li>Dormancy judged by real Workspace activity, not last sign-in</li>
-          <li>Every idle seat priced by the licence it actually holds</li>
+          <li>Idle seats judged by real Workspace activity, not last sign-in</li>
+          <li>Every saving priced by the licence it actually holds, and honest about your plan</li>
           <li>Read-only: this app makes no call that could change your Workspace</li>
         </ul>
+
+        <h2>What it finds</h2>
+
+        <p>
+          One scan checks your whole domain. Every figure says when you can actually save it: this month
+          on a Flexible plan, at renewal on an annual one.
+        </p>
+
+        <h3>Idle seats</h3>
+        <p>Licences held by people who haven't used Gmail, Drive or Chat for months, including suspended accounts that still hold one.</p>
+
+        <h3>Paid but unassigned licences</h3>
+        <p>Seats on your invoice that sit on no one. Enter the number you pay for, and see what the empty ones cost.</p>
+
+        <h3>A plan bigger than you need</h3>
+        <p>Whether your whole domain would fit a cheaper Business edition, judged from its real storage use, with what to check before you switch.</p>
+
+        <h3>Shared mailboxes on paid seats</h3>
+        <p>info@ and office@ inboxes that receive mail but never create a file: a free Google Group or an alias does the same job.</p>
+
+        <h3>Unused Gemini add-ons</h3>
+        <p>Who holds a paid Gemini licence, and whether they have used Gemini in Workspace apps.</p>
+
+        <h3>Security gaps</h3>
+        <p>Admins without 2-step verification, weak passwords, and mail forwarded to addresses outside your domain.</p>
+
+        <h3>What you've already saved</h3>
+        <p>A weekly rescan shows what changed, and adds up the licences you removed as money saved.</p>
 
         <h2>Can't I just use the Admin console?</h2>
 
@@ -124,17 +220,17 @@
         </p>
 
         <p>
-          This joins the two: real activity from the Reports API, against the licence each seat
-          actually holds.
+          WorkspaceRadar joins the two: real activity from Google's Reports API, against the licence
+          each seat actually holds and what it costs.
         </p>
 
         <h2>What we ask for</h2>
 
         <ul>
           <li>See your users and which org unit they sit in</li>
-          <li>See which Workspace apps each user has actually used</li>
+          <li>See which Workspace apps each user has actually used, and your domain's total storage</li>
           <li>See which licence each user holds</li>
-          <li>See whether people holding a paid Gemini add-on used Gemini in Workspace apps</li>
+          <li>See whether Gemini add-ons are used, and who turned on mail forwarding outside your domain</li>
         </ul>
 
         <p>
@@ -148,6 +244,26 @@
           We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
           removing a licence is something you do in the Admin console, never here.
         </p>
+
+        <h2>Questions</h2>
+
+        <h3>Does WorkspaceRadar remove licences?</h3>
+        <p>No. It only reads. Removing or reassigning a licence is something you do yourself in the Google Admin console, never here.</p>
+
+        <h3>How does it know a seat is idle?</h3>
+        <p>From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, checked on several dates across the last 90 days. A recent sign-in alone doesn't count as use.</p>
+
+        <h3>Does it read our email or files?</h3>
+        <p>No. It reads counts and dates, such as how many emails someone received on a day, never the content of email, files, calendars or chats.</p>
+
+        <h3>Can we save money on an annual plan?</h3>
+        <p>Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. WorkspaceRadar then shows what you can release at renewal, and when.</p>
+
+        <h3>Where is our data kept?</h3>
+        <p>In the EU, in Ireland (AWS eu-west-1). Scan history is kept for 12 months, your two latest scans always, and disconnecting deletes everything at once.</p>
+
+        <h3>What does it cost?</h3>
+        <p>It's free while we're starting out. We'll give at least 30 days' notice in the app before introducing any charge, and nothing is charged without your consent.</p>
 
         <nav class="legal-links" aria-label="Legal">
           <a href="/privacy">Privacy policy</a>

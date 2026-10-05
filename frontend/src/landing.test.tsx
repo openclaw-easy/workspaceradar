@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
+import { FAQ, FINDINGS } from "./lib/landing";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -32,6 +33,18 @@ function staticLanding(): Element {
   const landing = parsed().querySelector("#root .static-landing");
   if (!landing) throw new Error("index.html has no .static-landing inside #root");
   return landing;
+}
+
+type LdNode = { "@type": string; [key: string]: unknown } & Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** The structured data is an @graph: the app, and the FAQ the page shows. */
+function graph(ld: { "@graph"?: LdNode[] }): LdNode[] {
+  return ld["@graph"] ?? [];
+}
+function appNode(ld: { "@graph"?: LdNode[] }): LdNode {
+  const app = graph(ld).find((n) => n["@type"] === "SoftwareApplication");
+  if (!app) throw new Error("no SoftwareApplication in the JSON-LD graph");
+  return app;
 }
 
 describe("the static landing copy in index.html", () => {
@@ -73,7 +86,7 @@ describe("the static landing copy in index.html", () => {
   it("names the product WorkspaceRadar in the title, the structured data and the page itself", () => {
     const { container } = render(<Connect />);
     const doc = parsed();
-    const jsonLd = JSON.parse(doc.querySelector('script[type="application/ld+json"]')?.textContent ?? "{}");
+    const jsonLd = appNode(JSON.parse(doc.querySelector('script[type="application/ld+json"]')?.textContent ?? "{}"));
 
     expect(doc.title).toContain(PRODUCT_NAME);
     expect(jsonLd.name).toBe(PRODUCT_NAME);
@@ -115,7 +128,7 @@ describe("the page's machine-readable description", () => {
   it("ships JSON-LD that parses, names only the real domain and files, and invents no price or rating", () => {
     const raw = parsed().querySelector('script[type="application/ld+json"]')?.textContent;
     expect(raw).toBeTruthy();
-    const ld = JSON.parse(raw!);
+    const ld = appNode(JSON.parse(raw!));
 
     expect(ld["@type"]).toBe("SoftwareApplication");
     // The domain and the images exist since 2026-10-05, so they may be named -- and every image
@@ -129,6 +142,19 @@ describe("the page's machine-readable description", () => {
     // every AI answer engine that reads this page -- the Rule 9 problem, in metadata.
     expect(ld).not.toHaveProperty("offers");
     expect(ld).not.toHaveProperty("aggregateRating");
+  });
+
+  it("ships FAQ structured data word-for-word what the page shows, and features that match the page", () => {
+    const ld = JSON.parse(parsed().querySelector('script[type="application/ld+json"]')!.textContent!);
+    const faqNode = graph(ld).find((n) => n["@type"] === "FAQPage");
+    // Google only accepts FAQ markup for questions visible on the page: same questions, same answers.
+    expect(faqNode?.mainEntity.map((q: LdNode) => [q.name, q.acceptedAnswer.text])).toEqual(FAQ.map((f) => [f.q, f.a]));
+    const { container } = render(<Connect />);
+    for (const f of FAQ) {
+      expect(container.textContent).toContain(f.q);
+      expect(container.textContent).toContain(f.a);
+    }
+    expect(appNode(ld).featureList).toEqual(FINDINGS.map((f) => `${f.title}: ${f.text}`));
   });
 
   it("links the favicon set, manifest and share image, all served from public/", () => {

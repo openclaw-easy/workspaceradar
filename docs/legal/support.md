@@ -58,6 +58,26 @@ Open the person's row to see exactly which activity was checked and when.
 The app couldn't get a usage report for them, so it doesn't guess. A later scan may fill them
 in, for example once Google's reports have caught up.
 
+**Where do I enter how many licences we pay for?**
+In Settings, in the licence table under "Price overrides": "Seats you pay for", from your Google invoice. Seats paid for
+but assigned to no one then show on the dashboard. On a Flexible plan Google bills per user, so
+there is nothing to enter and nothing to recover.
+
+**Why does it suggest a cheaper edition?**
+Your whole domain's storage would fit the cheaper Business edition with room to spare (and, when
+leaving Business Plus, nobody used Vault). Before you switch, check what we can't measure: whether
+anyone records Meet calls or holds meetings bigger than the cheaper edition allows. You change the
+edition yourself, in the Google Admin console under Billing.
+
+**Why is info@ (or office@) listed as a shared mailbox?**
+It is named for a role, receives mail, and in our sampled dates nobody created a file or sent a
+Chat message from it: the shape of an inbox several people read. A free Google Group with a shared
+inbox, or an alias on someone's account, does the same. It's a suggestion: check who reads it first.
+
+**The forwarding check says it couldn't check.**
+It reads Google's sign-in audit log, which needs the audit permission. If it was declined when you
+connected, reconnect and allow it. We keep only the domain mail is forwarded to, never the address.
+
 **How do I stop the weekly scan?**
 Turn it off on the History screen. After that, the app contacts Google only when you start a
 scan.

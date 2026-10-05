@@ -37,6 +37,7 @@
  * differs, in either direction.
  */
 import { PRODUCT_NAME } from "../lib/copy";
+import { FAQ, FINDINGS } from "../lib/landing";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
 import Logo from "./Logo";
@@ -61,17 +62,18 @@ import { useState, type ReactNode } from "react";
 import LegalLinks from "./LegalLinks";
 
 const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
-  { icon: <InsightsRoundedIcon />, text: "Dormancy judged by real Workspace activity, not last sign-in" },
-  { icon: <SellRoundedIcon />, text: "Every idle seat priced by the licence it actually holds" },
+  { icon: <InsightsRoundedIcon />, text: "Idle seats judged by real Workspace activity, not last sign-in" },
+  { icon: <SellRoundedIcon />, text: "Every saving priced by the licence it actually holds, and honest about your plan" },
   { icon: <ShieldRoundedIcon />, text: "Read-only: this app makes no call that could change your Workspace" },
 ];
 
 const SCOPES = [
   "See your users and which org unit they sit in",
-  "See which Workspace apps each user has actually used",
+  "See which Workspace apps each user has actually used, and your domain's total storage",
   "See which licence each user holds",
-  // The Gemini activity log: when each person used Gemini, never what they asked it.
-  "See whether people holding a paid Gemini add-on used Gemini in Workspace apps",
+  // The audit logs: when people used Gemini (never what they asked it), and who turned on
+  // forwarding outside the domain (only the destination's domain is kept).
+  "See whether Gemini add-ons are used, and who turned on mail forwarding outside your domain",
 ];
 
 /** What each `connect_error` reason from the OAuth callback means to the admin. Nothing was connected in any of them. */
@@ -169,11 +171,12 @@ function Connect(): ReactNode {
           <Grid container spacing={{ xs: 5, md: 8 }} sx={{ alignItems: "center" }}>
             <Grid size={{ xs: 12, md: 7 }}>
               <Typography variant="h1" component="h1" sx={{ mb: 2.5 }}>
-                Find the licences nobody is using
+                Find the Google Workspace licences you pay for and nobody uses
               </Typography>
               <Typography variant="subtitle1" component="p" sx={{ opacity: 0.92, maxWidth: 560, mb: 4 }}>
-                Connect your Google Workspace domain and see what your dormant seats cost. Usually under a
-                minute. We only read: this app cannot remove a licence, and does not offer to.
+                Connect your domain and see, in euros, what idle seats, unassigned licences and an oversized
+                plan cost you. Usually under a minute. We only read: this app cannot remove a licence, and does
+                not offer to.
               </Typography>
               <Button
                 className="connect__action"
@@ -217,6 +220,33 @@ function Connect(): ReactNode {
         </Container>
       </Box>
 
+      {/* What one scan finds */}
+      <Container maxWidth="lg" sx={{ pt: { xs: 6, md: 9 } }}>
+        <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+          What it finds
+        </Typography>
+        <Typography variant="body1" component="p" sx={{ color: "text.secondary", mb: 3, maxWidth: 720 }}>
+          One scan checks your whole domain. Every figure says when you can actually save it: this month on a
+          Flexible plan, at renewal on an annual one.
+        </Typography>
+        <Grid container spacing={{ xs: 2, md: 2.5 }}>
+          {FINDINGS.map((f) => (
+            <Grid key={f.title} size={{ xs: 12, sm: 6, md: 4 }}>
+              <Card sx={{ height: "100%" }}>
+                <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
+                  <Typography variant="h3" component="h3" sx={{ mb: 0.75 }}>
+                    {f.title}
+                  </Typography>
+                  <Typography variant="body2" component="p" sx={{ color: "text.secondary" }}>
+                    {f.text}
+                  </Typography>
+                </CardContent>
+              </Card>
+            </Grid>
+          ))}
+        </Grid>
+      </Container>
+
       {/* The objection, and what we ask for */}
       <Container maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
         <Grid container spacing={{ xs: 3, md: 4 }}>
@@ -233,8 +263,8 @@ function Connect(): ReactNode {
                   the user list carries no price.
                 </Typography>
                 <Typography variant="body1" component="p" sx={{ color: "text.secondary" }}>
-                  This joins the two: real activity from the Reports API, against the licence each seat
-                  actually holds.
+                  WorkspaceRadar joins the two: real activity from Google's Reports API, against the licence
+                  each seat actually holds and what it costs.
                 </Typography>
               </CardContent>
             </Card>
@@ -274,6 +304,23 @@ function Connect(): ReactNode {
             </Card>
           </Grid>
         </Grid>
+
+        {/* Plain answers, also FAQPage structured data in index.html (GEO). */}
+        <Box component="section" aria-labelledby="faq-heading" sx={{ mt: { xs: 6, md: 8 }, maxWidth: 860 }}>
+          <Typography id="faq-heading" variant="h2" component="h2" sx={{ mb: 2 }}>
+            Questions
+          </Typography>
+          {FAQ.map(({ q, a }) => (
+            <Box key={q} sx={{ mb: 2.5 }}>
+              <Typography variant="h3" component="h3" sx={{ mb: 0.5 }}>
+                {q}
+              </Typography>
+              <Typography variant="body1" component="p" sx={{ color: "text.secondary" }}>
+                {a}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
         <LegalLinks />
       </Container>
     </Box>

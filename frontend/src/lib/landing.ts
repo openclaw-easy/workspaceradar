@@ -1,0 +1,72 @@
+/**
+ * The landing page's content lists (screens/Connect.tsx), also mirrored word-for-word in
+ * index.html's crawlable copy and its FAQPage structured data -- src/landing.test.tsx keeps all
+ * three identical.
+ */
+
+/**
+ * What one scan checks (docs/FEATURES.md). Each claim is a feature that exists and is tested; no
+ * figure appears here, not even an example (Rule 9: nothing has been scanned yet).
+ */
+export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
+  {
+    title: "Idle seats",
+    text: "Licences held by people who haven't used Gmail, Drive or Chat for months, including suspended accounts that still hold one.",
+  },
+  {
+    title: "Paid but unassigned licences",
+    text: "Seats on your invoice that sit on no one. Enter the number you pay for, and see what the empty ones cost.",
+  },
+  {
+    title: "A plan bigger than you need",
+    text: "Whether your whole domain would fit a cheaper Business edition, judged from its real storage use, with what to check before you switch.",
+  },
+  {
+    title: "Shared mailboxes on paid seats",
+    text: "info@ and office@ inboxes that receive mail but never create a file: a free Google Group or an alias does the same job.",
+  },
+  {
+    title: "Unused Gemini add-ons",
+    text: "Who holds a paid Gemini licence, and whether they have used Gemini in Workspace apps.",
+  },
+  {
+    title: "Security gaps",
+    text: "Admins without 2-step verification, weak passwords, and mail forwarded to addresses outside your domain.",
+  },
+  {
+    title: "What you've already saved",
+    text: "A weekly rescan shows what changed, and adds up the licences you removed as money saved.",
+  },
+];
+
+/**
+ * Plain answers to what an admin asks before connecting, also served as FAQPage structured data
+ * in index.html (landing.test.tsx keeps the two word-for-word). Each answer is true of the code
+ * and the legal pages today.
+ */
+export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
+  {
+    q: "Does WorkspaceRadar remove licences?",
+    a: "No. It only reads. Removing or reassigning a licence is something you do yourself in the Google Admin console, never here.",
+  },
+  {
+    q: "How does it know a seat is idle?",
+    a: "From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, checked on several dates across the last 90 days. A recent sign-in alone doesn't count as use.",
+  },
+  {
+    q: "Does it read our email or files?",
+    a: "No. It reads counts and dates, such as how many emails someone received on a day, never the content of email, files, calendars or chats.",
+  },
+  {
+    q: "Can we save money on an annual plan?",
+    a: "Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. WorkspaceRadar then shows what you can release at renewal, and when.",
+  },
+  {
+    q: "Where is our data kept?",
+    a: "In the EU, in Ireland (AWS eu-west-1). Scan history is kept for 12 months, your two latest scans always, and disconnecting deletes everything at once.",
+  },
+  {
+    q: "What does it cost?",
+    a: "It's free while we're starting out. We'll give at least 30 days' notice in the app before introducing any charge, and nothing is charged without your consent.",
+  },
+];

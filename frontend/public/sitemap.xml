@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The public, indexable pages. The signed-in app has no URL of its own and is not listed. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://workspaceradar.com/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
-  <url><loc>https://workspaceradar.com/support</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
-  <url><loc>https://workspaceradar.com/privacy</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>
+  <url><loc>https://workspaceradar.com/</loc><lastmod>2026-10-05</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://workspaceradar.com/support</loc><lastmod>2026-10-05</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://workspaceradar.com/privacy</loc><lastmod>2026-10-05</lastmod><changefreq>monthly</changefreq><priority>0.4</priority></url>
   <url><loc>https://workspaceradar.com/terms</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>
   <url><loc>https://workspaceradar.com/dpa</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>
   <url><loc>https://workspaceradar.com/impressum</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>

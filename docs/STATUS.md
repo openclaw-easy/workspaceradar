@@ -12,38 +12,33 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 
 ## 0. Tomorrow, in order
 
-**LIVE since 2026-10-05: https://workspaceradar.com** (owner's go-ahead: "publish it to aws").
-- **What's running:** stack `licence-reclamation` in eu-west-1; Fargate **Spot**, 0.5 vCPU / 1 GB;
-  RDS `db.t4g.micro` (subnet group over three zones, deletion protection on); load balancer in two
-  zones. Roughly €45–50 a month.
-- **Domains:** `workspace-radar.com` 301-redirects to `workspaceradar.com`; HTTP redirects to HTTPS.
-  Route 53 alias records point at the load balancer, and one ACM certificate covers both names.
-- **First deploy notes:**
-  - The bootstrap stack reuses the account's existing GitHub OIDC provider
-    (`ExistingOidcProviderArn`); another project created it on 2026-10-03.
-  - The first stack create failed on RDS capacity (no `db.t4g.micro` gp3 in the two
-    load-balancer zones). It was fixed with `DB_SUBNET_IDS` (three zones).
-  - The GitHub variable `AWS_DEPLOY_ROLE_ARN` is set, so `v*` tags release through CI.
+**LIVE since 2026-10-05: https://workspaceradar.com, on one Lightsail instance (~€12–13 a month).**
+- **Where it runs:** `infra/lightsail/README.md` is the runbook. Instance `workspaceradar-web`
+  (`small_3_0`, eu-west-1a, static IP 203.0.113.10) runs Docker Compose: the unchanged app image,
+  Postgres 16 and Caddy (Let's Encrypt; `workspace-radar.com` 301-redirects to it).
+  - Data, secrets (`.env`) and certificate keys sit on an **8 GB attached disk, encrypted at rest**.
+  - Daily snapshots, kept 7 days.
+  - Logs in the journal, kept 30 days.
+  - SSH is open only from the owner's IP.
+- **Deploy:** `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh`. **Don't push a `v*` tag:**
+  the Deploy workflow still targets the deleted ECS stack.
+- **History of the day:**
+  - First deployed on the ECS/RDS/load-balancer stack (`infra/aws/`).
+  - The owner found it too expensive (~€45–50 a month) and chose Lightsail (option A over a
+    serverless rewrite).
+  - The ECS stack and its **database were deleted the same day, final snapshot included**. No
+    customer data existed, since Google sign-in had never been configured.
+  - Details are in `progress.md`.
 - **Not working yet, on purpose or pending:**
-  - "Connect Google Workspace": the app secret has empty Google OAuth client values. The owner
-    fills them in Secrets Manager (`licence-reclamation/app`) and adds the redirect URI
-    `https://workspaceradar.com/oauth2/callback` in GCP, then forces a new deployment.
-  - The contact form is off until SES verifies the domain and `CONTACT_FORWARD_TO` is set (after
-    Google Workspace).
-  - The legal pages show the draft banner, because the contact emails and other placeholders
-    remain.
-- **Owner to do now:**
-  - Confirm the **AWS alarm subscription email** (SNS) and **ICANN's domain verification email**.
+  - "Connect Google Workspace": the Google client values are empty. Add them to Secrets
+    Manager and the instance's `.env`, plus the redirect URI in GCP (runbook).
+  - The contact form: needs SES on the domain, `CONTACT_FORWARD_TO`, and AWS credentials for
+    SES on the instance (not set up).
+  - The legal pages are drafts until the placeholders are filled.
+- **Owner to do:**
+  - Confirm **ICANN's domain verification email**. The old SNS alarm subscription is gone with
+    the stack; Lightsail has no alarms set up yet.
   - Copy `LR_TOKEN_KEY` from Secrets Manager into a password manager.
-- **Releases from now on:** push a `v*` tag (`infra/aws/README.md`, "Releasing"). `master` pushes
-  only run CI.
-
-
-**As of 2026-10-04: code complete for launch, not yet deployed, deploy on hold.** Both pre-launch
-audits are fixed (2026-09-30 and 2026-10-02/03), the legal pages and the Impressum are served (as
-drafts), the AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD are built, and the app runs
-locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs/progress.md`.
-**No deploy until the owner says so**; there is no date.
 
 **Needs the owner before launch (nothing here is code):**
 1. ~~**Register the domain.**~~ **Done 2026-10-05: `workspaceradar.com` and

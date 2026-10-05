@@ -9,8 +9,9 @@
 > [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here.
 > Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`) are
 > on `master`. CI passed on GitHub on 2026-10-01. The AWS account exists (`123456789012`, shared
-> with other products). **Deployed and live since 2026-10-05 at https://workspaceradar.com**
-> (stack `licence-reclamation`, eu-west-1, Fargate Spot). Domain registered 2026-10-05: `workspaceradar.com`, plus
+> with other products). **Live since 2026-10-05 at https://workspaceradar.com**, on one Lightsail
+> instance in eu-west-1 (`infra/lightsail/`, ~€12–13/month). The ECS/RDS stack in `infra/aws/`
+> was deleted the same day for cost, and is kept only as a template for later. Domain registered 2026-10-05: `workspaceradar.com`, plus
 > `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are served as drafts. Not done: **no live Google OAuth round trip has
 > ever run**, and list prices are seeded for only three SKUs in EUR, at Google's
 > annual-commitment rates (confirmed 2026-10-02; no flexible rate seeded yet, §9).
@@ -44,7 +45,7 @@ admin the **exact euro savings** from removing them.
 | DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
 | Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, fonts self-hosted |
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
-| Hosting | **AWS `eu-west-1` (Ireland)**, the same region as Bedrock, so the database and the model sit side by side (decided 2026-09-27). Built as ECS Fargate + RDS Postgres 16 behind an ALB via CloudFormation in `infra/aws/`; not yet deployed |
+| Hosting | **AWS `eu-west-1` (Ireland)**, the same region as Bedrock (decided 2026-09-27). **Live on one Amazon Lightsail instance** (app + Postgres 16 + Caddy via Docker Compose, data on an encrypted attached disk; `infra/lightsail/`) since 2026-10-05, chosen for cost. The ECS Fargate + RDS + ALB CloudFormation stack in `infra/aws/` was deployed and deleted the same day; kept for a future scale-up |
 | AI / LLM | **AWS Bedrock**, Claude Opus 5 (`anthropic.claude-opus-5`) on the `bedrock-mantle` endpoint, in-region in `eu-west-1`; AWS stays the only sub-processor (decided 2026-09-27; see the AI insights spec) |
 
 ---

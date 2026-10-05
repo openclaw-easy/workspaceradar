@@ -1,6 +1,8 @@
 # WorkspaceRadar on one Lightsail instance (eu-west-1): the app, its Postgres and Caddy for HTTPS.
 # Replaced the ECS + RDS + ALB stack on 2026-10-05 to cut the bill from ~€45–50 to ~€12 a month
 # (infra/lightsail/README.md). Secrets come from /opt/workspaceradar/.env (chmod 600, never in git).
+# /opt/workspaceradar is an attached Lightsail disk, encrypted at rest (the system disk isn't
+# guaranteed to be), so the database, the secrets and Caddy's keys are all bind-mounted from it.
 name: workspaceradar
 
 services:
@@ -11,7 +13,7 @@ services:
       POSTGRES_DB: licencereclaim
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes: [db-data:/var/lib/postgresql/data]
+    volumes: [./data/postgres:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d licencereclaim"]
       interval: 10s
@@ -19,9 +21,10 @@ services:
       retries: 10
     mem_limit: 384m
     logging: &logging
-      driver: json-file
-      # Bounded by size, well inside the 30 days the privacy policy states for technical logs.
-      options: { max-size: "10m", max-file: "5" }
+      # The system journal deletes entries older than 30 days (user-data.sh), which is the log
+      # retention the privacy policy states. Docker's json-file driver only caps by size.
+      driver: journald
+      options: { tag: "workspaceradar-{{.Name}}" }
 
   app:
     image: ${APP_IMAGE}
@@ -55,12 +58,7 @@ services:
       REDIRECT_DOMAIN_NAME: ${REDIRECT_DOMAIN_NAME}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
+      - ./data/caddy-data:/data
+      - ./data/caddy-config:/config
     mem_limit: 128m
     logging: *logging
-
-volumes:
-  db-data:
-  caddy-data:
-  caddy-config:

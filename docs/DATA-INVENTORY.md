@@ -89,19 +89,20 @@ A connect we refuse (a partial grant, a personal account, not a super administra
 the grant Google just issued, and a grant replaced by another admin's is revoked too, so no
 authorisation stays behind at Google that we no longer hold.
 
-### 2.1 Where it runs (`infra/aws/template.yaml`, `infra/aws/bootstrap.yaml`)
+### 2.1 Where it runs (`infra/lightsail/`, live since 2026-10-05)
 
-Everything is in AWS `eu-west-1` (Ireland). **The stack is written but not yet deployed**
-(`infra/aws/README.md`), so these are facts about the template, not about a running system.
+Everything is in AWS `eu-west-1` (Ireland), on **one Amazon Lightsail instance**
+(`infra/lightsail/README.md`). It replaced the ECS + RDS + load balancer stack on 2026-10-05; that
+stack and its database were deleted the same day, final snapshot included.
 
 | Place | What customer data it holds | Protection and lifetime |
 |---|---|---|
-| RDS Postgres 16 (`Database`) | Everything in §2 | In the subnets passed as `SubnetIds`, which the template describes as **public** subnets (the default VPC's are fine), but `PubliclyAccessible: false`, so it has no public address, and its security group (`DatabaseSecurityGroup`) accepts port 5432 only from the app's security group. **Encrypted at rest** (`StorageEncrypted: true`, AWS-managed key). **Automated backups kept 7 days** (`BackupRetentionPeriod: 7`). `DeletionPolicy: Snapshot`: deleting or replacing the stack leaves a **final snapshot**, which is kept until the operator deletes it; the runbook (`infra/aws/README.md`) tells the operator to delete it within 7 days. `DeletionProtection: true` |
-| Fargate task memory | Sessions (above), and a scan's data while it runs | Gone on restart or redeploy |
-| CloudWatch Logs `/licence-reclamation/app` | See below | **30 days** (`RetentionInDays: 30`) |
-| Secrets Manager | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `LR_TOKEN_KEY` (the key that encrypts refresh tokens) | Read only by the task's execution role. The GitHub deploy role cannot read any secret |
-| ECR (`licence-reclamation`) | None. The image is built from source only; `.dockerignore` keeps `docs` and `infra` out, and the app has no data baked in | — |
-| Load balancer | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | No access logs are configured |
+| Postgres 16 container, data on the attached disk `workspaceradar-data` (`/opt/workspaceradar/data/postgres`) | Everything in §2 | **Encrypted at rest:** Lightsail encrypts attached disks and their snapshots, with keys it manages. The instance's system disk isn't guaranteed to be encrypted, so no customer data or secrets are kept on it. Not reachable from outside: the port isn't published, only the app container connects |
+| Daily automatic snapshots (instance and disk) | Everything in §2, as of that day | **7 days:** Lightsail keeps the last 7 daily snapshots and deletes older ones itself. Disk snapshots are encrypted |
+| App container memory | Sessions (above), and a scan's data while it runs | Gone on restart or redeploy |
+| System journal (container logs) | See below | **30 days** (`MaxRetentionSec=30day`) |
+| `/opt/workspaceradar/.env` on the encrypted disk, `chmod 600` | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `LR_TOKEN_KEY` (the key that encrypts refresh tokens). A copy of the last three stays in Secrets Manager (`licence-reclamation/app`) | Readable by the instance's admin user only |
+| Caddy (TLS) | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | **No access log** (Caddy writes none unless configured) |
 
 **What the application logs contain** (every `log.*` call in `backend/src/main/kotlin`, checked
 2026-09-30): internal tenant ids and scan ids (random UUIDs), counts, Google's HTTP status and
@@ -133,9 +134,8 @@ An alarm topic (SNS) emails the operator's own address; alarms carry metric valu
 | `brief_ai_attempt` | **2 days** | `RetentionScheduler.kt`, `briefs.pruneAttempts(now - 2 days)` |
 | `digest_outbox` | **30 days**, or sooner with its scan or on disconnect | `DigestSender.sweep`, `PRUNE_AFTER = 30 days`; `V13__change_digest.sql` foreign key `on delete cascade` to `scan_job` |
 | `tenant_sku_price_override` in a currency the tenant no longer uses | Deleted when the admin changes the billing currency | `SavingsRecomputeService.changeCurrency` |
-| **Database backups** (any of the above) | **Up to 7 days after it was deleted from the live database** | RDS automated backups, `BackupRetentionPeriod: 7` |
-| **Final snapshot** (only if the stack is ever deleted or the database replaced) | Until the operator deletes it: **within 7 days** per the runbook. A manual step, not enforced by code | `DeletionPolicy` / `UpdateReplacePolicy: Snapshot`; `infra/aws/README.md` |
-| Application logs | **30 days** | `LogGroup`, `RetentionInDays: 30` |
+| **Database backups** (any of the above) | **Up to 7 days after it was deleted from the live database** | Lightsail automatic daily snapshots of the instance and the encrypted disk; Lightsail keeps the last 7 |
+| Application logs | **30 days** | systemd journal, `MaxRetentionSec=30day` (`infra/lightsail/user-data.sh`) |
 | Sessions | 12 hours at most; 30 minutes idle; any restart | `SessionSupport.kt`; Spring Boot default |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
@@ -145,7 +145,7 @@ every table with a `tenant_id` column and checks each one is empty afterwards. A
 later without a cascade fails that test.
 
 **Deletion does not reach backups.** A disconnect, an expiry or a pruning deletes rows from the
-live database only. The same rows stay in RDS's automated backups for **up to 7 days**, and
+live database only. The same rows stay in the daily snapshots for **up to 7 days**, and
 nothing removes one tenant from a backup. They are overwritten as the backups age out. A restore
 from a backup would bring deleted tenants back, so a restore would have to re-run the
 deletions. Any erasure promise has to say "within 7 days from backups", not "at once

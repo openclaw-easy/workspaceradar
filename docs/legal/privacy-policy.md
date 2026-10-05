@@ -4,7 +4,7 @@ legal decision that has not been made; see docs/legal/README.md for the list. Ev
 below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the code changes,
 re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
 Retention text follows docs/decisions/2026-09-27-scan-history-retention.md (decided and built 2026-09-27).
-Hosting, backup, log and cookie facts re-checked 2026-09-30 against infra/aws/template.yaml and
+Hosting, backup, log and cookie facts re-checked 2026-10-05 against infra/lightsail/ (the live setup) and
 DATA-INVENTORY §2.1 (the stack is written, not yet deployed). Raw-response, log, final-snapshot
 and controller-role text revised 2026-10-02 after the pre-launch audit; see docs/legal/README.md.
 -->

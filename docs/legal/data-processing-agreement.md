@@ -140,8 +140,8 @@ the content of email, files, calendars, chats or AI prompts.
 - **Encryption.**
   - In transit: HTTPS for all traffic.
   - At rest: Google access tokens are encrypted with AES-GCM, bound to the tenant as associated
-    data, with a key id for rotation. The database, its backups and snapshots are encrypted at
-    rest by the hosting provider (Amazon RDS storage encryption, AWS-managed key).
+    data, with a key id for rotation. The database and its snapshots are kept on an Amazon
+    Lightsail attached disk, encrypted at rest by the hosting provider with keys it manages.
 - **Access control and separation.**
   - Every query on customer data is scoped to the tenant, and the database enforces
     tenant-scoped foreign keys.

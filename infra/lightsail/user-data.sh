@@ -13,5 +13,9 @@ usermod -aG docker ubuntu
 # Headroom for the JVM and Postgres on a 2 GB instance.
 fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 echo '/swapfile none swap sw 0 0' >> /etc/fstab
+# Technical logs (the containers log to the journal) are kept 30 days, as the privacy policy says.
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=30day\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/retention.conf
+systemctl restart systemd-journald
 install -d -m 0750 -o ubuntu -g ubuntu /opt/workspaceradar
 touch /opt/workspaceradar/.ready

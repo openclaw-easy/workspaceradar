@@ -1,3 +1,8 @@
+> **Not the live setup.** Since 2026-10-05 the site runs on one Lightsail instance
+> (`infra/lightsail/README.md`), for cost. This stack was deployed once on 2026-10-05 and deleted
+> the same day, database and final snapshot included. The bootstrap stack (`licence-reclamation-cicd`)
+> still exists. The template is kept for a future scale-up; the notes below still apply then.
+
 # Production deployment: AWS `eu-west-1`
 
 The app stack (`template.yaml`) is created by `deploy.sh`, and after that released from GitHub

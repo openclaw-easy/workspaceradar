@@ -5,6 +5,52 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (evening): moved to Lightsail for cost; the ECS/RDS stack is deleted
+
+The owner found ~€45–50 a month too expensive and chose **option A**: one Lightsail instance with
+the unchanged app. The alternatives were Lambda + Aurora Serverless (1–2 weeks of work) or Lambda
++ DynamoDB (several weeks, rewriting the relational figures logic). The instruction was "delete the
+db immediately after migration".
+
+**Built**
+- `infra/lightsail/`: `docker-compose.yml` (app + Postgres 16 + Caddy), `Caddyfile`,
+  `user-data.sh`, `init-env.sh` (writes `.env` from Secrets Manager, never printed),
+  `deploy.sh` (ships the image over SSH), and a README.
+- Instance `small_3_0` in eu-west-1a with static IP 203.0.113.10. Firewall: 80 and 443 open,
+  22 only from the owner's IP.
+
+**Moved**
+- No data migration was needed: Google sign-in had never been configured, so no customer data
+  existed.
+- DNS A records now point at the static IP. Caddy got Let's Encrypt certificates for both
+  names after the switch (the first ACME tries hit the old load balancer).
+
+**Hardening found along the way**
+- **Lightsail guarantees encryption at rest only for attached disks**, not the system disk (AWS
+  Lightsail FAQ). An 8 GB attached disk now holds `/opt/workspaceradar`: the database, `.env`
+  and certificate keys. The system-disk copies were deleted.
+- Logs moved from Docker's size-capped files to the **journal with 30-day retention**, which
+  matches the privacy policy.
+- Daily automatic snapshots of the instance and the disk, kept 7 days.
+
+**Deleted**
+- Stack `licence-reclamation`: ECS, ALB and RDS, after turning off deletion protection.
+- The RDS final snapshot. RDS removes the remaining automated snapshot itself once the instance
+  is gone (it can't be deleted by hand).
+
+**Gotchas**
+- Lightsail resource names must be unique across types: a key pair named `workspaceradar`
+  blocked an instance of the same name.
+- Lightsail prepends lines to a launch script, so it runs under `sh`.
+
+**Docs updated:** DATA-INVENTORY §2.1 and retention, DPA encryption, privacy policy header,
+STATUS, CLAUDE.md, and the `infra/aws` README banner (not the live setup).
+
+**Still open**
+- Adapt the GitHub Deploy workflow to Lightsail; until then, don't tag `v*`.
+- SES credentials for the contact form.
+- An uptime alarm (Lightsail).
+
 ## 2026-10-05 (later): WorkspaceRadar is live on AWS
 
 The owner said "publish it to aws": public right away, minimal cost, Impressum name filled in

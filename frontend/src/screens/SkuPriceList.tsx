@@ -9,9 +9,15 @@
  */
 import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import {
+  Alert,
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Skeleton,
   Table,
   TableBody,
@@ -19,11 +25,12 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { Money, TenantPricesDto, TenantSkuPriceDto } from "../api/types";
+import type { Money, PlanType, TenantPricesDto, TenantSkuPriceDto } from "../api/types";
 import { formatMoney } from "../format/money";
 import { shortLicenceName } from "../lib/licence";
 
@@ -32,13 +39,20 @@ export interface SkuPriceListProps {
   onPick: (sku: TenantSkuPriceDto) => void;
   /** Bumped by the caller after a save, so the list shows what is now in effect. */
   refreshKey?: number;
+  /** The declared plan: on Flexible, Google bills per user, so the seats-you-pay-for column has
+   *  nothing to find and is replaced by a sentence saying so. */
+  planType?: PlanType;
 }
 
 const money = (m: Money) => `${formatMoney(m)} ${m.currency}`;
+const WIDE_ONLY = { display: { xs: "none", sm: "table-cell" } } as const;
 
-export default function SkuPriceList({ onPick, refreshKey = 0 }: SkuPriceListProps) {
+export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNOWN" }: SkuPriceListProps) {
   const [data, setData] = useState<TenantPricesDto | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "hidden">("loading");
+  const [ownVersion, setOwnVersion] = useState(0);
+  const [editing, setEditing] = useState<TenantSkuPriceDto | null>(null);
+  const showSeats = planType !== "FLEXIBLE";
 
   useEffect(() => {
     let cancelled = false;
@@ -56,7 +70,7 @@ export default function SkuPriceList({ onPick, refreshKey = 0 }: SkuPriceListPro
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, ownVersion]);
 
   if (state === "hidden") return null;
   if (state === "loading" || data === null) {
@@ -71,14 +85,22 @@ export default function SkuPriceList({ onPick, refreshKey = 0 }: SkuPriceListPro
   }
 
   return (
+    <>
+    {!showSeats && (
+      <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
+        On the Flexible plan Google bills per user account, so a licence assigned to no one costs nothing.
+      </Typography>
+    )}
     <TableContainer sx={{ mb: 3, border: 1, borderColor: "divider", borderRadius: 2 }}>
       <Table size="small" aria-label="Your licences">
         <TableHead>
           <TableRow>
             <TableCell>Licence</TableCell>
             <TableCell align="right">Seats</TableCell>
-            <TableCell align="right">List price</TableCell>
+            {/* Redundant on a phone: "Costed at" already says when it is the list price. */}
+            <TableCell align="right" sx={WIDE_ONLY}>List price</TableCell>
             <TableCell align="right">Costed at</TableCell>
+            {showSeats && <TableCell align="right">Seats you pay for</TableCell>}
             <TableCell />
           </TableRow>
         </TableHead>
@@ -92,7 +114,7 @@ export default function SkuPriceList({ onPick, refreshKey = 0 }: SkuPriceListPro
               <TableCell align="right" sx={{ typography: "figure" }}>
                 {sku.seatCount}
               </TableCell>
-              <TableCell align="right" sx={{ typography: "figure", color: "text.secondary" }}>
+              <TableCell align="right" sx={{ typography: "figure", color: "text.secondary", ...WIDE_ONLY }}>
                 {sku.listPrice ? money(sku.listPrice) : "—"}
               </TableCell>
               <TableCell align="right">
@@ -114,12 +136,34 @@ export default function SkuPriceList({ onPick, refreshKey = 0 }: SkuPriceListPro
                   <Chip size="small" variant="outlined" label="Not priced" />
                 )}
               </TableCell>
+              {showSeats && (
+                <TableCell align="right" data-cell="committed">
+                  {sku.committedSeats === null ? (
+                    <Button size="small" onClick={() => setEditing(sku)} aria-label={`Enter the seats you pay for: ${shortLicenceName(sku.skuName) ?? sku.skuId}`}>
+                      Add
+                    </Button>
+                  ) : (
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+                      <Box component="span" sx={{ typography: "figure" }}>
+                        {sku.committedSeats}
+                      </Box>
+                      {sku.committedSeats > sku.seatCount && (
+                        <Chip size="small" color="warning" variant="outlined" label={`${sku.committedSeats - sku.seatCount} unassigned`} />
+                      )}
+                      <Button size="small" onClick={() => setEditing(sku)} aria-label={`Change the seats you pay for: ${shortLicenceName(sku.skuName) ?? sku.skuId}`}>
+                        Edit
+                      </Button>
+                    </Box>
+                  )}
+                </TableCell>
+              )}
               <TableCell align="right">
                 <Button
                   size="small"
                   startIcon={<EditRoundedIcon />}
                   onClick={() => onPick(sku)}
                   aria-label={`Set your rate for ${shortLicenceName(sku.skuName) ?? sku.skuId}`}
+                  sx={{ whiteSpace: "nowrap" }}
                 >
                   Set rate
                 </Button>
@@ -129,5 +173,101 @@ export default function SkuPriceList({ onPick, refreshKey = 0 }: SkuPriceListPro
         </TableBody>
       </Table>
     </TableContainer>
+    {editing && (
+      <SeatsDialog
+        sku={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          setOwnVersion((v) => v + 1);
+        }}
+      />
+    )}
+    </>
+  );
+}
+
+/** Seats per licence, as printed on the Google invoice. Max as the server allows (V15). */
+const MAX_SEATS = 100_000;
+
+/**
+ * Enters or clears how many seats of one licence the admin pays for. Only this app's own setting
+ * (`PUT`/`DELETE /api/v1/tenant/commitments/{skuId}`): nothing in the Workspace changes, so none
+ * of its controls is worded as a removal (Rule 8).
+ */
+function SeatsDialog({ sku, onClose, onSaved }: { sku: TenantSkuPriceDto; onClose: () => void; onSaved: () => void }) {
+  const [value, setValue] = useState(sku.committedSeats === null ? "" : String(sku.committedSeats));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const name = shortLicenceName(sku.skuName) ?? sku.skuId;
+  const url = `/api/v1/tenant/commitments/${encodeURIComponent(sku.skuId)}`;
+
+  async function save() {
+    const seats = /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
+    if (seats === null || seats > MAX_SEATS) {
+      setError("Enter a whole number of seats, up to 100,000.");
+      return;
+    }
+    setBusy(true);
+    const result = await fetchJson<null>(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seats }),
+    });
+    setBusy(false);
+    if (result.kind === "ok") onSaved();
+    else setError("We couldn't save that. Try again in a moment.");
+  }
+
+  async function clear() {
+    setBusy(true);
+    const result = await fetchJson<null>(url, { method: "DELETE" });
+    setBusy(false);
+    if (result.kind === "ok") onSaved();
+    else setError("We couldn't save that. Try again in a moment.");
+  }
+
+  return (
+    <Dialog open onClose={onClose} aria-labelledby="seats-dialog-title" fullWidth maxWidth="xs">
+      <DialogTitle id="seats-dialog-title">Seats you pay for: {name}</DialogTitle>
+      <DialogContent>
+        <DialogContentText sx={{ mb: 2 }}>
+          The number of {name} licences on your Google invoice. {sku.seatCount} {sku.seatCount === 1 ? "is" : "are"} assigned
+          to someone right now; any more you pay for sit unused.
+        </DialogContentText>
+        <TextField
+          autoFocus
+          fullWidth
+          label="Seats on your invoice"
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void save();
+          }}
+          slotProps={{ htmlInput: { inputMode: "numeric" } }}
+        />
+        {error && (
+          <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
+            {error}
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        {sku.committedSeats !== null && (
+          <Button onClick={() => void clear()} disabled={busy} sx={{ mr: "auto" }}>
+            Forget this number
+          </Button>
+        )}
+        <Button onClick={onClose} disabled={busy}>
+          Close
+        </Button>
+        <Button variant="contained" onClick={() => void save()} disabled={busy}>
+          Save seats
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

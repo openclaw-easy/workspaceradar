@@ -496,6 +496,8 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
 
           <SkuPriceList
             refreshKey={pricesVersion}
+            // The saved plan, not the radio still being chosen above.
+            planType={session.planType}
             onPick={(sku) => {
               setSkuId(sku.skuId);
               setPriceInput(sku.declaredPrice ? formatMoney(sku.declaredPrice).replace(/,/g, "") : "");

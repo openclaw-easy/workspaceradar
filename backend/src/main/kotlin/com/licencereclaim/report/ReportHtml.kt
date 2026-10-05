@@ -7,6 +7,7 @@ import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsLabels
+import com.licencereclaim.savings.UnassignedRealisation
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -65,6 +66,7 @@ object ReportHtml {
 
         val notes = buildString {
             bankedLine(facts)?.let { para("banked", it) }
+            unassignedLine(facts)?.let { para("note", it) }
             if (facts.lastLoginMisleadingCount > 0) para("note", lastLoginNote(facts.lastLoginMisleadingCount))
             if (facts.status == ScanStatus.PARTIAL) para("note warn", degradedNote(facts.degradedVerdictCount))
             if (estimated) {
@@ -216,6 +218,25 @@ $body
         }
         val unpriced = if (b.unpricedCount > 0) " (${plural(b.unpricedCount, "licence")} not priced)" else ""
         return "$head$unpriced, $tail$soFar."
+    }
+
+    /** Paid-but-unassigned seats in one sentence, honest about the plan (feature 13). */
+    private fun unassignedLine(facts: ReportFacts): String? {
+        val u = facts.unassigned?.takeIf { it.unassignedSeats > 0 } ?: return null
+        val cur = facts.summary.currency
+        val seats = plural(u.unassignedSeats, "seat")
+        if (u.realisation == UnassignedRealisation.NOT_BILLED) {
+            return "Paid but unassigned: $seats ${if (u.unassignedSeats == 1) "is" else "are"} assigned to no one. " +
+                "On the Flexible plan Google bills per user, so they cost nothing."
+        }
+        val head = "Paid but unassigned: $seats you pay for ${if (u.unassignedSeats == 1) "is" else "are"} assigned to no one"
+        val monthly = u.monthlyMinor ?: return "$head; we could not price them."
+        val worth = "worth ${amount(Money(monthly, cur))} $cur a month"
+        return when (u.realisation) {
+            UnassignedRealisation.AT_RENEWAL ->
+                "$head, $worth to drop at your renewal" + (facts.summary.renewalDate?.let { " on ${it.format(longDate)}" } ?: "") + "."
+            else -> "$head, $worth if you're on an annual plan."
+        }
     }
 
     private fun plural(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"

@@ -9,7 +9,11 @@ import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.PriceOverrideRequestDto
 import com.licencereclaim.api.dto.TenantPricesDto
 import com.licencereclaim.api.dto.TenantSkuPriceDto
-import com.licencereclaim.config.BusinessCalendar
+import com.licencereclaim.api.dto.CommitmentRequestDto
+import com.licencereclaim.api.dto.UnassignedLineDto
+import com.licencereclaim.api.dto.UnassignedSeatsDto
+import com.licencereclaim.api.dto.toDto
+import com.licencereclaim.scan.DomainLicenceService
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.ScanJobRepository
@@ -47,7 +51,7 @@ class TenantSettingsController(
     private val prices: SkuPriceRepository,
     private val digest: DigestProperties,
     private val jobs: ScanJobRepository,
-    private val calendar: BusinessCalendar,
+    private val licences: DomainLicenceService,
 ) {
 
     @PutMapping("/api/v1/tenant/plan")
@@ -80,26 +84,78 @@ class TenantSettingsController(
     fun listPrices(http: HttpServletRequest): ResponseEntity<TenantPricesDto> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
-
-        // The same resolution as PricingEngine: the most recent effective price, ties by source.
-        val list = prices.listPrices(tenant.currency, calendar.today())
-            .groupBy { it.skuId }
-            .mapValues { (_, ps) -> ps.maxWith(compareBy({ it.effectiveFrom }, { it.source })) }
-        val declared = prices.overrides(tenantId).filterValues { it.monthlyPrice.currency == tenant.currency }
         return ResponseEntity.ok(
             TenantPricesDto(
                 currency = tenant.currency,
-                skus = prices.domainSkus(tenantId).map { sku ->
+                skus = licences.licences(tenant).map { l ->
                     TenantSkuPriceDto(
-                        skuId = sku.skuId,
-                        skuName = sku.skuName,
-                        seatCount = sku.seatCount,
-                        listPrice = list[sku.skuId]?.monthlyPrice?.let { MoneyDto(it.minorUnits, it.currency) },
-                        declaredPrice = declared[sku.skuId]?.monthlyPrice?.let { MoneyDto(it.minorUnits, it.currency) },
+                        skuId = l.skuId,
+                        skuName = l.skuName,
+                        seatCount = l.assigned,
+                        listPrice = l.listPrice?.toDto(),
+                        declaredPrice = l.declaredPrice?.toDto(),
+                        committedSeats = l.committedSeats,
                     )
                 },
             ),
         )
+    }
+
+    /** Licences paid for but assigned to no one (feature 13). */
+    @GetMapping("/api/v1/tenant/unassigned-seats")
+    fun unassignedSeats(http: HttpServletRequest): ResponseEntity<UnassignedSeatsDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        val u = licences.unassigned(tenant)
+        fun money(minor: Long?) = minor?.let { MoneyDto(it, tenant.currency) }
+        return ResponseEntity.ok(
+            UnassignedSeatsDto(
+                realisation = u.realisation,
+                renewalDate = tenant.renewalDate,
+                unassignedSeats = u.unassignedSeats,
+                monthlyValue = money(u.monthlyMinor),
+                unpricedSkuCount = u.unpricedSkuCount,
+                byProvenance = u.byProvenance.mapValues { MoneyDto(it.value, tenant.currency) },
+                lines = u.lines.map {
+                    UnassignedLineDto(
+                        skuId = it.skuId, skuName = it.skuName, committed = it.committed, assigned = it.assigned,
+                        unassigned = it.unassigned, monthlyValue = money(it.monthlyMinor), provenance = it.provenance,
+                        moreAssignedThanDeclared = it.moreAssignedThanDeclared,
+                    )
+                },
+            ),
+        )
+    }
+
+    /**
+     * Declares how many seats of a SKU the admin pays for, from their invoice (feature 13). Only
+     * this app's own setting: nothing in the Workspace changes. Same SKU rule as a price override.
+     */
+    @PutMapping("/api/v1/tenant/commitments/{skuId}")
+    fun updateCommitment(
+        @PathVariable skuId: String,
+        @RequestBody body: CommitmentRequestDto,
+        http: HttpServletRequest,
+    ): ResponseEntity<Void> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        if (!prices.isKnownSku(tenantId, skuId)) {
+            throw BadRequestException("SKU $skuId is not on the price list and no seat in this domain holds it")
+        }
+        if (body.seats < 0 || body.seats > MAX_COMMITTED_SEATS) {
+            throw BadRequestException("seats must be between 0 and $MAX_COMMITTED_SEATS, not ${body.seats}")
+        }
+        prices.upsertCommitment(tenantId, skuId, body.seats)
+        return ResponseEntity.noContent().build()
+    }
+
+    /** Withdraws a declared seat count. Idempotent; our own setting only. */
+    @DeleteMapping("/api/v1/tenant/commitments/{skuId}")
+    fun clearCommitment(@PathVariable skuId: String, http: HttpServletRequest): ResponseEntity<Void> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        prices.deleteCommitment(tenantId, skuId)
+        return ResponseEntity.noContent().build()
     }
 
     @PutMapping("/api/v1/tenant/prices/{skuId}")
@@ -195,5 +251,8 @@ class TenantSettingsController(
     companion object {
         /** 10,000.00 a seat a month: far above any Workspace SKU, far below any overflow. */
         const val MAX_MONTHLY_PRICE_MINOR = 1_000_000L
+
+        /** Matches the column's check constraint (V15). */
+        const val MAX_COMMITTED_SEATS = 100_000
     }
 }

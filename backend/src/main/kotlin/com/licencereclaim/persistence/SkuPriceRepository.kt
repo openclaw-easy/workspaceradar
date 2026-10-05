@@ -67,6 +67,35 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
         ).params(tenantId, skuId, money.currency.name, money.minorUnits, declaredBy).update()
     }
 
+    /** Google's name for every SKU any kept scan saw, licence or AI add-on. */
+    fun skuNamesSeen(tenantId: UUID): Map<String, String> =
+        jdbc.sql(
+            """select sku_id, max(sku_name) as sku_name from (
+                 select sku_id, sku_name from seat_licence where tenant_id = ?
+                 union all select sku_id, sku_name from ai_seat where tenant_id = ?) s
+               group by sku_id""",
+        ).params(tenantId, tenantId).query { rs, _ -> rs.getString("sku_id") to rs.getString("sku_name") }.list().toMap()
+
+    /** Seats per SKU the admin says they pay for (paid but unassigned seats). */
+    fun commitments(tenantId: UUID): Map<String, Int> =
+        jdbc.sql("select sku_id, committed_seats from tenant_sku_commitment where tenant_id = ?")
+            .param(tenantId)
+            .query { rs, _ -> rs.getString("sku_id") to rs.getInt("committed_seats") }
+            .list().toMap()
+
+    fun upsertCommitment(tenantId: UUID, skuId: String, seats: Int) {
+        jdbc.sql(
+            """insert into tenant_sku_commitment (tenant_id, sku_id, committed_seats, declared_at)
+               values (?, ?, ?, now())
+               on conflict (tenant_id, sku_id) do update set
+                 committed_seats = excluded.committed_seats, declared_at = excluded.declared_at""",
+        ).params(tenantId, skuId, seats).update()
+    }
+
+    fun deleteCommitment(tenantId: UUID, skuId: String) {
+        jdbc.sql("delete from tenant_sku_commitment where tenant_id = ? and sku_id = ?").params(tenantId, skuId).update()
+    }
+
     /** Drops every declared price not in [currency]: a rate in another currency no longer applies. */
     fun deleteOverridesNotIn(tenantId: UUID, currency: Currency): Int =
         jdbc.sql("delete from tenant_sku_price_override where tenant_id = ? and currency <> ?")

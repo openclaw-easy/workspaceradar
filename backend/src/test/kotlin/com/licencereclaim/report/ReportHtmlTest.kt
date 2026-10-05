@@ -9,6 +9,9 @@ import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsLabels
 import com.licencereclaim.savings.SavingsSummary
+import com.licencereclaim.savings.UnassignedLine
+import com.licencereclaim.savings.UnassignedRealisation
+import com.licencereclaim.savings.UnassignedSeats
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -66,6 +69,7 @@ class ReportHtmlTest {
         committed: Money? = eur(1_632_000),
         unpricedSeats: Int = 0,
         banked: BankedSavings? = null,
+        unassigned: UnassignedSeats? = null,
     ) = ReportFacts(
         primaryDomain = domain,
         generatedOn = LocalDate.of(2026, 9, 28),
@@ -82,6 +86,7 @@ class ReportHtmlTest {
         seats = seats,
         banked = banked,
         bankedSince = LocalDate.of(2026, 8, 1),
+        unassigned = unassigned,
     )
 
     private fun banked(
@@ -128,6 +133,35 @@ class ReportHtmlTest {
     fun `releases that could not be priced are named, not valued`() {
         val t = text(render(facts(banked = banked(count = 1, unpriced = 1, monthly = null, accrued = null, from = null))))
         assertThat(t).contains("Saved since 1 August 2026: 1 licence released; we could not price it.")
+    }
+
+    private fun unassigned(
+        realisation: UnassignedRealisation = UnassignedRealisation.AT_RENEWAL,
+        seats: Int = 4,
+        monthly: Long? = 5_440,
+    ) = UnassignedSeats(
+        realisation = realisation,
+        lines = listOf(UnassignedLine("std", "Google Workspace Business Standard", 30, 30 - seats, seats, monthly, PriceProvenance.LIST_PRICE_ESTIMATE, false)),
+        unassignedSeats = seats, monthlyMinor = monthly, unpricedSkuCount = 0,
+        byProvenance = monthly?.let { mapOf(PriceProvenance.LIST_PRICE_ESTIMATE to it) } ?: emptyMap(),
+    )
+
+    @Test
+    fun `paid but unassigned seats on an annual plan read as money to drop at renewal`() {
+        val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2027, 3, 31)), unassigned = unassigned())))
+        assertThat(t).contains("Paid but unassigned: 4 seats you pay for are assigned to no one, worth 54.40 EUR a month to drop at your renewal on 31 March 2027.")
+    }
+
+    @Test
+    fun `on a flexible plan unassigned seats are said to cost nothing`() {
+        val t = text(render(facts(unassigned = unassigned(UnassignedRealisation.NOT_BILLED, monthly = null))))
+        assertThat(t).contains("Paid but unassigned: 4 seats are assigned to no one. On the Flexible plan Google bills per user, so they cost nothing.")
+    }
+
+    @Test
+    fun `no unassigned seats means no line`() {
+        assertThat(text(render(facts(unassigned = unassigned(seats = 0, monthly = null))))).doesNotContain("Paid but unassigned")
+        assertThat(text(render(facts()))).doesNotContain("Paid but unassigned")
     }
 
     /** The report must be well-formed XHTML: openhtmltopdf refuses anything else. */

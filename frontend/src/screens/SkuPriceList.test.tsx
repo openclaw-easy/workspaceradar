@@ -14,9 +14,9 @@ const eur = (minorUnits: number) => ({ minorUnits, currency: "EUR" as const });
 const prices: TenantPricesDto = {
   currency: "EUR",
   skus: [
-    { skuId: "1010020028", skuName: "Google Workspace Business Standard", seatCount: 31, listPrice: eur(1360), declaredPrice: null },
-    { skuId: "1010020025", skuName: "Google Workspace Business Plus", seatCount: 7, listPrice: eur(2110), declaredPrice: eur(1990) },
-    { skuId: "1010470001", skuName: "Gemini Business", seatCount: 5, listPrice: null, declaredPrice: null },
+    { skuId: "1010020028", skuName: "Google Workspace Business Standard", seatCount: 31, listPrice: eur(1360), declaredPrice: null, committedSeats: null },
+    { skuId: "1010020025", skuName: "Google Workspace Business Plus", seatCount: 7, listPrice: eur(2110), declaredPrice: eur(1990), committedSeats: 9 },
+    { skuId: "1010470001", skuName: "Gemini Business", seatCount: 5, listPrice: null, declaredPrice: null, committedSeats: null },
   ],
 };
 
@@ -44,6 +44,72 @@ describe("SkuPriceList", () => {
     // Neither price: "Not priced", never 0.00.
     expect(row("1010470001").getByText("Not priced")).toBeVisible();
     expect(row("1010470001").queryByText(/0\.00/)).toBeNull();
+  });
+
+  it("shows the seats you pay for, flags unassigned ones, and offers to add a missing count", async () => {
+    mockPrices(200, prices);
+    render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);
+
+    const row = (id: string) => within(document.querySelector(`[data-sku-id="${id}"]`) as HTMLElement);
+    await screen.findByText("Business Standard");
+    // 9 paid for, 7 assigned.
+    expect(row("1010020025").getByText("9")).toBeVisible();
+    expect(row("1010020025").getByText("2 unassigned")).toBeVisible();
+    expect(row("1010020028").getByRole("button", { name: /enter the seats you pay for: business standard/i })).toBeVisible();
+  });
+
+  it("on the Flexible plan drops the column and says why", async () => {
+    mockPrices(200, prices);
+    render(<SkuPriceList onPick={vi.fn()} planType="FLEXIBLE" />);
+
+    await screen.findByText("Business Standard");
+    expect(screen.queryByRole("columnheader", { name: "Seats you pay for" })).toBeNull();
+    expect(screen.getByText(/Google bills per user account/)).toBeVisible();
+  });
+
+  it("saves a seat count from the dialog and reads the list again", async () => {
+    mockPrices(200, prices);
+    render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /enter the seats you pay for: business standard/i }));
+    const field = screen.getByLabelText("Seats on your invoice");
+    await user.type(field, "30");
+    await user.click(screen.getByRole("button", { name: "Save seats" }));
+
+    const put = vi.mocked(fetch).mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "PUT");
+    expect(put).toBeDefined();
+    expect(put![0]).toBe("/api/v1/tenant/commitments/1010020028");
+    expect(JSON.parse(String((put![1] as RequestInit).body))).toEqual({ seats: 30 });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Initial read, then the refresh after saving.
+    expect(vi.mocked(fetch).mock.calls.filter((c) => c[0] === "/api/v1/tenant/prices")).toHaveLength(2);
+  });
+
+  it("refuses a seat count that isn't a whole number, without sending anything", async () => {
+    mockPrices(200, prices);
+    render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /enter the seats you pay for: business standard/i }));
+    await user.type(screen.getByLabelText("Seats on your invoice"), "3.5");
+    await user.click(screen.getByRole("button", { name: "Save seats" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/whole number/);
+    expect(vi.mocked(fetch).mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === "PUT")).toBe(false);
+  });
+
+  it("forgets a declared count, and words nothing as a removal (Rule 8)", async () => {
+    mockPrices(200, prices);
+    render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /change the seats you pay for: business plus/i }));
+    expect(screen.queryAllByRole("button", { name: /remove|delete|release|revoke|cancel/i })).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Forget this number" }));
+
+    const del = vi.mocked(fetch).mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "DELETE");
+    expect(del?.[0]).toBe("/api/v1/tenant/commitments/1010020025");
   });
 
   it("hands the picked licence to the form", async () => {

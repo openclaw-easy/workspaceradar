@@ -39,4 +39,35 @@ data class TenantSkuPriceDto(
     val listPrice: MoneyDto?,
     /** The rate the admin declared; null when they haven't. */
     val declaredPrice: MoneyDto?,
+    /** Seats the admin says they pay for (from their invoice); null when not declared. */
+    val committedSeats: Int? = null,
+)
+
+/** `PUT /api/v1/tenant/commitments/{skuId}`: how many seats of a SKU the invoice says are paid for. */
+data class CommitmentRequestDto(val seats: Int)
+
+/**
+ * `GET /api/v1/tenant/unassigned-seats`: licences paid for but assigned to no one
+ * (savings/UnassignedSeatsCalculator.kt). [monthlyValue] is null whenever no money can honestly be
+ * claimed: nothing priced, nothing unassigned, or a Flexible plan (Google bills per user there).
+ */
+data class UnassignedSeatsDto(
+    val realisation: com.licencereclaim.savings.UnassignedRealisation,
+    val renewalDate: java.time.LocalDate?,
+    val unassignedSeats: Int,
+    val monthlyValue: MoneyDto?,
+    val unpricedSkuCount: Int,
+    val byProvenance: Map<com.licencereclaim.pricing.PriceProvenance, MoneyDto>,
+    val lines: List<UnassignedLineDto>,
+)
+
+data class UnassignedLineDto(
+    val skuId: String,
+    val skuName: String,
+    val committed: Int,
+    val assigned: Int,
+    val unassigned: Int,
+    val monthlyValue: MoneyDto?,
+    val provenance: com.licencereclaim.pricing.PriceProvenance,
+    val moreAssignedThanDeclared: Boolean,
 )

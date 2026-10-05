@@ -47,6 +47,7 @@ import BriefCard from "./BriefCard";
 import Reconciliation from "./Reconciliation";
 import RenewalPlan from "./RenewalPlan";
 import SavingsHero from "./SavingsHero";
+import UnassignedSeatsCard from "./UnassignedSeatsCard";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
@@ -289,6 +290,8 @@ function Dashboard({
       {(status === "COMPLETE" || status === "PARTIAL") && (
         <BankedSavingsCard onOpenHistory={onOpenHistory} onDeclarePlan={onDeclarePlan} />
       )}
+      {/* Licences on the invoice that sit on no one: a separate figure, never added to the idle seats. */}
+      {(status === "COMPLETE" || status === "PARTIAL") && <UnassignedSeatsCard onOpenSettings={onDeclarePlan} />}
       {savings !== null && (
         <Typography variant="h3" component="h2" sx={{ mt: 1, mb: 1.5 }}>
           How we got this figure

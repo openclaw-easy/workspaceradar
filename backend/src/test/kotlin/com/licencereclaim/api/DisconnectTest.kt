@@ -65,6 +65,8 @@ class DisconnectTest(
             """insert into tenant_sku_price_override (tenant_id, sku_id, currency, monthly_price_minor, declared_by)
                values (?, '1010020028', 'EUR', 1200, 'admin@disconnect.test')""",
         ).param(tenant.id).update()
+        jdbc.sql("insert into tenant_sku_commitment (tenant_id, sku_id, committed_seats) values (?, '1010020027', 160)")
+            .param(tenant.id).update()
         return tenant.id
     }
 

@@ -60,6 +60,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `hygiene_scan` | None. Whether the account report was read, and its date | Show "could not check" as unknown |
 | `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access**, and whether the account was suspended or archived at the scan | The Security screen. Never a password, only Google's label about it |
 | `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution. Always in the tenant's currency: changing the billing currency **deletes every override in another currency**, attribution included (`SavingsRecomputeService.changeCurrency`, `SkuPriceRepository.deleteOverridesNotIn`) |
+| `tenant_sku_commitment` | None. Per SKU: how many seats the admin says they pay for, and when they said so (no admin email) | Paid but unassigned seats (feature 13). Deleted with the tenant |
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 | `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The AI-or-template weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`) |
 | `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |

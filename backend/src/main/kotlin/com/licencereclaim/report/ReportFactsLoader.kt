@@ -8,6 +8,7 @@ import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.SeatRow
 import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.scan.DomainLicenceService
 import com.licencereclaim.scan.HistoryService
 import com.licencereclaim.scan.SavingsReader
 import org.springframework.stereotype.Component
@@ -25,6 +26,7 @@ class ReportFactsLoader(
     private val history: HistoryService,
     private val banked: BankedSavingsCalculator,
     private val calendar: BusinessCalendar,
+    private val licences: DomainLicenceService,
 ) {
 
     /** Null while dormancy has not run: there is no figure to report. */
@@ -70,6 +72,7 @@ class ReportFactsLoader(
             seats = seats,
             banked = bank,
             bankedSince = h.completed.firstOrNull()?.startedAt?.atZone(calendar.zone)?.toLocalDate(),
+            unassigned = licences.unassigned(tenant),
         )
     }
 }

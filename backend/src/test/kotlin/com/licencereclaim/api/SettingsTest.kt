@@ -254,6 +254,74 @@ class SettingsTest(
         }
     }
 
+    // ---- paid but unassigned seats (feature 13) ----
+
+    private fun putSeats(tenantId: UUID?, sku: String, body: String) = mockMvc.put("/api/v1/tenant/commitments/$sku") {
+        if (tenantId != null) signedIn(tenantId)
+        contentType = MediaType.APPLICATION_JSON
+        content = body
+    }
+
+    private fun unassigned(tenantId: UUID): JsonNode = objectMapper.readTree(
+        mockMvc.get("/api/v1/tenant/unassigned-seats") { signedIn(tenantId) }
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+    )
+
+    @Test
+    fun `seats declared above what is assigned are paid but unassigned, costed on an annual plan`() {
+        val (tenantId, _) = runFixtureScan("unassigned-annual")
+        tenants.updatePlan(tenantId, com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT, java.time.LocalDate.of(2027, 3, 31))
+        val prices = objectMapper.readTree(
+            mockMvc.get("/api/v1/tenant/prices") { signedIn(tenantId) }.andReturn().response.contentAsString,
+        )
+        val assigned = prices["skus"].single { it["skuId"].asText() == "1010020027" }["seatCount"].asInt()
+
+        putSeats(tenantId, "1010020027", """{"seats":${assigned + 4}}""").andExpect { status { isNoContent() } }
+
+        val u = unassigned(tenantId)
+        assertThat(u["realisation"].asText()).isEqualTo("AT_RENEWAL")
+        assertThat(u["renewalDate"].asText()).isEqualTo("2027-03-31")
+        assertThat(u["unassignedSeats"].asInt()).isEqualTo(4)
+        assertThat(u["monthlyValue"]["minorUnits"].asLong()).isEqualTo(4 * 1380L)
+        assertThat(u["byProvenance"]["LIST_PRICE_ESTIMATE"]["minorUnits"].asLong()).isEqualTo(4 * 1380L)
+        with(u["lines"].single()) {
+            assertThat(this["assigned"].asInt()).isEqualTo(assigned)
+            assertThat(this["committed"].asInt()).isEqualTo(assigned + 4)
+        }
+        // The declared count travels with the price list, so Settings shows it beside the price.
+        val again = objectMapper.readTree(
+            mockMvc.get("/api/v1/tenant/prices") { signedIn(tenantId) }.andReturn().response.contentAsString,
+        )
+        assertThat(again["skus"].single { it["skuId"].asText() == "1010020027" }["committedSeats"].asInt()).isEqualTo(assigned + 4)
+    }
+
+    @Test
+    fun `on a flexible plan unassigned seats are counted but no money is claimed`() {
+        val (tenantId, _) = runFixtureScan("unassigned-flexible")
+        tenants.updatePlan(tenantId, com.licencereclaim.savings.PlanType.FLEXIBLE, null)
+        putSeats(tenantId, "1010020027", """{"seats":100000}""").andExpect { status { isNoContent() } }
+
+        val u = unassigned(tenantId)
+        assertThat(u["realisation"].asText()).isEqualTo("NOT_BILLED")
+        assertThat(u["unassignedSeats"].asInt()).isGreaterThan(0)
+        assertThat(u["monthlyValue"].isNull).describedAs("Google bills Flexible per user").isTrue()
+    }
+
+    @Test
+    fun `a seat count is refused for an unknown SKU, below zero or absurdly high, and clearing it is idempotent`() {
+        val (tenantId, _) = runFixtureScan("unassigned-validation")
+        putSeats(tenantId, "999", """{"seats":3}""").andExpect { status { isBadRequest() } }
+        putSeats(tenantId, "1010020027", """{"seats":-1}""").andExpect { status { isBadRequest() } }
+        putSeats(tenantId, "1010020027", """{"seats":100001}""").andExpect { status { isBadRequest() } }
+        putSeats(null, "1010020027", """{"seats":3}""").andExpect { status { isUnauthorized() } }
+
+        putSeats(tenantId, "1010020027", """{"seats":3}""").andExpect { status { isNoContent() } }
+        mockMvc.delete("/api/v1/tenant/commitments/1010020027") { signedIn(tenantId) }.andExpect { status { isNoContent() } }
+        mockMvc.delete("/api/v1/tenant/commitments/1010020027") { signedIn(tenantId) }.andExpect { status { isNoContent() } }
+        assertThat(unassigned(tenantId)["lines"]).isEmpty()
+        mockMvc.get("/api/v1/tenant/unassigned-seats").andExpect { status { isUnauthorized() } }
+    }
+
     @Test
     fun `the price list is empty before any scan, and needs a session`() {
         val tenant = tenants.create("C-settings-price-list-empty", "settings-price-list-empty.test")
@@ -563,6 +631,8 @@ class SettingsTest(
             "DisconnectController" to setOf("/api/v1/tenant"),
             // B20: withdraws a price the admin declared to us. Our own setting, like disconnect.
             "TenantSettingsController" to setOf("/api/v1/tenant/prices/{skuId}"),
+            // Feature 13 (2026-10-05): withdraws a seat count the admin declared to us. Our own setting.
+            "TenantSettingsController" to setOf("/api/v1/tenant/commitments/{skuId}"),
         )
     }
 
@@ -573,7 +643,7 @@ class SettingsTest(
      *  (currency, 2026-09-30) declares the tenant's billing currency. Like the first two they
      *  write only this app's settings, never the Workspace. */
     @Test
-    fun `exactly five PUT handler methods exist, all settings writes on TenantSettingsController`() {
+    fun `exactly six PUT handler methods exist, all settings writes on TenantSettingsController`() {
         val putHandlers = handlerMapping.handlerMethods.entries
             .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
             .map { (info, handler) -> handler.beanType.simpleName to info.patternValues.single() }
@@ -583,6 +653,8 @@ class SettingsTest(
             "TenantSettingsController" to "/api/v1/tenant/monitoring",
             "TenantSettingsController" to "/api/v1/tenant/digest",
             "TenantSettingsController" to "/api/v1/tenant/currency",
+            // Feature 13 (2026-10-05): the seats the admin's invoice says they pay for. Our own setting.
+            "TenantSettingsController" to "/api/v1/tenant/commitments/{skuId}",
         )
     }
 }

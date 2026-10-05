@@ -313,6 +313,35 @@ export interface TenantSkuPriceDto {
   seatCount: number;
   listPrice: Money | null;
   declaredPrice: Money | null;
+  /** Seats the admin says they pay for (from their invoice); null when not declared. */
+  committedSeats: number | null;
+}
+
+/** Whether an unassigned licence costs money: until renewal (annual), never (Flexible), unknown. */
+export type UnassignedRealisation = "AT_RENEWAL" | "NOT_BILLED" | "DEPENDS_ON_PLAN";
+
+export interface UnassignedLineDto {
+  skuId: string;
+  skuName: string;
+  committed: number;
+  assigned: number;
+  unassigned: number;
+  monthlyValue: Money | null;
+  provenance: PriceProvenance;
+  /** More seats assigned than declared: the declared count is likely out of date. */
+  moreAssignedThanDeclared: boolean;
+}
+
+/** `GET /api/v1/tenant/unassigned-seats`: licences paid for but assigned to no one. `monthlyValue`
+ *  is null whenever no money can honestly be claimed (nothing priced, or a Flexible plan). */
+export interface UnassignedSeatsDto {
+  realisation: UnassignedRealisation;
+  renewalDate: string | null;
+  unassignedSeats: number;
+  monthlyValue: Money | null;
+  unpricedSkuCount: number;
+  byProvenance: Partial<Record<PriceProvenance, Money>>;
+  lines: UnassignedLineDto[];
 }
 
 /** `DELETE /api/v1/tenant` response. `revokedAtGoogle` is false when Google did not confirm the

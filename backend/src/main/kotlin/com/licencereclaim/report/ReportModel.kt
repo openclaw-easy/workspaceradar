@@ -51,4 +51,6 @@ data class ReportFacts(
     val banked: BankedSavings? = null,
     /** The first kept COMPLETE scan's day: the "since" of [banked]. */
     val bankedSince: LocalDate? = null,
+    /** Licences paid for but assigned to no one (feature 13); null or empty when none declared. */
+    val unassigned: com.licencereclaim.savings.UnassignedSeats? = null,
 )

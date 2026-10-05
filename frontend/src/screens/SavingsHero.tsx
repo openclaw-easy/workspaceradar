@@ -127,8 +127,8 @@ export default function SavingsHero({ savings, committedMonthly, thresholdDays =
         <Box
           sx={{
             display: "grid",
-            gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
-            gap: 1.5,
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: { xs: 1, sm: 1.5 },
             mt: { xs: 2.5, md: 3 },
           }}
         >
@@ -170,11 +170,12 @@ export default function SavingsHero({ savings, committedMonthly, thresholdDays =
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <Box sx={{ borderRadius: 2, px: 2, py: 1.5, bgcolor: alpha("#fff", 0.12), border: `1px solid ${alpha("#fff", 0.18)}` }}>
-      <Typography variant="figure" component="p" sx={{ fontSize: "1.375rem", lineHeight: 1.2 }}>
+    // Three across even on a phone: compact type there, so the key numbers stay one glance.
+    <Box sx={{ borderRadius: 2, px: { xs: 1.25, sm: 2 }, py: { xs: 1, sm: 1.5 }, minWidth: 0, bgcolor: alpha("#fff", 0.12), border: `1px solid ${alpha("#fff", 0.18)}` }}>
+      <Typography variant="figure" component="p" sx={{ fontSize: { xs: "1rem", sm: "1.375rem" }, lineHeight: 1.2, overflowWrap: "anywhere" }}>
         {value}
       </Typography>
-      <Typography component="p" variant="body2" sx={{ color: alpha("#fff", 0.8) }}>
+      <Typography component="p" variant="body2" sx={{ color: alpha("#fff", 0.8), fontSize: { xs: "0.75rem", sm: "0.875rem" }, lineHeight: 1.3 }}>
         {label}
       </Typography>
     </Box>

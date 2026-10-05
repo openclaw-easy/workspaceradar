@@ -22,9 +22,9 @@ browser, in a new project **`workspaceradar`** (the owner's other project belong
 
 **Left to the owner:**
 - "Publish app" (Testing → In production). In Testing, refresh tokens expire after 7 days.
-- Replace the client secret: it was pasted into the chat. Steps: Clients → WorkspaceRadar →
-  Add secret, put it in Secrets Manager, run `sync-google-client.sh`, then disable and delete
-  the old secret.
+- ~~Replace the client secret~~: handled by the owner. The
+  client also holds a second, unused secret, which can
+  be deleted.
 - Verification (demo video, scope justifications) and the first live connect need a Workspace
   super admin.
 

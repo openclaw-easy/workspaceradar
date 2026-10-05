@@ -102,7 +102,7 @@ or recorded; `progress.md` has the list.
   2. Google Workspace on `workspaceradar.com`, which gives the mailbox and the live-test domain.
   3. ~~Google OAuth client values into Secrets Manager and `.env`.~~ **Done 2026-10-05**;
      `check-secret-sync.sh` green. Then: the owner sets the consent screen to "In production"
-     (Audience → Publish app) and replaces the client secret once.
+     (Audience → Publish app). The owner chose (2026-10-05) not to rotate the client secret.
   4. The first live connect, per the `GOOGLE-SETUP.md` checklist.
   5. SES and the contact form.
   6. Legal placeholders; a lawyer's review.

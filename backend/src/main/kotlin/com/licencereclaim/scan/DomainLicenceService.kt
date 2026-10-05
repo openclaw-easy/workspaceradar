@@ -49,6 +49,20 @@ class DomainLicenceService(
             notHeld.sorted().map { DomainLicence(it, names[it] ?: it, 0, list[it], declared[it], committed[it]) }
     }
 
+    /** Every SKU's price for this tenant: the declared rate, else the list price, else unpriced. */
+    fun skuPrices(tenant: Tenant): (String) -> Pair<Long?, PriceProvenance> {
+        val list = prices.listPrices(tenant.currency, calendar.today())
+            .groupBy { it.skuId }
+            .mapValues { (_, ps) -> ps.maxWith(compareBy({ it.effectiveFrom }, { it.source })).monthlyPrice.minorUnits }
+        val declared = prices.overrides(tenant.id).filterValues { it.monthlyPrice.currency == tenant.currency }
+            .mapValues { it.value.monthlyPrice.minorUnits }
+        return { sku ->
+            declared[sku]?.let { it to PriceProvenance.ADMIN_DECLARED }
+                ?: list[sku]?.let { it to PriceProvenance.LIST_PRICE_ESTIMATE }
+                ?: (null to PriceProvenance.UNPRICED)
+        }
+    }
+
     fun unassigned(tenant: Tenant): UnassignedSeats = calculator.calculate(
         licences(tenant).map { l ->
             val price = l.declaredPrice ?: l.listPrice

@@ -689,3 +689,27 @@ export interface EditionFitDto {
   renewalDate: string | null;
   caveats: EditionCaveat[];
 }
+
+// ---------------------------------------------------------------------------
+// SharedMailboxesDto.kt (feature 16)
+// ---------------------------------------------------------------------------
+
+export interface SharedMailboxDto {
+  seatId: string;
+  primaryEmail: string;
+  monthlyCost: Money | null;
+  provenance: PriceProvenance;
+}
+
+/** `GET /api/v1/scans/{id}/shared-mailboxes`: active paid seats that look like a shared role
+ *  inbox. A suggestion, never a verdict; `monthlyValue` null when nothing is priced. */
+export interface SharedMailboxesDto {
+  jobId: string;
+  state: "PENDING" | "READY";
+  candidates: SharedMailboxDto[];
+  monthlyValue: Money | null;
+  unpricedCount: number;
+  byProvenance: Partial<Record<PriceProvenance, Money>>;
+  realisation: BankedRealisation;
+  renewalDate: string | null;
+}

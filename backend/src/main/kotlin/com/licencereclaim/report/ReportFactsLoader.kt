@@ -28,6 +28,7 @@ class ReportFactsLoader(
     private val calendar: BusinessCalendar,
     private val licences: DomainLicenceService,
     private val editions: com.licencereclaim.scan.EditionFitService,
+    private val mailboxes: com.licencereclaim.scan.SharedMailboxService,
 ) {
 
     /** Null while dormancy has not run: there is no figure to report. */
@@ -75,6 +76,7 @@ class ReportFactsLoader(
             bankedSince = h.completed.firstOrNull()?.startedAt?.atZone(calendar.zone)?.toLocalDate(),
             unassigned = licences.unassigned(tenant),
             editionFit = editions.assess(tenant, job.id)?.second,
+            sharedMailboxes = mailboxes.find(tenant, job.id),
         )
     }
 }

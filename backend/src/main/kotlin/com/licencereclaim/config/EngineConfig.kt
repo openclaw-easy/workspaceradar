@@ -26,5 +26,6 @@ class EngineConfig {
     @Bean fun renewalPlanner(savings: SavingsEngine) = com.licencereclaim.renewal.RenewalPlanner(savings)
     @Bean fun unassignedSeatsCalculator() = com.licencereclaim.savings.UnassignedSeatsCalculator()
     @Bean fun editionFitEngine() = com.licencereclaim.savings.EditionFitEngine()
+    @Bean fun sharedMailboxEngine() = com.licencereclaim.savings.SharedMailboxEngine()
     @Bean fun hygieneEngine() = com.licencereclaim.hygiene.HygieneEngine()
 }

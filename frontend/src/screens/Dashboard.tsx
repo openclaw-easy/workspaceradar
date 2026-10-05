@@ -49,6 +49,7 @@ import RenewalPlan from "./RenewalPlan";
 import SavingsHero from "./SavingsHero";
 import UnassignedSeatsCard from "./UnassignedSeatsCard";
 import EditionFitCard from "./EditionFitCard";
+import SharedMailboxCard from "./SharedMailboxCard";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
@@ -295,6 +296,7 @@ function Dashboard({
       {(status === "COMPLETE" || status === "PARTIAL") && <UnassignedSeatsCard onOpenSettings={onDeclarePlan} />}
       {/* A whole-domain edition change: its own figure, never added to the idle seats. */}
       {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && <EditionFitCard jobId={jobId} />}
+      {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && <SharedMailboxCard jobId={jobId} />}
       {savings !== null && (
         <Typography variant="h3" component="h2" sx={{ mt: 1, mb: 1.5 }}>
           How we got this figure

@@ -636,6 +636,25 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      */
     fun seatLicenceSkus(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> = skuIdsByJob(tenantId, jobId)
 
+    /**
+     * Per seat, which of [keys] were read on any sampled date of [jobId] (first set) and which
+     * showed activity on at least one (second set) -- the shared-mailbox check's evidence.
+     */
+    fun signalPresence(tenantId: UUID, jobId: UUID, keys: Collection<String>): Map<UUID, Pair<Set<String>, Set<String>>> {
+        if (keys.isEmpty()) return emptyMap()
+        val rows = jdbc.sql(
+            """select seat_id, signal_key, bool_or(last_active_at is not null) as active
+               from seat_activity
+               where tenant_id = ? and scan_job_id = ? and signal_key in (${keys.joinToString(",") { "?" }})
+               group by seat_id, signal_key""",
+        ).params(listOf<Any>(tenantId, jobId) + keys)
+            .query { rs, _ -> Triple(rs.getObject("seat_id", UUID::class.java), rs.getString("signal_key"), rs.getBoolean("active")) }
+            .list()
+        return rows.groupBy { it.first }.mapValues { (_, rs) ->
+            rs.map { it.second }.toSet() to rs.filter { it.third }.map { it.second }.toSet()
+        }
+    }
+
     private fun skuIdsByJob(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> =
         jdbc.sql(
             """select seat_id, sku_id from seat_licence

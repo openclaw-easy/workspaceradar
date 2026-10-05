@@ -55,4 +55,6 @@ data class ReportFacts(
     val unassigned: com.licencereclaim.savings.UnassignedSeats? = null,
     /** Whether the whole domain fits a cheaper edition (feature 15); null when not checked. */
     val editionFit: com.licencereclaim.savings.EditionFit? = null,
+    /** Active seats that look like a shared role inbox (feature 16); null when not checked. */
+    val sharedMailboxes: com.licencereclaim.savings.SharedMailboxes? = null,
 )

@@ -71,6 +71,7 @@ class ReportHtmlTest {
         banked: BankedSavings? = null,
         unassigned: UnassignedSeats? = null,
         editionFit: com.licencereclaim.savings.EditionFit? = null,
+        sharedMailboxes: com.licencereclaim.savings.SharedMailboxes? = null,
     ) = ReportFacts(
         primaryDomain = domain,
         generatedOn = LocalDate.of(2026, 9, 28),
@@ -89,6 +90,7 @@ class ReportHtmlTest {
         bankedSince = LocalDate.of(2026, 8, 1),
         unassigned = unassigned,
         editionFit = editionFit,
+        sharedMailboxes = sharedMailboxes,
     )
 
     private fun banked(
@@ -177,6 +179,21 @@ class ReportHtmlTest {
                 "Moving the whole domain would save 272.00 EUR a month at your renewal on 31 March 2027. " +
                 "Check first that nobody records Meet calls or runs meetings of more than 100 people.",
         )
+    }
+
+    @Test
+    fun `a shared role inbox is named with its saving and what to check`() {
+        val seat = com.licencereclaim.savings.MailboxSeat(
+            UUID.randomUUID(), "info@example.test", com.licencereclaim.dormancy.DormancyState.ACTIVE, false,
+            emptySet(), emptySet(), 1360, PriceProvenance.LIST_PRICE_ESTIMATE,
+        )
+        val m = com.licencereclaim.savings.SharedMailboxes(listOf(seat), 1360, 0, mapOf(PriceProvenance.LIST_PRICE_ESTIMATE to 1360L), com.licencereclaim.history.BankedRealisation.NOW)
+        val t = text(render(facts(sharedMailboxes = m)))
+        assertThat(t).contains(
+            "Shared mailboxes: 1 active seat looks like a shared role inbox (info@example.test): it receives mail but nobody creates files or chats from it. " +
+                "Turning it into a free Google Group with a shared inbox, or an alias on someone's account, would save 13.60 EUR a month. Check who reads it first.",
+        )
+        assertThat(text(render(facts(sharedMailboxes = m.copy(candidates = emptyList(), monthlyMinor = null))))).doesNotContain("Shared mailboxes")
     }
 
     @Test

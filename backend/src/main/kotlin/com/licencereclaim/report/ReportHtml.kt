@@ -68,6 +68,7 @@ object ReportHtml {
             bankedLine(facts)?.let { para("banked", it) }
             unassignedLine(facts)?.let { para("note", it) }
             editionLine(facts)?.let { para("note", it) }
+            mailboxLine(facts)?.let { para("note", it) }
             if (facts.lastLoginMisleadingCount > 0) para("note", lastLoginNote(facts.lastLoginMisleadingCount))
             if (facts.status == ScanStatus.PARTIAL) para("note warn", degradedNote(facts.degradedVerdictCount))
             if (estimated) {
@@ -219,6 +220,23 @@ $body
         }
         val unpriced = if (b.unpricedCount > 0) " (${plural(b.unpricedCount, "licence")} not priced)" else ""
         return "$head$unpriced, $tail$soFar."
+    }
+
+    /** Shared role inboxes on paid seats in one sentence (feature 16): a suggestion, never a verdict. */
+    private fun mailboxLine(facts: ReportFacts): String? {
+        val m = facts.sharedMailboxes?.takeIf { it.candidates.isNotEmpty() } ?: return null
+        val cur = facts.summary.currency
+        val n = m.candidates.size
+        val names = m.candidates.take(5).joinToString(", ") { it.primaryEmail } + if (n > 5) " and ${n - 5} more" else ""
+        val worth = m.monthlyMinor?.let { " would save ${amount(Money(it, cur))} $cur a month" } ?: " would free their licences"
+        val whenText = when (m.realisation) {
+            com.licencereclaim.history.BankedRealisation.NOW -> ""
+            com.licencereclaim.history.BankedRealisation.AT_RENEWAL -> " from your renewal"
+            com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN -> " (on an annual plan, from renewal)"
+        }
+        return "Shared mailboxes: ${plural(n, "active seat")} ${if (n == 1) "looks" else "look"} like a shared role inbox ($names): " +
+            "it receives mail but nobody creates files or chats from it. Turning ${if (n == 1) "it" else "them"} into a free Google Group " +
+            "with a shared inbox, or an alias on someone's account,$worth$whenText. Check who reads ${if (n == 1) "it" else "them"} first."
     }
 
     /** A whole-domain edition change in one sentence, with what to check first (feature 15). */

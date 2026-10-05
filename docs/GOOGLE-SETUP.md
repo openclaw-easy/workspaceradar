@@ -5,7 +5,22 @@ The Google side of a launch, in order. The server side is
 The live domain is `workspaceradar.com`.
 `app.example.com` stands for the product domain throughout.
 
-**Nothing here has been done yet (2026-10-03).** No live OAuth round trip has ever run.
+**State on 2026-10-05:** §1 and §2 steps 1–5 are done, in the Google Cloud project
+**`workspaceradar`** (display name WorkspaceRadar, owned by the owner's Google account; not the
+unrelated project). Done:
+- The three APIs are enabled.
+- Audience External; branding links point at `workspaceradar.com`, the authorised domain.
+- `workspaceradar.com` is verified in Search Console as a Domain property (TXT record
+  `google-site-verification=…` at the apex in Route 53; keep it, or verification lapses).
+- The seven scopes are added. Google files the four admin scopes, including
+  `admin.reports.audit.readonly`, as **sensitive**; **none is restricted**, so Rule 1 holds.
+- Web client "WorkspaceRadar" (`000000000000-exampleclientid.apps.googleusercontent.com`)
+  with redirect URI `https://workspaceradar.com/oauth2/callback`. Its values are in Secrets
+  Manager and on the instance (`sync-google-client.sh`, `check-secret-sync.sh` green), and
+  `/oauth2/authorize` redirects to Google with that client ID.
+
+**Still open:** step 6 (publishing status is still **Testing**), step 7 (verification), §3, and
+the first live connect (§4). No live OAuth round trip has ever run.
 
 ## 1. The Google Cloud project
 
@@ -46,9 +61,8 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
    The console may list `email` and `profile` by their long names
    (`https://www.googleapis.com/auth/userinfo.email`, `.../userinfo.profile`). They are the same
    scopes, and the code accepts both forms.
-   **Still pending:** confirm here that `admin.reports.audit.readonly` shows as *sensitive*, not
-   *restricted* ([`STATUS.md`](STATUS.md) §7). If it is restricted, CLAUDE.md Rule 1 applies:
-   drop it before submitting.
+   **Confirmed 2026-10-05:** the console lists `admin.reports.audit.readonly` (and the other three
+   admin scopes) as *sensitive*, not *restricted*, so CLAUDE.md Rule 1 doesn't apply.
 5. **Credentials:** the OAuth client (Web application) gets the authorized redirect URI
    `https://app.example.com/oauth2/callback`, i.e. `https://workspaceradar.com/oauth2/callback`.
    Its ID and secret go into Secrets Manager (`licence-reclamation/app`) first, then into the

@@ -5,6 +5,29 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (night): Google Cloud project, consent screen and OAuth client
+
+Fixes "Access blocked: Missing required parameter: client_id" on Connect. Done in the owner's
+browser, in a new project **`workspaceradar`** (the owner's other project belongs to another tool):
+- Enabled Admin SDK, Enterprise License Manager and the Marketplace SDK.
+- Auth Platform: External; app name, support email and the three legal links;
+  `workspaceradar.com` authorised.
+- Search Console Domain property verified by an apex TXT record in Route 53.
+- The seven scopes from `OAuthScopes.kt`. Google classes the four admin scopes as **sensitive**,
+  `admin.reports.audit.readonly` included; **nothing is restricted** (Rule 1 holds, no CASA).
+- Web client "WorkspaceRadar", redirect `https://workspaceradar.com/oauth2/callback`. The ID
+  and secret went from Google's JSON download into Secrets Manager by script (never printed),
+  the file was deleted, then `sync-google-client.sh` and `check-secret-sync.sh` (all three keys
+  match). `/oauth2/authorize` now 302s to Google with the client ID and all seven scopes.
+
+**Left to the owner:**
+- "Publish app" (Testing → In production). In Testing, refresh tokens expire after 7 days.
+- Replace the client secret: it was pasted into the chat. Steps: Clients → WorkspaceRadar →
+  Add secret, put it in Secrets Manager, run `sync-google-client.sh`, then disable and delete
+  the old secret.
+- Verification (demo video, scope justifications) and the first live connect need a Workspace
+  super admin.
+
 ## 2026-10-05 (late): Lightsail migration review, and the Deploy workflow on Lightsail
 
 The owner asked for a thorough check that the Lightsail move missed nothing. Three read-only

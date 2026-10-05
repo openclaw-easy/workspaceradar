@@ -32,8 +32,10 @@ https://workspaceradar.com since 2026-10-05.** Test counts: §0.
     customer data existed, since Google sign-in had never been configured.
   - Details are in `progress.md`.
 - **Not working yet, on purpose or pending:**
-  - "Connect Google Workspace": the Google client values are empty. Add them to Secrets
-    Manager and the instance's `.env`, plus the redirect URI in GCP (runbook).
+  - "Connect Google Workspace": **configured 2026-10-05** (GCP project `workspaceradar`, client
+    values in Secrets Manager and `.env`, `/oauth2/authorize` redirects to Google with the client
+    ID). Not yet used: the consent screen is still "Testing", and no Workspace domain has
+    connected (`GOOGLE-SETUP.md`).
   - The contact form: needs SES on the domain, `CONTACT_FORWARD_TO`, and AWS credentials for
     SES on the instance (not set up).
   - The legal pages are drafts until the placeholders are filled.
@@ -98,7 +100,9 @@ or recorded; `progress.md` has the list.
 - **Next, in order (2026-10-05):**
   1. The owner confirms ICANN's email and backs up `LR_TOKEN_KEY`.
   2. Google Workspace on `workspaceradar.com`, which gives the mailbox and the live-test domain.
-  3. Google OAuth client values into Secrets Manager and `.env`, then `check-secret-sync.sh`.
+  3. ~~Google OAuth client values into Secrets Manager and `.env`.~~ **Done 2026-10-05**;
+     `check-secret-sync.sh` green. Then: the owner sets the consent screen to "In production"
+     (Audience → Publish app) and replaces the client secret once.
   4. The first live connect, per the `GOOGLE-SETUP.md` checklist.
   5. SES and the contact form.
   6. Legal placeholders; a lawyer's review.
@@ -808,7 +812,7 @@ changes a figure. Spot-checked as still open on 2026-10-01. Grouped by kind:
 ## 8. Environment facts
 
 - GitHub: `OWNER/workspace-licence-reclamation`, **private**, default branch `master`
-- GCP project: exists; OAuth client configured, authorize redirect verified on the wire
+- GCP project: `workspaceradar` (created 2026-10-05); APIs on, consent screen branded, domain verified in Search Console, 7 scopes (none restricted), web client with the live redirect URI; publishing status still Testing
 - Workspace test domain: **none yet**, the largest remaining unknown. The owner's own Google
   Workspace on `workspaceradar.com` will be the first (planned)
 - GitHub Actions: CI green on `master` since 2026-10-01. The budget is $0, so jobs are refused again whenever a month's included minutes run out

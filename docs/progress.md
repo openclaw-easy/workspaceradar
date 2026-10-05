@@ -25,7 +25,8 @@ the AWS account. Every finding was checked in the code or on the server before i
   - Moved Docker's `data-root`, containerd's `root` and the swap file onto the encrypted disk.
   - A grep of the system disk for `LR_TOKEN_KEY` now finds nothing.
 - **No backups yet:** the first automatic snapshot was due that night. Took a manual disk
-  snapshot; **delete it by 2026-10-12**.
+  snapshot, then deleted it the same day at the owner's request (no real users yet). Backups are
+  the automatic daily snapshots only.
 
 **App**
 - `stop_grace_period: 90s`. With Docker's 10 s default, a deploy or reboot stranded a running

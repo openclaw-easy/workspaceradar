@@ -48,9 +48,8 @@ or recorded; `progress.md` has the list.
 - The Deploy workflow ran green end to end (run 37316697108).
 - A real reboot proved the boot order: the disk mounted before Docker started, and the data came
   back intact.
-- **Owner to-do: delete the manual disk snapshot `workspaceradar-data-manual-2026-10-05` by
-  2026-10-12.** The automatic snapshots exist by then, and the privacy policy promises backup
-  copies are gone within 7 days.
+- ~~Delete the manual disk snapshot.~~ **Deleted 2026-10-05** at the owner's request (no real users
+  yet). Backups are the automatic daily snapshots only; the first runs at 03:00 UTC that night.
 
 **Needs the owner before launch (nothing here is code):**
 1. ~~**Register the domain.**~~ **Done 2026-10-05: `workspaceradar.com` and

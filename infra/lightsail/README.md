@@ -106,10 +106,11 @@ Each deploy means about a minute of 502s while the app starts.
   ssh -i ~/.ssh/workspaceradar-lightsail ubuntu@203.0.113.10 'cd /opt/workspaceradar && docker compose logs app --tail 200'
   ```
 - **Add the Google OAuth client:**
-  1. Update the values in Secrets Manager first.
-  2. Edit `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `/opt/workspaceradar/.env`.
-  3. Run `docker compose up -d app`.
-  4. Run `./check-secret-sync.sh`.
+  1. Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` into the Secrets Manager secret
+     `licence-reclamation/app`.
+  2. Run `LIGHTSAIL_HOST=203.0.113.10 ./sync-google-client.sh`. It copies them into `.env` without
+     printing them, and restarts the app.
+  3. Run `./check-secret-sync.sh`.
 - **Contact form or AI:** a Lightsail instance has no IAM role.
   1. Create an IAM user limited to `ses:SendEmail` on the verified domain (plus the forwarding
      address while SES is in the sandbox), or the Bedrock action for AI.

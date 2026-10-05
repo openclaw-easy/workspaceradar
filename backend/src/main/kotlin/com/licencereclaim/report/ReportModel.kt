@@ -1,5 +1,6 @@
 package com.licencereclaim.report
 
+import com.licencereclaim.history.BankedSavings
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.pricing.PriceProvenance
@@ -46,4 +47,8 @@ data class ReportFacts(
     val lastLoginMisleadingCount: Int,
     /** Dormant seats only, already in report order (most expensive first, then by email). */
     val seats: List<ReportSeat>,
+    /** Licences released since the first kept scan, as money saved; null or empty when none. */
+    val banked: BankedSavings? = null,
+    /** The first kept COMPLETE scan's day: the "since" of [banked]. */
+    val bankedSince: LocalDate? = null,
 )

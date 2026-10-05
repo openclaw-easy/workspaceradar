@@ -1,11 +1,14 @@
 package com.licencereclaim.report
 
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.history.BankedSavingsCalculator
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.SeatRow
 import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.scan.HistoryService
 import com.licencereclaim.scan.SavingsReader
 import org.springframework.stereotype.Component
 import java.time.LocalDate
@@ -19,6 +22,9 @@ import java.time.LocalDate
 class ReportFactsLoader(
     private val results: ScanResultRepository,
     private val savingsReader: SavingsReader,
+    private val history: HistoryService,
+    private val banked: BankedSavingsCalculator,
+    private val calendar: BusinessCalendar,
 ) {
 
     /** Null while dormancy has not run: there is no figure to report. */
@@ -44,6 +50,10 @@ class ReportFactsLoader(
                 )
             }
 
+        // Tenant-wide, as of today: the same figure as the dashboard and History (GET /history).
+        val h = history.history(tenant.id)
+        val bank = banked.calculate(h.releasedSinceFirst, tenant.planType, tenant.renewalDate, today)
+
         return ReportFacts(
             primaryDomain = tenant.primaryDomain,
             generatedOn = today,
@@ -58,6 +68,8 @@ class ReportFactsLoader(
             degradedVerdictCount = reading.degradedVerdictCount,
             lastLoginMisleadingCount = reading.lastLoginMisleadingCount,
             seats = seats,
+            banked = bank,
+            bankedSince = h.completed.firstOrNull()?.startedAt?.atZone(calendar.zone)?.toLocalDate(),
         )
     }
 }

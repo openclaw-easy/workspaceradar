@@ -1,12 +1,17 @@
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HistoryDto, ReleasedLicenceDto } from "../api/types";
+import type { HistoryDto, ReleasedLicenceDto, ReleasedSummaryDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
 import History from "./History";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
+
+/** History fixtures that aren't about savings banked: no figure, nothing counting. */
+const NO_BANK: ReleasedSummaryDto["banked"] = {
+  realisation: "DEPENDS_ON_PLAN", monthlyValue: null, accruedToDate: null, countingFrom: null, nextEffectiveOn: null,
+};
 
 function released(overrides: Partial<ReleasedLicenceDto>): ReleasedLicenceDto {
   return {
@@ -47,6 +52,13 @@ function history(overrides: Partial<HistoryDto>): HistoryDto {
       unpricedCount: 1,
       byProvenance: {},
       items: [],
+      banked: {
+        realisation: "NOW",
+        monthlyValue: { minorUnits: 1380, currency: "EUR" },
+        accruedToDate: { minorUnits: 0, currency: "EUR" },
+        countingFrom: "2026-09-21",
+        nextEffectiveOn: null,
+      },
     },
     neverUsedLicenceCount: 0,
     digestAvailable: false,
@@ -126,6 +138,7 @@ describe("History", () => {
               released({}),
               released({ seatId: "s4", monthlyCost: { minorUnits: 2200, currency: "EUR" }, provenance: "ADMIN_DECLARED" }),
             ],
+            banked: NO_BANK,
           },
         }),
       ),
@@ -154,6 +167,7 @@ describe("History", () => {
             unpricedCount: 0,
             byProvenance: {},
             items: [declared],
+            banked: NO_BANK,
           },
         }),
       ),
@@ -189,7 +203,7 @@ describe("History", () => {
         history({
           completedScanCount: 1,
           latestChange: null,
-          released: { since: "2026-09-14T08:00:00Z", count: 0, monthlyValue: null, unpricedCount: 0, byProvenance: {}, items: [] },
+          released: { since: "2026-09-14T08:00:00Z", count: 0, monthlyValue: null, unpricedCount: 0, byProvenance: {}, items: [], banked: NO_BANK },
         }),
       ),
     );
@@ -200,7 +214,7 @@ describe("History", () => {
 
   it("says when released licences had no price at all", async () => {
     await renderWith(
-      jsonResponse(200, history({ released: { since: "2026-09-14T08:00:00Z", count: 1, monthlyValue: null, unpricedCount: 1, byProvenance: {}, items: [] } })),
+      jsonResponse(200, history({ released: { since: "2026-09-14T08:00:00Z", count: 1, monthlyValue: null, unpricedCount: 1, byProvenance: {}, items: [], banked: NO_BANK } })),
     );
     expect(screen.getByText(/none of them had a price/i)).toBeVisible();
   });

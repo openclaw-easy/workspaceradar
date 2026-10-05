@@ -42,6 +42,7 @@ import type { Currency, SavingsDto } from "../api/types";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
 import { scanLimitNotice } from "../lib/copy";
+import BankedSavingsCard from "./BankedSavingsCard";
 import BriefCard from "./BriefCard";
 import Reconciliation from "./Reconciliation";
 import RenewalPlan from "./RenewalPlan";
@@ -62,6 +63,8 @@ export interface DashboardProps {
   /** Threaded straight through to `BriefCard`'s action links -- `App` binds it to its own `view`
    *  switch, since there is no router to give a brief action a URL. */
   onOpenLink?: (view: string, seatsFilter: string | null) => void;
+  /** Opens the History screen from the "Saved with WorkspaceRadar" card. */
+  onOpenHistory?: () => void;
   /**
    * The caller's own poll of `jobId`, when it already runs one (`App` does, for the other
    * screens). Given, Dashboard uses it and starts no second poller for the same job (audit B26);
@@ -85,6 +88,7 @@ function Dashboard({
   onDeclarePlan,
   onShowMissedSeats,
   onOpenLink,
+  onOpenHistory,
   poll: pollProp,
   onScanStarted,
 }: DashboardProps) {
@@ -267,6 +271,10 @@ function Dashboard({
     <DashboardFrame>
       {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && (
         <BriefCard jobId={jobId} onOpenLink={onOpenLink} />
+      )}
+      {/* What earlier scans' advice has already saved: tenant-wide, so independent of this job. */}
+      {(status === "COMPLETE" || status === "PARTIAL") && (
+        <BankedSavingsCard onOpenHistory={onOpenHistory} onDeclarePlan={onDeclarePlan} />
       )}
       <Reconciliation
         committedMonthly={poll.data?.committedMonthly ?? null}

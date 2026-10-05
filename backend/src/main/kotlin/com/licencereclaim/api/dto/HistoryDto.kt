@@ -2,10 +2,12 @@ package com.licencereclaim.api.dto
 
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.licencereclaim.history.BankedRealisation
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.ScanTrigger
 import com.licencereclaim.pricing.PriceProvenance
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 data class HistoryScanDto(
@@ -55,6 +57,22 @@ data class ReleasedSummaryDto(
      */
     val byProvenance: Map<PriceProvenance, MoneyDto>,
     val items: List<ReleasedLicenceDto>,
+    /** The same releases as money saved, qualified by the declared plan ("savings banked"). */
+    val banked: BankedSavingsDto,
+)
+
+/**
+ * "Saved with WorkspaceRadar" (history/BankedSavingsCalculator.kt). [accruedToDate] is an estimate
+ * (monthly cost prorated by day) and is null whenever it can't be stated honestly: nothing priced,
+ * an undeclared plan, or an annual plan with no renewal date. On an annual plan a release only
+ * counts from the renewal on or after it ([nextEffectiveOn] while one is still waiting).
+ */
+data class BankedSavingsDto(
+    val realisation: BankedRealisation,
+    val monthlyValue: MoneyDto?,
+    val accruedToDate: MoneyDto?,
+    val countingFrom: LocalDate?,
+    val nextEffectiveOn: LocalDate?,
 )
 
 /** `GET /api/v1/history` -- docs/FEATURES.md, Batch 4 feature 2. */

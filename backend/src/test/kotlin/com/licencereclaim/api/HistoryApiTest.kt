@@ -86,6 +86,55 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(change["returnedToActivity"]).isEmpty()
     }
 
+    /** "Savings banked": the releases as money saved, qualified by the declared plan. */
+    @Test
+    fun `released licences are banked from today on a flexible plan`() {
+        seedPrices()
+        val tenant = tenants.create("C-hist-banked-flex", "hist-banked-flex.test")
+        tenants.updatePlan(tenant.id, com.licencereclaim.savings.PlanType.FLEXIBLE, null)
+        scan(tenant.id, FixtureDomain.client)
+        val second = scan(tenant.id, afterTwoReleased)
+
+        val banked = history(tenant.id)["released"]["banked"]
+        assertThat(banked["realisation"].asText()).isEqualTo("NOW")
+        assertThat(banked["monthlyValue"]["minorUnits"].asLong()).isEqualTo(2 * 1380)
+        // Released today, so nothing has accrued yet -- a real zero, not "unknown".
+        assertThat(banked["accruedToDate"]["minorUnits"].asLong()).isZero()
+        assertThat(LocalDate.parse(banked["countingFrom"].asText()))
+            .isEqualTo(second.startedAt!!.atZone(java.time.ZoneId.of("Europe/Berlin")).toLocalDate())
+        assertThat(banked["nextEffectiveOn"].isNull).isTrue()
+    }
+
+    @Test
+    fun `on an annual plan released licences wait for the renewal and claim nothing before it`() {
+        seedPrices()
+        val tenant = tenants.create("C-hist-banked-annual", "hist-banked-annual.test")
+        val renewal = LocalDate.now().plusMonths(5)
+        tenants.updatePlan(tenant.id, com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT, renewal)
+        scan(tenant.id, FixtureDomain.client)
+        scan(tenant.id, afterTwoReleased)
+
+        val banked = history(tenant.id)["released"]["banked"]
+        assertThat(banked["realisation"].asText()).isEqualTo("AT_RENEWAL")
+        assertThat(banked["monthlyValue"]["minorUnits"].asLong()).isEqualTo(2 * 1380)
+        assertThat(banked["accruedToDate"]["minorUnits"].asLong()).isZero()
+        assertThat(banked["countingFrom"].isNull).isTrue()
+        assertThat(LocalDate.parse(banked["nextEffectiveOn"].asText())).isEqualTo(renewal)
+    }
+
+    @Test
+    fun `with no plan declared the monthly value shows but no amount is claimed as banked`() {
+        seedPrices()
+        val tenant = tenants.create("C-hist-banked-unknown", "hist-banked-unknown.test")
+        scan(tenant.id, FixtureDomain.client)
+        scan(tenant.id, afterTwoReleased)
+
+        val banked = history(tenant.id)["released"]["banked"]
+        assertThat(banked["realisation"].asText()).isEqualTo("DEPENDS_ON_PLAN")
+        assertThat(banked["monthlyValue"]["minorUnits"].asLong()).isEqualTo(2 * 1380)
+        assertThat(banked["accruedToDate"].isNull).describedAs("no figure, not zero").isTrue()
+    }
+
     @Test
     fun `a failed scan never produces a change, even when its roster already saw the licences go`() {
         seedPrices()

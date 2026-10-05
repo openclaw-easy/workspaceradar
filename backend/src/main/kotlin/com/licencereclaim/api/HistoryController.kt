@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.BankedSavingsDto
 import com.licencereclaim.api.dto.ChangeSetDto
 import com.licencereclaim.api.dto.HistoryDto
 import com.licencereclaim.api.dto.HistoryScanDto
@@ -7,7 +8,9 @@ import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.ReleasedLicenceDto
 import com.licencereclaim.api.dto.ReleasedSummaryDto
 import com.licencereclaim.api.dto.SeatRefDto
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.digest.DigestProperties
+import com.licencereclaim.history.BankedSavingsCalculator
 import com.licencereclaim.history.ReleasedLicence
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -34,6 +37,8 @@ class HistoryController(
     private val scheduler: MonitoringScheduler,
     private val results: ScanResultRepository,
     private val digest: DigestProperties,
+    private val banked: BankedSavingsCalculator,
+    private val calendar: BusinessCalendar,
 ) {
 
     @GetMapping("/api/v1/history")
@@ -56,6 +61,8 @@ class HistoryController(
 
         val released = h.releasedSinceFirst
         val priced = released.mapNotNull { it.monthlyMinor }
+        val bank = banked.calculate(released, tenant.planType, tenant.renewalDate, calendar.today())
+        fun money(minor: Long?) = minor?.let { MoneyDto(it, tenant.currency) }
         val latestCompleted = h.completed.lastOrNull()
         val neverUsedLicenceCount = latestCompleted?.let { results.neverUsedSeatIds(tenantId, it.id).size } ?: 0
         return ResponseEntity.ok(
@@ -87,6 +94,13 @@ class HistoryController(
                         .groupBy { it.provenance }
                         .mapValues { (_, rs) -> MoneyDto(rs.sumOf { it.monthlyMinor!! }, tenant.currency) },
                     items = released.map(::dto),
+                    banked = BankedSavingsDto(
+                        realisation = bank.realisation,
+                        monthlyValue = money(bank.monthlyMinor),
+                        accruedToDate = money(bank.accruedMinor),
+                        countingFrom = bank.countingFrom,
+                        nextEffectiveOn = bank.nextEffectiveOn,
+                    ),
                 ),
                 neverUsedLicenceCount = neverUsedLicenceCount,
                 digestAvailable = digest.enabled,

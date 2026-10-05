@@ -437,6 +437,26 @@ export interface ReleasedSummaryDto {
   /** `monthlyValue` split by price provenance (audit B5); only priced provenances appear. */
   byProvenance: Partial<Record<PriceProvenance, Money>>;
   items: ReleasedLicenceDto[];
+  /** The same releases as money saved, qualified by the declared plan ("savings banked"). */
+  banked: BankedSavingsDto;
+}
+
+/** When a released licence lowers the bill: now (flexible), at renewal (annual), or unknown. */
+export type BankedRealisation = "NOW" | "AT_RENEWAL" | "DEPENDS_ON_PLAN";
+
+/**
+ * "Saved with WorkspaceRadar" (backend `history/BankedSavingsCalculator.kt`). `accruedToDate` is
+ * an estimate (monthly cost prorated by day) and null whenever it can't be stated honestly:
+ * nothing priced, no plan declared, or an annual plan without a renewal date.
+ */
+export interface BankedSavingsDto {
+  realisation: BankedRealisation;
+  monthlyValue: Money | null;
+  accruedToDate: Money | null;
+  /** ISO date: the earliest day a priced release started counting. */
+  countingFrom: string | null;
+  /** ISO date: on an annual plan, the renewal at which a waiting release starts counting. */
+  nextEffectiveOn: string | null;
 }
 
 /** `GET /api/v1/history`. */

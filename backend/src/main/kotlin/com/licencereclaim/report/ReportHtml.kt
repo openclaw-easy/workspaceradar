@@ -1,5 +1,6 @@
 package com.licencereclaim.report
 
+import com.licencereclaim.history.BankedRealisation
 import com.licencereclaim.money.Money
 import com.licencereclaim.money.MoneyText
 import com.licencereclaim.persistence.ScanStatus
@@ -63,6 +64,7 @@ object ReportHtml {
         }
 
         val notes = buildString {
+            bankedLine(facts)?.let { para("banked", it) }
             if (facts.lastLoginMisleadingCount > 0) para("note", lastLoginNote(facts.lastLoginMisleadingCount))
             if (facts.status == ScanStatus.PARTIAL) para("note warn", degradedNote(facts.degradedVerdictCount))
             if (estimated) {
@@ -129,6 +131,7 @@ p.meta { color: #555; margin-bottom: 12pt; }
 p.note { border-left: 2pt solid #ccc; padding-left: 6pt; }
 p.warn { border-left-color: #c77700; }
 p.fine { font-size: 8pt; color: #555; }
+p.banked { border-left: 2pt solid #2e7d32; padding-left: 6pt; }
 table { border-collapse: collapse; width: 100%; }
 .recon td, .recon th { padding: 3pt 0; }
 .recon th { text-align: left; color: #555; font-weight: 600; }
@@ -191,6 +194,29 @@ $body
 
     /** "4,180.00": the currency is stated once, in the column header. */
     private fun amount(money: Money): String = MoneyText.grouped(money.minorUnits)
+
+    /**
+     * "Saved since …", the dashboard's banked-savings card in one sentence. Claims money saved only
+     * where the plan lets the release lower the bill (history/BankedSavingsCalculator.kt).
+     */
+    private fun bankedLine(facts: ReportFacts): String? {
+        val b = facts.banked?.takeIf { it.count > 0 } ?: return null
+        val cur = facts.summary.currency
+        val since = facts.bankedSince?.let { "Saved since ${it.format(longDate)}" } ?: "Saved so far"
+        val head = "$since: ${plural(b.count, "licence")} released"
+        val monthly = b.monthlyMinor ?: return "$head; we could not price ${if (b.count == 1) "it" else "them"}."
+        val worth = "worth ${amount(Money(monthly, cur))} $cur a month"
+        val soFar = b.accruedMinor?.takeIf { it > 0 }
+            ?.let { "; about ${amount(Money(it, cur))} $cur so far (estimated by day)" } ?: ""
+        val tail = when (b.realisation) {
+            BankedRealisation.NOW -> worth
+            BankedRealisation.AT_RENEWAL -> b.nextEffectiveOn?.let { "$worth from your renewal on ${it.format(longDate)}" }
+                ?: "$worth from your renewal"
+            BankedRealisation.DEPENDS_ON_PLAN -> "$worth once your plan lets the seats go"
+        }
+        val unpriced = if (b.unpricedCount > 0) " (${plural(b.unpricedCount, "licence")} not priced)" else ""
+        return "$head$unpriced, $tail$soFar."
+    }
 
     private fun plural(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"
 

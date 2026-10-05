@@ -370,6 +370,7 @@ function App() {
                 }}
                 sessionCurrency={state.session.currency}
                 onDeclarePlan={() => setView("settings")}
+                onOpenHistory={() => setView("history")}
                 onShowMissedSeats={() => {
                   setSeatsFilter("MISSED_BY_LAST_LOGIN");
                   setView("seats");

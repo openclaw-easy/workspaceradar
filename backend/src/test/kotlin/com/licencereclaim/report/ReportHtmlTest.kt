@@ -1,5 +1,7 @@
 package com.licencereclaim.report
 
+import com.licencereclaim.history.BankedRealisation
+import com.licencereclaim.history.BankedSavings
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.ScanStatus
@@ -63,6 +65,7 @@ class ReportHtmlTest {
         domain: String = "example.test",
         committed: Money? = eur(1_632_000),
         unpricedSeats: Int = 0,
+        banked: BankedSavings? = null,
     ) = ReportFacts(
         primaryDomain = domain,
         generatedOn = LocalDate.of(2026, 9, 28),
@@ -77,7 +80,55 @@ class ReportHtmlTest {
         degradedVerdictCount = degraded,
         lastLoginMisleadingCount = lastLoginMisleading,
         seats = seats,
+        banked = banked,
+        bankedSince = LocalDate.of(2026, 8, 1),
     )
+
+    private fun banked(
+        realisation: BankedRealisation = BankedRealisation.NOW,
+        count: Int = 2,
+        unpriced: Int = 0,
+        monthly: Long? = 2_720,
+        accrued: Long? = 5_440,
+        from: LocalDate? = LocalDate.of(2026, 8, 1),
+        next: LocalDate? = null,
+    ) = BankedSavings(
+        realisation = realisation, count = count, unpricedCount = unpriced, monthlyMinor = monthly,
+        monthlyByProvenance = emptyMap(), accruedMinor = accrued, countingFrom = from, nextEffectiveOn = next,
+    )
+
+    @Test
+    fun `no released licence means no saved-so-far line`() {
+        assertThat(text(render(facts()))).doesNotContain("Saved since")
+        assertThat(text(render(facts(banked = banked(count = 0, monthly = null, accrued = null, from = null)))))
+            .doesNotContain("Saved since")
+    }
+
+    @Test
+    fun `a flexible plan's releases read as saved, with the estimate so far`() {
+        val t = text(render(facts(banked = banked())))
+        assertThat(t).contains("Saved since 1 August 2026: 2 licences released, worth 27.20 EUR a month; about 54.40 EUR so far (estimated by day).")
+    }
+
+    @Test
+    fun `an annual plan's releases wait for the renewal`() {
+        val t = text(render(facts(banked = banked(BankedRealisation.AT_RENEWAL, accrued = 0, from = null, next = LocalDate.of(2027, 3, 1)))))
+        assertThat(t).contains("worth 27.20 EUR a month from your renewal on 1 March 2027")
+        assertThat(t).doesNotContain("so far")
+    }
+
+    @Test
+    fun `an undeclared plan claims nothing saved yet`() {
+        val t = text(render(facts(banked = banked(BankedRealisation.DEPENDS_ON_PLAN, accrued = null, from = null))))
+        assertThat(t).contains("worth 27.20 EUR a month once your plan lets the seats go")
+        assertThat(t).doesNotContain("so far")
+    }
+
+    @Test
+    fun `releases that could not be priced are named, not valued`() {
+        val t = text(render(facts(banked = banked(count = 1, unpriced = 1, monthly = null, accrued = null, from = null))))
+        assertThat(t).contains("Saved since 1 August 2026: 1 licence released; we could not price it.")
+    }
 
     /** The report must be well-formed XHTML: openhtmltopdf refuses anything else. */
     private fun render(facts: ReportFacts): String {

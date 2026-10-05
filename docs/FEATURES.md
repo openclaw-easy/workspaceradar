@@ -203,6 +203,7 @@ now, for the recorded reason; revisit only if that reason stops being true.
 | 8 | Automated licence removal / offboarding | **RECONSIDERING** | Needs write scopes and breaks Rule 8; crowded territory |
 | 9 | Other SaaS platforms (Microsoft 365, Slack, …) | **RECONSIDERING** | A different company; dilutes the Workspace Marketplace position |
 | 10 | Savings report (PDF) | **DONE** 2026-09-28 | The figure, its qualifiers and the named dormant seats, for the approver who never logs in ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md)) |
+| 12 | Savings banked | **DONE** 2026-10-05 | "Saved with WorkspaceRadar" on the dashboard and in the PDF: released licences as money saved, qualified by plan (Flexible = now, annual = from the renewal on or after each release, undeclared = no claim), with a day-prorated estimate so far (`history/BankedSavingsCalculator.kt`) |
 | 11 | Change digest email | **DONE** 2026-09-28, not live | Opt-in email when a weekly rescan finds newly dormant seats or released licences; counts only, no names ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)). Needs a deployment and a verified sender domain |
 
 ### 1. AI seat utilisation — DONE 2026-09-25

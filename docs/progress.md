@@ -5,6 +5,26 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (late): safeguards for moving back to ECS later
+
+The owner plans to move back to the ECS/RDS stack once paid usage needs it. To keep that easy:
+- **`infra/aws/tests/hosting_parity_test.py`** (new CI step): fails if
+  `infra/lightsail/docker-compose.yml` and `infra/aws/template.yaml` give the app different
+  settings, miss one `application.yml` requires, or drop `logServerErrorDetail=false`. It checks
+  that it can fail (a broken copy must be reported). Documented exceptions: the SES access keys,
+  on Lightsail only.
+- **`infra/lightsail/check-secret-sync.sh`** compares `LR_TOKEN_KEY` and the Google client
+  between the instance and Secrets Manager by SHA-256 fingerprint. All three matched on
+  2026-10-05.
+- **Runbook "Moving back to ECS/RDS"** in `infra/lightsail/README.md`: stack next to the live
+  site, Lightsail VPC peering, `pg_dump`/`pg_restore` in a 15–30 minute window, DNS switch, and
+  cleanup within 7 days.
+  - It states plainly that ECS with one task gives a managed database and zero-downtime deploys,
+    not horizontal scale.
+  - Scaling out first needs shared sessions, a lock on the scheduled sweeps (e.g. ShedLock) and
+    database-backed rate limits.
+- CI's `shellcheck` now also covers `infra/lightsail/*.sh`.
+
 ## 2026-10-05 (evening): moved to Lightsail for cost; the ECS/RDS stack is deleted
 
 The owner found ~€45–50 a month too expensive and chose **option A**: one Lightsail instance with

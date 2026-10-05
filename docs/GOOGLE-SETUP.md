@@ -75,7 +75,7 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
    (<https://developers.google.com/identity/protocols/oauth2#expiration>, "Refresh token
    expiration"). Every connected domain's weekly rescan would then fail with `AUTH_FAILED`, and
    its admin would have to connect again.
-7. **Verification.** Until the app is verified, Google shows an "unverified app" warning on the
+7. **Verification** (submission text and video script: [`OAUTH-VERIFICATION.md`](OAUTH-VERIFICATION.md)). Until the app is verified, Google shows an "unverified app" warning on the
    consent screen, and the app is capped at 100 users
    (<https://support.google.com/cloud/answer/7454865>). Submitting needs
    (<https://support.google.com/cloud/answer/13463073>):

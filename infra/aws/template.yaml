@@ -54,6 +54,15 @@ Parameters:
       instance is REPLACED and the app points at the new one (README, "Restoring the database").
       Once set, keep it; clearing it later replaces the database with an empty one.
 
+  DatabaseSubnetIds:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional comma-separated subnets for the database only, when it should span more zones than
+      the load balancer. Empty uses SubnetIds. Added 2026-10-05: with the load balancer in two zones
+      (one fewer public IPv4), RDS had no db.t4g.micro capacity in either, and a subnet group over
+      all three zones gives it more to choose from.
+
   RedirectDomainName:
     Type: String
     Default: ""
@@ -84,6 +93,7 @@ Conditions:
   FromSnapshot: !Not [!Equals [!Ref DatabaseSnapshotIdentifier, ""]]
   ContactOn: !Not [!Equals [!Ref ContactForwardTo, ""]]
   RedirectOn: !Not [!Equals [!Ref RedirectDomainName, ""]]
+  OwnDatabaseSubnets: !Not [!Equals [!Ref DatabaseSubnetIds, ""]]
 
 Resources:
   # ---- network -------------------------------------------------------------------------
@@ -133,7 +143,7 @@ Resources:
     Type: AWS::RDS::DBSubnetGroup
     Properties:
       DBSubnetGroupDescription: licence-reclamation Postgres
-      SubnetIds: !Ref SubnetIds
+      SubnetIds: !If [OwnDatabaseSubnets, !Split [",", !Ref DatabaseSubnetIds], !Ref SubnetIds]
 
   # Private (no public address), encrypted, 7 days of automated backups. Deletion protection
   # plus a final snapshot: this holds every customer's roster and encrypted refresh token.

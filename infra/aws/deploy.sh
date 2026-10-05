@@ -12,6 +12,7 @@
 # zones). Without them the account's default VPC and its subnets are used.
 # Optional: DB_SNAPSHOT_ID rebuilds the database from that snapshot, REPLACING the instance
 # (README, "Restoring the database"). Left unset, the stack keeps whatever it had.
+# Optional: DB_SUBNET_IDS, subnets for the database only (more zones than the load balancer).
 # Optional: REDIRECT_DOMAIN_NAME, a second name answered with a 301 to DOMAIN_NAME (the certificate
 # must cover it).
 # Optional: CONTACT_FORWARD_TO, the mailbox contact-form messages go to (README, "Contact form").
@@ -87,6 +88,11 @@ if [[ -n "${DB_SNAPSHOT_ID:-}" ]]; then
   SNAPSHOT_OVERRIDE=(DatabaseSnapshotIdentifier="$DB_SNAPSHOT_ID")
 fi
 
+DB_SUBNETS_OVERRIDE=()
+if [[ -n "${DB_SUBNET_IDS:-}" ]]; then
+  DB_SUBNETS_OVERRIDE=(DatabaseSubnetIds="$DB_SUBNET_IDS")
+fi
+
 REDIRECT_OVERRIDE=()
 if [[ -n "${REDIRECT_DOMAIN_NAME:-}" ]]; then
   REDIRECT_OVERRIDE=(RedirectDomainName="$REDIRECT_DOMAIN_NAME")
@@ -118,7 +124,8 @@ deploy_stack() { # <database deletion protection: true|false>
       DatabaseDeletionProtection="$1" \
       ${SNAPSHOT_OVERRIDE[@]+"${SNAPSHOT_OVERRIDE[@]}"} \
       ${CONTACT_OVERRIDE[@]+"${CONTACT_OVERRIDE[@]}"} \
-      ${REDIRECT_OVERRIDE[@]+"${REDIRECT_OVERRIDE[@]}"}
+      ${REDIRECT_OVERRIDE[@]+"${REDIRECT_OVERRIDE[@]}"} \
+      ${DB_SUBNETS_OVERRIDE[@]+"${DB_SUBNETS_OVERRIDE[@]}"}
 }
 
 if [[ "$FIRST_CREATE" == true ]]; then

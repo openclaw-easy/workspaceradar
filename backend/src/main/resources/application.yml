@@ -39,6 +39,10 @@ spring:
 # scans get their own grace (ScanOrchestrator.failUnfinishedScansOnShutdown).
 server:
   shutdown: graceful
+  # The web app manifest (frontend/public/site.webmanifest) has no default type; served as
+  # octet-stream with nosniff, a browser may refuse it.
+  mime-mappings:
+    webmanifest: application/manifest+json
   forward-headers-strategy: native
   servlet:
     session:

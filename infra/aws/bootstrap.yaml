@@ -230,8 +230,17 @@ Resources:
                 - LightsailDeploy
                 - Sid: OpenSshToTheRunnerOnTheLightsailInstanceOnly
                   Effect: Allow
-                  Action: [lightsail:GetInstancePortStates, lightsail:PutInstancePublicPorts]
+                  Action: lightsail:PutInstancePublicPorts
                   Resource: !Ref LightsailInstanceArn
+                - !Ref AWS::NoValue
+              # Lightsail's read actions take no resource ARN (found 2026-10-05: an ARN-scoped grant
+              # was an implicit deny). Reading firewall rules changes nothing.
+              - !If
+                - LightsailDeploy
+                - Sid: ReadLightsailFirewallRules
+                  Effect: Allow
+                  Action: lightsail:GetInstancePortStates
+                  Resource: "*"
                 - !Ref AWS::NoValue
 
 Outputs:

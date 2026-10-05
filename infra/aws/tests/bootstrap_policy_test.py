@@ -102,19 +102,21 @@ for name, role in resources(app, "AWS::IAM::Role").items():
 import json
 
 repo = bootstrap["Resources"]["ImageRepository"]["Properties"]
-# The Lightsail statement (Deploy workflow, 2026-10-05) is pinned to the one instance's ARN, never *.
+# The Lightsail grants (Deploy workflow, 2026-10-05): the only write, PutInstancePublicPorts, is pinned
+# to the one instance's ARN, never *. The read (GetInstancePortStates) can only be granted on *.
 deploy_role = resources(bootstrap, "AWS::IAM::Role")["GitHubDeployRole"]
-lightsail_statements = 0
+lightsail_actions = {}
 for st in statements(deploy_role):
     if isinstance(st, dict) and "If" in st:
         st = st["If"][1]
-    if isinstance(st, dict) and any(str(a).startswith("lightsail:") for a in as_list(st.get("Action", []))):
-        check(st.get("Resource") == {"Ref": "LightsailInstanceArn"},
-              "the deploy role's Lightsail permission is limited to the instance passed in")
-        check(set(as_list(st["Action"])) == {"lightsail:GetInstancePortStates", "lightsail:PutInstancePublicPorts"},
-              "the deploy role may only read and set that instance's firewall")
-        lightsail_statements += 1
-check(lightsail_statements == 1, "the deploy role has exactly one Lightsail statement (the check above ran)")
+    if isinstance(st, dict):
+        for a in as_list(st.get("Action", [])):
+            if str(a).startswith("lightsail:"):
+                lightsail_actions[a] = st.get("Resource")
+check(set(lightsail_actions) == {"lightsail:PutInstancePublicPorts", "lightsail:GetInstancePortStates"},
+      "the deploy role may only set one instance's firewall and read firewall rules")
+check(lightsail_actions.get("lightsail:PutInstancePublicPorts") == {"Ref": "LightsailInstanceArn"},
+      "the deploy role's only Lightsail write is limited to the instance passed in")
 check(repo.get("ImageTagMutability") == "IMMUTABLE", "image tags are immutable")
 rules = json.loads(repo["LifecyclePolicy"]["LifecyclePolicyText"])["rules"]
 dirty_first = sorted(rules, key=lambda r: r["rulePriority"])[0]["selection"]

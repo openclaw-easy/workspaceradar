@@ -89,3 +89,67 @@ It refuses uncommitted changes (`ALLOW_DIRTY=1` overrides).
    retries at once.
 6. Attach the 8 GB disk, format it, move `/opt/workspaceradar` onto it (fstab, by UUID, `nofail`),
    and delete the system-disk copies.
+
+## Safeguards that keep the move back to ECS easy
+
+- **`infra/aws/tests/hosting_parity_test.py` (runs in CI):**
+  - fails if `docker-compose.yml` and the ECS template give the app different settings;
+  - fails if either misses one the app needs to start;
+  - fails if either drops `logServerErrorDetail=false`.
+
+  When you add a setting to the app, add it to both. Settings deliberately set on only one side
+  are listed, with a reason, at the top of the test.
+- **`check-secret-sync.sh`** compares `LR_TOKEN_KEY` and the Google client between `.env` and
+  Secrets Manager, by fingerprint only (no value is printed). Every customer's refresh token is
+  encrypted with that key, so if the copies drift, the move back makes every customer reconnect.
+  **Rule:** change a secret in Secrets Manager first, then in `.env`, then run the check.
+
+## Moving back to ECS/RDS (when paid usage needs it)
+
+**What it gets you:**
+- a managed database (point-in-time restore, Multi-AZ if you turn it on);
+- a load balancer;
+- zero-downtime deploys.
+
+**Not more than one app container.** That needs code changes first:
+- sessions in a shared store (e.g. Spring Session JDBC), not in memory;
+- a lock on the scheduled sweeps (e.g. ShedLock), so they don't run once per container;
+- rate limits (scans, the contact form) counted in the database, not per container.
+
+Until those exist, keep `DesiredCount: 1`.
+
+1. **Check:** run `python3 infra/aws/tests/hosting_parity_test.py` and `./check-secret-sync.sh`.
+   Both must pass.
+2. **Create the stack next to the live site** (`infra/aws/README.md`, "First deploy").
+   - Use **`FargateCapacity=FARGATE`** for paying traffic, not Spot.
+   - The bootstrap stack and the ACM certificate for both names
+     (`arn:aws:acm:eu-west-1:123456789012:certificate/648e02e0-…`) still exist.
+   - The bootstrap needs `ExistingOidcProviderArn` (another project owns GitHub's OIDC provider).
+   - Pass `DB_SUBNET_IDS` with all three default subnets: RDS has run out of `db.t4g.micro`
+     capacity in two zones before.
+   - **Don't touch DNS yet.** The stack comes up with an empty database (Flyway creates the schema).
+3. **Let the instance reach RDS.**
+   - `aws lightsail peer-vpc --region eu-west-1` peers Lightsail's network (172.26.0.0/16) with
+     the default VPC.
+   - Add a **temporary** inbound rule on the database's security group: TCP 5432 from 172.26.0.0/16.
+4. **Maintenance window, 15–30 minutes:**
+   1. Scale the ECS service to 0, so nothing writes to RDS.
+   2. Stop the app on the instance: `docker compose stop app`.
+   3. Dump: `docker compose exec -T db pg_dump -U "$DB_USER" -Fc licencereclaim > /opt/workspaceradar/move.dump`.
+      The dump stays on the encrypted disk.
+   4. Restore into RDS with a throwaway Postgres container on the instance. Use the RDS endpoint,
+      and the master user and password from the stack's `DatabaseSecret`:
+      `pg_restore --clean --if-exists --no-owner -h <endpoint> -U <user> -d licencereclaim move.dump`.
+   5. Compare row counts of `tenant`, `seat` and `scan_job` on both sides.
+   6. **Delete `move.dump`.** It contains everything.
+5. **Switch.**
+   1. Scale the ECS service back to 1 and wait for it to be healthy.
+   2. Point both domains' A records back at the load balancer: Route 53 alias, as on 2026-10-05.
+   3. Check `https://workspaceradar.com/actuator/health/liveness`, and sign in once.
+6. **Clean up:**
+   - Remove the temporary security-group rule.
+   - `aws lightsail unpeer-vpc`.
+   - Re-point the GitHub Deploy workflow (`v*` tags) at the ECS stack, which it still targets.
+   - Keep the instance **stopped** for a few days as a fallback, then delete the instance, the
+     disk, the static IP and **their snapshots**. Every copy of customer data must be gone within
+     7 days (privacy policy §5).

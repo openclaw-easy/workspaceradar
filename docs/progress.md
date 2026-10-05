@@ -5,6 +5,75 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (late): Lightsail migration review, and the Deploy workflow on Lightsail
+
+The owner asked for a thorough check that the Lightsail move missed nothing. Three read-only
+reviewers covered the app against its new host, the server and operations, and the docs, CI and
+the AWS account. Every finding was checked in the code or on the server before it was fixed.
+
+**Data safety: found and fixed**
+- **Boot race.** `docker.service` didn't wait for the encrypted disk (`nofail`, no ordering).
+  After a slow or failed mount, Postgres would have created a new empty database on the
+  unencrypted system disk, and the site would have run on it.
+  - Fixed: systemd drop-ins (`RequiresMountsFor` plus a `mountpoint` check) for `docker` and
+    `containerd`.
+  - Fixed: compose binds with `create_host_path: false`.
+  - **Verified by a real reboot:** the mount came up at 13:34:12 and Docker at 13:34:20, with
+    the same data.
+- **Secrets on the system disk.** Docker's container configs, and containerd's metadata database
+  (Docker 29 stores images and specs in containerd), held the resolved `.env` values.
+  - Moved Docker's `data-root`, containerd's `root` and the swap file onto the encrypted disk.
+  - A grep of the system disk for `LR_TOKEN_KEY` now finds nothing.
+- **No backups yet:** the first automatic snapshot was due that night. Took a manual disk
+  snapshot; **delete it by 2026-10-12**.
+
+**App**
+- `stop_grace_period: 90s`. With Docker's 10 s default, a deploy or reboot stranded a running
+  scan for about 35 minutes.
+- Retention sweeps first run 15 minutes after start, not 24 hours. Before, frequent deploys could
+  postpone pruning forever (new `RetentionScheduleTimingTest`).
+- Stale ECS comments were reworded.
+
+**Server**
+- Postgres is on an internal network only the app joins; Caddy can't reach it.
+- Caddy's error log no longer records IP addresses or headers, and the `Via` header is gone.
+- Journal rotated daily, so the 30-day retention really applies.
+- SSH: no root login and no forwarding.
+- Unattended upgrades now cover Docker CE, and reboot at 04:30 UTC when needed (safe after the
+  boot fix).
+- `setup-data-disk.sh` records all of this for a rebuild.
+
+**Deploy**
+- The new Lightsail Deploy workflow was invalid: the `runner` context isn't allowed in job-level
+  `env`. `actionlint` now runs in CI.
+- The deploy key moved to a GitHub `production` environment (`master` and `v*` only), and was
+  rotated, since the earlier repository-wide copy was readable from any branch.
+- `ssh-access.sh prune` removes leftover runner addresses. The IP is passed through `env`.
+- `deploy.sh` pulls newer Postgres and Caddy images, retries the build, rolls an unhealthy
+  release back to the previous image, and keeps 3 images.
+- Dependabot watches the compose images.
+- **First runs failed twice, then passed:**
+  1. AWS refused the OIDC token. This repository uses GitHub's **immutable subject**
+     (`repo:OWNER@0000000/workspace-licence-reclamation@0000000000:…`), which the role now
+     trusts. The ECS release path could never have authenticated either.
+  2. `lightsail:GetInstancePortStates` can't be scoped to an ARN, so it's now granted on `*`.
+     The write stays pinned to the instance.
+  3. Run 37316697108 passed: OIDC, SSH opened, deploy, smoke test, SSH closed. The firewall was
+     left at the owner's address only.
+
+**Docs**
+- The Lightsail runbook was rewritten: where the data is, who can get in, deploying, restore
+  (the disk UUID survives a snapshot), and costs of about €15 with the domains.
+- The DPA no longer claims point-in-time recovery.
+- The data inventory names the GitHub deploy key as potential production access, and says no
+  alerting exists.
+- Release instructions now say "push a `v*` tag".
+
+**Not done (recorded)**
+- Alerting: a Lightsail status alarm and an external uptime and certificate check.
+- The inactive ECS task definition (free) remains.
+- The ACM certificate expires 2027-04-21 unless used.
+
 ## 2026-10-05: day summary
 
 - **Name and domain:** the product is **WorkspaceRadar**. `workspaceradar.com` and

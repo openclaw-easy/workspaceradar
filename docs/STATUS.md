@@ -42,6 +42,16 @@ https://workspaceradar.com since 2026-10-05.** Test counts: §0.
     the stack; Lightsail has no alarms set up yet.
   - Copy `LR_TOKEN_KEY` from Secrets Manager into a password manager.
 
+**Migration review (2026-10-05, late): done.** Three read-only reviewers covered the app on its
+new host, the server and operations, and the docs, CI and the AWS account. Every finding was fixed
+or recorded; `progress.md` has the list.
+- The Deploy workflow ran green end to end (run 37316697108).
+- A real reboot proved the boot order: the disk mounted before Docker started, and the data came
+  back intact.
+- **Owner to-do: delete the manual disk snapshot `workspaceradar-data-manual-2026-10-05` by
+  2026-10-12.** The automatic snapshots exist by then, and the privacy policy promises backup
+  copies are gone within 7 days.
+
 **Needs the owner before launch (nothing here is code):**
 1. ~~**Register the domain.**~~ **Done 2026-10-05: `workspaceradar.com` and
    `workspace-radar.com`** (Route 53, account `123456789012`, $16/yr each, auto-renew and WHOIS

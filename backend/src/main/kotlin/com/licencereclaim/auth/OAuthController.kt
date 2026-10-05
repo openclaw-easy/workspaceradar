@@ -1,5 +1,8 @@
 package com.licencereclaim.auth
 
+import com.licencereclaim.analytics.FunnelAnalytics
+import com.licencereclaim.analytics.FunnelEvent
+import com.licencereclaim.analytics.TrafficSource
 import com.licencereclaim.google.NotSuperAdminException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -8,6 +11,7 @@ import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.util.UriComponentsBuilder
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
@@ -61,6 +65,7 @@ class OAuthController(
     private val oauth: GoogleOAuthService,
     private val provisioner: TenantProvisioner,
     private val serverProperties: ServerProperties = ServerProperties(),
+    private val analytics: FunnelAnalytics = FunnelAnalytics.NONE,
 ) {
 
     private val log = LoggerFactory.getLogger(OAuthController::class.java)
@@ -78,8 +83,13 @@ class OAuthController(
     @GetMapping("/oauth2/authorize")
     fun authorize(request: HttpServletRequest, response: HttpServletResponse) {
         val session = request.getSession(true)
-        // A signed-in admin reconnecting keeps their session's normal lifetime.
-        if (session.getAttribute(TENANT_ATTRIBUTE) == null) session.maxInactiveInterval = PRE_AUTH_SESSION_TIMEOUT_SECONDS
+        // A signed-in admin reconnecting keeps their session's normal lifetime, and is not the funnel.
+        if (session.getAttribute(TENANT_ATTRIBUTE) == null) {
+            session.maxInactiveInterval = PRE_AUTH_SESSION_TIMEOUT_SECONDS
+            val source = funnelSource(request)
+            session.setAttribute(FUNNEL_SOURCE_ATTRIBUTE, source?.code ?: NO_SOURCE)
+            analytics.record(FunnelEvent.CONNECT_CLICK, source, null)
+        }
         val state = UUID.randomUUID().toString()
         val verifier = GoogleOAuthService.newCodeVerifier()
         session.setAttribute(STATE_ATTRIBUTE, state)
@@ -99,39 +109,43 @@ class OAuthController(
         val session = request.getSession(false)
         val expectedState = session?.getAttribute(STATE_ATTRIBUTE) as? String
         val verifier = session?.getAttribute(CODE_VERIFIER_ATTRIBUTE) as? String
+        // Set only by a signed-out authorize: this callback is a new connection, part of the funnel.
+        val funnel = session?.getAttribute(FUNNEL_SOURCE_ATTRIBUTE) as? String
         session?.removeAttribute(STATE_ATTRIBUTE)
         session?.removeAttribute(CODE_VERIFIER_ATTRIBUTE)
+        session?.removeAttribute(FUNNEL_SOURCE_ATTRIBUTE)
+        val refuseWith = { reason: ConnectError -> refuse(response, reason, funnel) }
 
         if (error != null) {
             // `error` is attacker-controllable: log it only if it has the shape of an OAuth error code,
             // so a CR/LF in it cannot forge a log line.
             log.info("OAuth callback: admin did not complete consent (error={})", error.takeIf { it.matches(OAUTH_ERROR_CODE) } ?: "<unrecognised>")
-            return refuse(response, ConnectError.CANCELLED)
+            return refuseWith(ConnectError.CANCELLED)
         }
 
         if (session == null || expectedState == null || verifier == null || state == null ||
             !constantTimeEquals(expectedState, state) || code == null
         ) {
             log.warn("OAuth callback rejected: state mismatch or missing authorization code")
-            return refuse(response, ConnectError.INVALID_STATE)
+            return refuseWith(ConnectError.INVALID_STATE)
         }
 
         val token = try {
             oauth.exchange(code, verifier)
         } catch (e: PartialScopeGrantException) {
             log.warn("OAuth callback rejected: ${e.message}")
-            return refuse(response, ConnectError.PARTIAL_SCOPES)
+            return refuseWith(ConnectError.PARTIAL_SCOPES)
         } catch (e: NotWorkspaceAccountException) {
             log.warn("OAuth callback rejected: the consenting account is not a Google Workspace account")
-            return refuse(response, ConnectError.NOT_WORKSPACE)
+            return refuseWith(ConnectError.NOT_WORKSPACE)
         } catch (e: NotSuperAdminException) {
             log.warn("OAuth callback rejected: the consenting account is not a super administrator")
-            return refuse(response, ConnectError.NOT_SUPER_ADMIN)
+            return refuseWith(ConnectError.NOT_SUPER_ADMIN)
         } catch (e: Exception) {
             // A spent or expired code (a reloaded callback), Google unreachable, a Directory
             // lookup that failed. The exception type only: messages can carry Google's text.
             log.warn("OAuth callback failed: {}", e.javaClass.simpleName)
-            return refuse(response, ConnectError.FAILED)
+            return refuseWith(ConnectError.FAILED)
         }
 
         val tenant = try {
@@ -140,7 +154,7 @@ class OAuthController(
             // A database error can repeat the values it was writing (the admin's email, the
             // customer id): the exception type only, as for the exchange failures above.
             log.warn("OAuth callback failed while provisioning the tenant: {}", e.javaClass.simpleName)
-            return refuse(response, ConnectError.FAILED)
+            return refuseWith(ConnectError.FAILED)
         }
         // Rotate before marking authenticated -- see the class KDoc.
         request.changeSessionId()
@@ -148,12 +162,27 @@ class OAuthController(
         session.setAttribute(TENANT_ATTRIBUTE, tenant.id)
         session.setAttribute(ADMIN_EMAIL_ATTRIBUTE, token.adminEmail)
         session.setAttribute(SIGNED_IN_AT_ATTRIBUTE, Instant.now())
+        funnel?.let { analytics.record(FunnelEvent.CONSENT_OK, sourceOf(it), null) }
         response.sendRedirect("/")
     }
 
-    private fun refuse(response: HttpServletResponse, reason: ConnectError) {
+    private fun refuse(response: HttpServletResponse, reason: ConnectError, funnel: String?) {
+        funnel?.let { analytics.record(FunnelEvent.CONSENT_FAILED, sourceOf(it), reason.code) }
         response.sendRedirect("/?connect_error=${reason.code}")
     }
+
+    /**
+     * Connect is clicked on our own page, so the referrer is our landing URL (`Referrer-Policy:
+     * same-origin` keeps it whole) and the outside referrer is gone; a `utm_source` on that URL
+     * still names the source. Without one, the click is unattributed rather than guessed.
+     */
+    private fun funnelSource(request: HttpServletRequest): TrafficSource? {
+        val referer = request.getHeader("Referer") ?: return null
+        val utm = runCatching { UriComponentsBuilder.fromUriString(referer).build().queryParams.getFirst("utm_source") }.getOrNull()
+        return utm?.takeIf { it.isNotBlank() }?.let { TrafficSource.of(null, it, request.serverName) }
+    }
+
+    private fun sourceOf(code: String): TrafficSource? = TrafficSource.entries.firstOrNull { it.code == code }
 
     private fun constantTimeEquals(a: String, b: String): Boolean =
         MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
@@ -166,6 +195,9 @@ class OAuthController(
         const val ADMIN_EMAIL_ATTRIBUTE = "adminEmail"
         /** When consent completed; [com.licencereclaim.api.tenantId] ends the session after its maximum age. */
         const val SIGNED_IN_AT_ATTRIBUTE = "signedInAt"
+        /** The [TrafficSource] code of a signed-out connect, or [NO_SOURCE]; see [funnelSource]. */
+        const val FUNNEL_SOURCE_ATTRIBUTE = "funnelSource"
+        private const val NO_SOURCE = "none"
         /** Ten minutes: ample for one consent round trip, short enough that a flood drains fast. */
         const val PRE_AUTH_SESSION_TIMEOUT_SECONDS = 600
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")

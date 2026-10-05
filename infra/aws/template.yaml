@@ -22,7 +22,7 @@ Parameters:
     Description: At least two public subnets in different availability zones (the default VPC's are fine).
   AppSecretArn:
     Type: String
-    Description: Secrets Manager secret holding GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and LR_TOKEN_KEY (see README).
+    Description: Secrets Manager secret holding GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, LR_TOKEN_KEY, GA4_MEASUREMENT_ID and GA4_API_SECRET (the two GA4 keys must exist, empty to keep analytics off; see README).
   AlarmEmail:
     Type: String
     Description: Where alarms are emailed. Confirm the subscription email AWS sends.
@@ -330,6 +330,8 @@ Resources:
             - { Name: GOOGLE_CLIENT_ID, ValueFrom: !Sub "${AppSecretArn}:GOOGLE_CLIENT_ID::" }
             - { Name: GOOGLE_CLIENT_SECRET, ValueFrom: !Sub "${AppSecretArn}:GOOGLE_CLIENT_SECRET::" }
             - { Name: LR_TOKEN_KEY, ValueFrom: !Sub "${AppSecretArn}:LR_TOKEN_KEY::" }
+            - { Name: GA4_MEASUREMENT_ID, ValueFrom: !Sub "${AppSecretArn}:GA4_MEASUREMENT_ID::" }
+            - { Name: GA4_API_SECRET, ValueFrom: !Sub "${AppSecretArn}:GA4_API_SECRET::" }
           LogConfiguration:
             LogDriver: awslogs
             Options:

@@ -1,5 +1,7 @@
 package com.licencereclaim.scan
 
+import com.licencereclaim.analytics.FunnelAnalytics
+import com.licencereclaim.analytics.FunnelEvent
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
 import com.licencereclaim.digest.DigestEnqueuer
@@ -94,6 +96,8 @@ class ScanOrchestrator(
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
      *  on ECS. */
     @Value("\${scan.shutdown-grace:PT60S}") private val shutdownGrace: Duration = Duration.ofSeconds(60),
+    /** A domain's first scan is the funnel's last step ([recordFirstScan]). */
+    private val analytics: FunnelAnalytics = FunnelAnalytics.NONE,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -430,6 +434,7 @@ class ScanOrchestrator(
             // After the scan is final, and outside its failure handling: the enqueuer swallows
             // its own errors, so a digest can never fail or change a finished scan.
             runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { digest.afterScan(tenant.id, it) }
+            recordFirstScan(tenant, job, null)
         } catch (e: JobNoLongerInFlightException) {
             // Reaped mid-stage; DormancyStage's save refused to write behind the failure.
             log.warn("scan {} for tenant {} was reaped while running; its results were discarded", job.id, tenant.id)
@@ -494,6 +499,21 @@ class ScanOrchestrator(
                 "failed to mark scan {} tenant {} as FAILED ({}) -- job may be stranded: {}",
                 job.id, tenant.id, errorCode, describe(e),
             )
+        }
+        recordFirstScan(tenant, job, errorCode)
+    }
+
+    /**
+     * The funnel's last step, for scans until a domain's first one with results: no other scan
+     * of this tenant finished COMPLETE or PARTIAL. A first scan that fails and is retried counts
+     * each attempt; once one succeeded, later scans (scheduled rescans included) are not the funnel. Outside every
+     * guarantee above: whatever happens here, the scan's own outcome is already final.
+     */
+    private fun recordFirstScan(tenant: Tenant, job: ScanJob, errorCode: String?) {
+        runCatching {
+            if (jobs.hasFinishedOtherThan(tenant.id, job.id)) return
+            if (errorCode == null) analytics.record(FunnelEvent.FIRST_SCAN_OK, null, null)
+            else analytics.record(FunnelEvent.FIRST_SCAN_FAILED, null, errorCode)
         }
     }
 

@@ -106,6 +106,14 @@ licencereclaim:
     client-secret: ${GOOGLE_CLIENT_SECRET:}
     redirect-uri: ${GOOGLE_REDIRECT_URI}
 
+# Funnel analytics: anonymous events sent from the server to Google Analytics 4 (Measurement
+# Protocol); no script, no cookie, nothing that identifies a visitor (analytics/Ga4FunnelAnalytics).
+# Off unless both are set.
+analytics:
+  ga4:
+    measurement-id: ${GA4_MEASUREMENT_ID:}
+    api-secret: ${GA4_API_SECRET:}
+
 # AI insights (docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md). Off by default:
 # no AWS client is created. When on, AWS_REGION must be eu-west-1 (AiConfig refuses otherwise).
 ai:

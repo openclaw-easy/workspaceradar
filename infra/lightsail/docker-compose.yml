@@ -55,6 +55,10 @@ services:
       CONTACT_ENABLED: ${CONTACT_ENABLED:-false}
       CONTACT_FROM: contact@${DOMAIN_NAME}
       CONTACT_FORWARD_TO: ${CONTACT_FORWARD_TO:-}
+      # Server-side funnel events to Google Analytics 4 (no browser script, no cookie). Empty: off.
+      # Set by sync-analytics.sh from Secrets Manager.
+      GA4_MEASUREMENT_ID: ${GA4_MEASUREMENT_ID:-}
+      GA4_API_SECRET: ${GA4_API_SECRET:-}
       # A Lightsail instance has no IAM role: SES (and Bedrock, if AI is ever on) need a scoped
       # access key here. Empty while email and AI are off. On ECS the task role replaces these.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}

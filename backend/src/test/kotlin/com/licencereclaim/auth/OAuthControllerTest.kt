@@ -4,6 +4,8 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.licencereclaim.analytics.FunnelEvent
+import com.licencereclaim.analytics.TrafficSource
 import com.licencereclaim.google.NotSuperAdminException
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.Tenant
@@ -343,5 +345,75 @@ class OAuthControllerTest {
             event.formattedMessage + generateSequence(event.throwableProxy) { it.cause }.joinToString { it.message.orEmpty() }
         }
         assertThat(logged).contains("DataIntegrityViolationException").doesNotContain("admin@example.com")
+    }
+
+    // ---- The funnel (analytics): new connections only, with a source bucket and no personal data ----
+
+    private val analytics = com.licencereclaim.analytics.RecordingAnalytics()
+    private val counted = OAuthController(oauth, provisioner, ServerProperties(), analytics)
+
+    private fun signedOutAuthorize(referer: String?): MockHttpSession {
+        whenever(oauth.authorizationUrl(any(), any())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth")
+        val request = MockHttpServletRequest().apply {
+            serverName = "workspaceradar.com"
+            referer?.let { addHeader("Referer", it) }
+        }
+        counted.authorize(request, MockHttpServletResponse())
+        return request.getSession(false) as MockHttpSession
+    }
+
+    @Test
+    fun `a signed-out Connect click is counted, with the utm_source of the landing URL it came from`() {
+        signedOutAuthorize("https://workspaceradar.com/?utm_source=chatgpt.com")
+
+        assertThat(analytics.events.map { it.event to it.source })
+            .containsExactly(FunnelEvent.CONNECT_CLICK to TrafficSource.CHATGPT)
+    }
+
+    @Test
+    fun `without a utm_source the click is unattributed rather than guessed`() {
+        signedOutAuthorize("https://workspaceradar.com/")
+        signedOutAuthorize(null)
+
+        assertThat(analytics.events.map { it.source }).containsExactly(null, null)
+    }
+
+    @Test
+    fun `the consent outcome of a counted click is counted with the same source`() {
+        val session = signedOutAuthorize("https://workspaceradar.com/?utm_source=perplexity").apply {
+            setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
+            setAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE, "the-verifier")
+        }
+        val token = fullyGrantedToken()
+        whenever(oauth.exchange("real-code", "the-verifier")).thenReturn(token)
+        whenever(provisioner.provision(token)).thenReturn(tenantFor(token, UUID.randomUUID()))
+
+        counted.callback("the-real-state", "real-code", null, requestWithSession(session), MockHttpServletResponse())
+
+        assertThat(analytics.events.last()).isEqualTo(
+            com.licencereclaim.analytics.RecordingAnalytics.Recorded(FunnelEvent.CONSENT_OK, TrafficSource.PERPLEXITY, null),
+        )
+        assertThat(session.getAttribute(OAuthController.FUNNEL_SOURCE_ATTRIBUTE)).isNull()
+    }
+
+    @Test
+    fun `a refused consent is counted with its connect_error code`() {
+        val session = signedOutAuthorize(null)
+
+        counted.callback(null, null, "access_denied", requestWithSession(session), MockHttpServletResponse())
+
+        assertThat(analytics.events.last()).isEqualTo(
+            com.licencereclaim.analytics.RecordingAnalytics.Recorded(FunnelEvent.CONSENT_FAILED, null, "cancelled"),
+        )
+    }
+
+    @Test
+    fun `a signed-in admin reconnecting, and a stray callback, are not the funnel`() {
+        whenever(oauth.authorizationUrl(any(), any())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth")
+        val signedIn = MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID()) }
+        counted.authorize(requestWithSession(signedIn), MockHttpServletResponse())
+        counted.callback("x", "y", null, MockHttpServletRequest(), MockHttpServletResponse())
+
+        assertThat(analytics.events).isEmpty()
     }
 }

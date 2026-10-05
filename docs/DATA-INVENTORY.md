@@ -227,8 +227,12 @@ collected (Rule 4).
   - On 2026-09-26 the built bundle was searched for hosts. It contains only `www.w3.org` (SVG
     namespaces), `react.dev` and `mui.com` (links inside error messages), and `schema.org` (the
     JSON-LD `@context`). None of them is fetched.
-  - There is no analytics SDK, and every outbound host in the backend's source is a Google
-    host. (`http://evil.example` appears in `api/Csv.kt`, but only in a comment illustrating a
+  - There is no analytics SDK in the browser, and every outbound host in the backend's source is
+    a Google host. Since 2026-10-05 one of them is Google Analytics 4's Measurement Protocol
+    (`region1.google-analytics.com`, `analytics/Ga4FunnelAnalytics.kt`), off unless configured:
+    the server sends funnel step names, a source bucket and an error code, built from an
+    allow-list (`analytics/Ga4Payload.kt`) with a fresh random client id per event, and no IP,
+    user agent, email, domain, tenant or scan id (`Ga4PayloadTest`). (`http://evil.example` appears in `api/Csv.kt`, but only in a comment illustrating a
     CSV-injection payload, not in a request.) The only exports are the
   admin's own CSV downloads (`api/ExportController.kt`, and the renewal plan in
   `api/RenewalPlanController.kt` on `growth-features`).

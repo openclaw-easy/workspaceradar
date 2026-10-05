@@ -168,6 +168,12 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             .params(tenantId, ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name)
             .query(::map).optional().orElse(null)
 
+    /** Whether any scan of this tenant other than [jobId] finished with results (COMPLETE or PARTIAL). */
+    fun hasFinishedOtherThan(tenantId: UUID, jobId: UUID): Boolean =
+        jdbc.sql("select exists (select 1 from scan_job where tenant_id = ? and id <> ? and status in (?, ?))")
+            .params(tenantId, jobId, ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name)
+            .query(Boolean::class.java).single()
+
     fun find(tenantId: UUID, jobId: UUID): ScanJob? =
         jdbc.sql("$SELECT where tenant_id = ? and id = ?")
             .params(tenantId, jobId).query(::map).optional().orElse(null)

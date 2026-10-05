@@ -161,7 +161,7 @@ the content of email, files, calendars, chats or AI prompts.
   - Full deletion on disconnect, verified by an automated test that checks every tenant table.
   - Database backups are kept 7 days; a copy made when moving or shutting down the hosting is
     deleted within 7 days; technical logs are kept 30 days.
-- **No third-party scripts.** There are no analytics, trackers, or externally loaded fonts.
+- **No third-party scripts.** There are no analytics scripts, trackers, or externally loaded fonts in the browser. The anonymous visit statistics described in the privacy policy are sent from the server and contain no Customer Personal Data.
 - **Availability.** Automated daily snapshots of the database disk, kept 7 days.
 - **Organisational measures.** The Processor is a sole trader. Only the Processor
   personally can access production, read logs or restore backups, using personal credentials and

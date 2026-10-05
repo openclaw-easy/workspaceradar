@@ -93,6 +93,37 @@ class ScanOrchestratorTest(
         assertThat(jobs.latest(tenant.id)!!.errorCode).isEqualTo("AUTH_FAILED")
     }
 
+    /** The same pipeline, recording funnel events; the shared bean's analytics is switched off in tests. */
+    private fun countingOrchestrator(analytics: com.licencereclaim.analytics.FunnelAnalytics) = ScanOrchestrator(
+        tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,
+        org.springframework.core.task.SyncTaskExecutor(), org.springframework.core.task.SyncTaskExecutor(),
+        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, recompute, digestEnqueuer,
+        java.time.Duration.ofSeconds(60), analytics,
+    )
+
+    @Test
+    fun `failed first scans are counted with their code until one succeeds, and later scans are not the funnel`() {
+        seedPrices()
+        val analytics = com.licencereclaim.analytics.RecordingAnalytics()
+        val counting = countingOrchestrator(analytics)
+        val tenant = tenants.create("C-orch-funnel", "orch-funnel.test")
+        val empty = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = emptyMap(),
+        )
+
+        counting.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
+        counting.runNow(tenant.id, 90, FixtureDomain.client, FixtureDomain.TODAY)
+        counting.runNow(tenant.id, 90, FixtureDomain.client, FixtureDomain.TODAY)
+        counting.runNow(tenant.id, 90, empty, FixtureDomain.TODAY)
+
+        assertThat(analytics.events.map { it.event to it.reason }).containsExactly(
+            com.licencereclaim.analytics.FunnelEvent.FIRST_SCAN_FAILED to "NO_USAGE_DATA",
+            com.licencereclaim.analytics.FunnelEvent.FIRST_SCAN_OK to null,
+        )
+        assertThat(analytics.events).allMatch { it.source == null }
+    }
+
     @Test
     fun `a domain whose every sampled report is empty FAILS the scan, never reports mass dormancy`() {
         seedPrices()

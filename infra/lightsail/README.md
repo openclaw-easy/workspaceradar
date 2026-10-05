@@ -111,6 +111,10 @@ Each deploy means about a minute of 502s while the app starts.
   2. Run `LIGHTSAIL_HOST=203.0.113.10 ./sync-google-client.sh`. It copies them into `.env` without
      printing them, and restarts the app.
   3. Run `./check-secret-sync.sh`.
+- **Funnel analytics (GA4, server-side):**
+  1. Put `GA4_MEASUREMENT_ID` (`G-…`) and `GA4_API_SECRET` (GA4 → Admin → Data streams → the web
+     stream → Measurement Protocol API secrets) into the Secrets Manager secret `licence-reclamation/app`.
+  2. Run `LIGHTSAIL_HOST=203.0.113.10 ./sync-analytics.sh`. Without both values the app sends nothing.
 - **Contact form or AI:** a Lightsail instance has no IAM role.
   1. Create an IAM user limited to `ses:SendEmail` on the verified domain (plus the forwarding
      address while SES is in the sandbox), or the Bedrock action for AI.

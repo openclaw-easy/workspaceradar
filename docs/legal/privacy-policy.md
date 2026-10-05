@@ -110,11 +110,24 @@ taken.
 | Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting the app, its database, backups and logs | EU, Ireland (AWS region `eu-west-1`) |
 | Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message | EU, Ireland (eu-west-1) |
 | Google Ireland Limited (Google Workspace, under Google's Cloud Data Processing Addendum) | Our mailbox, where contact-form messages and emails to us arrive and from which we reply | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
+| Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps, from our server, with no personal data (see "Visit statistics" below) | Received at Google's EU endpoint; Google may process it outside the EU, including the USA |
 
 We contact Google only to make the read requests in section 3, using your domain's own
-permission. We do not sell data. We do not use it for advertising. We do not load analytics or
-tracking scripts, and our fonts and icons are served from our own site, so opening the app
-contacts no other company. The CSV files you export are downloaded by you and sent to no one else.
+permission, and to send the visit statistics below. We do not sell data. We do not use it for
+advertising. We do not load analytics or tracking scripts in your browser, and our fonts and icons
+are served from our own site, so opening the app makes your browser contact no other company. The
+CSV files you export are downloaded by you and sent to no one else.
+
+**Visit statistics.** To see how many people find us and how many get to a savings number, our
+server (not your browser) tells Google Analytics when one of these steps happens: the start page
+is opened, Connect is clicked, Google's sign-in succeeds or fails, and a domain's first scan
+finishes or fails. Each message contains only the name of the step, a broad category of where the
+visit came from (for example "search engine Google", "ChatGPT" or "direct"), and for a failure a
+short error code. It contains **no IP address, no browser details, no email address, no domain
+and no identifier**: every message carries a new random number, so Google cannot link two of them
+to each other or to you. No cookie is set and nothing is stored in your browser. Because none of
+this relates to an identifiable person, it is not personal data; we describe it here so that you
+know about it. Search engines and automated tools are not counted.
 
 ## 7. Cookies
 

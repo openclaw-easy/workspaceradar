@@ -43,8 +43,8 @@ business customer needs one, because the app processes their employees' data on 
 
 ## Filled by default on 2026-10-05 (a lawyer should confirm each)
 
-Owner's decisions: contact, privacy and support email = the owner's Gmail for now (switch to a
-`workspaceradar.com` address once Google Workspace exists, in `operator.properties`); AI summaries
+Owner's decisions: contact, privacy and support email = `contact@workspaceradar.com` (the owner's
+Gmail for a few hours on 2026-10-05, until Google Workspace existed); AI summaries
 and change emails **off** at launch (their passages are deleted; restore them from git history
 before turning either on); German law, courts of Erlangen. The rest are defaults the owner
 allowed:
@@ -56,7 +56,7 @@ allowed:
 | Contact-message retention | at most 12 months |
 | Restore policy | after restoring a backup, re-delete everything deleted since it was taken |
 | AWS contracting entity | Amazon Web Services EMEA SARL, Luxembourg (**check on an AWS invoice**; the CLI user can't read it) |
-| Mailbox provider | Google Ireland Limited (Gmail), data possibly in the USA under the EU-US DPF. Free Gmail has no Art. 28 DPA; see "The contact form" below |
+| Mailbox provider | Google Ireland Limited, **Google Workspace** (since 2026-10-05; `contact@` is an alias of `admin@workspaceradar.com`), under Google's Cloud Data Processing Addendum. Accept that addendum in the Admin console (Account → Account settings → Legal and compliance) |
 | Other sub-processors | none |
 | Organisational measures | only the operator has production access (personal credentials, SSH keys, SSH only from the operator's address) |
 | Supervisory authority | BayLDA, Ansbach |

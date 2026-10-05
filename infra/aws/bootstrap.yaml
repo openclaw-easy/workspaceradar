@@ -6,6 +6,13 @@ Description: >
   GitHub assumes through OIDC.
 
 Parameters:
+  LightsailInstanceArn:
+    Type: String
+    Default: ""
+    Description: >-
+      The Lightsail instance the Deploy workflow releases to (live hosting since 2026-10-05). The
+      deploy role may then read and set that one instance's firewall, to open SSH to its runner
+      for the length of a deploy (infra/lightsail/ssh-access.sh). Empty grants nothing.
   GitHubRepository:
     Type: String
     Default: OWNER/workspace-licence-reclamation
@@ -19,6 +26,7 @@ Parameters:
 
 Conditions:
   CreateOidcProvider: !Equals [!Ref ExistingOidcProviderArn, ""]
+  LightsailDeploy: !Not [!Equals [!Ref LightsailInstanceArn, ""]]
 
 Resources:
   GitHubOidcProvider:
@@ -202,6 +210,13 @@ Resources:
                 Effect: Allow
                 Action: ecs:DescribeServices
                 Resource: "*"
+              - !If
+                - LightsailDeploy
+                - Sid: OpenSshToTheRunnerOnTheLightsailInstanceOnly
+                  Effect: Allow
+                  Action: [lightsail:GetInstancePortStates, lightsail:PutInstancePublicPorts]
+                  Resource: !Ref LightsailInstanceArn
+                - !Ref AWS::NoValue
 
 Outputs:
   DeployRoleArn:

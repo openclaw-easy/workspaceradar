@@ -1,8 +1,14 @@
-# Production deploys. Runs on a release tag (v1.2.3), or by hand from the Actions tab:
+# Production deploys to the Lightsail instance (infra/lightsail/README.md), live since 2026-10-05.
+# Runs on a release tag (v1.2.3), or by hand from the Actions tab:
 #  - "Run workflow" on master deploys master;
-#  - "Run workflow" on an older tag redeploys that release (the rollback path).
-# Nothing deploys on a plain push. The AWS role this assumes trusts only these two kinds of
-# ref (infra/aws/bootstrap.yaml), so a run from any other branch fails at the AWS step.
+#  - "Run workflow" on an older tag redeploys that release (the rollback path; it rebuilds the image).
+# Nothing deploys on a plain push. The AWS role this assumes trusts only these two kinds of ref
+# (infra/aws/bootstrap.yaml), so a run from any other branch fails at the AWS step.
+#
+# SSH to the instance is open only to the owner's address. This job adds its own runner's address
+# for the length of the deploy (ssh-access.sh) and always removes it again, even on failure.
+# Needs: secret LIGHTSAIL_SSH_KEY (the deploy key), variables LIGHTSAIL_HOST, LIGHTSAIL_KNOWN_HOSTS
+# (the instance's pinned host key) and AWS_DEPLOY_ROLE_ARN.
 name: Deploy
 
 on:
@@ -10,7 +16,7 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-# One deploy at a time, and never cancel one halfway through a CloudFormation update.
+# One deploy at a time, and never cancel one halfway through.
 concurrency:
   group: deploy-production
   cancel-in-progress: false
@@ -23,18 +29,63 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   deploy:
-    name: Deploy to eu-west-1
+    name: Deploy to Lightsail (eu-west-1)
     needs: ci
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write # the OIDC token AWS exchanges for the deploy role
+    env:
+      LIGHTSAIL_HOST: ${{ vars.LIGHTSAIL_HOST }}
+      SSH_KEY: ${{ runner.temp }}/deploy_key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Refuse to run without a pinned host key
+        env:
+          KNOWN_HOSTS: ${{ vars.LIGHTSAIL_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          [[ -n "$LIGHTSAIL_HOST" && -n "$KNOWN_HOSTS" && -n "$DEPLOY_KEY" ]] || {
+            echo "Set LIGHTSAIL_HOST, LIGHTSAIL_KNOWN_HOSTS (variables) and LIGHTSAIL_SSH_KEY (secret)." >&2; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$SSH_KEY")
+
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: eu-west-1
           role-session-name: deploy-${{ github.run_id }}
-      - run: ./infra/aws/release.sh
+
+      - name: Open SSH to this runner
+        id: ssh
+        run: |
+          ip="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')"
+          echo "ip=$ip" >> "$GITHUB_OUTPUT"
+          ./infra/lightsail/ssh-access.sh open "$ip"
+          # The firewall change takes a few seconds to apply.
+          for _ in $(seq 1 12); do
+            ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 "ubuntu@$LIGHTSAIL_HOST" true && exit 0
+            sleep 5
+          done
+          echo "SSH did not open within a minute" >&2; exit 1
+
+      - name: Deploy
+        # StrictHostKeyChecking=yes via the pinned known_hosts: an unknown or changed host key fails.
+        env:
+          SSH_STRICT: "yes"
+        run: ./infra/lightsail/deploy.sh
+
+      - name: Smoke test over the public URL
+        run: |
+          for _ in $(seq 1 12); do
+            curl -fsS https://workspaceradar.com/actuator/health/liveness | grep -q '"UP"' && { echo UP; exit 0; }
+            sleep 5
+          done
+          echo "https://workspaceradar.com is not UP" >&2; exit 1
+
+      - name: Close SSH to this runner
+        if: always() && steps.ssh.outputs.ip != ''
+        run: ./infra/lightsail/ssh-access.sh close "${{ steps.ssh.outputs.ip }}"

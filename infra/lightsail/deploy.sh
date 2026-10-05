@@ -13,7 +13,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 : "${LIGHTSAIL_HOST:?set LIGHTSAIL_HOST to the static IP or domain of the instance}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/workspaceradar-lightsail}"
-SSH=(ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new "ubuntu@$LIGHTSAIL_HOST")
+# CI sets SSH_STRICT=yes with a pinned known_hosts; by hand, the first connection records the key.
+SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking="${SSH_STRICT:-accept-new}")
+SSH=(ssh "${SSH_OPTS[@]}" "ubuntu@$LIGHTSAIL_HOST")
 DIR=/opt/workspaceradar
 
 if [[ -n "$(git -C "$ROOT" status --porcelain)" && "${ALLOW_DIRTY:-}" != 1 ]]; then
@@ -31,7 +33,7 @@ echo "==> Shipping the image to $LIGHTSAIL_HOST"
 docker save "$IMAGE" | gzip | "${SSH[@]}" 'gunzip | docker load'
 
 echo "==> Copying the compose file and Caddyfile"
-scp -i "$SSH_KEY" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "ubuntu@$LIGHTSAIL_HOST:$DIR/"
+scp "${SSH_OPTS[@]}" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "ubuntu@$LIGHTSAIL_HOST:$DIR/"
 
 echo "==> Starting $IMAGE"
 "${SSH[@]}" "cd $DIR && sed -i '/^APP_IMAGE=/d' .env && echo 'APP_IMAGE=$IMAGE' >> .env && docker compose up -d --remove-orphans"

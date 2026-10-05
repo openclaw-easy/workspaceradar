@@ -1,8 +1,36 @@
 # SEO keyword research and domain choice
 
-*Researched 2026-10-03. **Decision (owner, 2026-10-03): `workspacecost.com`**, not yet registered.*
+*Researched 2026-10-03. **Final decision (owner, 2026-10-05): `workspaceradar.com`, registered
+2026-10-05** on Route 53, together with `workspace-radar.com` (to redirect to it). Both are on
+account `123456789012`, with auto-renew and WHOIS privacy on. The product is **WorkspaceRadar**.*
 
-**Why `workspacecost.com`, and what was corrected along the way**
+**How the name moved, 2026-10-03 to 2026-10-05**
+1. **`licensecosts.com` was dropped:** its search volume is driver's licences, and the name
+   doesn't say "Google Workspace" (below).
+2. **`workspacecost.com`** was chosen, then reconsidered before buying: "cost" ties the brand to
+   saving money only. Features beyond cost (security and account hygiene, AI/Gemini usage, audits,
+   reports) wouldn't fit it.
+3. **`workspacelens.com`** was next, then rejected: "Lens" is **Google Lens**, so "Workspace" +
+   "Lens" reads like an official Google product. Google's
+   [Marketplace branding guidelines](https://developers.google.com/workspace/marketplace/terms/branding)
+   say "Don't use any Google trademarks or any confusingly similar marks as the name of your
+   extension or company". That risks a rejected listing or a forced rename after launch.
+4. **`workspaceradar.com`: chosen.**
+   - It keeps "workspace", the closest legal signal.
+   - "Radar" covers every planned feature (detecting idle licences, risky accounts, changes
+     between weekly scans).
+   - It isn't a Google mark.
+   - A web search found no product called "Workspace Radar" (only "Coworker Radar" and
+     Meltwater's "Radarly Workspaces").
+   - **Watch:** "radar" can sound like watching *people*, which is sensitive in Germany (works
+     councils). Keep the copy about licences and accounts, never about monitoring staff.
+   - **Listing name form allowed by the guidelines:** "WorkspaceRadar — licence savings for
+     Google Workspace™", with "Google Workspace™ is a trademark of Google LLC".
+   - **Still to do:** an official trademark search on [TMview](https://www.tmdn.org/tmview/) and the
+     [USPTO](https://tmsearch.uspto.gov/), classes 9 and 42.
+
+**The analysis that led to "workspace" (written for `workspacecost.com`, still valid for the
+first word)**
 - The test that decided it: does an admin who sees the domain know it's about Google Workspace?
   `licensecosts.com` (the earlier pick) fails that test.
 - **Correction:** the "license costs" volume (100–1k/mo, US) that made `licensecosts.com` look

@@ -19,13 +19,18 @@ locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs
 **No deploy until the owner says so**; there is no date.
 
 **Needs the owner before launch (nothing here is code):**
-1. **Register `workspacecost.com`** (chosen 2026-10-03; Route 53, $16/yr, auto-renew and privacy
-   protection on). Needs the registrant's full name, email and phone and an explicit go-ahead.
-   Run a TMview/USPTO trademark search around the purchase.
+1. ~~**Register the domain.**~~ **Done 2026-10-05: `workspaceradar.com` and
+   `workspace-radar.com`** (Route 53, account `123456789012`, $16/yr each, auto-renew and WHOIS
+   privacy on). **Click ICANN's verification email** within 15 days or the domains get suspended.
+   Still to do: a TMview/USPTO trademark search for "WorkspaceRadar". Before the first deploy:
+   use `workspaceradar.com` for the certificate and the Google redirect URI, and make
+   `workspace-radar.com` a permanent redirect to it (an extra name on the certificate and a load
+   balancer rule in `infra/aws/template.yaml`).
 2. **Fill `docs/legal/operator.properties`:** full name, contact/privacy/support email, phone. The
    address is filled (the home address in Erlangen). Then the other placeholders in
    `docs/legal/README.md`.
-3. ~~**Product name.**~~ **Done 2026-10-04: WorkspaceCost.** It's in the UI headers, the page
+3. ~~**Product name.**~~ **Done 2026-10-05: WorkspaceRadar** (WorkspaceCost for a day; why it
+   changed is in `SEO-KEYWORDS.md`). It's in the UI headers, the page
    title, the JSON-LD and the legal pages (`PRODUCT_NAME` in `operator.properties`). Every page
    now carries "not affiliated with or endorsed by Google". Code packages, the repo and the AWS
    stack names keep the old working name on purpose.
@@ -34,14 +39,13 @@ locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs
 5. **Google Cloud setup** per [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md), including "In production"
    before onboarding anyone, and a Workspace trial domain for the first live connect.
 
-- **Tests:** backend **756**, frontend **408** (2026-10-04, after the rename to WorkspaceCost),
+- **Tests:** backend **756**, frontend **408** (2026-10-05, after the rename to WorkspaceRadar),
   both green with the 80% coverage gates.
 - **Deploy is on hold until the owner says so (2026-10-03).** Pushing to `master` is fine. CI on
   `master` must be green before the first deploy. Details in
   `progress.md`, 2026-10-02/03.
-- **Domain: `workspacecost.com`, chosen 2026-10-03, not yet registered.** The reasoning and the
-  keyword data are in [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md). Run a TMview/USPTO trademark search
-  around the purchase.
+- **Domain: `workspaceradar.com`, registered 2026-10-05** (plus `workspace-radar.com` to redirect).
+  The reasoning and the keyword data are in [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md).
 - **Second pre-launch audit, 2026-10-02/03:** findings, fixes and what's still open are in
   `progress.md` under that date. Before connecting a real domain, read the open items there,
   especially the Reports parameter-name check in `GOOGLE-SETUP.md`.
@@ -205,7 +209,7 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `docs/AUDIT-2026-09-27.md` | The 2026-09-27 whole-codebase audit: B1–B27 and D1–D3, all resolved (its §0). The 2026-09-30 pre-launch audit is recorded in `progress.md`. |
 | `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual input for a privacy policy. |
 | `docs/legal/` | DRAFT privacy policy, terms, support page, DPA and Impressum, served by the app at `/privacy`, `/terms`, `/support`, `/dpa`, `/impressum` as drafts (banner + `noindex`) until every placeholder is filled. Shared operator details in `operator.properties`. Not lawyer-reviewed. |
-| `docs/SEO-KEYWORDS.md` | Keyword search volumes (Google Keyword Planner, US and DE), who ranks, the domain decision (`workspacecost.com`) and the content plan. |
+| `docs/SEO-KEYWORDS.md` | Keyword search volumes (Google Keyword Planner, US and DE), who ranks, the domain decision (`workspaceradar.com`, registered) and the content plan. |
 | `docs/GOOGLE-SETUP.md` | Google Cloud, consent screen and Marketplace SDK setup, and the first live connect checklist. |
 | `docs/progress.md` | Dated history of each day's work. |
 | `docs/screenshots/` | Desktop and phone screenshots of every screen, refreshed 2026-09-25. |
@@ -692,8 +696,8 @@ account or a person.
   - monitoring pauses after 90 days with no admin visit;
   - the domain is auto-disconnected after 12 months with no visit.
   Migration V11.
-- **A product name and a domain.** The domain is decided, **`workspacecost.com`** (2026-10-03,
-  [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md)), not yet registered. The product name is **WorkspaceCost** (2026-10-04). `og:url`, the canonical link, `og:image` and any pricing in the JSON-LD are
+- **A product name and a domain.** The domain is **`workspaceradar.com`**, registered 2026-10-05
+  ([`SEO-KEYWORDS.md`](SEO-KEYWORDS.md)). The product name is **WorkspaceRadar**. `og:url`, the canonical link, `og:image` and any pricing in the JSON-LD are
   deliberately absent from `index.html` until the domain is live and the name is settled.
 - **Hosting is decided and built as code, not yet run.** AWS `eu-west-1`: `infra/aws/` defines
   the stack and CI/CD deploys it on a `v*` tag. What's missing is **the deploy itself**

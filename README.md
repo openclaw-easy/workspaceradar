@@ -1,8 +1,9 @@
-# WorkspaceCost
+# WorkspaceRadar
 
-Google Workspace licence reclamation: finds licences nobody is using and what they cost. The
-product was called "Licence Reclamation" until 2026-10-03; the repo and the code packages keep
-that name.
+Google Workspace licence reclamation: finds licences nobody is using and what they cost, at
+[workspaceradar.com](https://workspaceradar.com) (registered, not yet deployed). The product was
+called "Licence Reclamation" until 2026-10-03 (briefly "WorkspaceCost"); the repo and the code
+packages keep the old name.
 
 A self-serve Google Workspace Marketplace app that finds genuinely inactive licences and shows
 the admin the exact euro savings from removing them. See `CLAUDE.md` for the product contract

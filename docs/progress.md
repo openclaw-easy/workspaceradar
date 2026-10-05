@@ -5,6 +5,28 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05: the domain is registered, and the product is WorkspaceRadar
+
+- **The name was reconsidered before buying.**
+  - "Cost" limits the brand to saving money, while security, AI usage and audit features are
+    planned. "Workspace" stays.
+  - `workspacelens.com` was rejected because "Lens" is Google Lens. "Workspace" + "Lens" reads
+    as a Google product, which Google's Marketplace branding guidelines forbid ("confusingly
+    similar marks").
+  - **`workspaceradar.com`** was chosen. The full path is in `SEO-KEYWORDS.md`.
+- **Registered on Route 53** (account `123456789012`) with the owner's explicit go-ahead:
+  `workspaceradar.com` (SUCCESSFUL) and `workspace-radar.com` (operation
+  OPERATION_ID…, SUCCESSFUL), to redirect to it. Hosted zones were created automatically. Both
+  expire 2027-10-05.
+  - 1 year at $16 each, auto-renew on, WHOIS privacy on for all contacts.
+  - The registrant details were reused from the owner's earlier domain registration.
+  - ICANN's verification email must be clicked within 15 days.
+- **Renamed WorkspaceCost → WorkspaceRadar.** `PRODUCT_NAME` (`lib/copy.ts`), `index.html`
+  title/JSON-LD, the not-affiliated note, `operator.properties`, the tests and the docs. Frontend
+  408 and the backend legal tests are green.
+- Still to do: the TMview/USPTO trademark search. Before the first deploy, the certificate and
+  redirect URI use `workspaceradar.com`, and the hyphenated domain gets a permanent redirect.
+
 ## 2026-10-04: renamed to WorkspaceCost
 
 - **The product is WorkspaceCost** (owner's decision, after the domain).

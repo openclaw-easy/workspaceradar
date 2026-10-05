@@ -69,7 +69,7 @@ describe("the static landing copy in index.html", () => {
     expect(links(staticLanding())).toEqual(links(container));
   });
 
-  it("names the product WorkspaceCost in the title, the structured data and the page itself", () => {
+  it("names the product WorkspaceRadar in the title, the structured data and the page itself", () => {
     const { container } = render(<Connect />);
     const doc = parsed();
     const jsonLd = JSON.parse(doc.querySelector('script[type="application/ld+json"]')?.textContent ?? "{}");
@@ -77,7 +77,7 @@ describe("the static landing copy in index.html", () => {
     expect(doc.title).toContain(PRODUCT_NAME);
     expect(jsonLd.name).toBe(PRODUCT_NAME);
     expect(container.textContent).toContain(PRODUCT_NAME);
-    expect(PRODUCT_NAME).toBe("WorkspaceCost");
+    expect(PRODUCT_NAME).toBe("WorkspaceRadar");
   });
 
   it("says, on the page and in the static copy, that the product is not Google's", () => {

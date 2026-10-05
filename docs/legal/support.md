@@ -6,8 +6,8 @@ Every answer below describes what the code does on master; re-check it when that
 
 # Support
 
-**Contact:** {{SUPPORT_EMAIL}}. We reply within {{RESPONSE_TIME, e.g. two working days}}.
-Support is by email only. There are no calls to book.
+**Contact:** the [contact form](/contact) or {{SUPPORT_EMAIL}}. We reply by email within
+{{RESPONSE_TIME, e.g. two working days}}. There are no calls to book.
 
 Please tell us your primary domain. **Do not send us employee lists or screenshots containing
 personal data** unless we ask for something specific.

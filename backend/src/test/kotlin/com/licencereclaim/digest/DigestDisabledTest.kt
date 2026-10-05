@@ -1,5 +1,6 @@
 package com.licencereclaim.digest
 
+import com.licencereclaim.mail.MailSender
 import com.licencereclaim.api.ApiTestBase
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.FixtureDomain

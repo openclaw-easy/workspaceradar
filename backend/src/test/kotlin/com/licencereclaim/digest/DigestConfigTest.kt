@@ -1,5 +1,6 @@
 package com.licencereclaim.digest
 
+import com.licencereclaim.mail.requireEuWest1ForMail
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -22,8 +23,8 @@ class DigestConfigTest {
 
     @Test
     fun `an enabled digest refuses to send from outside eu-west-1`() {
-        assertThatCode { requireEuWest1ForDigest(mapOf("AWS_REGION" to "eu-west-1")) }.doesNotThrowAnyException()
-        assertThatThrownBy { requireEuWest1ForDigest(mapOf("AWS_REGION" to "us-east-1")) }.hasMessageContaining("eu-west-1")
-        assertThatThrownBy { requireEuWest1ForDigest(emptyMap()) }.hasMessageContaining("eu-west-1")
+        assertThatCode { requireEuWest1ForMail(mapOf("AWS_REGION" to "eu-west-1")) }.doesNotThrowAnyException()
+        assertThatThrownBy { requireEuWest1ForMail(mapOf("AWS_REGION" to "us-east-1")) }.hasMessageContaining("eu-west-1")
+        assertThatThrownBy { requireEuWest1ForMail(emptyMap()) }.hasMessageContaining("eu-west-1")
     }
 }

@@ -68,6 +68,8 @@ code makes a changing request to Google.
 | The raw responses Google returned. We ask Google for only the fields listed in section 3, so these hold each user's Google id, email address, organisational unit, suspended and archived status, creation and last sign-in time, licence, the usage and security values listed above, and, for Gemini add-on holders, records of when they used Gemini; never IP addresses, prompts or other content, names or other profile details | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
 | A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect, or until you change the billing currency (prices in the old currency are deleted) |
 | {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} If you switch on change emails: your email address, and a copy of each email's counts and amounts | To send you an email when a weekly rescan finds a change | The address until you switch the emails off, unsubscribe, or another administrator reconnects the domain; each queued email **30 days** |
+| If you use the [contact form](/contact): your name, email address and message | To answer you | **Not stored by the app.** Forwarded by email to our mailbox the moment you send it, and kept there until your request is dealt with, at most {{CONTACT_MESSAGE_RETENTION, e.g. 2 years}} |
+| If you use the contact form: your IP address | To stop abuse: at most 5 messages per address per hour | **Held in memory for at most one hour**, never written to the database or the logs |
 | Database backups, containing all of the above | To recover from a failure | **7 days**, after which they are overwritten (section 5) |
 | Technical logs: internal record ids, error codes, error types and, for some errors, an error message and the code location where it happened. We do not write email addresses or anyone's data to them on purpose. A failed scan is logged with only the error type and where it happened, and our database is set not to include data values in its error messages | To run and fix the service | **30 days** |
 
@@ -75,6 +77,13 @@ code makes a changing request to Google.
 week so it can show what changed. You can turn it off on the History screen, and then no request
 reaches Google unless you start one. If nobody from your organisation opens the app for 90 days,
 weekly scans pause on their own, and they resume the next time someone opens it.
+
+**Contact form.** The form asks only for your name, email address and message, and you choose
+what to write. We use them only to answer you; the legal basis is our legitimate interest in
+answering questions about the service, or steps towards a contract you asked for (Art. 6(1)(f)
+and (b) GDPR). The message is sent by email (Amazon SES) to our mailbox and is not kept by the
+app. The form uses no tracking and no third-party captcha: a hidden field and a per-address limit
+keep spam out. Please don't send us employee lists or other personal data about your users.
 
 {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} **Change emails.** Off unless you switch them on, on the History screen. They go only to the
 administrator who switched them on, only when a weekly rescan finds seats that became dormant or
@@ -107,6 +116,8 @@ publish it only if it will be true}}
 |---|---|---|
 | Amazon Web Services ({{AWS_CONTRACTING_ENTITY — typically Amazon Web Services EMEA SARL for EEA accounts; confirm on the AWS agreement}}) | Hosting the app, its database, backups and logs | EU, Ireland (AWS region `eu-west-1`) |
 | Amazon Web Services (Amazon Bedrock) {{KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH}} | Writing the AI summary on the dashboard, from aggregate figures only | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message | EU, Ireland (eu-west-1) |
+| {{CONTACT_MAILBOX_PROVIDER — today Google (Gmail); see docs/legal/README.md before publishing}} | Our mailbox, where contact-form messages arrive and from which we reply | {{MAILBOX_LOCATION}} |
 | Amazon Web Services (Amazon SES) {{KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH}} | Sending change emails to an administrator who switched them on: their address, and counts and amounts only | EU, Ireland (eu-west-1) |
 | {{ANY_OTHER_SUBPROCESSOR, e.g. email for support, or delete this row}} | | |
 

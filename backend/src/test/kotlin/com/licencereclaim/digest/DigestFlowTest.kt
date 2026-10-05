@@ -1,5 +1,8 @@
 package com.licencereclaim.digest
 
+import com.licencereclaim.mail.MailSender
+import com.licencereclaim.mail.OutgoingEmail
+import com.licencereclaim.mail.MailSendFailed
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
@@ -42,7 +45,7 @@ import java.util.UUID
 /**
  * The change digest end to end with `digest.enabled=true`: real scans of the fixture domain,
  * the real orchestrator hook, outbox, sender, settings switch and unsubscribe pages. Only the
- * SES client is replaced, by a mock [MailSender] (which also keeps [DigestConfig] from building
+ * SES client is replaced, by a mock [MailSender] (which also keeps [com.licencereclaim.mail.MailConfig] from building
  * a real one).
  */
 @TestPropertySource(

@@ -24,6 +24,7 @@ export default defineConfig({
       '/support': 'http://localhost:8080',
       '/dpa': 'http://localhost:8080',
       '/impressum': 'http://localhost:8080',
+      '/contact': 'http://localhost:8080',
     },
   },
   test: {

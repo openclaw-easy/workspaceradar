@@ -54,8 +54,18 @@ Parameters:
       instance is REPLACED and the app points at the new one (README, "Restoring the database").
       Once set, keep it; clearing it later replaces the database with an empty one.
 
+  ContactForwardTo:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: >-
+      Mailbox that contact-form messages (/contact) are forwarded to. Empty keeps the form off
+      (the page renders; messages are refused as unavailable). Sent from contact@<DomainName>,
+      which must be a verified SES identity in this region (README, "Contact form").
+
 Conditions:
   FromSnapshot: !Not [!Equals [!Ref DatabaseSnapshotIdentifier, ""]]
+  ContactOn: !Not [!Equals [!Ref ContactForwardTo, ""]]
 
 Resources:
   # ---- network -------------------------------------------------------------------------
@@ -230,6 +240,20 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - { Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }
+      # Only with the contact form on: send as the product domain, to the one forwarding address
+      # (in the SES sandbox the recipient must be a verified identity too).
+      Policies: !If
+        - ContactOn
+        - - PolicyName: contact-form-ses
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: ses:SendEmail
+                  Resource:
+                    - !Sub "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${DomainName}"
+                    - !Sub "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${ContactForwardTo}"
+        - !Ref AWS::NoValue
 
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -256,6 +280,9 @@ Resources:
             - { Name: DB_URL, Value: !Sub "jdbc:postgresql://${Database.Endpoint.Address}:${Database.Endpoint.Port}/licencereclaim?sslmode=require&logServerErrorDetail=false" }
             - { Name: GOOGLE_REDIRECT_URI, Value: !Sub "https://${DomainName}/oauth2/callback" }
             - { Name: AWS_REGION, Value: !Ref AWS::Region }
+            - { Name: CONTACT_ENABLED, Value: !If [ContactOn, "true", "false"] }
+            - { Name: CONTACT_FROM, Value: !Sub "contact@${DomainName}" }
+            - { Name: CONTACT_FORWARD_TO, Value: !Ref ContactForwardTo }
           Secrets:
             - { Name: DB_USER, ValueFrom: !Sub "${DatabaseSecret}:username::" }
             - { Name: DB_PASSWORD, ValueFrom: !Sub "${DatabaseSecret}:password::" }

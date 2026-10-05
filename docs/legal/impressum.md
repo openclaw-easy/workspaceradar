@@ -16,7 +16,8 @@ Angaben gemäß § 5 DDG
 
 ## Kontakt
 
-E-Mail: {{CONTACT_EMAIL}}
+E-Mail: {{CONTACT_EMAIL}}\
+Kontaktformular: [workspaceradar.com/contact](/contact)
 
 ## Umsatzsteuer
 

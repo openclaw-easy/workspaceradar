@@ -65,6 +65,7 @@ describe("the static landing copy in index.html", () => {
       ["/terms", "Terms of service"],
       ["/support", "Support"],
       ["/impressum", "Impressum"],
+      ["/contact", "Contact"],
     ]);
     expect(links(staticLanding())).toEqual(links(container));
   });

@@ -99,13 +99,13 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("Spring annotation in a pure engine").isEmpty()
     }
 
-    /** Change digests (docs/superpowers/specs/2026-09-28-change-digest-email-design.md): SES is
-     *  reached only through [com.licencereclaim.digest.MailSender], so nothing else can send email. */
+    /** Email (the change digest and the contact form): SES is reached only through
+     *  [com.licencereclaim.mail.MailSender], so nothing else can send email. */
     @Test
-    fun `only the digest package may use the SES SDK`() {
+    fun `only the mail package may use the SES SDK`() {
         val offenders = mainSources.filter { f ->
             f.readText().contains("software.amazon.awssdk.services.sesv2") &&
-                !f.path.replace('\\', '/').contains("/com/licencereclaim/digest/")
+                !f.path.replace('\\', '/').contains("/com/licencereclaim/mail/")
         }
         assertThat(offenders.map { it.path }).isEmpty()
         assertThat(mainSources.filter { it.readText().contains("software.amazon.awssdk.services.sesv2") }).isNotEmpty()

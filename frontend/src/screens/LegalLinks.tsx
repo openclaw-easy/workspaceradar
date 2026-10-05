@@ -14,6 +14,8 @@ const LEGAL_LINKS = [
   // German law (§ 5 DDG) wants the Impressum reachable from every page under a name people
   // recognise; "Impressum" is that name, so it is not translated.
   { href: "/impressum", label: "Impressum" },
+  // The contact form (backend, /contact): § 5 DDG's second contact channel besides email.
+  { href: "/contact", label: "Contact" },
 ] as const;
 
 function LegalLinks() {

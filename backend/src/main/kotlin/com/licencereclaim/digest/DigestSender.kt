@@ -1,5 +1,7 @@
 package com.licencereclaim.digest
 
+import com.licencereclaim.mail.MailSender
+import com.licencereclaim.mail.MailSendFailed
 import com.licencereclaim.persistence.DigestOutboxRepository
 import com.licencereclaim.persistence.DigestOutboxRow
 import com.licencereclaim.persistence.TenantRepository

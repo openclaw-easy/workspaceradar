@@ -12,6 +12,8 @@
 # zones). Without them the account's default VPC and its subnets are used.
 # Optional: DB_SNAPSHOT_ID rebuilds the database from that snapshot, REPLACING the instance
 # (README, "Restoring the database"). Left unset, the stack keeps whatever it had.
+# Optional: CONTACT_FORWARD_TO, the mailbox contact-form messages go to (README, "Contact form").
+# Left unset, the stack keeps whatever it had (off on a first create).
 # Refuses a working tree with uncommitted changes unless ALLOW_DIRTY=1.
 #
 # Needs the bootstrap stack (bootstrap.yaml) first: it owns the image repository and the role
@@ -83,6 +85,11 @@ if [[ -n "${DB_SNAPSHOT_ID:-}" ]]; then
   SNAPSHOT_OVERRIDE=(DatabaseSnapshotIdentifier="$DB_SNAPSHOT_ID")
 fi
 
+CONTACT_OVERRIDE=()
+if [[ -n "${CONTACT_FORWARD_TO:-}" ]]; then
+  CONTACT_OVERRIDE=(ContactForwardTo="$CONTACT_FORWARD_TO")
+fi
+
 deploy_stack() { # <database deletion protection: true|false>
   # --role-arn: the stack remembers it, so the Deploy workflow's updates run as the same role.
   "${AWS[@]}" cloudformation deploy \
@@ -102,7 +109,8 @@ deploy_stack() { # <database deletion protection: true|false>
       AlarmEmail="$ALARM_EMAIL" \
       PermissionsBoundaryArn="$ROLE_BOUNDARY" \
       DatabaseDeletionProtection="$1" \
-      ${SNAPSHOT_OVERRIDE[@]+"${SNAPSHOT_OVERRIDE[@]}"}
+      ${SNAPSHOT_OVERRIDE[@]+"${SNAPSHOT_OVERRIDE[@]}"} \
+      ${CONTACT_OVERRIDE[@]+"${CONTACT_OVERRIDE[@]}"}
 }
 
 if [[ "$FIRST_CREATE" == true ]]; then

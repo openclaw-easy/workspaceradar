@@ -283,6 +283,36 @@ aws --profile P --region eu-west-1 rds delete-db-snapshot --db-snapshot-identifi
 - **A deploy interrupts running scans after a 60-second grace** (`scan.shutdown-grace`). They are marked abandoned at
   once, so the admin's next visit starts a fresh scan (`ScanOrchestrator.failUnfinishedScansOnShutdown`).
 
+## Contact form
+
+`/contact` (the Impressum's second contact channel instead of a phone number) forwards each message
+by email via SES and stores nothing. It is **off** until `ContactForwardTo` is set. To switch it on:
+
+1. **Verify the sending domain in SES, in `eu-west-1`** (once). Messages go from
+   `contact@<DomainName>`. The hosted zone for `workspaceradar.com` already exists in Route 53, so
+   Easy DKIM's three CNAME records can go straight into it:
+   ```sh
+   aws sesv2 create-email-identity --region eu-west-1 --email-identity workspaceradar.com \
+     --query 'DkimAttributes.Tokens' --output text
+   # for each token T, add a CNAME  T._domainkey.workspaceradar.com -> T.dkim.amazonses.com
+   aws sesv2 get-email-identity --region eu-west-1 --email-identity workspaceradar.com \
+     --query VerifiedForSendingStatus    # true once DNS has propagated
+   ```
+2. **The recipient.** The account's SES is in the **sandbox** (checked 2026-10-05), which can only
+   send *to* verified addresses. The forwarding mailbox is already a verified identity in
+   `eu-west-1`, and the form only ever sends to it, so no production-access request is needed.
+   The sandbox limit is 200 emails a day; the app caps the form at 50 a day and 5 per address an
+   hour. A different mailbox must first be verified: `aws sesv2 create-email-identity
+   --email-identity <address>`, then click the link SES sends.
+3. **Deploy** with `CONTACT_FORWARD_TO=<mailbox> ./deploy.sh <profile>`. The parameter is `NoEcho`,
+   and the stack keeps it, so releases leave it on. The task role gets `ses:SendEmail` on the
+   domain and that address only.
+4. **Check:** send a message through `https://<DomainName>/contact` and confirm it arrives with
+   Reply-To set to the address you entered.
+
+The mailbox is a privacy-policy matter as well as a setting: see `docs/legal/README.md`, "The contact
+form".
+
 ## Turning on AI insights or change emails later
 
 Both are off (`AI_ENABLED`, `DIGEST_ENABLED`). The task role is empty until then. To turn them on,

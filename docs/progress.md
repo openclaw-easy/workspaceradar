@@ -7,6 +7,25 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ## 2026-10-05: the domain is registered, and the product is WorkspaceRadar
 
+- **Contact form at `/contact`** (owner's request: forward to their Gmail). It's the § 5 DDG second
+  contact channel, so the Impressum needs no phone.
+  - Server-rendered like the legal pages, so it works without JavaScript. Linked from the
+    Impressum, the support page and every footer.
+  - Each message is forwarded via SES to `contact.forward-to` (a deploy setting, never
+    committed), from `contact@<domain>`, with Reply-To set to the visitor. **Nothing is stored.**
+  - Spam: a honeypot field, 5 messages per address per hour and 50 per day, in memory. No
+    third-party captcha. Cross-site posts are refused, and no session is created.
+  - Nothing personal is logged. Spring's request loggers are now pinned at INFO, because at TRACE
+    they printed form fields; `ContactFormTest` caught it.
+  - The mail code moved from `digest` to a shared `mail` package (`MailConfig`; ArchitectureTest
+    now guards `mail`). Emails can name their own sender and a Reply-To.
+  - Infra: the `ContactForwardTo` parameter (NoEcho). When set, the task role gets
+    `ses:SendEmail` on the domain and that address only. Runbook: `infra/aws/README.md`,
+    "Contact form". SES is in the sandbox, but the owner's Gmail is already a verified identity
+    in eu-west-1, so that's fine for this use.
+  - Privacy policy §4/§6, DATA-INVENTORY and the legal README are updated.
+  - **Open:** free Gmail has no Art. 28 DPA. Use a business mailbox later or get a lawyer's view.
+    Also decide how long messages are kept.
 - **No phone number on the Impressum** (owner's request). The empty `{{CONTACT_PHONE}}` line and
   key are gone; no number had ever been filled in. Open item: § 5 DDG wants a second fast contact
   channel besides email, and a contact form satisfies it (CJEU C-298/07). Add one before going

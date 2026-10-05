@@ -78,6 +78,24 @@ business customer needs one, because the app processes their employees' data on 
 9. **Notice periods**, breach-notice hours and audit terms in the DPA.
 10. **Product name**: the pages say `{{PRODUCT_NAME}}` throughout.
 
+## The contact form (added 2026-10-05)
+
+`/contact` replaces a phone number on the Impressum (§ 5 DDG second contact channel; CJEU C-298/07).
+Messages are **not stored** by the app. Each one is forwarded via Amazon SES (eu-west-1) to the
+operator's mailbox, set by the deploy setting `CONTACT_FORWARD_TO`, never committed. The visitor's IP
+address is held in memory for at most an hour for rate limiting. Before publishing, decide:
+
+- **The mailbox provider (`{{CONTACT_MAILBOX_PROVIDER}}`, `{{MAILBOX_LOCATION}}`).** The owner asked
+  for forwarding to a **free Gmail account**. Free Gmail comes with **no Art. 28 GDPR data processing
+  agreement** (Google offers one only with paid Google Workspace), and German data protection
+  authorities tend to view processing other people's data in a consumer mailbox critically. Options:
+  a business mailbox with a DPA (Google Workspace, or an EU provider), then change
+  `CONTACT_FORWARD_TO`; or keep Gmail and have a lawyer confirm it is acceptable. Either way, name the
+  provider and its data location in privacy policy §6.
+- **How long contact messages stay in the mailbox (`{{CONTACT_MESSAGE_RETENTION}}`).**
+- **The legal basis** stated in privacy policy §4 (Art. 6(1)(f), and (b) for pre-contract
+  questions): a lawyer should confirm it.
+
 ## Legal choices a lawyer must confirm (pre-launch audit, 2026-10-02)
 
 The audit found places where the drafts were inconsistent or incomplete. Where the fix was a

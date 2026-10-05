@@ -1,5 +1,6 @@
 package com.licencereclaim.digest
 
+import com.licencereclaim.mail.OutgoingEmail
 import com.licencereclaim.money.MoneyText
 import com.licencereclaim.savings.SavingsLabels
 import java.time.LocalDate

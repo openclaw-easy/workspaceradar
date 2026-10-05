@@ -83,6 +83,13 @@ management:
 logging:
   level:
     org.springframework.web.client.DefaultRestClient: INFO
+    # At DEBUG/TRACE these print every controller argument and every response body: a contact-form
+    # visitor's name, address and message, or a seat list. Pinned, so raising the root level to
+    # debug something can't put personal data in the logs (ContactFormTest checks at TRACE).
+    org.springframework.web.method.HandlerMethod: INFO
+    org.springframework.web.method.support: INFO
+    org.springframework.web.servlet.mvc.method.annotation: INFO
+    org.springframework.web.servlet.DispatcherServlet: INFO
 
 licencereclaim:
   token-key: ${LR_TOKEN_KEY:}
@@ -103,10 +110,19 @@ ai:
 
 # Change digest email (docs/superpowers/specs/2026-09-28-change-digest-email-design.md). Off by
 # default: nothing is queued, no SES client is created, and the switch is not offered. When on,
-# AWS_REGION must be eu-west-1 and the three settings below must be set (DigestConfig refuses
+# AWS_REGION must be eu-west-1 and the three settings below must be set (MailConfig refuses
 # otherwise). The sender address must be verified in SES first.
 digest:
   enabled: ${DIGEST_ENABLED:false}
   from: ${DIGEST_FROM:}
   app-base-url: ${APP_BASE_URL:}
   unsubscribe-key: ${DIGEST_UNSUBSCRIBE_KEY:}
+
+# Public contact form at /contact (§ 5 DDG's second contact channel; no phone on the Impressum).
+# Off by default: the page renders, but a message is refused as unavailable. When on, AWS_REGION
+# must be eu-west-1, `from` must be a verified SES identity, and `forward-to` is the operator's
+# mailbox (a deploy setting; never commit it). Messages are forwarded, never stored.
+contact:
+  enabled: ${CONTACT_ENABLED:false}
+  from: ${CONTACT_FROM:}
+  forward-to: ${CONTACT_FORWARD_TO:}

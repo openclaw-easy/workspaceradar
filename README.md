@@ -59,7 +59,7 @@ Run the test suite (backend, from `backend/`):
 ./gradlew test jacocoTestCoverageVerification
 ```
 
-756 tests (2026-10-04, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
+769 tests (2026-10-05, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
 minimum by `jacocoTestCoverageVerification` (wired into `./gradlew check`). Needs Docker — `PostgresTestBase`
 starts a `postgres:16-alpine` Testcontainer per JVM run, independent of the `docker-compose.yml`
 instance used for `bootRun` above; both can run at once since Testcontainers picks its own port.

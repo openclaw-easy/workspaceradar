@@ -166,6 +166,15 @@ collected (Rule 4).
 
 ## 4. Who it goes to
 
+- **Contact form (`/contact`, `ContactController`, added 2026-10-05).** Name, email address and
+  message are **not stored**. They are forwarded at once via Amazon SES (eu-west-1) to the
+  operator's mailbox (`contact.forward-to`, a deploy setting), with Reply-To set to the visitor.
+  The visitor's IP address is held in memory by `ContactRateLimiter` for at most one hour and is
+  never written to the database or the logs. Nothing about the message is logged; a failure is
+  logged by type only. Spring's request loggers are pinned at INFO in `application.yml`, so even
+  a raised log level can't print form fields (`ContactFormTest` checks at TRACE). **Open:** the
+  mailbox is a free Gmail account, which has no Art. 28 DPA (`docs/legal/README.md`).
+
 - **Amazon Web Services, `eu-west-1`: hosting.** The database, the app container, logs and
   secrets (§2.1). This is the one sub-processor that holds everything.
 - **Google.** Only the read calls in §1, made with the tenant's own OAuth token. Google is the

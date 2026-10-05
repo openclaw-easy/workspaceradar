@@ -1,4 +1,4 @@
-package com.licencereclaim.digest
+package com.licencereclaim.mail
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowable
@@ -76,5 +76,32 @@ class SesMailSenderTest {
 
         assertThat(thrown).isInstanceOf(MailSendFailed::class.java).hasNoCause()
         assertThat(thrown.message).isEqualTo("SES client SdkClientException")
+    }
+
+    /** The contact form sends from its own address, and replies go to the visitor. */
+    @Test
+    fun `an email can name its own sender and a reply-to address`() {
+        val client = mock<SesV2Client> {
+            on { sendEmail(any<SendEmailRequest>()) } doReturn SendEmailResponse.builder().messageId("m-2").build()
+        }
+        SesMailSender(client, "changes@app.test").send(
+            OutgoingEmail("owner@example.test", "s", "t", "<p>h</p>", emptyMap(), from = "contact@app.test", replyTo = "visitor@example.org"),
+        )
+
+        val request = argumentCaptor<SendEmailRequest>().also { verify(client).sendEmail(it.capture()) }.firstValue
+        assertThat(request.fromEmailAddress()).isEqualTo("contact@app.test")
+        assertThat(request.replyToAddresses()).containsExactly("visitor@example.org")
+    }
+
+    @Test
+    fun `without its own sender an email goes from the default, with no reply-to`() {
+        val client = mock<SesV2Client> {
+            on { sendEmail(any<SendEmailRequest>()) } doReturn SendEmailResponse.builder().messageId("m-3").build()
+        }
+        SesMailSender(client, "changes@app.test").send(email)
+
+        val request = argumentCaptor<SendEmailRequest>().also { verify(client).sendEmail(it.capture()) }.firstValue
+        assertThat(request.fromEmailAddress()).isEqualTo("changes@app.test")
+        assertThat(request.replyToAddresses()).isEmpty()
     }
 }

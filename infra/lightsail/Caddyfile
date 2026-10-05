@@ -1,0 +1,13 @@
+# HTTPS with certificates from Let's Encrypt, renewed automatically. HTTP redirects to HTTPS.
+# No access log: Caddy writes none unless asked, so visitors' IP addresses aren't recorded.
+{$DOMAIN_NAME} {
+	encode gzip
+	# Spring trusts X-Forwarded-* from private addresses (server.forward-headers-strategy=native),
+	# which the Docker network is, so the app sees the visitor's address and https.
+	reverse_proxy app:8080
+}
+
+# The second domain only redirects, path kept, so search engines see one site.
+{$REDIRECT_DOMAIN_NAME} {
+	redir https://{$DOMAIN_NAME}{uri} permanent
+}

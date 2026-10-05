@@ -1,0 +1,66 @@
+# WorkspaceRadar on one Lightsail instance (eu-west-1): the app, its Postgres and Caddy for HTTPS.
+# Replaced the ECS + RDS + ALB stack on 2026-10-05 to cut the bill from ~€45–50 to ~€12 a month
+# (infra/lightsail/README.md). Secrets come from /opt/workspaceradar/.env (chmod 600, never in git).
+name: workspaceradar
+
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: licencereclaim
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d licencereclaim"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 384m
+    logging: &logging
+      driver: json-file
+      # Bounded by size, well inside the 30 days the privacy policy states for technical logs.
+      options: { max-size: "10m", max-file: "5" }
+
+  app:
+    image: ${APP_IMAGE}
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      # logServerErrorDetail=false: PgJDBC keeps Postgres's DETAIL text (which can repeat stored
+      # values such as an email) out of exception messages, so it never reaches a log.
+      DB_URL: jdbc:postgresql://db:5432/licencereclaim?logServerErrorDetail=false
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      LR_TOKEN_KEY: ${LR_TOKEN_KEY}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_REDIRECT_URI: https://${DOMAIN_NAME}/oauth2/callback
+      AWS_REGION: eu-west-1
+      CONTACT_ENABLED: ${CONTACT_ENABLED:-false}
+      CONTACT_FROM: contact@${DOMAIN_NAME}
+      CONTACT_FORWARD_TO: ${CONTACT_FORWARD_TO:-}
+    # The JVM sizes its heap from this limit (MaxRAMPercentage=65 in the image).
+    mem_limit: 1100m
+    logging: *logging
+
+  caddy:
+    image: public.ecr.aws/docker/library/caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME}
+      REDIRECT_DOMAIN_NAME: ${REDIRECT_DOMAIN_NAME}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 128m
+    logging: *logging
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

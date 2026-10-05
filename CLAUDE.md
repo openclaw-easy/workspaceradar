@@ -12,8 +12,9 @@
 > with other products). **Live since 2026-10-05 at https://workspaceradar.com**, on one Lightsail
 > instance in eu-west-1 (`infra/lightsail/`, ~€15/month with the domains). The ECS/RDS stack in `infra/aws/`
 > was deleted the same day for cost, and is kept only as a template for later. Domain registered 2026-10-05: `workspaceradar.com`, plus
-> `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are final since 2026-10-05 (every placeholder filled, conservative defaults; not lawyer-reviewed, `docs/legal/README.md`). Not done: **no live Google OAuth round trip has
-> ever run**, and list prices are seeded for only three SKUs in EUR, at Google's
+> `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are final since 2026-10-05 (every placeholder filled, conservative defaults; not lawyer-reviewed, `docs/legal/README.md`). **First live Google OAuth round trip: 2026-10-05**, on the owner's own Workspace domain
+> (connect, directory, licensing and Reports all reached; the scan then stopped correctly on "no usage data",
+> since the domain was one day old). Not done: a completed live scan, and list prices are seeded for only three SKUs in EUR, at Google's
 > annual-commitment rates (confirmed 2026-10-02; no flexible rate seeded yet, §9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
 > listing copy and security page were "drafted in prior work" — **they never existed** and were

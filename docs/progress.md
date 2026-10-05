@@ -5,6 +5,22 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (evening, last): the first live Google connect
+
+The owner connected `admin@workspaceradar.com`. The first attempt, with a personal Gmail, was
+refused as designed ("not a Google Workspace account"). Then, against real Google APIs for the
+first time:
+- tenant and OAuth credential stored;
+- `users.list`, `licenseAssignments.listForProduct` and `userUsageReport.get` all answered, and
+  each response was recorded as evidence (2 + 2 + 12 rows over two scans);
+- 1 seat, holding Business Starter (`1010020027`).
+
+Both scans then **failed correctly** with `NoUsageDataException` ("no usage data between
+2026-09-28 and 2026-10-03"): the domain was created that day, and Reports lags 2–4 days. The
+dashboard said so instead of guessing (Rule 2). **Next:** rescan around 2026-10-09, when the
+2026-10-05 report should exist; then the demo video. Optional: one or two unused trial users, so
+the demo shows a dormant seat with a figure (remove them before billing on 19 Oct).
+
 ## 2026-10-05 (night, later): legal pages final, branding verified, Google Workspace on the domain
 
 - **Legal pages final** (`9fe5f35`): every placeholder filled with the owner's answers (AI summary

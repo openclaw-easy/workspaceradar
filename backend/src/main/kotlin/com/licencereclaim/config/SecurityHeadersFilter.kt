@@ -14,7 +14,8 @@ import org.springframework.web.filter.OncePerRequestFilter
  *  - `script-src` allows the one inline script by hash, never `'unsafe-inline'`.
  *    `SecurityHeadersTest` fails if that script changes and [INLINE_SCRIPT_HASH] does not.
  *  - `style-src` needs `'unsafe-inline'`: Emotion (MUI) injects its styles at runtime.
- *  - Fonts are self-hosted and every API call is same-origin, so nothing else is allowed.
+ *  - Fonts are self-hosted and every API call is same-origin. The one exception is Google
+ *    Analytics ([GA_SCRIPT], [GA_BEACONS]), loaded by the start page only after consent.
  * Sign-in leaves through a top-level redirect to Google, which a CSP does not govern.
  */
 @Component
@@ -38,13 +39,22 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
         /** `document.documentElement.classList.add("js");` in frontend/index.html. */
         const val INLINE_SCRIPT_HASH = "'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='"
 
+        /**
+         * Google Analytics, which the start page loads only after the visitor accepts the consent
+         * banner (frontend/src/lib/analytics.ts). Google's documented hosts for GA4 with Google
+         * signals off: the script from googletagmanager.com, the measurement hits to
+         * google-analytics.com (EU: region1.) and analytics.google.com. Nothing else.
+         */
+        const val GA_SCRIPT = "https://www.googletagmanager.com"
+        const val GA_BEACONS = "https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com"
+
         val CSP = listOf(
             "default-src 'self'",
-            "script-src 'self' $INLINE_SCRIPT_HASH",
+            "script-src 'self' $INLINE_SCRIPT_HASH $GA_SCRIPT",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data:",
+            "img-src 'self' data: $GA_BEACONS",
             "font-src 'self'",
-            "connect-src 'self'",
+            "connect-src 'self' $GA_BEACONS",
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",

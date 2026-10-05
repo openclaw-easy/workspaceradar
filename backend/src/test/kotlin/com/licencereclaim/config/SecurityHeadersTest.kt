@@ -44,6 +44,24 @@ class SecurityHeadersTest : ApiTestBase() {
         assertThat(csp.substringAfter("script-src").substringBefore(";")).doesNotContain("'unsafe-inline'")
     }
 
+    /**
+     * The only other origins the page may talk to are Google Analytics', which the start page
+     * loads after consent. A new third-party host has to be added here on purpose.
+     */
+    @Test
+    fun `the only third-party hosts in the CSP are Google Analytics'`() {
+        val csp = headersOf("/api/v1/session").getHeader("Content-Security-Policy")!!
+        val hosts = Regex("""https://[^\s;]+""").findAll(csp).map { it.value }.toSet()
+
+        assertThat(hosts).containsExactlyInAnyOrder(
+            "https://www.googletagmanager.com",
+            "https://*.google-analytics.com",
+            "https://*.analytics.google.com",
+            "https://*.googletagmanager.com",
+        )
+        assertThat(csp.substringAfter("font-src").substringBefore(";").trim()).isEqualTo("'self'")
+    }
+
     /** Seat lists, CSVs and the PDF name employees: never kept in a browser or proxy cache. */
     @Test
     fun `API responses are never cached, the page is left to its own caching`() {

@@ -110,13 +110,13 @@ taken.
 | Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting the app, its database, backups and logs | EU, Ireland (AWS region `eu-west-1`) |
 | Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message | EU, Ireland (eu-west-1) |
 | Google Ireland Limited (Google Workspace, under Google's Cloud Data Processing Addendum) | Our mailbox, where contact-form messages and emails to us arrive and from which we reply | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
-| Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps, from our server, with no personal data (see "Visit statistics" below) | Received at Google's EU endpoint; Google may process it outside the EU, including the USA |
+| Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps from our server, with no personal data; and, only if you accept the cookie banner on the start page, measuring how visitors use that page (see "Visit statistics" below) | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 
 We contact Google only to make the read requests in section 3, using your domain's own
 permission, and to send the visit statistics below. We do not sell data. We do not use it for
-advertising. We do not load analytics or tracking scripts in your browser, and our fonts and icons
-are served from our own site, so opening the app makes your browser contact no other company. The
-CSV files you export are downloaded by you and sent to no one else.
+advertising. Our fonts and icons are served from our own site. Unless you accept Google Analytics
+on the start page (below), opening our pages makes your browser contact no other company, and
+inside the app it never does. The CSV files you export are downloaded by you and sent to no one else.
 
 **Visit statistics.** To see how many people find us and how many get to a savings number, our
 server (not your browser) tells Google Analytics when one of these steps happens: the start page
@@ -129,13 +129,27 @@ to each other or to you. No cookie is set and nothing is stored in your browser.
 this relates to an identifiable person, it is not personal data; we describe it here so that you
 know about it. Search engines and automated tools are not counted.
 
+**Google Analytics on the start page, only with your consent.** When you first open our start
+page, a banner asks whether we may use Google Analytics. Only if you click **Accept** does your
+browser load Google's analytics script, which sets two cookies (`_ga` and `_ga_<id>`, kept for 90
+days) and sends Google information about your visit to that page: the pages and links of it you
+use, your browser and device type, your approximate location derived from your IP address, and
+where you came from. Google Analytics 4 does not store IP addresses. Google signals and ad
+personalisation are switched off, and the data is kept for 2 months. It runs only on the start
+page, never inside the app after you connect. If you click **Decline** or ignore the banner,
+nothing is loaded and no cookie is set. The legal basis is your consent (Art. 6(1)(a) GDPR and
+§ 25(1) TDDDG). You can withdraw it at any time with **Cookie settings** at the bottom of the start
+page; we then stop the measurement and delete the cookies. Your choice itself is remembered in
+your browser's local storage (`wr-analytics-consent`), which is strictly necessary to respect it.
+
 ## 7. Cookies
 
 The app sets **one cookie**, `__Host-SESSION`, which keeps you signed in. It is strictly
 necessary and contains only a random identifier. The sign-in it refers to ends when you sign
 out, after 30 minutes without activity, or 12 hours after you signed in, whichever comes first;
-your browser deletes the cookie itself when you close it. There are no analytics, advertising or
-third-party cookies.
+your browser deletes the cookie itself when you close it. There are no advertising cookies. Only
+if you accept Google Analytics on the start page are its two cookies, `_ga` and `_ga_<id>`, set
+(section 6); without that consent there are no analytics or third-party cookies.
 
 ## 8. Security
 

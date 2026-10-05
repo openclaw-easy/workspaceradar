@@ -51,6 +51,7 @@ import {
   CardContent,
   Container,
   Grid,
+  Link,
   List,
   ListItem,
   ListItemIcon,
@@ -60,6 +61,8 @@ import {
 } from "@mui/material";
 import { useState, type ReactNode } from "react";
 import LegalLinks from "./LegalLinks";
+import ConsentBanner from "./ConsentBanner";
+import { analyticsAllowedHere } from "../lib/analytics";
 
 const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <InsightsRoundedIcon />, text: "Idle seats judged by real Workspace activity, not last sign-in" },
@@ -123,6 +126,7 @@ function takeConnectError(): string | null {
 
 function Connect(): ReactNode {
   const [connectError] = useState(takeConnectError);
+  const [consentReopen, setConsentReopen] = useState(0);
   // An unrecognised reason still means the connect failed: say so rather than nothing.
   const errorNotice = connectError === null ? null : (CONNECT_ERRORS[connectError] ?? CONNECT_ERRORS.failed);
 
@@ -322,7 +326,13 @@ function Connect(): ReactNode {
           ))}
         </Box>
         <LegalLinks />
+        {analyticsAllowedHere() && (
+          <Link component="button" type="button" variant="body2" color="text.secondary" underline="hover" onClick={() => setConsentReopen((n) => n + 1)} sx={{ mb: 3 }}>
+            Cookie settings
+          </Link>
+        )}
       </Container>
+      <ConsentBanner reopen={consentReopen} />
     </Box>
   );
 }

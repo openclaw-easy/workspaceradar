@@ -232,7 +232,13 @@ collected (Rule 4).
     (`region1.google-analytics.com`, `analytics/Ga4FunnelAnalytics.kt`), off unless configured:
     the server sends funnel step names, a source bucket and an error code, built from an
     allow-list (`analytics/Ga4Payload.kt`) with a fresh random client id per event, and no IP,
-    user agent, email, domain, tenant or scan id (`Ga4PayloadTest`). (`http://evil.example` appears in `api/Csv.kt`, but only in a comment illustrating a
+    user agent, email, domain, tenant or scan id (`Ga4PayloadTest`).
+  - Also since 2026-10-05, the signed-out start page (Connect) loads Google Analytics
+    (`gtag.js`, measurement id G-XXXXXXXXXX) **only after the visitor accepts the consent
+    banner** (`frontend/src/screens/ConsentBanner.tsx`, `src/lib/analytics.ts`), and only on
+    workspaceradar.com in a production build. Google signals and ad personalisation off; cookie
+    lifetime 90 days; withdrawal deletes `_ga`/`_ga_*`. Never inside the signed-in app. The CSP
+    admits Google's GA4 hosts and no other third party (`SecurityHeadersTest`). (`http://evil.example` appears in `api/Csv.kt`, but only in a comment illustrating a
     CSV-injection payload, not in a request.) The only exports are the
   admin's own CSV downloads (`api/ExportController.kt`, and the renewal plan in
   `api/RenewalPlanController.kt` on `growth-features`).

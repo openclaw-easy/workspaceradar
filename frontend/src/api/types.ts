@@ -662,3 +662,30 @@ export interface ForwardingEventDto {
   destinationDomain: string;
   turnedOnAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// EditionFitDto.kt (feature 15)
+// ---------------------------------------------------------------------------
+
+export type BusinessEdition = "STARTER" | "STANDARD" | "PLUS";
+export type EditionCaveat = "NO_MEET_RECORDING" | "MEETINGS_OVER_100" | "MEETINGS_OVER_150" | "NO_NOISE_CANCELLATION";
+
+/** `GET /api/v1/scans/{id}/edition-fit`: is the whole domain on a bigger edition than it needs?
+ *  Unknown storage or Vault is NOT_JUDGED, never a fit. */
+export interface EditionFitDto {
+  jobId: string;
+  state: "RECOMMENDED" | "FITS_CURRENT" | "NOT_JUDGED" | "NOT_APPLICABLE" | "PENDING" | "NOT_RECORDED";
+  reason: string | null;
+  current: BusinessEdition | null;
+  target: BusinessEdition | null;
+  seats: number;
+  usedMb: number | null;
+  targetPoolMb: number | null;
+  storageReportDate: string | null;
+  vaultUsed: boolean | null;
+  monthlySaving: Money | null;
+  provenance: PriceProvenance | null;
+  realisation: BankedRealisation;
+  renewalDate: string | null;
+  caveats: EditionCaveat[];
+}

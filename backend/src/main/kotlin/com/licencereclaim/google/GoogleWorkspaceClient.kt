@@ -34,4 +34,13 @@ interface GoogleWorkspaceClient {
      */
     fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
         ForwardingActivity.unavailable(start, end, "NOT_SUPPORTED")
+
+    /** The domain's pooled storage on [date] (feature 15). Optional: unknown is never zero. */
+    fun getCustomerStorage(date: LocalDate): CustomerStorage = CustomerStorage(false, null, null, null, "NOT_SUPPORTED")
+
+    /**
+     * Whether anyone used Google Vault in [start]..[end] (feature 15: Vault is a Business Plus
+     * feature). Null when it could not be checked -- never read as "no".
+     */
+    fun hasVaultActivity(start: Instant, end: Instant): Boolean? = null
 }

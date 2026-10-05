@@ -25,5 +25,6 @@ class EngineConfig {
     @Bean fun bankedSavingsCalculator(calendar: BusinessCalendar) = com.licencereclaim.history.BankedSavingsCalculator(calendar.zone)
     @Bean fun renewalPlanner(savings: SavingsEngine) = com.licencereclaim.renewal.RenewalPlanner(savings)
     @Bean fun unassignedSeatsCalculator() = com.licencereclaim.savings.UnassignedSeatsCalculator()
+    @Bean fun editionFitEngine() = com.licencereclaim.savings.EditionFitEngine()
     @Bean fun hygieneEngine() = com.licencereclaim.hygiene.HygieneEngine()
 }

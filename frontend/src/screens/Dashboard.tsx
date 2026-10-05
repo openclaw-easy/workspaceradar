@@ -48,6 +48,7 @@ import Reconciliation from "./Reconciliation";
 import RenewalPlan from "./RenewalPlan";
 import SavingsHero from "./SavingsHero";
 import UnassignedSeatsCard from "./UnassignedSeatsCard";
+import EditionFitCard from "./EditionFitCard";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
@@ -292,6 +293,8 @@ function Dashboard({
       )}
       {/* Licences on the invoice that sit on no one: a separate figure, never added to the idle seats. */}
       {(status === "COMPLETE" || status === "PARTIAL") && <UnassignedSeatsCard onOpenSettings={onDeclarePlan} />}
+      {/* A whole-domain edition change: its own figure, never added to the idle seats. */}
+      {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && <EditionFitCard jobId={jobId} />}
       {savings !== null && (
         <Typography variant="h3" component="h2" sx={{ mt: 1, mb: 1.5 }}>
           How we got this figure

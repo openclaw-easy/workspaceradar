@@ -70,6 +70,7 @@ class ReportHtmlTest {
         unpricedSeats: Int = 0,
         banked: BankedSavings? = null,
         unassigned: UnassignedSeats? = null,
+        editionFit: com.licencereclaim.savings.EditionFit? = null,
     ) = ReportFacts(
         primaryDomain = domain,
         generatedOn = LocalDate.of(2026, 9, 28),
@@ -87,6 +88,7 @@ class ReportHtmlTest {
         banked = banked,
         bankedSince = LocalDate.of(2026, 8, 1),
         unassigned = unassigned,
+        editionFit = editionFit,
     )
 
     private fun banked(
@@ -156,6 +158,30 @@ class ReportHtmlTest {
     fun `on a flexible plan unassigned seats are said to cost nothing`() {
         val t = text(render(facts(unassigned = unassigned(UnassignedRealisation.NOT_BILLED, monthly = null))))
         assertThat(t).contains("Paid but unassigned: 4 seats are assigned to no one. On the Flexible plan Google bills per user, so they cost nothing.")
+    }
+
+    private fun editionFit(state: com.licencereclaim.savings.EditionFitState = com.licencereclaim.savings.EditionFitState.RECOMMENDED) =
+        com.licencereclaim.savings.EditionFit(
+            state = state, reason = null, current = com.licencereclaim.savings.BusinessEdition.STANDARD,
+            target = com.licencereclaim.savings.BusinessEdition.STARTER, seats = 40, usedMb = 163_840, targetPoolMb = 1_228_800,
+            vaultUsed = false, monthlySavingMinor = 27_200, provenance = PriceProvenance.LIST_PRICE_ESTIMATE,
+            realisation = com.licencereclaim.history.BankedRealisation.AT_RENEWAL,
+            caveats = listOf(com.licencereclaim.savings.EditionCaveat.NO_MEET_RECORDING, com.licencereclaim.savings.EditionCaveat.MEETINGS_OVER_100),
+        )
+
+    @Test
+    fun `a recommended edition change is one sentence with its saving, renewal and what to check`() {
+        val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2027, 3, 31)), editionFit = editionFit())))
+        assertThat(t).contains(
+            "Edition: all 40 seats are on Business Standard, and the domain's storage fits Business Starter. " +
+                "Moving the whole domain would save 272.00 EUR a month at your renewal on 31 March 2027. " +
+                "Check first that nobody records Meet calls or runs meetings of more than 100 people.",
+        )
+    }
+
+    @Test
+    fun `an edition that fits is not mentioned`() {
+        assertThat(text(render(facts(editionFit = editionFit(com.licencereclaim.savings.EditionFitState.FITS_CURRENT))))).doesNotContain("Edition:")
     }
 
     @Test

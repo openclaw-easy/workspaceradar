@@ -251,6 +251,51 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    override fun getCustomerStorage(date: LocalDate): CustomerStorage {
+        val url = "$adminBaseUrl/admin/reports/v1/usage/dates/$date?parameters=${queryValue(STORAGE_PARAMETERS)}"
+        return try {
+            val body = when (val r = fetchOptional("reports", "customerUsageReports.get accounts", requestParamsOf("date" to date.toString()), url)) {
+                is Optional.Unavailable -> return CustomerStorage(false, date, null, null, r.reason)
+                is Optional.Body -> r.body
+            }
+            val root = json.readTree(body)
+            val params = root["usageReports"]?.firstOrNull()?.get("parameters")
+                ?: return CustomerStorage(false, date, null, null, "NO_REPORT_DATA")
+            fun long(name: String): Long? = params.firstOrNull { it["name"].textOrNull() == name }
+                ?.get("intValue")?.takeIf { !it.isNull }?.asText()?.toLongOrNull()
+            val used = long("accounts:used_quota_in_mb") ?: return CustomerStorage(false, date, null, null, "NO_REPORT_DATA")
+            CustomerStorage(true, date, used, long("accounts:total_quota_in_mb"))
+        } catch (e: RetryableGoogleException) {
+            CustomerStorage(false, date, null, null, "TRANSIENT_ERROR")
+        } catch (e: PermanentGoogleException) {
+            CustomerStorage(false, date, null, null, "UNREADABLE_RESPONSE")
+        } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+            CustomerStorage(false, date, null, null, "UNREADABLE_RESPONSE")
+        }
+    }
+
+    override fun hasVaultActivity(start: Instant, end: Instant): Boolean? {
+        val sentEnd = end.takeUnless { it.isAfter(now()) }
+        val url = buildString {
+            append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/vault")
+            append("?startTime=$start${sentEnd?.let { "&endTime=$it" } ?: ""}&maxResults=1&fields=${queryValue("items(id/time)")}")
+        }
+        return try {
+            val body = when (val r = fetchOptional("reports", "activities.list vault", requestParamsOf("startTime" to start.toString(), "endTime" to sentEnd?.toString()), url)) {
+                is Optional.Unavailable -> return null
+                is Optional.Body -> r.body
+            }
+            val items = json.readTree(body)["items"]
+            items != null && items.isArray && items.size() > 0
+        } catch (e: RetryableGoogleException) {
+            null
+        } catch (e: PermanentGoogleException) {
+            null
+        } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+            null
+        }
+    }
+
     private fun parseForwardingItem(node: JsonNode): List<ForwardingEvent> {
         val actor = node["actor"]?.get("email").textOrNull()?.lowercase() ?: return emptyList()
         val time = Instant.parse(node["id"]["time"].asText())
@@ -584,6 +629,7 @@ class HttpGoogleWorkspaceClient(
         private const val USER_FIELDS =
             "nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime)"
         private const val GEMINI_ACTIVITY_FIELDS = "nextPageToken,items(id/time,events/name)"
+        private const val STORAGE_PARAMETERS = "accounts:used_quota_in_mb,accounts:total_quota_in_mb"
         private const val FORWARDING_EVENT = "email_forwarding_out_of_domain"
         private const val FORWARDING_PARAMETER = "email_forwarding_destination_address"
         private const val FORWARDING_FIELDS = "nextPageToken,items(id/time,actor/email,events(name,parameters(name,value)))"

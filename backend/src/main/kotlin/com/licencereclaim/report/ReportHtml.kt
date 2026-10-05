@@ -67,6 +67,7 @@ object ReportHtml {
         val notes = buildString {
             bankedLine(facts)?.let { para("banked", it) }
             unassignedLine(facts)?.let { para("note", it) }
+            editionLine(facts)?.let { para("note", it) }
             if (facts.lastLoginMisleadingCount > 0) para("note", lastLoginNote(facts.lastLoginMisleadingCount))
             if (facts.status == ScanStatus.PARTIAL) para("note warn", degradedNote(facts.degradedVerdictCount))
             if (estimated) {
@@ -218,6 +219,27 @@ $body
         }
         val unpriced = if (b.unpricedCount > 0) " (${plural(b.unpricedCount, "licence")} not priced)" else ""
         return "$head$unpriced, $tail$soFar."
+    }
+
+    /** A whole-domain edition change in one sentence, with what to check first (feature 15). */
+    private fun editionLine(facts: ReportFacts): String? {
+        val f = facts.editionFit?.takeIf { it.state == com.licencereclaim.savings.EditionFitState.RECOMMENDED } ?: return null
+        val name = mapOf("STARTER" to "Business Starter", "STANDARD" to "Business Standard", "PLUS" to "Business Plus")
+        val current = name[f.current?.name] ?: return null
+        val target = name[f.target?.name] ?: return null
+        val cur = facts.summary.currency
+        val worth = f.monthlySavingMinor?.let { " would save ${amount(Money(it, cur))} $cur a month" } ?: " may be cheaper"
+        val whenText = when (f.realisation) {
+            com.licencereclaim.history.BankedRealisation.NOW -> ""
+            com.licencereclaim.history.BankedRealisation.AT_RENEWAL ->
+                " at your renewal" + (facts.summary.renewalDate?.let { " on ${it.format(longDate)}" } ?: "")
+            com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN -> " (on an annual plan, from renewal)"
+        }
+        val check = if (f.caveats.any { it.name == "NO_MEET_RECORDING" }) " Check first that nobody records Meet calls or runs meetings of more than 100 people."
+            else if (f.caveats.any { it.name == "MEETINGS_OVER_150" }) " Check first that no meeting has more than 150 people."
+            else ""
+        return "Edition: all ${plural(f.seats, "seat")} are on $current, and the domain's storage fits $target. " +
+            "Moving the whole domain$worth$whenText.$check"
     }
 
     /** Paid-but-unassigned seats in one sentence, honest about the plan (feature 13). */

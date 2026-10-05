@@ -92,6 +92,16 @@ class RecordingGoogleWorkspaceClient(
                 )
             }
 
+    override fun getCustomerStorage(date: LocalDate): CustomerStorage =
+        delegate.getCustomerStorage(date)
+            .also { record("reports", "customerUsageReports.get accounts", mapOf("date" to date.toString()), it) }
+
+    override fun hasVaultActivity(start: Instant, end: Instant): Boolean? =
+        delegate.hasVaultActivity(start, end)
+            .also {
+                record("reports", "activities.list vault", mapOf("startTime" to start.toString(), "endTime" to end.toString()), mapOf("used" to it))
+            }
+
     private fun record(api: String, endpoint: String, params: Any, response: Any) {
         evidence.record(
             tenantId, scanJobId, api, endpoint,

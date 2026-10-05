@@ -53,4 +53,6 @@ data class ReportFacts(
     val bankedSince: LocalDate? = null,
     /** Licences paid for but assigned to no one (feature 13); null or empty when none declared. */
     val unassigned: com.licencereclaim.savings.UnassignedSeats? = null,
+    /** Whether the whole domain fits a cheaper edition (feature 15); null when not checked. */
+    val editionFit: com.licencereclaim.savings.EditionFit? = null,
 )

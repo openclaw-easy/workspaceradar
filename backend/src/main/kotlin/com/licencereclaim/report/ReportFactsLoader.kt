@@ -27,6 +27,7 @@ class ReportFactsLoader(
     private val banked: BankedSavingsCalculator,
     private val calendar: BusinessCalendar,
     private val licences: DomainLicenceService,
+    private val editions: com.licencereclaim.scan.EditionFitService,
 ) {
 
     /** Null while dormancy has not run: there is no figure to report. */
@@ -73,6 +74,7 @@ class ReportFactsLoader(
             banked = bank,
             bankedSince = h.completed.firstOrNull()?.startedAt?.atZone(calendar.zone)?.toLocalDate(),
             unassigned = licences.unassigned(tenant),
+            editionFit = editions.assess(tenant, job.id)?.second,
         )
     }
 }

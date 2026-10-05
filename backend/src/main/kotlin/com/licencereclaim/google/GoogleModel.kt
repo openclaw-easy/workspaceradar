@@ -93,6 +93,19 @@ data class ForwardingActivity(
 }
 
 /**
+ * The domain's pooled storage on one report date (customer usage report, `accounts:` family):
+ * [usedMb] is the total across users and shared drives, [totalMb] the pool the domain has. A
+ * read that found no data for the date is [fetched] false -- "unknown", never zero.
+ */
+data class CustomerStorage(
+    val fetched: Boolean,
+    val reportDate: java.time.LocalDate?,
+    val usedMb: Long?,
+    val totalMb: Long?,
+    val unavailableReason: String? = null,
+)
+
+/**
  * Re-keys licence assignments from what Google's Licensing API names a holder by -- their
  * current primary email, in whatever case it chooses -- to the Directory user id every seat,
  * activity row and price line in this product is keyed by. Done once, where the assignments

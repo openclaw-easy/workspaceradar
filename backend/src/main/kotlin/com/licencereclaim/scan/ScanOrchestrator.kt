@@ -87,6 +87,7 @@ class ScanOrchestrator(
     private val aiSeats: AiSeatStage,
     private val hygiene: HygieneStage,
     private val forwarding: ForwardingStage,
+    private val edition: EditionStage,
     private val recompute: SavingsRecomputeService,
     private val digest: DigestEnqueuer,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
@@ -400,6 +401,17 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("forwarding view for scan {} tenant {} could not be built: {}", job.id, tenant.id, describe(e))
                 runCatching { forwarding.recordUnavailable(tenant, job, "FORWARDING_STAGE_ERROR", today) }
+            }
+
+            // The edition check's facts (storage, Vault): the same isolation; unknown stays unknown.
+            if (!stillInFlight("edition facts")) return
+            try {
+                edition.run(tenant, job, recording, result.snapshotDate, today)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("edition facts for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { edition.recordUnavailable(tenant, job, "EDITION_STAGE_ERROR") }
             }
 
             // COMPLETE requires every sampled date to have actually been fetched; any

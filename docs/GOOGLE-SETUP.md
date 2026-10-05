@@ -21,7 +21,9 @@ unrelated project). Done:
 
 Step 6 is done too: the publishing status is **In production** (2026-10-05).
 
-**Still open:** step 7 (verification; until then the unverified-app warning and the 100-user cap apply), §3, and
+Branding verification passed and was published the same day; the legal pages are final.
+
+**Still open:** step 7, data-access verification ( until then the unverified-app warning and the 100-user cap apply), §3, and
 the first live connect (§4). No live OAuth round trip has ever run.
 
 ## 1. The Google Cloud project

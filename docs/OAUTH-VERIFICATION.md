@@ -4,6 +4,10 @@ Drafted 2026-10-05 for the Verification Center of GCP project `workspaceradar`
 ([`GOOGLE-SETUP.md`](GOOGLE-SETUP.md) §2 step 7). Every claim below is traced to the code; if a
 Google call changes in `HttpGoogleWorkspaceClient.kt`, re-check this file.
 
+**Branding: verified and published 2026-10-05** (consent screen shows WorkspaceRadar's name and
+links). **Data access: not submitted yet**; it needs the demo video below, which needs a
+Workspace super admin.
+
 **Order Google enforces:** branding verification first (Branding → "Verify branding"), then data
 access. Branding review reads the home page and privacy policy, so the legal pages must be out of
 draft first (`docs/legal/README.md`).

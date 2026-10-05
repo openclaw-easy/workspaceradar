@@ -85,7 +85,14 @@ Messages are **not stored** by the app. Each one is forwarded via Amazon SES (eu
 operator's mailbox, set by the deploy setting `CONTACT_FORWARD_TO`, never committed. The visitor's IP
 address is held in memory for at most an hour for rate limiting. Before publishing, decide:
 
-- **The mailbox provider (`{{CONTACT_MAILBOX_PROVIDER}}`, `{{MAILBOX_LOCATION}}`).** The owner asked
+- **Decided 2026-10-05: the mailbox moves to Google Workspace** on `workspaceradar.com` (paid, with
+  Google's Data Processing Addendum), set up later by the owner. Until then, keep the form off or
+  accept the gap below. Once it exists:
+  - point `CONTACT_FORWARD_TO` at its address;
+  - fill `{{CONTACT_MAILBOX_PROVIDER}}` (Google Ireland Limited, Google Workspace) and
+    `{{MAILBOX_LOCATION}}` in privacy policy §6, and note that Google is a processor under its
+    DPA.
+- **Background: the mailbox provider (`{{CONTACT_MAILBOX_PROVIDER}}`, `{{MAILBOX_LOCATION}}`).** The owner asked
   for forwarding to a **free Gmail account**. Free Gmail comes with **no Art. 28 GDPR data processing
   agreement** (Google offers one only with paid Google Workspace), and German data protection
   authorities tend to view processing other people's data in a consumer mailbox critically. Options:

@@ -24,8 +24,9 @@ A dated record of what was done each day and why. For **where things stand now**
     "Contact form". SES is in the sandbox, but the owner's Gmail is already a verified identity
     in eu-west-1, so that's fine for this use.
   - Privacy policy §4/§6, DATA-INVENTORY and the legal README are updated.
-  - **Open:** free Gmail has no Art. 28 DPA. Use a business mailbox later or get a lawyer's view.
-    Also decide how long messages are kept.
+  - **Mailbox:** free Gmail has no Art. 28 DPA, so the owner decided (2026-10-05) to move to
+    **Google Workspace** on `workspaceradar.com` later. It also gives the project its first real
+    Workspace domain for a live connect. Still open: how long messages are kept.
 - **No phone number on the Impressum** (owner's request). The empty `{{CONTACT_PHONE}}` line and
   key are gone; no number had ever been filled in. Open item: § 5 DDG wants a second fast contact
   channel besides email, and a contact form satisfies it (CJEU C-298/07). Add one before going

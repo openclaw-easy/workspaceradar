@@ -29,8 +29,10 @@ locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs
 2. **Fill `docs/legal/operator.properties`:** full name and contact/privacy/support email. No
    phone: the **contact form at `/contact`** (built 2026-10-05) is the second contact channel. To
    switch it on at deploy time, verify the domain in SES and set `CONTACT_FORWARD_TO`
-   (`infra/aws/README.md`, "Contact form"). **Decide:** the mailbox provider (free Gmail has no
-   GDPR data processing agreement) and how long messages are kept (`docs/legal/README.md`). The
+   (`infra/aws/README.md`, "Contact form"). **Mailbox: decided 2026-10-05, Google Workspace** on
+   `workspaceradar.com` (has a GDPR data processing agreement; free Gmail doesn't), set up later
+   by the owner. It doubles as the **real Workspace domain for the first live connect** (step 5).
+   Still to decide: how long contact messages are kept (`docs/legal/README.md`). The
    address is filled (the home address in Erlangen). Then the other placeholders in
    `docs/legal/README.md`.
 3. ~~**Product name.**~~ **Done 2026-10-05: WorkspaceRadar** (WorkspaceCost for a day; why it
@@ -41,7 +43,8 @@ locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs
 4. **The flexible-plan EUR prices** read off Google's page, and the GCP console check that
    `admin.reports.audit.readonly` is sensitive.
 5. **Google Cloud setup** per [`GOOGLE-SETUP.md`](GOOGLE-SETUP.md), including "In production"
-   before onboarding anyone, and a Workspace trial domain for the first live connect.
+   before onboarding anyone. The first live connect can use the owner's own Google Workspace on
+   `workspaceradar.com` once it exists (item 2), instead of a separate trial domain.
 
 - **Tests:** backend **769**, frontend **408** (2026-10-05, after the contact form),
   both green with the 80% coverage gates.

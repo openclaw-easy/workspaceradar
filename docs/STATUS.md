@@ -12,6 +12,33 @@ green on GitHub for the first time on 2026-10-01. Test counts: §0.
 
 ## 0. Tomorrow, in order
 
+**LIVE since 2026-10-05: https://workspaceradar.com** (owner's go-ahead: "publish it to aws").
+- **What's running:** stack `licence-reclamation` in eu-west-1; Fargate **Spot**, 0.5 vCPU / 1 GB;
+  RDS `db.t4g.micro` (subnet group over three zones, deletion protection on); load balancer in two
+  zones. Roughly €45–50 a month.
+- **Domains:** `workspace-radar.com` 301-redirects to `workspaceradar.com`; HTTP redirects to HTTPS.
+  Route 53 alias records point at the load balancer, and one ACM certificate covers both names.
+- **First deploy notes:**
+  - The bootstrap stack reuses the account's existing GitHub OIDC provider
+    (`ExistingOidcProviderArn`); another project created it on 2026-10-03.
+  - The first stack create failed on RDS capacity (no `db.t4g.micro` gp3 in the two
+    load-balancer zones). It was fixed with `DB_SUBNET_IDS` (three zones).
+  - The GitHub variable `AWS_DEPLOY_ROLE_ARN` is set, so `v*` tags release through CI.
+- **Not working yet, on purpose or pending:**
+  - "Connect Google Workspace": the app secret has empty Google OAuth client values. The owner
+    fills them in Secrets Manager (`licence-reclamation/app`) and adds the redirect URI
+    `https://workspaceradar.com/oauth2/callback` in GCP, then forces a new deployment.
+  - The contact form is off until SES verifies the domain and `CONTACT_FORWARD_TO` is set (after
+    Google Workspace).
+  - The legal pages show the draft banner, because the contact emails and other placeholders
+    remain.
+- **Owner to do now:**
+  - Confirm the **AWS alarm subscription email** (SNS) and **ICANN's domain verification email**.
+  - Copy `LR_TOKEN_KEY` from Secrets Manager into a password manager.
+- **Releases from now on:** push a `v*` tag (`infra/aws/README.md`, "Releasing"). `master` pushes
+  only run CI.
+
+
 **As of 2026-10-04: code complete for launch, not yet deployed, deploy on hold.** Both pre-launch
 audits are fixed (2026-09-30 and 2026-10-02/03), the legal pages and the Impressum are served (as
 drafts), the AWS deployment (`Dockerfile`, `infra/aws/`) and CI/CD are built, and the app runs
@@ -48,8 +75,7 @@ locally (`./gradlew bootRun`, checked 2026-10-04). The dated history is in `docs
 
 - **Tests:** backend **769**, frontend **408** (2026-10-05, after the contact form),
   both green with the 80% coverage gates.
-- **Deploy is on hold until the owner says so (2026-10-03).** Pushing to `master` is fine. CI on
-  `master` must be green before the first deploy. Details in
+- ~~Deploy on hold.~~ **Deployed 2026-10-05** (above). Details in
   `progress.md`, 2026-10-02/03.
 - **Domain: `workspaceradar.com`, registered 2026-10-05** (plus `workspace-radar.com` to redirect).
   The reasoning and the keyword data are in [`SEO-KEYWORDS.md`](SEO-KEYWORDS.md).

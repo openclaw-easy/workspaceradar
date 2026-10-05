@@ -5,6 +5,48 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-05 (later): WorkspaceRadar is live on AWS
+
+The owner said "publish it to aws": public right away, minimal cost, Impressum name filled in
+(Max Mustermann), alarms to their Gmail.
+
+**Minimal-cost changes**
+- `FargateCapacity` parameter, default `FARGATE_SPOT` (about €6 instead of €18 a month).
+- The load balancer in two subnets instead of three (one fewer public IPv4).
+- Estimate: **~€45–50 a month**.
+
+**Redirect**
+- `RedirectDomainName` adds a 301 listener rule, used for `workspace-radar.com`.
+
+**Steps, in order**
+1. The bootstrap stack. The first attempt was refused: GitHub's OIDC provider now exists,
+   created by another project on 2026-10-03. Rerun with `ExistingOidcProviderArn`.
+2. `gh variable set AWS_DEPLOY_ROLE_ARN`.
+3. An ACM certificate for both names, validated by DNS in the two new hosted zones (issued
+   within minutes).
+4. The app secret, with an `LR_TOKEN_KEY` generated into a `chmod 600` temp file and deleted;
+   the Google client values are empty for now.
+5. `deploy.sh`. It refused at first because of a leftover agent worktree (`.claude/worktrees/`,
+   merged, removed, now in `.gitignore`).
+6. The first stack create failed: **RDS had no `db.t4g.micro` gp3 capacity** in eu-west-1a/1c.
+   The stack rolled back cleanly. The new `DatabaseSubnetIds` parameter (`DB_SUBNET_IDS`) gives
+   the database all three zones while the load balancer stays in two. Rerun: success, image
+   `8190277faacb`.
+7. Route 53 alias A records for both domains to the load balancer.
+
+**Verified on the public internet**
+- `https://workspaceradar.com` returns 200 (title "… — WorkspaceRadar"), and so do
+  `/impressum` (name and address shown, still a draft) and `/contact`.
+- `/actuator/health/liveness` returns 200.
+- HTTP returns a 301 to HTTPS, and `workspace-radar.com/*` returns a 301 to `workspaceradar.com/*`.
+- The task runs on `FARGATE_SPOT`.
+
+**Pending on the owner**
+- Confirm the SNS alarm email and ICANN's verification email.
+- Google OAuth client values in the secret, and the redirect URI in GCP.
+- SES and the contact form after Google Workspace.
+- The legal placeholders.
+
 ## 2026-10-05: the domain is registered, and the product is WorkspaceRadar
 
 - **Contact form at `/contact`** (owner's request: forward to their Gmail). It's the § 5 DDG second

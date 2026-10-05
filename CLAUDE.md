@@ -9,8 +9,8 @@
 > [docs/STATUS.md](docs/STATUS.md) §0 for current counts rather than trusting a number here.
 > Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`) are
 > on `master`. CI passed on GitHub on 2026-10-01. The AWS account exists (`123456789012`, shared
-> with other products) but **nothing has been deployed to it yet, and deploy is on hold until
-> the owner says go**. Domain registered 2026-10-05: `workspaceradar.com`, plus
+> with other products). **Deployed and live since 2026-10-05 at https://workspaceradar.com**
+> (stack `licence-reclamation`, eu-west-1, Fargate Spot). Domain registered 2026-10-05: `workspaceradar.com`, plus
 > `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are served as drafts. Not done: **no live Google OAuth round trip has
 > ever run**, and list prices are seeded for only three SKUs in EUR, at Google's
 > annual-commitment rates (confirmed 2026-10-02; no flexible rate seeded yet, §9).

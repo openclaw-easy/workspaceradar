@@ -4,8 +4,10 @@
 #   LIGHTSAIL_HOST=<static ip or domain> ./infra/lightsail/deploy.sh
 #
 # Builds the image for linux/amd64 (what the instance runs), ships it over SSH with docker save/load
-# (no registry, no AWS credentials on the instance), copies the compose file and Caddyfile, and
-# restarts the stack. Refuses a working tree with uncommitted changes unless ALLOW_DIRTY=1.
+# (no registry, no AWS credentials on the instance), copies the compose file and Caddyfile, pulls
+# newer Postgres and Caddy images, and restarts the stack. If the new release doesn't report healthy
+# within 5 minutes, the previous image is put back. Keeps the 3 newest app images.
+# Refuses a working tree with uncommitted changes unless ALLOW_DIRTY=1.
 # Needs /opt/workspaceradar/.env on the instance first (init-env.sh).
 set -euo pipefail
 
@@ -27,7 +29,12 @@ TAG="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
 IMAGE="workspaceradar:$TAG"
 
 echo "==> Building $IMAGE (linux/amd64)"
-docker build --platform linux/amd64 --provenance=false -t "$IMAGE" "$ROOT"
+# Retried: anonymous base-image pulls from public.ecr.aws can be throttled.
+for attempt in 1 2 3; do
+  docker build --platform linux/amd64 --provenance=false -t "$IMAGE" "$ROOT" && break
+  [[ "$attempt" == 3 ]] && exit 1
+  echo "Build attempt $attempt failed; retrying"; sleep 20
+done
 
 echo "==> Shipping the image to $LIGHTSAIL_HOST"
 docker save "$IMAGE" | gzip | "${SSH[@]}" 'gunzip | docker load'
@@ -35,18 +42,37 @@ docker save "$IMAGE" | gzip | "${SSH[@]}" 'gunzip | docker load'
 echo "==> Copying the compose file and Caddyfile"
 scp "${SSH_OPTS[@]}" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "ubuntu@$LIGHTSAIL_HOST:$DIR/"
 
-echo "==> Starting $IMAGE"
-"${SSH[@]}" "cd $DIR && sed -i '/^APP_IMAGE=/d' .env && echo 'APP_IMAGE=$IMAGE' >> .env && docker compose up -d --remove-orphans"
+PREVIOUS="$("${SSH[@]}" "grep -m1 '^APP_IMAGE=' $DIR/.env | cut -d= -f2-" || true)"
+start() { # <image>
+  "${SSH[@]}" "cd $DIR && sed -i '/^APP_IMAGE=/d' .env && echo 'APP_IMAGE=$1' >> .env && docker compose pull --quiet db caddy && docker compose up -d --remove-orphans"
+}
+healthy() {
+  for _ in $(seq 1 60); do
+    if "${SSH[@]}" "cd $DIR && docker compose exec -T caddy wget -qO- http://app:8080/actuator/health/liveness" 2>/dev/null | grep -q '"UP"'; then
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+echo "==> Starting $IMAGE (previous: ${PREVIOUS:-none})"
+start "$IMAGE"
 
 echo "==> Waiting for the app to report healthy"
-for _ in $(seq 1 60); do
-  if "${SSH[@]}" "cd $DIR && docker compose exec -T caddy wget -qO- http://app:8080/actuator/health/liveness" 2>/dev/null | grep -q '"UP"'; then
-    echo "UP"
-    "${SSH[@]}" "docker image prune -f >/dev/null"
-    echo "Deployed $IMAGE"
-    exit 0
-  fi
-  sleep 5
-done
-echo "The app did not become healthy within 5 minutes. Logs: ssh ... 'cd $DIR && docker compose logs app --tail 100'" >&2
+if healthy; then
+  echo "UP"
+  # Keep the 3 newest app images: the live one and two to roll back to.
+  "${SSH[@]}" "docker images workspaceradar --format '{{.Repository}}:{{.Tag}}' | tail -n +4 | xargs -r docker rmi >/dev/null; docker image prune -f >/dev/null"
+  echo "Deployed $IMAGE"
+  exit 0
+fi
+
+echo "$IMAGE did not become healthy within 5 minutes." >&2
+if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$IMAGE" ]]; then
+  echo "==> Rolling back to $PREVIOUS" >&2
+  start "$PREVIOUS"
+  if healthy; then echo "Rolled back: $PREVIOUS is live again." >&2; else echo "The rollback is not healthy either." >&2; fi
+fi
+echo "Logs: ssh ubuntu@$LIGHTSAIL_HOST 'cd $DIR && docker compose logs app --tail 100'" >&2
 exit 1

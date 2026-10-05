@@ -20,3 +20,8 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+  # The Lightsail stack's Postgres and Caddy images (Caddy faces the internet). deploy.sh pulls the
+  # tag on every deploy; this proposes the next tag when one is released.
+  - package-ecosystem: docker-compose
+    directory: /infra/lightsail
+    schedule: { interval: weekly }

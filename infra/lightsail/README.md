@@ -3,56 +3,101 @@
 **https://workspaceradar.com** runs on one Amazon Lightsail instance in `eu-west-1` (Ireland).
 It replaced the ECS + RDS + load balancer stack (`infra/aws/template.yaml`, ~€45–50 a month) on
 2026-10-05, at the owner's request to cut cost. That stack was deleted the same day. Its template
-stays in the repo for a future scale-up.
+stays in the repo for a move back (below).
 
 ## What runs where
 
 | Resource | What | Cost / month |
 |---|---|---|
-| Instance `workspaceradar-web` | `small_3_0`: 2 GB RAM, 2 vCPU, 60 GB SSD, 3 TB transfer, Ubuntu 24.04, zone eu-west-1a | $12 |
+| Instance `workspaceradar-web` | `small_3_0`: 2 GB RAM, 2 vCPU, 60 GB SSD, 3 TB transfer, Ubuntu 24.04, eu-west-1a | $12 |
 | Static IP `workspaceradar-ip` | `203.0.113.10`; both domains' A records point here | free while attached |
-| Disk `workspaceradar-data` | 8 GB attached disk, **encrypted at rest** (the system disk isn't guaranteed to be), mounted at `/opt/workspaceradar` | ~$0.80 |
-| Automatic snapshots | Instance and disk, daily at 03:00 UTC; Lightsail keeps the last **7** | a few cents |
+| Disk `workspaceradar-data` | 8 GB attached disk, **encrypted at rest**, mounted at `/opt/workspaceradar` | ~$0.80 |
+| Automatic snapshots | Instance and disk, daily at 03:00 UTC; Lightsail keeps the last **7** | ~$0.30–0.80 |
 | Route 53 zones | `workspaceradar.com`, `workspace-radar.com` | $1 |
+| Domains | Both, $16/year each, auto-renew | ~$2.70 |
 | Secrets Manager `licence-reclamation/app` | The off-instance copy of `LR_TOKEN_KEY` and the Google client values | $0.40 |
 
-Total: roughly **€12–13 a month**.
+Total: roughly **€15 a month**, domains included.
 
-On the instance, `docker compose` (`docker-compose.yml`) runs:
-- **`app`:** the same image as before, unchanged.
-- **`db`:** Postgres 16.
-- **`caddy`:** HTTPS with Let's Encrypt certificates, renewed automatically; HTTP → HTTPS;
-  `workspace-radar.com` → 301 to `workspaceradar.com`; no access log.
+### Where the data is
 
-Everything with data in it lives on the encrypted disk under `/opt/workspaceradar`:
-- `data/postgres`
-- `data/caddy-*` (certificate keys)
-- `.env`: the secrets, `chmod 600`.
+**The system disk holds no customer data and no secret.** Lightsail guarantees encryption at rest
+only for attached disks, so everything with data in it is on `workspaceradar-data`:
+- **`/opt/workspaceradar`** (owner `ubuntu`, mode 750):
+  - `data/postgres` (the database);
+  - `data/caddy-*` (certificate keys);
+  - `.env` (secrets, `chmod 600`);
+  - `swapfile` (paged-out memory).
+- **`docker/` and `containerd/`**, Docker's `data-root` and containerd's `root`: images, and every
+  container's config and spec, which hold the resolved secrets.
 
-Container logs go to the system journal, kept **30 days** (`/etc/systemd/journald.conf.d/retention.conf`).
+This was checked on 2026-10-05: no file under `/var/lib`, `/etc`, `/var/log`, `/home` or `/root`
+contains `LR_TOKEN_KEY`.
 
-**Firewall:**
-- 80 and 443 are open to everyone.
-- **22 (SSH) is open only to the owner's IP** (198.51.100.77 on 2026-10-05). If that changes,
-  update it in the Lightsail console (instance → Networking), or with
-  `aws lightsail put-instance-public-ports`.
+**Boot order:**
+- `containerd` and `docker` start only once the disk is mounted
+  (`/etc/systemd/system/{containerd,docker}.service.d/10-data-disk.conf`: `RequiresMountsFor` plus a
+  `mountpoint` check).
+- Every compose bind refuses to create a missing source (`create_host_path: false`).
+- So a missing disk means a stopped site, never an empty database on the system disk.
 
-SSH key: `~/.ssh/workspaceradar-lightsail` on the owner's Mac (key pair `workspaceradar`).
+**The containers** (`docker-compose.yml`):
+- **`app`:** the unchanged image; 90 s to stop cleanly; 1100 MB limit.
+- **`db`:** Postgres 16, on an internal network only the app joins.
+- **`caddy`:** HTTPS from Let's Encrypt, renewed automatically. HTTP → HTTPS, and
+  `workspace-radar.com` 301-redirects to `workspaceradar.com`. No access log; IPs and headers are
+  filtered out of its error log.
+
+**Logs** go to the system journal, kept **30 days**: `MaxRetentionSec=30day` with daily files
+(`MaxFileSec=1day`). The application logs contain no personal data by design.
+
+### Who can get in
+
+- **Firewall:**
+  - 80 and 443 are open to everyone.
+  - **22 (SSH) is open only to the owner's address**, 198.51.100.77 on 2026-10-05, also kept in
+    the GitHub variable `LIGHTSAIL_SSH_OWNER_CIDRS`.
+  - The Deploy workflow adds its runner's address for the length of a deploy and removes it at the
+    end, even on failure. It also removes any leftover address first.
+  - If the owner's address changes: update both the variable and the rule
+    (`SSH_KEEP_CIDRS=<new>/32 ./ssh-access.sh prune`, then `./ssh-access.sh open <new>`). Run that
+    from the Lightsail console's browser SSH, or open 22 in the console first.
+- **SSH:** keys only, no root login, no forwarding (`/etc/ssh/sshd_config.d/60-workspaceradar.conf`).
+  `~ubuntu/.ssh/authorized_keys` holds exactly two keys:
+  - the owner's (`~/.ssh/workspaceradar-lightsail` on the owner's Mac, key pair `workspaceradar`);
+  - **the GitHub deploy key** (`github-actions-deploy@workspaceradar`), stored only as the secret
+    `LIGHTSAIL_SSH_KEY` in the GitHub **`production` environment**, which only `master` and `v*`
+    tags can use.
+
+  Either key is effectively root on the box (`ubuntu` has sudo and Docker), so it can read the
+  database and `.env`.
+- **Updates:** Ubuntu security updates and Docker CE install themselves (unattended-upgrades),
+  rebooting at 04:30 UTC when one needs it. That's safe because of the boot order above.
 
 ## Deploying a new version
 
-```sh
-LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh
-```
+**Normally: push a `v*` tag** (e.g. `git tag v0.2.0 && git push origin v0.2.0`), or run
+*Actions → Deploy → Run workflow* on `master`. Running it on an older tag is the rollback.
 
-1. Builds the committed tree for `linux/amd64` and ships the image over SSH (`docker save | docker load`).
-   There's no registry, and no AWS credentials on the instance.
-2. Copies `docker-compose.yml` and the `Caddyfile`, restarts, and waits for the health check.
+The workflow (`.github/workflows/deploy.yml`):
+1. runs CI;
+2. gets AWS credentials through OIDC (no stored keys);
+3. opens SSH to its runner;
+4. runs `deploy.sh` with the pinned host key (`LIGHTSAIL_KNOWN_HOSTS`);
+5. smoke-tests `https://workspaceradar.com`;
+6. closes SSH.
 
-It refuses uncommitted changes (`ALLOW_DIRTY=1` overrides).
+**By hand** (fallback): `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh`
 
-> The GitHub **Deploy workflow (`v*` tags) targets the deleted ECS stack**, so don't tag a release
-> until it's adapted to this setup. CI on `master` is unaffected.
+`deploy.sh` does the following:
+1. builds the committed tree for `linux/amd64`, and ships it over SSH (`docker save | docker load`);
+2. copies `docker-compose.yml` and the `Caddyfile`;
+3. **pulls newer Postgres and Caddy images**;
+4. restarts, and waits up to 5 minutes for the health check. **If the new release isn't healthy,
+   the previous image is put back.**
+
+It keeps the 3 newest app images, and refuses uncommitted changes (`ALLOW_DIRTY=1` overrides).
+Each deploy means about a minute of 502s while the app starts.
 
 ## Common tasks
 
@@ -61,34 +106,63 @@ It refuses uncommitted changes (`ALLOW_DIRTY=1` overrides).
   ssh -i ~/.ssh/workspaceradar-lightsail ubuntu@203.0.113.10 'cd /opt/workspaceradar && docker compose logs app --tail 200'
   ```
 - **Add the Google OAuth client:**
-  1. Update the values in Secrets Manager, so the off-instance copy stays current.
+  1. Update the values in Secrets Manager first.
   2. Edit `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `/opt/workspaceradar/.env`.
   3. Run `docker compose up -d app`.
-- **Contact form:**
-  1. Verify the domain in SES (`infra/aws/README.md`, "Contact form", step 1).
-  2. Set `CONTACT_ENABLED=true` and `CONTACT_FORWARD_TO=<mailbox>` in `.env`.
-  3. The instance needs AWS credentials to call SES. Give it an IAM user limited to
-     `ses:SendEmail` on the domain, with keys in `.env` as `AWS_ACCESS_KEY_ID` /
-     `AWS_SECRET_ACCESS_KEY` (Lightsail instances have no IAM role). **Not set up yet.**
-- **Restore:**
-  1. Create a new instance from a snapshot, and a new disk from the disk snapshot.
-  2. Attach the disk, move the static IP, then `docker compose up -d`.
-  3. Deleted tenants inside the restored data must be deleted again (privacy policy §5).
+  4. Run `./check-secret-sync.sh`.
+- **Contact form or AI:** a Lightsail instance has no IAM role.
+  1. Create an IAM user limited to `ses:SendEmail` on the verified domain (plus the forwarding
+     address while SES is in the sandbox), or the Bedrock action for AI.
+  2. Put its keys in `.env` as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`. The compose file
+     passes them through.
+  3. Then set `CONTACT_ENABLED=true` and `CONTACT_FORWARD_TO`, and run `docker compose up -d app`.
+  4. Verify the domain in SES first (`infra/aws/README.md`, "Contact form", step 1).
+
+  **Not set up yet.**
+- **Alerts:** none exist yet. The ECS stack's alarm emails went with it. Options: a Lightsail
+  metric alarm on the instance status check (email contact in the Lightsail console), and an
+  external uptime and certificate check on `https://workspaceradar.com/actuator/health/liveness`.
+
+## Restoring
+
+The snapshots are crash-consistent. Postgres recovers from that, because all of its data is on
+one volume. A disk made from a snapshot **keeps its filesystem UUID**, so the fstab line still
+matches.
+
+1. **Before deleting or rebuilding anything,** copy the latest automatic snapshots to manual ones:
+   Lightsail deletes a resource's automatic snapshots along with the resource.
+2. **New instance:**
+   1. Create it from the instance snapshot.
+   2. Run `user-data.sh` on it (`ssh … 'sudo bash -s' < user-data.sh`).
+   3. **Re-apply the firewall:** a new instance gets Lightsail's defaults. Allow 80 and 443 to
+      everyone, and 22 only from the owner.
+   4. Re-enable automatic snapshots.
+3. **New disk:**
+   1. Create it from the disk snapshot, in **eu-west-1a**.
+   2. Attach it, check `lsblk`, then run
+      `ssh … 'sudo DEVICE=/dev/nvme1n1 RESTORED=1 bash -s' < setup-data-disk.sh`. Docker starts
+      only once the disk is mounted.
+   3. Re-enable its automatic snapshots.
+4. **Move the static IP** to the new instance.
+5. **Update the GitHub variable `LIGHTSAIL_KNOWN_HOSTS`:** a new instance normally gets new host
+   keys. Until then the Deploy workflow refuses to connect, which is safe.
+6. **Re-run deletions:** tenants deleted after the snapshot was taken come back with the restore,
+   and must be deleted again (privacy policy §5).
+7. **Delete the copies** within 7 days.
 
 ## Set-up notes (how it was built, 2026-10-05)
 
-1. Create the instance with `user-data.sh` as its launch script.
-   **Gotcha:** Lightsail prepends its own lines to a launch script, so it runs under `sh` and
-   `set -o pipefail` fails. It was run by hand instead:
-   `ssh … 'sudo bash -s' < user-data.sh`.
-2. `init-env.sh` writes `.env` from Secrets Manager. The database password is generated on the
+1. Create the instance, then run `user-data.sh` over SSH. **Gotcha:** as a Lightsail launch script
+   it runs under `sh` (Lightsail prepends lines), so `set -o pipefail` fails.
+2. Attach the 8 GB disk, then run `setup-data-disk.sh`.
+3. `init-env.sh` writes `.env` from Secrets Manager; the database password is generated on the
    instance.
-3. `deploy.sh`.
-4. Switch DNS.
-5. Caddy gets its certificates once DNS points at the instance. A `docker compose restart caddy`
-   retries at once.
-6. Attach the 8 GB disk, format it, move `/opt/workspaceradar` onto it (fstab, by UUID, `nofail`),
-   and delete the system-disk copies.
+4. Run `deploy.sh`, then switch DNS. Caddy gets its certificates once DNS points at the instance
+   (`docker compose restart caddy` retries at once).
+5. Other gotchas:
+   - Lightsail resource names must be unique across types.
+   - Docker 29 stores images and container specs in **containerd** (`/var/lib/containerd`), not
+     only in Docker's `data-root`. Both had to move to the encrypted disk.
 
 ## Safeguards that keep the move back to ECS easy
 
@@ -123,7 +197,8 @@ Until those exist, keep `DesiredCount: 1`.
 2. **Create the stack next to the live site** (`infra/aws/README.md`, "First deploy").
    - Use **`FargateCapacity=FARGATE`** for paying traffic, not Spot.
    - The bootstrap stack and the ACM certificate for both names
-     (`arn:aws:acm:eu-west-1:123456789012:certificate/648e02e0-…`) still exist.
+     (`arn:aws:acm:eu-west-1:123456789012:certificate/648e02e0-…`) still exist. **The certificate
+     isn't in use, so it won't auto-renew. It expires on 2027-04-21; after that, request a new one.**
    - The bootstrap needs `ExistingOidcProviderArn` (another project owns GitHub's OIDC provider).
    - Pass `DB_SUBNET_IDS` with all three default subnets: RDS has run out of `db.t4g.micro`
      capacity in two zones before.
@@ -149,7 +224,9 @@ Until those exist, keep `DesiredCount: 1`.
 6. **Clean up:**
    - Remove the temporary security-group rule.
    - `aws lightsail unpeer-vpc`.
-   - Re-point the GitHub Deploy workflow (`v*` tags) at the ECS stack, which it still targets.
+   - Point the GitHub Deploy workflow back at the ECS stack. Its ECS version is
+     `git show 18e1245:.github/workflows/deploy.yml`; it also needs the `production` environment
+     added, or the OIDC trust's ref subjects.
    - Keep the instance **stopped** for a few days as a fallback, then delete the instance, the
      disk, the static IP and **their snapshots**. Every copy of customer data must be gone within
      7 days (privacy policy §5).

@@ -10,7 +10,9 @@ Checks:
   2. Both pass every setting application.yml requires (a ${NAME} with no default, plus
      LR_TOKEN_KEY, whose empty default makes startup fail).
   3. Both database URLs keep logServerErrorDetail=false (no stored values in error messages).
-  4. The checks can fail: a copy with a variable removed is reported.
+  4. Lightsail gives the app at least 90 s to stop (a 20 s web drain plus 60 s for running scans);
+     Docker's 10 s default stranded running scans for ~35 minutes. ECS has StopTimeout: 120.
+  5. The checks can fail: a copy with a variable removed is reported.
 
 Run: python3 infra/aws/tests/hosting_parity_test.py (needs PyYAML).
 """
@@ -108,6 +110,11 @@ def main():
     assert required >= {"DB_URL", "GOOGLE_REDIRECT_URI", "LR_TOKEN_KEY"}, f"required settings misread: {required}"
 
     found = problems(lightsail, ecs, required)
+    compose = yaml.safe_load(COMPOSE.read_text())
+    grace = str(compose["services"]["app"].get("stop_grace_period", "10s"))
+    seconds = int(grace[:-1]) * (60 if grace.endswith("m") else 1)
+    if seconds < 90:
+        found.append(f"Lightsail stop_grace_period is {grace}; the app needs at least 90s to stop cleanly")
     for p in found:
         print(f"not ok - {p}")
     if found:

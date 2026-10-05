@@ -1,10 +1,28 @@
 # HTTPS with certificates from Let's Encrypt, renewed automatically. HTTP redirects to HTTPS.
-# No access log: Caddy writes none unless asked, so visitors' IP addresses aren't recorded.
+# No access log (Caddy writes none unless asked). Its error log would otherwise carry each
+# request's IP address and headers (e.g. a 502 during a deploy), which the privacy policy says we
+# don't log, so those fields are removed before anything is written.
+{
+	log default {
+		format filter {
+			wrap console
+			fields {
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+				request>headers delete
+			}
+		}
+	}
+}
+
 {$DOMAIN_NAME} {
 	encode gzip
 	# Spring trusts X-Forwarded-* from private addresses (server.forward-headers-strategy=native),
 	# which the Docker network is, so the app sees the visitor's address and https.
-	reverse_proxy app:8080
+	reverse_proxy app:8080 {
+		header_down -Via
+	}
 }
 
 # The second domain only redirects, path kept, so search engines see one site.

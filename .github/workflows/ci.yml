@@ -78,10 +78,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lint the CloudFormation templates and shell scripts
         run: |
-          python3 -m pip install --quiet --user cfn-lint==1.* shellcheck-py==0.* pyyaml==6.*
+          python3 -m pip install --quiet --user cfn-lint==1.* shellcheck-py==0.* pyyaml==6.* actionlint-py==1.*
           cfn-lint --regions eu-west-1 -- infra/aws/template.yaml infra/aws/bootstrap.yaml
           shellcheck -x -s bash infra/aws/deploy.sh infra/aws/release.sh infra/aws/lib.sh infra/aws/tests/*.sh infra/lightsail/*.sh infra/lightsail/tests/*.sh
-      - name: release.sh makes the CloudFormation call it should
+      - name: The workflow files are valid (a broken one fails before it runs)
+        run: actionlint .github/workflows/*.yml
+      - name: release.sh makes the CloudFormation call it should (ECS move-back path, not live)
         run: infra/aws/tests/release_test.sh
       - name: A release cannot mint an IAM administrator
         run: python3 infra/aws/tests/bootstrap_policy_test.py
@@ -92,7 +94,7 @@ jobs:
 
   image:
     name: Production image builds
-    # A release builds the image itself right after this (release.sh), so building it here too
+    # A release builds the image itself right after this (infra/lightsail/deploy.sh), so building it here too
     # would only double the Actions minutes. Branch pushes still prove the Dockerfile.
     if: github.workflow != 'Deploy'
     runs-on: ubuntu-24.04

@@ -1,9 +1,17 @@
 # WorkspaceRadar on one Lightsail instance (eu-west-1): the app, its Postgres and Caddy for HTTPS.
-# Replaced the ECS + RDS + ALB stack on 2026-10-05 to cut the bill from ~€45–50 to ~€12 a month
+# Replaced the ECS + RDS + ALB stack on 2026-10-05 to cut the bill from ~€45–50 to ~€15 a month
 # (infra/lightsail/README.md). Secrets come from /opt/workspaceradar/.env (chmod 600, never in git).
+#
 # /opt/workspaceradar is an attached Lightsail disk, encrypted at rest (the system disk isn't
-# guaranteed to be), so the database, the secrets and Caddy's keys are all bind-mounted from it.
+# guaranteed to be). The database, Caddy's keys, the .env and Docker's own data (images and each
+# container's resolved environment, /etc/docker/daemon.json data-root) all live on it. docker.service
+# requires that mount (docker.service.d/10-data-disk.conf), and every bind below refuses to create a
+# missing source, so a missing disk means a stopped site, never an empty database somewhere else.
 name: workspaceradar
+
+x-data-bind: &data-bind
+  type: bind
+  bind: { create_host_path: false }
 
 services:
   db:
@@ -13,7 +21,10 @@ services:
       POSTGRES_DB: licencereclaim
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes: [./data/postgres:/var/lib/postgresql/data]
+    volumes:
+      - { <<: *data-bind, source: ./data/postgres, target: /var/lib/postgresql/data }
+    # Only the app's network: Caddy, which faces the internet, can't reach the database.
+    networks: [backend]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d licencereclaim"]
       interval: 10s
@@ -44,6 +55,16 @@ services:
       CONTACT_ENABLED: ${CONTACT_ENABLED:-false}
       CONTACT_FROM: contact@${DOMAIN_NAME}
       CONTACT_FORWARD_TO: ${CONTACT_FORWARD_TO:-}
+      # A Lightsail instance has no IAM role: SES (and Bedrock, if AI is ever on) need a scoped
+      # access key here. Empty while email and AI are off. On ECS the task role replaces these.
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    # backend for the database; frontend for Caddy and for outbound calls (Google, AWS).
+    networks: [backend, frontend]
+    # The app needs ~80 s to stop cleanly: a 20 s web drain, then up to 60 s for running scans to be
+    # marked failed (ScanOrchestrator.failUnfinishedScansOnShutdown). Docker's default is 10 s, which
+    # stranded a running scan until StaleJobReaper caught it ~35 minutes later.
+    stop_grace_period: 90s
     # The JVM sizes its heap from this limit (MaxRAMPercentage=65 in the image).
     mem_limit: 1100m
     logging: *logging
@@ -57,8 +78,14 @@ services:
       DOMAIN_NAME: ${DOMAIN_NAME}
       REDIRECT_DOMAIN_NAME: ${REDIRECT_DOMAIN_NAME}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./data/caddy-data:/data
-      - ./data/caddy-config:/config
+      - { <<: *data-bind, source: ./Caddyfile, target: /etc/caddy/Caddyfile, read_only: true }
+      - { <<: *data-bind, source: ./data/caddy-data, target: /data }
+      - { <<: *data-bind, source: ./data/caddy-config, target: /config }
+    networks: [frontend]
     mem_limit: 128m
     logging: *logging
+
+networks:
+  # No route out: the database talks only to the app.
+  backend: { internal: true }
+  frontend: {}

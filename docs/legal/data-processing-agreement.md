@@ -162,7 +162,7 @@ the content of email, files, calendars, chats or AI prompts.
   - Database backups are kept 7 days; a copy made when moving or shutting down the hosting is
     deleted within 7 days; technical logs are kept 30 days.
 - **No third-party scripts.** There are no analytics, trackers, or externally loaded fonts.
-- **Availability.** Automated daily database backups with point-in-time recovery, kept 7 days.
+- **Availability.** Automated daily snapshots of the database disk, kept 7 days.
 - **Organisational measures.** {{ACCESS_TO_PRODUCTION, STAFF_CONFIDENTIALITY, INCIDENT_PROCESS,
   WHO_CAN_READ_LOGS_AND_RESTORE_BACKUPS}}
 

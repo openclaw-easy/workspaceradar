@@ -27,11 +27,14 @@ s = json.load(sys.stdin)
 for k in ("LR_TOKEN_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
     print(k + "=" + (s.get(k) or str()))
 ' \
-| "${SSH[@]}" "umask 077 && cat > /opt/workspaceradar/.env && cat >> /opt/workspaceradar/.env <<EOF
+| "${SSH[@]}" "umask 077 && cat > /opt/workspaceradar/.env.tmp && cat >> /opt/workspaceradar/.env.tmp <<EOF
 DB_USER=licencereclaim
 DB_PASSWORD=\$(openssl rand -hex 24)
 DOMAIN_NAME=$DOMAIN_NAME
 REDIRECT_DOMAIN_NAME=$REDIRECT_DOMAIN_NAME
 CONTACT_ENABLED=false
 EOF
+# Only a complete file becomes .env, so a failed run can simply be repeated.
+for k in LR_TOKEN_KEY DB_PASSWORD DOMAIN_NAME; do grep -q \"^\$k=.\" /opt/workspaceradar/.env.tmp || { echo \"missing \$k\" >&2; rm -f /opt/workspaceradar/.env.tmp; exit 1; }; done
+mv /opt/workspaceradar/.env.tmp /opt/workspaceradar/.env
 ls -l /opt/workspaceradar/.env | cut -c1-10"

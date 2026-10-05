@@ -81,7 +81,8 @@ internal fun bedrockBriefWriter(props: AiProperties, env: Map<String, String>, b
 @Configuration
 class AiConfig {
     /** Only exists with `ai.enabled=true`; otherwise [BriefService] gets `null` and always uses the template.
-     *  Credentials come from the standard AWS chain (including the ECS task role); the region is
+     *  Credentials come from the standard AWS chain (the task role on ECS, an access key in .env on
+     *  Lightsail); the region is
      *  pinned by [pinnedEuWest1Backend]. Spring closes the writer, and with it the HTTP client, at
      *  shutdown (inferred `close()`). */
     @Bean

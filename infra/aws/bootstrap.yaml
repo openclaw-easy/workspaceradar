@@ -161,6 +161,10 @@ Resources:
                 token.actions.githubusercontent.com:sub:
                   - !Sub "repo:${GitHubRepository}:ref:refs/tags/v*"
                   - !Sub "repo:${GitHubRepository}:ref:refs/heads/master"
+                  # The Lightsail Deploy job runs in the `production` environment (so only master
+                  # and v* tags can read its deploy key), and GitHub then names the environment,
+                  # not the ref, in the OIDC subject.
+                  - !Sub "repo:${GitHubRepository}:environment:production"
       Policies:
         - PolicyName: deploy-app-stack
           PolicyDocument:

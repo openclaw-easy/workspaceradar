@@ -2,13 +2,16 @@
 # Runs on a release tag (v1.2.3), or by hand from the Actions tab:
 #  - "Run workflow" on master deploys master;
 #  - "Run workflow" on an older tag redeploys that release (the rollback path; it rebuilds the image).
-# Nothing deploys on a plain push. The AWS role this assumes trusts only these two kinds of ref
-# (infra/aws/bootstrap.yaml), so a run from any other branch fails at the AWS step.
+# Nothing deploys on a plain push. The job runs in the `production` environment, whose branch
+# policy admits only master and v* tags; the AWS role trusts that environment's OIDC subject
+# (infra/aws/bootstrap.yaml). A run from any other branch is refused before it gets the deploy key.
 #
 # SSH to the instance is open only to the owner's address. This job adds its own runner's address
 # for the length of the deploy (ssh-access.sh) and always removes it again, even on failure.
-# Needs: secret LIGHTSAIL_SSH_KEY (the deploy key), variables LIGHTSAIL_HOST, LIGHTSAIL_KNOWN_HOSTS
-# (the instance's pinned host key) and AWS_DEPLOY_ROLE_ARN.
+# Needs, in the `production` environment (deployable from master and v* tags only): secret
+# LIGHTSAIL_SSH_KEY (the deploy key). Repository variables: LIGHTSAIL_HOST, LIGHTSAIL_KNOWN_HOSTS
+# (the instance's pinned host key), LIGHTSAIL_SSH_OWNER_CIDRS (addresses that keep SSH; any other
+# is pruned first) and AWS_DEPLOY_ROLE_ARN. The role trusts this environment's OIDC subject.
 name: Deploy
 
 on:
@@ -33,12 +36,13 @@ jobs:
     needs: ci
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # The deploy key lives here, so only master and v* tags can read it (environment branch policy).
+    environment: production
     permissions:
       contents: read
       id-token: write # the OIDC token AWS exchanges for the deploy role
     env:
       LIGHTSAIL_HOST: ${{ vars.LIGHTSAIL_HOST }}
-      SSH_KEY: ${{ runner.temp }}/deploy_key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -46,12 +50,14 @@ jobs:
         env:
           KNOWN_HOSTS: ${{ vars.LIGHTSAIL_KNOWN_HOSTS }}
           DEPLOY_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          OWNER_CIDRS: ${{ vars.LIGHTSAIL_SSH_OWNER_CIDRS }}
         run: |
-          [[ -n "$LIGHTSAIL_HOST" && -n "$KNOWN_HOSTS" && -n "$DEPLOY_KEY" ]] || {
-            echo "Set LIGHTSAIL_HOST, LIGHTSAIL_KNOWN_HOSTS (variables) and LIGHTSAIL_SSH_KEY (secret)." >&2; exit 1; }
+          [[ -n "$LIGHTSAIL_HOST" && -n "$KNOWN_HOSTS" && -n "$DEPLOY_KEY" && -n "$OWNER_CIDRS" ]] || {
+            echo "Set LIGHTSAIL_HOST, LIGHTSAIL_KNOWN_HOSTS, LIGHTSAIL_SSH_OWNER_CIDRS (variables) and LIGHTSAIL_SSH_KEY (production secret)." >&2; exit 1; }
           install -d -m 700 ~/.ssh
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$SSH_KEY")
+          echo "SSH_KEY=$RUNNER_TEMP/deploy_key" >> "$GITHUB_ENV"
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key")
 
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -61,7 +67,11 @@ jobs:
 
       - name: Open SSH to this runner
         id: ssh
+        env:
+          SSH_KEEP_CIDRS: ${{ vars.LIGHTSAIL_SSH_OWNER_CIDRS }}
         run: |
+          # First drop any address a lost runner never closed, keeping only the owner's.
+          ./infra/lightsail/ssh-access.sh prune
           ip="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')"
           echo "ip=$ip" >> "$GITHUB_OUTPUT"
           ./infra/lightsail/ssh-access.sh open "$ip"
@@ -88,4 +98,6 @@ jobs:
 
       - name: Close SSH to this runner
         if: always() && steps.ssh.outputs.ip != ''
-        run: ./infra/lightsail/ssh-access.sh close "${{ steps.ssh.outputs.ip }}"
+        env:
+          RUNNER_IP: ${{ steps.ssh.outputs.ip }}
+        run: ./infra/lightsail/ssh-access.sh close "$RUNNER_IP"

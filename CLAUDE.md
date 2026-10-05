@@ -10,7 +10,7 @@
 > Deployment code for AWS `eu-west-1` (`Dockerfile`, `infra/aws/`) and CI/CD (`.github/`) are
 > on `master`. CI passed on GitHub on 2026-10-01. The AWS account exists (`123456789012`, shared
 > with other products). **Live since 2026-10-05 at https://workspaceradar.com**, on one Lightsail
-> instance in eu-west-1 (`infra/lightsail/`, ~€12–13/month). The ECS/RDS stack in `infra/aws/`
+> instance in eu-west-1 (`infra/lightsail/`, ~€15/month with the domains). The ECS/RDS stack in `infra/aws/`
 > was deleted the same day for cost, and is kept only as a template for later. Domain registered 2026-10-05: `workspaceradar.com`, plus
 > `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are served as drafts. Not done: **no live Google OAuth round trip has
 > ever run**, and list prices are seeded for only three SKUs in EUR, at Google's

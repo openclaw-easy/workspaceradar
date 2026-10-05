@@ -88,8 +88,9 @@ class ScanOrchestrator(
     private val hygiene: HygieneStage,
     private val recompute: SavingsRecomputeService,
     private val digest: DigestEnqueuer,
-    /** See [failUnfinishedScansOnShutdown]. Inside ECS's 120 s stop timeout, after the web
-     *  server's own graceful drain. */
+    /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
+     *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
+     *  on ECS. */
     @Value("\${scan.shutdown-grace:PT60S}") private val shutdownGrace: Duration = Duration.ofSeconds(60),
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)

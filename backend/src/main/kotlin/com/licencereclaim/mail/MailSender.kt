@@ -90,7 +90,8 @@ internal fun requireEuWest1ForMail(env: Map<String, String>) {
 class MailConfig {
     /** Only exists when something sends email: the change digest or the contact form. Each one's
      *  settings are checked only if it is on. Credentials come from the standard AWS chain (the
-     *  ECS task role in production). Spring closes it at shutdown. */
+     *  task role on ECS; on Lightsail, an access key passed as AWS_ACCESS_KEY_ID /
+     *  AWS_SECRET_ACCESS_KEY in .env). Spring closes it at shutdown. */
     @Bean
     @ConditionalOnExpression("\${digest.enabled:false} or \${contact.enabled:false}")
     fun mailSender(digest: DigestProperties, contact: ContactProperties): MailSender {

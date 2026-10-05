@@ -102,7 +102,8 @@ stack and its database were deleted the same day, final snapshot included.
 | App container memory | Sessions (above), and a scan's data while it runs | Gone on restart or redeploy |
 | System journal (container logs) | See below | **30 days** (`MaxRetentionSec=30day`) |
 | `/opt/workspaceradar/.env` on the encrypted disk, `chmod 600` | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `LR_TOKEN_KEY` (the key that encrypts refresh tokens). A copy of the last three stays in Secrets Manager (`licence-reclamation/app`) | Readable by the instance's admin user only |
-| Caddy (TLS) | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | **No access log** (Caddy writes none unless configured) |
+| Caddy (TLS) | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | **No access log** (Caddy writes none unless configured). Its error log has IP addresses and request headers filtered out (`Caddyfile`) |
+| Docker and containerd data, and the swap file, all on the encrypted disk (`/opt/workspaceradar/{docker,containerd,swapfile}`) | Container configs and specs hold the resolved secrets (`.env` values). Swap can hold any paged-out memory, customer data included | Moved off the system disk on 2026-10-05. A grep of the system disk for `LR_TOKEN_KEY` found nothing. Docker and containerd refuse to start without the disk |
 
 **What the application logs contain** (every `log.*` call in `backend/src/main/kotlin`, checked
 2026-09-30): internal tenant ids and scan ids (random UUIDs), counts, Google's HTTP status and
@@ -118,7 +119,8 @@ exception's type and where it was thrown; never SES's message or a stack trace, 
 can name the recipient (closed 2026-10-01, gap 6). The tenant id links a log line to a tenant row
 while that row exists; after disconnect it links to nothing.
 
-An alarm topic (SNS) emails the operator's own address; alarms carry metric values only.
+No alerting exists since the move to Lightsail; the ECS stack's SNS alarm emails went with it
+(`infra/lightsail/README.md`, "Common tasks").
 
 ---
 
@@ -199,11 +201,19 @@ collected (Rule 4).
 - **Neither Bedrock nor SES is reachable from the live instance:** a Lightsail instance has no IAM
   role, and no AWS credentials are on it. Each one needs a scoped access key added to `.env`
   first (`infra/lightsail/README.md`).
-- **GitHub: source code and CI only, no customer data.** `.github/workflows/ci.yml` builds and
-  tests with fixtures and a throwaway Testcontainers Postgres; `deploy.yml` (for the ECS stack, unused since the move to Lightsail) pushes an image to ECR and
-  updates the CloudFormation stack through an OIDC role (`bootstrap.yaml`) that cannot read a
-  secret or reach the database. No workflow connects to the production database, reads logs or
-  calls a Google API.
+- **GitHub: source code and CI, plus one deploy key that can reach everything.**
+  - `.github/workflows/ci.yml` builds and tests with fixtures and a throwaway Testcontainers
+    Postgres. No customer data is involved.
+  - **`deploy.yml` deploys to the live instance over SSH** with the deploy key
+    `LIGHTSAIL_SSH_KEY`. That key is a secret of the GitHub `production` environment, which only
+    `master` and `v*` tags can use. It logs in as `ubuntu`, who has sudo and Docker, so **whoever
+    controls that key, or a workflow run on those refs, could read the database and `.env`**.
+    The workflow itself only ships the image, copies the compose file and restarts. It doesn't
+    read data or logs, and it doesn't call Google.
+  - Its AWS role (OIDC, `bootstrap.yaml`) can only read and set the instance's firewall, to open
+    SSH to the runner for the length of a deploy. It cannot read a secret.
+  - GitHub is therefore a party with potential access to production. Name it in the access
+    section of the DPA (Annex 2) if a lawyer considers it relevant.
 - **Nobody else.** Checked, not assumed:
   - The frontend's runtime dependencies are React plus MUI and Emotion (since the MUI
     migration). None of them loads anything from a network: the icons are bundled SVG and the

@@ -137,7 +137,8 @@ an environment variable in Spring's relaxed form, dots to underscores and dashes
 `Dockerfile` (repo root) builds the whole product as one image.
 
 **Live since 2026-10-05: one Amazon Lightsail instance in `eu-west-1`** (`infra/lightsail/`, about
-€12–13 a month). Docker Compose runs the image with Postgres 16 and Caddy (HTTPS from Let's Encrypt).
+€15 a month with the domains). Docker Compose runs the image with Postgres 16 and Caddy (HTTPS from
+Let's Encrypt). Release by pushing a `v*` tag (the Deploy workflow deploys over SSH), or by hand:
 - Deploy with `LIGHTSAIL_HOST=… ./infra/lightsail/deploy.sh`. It ships the image over SSH.
 - Runbook, costs, safeguards and the move back:
   [`infra/lightsail/README.md`](infra/lightsail/README.md).

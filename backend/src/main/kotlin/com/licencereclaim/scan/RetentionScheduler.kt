@@ -41,7 +41,7 @@ class RetentionScheduler(
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
 
-    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun pruneExpiredEvidence() {
         val cutoff = Instant.now().minus(RETENTION)
         val removed = evidence.prune(cutoff)
@@ -51,7 +51,7 @@ class RetentionScheduler(
     }
 
     /** Scans first, then seats: a seat is only unreferenced once the scans that named it are gone. */
-    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun pruneExpiredHistory() {
         val cutoff = Instant.now().minus(HISTORY_RETENTION)
         val scans = jobs.pruneHistory(cutoff)
@@ -65,7 +65,7 @@ class RetentionScheduler(
      * The same revoke-then-delete as the admin's own Disconnect, so there is one deletion path,
      * not two. One tenant failing never stops the sweep for the rest.
      */
-    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun disconnectAbandonedTenants() {
         tenants.abandonedSince(Instant.now().minus(ABANDONED_AFTER)).forEach { tenantId ->
             try {
@@ -78,7 +78,7 @@ class RetentionScheduler(
     }
 
     /** The brief AI-attempt log only feeds the daily cap; two days is plenty. */
-    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun pruneBriefAttempts() {
         briefs.pruneAttempts(Instant.now().minus(Duration.ofDays(2)))
     }
@@ -96,5 +96,10 @@ class RetentionScheduler(
         /** Once a day is often enough for a 30-day retention window -- this is a background
          *  hygiene sweep, not a latency-sensitive path. */
         const val SWEEP_INTERVAL_MS: Long = 24 * 60 * 60 * 1000L
+
+        /** The first sweep after a start. Not a full interval: every deploy restarts the app, and
+         *  a 24h first delay let frequent deploys postpone pruning indefinitely (review 2026-10-05).
+         *  Long enough that a crash-looping start doesn't sweep on every attempt. */
+        const val FIRST_SWEEP_AFTER_MS: Long = 15 * 60 * 1000L
     }
 }

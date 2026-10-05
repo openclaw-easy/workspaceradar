@@ -33,4 +33,9 @@ for k in "${KEYS[@]}"; do
   b="$(grep "^$k " <<<"$local_fp" | cut -d' ' -f2)"
   if [[ -n "$a" && "$a" == "$b" ]]; then echo "ok   - $k matches"; else echo "not ok - $k differs between the instance and Secrets Manager"; status=1; fi
 done
+# Matching empty values would pass the comparison above, so the key that matters must be set.
+EMPTY_FP="$(printf '' | shasum -a 256 | cut -c1-16)"
+if [[ "$(grep "^LR_TOKEN_KEY " <<<"$remote" | cut -d' ' -f2)" == "$EMPTY_FP" ]]; then
+  echo "not ok - LR_TOKEN_KEY is empty"; status=1
+fi
 exit "$status"

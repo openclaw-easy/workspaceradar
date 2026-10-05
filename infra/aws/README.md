@@ -1,7 +1,9 @@
 > **Not the live setup.** Since 2026-10-05 the site runs on one Lightsail instance
 > (`infra/lightsail/README.md`), for cost. This stack was deployed once on 2026-10-05 and deleted
 > the same day, database and final snapshot included. The bootstrap stack (`licence-reclamation-cicd`)
-> still exists. The template is kept for a future scale-up; the notes below still apply then.
+> still exists. The template is kept for a future scale-up; the notes below still apply then, except
+> that the GitHub Deploy workflow now targets Lightsail (its ECS version:
+> `git show 18e1245:.github/workflows/deploy.yml`; see `infra/lightsail/README.md`, "Moving back").
 
 # Production deployment: AWS `eu-west-1`
 

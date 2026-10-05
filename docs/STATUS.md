@@ -13,7 +13,7 @@ https://workspaceradar.com since 2026-10-05.** Test counts: §0.
 
 ## 0. Tomorrow, in order
 
-**LIVE since 2026-10-05: https://workspaceradar.com, on one Lightsail instance (~€12–13 a month).**
+**LIVE since 2026-10-05: https://workspaceradar.com, on one Lightsail instance (~€15 a month with the domains).**
 - **Where it runs:** `infra/lightsail/README.md` is the runbook. Instance `workspaceradar-web`
   (`small_3_0`, eu-west-1a, static IP 203.0.113.10) runs Docker Compose: the unchanged app image,
   Postgres 16 and Caddy (Let's Encrypt; `workspace-radar.com` 301-redirects to it).
@@ -21,8 +21,9 @@ https://workspaceradar.com since 2026-10-05.** Test counts: §0.
   - Daily snapshots, kept 7 days.
   - Logs in the journal, kept 30 days.
   - SSH is open only from the owner's IP.
-- **Deploy:** `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh`. **Don't push a `v*` tag:**
-  the Deploy workflow still targets the deleted ECS stack.
+- **Deploy:** push a `v*` tag, or *Actions → Deploy → Run workflow* on `master`. Either deploys to
+  Lightsail over SSH (`infra/lightsail/README.md`, "Deploying"). By hand:
+  `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh`.
 - **History of the day:**
   - First deployed on the ECS/RDS/load-balancer stack (`infra/aws/`).
   - The owner found it too expensive (~€45–50 a month) and chose Lightsail (option A over a
@@ -92,7 +93,7 @@ https://workspaceradar.com since 2026-10-05.** Test counts: §0.
   4. The first live connect, per the `GOOGLE-SETUP.md` checklist.
   5. SES and the contact form.
   6. Legal placeholders; a lawyer's review.
-  7. Optional: a Lightsail uptime alarm, and adapting the Deploy workflow to Lightsail.
+  7. Optional: alerting (a Lightsail status-check alarm, an external uptime and certificate check).
 - **Still needs a person:** Google's Flexible-plan EUR prices read off the pricing page (the seeded
   ones were confirmed on 2026-10-02 to be the annual-commitment rates; flexible is JS-rendered and
   was not machine-readable), and the legal
@@ -103,8 +104,8 @@ https://workspaceradar.com since 2026-10-05.** Test counts: §0.
   or a person. What's left in code is optional: the deferred minors in §7a, and two Dependabot
   pull requests (Spring Boot 3.3.5 → 4.1.1, mockito-kotlin 5 → 6). Both are major upgrades, so
   keep them out of the first release.
-- **Releasing from now on:** `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh` from a
-  clean, committed tree. **Not a `v*` tag:** the Deploy workflow targets the deleted ECS stack.
+- **Releasing from now on:** push a `v*` tag (or run the Deploy workflow); `deploy.sh` by hand
+  is the fallback.
   Migrations after V13 must be expand-only (`README.md`, "Database migrations and rolling
   deploys").
 
@@ -191,9 +192,9 @@ real Google.**
   contact form.
   The `mui-migration` and `growth-features` branches were merged and deleted on 2026-09-27.
 - **CI/CD (merged 2026-09-30):** GitHub Actions CI and a tag-triggered Deploy workflow, the
-  OIDC bootstrap stack, `release.sh`, and `MigrationSafetyTest`. CI is green on GitHub. The
-  Deploy workflow targets the ECS stack, which was deleted on 2026-10-05, so don't tag `v*`
-  until it's adapted to Lightsail or you move back.
+  OIDC bootstrap stack, `release.sh`, and `MigrationSafetyTest`. CI is green on GitHub. Since
+  2026-10-05 the Deploy workflow deploys to Lightsail over SSH (`production` environment,
+  scoped OIDC role); `release.sh` is kept for a move back to ECS.
 - **Scopes:** seven on the wire. The seventh, `admin.reports.audit.readonly`, is **not yet
   confirmed** sensitive rather than restricted; check it in the GCP console (§7).
 
@@ -254,7 +255,7 @@ they named broke. Each ruling records what was decided, why, and what it costs i
 | `Dockerfile` | The production image (base images from ECR Public). Built and smoke-tested locally 2026-09-30. |
 | `infra/lightsail/` | **The live hosting (since 2026-10-05).** `docker-compose.yml` (app + Postgres 16 + Caddy), `Caddyfile`, `user-data.sh`, `init-env.sh`, `deploy.sh`, `check-secret-sync.sh`, and a README with the runbook, the safeguards and the move back to ECS. |
 | `infra/aws/` | CloudFormation for `eu-west-1`: `template.yaml` (HTTPS ALB, one ECS Fargate task, encrypted RDS Postgres 16, Secrets Manager, logs, alarms), `bootstrap.yaml` (GitHub OIDC, deploy and execution roles, ECR), `deploy.sh`, `release.sh`, tests (including `hosting_parity_test.py`), README. The app stack was deployed and deleted on 2026-10-05 for cost and is kept for a move back; the bootstrap stack still exists. `cfn-lint` clean. |
-| `.github/` | CI (backend, frontend, infrastructure including the hosting parity test, image) and Dependabot; CI green. The Deploy workflow targets the deleted ECS stack, so it's unused for now. |
+| `.github/` | CI (backend, frontend, infrastructure: templates, scripts, `actionlint`, the hosting parity and SSH-access tests; image) and Dependabot (including the Lightsail compose images). The Deploy workflow releases to Lightsail on a `v*` tag. |
 | `backend/` | Kotlin + Spring Boot, migrations V1–V13. JaCoCo gate at 0.80 lines wired into `check`. Count in §0. |
 | `frontend/` | React + TypeScript + Vite + MUI. Vitest coverage gate at 80 on four metrics. Count in §0. |
 | `docs/STATUS.md` | This file. |

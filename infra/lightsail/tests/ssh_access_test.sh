@@ -49,5 +49,19 @@ rm -f "$PUT"
 if "$HERE/../ssh-access.sh" open 203.0.113.7 >/dev/null 2>&1; then bad "a world-open SSH rule is refused"; else
   if [[ ! -e "$PUT" ]]; then ok "a world-open SSH rule is refused, and nothing is written"; else bad "wrote despite refusing"; fi; fi
 
+cat > "$STATE" <<'JSON'
+{"portStates":[
+ {"fromPort":443,"toPort":443,"protocol":"tcp","state":"open","cidrs":["0.0.0.0/0"]},
+ {"fromPort":22,"toPort":22,"protocol":"tcp","state":"open","cidrs":["198.51.100.77/32","198.51.100.9/32"]}]}
+JSON
+SSH_KEEP_CIDRS=198.51.100.77/32 "$HERE/../ssh-access.sh" prune >/dev/null
+if python3 - "$PUT" <<'PY'; then ok "prune drops a stale runner and keeps the owner"; else bad "prune"; fi
+import json, sys
+rules = {r["fromPort"]: r for r in json.load(open(sys.argv[1]))}
+assert rules[22]["cidrs"] == ["198.51.100.77/32"], rules[22]
+assert rules[443]["cidrs"] == ["0.0.0.0/0"]
+PY
+if "$HERE/../ssh-access.sh" prune >/dev/null 2>&1; then bad "prune without a keep list is refused"; else ok "prune without a keep list is refused"; fi
+
 if "$HERE/../ssh-access.sh" open not-an-ip >/dev/null 2>&1; then bad "a non-address is refused"; else ok "a non-address is refused"; fi
 exit "$fail"

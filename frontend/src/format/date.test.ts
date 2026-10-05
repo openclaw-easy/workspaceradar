@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLongDate, formatShortDate, formatShortDateTime, todayIsoDate } from "./date";
+import { formatLongDate, formatRelativeDays, formatShortDate, formatShortDateTime, todayIsoDate } from "./date";
 
 describe("formatLongDate", () => {
   it("renders a full day, month name and year", () => {
@@ -44,5 +44,20 @@ describe("todayIsoDate", () => {
     // 00:30 local time on 30 September: in any zone east of UTC, UTC is still on the 29th.
     expect(todayIsoDate(new Date(2026, 8, 30, 0, 30))).toBe("2026-09-30");
     expect(todayIsoDate(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+  });
+});
+
+describe("formatRelativeDays", () => {
+  const now = new Date("2026-10-05T12:00:00Z");
+  it("reads recent days, weeks, months and years naturally", () => {
+    expect(formatRelativeDays("2026-10-05T08:00:00Z", now)).toBe("today");
+    expect(formatRelativeDays("2026-10-04T08:00:00Z", now)).toBe("yesterday");
+    expect(formatRelativeDays("2026-09-30T08:00:00Z", now)).toBe("5 days ago");
+    expect(formatRelativeDays("2026-09-14T08:00:00Z", now)).toBe("3 weeks ago");
+    expect(formatRelativeDays("2026-06-01T08:00:00Z", now)).toBe("4 months ago");
+    expect(formatRelativeDays("2024-06-01T08:00:00Z", now)).toBe("2 years ago");
+  });
+  it("treats a future instant as today", () => {
+    expect(formatRelativeDays("2026-10-06T08:00:00Z", now)).toBe("today");
   });
 });

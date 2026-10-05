@@ -48,12 +48,14 @@ class HistoryController(
 
         val h = history.history(tenantId)
         val emails = seats.emails(tenantId)
+        val skuNames by lazy { results.skuNamesForTenant(tenantId) }
         val recent = jobs.recent(tenantId, RECENT_SCANS)
         fun ref(id: UUID) = SeatRefDto(id, emails[id] ?: "")
         fun dto(r: ReleasedLicence) = ReleasedLicenceDto(
             seatId = r.seatId,
             primaryEmail = emails[r.seatId] ?: "",
             skuId = r.skuId,
+            skuName = skuNames[r.skuId],
             monthlyCost = r.monthlyMinor?.let { MoneyDto(it, tenant.currency) },
             provenance = r.provenance,
             releasedBy = r.releasedBy,

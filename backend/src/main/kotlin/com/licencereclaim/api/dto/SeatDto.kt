@@ -111,6 +111,8 @@ data class SeatPageDto(
     val seats: List<SeatDto>,
     /** Archived users this scan did not judge (audit B6), so the screen can say they were left out. */
     val archivedSkippedCount: Int,
+    /** Google's own product name for each SKU id on this page ("Google Workspace Business Standard"). */
+    val skuNames: Map<String, String> = emptyMap(),
 )
 
 /**

@@ -8,7 +8,7 @@
  * unreachable in exactly the case it exists for), and a failed savings fetch. All three are
  * tested explicitly below, because untested is how they were invisible the first time.
  */
-import { act, fireEvent, render, screen } from "../test/render";
+import { act, fireEvent, render, screen, within } from "../test/render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "./Dashboard";
 import type { SavingsDto, ScanStatusDto } from "../api/types";
@@ -663,7 +663,7 @@ describe("Dashboard", () => {
     });
 
     // Reconciliation rendered its real figures even though `/brief` never settled.
-    expect(screen.getByText(/monthly licence spend/i)).toBeVisible();
+    expect(within(screen.getByRole("table", { name: "Savings reconciliation" })).getByText(/monthly licence spend/i)).toBeVisible();
     // The card itself is still (silently) loading -- not an error, not blocking anything else.
     expect(screen.getByLabelText(/loading this week's actions/i)).toBeInTheDocument();
   });

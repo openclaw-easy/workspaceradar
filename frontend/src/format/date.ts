@@ -69,3 +69,19 @@ export function todayIsoDate(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
+
+const relativeFormatter = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
+const DAY_MS = 86_400_000;
+
+/**
+ * "today", "yesterday", "5 days ago", "3 weeks ago", "4 months ago" -- for an ISO instant
+ * (`SeatDto.lastActivityAt`). Whole days, counted from `now`; a future instant (clock skew)
+ * reads as "today" rather than "in 2 hours". Callers put the exact date in a `title`.
+ */
+export function formatRelativeDays(isoInstant: string, now: Date = new Date()): string {
+  const days = Math.max(0, Math.floor((now.getTime() - new Date(isoInstant).getTime()) / DAY_MS));
+  if (days < 14) return relativeFormatter.format(-days, "day");
+  if (days < 60) return relativeFormatter.format(-Math.floor(days / 7), "week");
+  if (days < 730) return relativeFormatter.format(-Math.floor(days / 30), "month");
+  return relativeFormatter.format(-Math.floor(days / 365), "year");
+}

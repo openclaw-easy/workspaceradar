@@ -74,6 +74,8 @@ class HistoryApiTest : ApiTestBase() {
         released["items"].forEach {
             assertThat(it["provenance"].asText()).isEqualTo("LIST_PRICE_ESTIMATE")
             assertThat(Instant.parse(it["releasedBy"].asText())).isEqualTo(second.startedAt)
+            // Google's product name travels with the SKU id (FixtureDomain names each SKU by its id).
+            assertThat(it["skuName"].asText()).isEqualTo(it["skuId"].asText())
         }
 
         val change = body["latestChange"]

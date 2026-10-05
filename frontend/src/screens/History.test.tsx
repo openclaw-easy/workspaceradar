@@ -18,6 +18,7 @@ function released(overrides: Partial<ReleasedLicenceDto>): ReleasedLicenceDto {
     seatId: "s1",
     primaryEmail: "gone@example.com",
     skuId: "1010020027",
+    skuName: null,
     monthlyCost: { minorUnits: 1380, currency: "EUR" },
     provenance: "LIST_PRICE_ESTIMATE",
     releasedBy: "2026-09-21T08:00:00Z",

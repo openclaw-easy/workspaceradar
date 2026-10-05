@@ -24,6 +24,8 @@ data class ReleasedLicenceDto(
     val seatId: UUID,
     val primaryEmail: String,
     val skuId: String,
+    /** Google's product name for [skuId]; null if no kept scan recorded one. */
+    val skuName: String? = null,
     /** What the licence cost at the scan that last saw it on a dormant seat. Null when unpriced. */
     val monthlyCost: MoneyDto?,
     val provenance: PriceProvenance,

@@ -113,6 +113,7 @@ class SeatController(
                     row.toDto(tenant.currency, projection?.let { AtRiskDto(it.projectedDormantOn, it.beforeRenewal) })
                 },
                 archivedSkippedCount = job.archivedSkippedCount ?: 0,
+                skuNames = results.skuNames(tenantId, job.id).filterKeys { id -> rows.any { id in it.skuIds } },
             ),
         )
     }

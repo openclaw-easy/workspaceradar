@@ -124,6 +124,24 @@ class SeatApiTest : ApiTestBase() {
         }
     }
 
+    /** So the UI can show "Business Standard" instead of a SKU id: names for exactly the page's SKUs. */
+    @Test
+    fun `the seat page names every SKU on it, and only those`() {
+        val (tenantId, jobId) = runFixtureScan("seats-sku-names")
+
+        val body = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/$jobId/seats") {
+                signedIn(tenantId)
+                param("size", "3")
+            }.andReturn().response.contentAsString,
+        )
+        val onPage = body["seats"].flatMap { s -> s["skuIds"].map { it.asText() } }.toSet()
+        val named = body["skuNames"].fieldNames().asSequence().toSet()
+        assertThat(named).isEqualTo(onPage)
+        // FixtureDomain records each SKU's id as its name.
+        named.forEach { assertThat(body["skuNames"][it].asText()).isEqualTo(it) }
+    }
+
     @Test
     fun `the seat list is filterable by state, its total count matches the fixture, and it carries job and plan context`() {
         val (tenantId, jobId) = runFixtureScan("seats")

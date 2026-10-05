@@ -38,6 +38,7 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
     size: 50,
     totalCount: 1,
     archivedSkippedCount: 0,
+    skuNames: {},
     seats: [
       {
         seatId: "seat-1",
@@ -136,6 +137,27 @@ describe("Seats", () => {
     const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
     expect(lastUrl).toContain("state=DORMANT");
     expect(lastUrl).toContain("page=0");
+  });
+
+  it("a quick-filter chip filters like the menu, marks itself pressed and keeps the menu in step", async () => {
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ totalCount: 7 })));
+
+    await act(async () => {
+      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    expect(await screen.findByText("7 seats")).toBeVisible();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Never used" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("neverUsed=true");
+    expect(screen.getByRole("button", { name: "Never used" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByLabelText(/show/i)).toHaveValue("NEVER_USED");
   });
 
   it("hides pagination controls entirely when everything fits on one page", async () => {

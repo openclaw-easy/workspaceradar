@@ -378,6 +378,18 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             .list()
             .toMap()
 
+    /** Google's name for every SKU this tenant's scans have seen, the most recent scan's wording winning. */
+    fun skuNamesForTenant(tenantId: UUID): Map<String, String> =
+        jdbc.sql(
+            """select distinct on (sl.sku_id) sl.sku_id, sl.sku_name
+               from seat_licence sl join scan_job j on j.id = sl.scan_job_id
+               where sl.tenant_id = ? order by sl.sku_id, j.started_at desc nulls last""",
+        )
+            .params(tenantId)
+            .query { rs, _ -> rs.getString("sku_id") to rs.getString("sku_name") }
+            .list()
+            .toMap()
+
     fun maxPricedAt(tenantId: UUID, jobId: UUID): Instant? =
         jdbc.sql("select max(priced_at) as max_priced_at from savings_line where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId)

@@ -53,6 +53,7 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
     size: 50,
     totalCount: 1,
     archivedSkippedCount: 0,
+    skuNames: {},
     seats: [seat({})],
     ...overrides,
   };
@@ -200,7 +201,7 @@ describe("SeatTable", () => {
       "State",
       "Days inactive",
       "Last activity",
-      "SKU id",
+      "Licence",
       "Licence cost (EUR)",
     ]);
 
@@ -284,7 +285,7 @@ describe("SeatTable", () => {
     expect(caption).toHaveAttribute("data-scan-status", "PARTIAL");
   });
 
-  it("renders each seat's SKU ids, which is where Settings tells the admin to find them", () => {
+  it("names each seat's licences and keeps the SKU ids, which is where Settings tells the admin to find them", () => {
     // Final whole-branch review, important 4: the price-override flow (the only route to
     // ADMIN_DECLARED provenance) tells the admin to take "the SKU id from your seat list", and
     // this table rendered no SKU id at all.
@@ -296,9 +297,12 @@ describe("SeatTable", () => {
       ],
     });
 
-    render(<SeatTable page={page} currency="EUR" />);
+    render(<SeatTable page={{ ...page, skuNames: { "1010020020": "Google Workspace Enterprise Plus" } }} currency="EUR" />);
 
-    expect(screen.getByRole("columnheader", { name: "SKU id" })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Licence" })).toBeVisible();
+    // Google's name, without the prefix; an unnamed SKU falls back to its id...
+    expect(screen.getByText("Enterprise Plus, 1010060001")).toBeVisible();
+    // ...and the ids themselves stay visible, because Settings asks for them.
     expect(screen.getByText("1010020020, 1010060001")).toBeVisible();
 
     // A seat holding no licence at all gets an em dash, never an empty cell that reads as a
@@ -409,14 +413,14 @@ describe("SeatTable -- why, at-risk and never-used (Task 11)", () => {
     });
     render(<SeatTable page={page} currency="EUR" />);
 
-    expect(screen.getByText(/· at risk by 1 Dec/)).toBeVisible();
+    expect(screen.getByText("at risk by 1 Dec")).toBeVisible();
   });
 
   it("shows a never-used seat's qualifier", () => {
     const page = seatPage({ seats: [seat({ neverUsed: true })] });
     render(<SeatTable page={page} currency="EUR" />);
 
-    expect(screen.getByText(/· never used/)).toBeVisible();
+    expect(screen.getByText("never used")).toBeVisible();
   });
 
   it("shows neither qualifier for a plain seat", () => {

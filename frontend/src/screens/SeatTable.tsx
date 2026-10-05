@@ -68,7 +68,7 @@ import {
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import type { Currency, DormancyState, SeatDto, SeatPageDto } from "../api/types";
-import { formatShortDate, formatShortDateTime } from "../format/date";
+import { formatRelativeDays, formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoneyOrDash } from "../format/money";
 import {
   atRenewalQualifier,
@@ -77,6 +77,7 @@ import {
   ESTIMATE_SOURCE,
   SCAN_STATUS_LABEL,
 } from "../lib/copy";
+import { licenceName } from "../lib/licence";
 
 export interface SeatTableProps {
   page: SeatPageDto;
@@ -112,12 +113,28 @@ const DASH = (
   </Box>
 );
 
-function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId: string) => void }) {
+function SeatRow({
+  seat,
+  skuNames,
+  onSelectSeat,
+}: {
+  seat: SeatDto;
+  skuNames?: Record<string, string>;
+  onSelectSeat?: (seatId: string) => void;
+}) {
   const unpriced = seat.unpricedSkuCount > 0;
   const chip = STATE_CHIP[seat.state];
   // A soft tint for the two meaningful states; UNKNOWN stays an uncoloured outline.
   const tone = chip.color === "default" ? null : chip.color;
   const estimated = seat.provenance === "LIST_PRICE_ESTIMATE";
+  // What the chip alone doesn't say. "not signed in recently" qualifies ACTIVE (a last-sign-in
+  // tool would have called it dormant); "at risk" is a projection, never a verdict (CLAUDE.md §6).
+  const qualifiers = [
+    seat.lastLoginMisleading && { text: "not signed in recently", color: "text.secondary" },
+    seat.atRisk && { text: `at risk by ${formatShortDate(seat.atRisk.projectedDormantOn)}`, color: "warning.dark" },
+    seat.neverUsed && { text: "never used", color: "text.secondary" },
+    seat.suspended && { text: "suspended", color: "text.secondary" },
+  ].filter((q): q is { text: string; color: string } => Boolean(q));
 
   return (
     <TableRow
@@ -141,62 +158,63 @@ function SeatRow({ seat, onSelectSeat }: { seat: SeatDto; onSelectSeat?: (seatId
         "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineOffset: -2 },
       }}
     >
-      <TableCell component="th" scope="row" sx={{ fontWeight: 500, color: "text.primary" }}>
+      <TableCell
+        component="th"
+        scope="row"
+        title={seat.primaryEmail}
+        // A long address truncates (full text on hover and to screen readers) rather than pushing
+        // the cost column off the card.
+        sx={{ fontWeight: 500, color: "text.primary", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}
+      >
         {seat.primaryEmail}
       </TableCell>
       <TableCell sx={{ color: "text.secondary", ...SECONDARY_COLUMN }}>{seat.orgUnitPath}</TableCell>
-      <TableCell data-state={seat.state} title={seat.why}>
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
-          <Chip
-            label={chip.label}
-            color={chip.color}
-            size="small"
-            variant={tone ? "filled" : "outlined"}
-            sx={tone ? { bgcolor: (t) => alpha(t.palette[tone].main, 0.12), color: `${tone}.dark` } : undefined}
-          />
-          {seat.lastLoginMisleading && (
-            // A qualifier on ACTIVE, not a separate state: the seat IS active. What this adds is
-            // the reason an admin should care -- a last-sign-in tool would have called it dormant.
-            // Plain text rather than an icon so it reads the same to a screen reader as it does
-            // on screen, and so the claim is stated rather than implied.
-            <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
-              {" "}
-              · not signed in recently
-            </Typography>
-          )}
-          {seat.atRisk && (
-            // A projection, never a verdict (CLAUDE.md §6 risk 1) -- warning-toned so it reads as
-            // attention-worthy without claiming a saving the plan cannot realise yet.
-            <Typography component="span" variant="caption" sx={{ color: "warning.dark" }}>
-              {" "}
-              · at risk by {formatShortDate(seat.atRisk.projectedDormantOn)}
-            </Typography>
-          )}
-          {seat.neverUsed && (
-            <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
-              {" "}
-              · never used
-            </Typography>
-          )}
-          {seat.suspended && (
-            <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
-              {" "}
-              (suspended)
-            </Typography>
-          )}
-        </Stack>
+      <TableCell data-state={seat.state} title={seat.why} sx={{ whiteSpace: "normal", minWidth: 120 }}>
+        <Chip
+          label={chip.label}
+          color={chip.color}
+          size="small"
+          variant={tone ? "filled" : "outlined"}
+          sx={tone ? { bgcolor: (t) => alpha(t.palette[tone].main, 0.12), color: `${tone}.dark` } : undefined}
+        />
+        {qualifiers.length > 0 && (
+          // Qualifiers sit under the chip, so a seat with several never stretches the row sideways.
+          // Plain text rather than icons, so they read the same to a screen reader as on screen.
+          <Stack component="span" sx={{ mt: 0.25 }}>
+            {qualifiers.map((q) => (
+              <Typography key={q.text} component="span" variant="caption" sx={{ color: q.color, lineHeight: 1.4 }}>
+                {q.text}
+              </Typography>
+            ))}
+          </Stack>
+        )}
       </TableCell>
       <TableCell align="right" sx={{ typography: "figure" }}>
         {seat.daysInactive === null ? DASH : seat.daysInactive}
       </TableCell>
       <TableCell sx={{ color: "text.secondary", ...SECONDARY_COLUMN }}>
-        {seat.lastActivityAt ? formatShortDateTime(seat.lastActivityAt) : DASH}
+        {seat.lastActivityAt ? (
+          <Box component="span" title={formatShortDateTime(seat.lastActivityAt)}>
+            {formatRelativeDays(seat.lastActivityAt)}
+          </Box>
+        ) : (
+          DASH
+        )}
       </TableCell>
-      <TableCell
-        data-cell="skus"
-        sx={{ color: "text.secondary", fontFamily: "monospace", fontSize: "0.8125rem", ...SECONDARY_COLUMN }}
-      >
-        {seat.skuIds.length === 0 ? "—" : seat.skuIds.join(", ")}
+      <TableCell data-cell="skus" sx={{ ...SECONDARY_COLUMN }}>
+        {seat.skuIds.length === 0 ? (
+          "—"
+        ) : (
+          <>
+            <Box component="span" sx={{ display: "block", color: "text.primary" }}>
+              {seat.skuIds.map((id) => licenceName(id, skuNames)).join(", ")}
+            </Box>
+            {/* The id stays visible: Settings asks for it to declare a price. */}
+            <Box component="span" sx={{ display: "block", color: "text.secondary", fontFamily: "monospace", fontSize: "0.75rem" }}>
+              {seat.skuIds.join(", ")}
+            </Box>
+          </>
+        )}
       </TableCell>
       <TableCell align="right">
         <Box
@@ -290,7 +308,7 @@ function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
                 <TableCell component="th" scope="col">State</TableCell>
                 <TableCell component="th" scope="col" align="right">Days inactive</TableCell>
                 <TableCell component="th" scope="col" sx={SECONDARY_COLUMN}>Last activity</TableCell>
-                <TableCell component="th" scope="col" sx={SECONDARY_COLUMN}>SKU id</TableCell>
+                <TableCell component="th" scope="col" sx={SECONDARY_COLUMN}>Licence</TableCell>
                 <TableCell component="th" scope="col" align="right">
                   Licence cost ({currency})
                   {page.planType === "ANNUAL_COMMITMENT" && (
@@ -303,7 +321,7 @@ function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
             </TableHead>
             <TableBody>
               {page.seats.map((seat) => (
-                <SeatRow key={seat.seatId} seat={seat} onSelectSeat={onSelectSeat} />
+                <SeatRow key={seat.seatId} seat={seat} skuNames={page.skuNames} onSelectSeat={onSelectSeat} />
               ))}
             </TableBody>
           </Table>

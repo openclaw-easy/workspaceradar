@@ -100,7 +100,7 @@ export default function BankedSavingsCard({ onOpenHistory, onDeclarePlan }: Bank
               <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
                 {copy.detail}
               </Typography>
-              <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.25, flexWrap: "wrap" }}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, ml: -1, flexWrap: "wrap" }}>
                 {onOpenHistory && (
                   <Button size="small" onClick={onOpenHistory}>
                     See what was released

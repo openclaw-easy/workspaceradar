@@ -29,7 +29,7 @@ import EvidenceDrawer from "./EvidenceDrawer";
 import SeatTable from "./SeatTable";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import { Alert, Box, Button, LinearProgress, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, LinearProgress, Stack, TextField, Typography } from "@mui/material";
 
 export interface SeatsProps {
   jobId: string;
@@ -83,6 +83,16 @@ const FILTER_OPTIONS: Array<{ value: SeatsFilterValue; label: string }> = [
   { value: "MISSED_BY_LAST_LOGIN", label: "In use, but not signed in recently" },
   { value: "AT_RISK", label: "At risk" },
   { value: "AT_RISK_BEFORE_RENEWAL", label: "Likely unused by renewal" },
+  { value: "NEVER_USED", label: "Never used" },
+];
+
+/** The views most admins want, one click away; the menu keeps every filter, including the
+ *  narrower ones dashboard links open on. */
+const QUICK_FILTERS: ReadonlyArray<{ value: SeatsFilterValue; label: string }> = [
+  { value: "", label: "All" },
+  { value: "DORMANT", label: "Dormant" },
+  { value: "ACTIVE", label: "Active" },
+  { value: "UNKNOWN", label: "Unknown" },
   { value: "NEVER_USED", label: "Never used" },
 ];
 
@@ -214,6 +224,36 @@ function Seats({ jobId, sessionCurrency, initialFilter = "", scanStatus = null }
             </option>
           ))}
         </TextField>
+      </Stack>
+
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        role="group"
+        aria-label="Quick filters"
+        sx={{ flexWrap: "wrap", alignItems: "center", mb: 2 }}
+      >
+        {QUICK_FILTERS.map((f) => {
+          const selected = stateFilter === f.value;
+          return (
+            <Chip
+              key={f.value || "ALL"}
+              label={f.label}
+              clickable
+              color={selected ? "primary" : "default"}
+              variant={selected ? "filled" : "outlined"}
+              aria-pressed={selected}
+              onClick={() => handleStateFilterChange(f.value)}
+              sx={selected ? undefined : { bgcolor: "background.paper" }}
+            />
+          );
+        })}
+        {data !== null && !stillScanning && (
+          <Typography component="span" variant="body2" sx={{ color: "text.secondary", ml: { sm: "auto" } }} aria-live="polite">
+            {data.totalCount} {data.totalCount === 1 ? "seat" : "seats"}
+          </Typography>
+        )}
       </Stack>
 
       {error && (

@@ -46,6 +46,7 @@ import BankedSavingsCard from "./BankedSavingsCard";
 import BriefCard from "./BriefCard";
 import Reconciliation from "./Reconciliation";
 import RenewalPlan from "./RenewalPlan";
+import SavingsHero from "./SavingsHero";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
@@ -269,12 +270,29 @@ function Dashboard({
 
   return (
     <DashboardFrame>
+      {/* The figure first (CLAUDE.md §4): what the admin came for, then what to do about it. */}
+      {savings !== null && (
+        <SavingsHero
+          savings={savings}
+          committedMonthly={poll.data?.committedMonthly ?? null}
+          thresholdDays={poll.data?.thresholdDays ?? null}
+          onReviewSeats={onOpenLink ? () => onOpenLink("seats", "DORMANT") : undefined}
+          // The figure, with its qualifiers, for whoever approves the cut -- they never log in
+          // (docs/superpowers/specs/2026-09-28-savings-report-pdf-design.md).
+          reportHref={jobId !== null ? `/api/v1/scans/${jobId}/report.pdf` : undefined}
+        />
+      )}
       {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && (
         <BriefCard jobId={jobId} onOpenLink={onOpenLink} />
       )}
       {/* What earlier scans' advice has already saved: tenant-wide, so independent of this job. */}
       {(status === "COMPLETE" || status === "PARTIAL") && (
         <BankedSavingsCard onOpenHistory={onOpenHistory} onDeclarePlan={onDeclarePlan} />
+      )}
+      {savings !== null && (
+        <Typography variant="h3" component="h2" sx={{ mt: 1, mb: 1.5 }}>
+          How we got this figure
+        </Typography>
       )}
       <Reconciliation
         committedMonthly={poll.data?.committedMonthly ?? null}
@@ -285,16 +303,6 @@ function Dashboard({
         onDeclarePlan={onDeclarePlan}
         onShowMissedSeats={onShowMissedSeats}
       />
-      {/* The figure, with its qualifiers, for whoever approves the cut -- they never log in
-          (docs/superpowers/specs/2026-09-28-savings-report-pdf-design.md). Only once there is a
-          figure: before dormancy completes the report would have nothing to say. */}
-      {jobId !== null && savings !== null && (
-        <Box sx={{ mt: 1.5 }}>
-          <Button href={`/api/v1/scans/${jobId}/report.pdf`} size="small" variant="outlined">
-            Download report (PDF)
-          </Button>
-        </Box>
-      )}
       {/* Annual-commitment tenants only: the plan for their renewal (docs/FEATURES.md, feature 3). */}
       {jobId !== null && savings?.planType === "ANNUAL_COMMITMENT" && (
         <RenewalPlan jobId={jobId} onDeclarePlan={onDeclarePlan} />

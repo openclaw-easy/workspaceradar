@@ -185,6 +185,8 @@ export interface SeatPageDto {
   seats: SeatDto[];
   /** Archived users this scan did not judge (audit B6). */
   archivedSkippedCount: number;
+  /** Google's own product name for each SKU id on this page. */
+  skuNames: Record<string, string>;
 }
 
 /**
@@ -412,6 +414,8 @@ export interface ReleasedLicenceDto {
   seatId: string;
   primaryEmail: string;
   skuId: string;
+  /** Google's product name for `skuId`; null if no kept scan recorded one. */
+  skuName: string | null;
   /** What the licence cost at the last scan that saw it on a dormant seat; null when unpriced. */
   monthlyCost: Money | null;
   provenance: PriceProvenance;

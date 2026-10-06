@@ -123,12 +123,16 @@ function App() {
 
   // Bumped by the unavailable notice's Retry, to ask for the session again.
   const [sessionAttempt, setSessionAttempt] = useState(0);
+  // Whether this page load began signed out. Only then may Connect offer Google Analytics: a
+  // Connect reached by signing out shares a document with the app and must never load it.
+  const [startedSignedOut, setStartedSignedOut] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     fetchJson<SessionDto>("/api/v1/session").then((result) => {
       if (cancelled) return;
+      setStartedSignedOut((started) => started ?? (result.kind !== "ok" && result.kind !== "error"));
       if (result.kind === "ok") {
         setState({ kind: "authenticated", session: result.value });
       } else if (result.kind === "error") {
@@ -167,7 +171,7 @@ function App() {
   }, [state.kind]);
 
   if (state.kind === "loading") return null;
-  if (state.kind === "unauthenticated") return <Connect />;
+  if (state.kind === "unauthenticated") return <Connect analytics={startedSignedOut === true} />;
   if (state.kind === "unavailable") {
     return (
       <NoticePage>

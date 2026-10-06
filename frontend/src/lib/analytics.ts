@@ -54,10 +54,15 @@ type GtagWindow = Window & { dataLayer?: unknown[]; gtag?: (...args: unknown[]) 
 
 /**
  * Loads gtag.js and configures GA4 with Google signals and ad personalisation off. Call only
- * after consent. Idempotent: a second call does nothing.
+ * after consent. A second call loads nothing again; it only grants consent once more, for an
+ * Accept that follows a Decline on the same page.
  */
 export function loadAnalytics(win: GtagWindow = window, doc: Document = document, measurementId: string = GA4_MEASUREMENT_ID): void {
-  if (doc.getElementById(SCRIPT_ID)) return;
+  if (doc.getElementById(SCRIPT_ID)) {
+    // Already loaded on this page and perhaps declined since: Accept again turns it back on.
+    win.gtag?.("consent", "update", { analytics_storage: "granted" });
+    return;
+  }
   win.dataLayer = win.dataLayer ?? [];
   // gtag must push the `arguments` object itself, not an array: that is what gtag.js reads.
   win.gtag = function gtag() {
@@ -103,3 +108,32 @@ export function stopAnalytics(win: GtagWindow = window, doc: Document = document
 }
 
 const SCRIPT_ID = "ga4-gtag";
+
+/**
+ * The query the Connect button adds when clicked, so the server-side funnel can attribute the
+ * click (backend OAuthController.funnelSource): `ref` is the origin this page was reached from,
+ * empty for a direct visit or a move within this site, and `utm_source` this page's campaign.
+ * Only an origin, never a path, leaves the page, and the server keeps only a bucket of it.
+ */
+export function connectSourceQuery(
+  referrer: string = document.referrer,
+  search: string = window.location.search,
+  ownOrigin: string = window.location.origin,
+): string {
+  let ref = "";
+  try {
+    if (referrer) {
+      const url = new URL(referrer);
+      // An app referrer (android-app://com.google.android.googlequicksearchbox/...) has no web
+      // origin; its scheme and host still name the source.
+      const origin = url.origin === "null" ? `${url.protocol}//${url.host}` : url.origin;
+      if (origin !== ownOrigin) ref = origin;
+    }
+  } catch {
+    // Not a URL: treat as no referrer.
+  }
+  const params = new URLSearchParams({ ref });
+  const utm = new URLSearchParams(search).get("utm_source");
+  if (utm) params.set("utm_source", utm);
+  return params.toString();
+}

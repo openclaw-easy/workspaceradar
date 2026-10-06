@@ -18,9 +18,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Sends funnel events to Google Analytics 4 from the server, through the Measurement Protocol.
- * No script runs in the visitor's browser and no cookie is set, so nothing is read from or stored
- * on their device (§ 25 TDDDG does not apply) and the CSP stays `'self'`. What is sent is
- * [Ga4Payload], which carries nothing that identifies a person.
+ * No script runs in the visitor's browser and no cookie is set for these events, so nothing is
+ * read from or stored on their device (§ 25 TDDDG does not apply). What is sent is [Ga4Payload],
+ * which carries nothing that identifies a person. Separate from the consent-gated browser GA on
+ * the start page (frontend/src/lib/analytics.ts), and counted for every visitor, consent or not.
  *
  * Off unless both `analytics.ga4.measurement-id` and `analytics.ga4.api-secret` are set, so dev,
  * tests and a deploy without the secret send nothing. Sending happens on one background thread

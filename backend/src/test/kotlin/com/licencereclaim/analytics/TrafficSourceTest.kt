@@ -24,6 +24,11 @@ class TrafficSourceTest {
         "https://copilot.microsoft.com/, copilot",
         "https://news.ycombinator.com/item?id=1, other",
         "https://workspaceradar.com/privacy, direct",
+        "android-app://com.google.android.googlequicksearchbox/https/www.google.com, google",
+        "https://www.google.co.uk/, google",
+        "https://claudette-blog.example/, other",
+        "https://notbing.com/, other",
+        "https://chat.openai.com/, chatgpt",
         "https://www.workspaceradar.com/, direct",
     )
     fun `a referrer is reduced to its bucket`(referer: String, expected: String) {
@@ -44,5 +49,13 @@ class TrafficSourceTest {
         // A campaign value can be anything, an email address included: it becomes a bucket, not data.
         assertThat(TrafficSource.of(null, "jane.doe@example.com", own)).isEqualTo(TrafficSource.OTHER)
         assertThat(TrafficSource.of("https://www.bing.com/", " ", own)).isEqualTo(TrafficSource.BING)
+    }
+
+    @Test
+    fun `a utm_source is matched as a whole word or domain, never by a piece of it`() {
+        assertThat(TrafficSource.of(null, "marketplace_newsletter", own)).isEqualTo(TrafficSource.OTHER)
+        assertThat(TrafficSource.of(null, "search", own)).isEqualTo(TrafficSource.OTHER)
+        assertThat(TrafficSource.of(null, "www.bing.com", own)).isEqualTo(TrafficSource.BING)
+        assertThat(TrafficSource.of(null, "google", own)).isEqualTo(TrafficSource.GOOGLE)
     }
 }

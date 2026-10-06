@@ -36,4 +36,22 @@ describe("Connect on the real site", () => {
 
     expect(screen.getByRole("region", { name: "Cookie consent" })).toBeInTheDocument();
   });
+
+  it("with analytics off (a sign-out, not a fresh load) there is no banner and no Cookie settings", () => {
+    render(<Connect analytics={false} />);
+
+    expect(screen.queryByRole("region", { name: "Cookie consent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cookie settings" })).toBeNull();
+  });
+
+  it("a click on Connect adds where the visit came from; the href stays plain until then", async () => {
+    render(<Connect />);
+    const connect = screen.getAllByRole("link", { name: /connect google workspace/i })[0];
+    expect(connect).toHaveAttribute("href", "/oauth2/authorize");
+
+    connect.addEventListener("click", (e) => e.preventDefault());
+    await userEvent.click(connect);
+
+    expect(connect.getAttribute("href")).toMatch(/^\/oauth2\/authorize\?ref=/);
+  });
 });

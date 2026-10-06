@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   analyticsAllowedHere,
+  connectSourceQuery,
   CONSENT_KEY,
   GA4_MEASUREMENT_ID,
   loadAnalytics,
@@ -108,5 +109,37 @@ describe("withdrawing", () => {
 
   it("works when GA was never loaded", () => {
     expect(() => stopAnalytics()).not.toThrow();
+  });
+});
+
+describe("re-accepting on the same page", () => {
+  it("grants consent again rather than staying denied", () => {
+    const win = window as GtagWindow;
+    loadAnalytics();
+    stopAnalytics();
+    loadAnalytics();
+
+    const calls = win.dataLayer!.map((args) => [...(args as IArguments)]);
+    expect(calls.at(-1)).toEqual(["consent", "update", { analytics_storage: "granted" }]);
+    expect(document.querySelectorAll("script#ga4-gtag")).toHaveLength(1);
+  });
+});
+
+describe("connectSourceQuery", () => {
+  const own = "https://workspaceradar.com";
+
+  it("sends the outside referrer's origin only, never its path", () => {
+    expect(connectSourceQuery("https://www.google.com/search?q=secret", "", own)).toBe("ref=https%3A%2F%2Fwww.google.com");
+  });
+
+  it("is an empty ref for a direct visit or a move within this site", () => {
+    expect(connectSourceQuery("", "", own)).toBe("ref=");
+    expect(connectSourceQuery("https://workspaceradar.com/privacy", "", own)).toBe("ref=");
+    expect(connectSourceQuery("not a url", "", own)).toBe("ref=");
+  });
+
+  it("keeps an app referrer's scheme and host, and adds this page's utm_source", () => {
+    expect(connectSourceQuery("android-app://com.google.android.googlequicksearchbox/https/www.google.com", "?utm_source=chatgpt.com", own))
+      .toBe("ref=android-app%3A%2F%2Fcom.google.android.googlequicksearchbox&utm_source=chatgpt.com");
   });
 });

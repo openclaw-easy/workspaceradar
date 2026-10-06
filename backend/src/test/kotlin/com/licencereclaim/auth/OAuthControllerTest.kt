@@ -352,11 +352,17 @@ class OAuthControllerTest {
     private val analytics = com.licencereclaim.analytics.RecordingAnalytics()
     private val counted = OAuthController(oauth, provisioner, ServerProperties(), analytics)
 
-    private fun signedOutAuthorize(referer: String?): MockHttpSession {
+    private fun signedOutAuthorize(
+        referer: String?,
+        userAgent: String? = "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/141.0 Safari/537.36",
+        params: Map<String, String> = emptyMap(),
+    ): MockHttpSession {
         whenever(oauth.authorizationUrl(any(), any())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth")
         val request = MockHttpServletRequest().apply {
             serverName = "workspaceradar.com"
             referer?.let { addHeader("Referer", it) }
+            userAgent?.let { addHeader("User-Agent", it) }
+            params.forEach { (k, v) -> setParameter(k, v) }
         }
         counted.authorize(request, MockHttpServletResponse())
         return request.getSession(false) as MockHttpSession
@@ -368,6 +374,24 @@ class OAuthControllerTest {
 
         assertThat(analytics.events.map { it.event to it.source })
             .containsExactly(FunnelEvent.CONNECT_CLICK to TrafficSource.CHATGPT)
+    }
+
+    @Test
+    fun `the Connect button's ref and utm_source carry the outside source, and an empty ref is direct`() {
+        signedOutAuthorize("https://workspaceradar.com/", params = mapOf("ref" to "https://www.google.com"))
+        signedOutAuthorize("https://workspaceradar.com/", params = mapOf("ref" to "", "utm_source" to "perplexity"))
+        signedOutAuthorize("https://workspaceradar.com/", params = mapOf("ref" to ""))
+
+        assertThat(analytics.events.map { it.source }).containsExactly(TrafficSource.GOOGLE, TrafficSource.PERPLEXITY, TrafficSource.DIRECT)
+    }
+
+    @Test
+    fun `crawlers and scripts following the Connect link are not counted, and their callback is not either`() {
+        val bot = signedOutAuthorize(null, userAgent = "Mozilla/5.0 (compatible; Googlebot/2.1)")
+        signedOutAuthorize(null, userAgent = null)
+        counted.callback(null, null, "access_denied", requestWithSession(bot), MockHttpServletResponse())
+
+        assertThat(analytics.events).isEmpty()
     }
 
     @Test
@@ -393,7 +417,7 @@ class OAuthControllerTest {
         assertThat(analytics.events.last()).isEqualTo(
             com.licencereclaim.analytics.RecordingAnalytics.Recorded(FunnelEvent.CONSENT_OK, TrafficSource.PERPLEXITY, null),
         )
-        assertThat(session.getAttribute(OAuthController.FUNNEL_SOURCE_ATTRIBUTE)).isNull()
+        assertThat(session.getAttribute(OAuthController.FUNNEL_ATTRIBUTE)).isNull()
     }
 
     @Test

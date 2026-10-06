@@ -62,7 +62,7 @@ import {
 import { useState, type ReactNode } from "react";
 import LegalLinks from "./LegalLinks";
 import ConsentBanner from "./ConsentBanner";
-import { analyticsAllowedHere } from "../lib/analytics";
+import { analyticsAllowedHere, connectSourceQuery } from "../lib/analytics";
 
 const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <InsightsRoundedIcon />, text: "Idle seats judged by real Workspace activity, not last sign-in" },
@@ -124,7 +124,16 @@ function takeConnectError(): string | null {
   return reason;
 }
 
-function Connect(): ReactNode {
+type Props = {
+  /**
+   * Whether this page may offer Google Analytics. App passes false when Connect follows a
+   * signed-in screen without a reload (sign-out, an expired session), so GA never loads into a
+   * document that held the app.
+   */
+  analytics?: boolean;
+};
+
+function Connect({ analytics = true }: Props): ReactNode {
   const [connectError] = useState(takeConnectError);
   const [consentReopen, setConsentReopen] = useState(0);
   // An unrecognised reason still means the connect failed: say so rather than nothing.
@@ -185,6 +194,11 @@ function Connect(): ReactNode {
               <Button
                 className="connect__action"
                 href="/oauth2/authorize"
+                // The href stays plain for crawlers and no-JS visitors; a click adds where the
+                // visit came from, for the funnel count (lib/analytics connectSourceQuery).
+                onClick={(event) => {
+                  event.currentTarget.setAttribute("href", `/oauth2/authorize?${connectSourceQuery()}`);
+                }}
                 size="large"
                 variant="contained"
                 sx={{
@@ -326,13 +340,13 @@ function Connect(): ReactNode {
           ))}
         </Box>
         <LegalLinks />
-        {analyticsAllowedHere() && (
+        {analytics && analyticsAllowedHere() && (
           <Link component="button" type="button" variant="body2" color="text.secondary" underline="hover" onClick={() => setConsentReopen((n) => n + 1)} sx={{ mb: 3 }}>
             Cookie settings
           </Link>
         )}
       </Container>
-      <ConsentBanner reopen={consentReopen} />
+      {analytics && <ConsentBanner reopen={consentReopen} />}
     </Box>
   );
 }

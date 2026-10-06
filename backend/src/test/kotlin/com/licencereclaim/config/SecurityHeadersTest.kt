@@ -1,6 +1,7 @@
 package com.licencereclaim.config
 
 import com.licencereclaim.api.ApiTestBase
+import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.get
@@ -45,21 +46,26 @@ class SecurityHeadersTest : ApiTestBase() {
     }
 
     /**
-     * The only other origins the page may talk to are Google Analytics', which the start page
-     * loads after consent. A new third-party host has to be added here on purpose.
+     * Google Analytics' hosts are allowed in exactly one document: the start page as a signed-out
+     * visitor loads it, where GA runs after consent. The signed-in app (the same `/`), the API and
+     * every other page keep 'self' only, so an injection there can never reach Google's hosts.
      */
     @Test
-    fun `the only third-party hosts in the CSP are Google Analytics'`() {
-        val csp = headersOf("/api/v1/session").getHeader("Content-Security-Policy")!!
-        val hosts = Regex("""https://[^\s;]+""").findAll(csp).map { it.value }.toSet()
-
+    fun `only the signed-out start page may reach Google Analytics, and only its hosts`() {
+        val landing = headersOf("/").getHeader("Content-Security-Policy")!!
+        val hosts = Regex("""https://[^\s;]+""").findAll(landing).map { it.value }.toSet()
         assertThat(hosts).containsExactlyInAnyOrder(
             "https://www.googletagmanager.com",
             "https://*.google-analytics.com",
             "https://*.analytics.google.com",
             "https://*.googletagmanager.com",
         )
-        assertThat(csp.substringAfter("font-src").substringBefore(";").trim()).isEqualTo("'self'")
+
+        val signedInApp = mockMvc.get("/") { signedIn(java.util.UUID.randomUUID()) }.andReturn().response.getHeader("Content-Security-Policy")!!
+        for (csp in listOf(signedInApp, headersOf("/api/v1/session").getHeader("Content-Security-Policy")!!, headersOf("/privacy").getHeader("Content-Security-Policy")!!)) {
+            assertThat(csp).doesNotContain("https://")
+            assertThat(csp).isEqualTo(SecurityHeadersFilter.CSP)
+        }
     }
 
     /** Seat lists, CSVs and the PDF name employees: never kept in a browser or proxy cache. */

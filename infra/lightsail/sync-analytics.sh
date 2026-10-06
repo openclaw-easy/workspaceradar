@@ -30,7 +30,7 @@ printf '%s\n' "$lines" | "${SSH[@]}" 'set -e; cd /opt/workspaceradar
 umask 077
 new="$(cat)"
 [ "$(printf "%s\n" "$new" | grep -c -e "^GA4_MEASUREMENT_ID=." -e "^GA4_API_SECRET=.")" = 2 ] || { echo "incomplete input; .env unchanged" >&2; exit 1; }
-grep -v -e "^GA4_MEASUREMENT_ID=" -e "^GA4_API_SECRET=" .env > .env.tmp
+touch .env; { grep -v -e "^GA4_MEASUREMENT_ID=" -e "^GA4_API_SECRET=" .env || true; } > .env.tmp
 printf "%s\n" "$new" >> .env.tmp
 mv .env.tmp .env
 docker compose up -d app >/dev/null 2>&1

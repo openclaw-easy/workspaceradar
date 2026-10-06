@@ -510,6 +510,8 @@ class ScanOrchestrator(
      * guarantee above: whatever happens here, the scan's own outcome is already final.
      */
     private fun recordFirstScan(tenant: Tenant, job: ScanJob, errorCode: String?) {
+        // A scheduled retry of a domain that has never succeeded is not a person in the funnel.
+        if (job.trigger == ScanTrigger.SCHEDULED) return
         runCatching {
             if (jobs.hasFinishedOtherThan(tenant.id, job.id)) return
             if (errorCode == null) analytics.record(FunnelEvent.FIRST_SCAN_OK, null, null)

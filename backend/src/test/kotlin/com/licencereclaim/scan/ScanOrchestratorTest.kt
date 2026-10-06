@@ -125,6 +125,23 @@ class ScanOrchestratorTest(
     }
 
     @Test
+    fun `a scheduled retry of a domain that never succeeded is not the funnel`() {
+        seedPrices()
+        val analytics = com.licencereclaim.analytics.RecordingAnalytics()
+        val counting = countingOrchestrator(analytics)
+        val tenant = tenants.create("C-orch-funnel-sched", "orch-funnel-sched.test")
+        val empty = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = emptyMap(),
+        )
+
+        counting.startIfIdle(tenant.id, 90, com.licencereclaim.persistence.ScanTrigger.SCHEDULED, { empty }, FixtureDomain.TODAY)
+
+        assertThat(jobs.latest(tenant.id)!!.status).isEqualTo(ScanStatus.FAILED)
+        assertThat(analytics.events).isEmpty()
+    }
+
+    @Test
     fun `a domain whose every sampled report is empty FAILS the scan, never reports mass dormancy`() {
         seedPrices()
         val tenant = tenants.create("C-orch-empty", "orch-empty.test")

@@ -8,8 +8,9 @@ import java.security.SecureRandom
  * email, tenant, scan or Google id can reach it, because none is ever passed in.
  *
  * Every event gets a fresh random `client_id`, so Google Analytics cannot link two events, two
- * visits or a visit to a person. That is what makes these anonymous statistics that need no consent
- * (and no cookie banner): the price is that GA4 shows event counts, not users or sessions.
+ * visits or a visit to a person. That is what makes these anonymous statistics that need no consent,
+ * unlike the browser GA behind the start page's banner: the price is that these events give
+ * counts, not users or sessions.
  */
 object Ga4Payload {
 

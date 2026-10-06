@@ -2,6 +2,7 @@ package com.licencereclaim.auth
 
 import com.licencereclaim.analytics.FunnelAnalytics
 import com.licencereclaim.analytics.FunnelEvent
+import com.licencereclaim.analytics.LandingViewFilter
 import com.licencereclaim.analytics.TrafficSource
 import com.licencereclaim.google.NotSuperAdminException
 import jakarta.servlet.http.HttpServletRequest
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.util.UriComponentsBuilder
+import java.io.Serializable
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
@@ -86,9 +88,12 @@ class OAuthController(
         // A signed-in admin reconnecting keeps their session's normal lifetime, and is not the funnel.
         if (session.getAttribute(TENANT_ATTRIBUTE) == null) {
             session.maxInactiveInterval = PRE_AUTH_SESSION_TIMEOUT_SECONDS
-            val source = funnelSource(request)
-            session.setAttribute(FUNNEL_SOURCE_ATTRIBUTE, source?.code ?: NO_SOURCE)
-            analytics.record(FunnelEvent.CONNECT_CLICK, source, null)
+            // Crawlers and scripts following the link in the static page are not a click.
+            if (!LandingViewFilter.isCrawler(request.getHeader("User-Agent"))) {
+                val source = funnelSource(request)
+                session.setAttribute(FUNNEL_ATTRIBUTE, FunnelMark(source))
+                analytics.record(FunnelEvent.CONNECT_CLICK, source, null)
+            }
         }
         val state = UUID.randomUUID().toString()
         val verifier = GoogleOAuthService.newCodeVerifier()
@@ -110,10 +115,10 @@ class OAuthController(
         val expectedState = session?.getAttribute(STATE_ATTRIBUTE) as? String
         val verifier = session?.getAttribute(CODE_VERIFIER_ATTRIBUTE) as? String
         // Set only by a signed-out authorize: this callback is a new connection, part of the funnel.
-        val funnel = session?.getAttribute(FUNNEL_SOURCE_ATTRIBUTE) as? String
+        val funnel = session?.getAttribute(FUNNEL_ATTRIBUTE) as? FunnelMark
         session?.removeAttribute(STATE_ATTRIBUTE)
         session?.removeAttribute(CODE_VERIFIER_ATTRIBUTE)
-        session?.removeAttribute(FUNNEL_SOURCE_ATTRIBUTE)
+        session?.removeAttribute(FUNNEL_ATTRIBUTE)
         val refuseWith = { reason: ConnectError -> refuse(response, reason, funnel) }
 
         if (error != null) {
@@ -162,27 +167,33 @@ class OAuthController(
         session.setAttribute(TENANT_ATTRIBUTE, tenant.id)
         session.setAttribute(ADMIN_EMAIL_ATTRIBUTE, token.adminEmail)
         session.setAttribute(SIGNED_IN_AT_ATTRIBUTE, Instant.now())
-        funnel?.let { analytics.record(FunnelEvent.CONSENT_OK, sourceOf(it), null) }
+        funnel?.let { analytics.record(FunnelEvent.CONSENT_OK, it.source, null) }
         response.sendRedirect("/")
     }
 
-    private fun refuse(response: HttpServletResponse, reason: ConnectError, funnel: String?) {
-        funnel?.let { analytics.record(FunnelEvent.CONSENT_FAILED, sourceOf(it), reason.code) }
+    private fun refuse(response: HttpServletResponse, reason: ConnectError, funnel: FunnelMark?) {
+        funnel?.let { analytics.record(FunnelEvent.CONSENT_FAILED, it.source, reason.code) }
         response.sendRedirect("/?connect_error=${reason.code}")
     }
 
     /**
-     * Connect is clicked on our own page, so the referrer is our landing URL (`Referrer-Policy:
-     * same-origin` keeps it whole) and the outside referrer is gone; a `utm_source` on that URL
-     * still names the source. Without one, the click is unattributed rather than guessed.
+     * Connect is clicked on our own page, so this request's referrer is our landing URL and the
+     * outside one is gone. The Connect button therefore carries it: `ref` is the landing page's
+     * `document.referrer` origin (empty for a direct visit) and `utm_source` its campaign, both
+     * reduced here to a [TrafficSource] bucket and never stored. A link without them (the static
+     * page, no JavaScript) falls back to a `utm_source` on the referring landing URL, which
+     * `Referrer-Policy: same-origin` keeps whole; with neither, the click is unattributed.
      */
     private fun funnelSource(request: HttpServletRequest): TrafficSource? {
+        val ref = request.getParameter("ref")
+        if (ref != null) return TrafficSource.of(ref, request.getParameter("utm_source"), request.serverName)
         val referer = request.getHeader("Referer") ?: return null
         val utm = runCatching { UriComponentsBuilder.fromUriString(referer).build().queryParams.getFirst("utm_source") }.getOrNull()
         return utm?.takeIf { it.isNotBlank() }?.let { TrafficSource.of(null, it, request.serverName) }
     }
 
-    private fun sourceOf(code: String): TrafficSource? = TrafficSource.entries.firstOrNull { it.code == code }
+    /** In the session from a signed-out authorize to its callback: this connect is part of the funnel. */
+    data class FunnelMark(val source: TrafficSource?) : Serializable
 
     private fun constantTimeEquals(a: String, b: String): Boolean =
         MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
@@ -195,9 +206,8 @@ class OAuthController(
         const val ADMIN_EMAIL_ATTRIBUTE = "adminEmail"
         /** When consent completed; [com.licencereclaim.api.tenantId] ends the session after its maximum age. */
         const val SIGNED_IN_AT_ATTRIBUTE = "signedInAt"
-        /** The [TrafficSource] code of a signed-out connect, or [NO_SOURCE]; see [funnelSource]. */
-        const val FUNNEL_SOURCE_ATTRIBUTE = "funnelSource"
-        private const val NO_SOURCE = "none"
+        /** A [FunnelMark], set by a signed-out authorize that is not a crawler. */
+        const val FUNNEL_ATTRIBUTE = "funnel"
         /** Ten minutes: ample for one consent round trip, short enough that a flood drains fast. */
         const val PRE_AUTH_SESSION_TIMEOUT_SECONDS = 600
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")

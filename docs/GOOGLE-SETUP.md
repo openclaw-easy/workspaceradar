@@ -5,7 +5,7 @@ The Google side of a launch, in order. The server side is
 The live domain is `workspaceradar.com`.
 `app.example.com` stands for the product domain throughout.
 
-**State on 2026-10-05:** §1 and §2 steps 1–5 are done, in the Google Cloud project
+**State on 2026-10-06:** §1 and §2 steps 1–6 are done, in the Google Cloud project
 **`workspaceradar`** (display name WorkspaceRadar, owned by the owner's Google account; not the
 unrelated project). Done:
 - The three APIs are enabled.
@@ -18,13 +18,16 @@ unrelated project). Done:
   with redirect URI `https://workspaceradar.com/oauth2/callback`. Its values are in Secrets
   Manager and on the instance (`sync-google-client.sh`, `check-secret-sync.sh` green), and
   `/oauth2/authorize` redirects to Google with that client ID.
+- Publishing status **In production** (step 6). Branding verification passed and was published;
+  the legal pages are final.
+- The first live connect (§4) ran on 2026-10-05 on `workspaceradar.com` itself (Business Starter
+  trial, billed from 19 October), as `admin@workspaceradar.com`. `users.list`,
+  `licenseAssignments.listForProduct` and `userUsageReport.get` all answered; the scan then
+  stopped correctly on "no usage data", because the domain was a day old.
 
-Step 6 is done too: the publishing status is **In production** (2026-10-05).
-
-Branding verification passed and was published the same day; the legal pages are final.
-
-**Still open:** step 7, data-access verification ( until then the unverified-app warning and the 100-user cap apply), §3, and
-the first live connect (§4). No live OAuth round trip has ever run.
+**Still open:** a completed scan (rescan around 2026-10-09) and the rest of §4; then step 7,
+data-access verification (until then the unverified-app warning and the 100-user cap apply);
+then §3.
 
 ## 1. The Google Cloud project
 
@@ -47,8 +50,7 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
    - privacy policy `https://app.example.com/privacy`
    - terms of service `https://app.example.com/terms`
 
-   The legal pages are served as drafts until `docs/legal/README.md`'s placeholders are filled.
-   Google reviews those pages, so fill them first.
+   Google reviews those pages. They are final since 2026-10-05 (`docs/legal/README.md`).
 3. **Authorized domain:** `example.com`, verified in Google Search Console by the same Google
    account that owns the project (<https://support.google.com/webmasters/answer/9008080>).
 4. **Data access (scopes):** add exactly the seven scopes the code requests, copied from
@@ -107,6 +109,9 @@ Console → Google Workspace Marketplace SDK → App configuration. Docs:
 
 Do this with a Workspace trial domain, after the stack is deployed and step 2.6 is done. Keep
 every raw response you look at (item 5): CLAUDE.md Rule 9.
+
+**State on 2026-10-06:** item 1's connect works, but its first scan stopped on "no usage data"
+(see the top). Items 2–5 are still to do, after the rescan around 2026-10-09.
 
 1. **A full connect works.** From `https://app.example.com/`, connect as the trial domain's super
    admin, accept the consent screen, and land on the dashboard with a first scan. Check the log

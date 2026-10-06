@@ -193,16 +193,11 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   JavaScript now reads as the product's homepage (it previously saw an empty `<div>`).
   `src/landing.test.tsx` fails if the two copies differ by a word. Not built: a separate marketing
   site or SEO content. That is a distribution project, not a missing page.
-- **Newly identified 2026-09-24, launch-blocking, needs you:** Google requires three URLs for
-  any Marketplace listing: **Terms of service**, **Privacy policy** and **Support** (confirmed
-  against Google's listing docs). **Since 2026-10-02/03 the app serves them, plus the DPA and a
-  German Impressum, as drafts** until the operator details are filled in. **Filled 2026-10-05**:
-  final, not lawyer-reviewed; defaults listed in `docs/legal/README.md`
-  (`docs/legal/operator.properties`; the business starts as a sole trader). Originally none existed. The first two are legal documents that need the
-  operating entity, a contact address and governing law, and the third needs a real support
-  channel. Those are your decisions, so they're not drafted here with invented details. The
-  factual input a privacy policy needs, meaning what data is stored, where, for how long and why,
-  can be derived from the code; see `docs/STATUS.md` §7.
+- **Closed 2026-10-05:** the three URLs Google requires for any Marketplace listing (**Terms of
+  service**, **Privacy policy**, **Support**) are served by the app, plus the DPA and a German
+  Impressum, all final but not lawyer-reviewed. The defaults chosen are listed in
+  `docs/legal/README.md`; operator details are in `docs/legal/operator.properties` (the business
+  starts as a sole trader). The privacy policy's facts come from `docs/DATA-INVENTORY.md`.
 - **Narrowed 2026-09-23, not closed:** `sku_price` is seeded by `ListPriceSeeder` from
   `backend/src/main/resources/pricing/google-workspace-list-prices.csv` — Google's published
   standard **annual-commitment EUR** rates for Business Starter/Standard/Plus, each row traceable

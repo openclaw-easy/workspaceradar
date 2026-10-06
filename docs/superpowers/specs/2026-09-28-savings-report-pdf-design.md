@@ -1,8 +1,8 @@
 # Savings report (PDF) — design
 
-**Date:** 2026-09-28 · **Status:** approved in chat (structure and data flow); implemented on
-branch `pdf-report`. Section 3 onwards was decided while implementing and not reviewed
-separately — read it before merging.
+**Date:** 2026-09-28 · **Status:** approved in chat (structure and data flow); implemented and
+merged to `master` (`fa6fc34`). Section 3 onwards was decided while implementing and not
+reviewed separately.
 
 ## 1. Why
 

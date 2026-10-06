@@ -12,7 +12,7 @@ export default defineConfig({
     //
     // It is a DEV-ONLY story. In production the jar serves `frontend/dist` itself
     // (`backend/build.gradle.kts`, `copyFrontend`), so UI, API and OAuth callback share one
-    // origin behind the load balancer -- see infra/aws/README.md.
+    // origin behind Caddy -- see infra/lightsail/README.md.
     proxy: {
       '/api': 'http://localhost:8080',
       '/oauth2': 'http://localhost:8080',

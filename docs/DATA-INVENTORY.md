@@ -9,7 +9,11 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived 2026-09-24 from `backend/src/main/resources/db/migration/` and the classes named below. Updated 2026-09-26 for the growth features (migrations V2–V4), which were merged into `master` on 2026-09-27; a `growth-features` mention below is now on `master`. The privacy policy, terms, support and DPA drafts built from this inventory are in `docs/legal/`. Updated 2026-09-30 for the admin-declared billing currency (`3e4238a`) and the AWS stack in `infra/aws/template.yaml` (§2.1, §3, §4). Updated 2026-10-02 after the pre-launch audit: `fields=`-restricted raw responses, `scan_job`, scan-failure logging, `logServerErrorDetail=false`, the change-email recipient cleared on reconnect, the database's network placement and the final-snapshot runbook.*
+*Derived from `backend/src/main/resources/db/migration/` (V1–V17) and the classes named below;
+last checked against the code on 2026-10-06, after the GA4 funnel and consent-banner changes
+(`340d7b3`, `2af25be`, `511274a`, `55eb902`) and the paid-seat, forwarding and edition features
+(V15–V17). The privacy policy, terms, support page, DPA and Impressum built from this inventory
+are in `docs/legal/`, served live and final since 2026-10-05.*
 
 ---
 
@@ -25,8 +29,8 @@ picker is the final word, so check it there before launch.
 | Scope | What it lets us read | Read-only? |
 |---|---|---|
 | `admin.directory.user.readonly` | The user list, restricted with `fields=` to id, primary email, suspended, archived, org unit path, creation time and last sign-in time; no names, phones, addresses or other profile fields | **Yes** |
-| `admin.reports.usage.readonly` | Per-user usage reports: when each app was last used; and, for the Security screen, account facts (2-step verification, admin role count, third-party app count, password strength and length compliance, less secure app access) | **Yes** |
-| `admin.reports.audit.readonly` | The Gemini-in-Workspace-apps activity log: **when** each person used Gemini (event count, latest time). Never prompts or content, and the call is restricted with `fields=` so no IP address is returned or stored. The scope is requested from **every** domain at consent (`OAuthScopes.SENSITIVE`, optional to grant); the log is only **read** in a scan when someone holds a Gemini add-on. | **Yes** |
+| `admin.reports.usage.readonly` | Per-user usage reports, restricted with `parameters=`: when each person last signed in and last used Gmail and Drive, counts of emails sent and received, Drive items created and Chat activity; for the Security screen, account facts (2-step verification, admin role count, third-party app count, password strength and length compliance, less secure app access). And one customer-level report: the domain's pooled storage used and available (`accounts:used_quota_in_mb`, `accounts:total_quota_in_mb`) | **Yes** |
+| `admin.reports.audit.readonly` | Three activity logs, each restricted with `fields=` so no IP address is returned or stored. **Gemini in Workspace apps:** **when** each Gemini add-on holder used Gemini (event count, latest time); never prompts or content; read only when someone holds the add-on. **Login, `email_forwarding_out_of_domain` events, last 180 days:** who turned on forwarding outside the domain, when, and the destination address, whose local part is blanked before anything is kept (`HttpGoogleWorkspaceClient.redactForwardingAddresses`). **Vault, last 180 days:** whether any event exists (`maxResults=1`, `fields=items(id/time)`). The scope is requested from **every** domain at consent (`OAuthScopes.SENSITIVE`, optional to grant). | **Yes** |
 | `apps.licensing` | Which licence (SKU) each user holds | **No. Google offers no read-only licensing scope.** Documented by Google as "read/write". |
 | `openid`, `email`, `profile` | The signing-in admin's identity | n/a |
 
@@ -46,33 +50,36 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 
 | Table | Personal data in it | Why |
 |---|---|---|
-| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on (`growth-features`) | Identify the connected Workspace domain |
+| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on; when an admin last opened the app (`last_admin_seen_at`, §3) | Identify the connected Workspace domain |
 | `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`; bound to its tenant as associated data, with a key id so the key can be rotated)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
-| `seat_activity` | Per user, per sampled date, per signal: **when they last used that app** | The dormancy evidence (Rule 2) |
+| `seat_activity` | Per user, per sampled date, per signal: **when they last used that app** | The dormancy evidence (Rule 2). The shared-role-mailbox view (feature 16) and the banked-savings total on History are computed from this and the other stored scan data at read time; neither has a table of its own |
 | `dormancy_verdict` | Per user: the verdict, days inactive, and the signal that decided it | The result |
 | `savings_line` | Per dormant user: the cost of their licence | The savings figure |
 | `scan_job` | None. Per scan: status, trigger, threshold, timestamps, sampled and fetched dates, seat and unpriced counts, committed spend; on failure `error_code` and `error_detail`, which holds only an exception class name and error code, never a message | The scan itself; every per-scan table hangs off it |
-| `scan_evidence` | **Raw Google API responses**. Each call asks Google for only what it uses: users (`fields=` id, primary email, suspended, archived, org unit path, creation time, last sign-in time), usage reports (`parameters=` the activity and account-security values used; each entry also names the user's email and Google profile id), licence assignments (user email, product, SKU) and Gemini activity (`fields=` restricted, no IP address). So it holds the personal data in `seat`, `seat_licence`, `seat_activity`, `seat_hygiene` and `ai_seat` for every user in them, and nothing broader | Rule 9: a figure traceable to the responses that produced it |
+| `scan_evidence` | **Raw Google API responses**. Each call asks Google for only what it uses: users (`fields=` id, primary email, suspended, archived, org unit path, creation time, last sign-in time), usage reports (`parameters=` the activity and account-security values used; each entry also names the user's email and Google profile id), licence assignments (user email, product, SKU), Gemini activity (`fields=` restricted, no IP address), forwarding events (actor email, time, destination as `***@domain`), Vault (event times only) and the domain's storage totals. So it holds the personal data in `seat`, `seat_licence`, `seat_activity`, `seat_hygiene`, `ai_seat` and `mail_forwarding` for every user in them, and nothing broader | Rule 9: a figure traceable to the responses that produced it |
 | `ai_scan` | None. Whether the AI add-on listing and activity log were read, and the window | Show "could not check" as unknown, never as "none" |
 | `ai_seat` | Per Gemini add-on holder (keyed to `seat`): the add-on SKU, the verdict, **Gemini event count and last-used time**, when our scans first saw them hold the add-on, and the add-on's monthly price with its currency and provenance (repriced in the new currency when the admin changes it) | The AI seat view. Only counts and a timestamp are kept from the activity log; the per-event records are not stored outside `scan_evidence` |
-| `edition_scan` | None. Domain-level totals only: pooled storage used and available, its report date, and whether Vault was used in 180 days | The edition check (feature 15); the recommendation is computed at read time |
+| `edition_scan` | None. Domain-level totals only: pooled storage used and available, its report date, and whether Vault was used in 180 days (`V17__edition_scan.sql`) | The edition check (feature 15); the recommendation is computed at read time |
 | `forwarding_scan` | None. Whether the sign-in audit log was read for forwarding, why not, and the window | Show "could not check" as unknown, never as "nobody forwards" |
-| `mail_forwarding` | Per user who turned on forwarding to an outside address: **their email, the outside domain** (never the address) and when | The Security screen's forwarding warning (feature 14). Deleted with its scan. The raw response in `scan_evidence` has the address's local part blanked before it is stored |
+| `mail_forwarding` | Per user who turned on forwarding to an outside address in the last 180 days: **their email, the outside domain** (never the address) and the latest time they turned it on (`V16__mail_forwarding.sql`) | The Security screen's forwarding warning (feature 14). Deleted with its scan. The raw response in `scan_evidence` has the address's local part blanked before it is stored |
 | `hygiene_scan` | None. Whether the account report was read, and its date | Show "could not check" as unknown |
 | `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access**, and whether the account was suspended or archived at the scan | The Security screen. Never a password, only Google's label about it |
 | `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution. Always in the tenant's currency: changing the billing currency **deletes every override in another currency**, attribution included (`SavingsRecomputeService.changeCurrency`, `SkuPriceRepository.deleteOverridesNotIn`) |
-| `tenant_sku_commitment` | None. Per SKU: how many seats the admin says they pay for, and when they said so (no admin email) | Paid but unassigned seats (feature 13). Deleted with the tenant |
+| `tenant_sku_commitment` | None. Per SKU: how many seats the admin says they pay for, from their invoice, and when they said so (no admin email; `V15__tenant_sku_commitment.sql`) | Paid but unassigned seats (feature 13). Deleted with the tenant |
 | `sku_price` | None. Public list prices only. | Estimated pricing |
-| `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The AI-or-template weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`) |
+| `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`). AI is off at launch (`AI_ENABLED=false`), so live briefs are the template wording |
 | `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |
-| `tenant.digest_recipient` | **The email of the admin who switched change emails on**, and when (`digest_opted_in_at`). Null unless they did | Where change emails go (`docs/superpowers/specs/2026-09-28-change-digest-email-design.md`). Off by default; cleared by the switch, the email's unsubscribe link, or another admin reconnecting the domain |
-| `digest_outbox` | **The recipient's email**, and aggregate counts and money for one scan's change. Never a seat's name or email | The queued change email and whether it was delivered |
+| `tenant.digest_recipient` | **The email of the admin who switched change emails on**, and when (`digest_opted_in_at`). Null unless they did | Where change emails go (`docs/superpowers/specs/2026-09-28-change-digest-email-design.md`). Cleared by the switch, the email's unsubscribe link, or another admin reconnecting the domain. **Always null live:** change emails are off at launch (`DIGEST_ENABLED=false`), and then the switch is not offered |
+| `digest_outbox` | **The recipient's email**, and aggregate counts and money for one scan's change. Never a seat's name or email | The queued change email and whether it was delivered. Empty live: nothing is queued while change emails are off |
 
 The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`
 and a PKCE code verifier, held only between the redirect to Google and the callback, which removes
-both, to reject forged callbacks and stolen authorization codes; and afterwards the tenant id,
+both, to reject forged callbacks and stolen authorization codes; for a signed-out Connect click,
+also a funnel marker holding only a traffic-source bucket (`FunnelMark`, §4), removed at the same
+time; such a not-yet-signed-in session expires after 10 minutes idle
+(`PRE_AUTH_SESSION_TIMEOUT_SECONDS`); and afterwards the tenant id,
 **the signed-in admin's email**, which a price override and the change-email switch are
 attributed to, and the sign-in time. The session id is changed at sign-in
 (`changeSessionId`), so a cookie planted before consent is worthless afterwards. Sessions live in
@@ -84,8 +91,10 @@ session and nothing else. Its cookie is `__Host-SESSION`, `HttpOnly`, `Secure` a
 `SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
 from Google and refuse every sign-in). It holds only a random session id, and it has no
 `Max-Age`, so the browser drops it when it closes; after logout or expiry it still sits in the
-browser until then but points at nothing. It is the **only** cookie the product sets, and it is
-strictly necessary.
+browser until then but points at nothing. It is the **only** cookie the app itself sets, and it is
+strictly necessary. The only other browser state: the visitor's consent choice in `localStorage`
+(`wr-analytics-consent`), and Google Analytics' `_ga`/`_ga_*` cookies, set by Google's script on
+the start page only after Accept (§4).
 API responses carry `Cache-Control: no-store`, so no seat list, CSV or PDF is kept in a browser
 cache.
 
@@ -105,7 +114,7 @@ stack and its database were deleted the same day, final snapshot included.
 | Daily automatic snapshots (instance and disk) | Everything in §2, as of that day | **7 days:** Lightsail keeps the last 7 daily snapshots and deletes older ones itself. Disk snapshots are encrypted |
 | App container memory | Sessions (above), and a scan's data while it runs | Gone on restart or redeploy |
 | System journal (container logs) | See below | **30 days** (`MaxRetentionSec=30day`) |
-| `/opt/workspaceradar/.env` on the encrypted disk, `chmod 600` | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `LR_TOKEN_KEY` (the key that encrypts refresh tokens). A copy of the last three stays in Secrets Manager (`licence-reclamation/app`) | Readable by the instance's admin user only |
+| `/opt/workspaceradar/.env` on the encrypted disk, `chmod 600` | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `LR_TOKEN_KEY` (the key that encrypts refresh tokens), and `GA4_MEASUREMENT_ID` and `GA4_API_SECRET` (`sync-analytics.sh`). A copy of all but the database credentials stays in Secrets Manager (`licence-reclamation/app`) | Readable by the instance's admin user only |
 | Caddy (TLS) | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | **No access log** (Caddy writes none unless configured). Its error log has IP addresses and request headers filtered out (`Caddyfile`) |
 | Docker and containerd data, and the swap file, all on the encrypted disk (`/opt/workspaceradar/{docker,containerd,swapfile}`) | Container configs and specs hold the resolved secrets (`.env` values). Swap can hold any paged-out memory, customer data included | Moved off the system disk on 2026-10-05. A grep of the system disk for `LR_TOKEN_KEY` found nothing. Docker and containerd refuse to start without the disk |
 
@@ -135,7 +144,7 @@ operator's own address. They carry metric values only. The health check requests
 | Data | Kept for | Where that is enforced |
 |---|---|---|
 | `scan_evidence` (raw responses) | **30 days**, or until disconnect, whichever is sooner | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
-| A scan and everything it stored (`seat_licence`, `seat_activity`, `dormancy_verdict`, `savings_line`, `ai_*`, `*hygiene*`) | **12 months.** Each tenant's two latest COMPLETE scans, its newest scan and any scan in flight are kept however old | `RetentionScheduler.pruneExpiredHistory`, `ScanJobRepository.pruneHistory`, `HISTORY_RETENTION = 365 days` |
+| A scan and everything it stored (`seat_licence`, `seat_activity`, `dormancy_verdict`, `savings_line`, `ai_*`, `*hygiene*`, `forwarding_scan`, `mail_forwarding`, `edition_scan`) | **12 months.** Each tenant's two latest COMPLETE scans, its newest scan and any scan in flight are kept however old | `RetentionScheduler.pruneExpiredHistory`, `ScanJobRepository.pruneHistory`, `HISTORY_RETENTION = 365 days` |
 | `seat` (a person's email, org unit, last sign-in) | Until no kept scan refers to them **and** no scan has seen them for 12 months | `SeatRepository.pruneUnreferenced` |
 | Everything else in §2 | **Until the admin disconnects, or 12 months after an admin last opened the app** | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days` |
 | `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
@@ -144,7 +153,7 @@ operator's own address. They carry metric values only. The health check requests
 | `tenant_sku_price_override` in a currency the tenant no longer uses | Deleted when the admin changes the billing currency | `SavingsRecomputeService.changeCurrency` |
 | **Database backups** (any of the above) | **Up to 7 days after it was deleted from the live database** | Lightsail automatic daily snapshots of the instance and the encrypted disk; Lightsail keeps the last 7 |
 | Application logs | **30 days** | systemd journal, `MaxRetentionSec=30day` (`infra/lightsail/user-data.sh`) |
-| Sessions | 12 hours at most; 30 minutes idle; any restart | `SessionSupport.kt`; Spring Boot default |
+| Sessions | 12 hours at most; 30 minutes idle (10 minutes before sign-in completes); any restart | `SessionSupport.kt`; Spring Boot default; `OAuthController.PRE_AUTH_SESSION_TIMEOUT_SECONDS` |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
 first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades
@@ -158,7 +167,7 @@ nothing removes one tenant from a backup. They are overwritten as the backups ag
 from a backup would bring deleted tenants back, so a restore would have to re-run the
 deletions. Any erasure promise has to say "within 7 days from backups", not "at once
 everywhere". A copy made when moving or shutting down the hosting (a final snapshot, an export such as
-`move.dump`) has no automatic expiry. The legal drafts promise it is deleted within 7 days,
+`move.dump`) has no automatic expiry. The legal pages promise it is deleted within 7 days,
 which holds only if the operator follows the runbook (`infra/lightsail/README.md`). On
 2026-10-05 the ECS stack's final RDS snapshot was deleted the same day.
 
@@ -176,24 +185,29 @@ collected (Rule 4).
 
 ## 4. Who it goes to
 
-- **Contact form (`/contact`, `ContactController`, added 2026-10-05).** Name, email address and
-  message are **not stored**. They are forwarded at once via Amazon SES (eu-west-1) to the
-  operator's mailbox (`contact.forward-to`, a deploy setting), with Reply-To set to the visitor.
-  The visitor's IP address is held in memory by `ContactRateLimiter` for at most one hour and is
-  never written to the database or the logs. Nothing about the message is logged; a failure is
-  logged by type only. Spring's request loggers are pinned at INFO in `application.yml`, so even
-  a raised log level can't print form fields (`ContactFormTest` checks at TRACE). **Open:** the
-  mailbox is a free Gmail account, which has no Art. 28 DPA (`docs/legal/README.md`).
-
 - **Amazon Web Services, `eu-west-1`: hosting.** The database, the app container, logs and
   secrets (§2.1). This is the one sub-processor that holds everything.
 - **Google.** Only the read calls in §1, made with the tenant's own OAuth token. Google is the
-  data source, not a recipient of anything we store.
-- **Amazon Bedrock, in `eu-west-1`** (AI insights Phase 1). It receives aggregate figures only —
-  counts, sums, dates, plan type — only when `AI_ENABLED=true`, and never a name, email, Google id or org unit, which
-  `BriefPromptPrivacyTest` enforces at build time. Bedrock doesn't store inputs or outputs by
-  default, the account is set to retention mode `none`, and Anthropic, the model's maker, has no
-  access. Verified 2026-09-27 against:
+  data source, not a recipient of anything we store. Separately, Google Analytics receives the
+  anonymous funnel events and, with consent, the start-page measurement below.
+- **Contact form (`/contact`, `ContactController`): built, not live.** It is off unless
+  `CONTACT_ENABLED=true` (`application.yml`; the deploy defaults it to false), and it needs SES
+  first (below). While off, the page renders but a message is refused as unavailable. When on:
+  name, email address and message are **not stored**. They are forwarded at once via Amazon SES
+  (eu-west-1) to the operator's mailbox (`contact.forward-to`, a deploy setting), with Reply-To
+  set to the visitor. The visitor's IP address is held in memory by `ContactRateLimiter` for at
+  most one hour and is never written to the database or the logs. Nothing about the message is
+  logged; a failure is logged by type only. Spring's request loggers are pinned at INFO in
+  `application.yml`, so even a raised log level can't print form fields (`ContactFormTest` checks
+  at TRACE). The mailbox is `contact@workspaceradar.com`, an alias in the operator's Google
+  Workspace, under Google's Cloud Data Processing Addendum (`docs/legal/README.md`).
+- **Amazon Bedrock, in `eu-west-1`** (AI insights Phase 1). **Off at launch** (`AI_ENABLED=false`);
+  the legal pages don't describe it, so turning it on means restoring their passages first
+  (`docs/legal/README.md`). When on, it receives aggregate figures only: counts, sums, dates,
+  plan type; never a name, email, Google id or org unit, which `BriefPromptPrivacyTest` enforces
+  at build time. Bedrock doesn't store inputs or outputs by default, the account is set to
+  retention mode `none`, and Anthropic, the model's maker, has no access. Verified 2026-09-27
+  against:
   - AWS, [Claude Opus 5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5.html)
   - Anthropic, [Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock)
   - AWS, [Data protection](https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html),
@@ -201,12 +215,51 @@ collected (Rule 4).
     [Abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)
     (the storage exceptions for abuse detection name Claude Fable 5 and 5.1, not Opus 5)
 - **Amazon SES, in `eu-west-1`** (change emails, only when `DIGEST_ENABLED=true` and only to an
-  admin who switched them on). It receives the recipient's address and the email itself:
-  counts, amounts, dates and the domain name, never a seat's name or email (`DigestFlowTest`
-  checks the sent body). Not used live yet: change emails are off.
+  admin who switched them on; and the contact form above). For a change email it receives the
+  recipient's address and the email itself: counts, amounts, dates and the domain name, never a
+  seat's name or email (`DigestFlowTest` checks the sent body). **Not used live:** change emails
+  are off at launch, like AI, and the contact form is off.
 - **Neither Bedrock nor SES is reachable from the live instance:** a Lightsail instance has no IAM
   role, and no AWS credentials are on it. Each one needs a scoped access key added to `.env`
   first (`infra/lightsail/README.md`).
+- **Google Analytics 4: anonymous server-side funnel events** (since 2026-10-05,
+  `analytics/`). Off unless `GA4_MEASUREMENT_ID` and `GA4_API_SECRET` are both set.
+  The server posts to the Measurement Protocol's EU endpoint (`region1.google-analytics.com`,
+  `Ga4FunnelAnalytics`) from one background thread with a bounded queue, so a failure never
+  reaches a request or a scan. Each event is built from an allow-list (`Ga4Payload`): the event
+  name, a traffic-source bucket, for a failure a short error code (letters and `_` only, else
+  `other`), `engagement_time_msec=1`, `non_personalized_ads=true`, and a **fresh random
+  `client_id` per event**, so no two events can be linked. No IP address, user agent, email,
+  domain, tenant, scan or Google id is ever passed in (`Ga4PayloadTest`).
+  - Events (`FunnelEvent`): `landing_view` (a signed-out browser navigation to `/`, not a
+    crawler, not a refused-consent return; `LandingViewFilter`), `connect_click`, `consent_ok`,
+    `consent_failed` (with the `connect_error` code), `first_scan_ok` and `first_scan_failed`
+    (with the scan's error code). Only new connections count: a signed-in admin reconnecting,
+    crawlers and scripts following the Connect link, and **scheduled rescans** (since
+    `511274a`) send nothing.
+  - The bucket (`TrafficSource`) is one of `google`, `bing`, `other_search`, `chatgpt`,
+    `perplexity`, `claude`, `gemini`, `copilot`, `marketplace`, `direct`, `other`, matched
+    exactly on the referrer host or `utm_source`. The referrer URL and the raw `utm_source` never
+    leave the app.
+  - For the click to be attributed, the Connect button adds `ref` (the origin of the page that
+    led to the start page, never a path; empty for a direct visit) and `utm_source` to
+    `/oauth2/authorize` when clicked (`frontend/src/lib/analytics.ts`, `connectSourceQuery`).
+    The server reduces them to the bucket at once (`OAuthController.funnelSource`) and keeps only
+    the bucket in the pre-sign-in session until the callback (§2). Caddy keeps no access log, so
+    the query string is not written anywhere.
+- **Google Analytics 4 in the browser, only with consent** (since 2026-10-05, `2af25be`,
+  `511274a`). The signed-out start page (Connect) shows a consent banner
+  (`frontend/src/screens/ConsentBanner.tsx`, `src/lib/analytics.ts`), only on workspaceradar.com
+  in a production build. Only after **Accept** is `gtag.js` (measurement id G-XXXXXXXXXX)
+  loaded, with ad storage, ad user data and ad personalisation denied, Google signals off, and
+  cookie lifetime 90 days (`_ga`, `_ga_*`). Decline or withdrawal (Cookie settings) stops it and
+  deletes those cookies; Accept after a Decline on the same page grants again. The choice is kept
+  in `localStorage` (`wr-analytics-consent`). It never runs inside the signed-in app, and never
+  loads into a page that held the app (Connect after sign-out offers no banner). The CSP admits
+  Google's GA4 hosts **only in the signed-out start page's policy**; the signed-in app, the API
+  and every other page keep `'self'` (`SecurityHeadersFilter`, `SecurityHeadersTest`). Because
+  `/` carries either policy, it is served with `Cache-Control: no-cache` and `Vary: Cookie`, so
+  a cached signed-out copy is never reused signed in (`55eb902`).
 - **GitHub: source code and CI, plus one deploy key that can reach everything.**
   - `.github/workflows/ci.yml` builds and tests with fixtures and a throwaway Testcontainers
     Postgres. No customer data is involved.
@@ -221,56 +274,33 @@ collected (Rule 4).
   - GitHub is therefore a party with potential access to production. Name it in the access
     section of the DPA (Annex 2) if a lawyer considers it relevant.
 - **Nobody else.** Checked, not assumed:
-  - The frontend's runtime dependencies are React plus MUI and Emotion (since the MUI
-    migration). None of them loads anything from a network: the icons are bundled SVG and the
-    fonts are self-hosted.
-  - On 2026-09-26 the built bundle was searched for hosts. It contains only `www.w3.org` (SVG
+  - The frontend's runtime dependencies are React plus MUI and Emotion. None of them loads
+    anything from a network: the icons are bundled SVG and the fonts are self-hosted. The only
+    script loaded from elsewhere is `gtag.js` above, after consent.
+  - On 2026-09-26 the built bundle was searched for hosts. It contained only `www.w3.org` (SVG
     namespaces), `react.dev` and `mui.com` (links inside error messages), and `schema.org` (the
-    JSON-LD `@context`). None of them is fetched.
-  - There is no analytics SDK in the browser, and every outbound host in the backend's source is
-    a Google host. Since 2026-10-05 one of them is Google Analytics 4's Measurement Protocol
-    (`region1.google-analytics.com`, `analytics/Ga4FunnelAnalytics.kt`), off unless configured:
-    the server sends funnel step names, a source bucket and an error code, built from an
-    allow-list (`analytics/Ga4Payload.kt`) with a fresh random client id per event, and no IP,
-    user agent, email, domain, tenant or scan id (`Ga4PayloadTest`).
-  - Also since 2026-10-05, the signed-out start page (Connect) loads Google Analytics
-    (`gtag.js`, measurement id G-XXXXXXXXXX) **only after the visitor accepts the consent
-    banner** (`frontend/src/screens/ConsentBanner.tsx`, `src/lib/analytics.ts`), and only on
-    workspaceradar.com in a production build. Google signals and ad personalisation off; cookie
-    lifetime 90 days; withdrawal deletes `_ga`/`_ga_*`. Never inside the signed-in app. The CSP
-    admits Google's GA4 hosts and no other third party (`SecurityHeadersTest`). (`http://evil.example` appears in `api/Csv.kt`, but only in a comment illustrating a
-    CSV-injection payload, not in a request.) The only exports are the
-  admin's own CSV downloads (`api/ExportController.kt`, and the renewal plan in
-  `api/RenewalPlanController.kt` on `growth-features`).
+    JSON-LD `@context`), none of them fetched; the GA hosts were added with the consent banner.
+  - Every outbound host in the backend's source is a Google or AWS host. (`http://evil.example`
+    appears in `api/Csv.kt`, but only in a comment illustrating a CSV-injection payload, not in a
+    request.)
+  - The only exports are the admin's own downloads: CSV (`api/ExportController.kt`), the renewal
+    plan (`api/RenewalPlanController.kt`) and the savings report PDF (`api/ReportController.kt`).
 - **Fonts: self-hosted since 2026-09-25.** IBM Plex is served from the product's own origin
-  (`frontend/public/fonts/`, under the SIL Open Font License). Before that, every visitor's
-  browser contacted Google's font servers, sending their IP address, before agreeing to
-  anything, which EU courts treat as a disclosable transfer. `src/styles/fonts.test.ts` fails if
-  any third-party font host is referenced again.
+  (`frontend/public/fonts/`, under the SIL Open Font License), so no visitor's browser contacts
+  Google's font servers. `src/styles/fonts.test.ts` fails if any third-party font host is
+  referenced again.
 
 ---
 
 ## 5. Gaps a privacy policy cannot paper over
 
-1. ~~**No deletion path**~~ **Closed 2026-09-24** by disconnect (§3), and abandoned accounts
-   expire on their own since 2026-09-27. Also, a Marketplace
-   *uninstall* isn't wired to disconnect; the product isn't Marketplace-installed yet, so there's
-   no uninstall event to receive.
-2. ~~**Hosting region is decided, not deployed.**~~ **Closed 2026-10-05:** live in AWS
-   `eu-west-1` (Ireland) on one Lightsail instance (§2.1). No customer has connected yet.
-3. ~~**Third-party font loading**~~ **Closed 2026-09-25:** fonts are self-hosted (§4).
-4. ~~**Weekly rescans make "until disconnect" grow**~~ **Closed 2026-09-27:** scans are kept
-   12 months (§3). The original note follows.
-   - Monitoring is on by default, and each scheduled scan stores a full new set of per-user
-     rows: licences, activity per sampled date, verdicts, AI seat facts and account hygiene
-     facts. Over a year that is about 52 scans per tenant, all kept until disconnect.
-   - The History screen needs consecutive COMPLETE scans, so what can go is a policy choice,
-     for example keeping 12 months. Nothing expires today.
-   - The privacy policy has to say either "until you disconnect" (true today) or whatever cap is
-     chosen. The admin can already stop the growth by turning monitoring off.
-5. **Backups outlive deletion by up to 7 days** (§3). Not a bug, but the privacy policy and DPA
-   must say it, and there is no per-tenant purge from a backup.
-6. ~~**A failed change email can log the recipient's address**~~ **Closed 2026-10-01:**
-   `SesMailSender` turns every SES failure into the error code and HTTP status, and
-   `DigestSender` logs and stores only that, or an exception's type (§2.1). Tested in
-   `SesMailSenderTest` and `DigestFlowTest`.
+1. **A Marketplace uninstall isn't wired to disconnect.** Deletion is by disconnect (§3), and
+   abandoned domains expire on their own after 12 months. The product isn't
+   Marketplace-installed yet, so there's no uninstall event to receive.
+2. **Backups outlive deletion by up to 7 days** (§3). Not a bug, but the privacy policy and DPA
+   must say it (they do), and there is no per-tenant purge from a backup.
+3. **A final snapshot or export has no automatic expiry** (§3). The 7-day promise holds only if
+   the operator follows the runbook.
+4. **GitHub can reach production** through the deploy key (§4). The legal pages say only the
+   operator has access and that SSH is open only to the operator's address; a deploy opens it to
+   GitHub's runner for its duration. A lawyer should decide whether that needs naming.

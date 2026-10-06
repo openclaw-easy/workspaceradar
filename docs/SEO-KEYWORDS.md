@@ -4,6 +4,12 @@
 2026-10-05** on Route 53, together with `workspace-radar.com` (to redirect to it). Both are on
 account `123456789012`, with auto-renew and WHOIS privacy on. The product is **WorkspaceRadar**.*
 
+*Status 2026-10-06: the site is **live at https://workspaceradar.com** (since 2026-10-05), and
+`workspace-radar.com` 301-redirects to it. Shipped on the site: the brand (logo, favicons, share
+image, robots.txt, sitemap; `747bf8f`) and the landing copy, FAQ, JSON-LD structured data and
+`llms.txt` (`57534c1`). None of the content pages in §5 exists yet. The trademark search below is
+still open.*
+
 **How the name moved, 2026-10-03 to 2026-10-05**
 1. **`licensecosts.com` was dropped:** its search volume is driver's licences, and the name
    doesn't say "Google Workspace" (below).
@@ -199,7 +205,8 @@ registered) and the registries (Verisign RDAP, DENIC whois). Route 53 prices per
 **`.com` only (owner's decision, 2026-10-03).** German search volume is too low to justify a
 `.de` domain. Germany is served, if at all, by German pages on the `.com` domain.
 
-**Brand rules for any name:**
+**Brand rules for any name** (as written 2026-10-03; the plain word "workspace" was accepted
+later, see the top of this file):
 - No "Google", "Workspace" or "G Suite": Google's trademark rules forbid it, and it would tie the
   brand to one vendor.
 - Run a trademark search on [TMview](https://www.tmdn.org/tmview/) (EUIPO and DPMA) before

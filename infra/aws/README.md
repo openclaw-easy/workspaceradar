@@ -22,15 +22,13 @@ browser ──HTTPS──▶ load balancer (TLS, HTTP→HTTPS redirect)
                    RDS Postgres 16 (private, encrypted, 7-day backups)
 ```
 
-**Not yet deployed or run against AWS.** `cfn-lint` passes, and the image builds and runs locally.
-It was checked against a Postgres 16 container: health checks, the page, the API, a non-root user,
-a heap sized from container memory in 1 GB (now 65%, ~665 MB, leaving room outside the heap),
-and a graceful `docker stop`. But no stack has been created, so expect to
-fix something on the first deploy.
+**Deployed once, on 2026-10-05,** and deleted the same day for cost (the note at the top).
+`cfn-lint` passes in CI. The image runs as a non-root user, with a heap sized from container
+memory (65% of 1 GB, ~665 MB, leaving room outside the heap), and stops gracefully.
 
 `infra/aws-static/` (S3 + CloudFront in `eu-central-1`, frontend only) predates this and is
-superseded: the jar already serves the frontend. If that stack exists, remove it with its own
-`teardown.sh` once this one is live.
+superseded: the jar already serves the frontend. If that stack still exists, remove it with its
+own `teardown.sh`.
 
 ## Cost
 
@@ -70,7 +68,7 @@ address, and its security group accepts traffic only from the load balancer.
    ```sh
    SECRET_FILE="$(mktemp)" && chmod 600 "$SECRET_FILE"
    # The key is generated straight into the file; only the literal "$(openssl ...)" is in history.
-   printf '{"GOOGLE_CLIENT_ID":"PASTE","GOOGLE_CLIENT_SECRET":"PASTE","LR_TOKEN_KEY":"%s"}\n' \
+   printf '{"GOOGLE_CLIENT_ID":"PASTE","GOOGLE_CLIENT_SECRET":"PASTE","LR_TOKEN_KEY":"%s","GA4_MEASUREMENT_ID":"","GA4_API_SECRET":""}\n' \
      "$(openssl rand -base64 32)" > "$SECRET_FILE"
    "${EDITOR:-nano}" "$SECRET_FILE"   # replace both PASTE values with the OAuth client's
    aws --profile P --region eu-west-1 secretsmanager create-secret --name licence-reclamation/app \
@@ -79,6 +77,9 @@ address, and its security group accepts traffic only from the load balancer.
    1. Before deleting the file, copy the `LR_TOKEN_KEY` value from the editor into your password
       manager, so a copy exists **outside AWS**. Don't `echo` or `cat` it into the terminal.
    2. Then delete the file: `rm "$SECRET_FILE"`.
+
+   The two GA4 keys must exist, even empty (analytics stays off), or the task cannot start: the
+   template reads both from the secret (`infra/lightsail/README.md`, "Funnel analytics").
 
    **If `LR_TOKEN_KEY` is lost, every connected customer has to connect again.** Rotating it is
    supported (`LR_TOKEN_KEY_ID`, `LR_RETIRED_TOKEN_KEYS`; see the main README).

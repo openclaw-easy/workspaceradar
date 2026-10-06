@@ -1,6 +1,6 @@
 <!--
-DRAFT, not legal advice, and not reviewed by a lawyer. Structured on the mandatory content of
-Art. 28(3) GDPR. Facts in Annex 1 and 2 are traced to docs/DATA-INVENTORY.md. {{PLACEHOLDERS}}:
+Final since 2026-10-05; not legal advice, and not reviewed by a lawyer. Structured on the mandatory content of
+Art. 28(3) GDPR. Facts in Annex 1 and 2 are traced to docs/DATA-INVENTORY.md. Defaults chosen:
 see docs/legal/README.md. Many customers will want to sign their own DPA template instead; this
 one exists so a self-serve customer (Rule 5) never has to ask.
 Revised 2026-10-02 after the pre-launch audit (transfers, return of data, controller roles, raw
@@ -146,9 +146,9 @@ the content of email, files, calendars, chats or AI prompts.
 - **Access control and separation.**
   - Every query on customer data is scoped to the tenant, and the database enforces
     tenant-scoped foreign keys.
-  - The database has no public address (not publicly accessible) and its firewall (security
-    group) accepts connections only from the application. Application credentials are held in AWS Secrets
-    Manager, not in code or images.
+  - The database has no public address (not publicly accessible) and accepts connections only
+    from the application. Application credentials are held in an access-restricted file on the
+    encrypted disk, not in code or images.
   - Sessions use `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
   - Administrator sign-in is through Google.
 - **Data minimisation.**

@@ -1,7 +1,9 @@
 # AI insights, Phase 1: design
 
-**Status: APPROVED 2026-09-27**, including hosting in `eu-west-1`. Implementation plan:
-`docs/superpowers/plans/2026-09-27-ai-insights-phase1.md`.
+**Status: APPROVED 2026-09-27**, including hosting in `eu-west-1`. Built and merged to `master`
+2026-09-28 (`docs/FEATURES.md` feature 17); `AI_ENABLED=false` at launch. The implementation
+plan (`docs/superpowers/plans/2026-09-27-ai-insights-phase1.md`) was deleted on 2026-10-06
+once executed; it is in git history.
 
 ---
 

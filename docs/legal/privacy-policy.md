@@ -1,6 +1,6 @@
 <!--
-DRAFT, not legal advice, and not reviewed by a lawyer. Every {{PLACEHOLDER}} is a business or
-legal decision that has not been made; see docs/legal/README.md for the list. Every factual claim
+Final since 2026-10-05; not legal advice, and not reviewed by a lawyer. The defaults chosen are
+listed in docs/legal/README.md. Every factual claim
 below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the code changes,
 re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
 Retention text follows docs/decisions/2026-09-27-scan-history-retention.md (decided and built 2026-09-27).

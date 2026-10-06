@@ -5,6 +5,32 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-06: docs sweep
+
+Every doc checked against the code. `STATUS.md` was rewritten as current state only; its
+2026-09-21 to 09-24 history sections moved to the end of this file. Deleted as redundant: the five
+executed implementation plans (`docs/superpowers/plans/`), the resolved 2026-09-27 audit
+(`docs/AUDIT-2026-09-27.md`; its summary is under 2026-09-27 below) and the 2026-09-25
+screenshots (they showed the UI before the 2026-10-05 rework and rebrand). All three remain in
+git history.
+
+## 2026-10-05/06: Google Analytics, in two layers, deployed
+
+- **Server-side funnel events** (`340d7b3`): six steps (landing view, connect click, consent
+  ok/failed, first scan ok/failed) sent to GA4's Measurement Protocol at Google's EU endpoint.
+  Each carries only an allow-listed event name, a traffic-source bucket and an error code, with a
+  fresh random client id; no cookie. Off unless `GA4_MEASUREMENT_ID` and `GA4_API_SECRET` are set
+  (`infra/lightsail/sync-analytics.sh` copies them from Secrets Manager).
+- **Consent banner** (`2af25be`): gtag.js loads on the signed-out start page only, and only after
+  Accept. Decline withdraws and deletes the `_ga` cookies. Never inside the app.
+- **Review fixes** (`511274a`, 2026-10-06): Google's hosts are in the signed-out start page's CSP
+  only; scheduled rescans and crawlers no longer count as funnel steps; the Connect button carries
+  the referrer origin and `utm_source`; Accept after Decline grants again.
+- **`/` revalidates on every load** (`55eb902`): one URL serves two CSPs (signed out vs signed
+  in), so it is sent `no-cache` with `Vary: Cookie`; a live check had shown a cached signed-out
+  copy reused for the app.
+Privacy policy, DPA and data inventory were updated with each layer.
+
 ## 2026-10-05 (night): five money and security features, in batches, all deployed
 
 Owner's goal: finish all chosen features in batches, each with tests and its own commit, then run
@@ -644,7 +670,7 @@ All from the CI/CD final review. None needed an AWS account.
 
 ## 2026-09-30 (evening): CI/CD built, not yet run
 
-Plan: `docs/superpowers/plans/2026-09-30-ci-cd.md`, executed on branch `ci-cd`.
+Plan: `docs/superpowers/plans/2026-09-30-ci-cd.md` (deleted 2026-10-06; in git history), executed on branch `ci-cd`.
 
 - **CI** (`.github/workflows/ci.yml`) runs on every branch push and pull request: the backend
   check, the frontend build, lint and tests with coverage, and the image build. Actions are pinned
@@ -891,7 +917,7 @@ coverage gates held at 80%.
 **Tests:** backend 430 → **491** (98.3% line / 85.9% branch), frontend 294 → **313**. Both gates green.
 
 - All 27 open audit bugs fixed, each with a failing test first, in four commits by group.
-  D1–D3 and B6 were decided by the user. Details are in `AUDIT-2026-09-27.md` §0.
+  D1–D3 and B6 were decided by the user. Details were in `AUDIT-2026-09-27.md` §0 (deleted 2026-10-06; in git history).
 - Five new migrations, V6–V10. The refresh-token format changed, so dev databases reconnect once.
 
 ## 2026-09-27
@@ -903,7 +929,7 @@ coverage gates held at 80%.
 
 - Five parallel audits (money path, scan pipeline, auth and tenancy, growth features, frontend).
   Every finding was checked against the code before it was acted on.
-- **18 defects fixed** (see [`AUDIT-2026-09-27.md`](AUDIT-2026-09-27.md) §1), each with a
+- **18 defects fixed** (listed in `AUDIT-2026-09-27.md` §1, deleted 2026-10-06; in git history), each with a
   test that failed first. The ones that mattered most:
   - **Every live scan would have failed.** Google's Licensing API names a licence holder by
     email; the pipeline looked them up by Directory id. The fixture used ids, so the build
@@ -1025,7 +1051,7 @@ coverage gates held at 80%.
 
 At your request, every screen now uses **MUI v9**: the landing page, app shell, dashboard,
 seats, evidence drawer, settings and disconnect. Branch `mui-migration`. Screenshots of every
-screen at desktop and phone width, plus the no-JavaScript landing, are in `docs/screenshots/`.
+screen at desktop and phone width, plus the no-JavaScript landing, were in `docs/screenshots/` (deleted 2026-10-06 as out of date; in git history).
 
 - **One typed theme** (`frontend/src/theme.ts`) replaces all eight hand-written stylesheets. An
   indigo-to-violet brand gradient where it counts, and restraint elsewhere. Money uses IBM Plex
@@ -1211,3 +1237,363 @@ Deployed, tested from outside, and **fully torn down the same day at your reques
    real Google tenant yet.
 4. **A product name and a domain.**
 5. **The three seeded list prices, checked against a real Google invoice.**
+
+---
+
+## 2026-09-21 to 2026-09-24: design decisions and the V1 build (moved here from STATUS.md on 2026-10-06)
+
+These sections lived in `STATUS.md` until the 2026-10-06 docs sweep. Each is accurate as of its
+own date; test counts and "open" items in them have since changed.
+
+### 3. Decisions taken at design time (2026-09-21)
+
+Four questions were settled at the start of the session, and they shape everything downstream:
+
+| Question | Decision | Consequence |
+|---|---|---|
+| Where is the "already drafted" schema / OAuth controller? | **It never existed** — earlier conversational output, never saved | Designed fresh in the spec |
+| How far does "first version" go? | **Full vertical slice**, runnable locally, end to end | Backend + frontend + DB in one pass |
+| Google credentials? | **GCP project exists, no Workspace test domain** | Everything is built against a fake client; the fixture domain is the regression suite |
+| Contract lock (CLAUDE.md §9) | **Model plan type**, show *realisable now* vs *at renewal* separately | `tenant.plan_type`, admin-declared, defaults to showing both |
+
+One architectural choice was then approved: **async scan job with a two-stage paint**
+(roster in seconds → dormancy fills in over 10–60s), plus the provenance model described below.
+
+---
+
+### 5. Changes made to CLAUDE.md at design time
+
+CLAUDE.md asserted two things that turned out to be false. Both are now corrected in place,
+with the original intent preserved:
+
+1. **§1 status block** claimed the schema, OAuth controller, tenant provisioning, listing copy
+   and security page were "already drafted in prior work." They were not. Corrected, so a future
+   session does not go looking for them.
+2. **Rule 3** said to price a seat "from the actual SKU assigned to the seat via the Enterprise
+   License Manager." The API cannot do this (§4.1). Rewritten to its implementable form — price
+   per *resolved SKU* with a provenance tag — which keeps the rule's real prohibition (never a
+   flat assumed per-seat rate) intact.
+3. **§9 open questions** — both are now answered and marked as such.
+
+Everything else in CLAUDE.md, including all other rules, is unchanged.
+
+
+### 5a. Batch 1 is built (2026-09-21/22)
+
+`backend/` holds the three pure engines, the Google client interface, the fake client and the
+312+4-seat fixture. **71 tests, 0 failures.** The fixture yields exactly **916.90 EUR** end to end.
+Branch `batch1-core-engines`, 11 commits, each task individually reviewed plus a whole-branch review.
+
+**What the reviews caught that the tests did not:**
+
+1. `Money.format()` was locale-dependent — on an `ar`/`fa`/`bn` JVM every euro figure would render in
+   non-ASCII digits. Fixed to `Locale.ROOT`; **the plan's own code block was the source**.
+2. The dormancy cutoff comparison had no boundary test: flipping `!isBefore` to `isAfter` passed all
+   11 tests while turning active seats into euro claims. Proven by mutation, now pinned.
+3. **The fixture proved last-login dormancy, not activity dormancy.** Reducing `DEFAULT_SIGNALS` to
+   `accounts:last_login_time` alone passed all 62 tests — i.e. CLAUDE.md Rule 2, the whole
+   differentiator, had zero integration coverage. Four seats whose only activity is a Gmail or count
+   signal now make that mutation fail. **This is the single most important fix of the batch.**
+4. `thresholdDays = 180` — the spec's own maximum — sampled past Google's ~6-month retention, which
+   would have stamped every seat in every domain `DEGRADED`. Sampling is now capped at 150 days.
+
+#### Carry into Batch 2 — decisions and traps (HISTORICAL: all consumed by Batch 2; kept for the reasoning)
+
+- **`seatIdFor` vs the `seat` primary key.** `UUID.nameUUIDFromBytes` gives a seat the same id on
+  every scan, while spec §6 scopes `seat` by `scan_job_id`. **The second scan will collide.** The
+  determinism is right; the schema is what must change. Decide before writing `V1__init.sql`:
+  either `seat` becomes per-tenant with scan-scoped facts in other tables, or the id derivation
+  includes the job id. **This is a required spec amendment before Task 9.**
+- **Price tie-break.** `PricingEngine` now breaks `effectiveFrom` ties on `source` deterministically.
+  A `sku_price` query without an explicit `ORDER BY` would still hand it rows in arbitrary order —
+  give that query a deterministic sort or the headline figure varies between runs.
+- **`UsageReport.hasData` is `rows.isNotEmpty()`.** A report with a row for one of N users counts as
+  "landed". Fine for the resolver's binary question; in the HTTP client it would set `fetchedDates`
+  optimistically and mask a partial report. A short report should degrade confidence, not satisfy it.
+- **Evidence capture.** `ReclamationCalculator` discards the `UsageReport` objects it fetched, but
+  Rule 9 needs them in `scan_evidence`. A recording decorator around `GoogleWorkspaceClient` gets
+  this without restructuring the calculator.
+- **Carry the reflection guard forward.** The type-based "no unqualified money field" test protects a
+  Kotlin data class no admin will ever see. The field that could actually leak an unqualified total
+  is the Batch 2 REST DTO, which does not exist yet. Add the same assertion there.
+- **Synthetic signal keys.** `determiningSignal` can be `accounts:is_disabled` or
+  `accounts:creation_time`, which are not real Reports API columns. The evidence drawer will look up
+  a raw response behind them and find none — prefix them distinctly or model a separate reason enum.
+- **Partially-priced seats.** A dormant seat with one priced and one `UNPRICED` licence contributes
+  money and is counted as fully priced. Real gap in what the admin sees; backlog for Batch 2/3.
+- Pin the Gradle wrapper before Batch 2 so the standing "incompatible with Gradle 9.0" deprecation
+  warning stops hiding real warnings.
+
+---
+
+### 5b. Batch 2 is built (2026-09-22)
+
+257 tests. A real admin can OAuth a real Workspace domain; the scan persists, records its evidence,
+and the fixture's **916.90 EUR** is served over HTTP from Postgres. Committed spend (**533,420**
+minor units) publishes at roster-ready, before dormancy runs.
+
+**The 61 execution rulings are in [`decisions/2026-09-22-batch2-rulings.md`](decisions/2026-09-22-batch2-rulings.md)** —
+read that before changing anything non-obvious, particularly around `savings_line`, seat identity,
+the architecture guards, or the transaction boundaries.
+
+**What the reviews caught that the tests did not:**
+
+1. **A live credential leak.** Spring's `DefaultRestClient` logs the full form body at DEBUG —
+   client secret and refresh token — on every token exchange. It surfaced only when the log-leak
+   guard was strengthened from INFO to TRACE. That guard had been deferred twice as "merely a
+   coverage gap"; it was a blindfold.
+2. **CSV formula injection** in an export explicitly designed to be opened in a spreadsheet.
+   RFC 4180 quoting looks like a defence and is not.
+3. **`savings_line` meant two things at two times** — committed spend after stage 1, reclaimable
+   after stage 2 — across the window the UI polls. A reader there would be told they could save
+   their whole bill.
+4. **A raw evidence recorder built and never wired**, leaving Rule 9 unbacked on the only path
+   that matters. No test could catch it: unit tests injected a recorder, the end-to-end test used
+   the fake.
+
+#### Known issues carried into Batch 3 (HISTORICAL: addressed in Batch 3 except where §5c repeats them)
+
+- **Parked race:** `StaleJobReaper` deletes results before its guarded mark, so a millisecond
+  interleave against a 30-minute-old running job could strip a `COMPLETE` job's results. Far
+  narrower than the bug it replaced. Fix: mark first, delete only on a successful guarded update —
+  but that inverts the delete-before-mark invariant used elsewhere, so decide deliberately.
+- **`sku_price` has no seed data.** Still launch-gating, still research. A fresh deploy now returns
+  `null` rather than a fabricated €0.00, but real list prices must not be invented (Rule 3).
+- **`/seats/{id}/evidence` serves a job-level bundle**, not per-seat rows — `scan_evidence` has no
+  `seat_id`. Spec §11's evidence drawer promises per-seat. Decide the component shape before
+  building it: rename the route, or give `seat_activity` a reader.
+- **No `pricedAt` on `SavingsDto`**, and only the tenant's *latest* job is recomputed after a price
+  override. A dashboard left open across an override cannot tell a recomputed figure from a stale
+  one. One field now, a redesign later.
+- **`SeatDto.unpricedSkuCount` exists but nothing renders it.** Batch 3 decides how a partly-priced
+  seat should look.
+- The polling hook should carry its own client-side timeout regardless of the reaper.
+
+---
+
+### 5c. Batch 3 is built (2026-09-22/23) — the V1 is complete
+
+Six frontend surfaces, coverage enforcement on both builds, and a release-readiness pass.
+Tasks 19–27. Full rulings in `docs/decisions/2026-09-23-batch3-rulings.md`.
+
+| Screen | What it does |
+|---|---|
+| Connect | The zero-friction entry point; answers the "just use the Admin console" objection on the page. |
+| Dashboard | The reconciliation, the two-stage paint, the scan poller. Realisable-now vs at-renewal, never an unqualified total. |
+| Seats | The seat-by-seat ledger. Licence **cost**, never a "saving" — realisability belongs to the envelope, not the row. |
+| Evidence drawer | The Rule 9 surface. Distinguishes *never fetched* from *fetched but silent*. |
+| Settings | Plan declaration, per-SKU price override, CSV export. No control implies removal. |
+
+**Two lessons worth more than the code**, both recorded in the rulings doc:
+
+1. **Nine tests shipped in this project that were structurally unable to fail when the thing they
+   named broke** — one hid inside the test written to catch an earlier one, and one inside the
+   coverage work written to raise the number. Absence-only assertions, literal-word blocklists, and
+   `expect(...).not.toThrow()` on an `undefined` value are the shapes. Mutation evidence is now
+   required for any test written to close a guard finding.
+2. **The same rule on two screens drifts**, and only a whole-branch view catches it. It happened
+   twice: an estimated figure carried its accessible description on one screen but not another, and
+   the seats screen ignored the contract-lock qualifier the dashboard honoured — against the KDoc of
+   the DTO that carried the fields for exactly that purpose. Shared product copy now lives in
+   `frontend/src/lib/copy.ts` so two screens cannot word one fact two ways.
+
+#### Known issues carried out of Batch 3
+
+- **Every page load starts a new full-domain scan.** `App` POSTs `/api/v1/scans` on mount and
+  `ScanController.createScan` has no idempotency, so a reload or a second tab re-scans. Real Google
+  quota exposure at a 300-seat tenant. Parked deliberately: resume/dedupe is a feature with design
+  questions (what counts as the same scan; how long a completed one stays viewable), not a merge fix.
+- The reaper race, the evidence-route shape and the `pricedAt` staleness from §5b are unchanged.
+- ~~`backend/.../api/ApiTest.kt` is 812 lines and wants splitting.~~ **Done 2026-09-25**: six files, one per endpoint, over a shared `ApiTestBase`. See `progress.md`.
+
+---
+
+### 5d. The unverified backend run — RESOLVED 2026-09-23
+
+Five `ApiTest` tests failed on the merged tree and it was genuinely unknown whether that was real
+or environmental. **Re-run on a restarted Docker daemon: `BUILD SUCCESSFUL`, 285 tests, 0 failures,
+0 errors, 98.81% lines.** Environmental, as suspected — the daemon had wedged mid-run after the
+host disk filled, and Testcontainers took every container-backed test down with it.
+
+Kept because the failure mode is worth recognising: **a dead container daemon produces failures
+that look exactly like real regressions**, named after real product behaviour ("the fixture
+domain's savings figure is served over HTTP as 916_90 EUR"). Check the daemon before debugging the
+test. The tell was that all five were the container-backed ones and no other test failed.
+
+---
+
+### 5e. Release hardening — three gaps closed (2026-09-23)
+
+Branch `release-hardening`. Of the four recorded known gaps, the three that were engineering are
+closed; the one that is research is not, and cannot be closed by writing code.
+
+| Gap | State | What changed |
+|---|---|---|
+| 1. `sku_price` has no seed data | **NARROWED** | `ListPriceSeeder` + a traceable price file. 3 SKUs, EUR, annual-commitment plan (confirmed 2026-10-02). See below — what is left is commercial, not code. |
+| 2. `StaleJobReaper` race | **CLOSED** | `scan/ScanFailureWriter.kt` — mark first, delete only on a claimed row, one transaction. |
+| 3. Frontend not served by the backend | **CLOSED** | `bootJar` now packages `frontend/dist` into `static/`. One runnable artifact. |
+| 4. Every page load re-scans the domain | **CLOSED** | `POST /scans` reuses an in-flight or recent job for the same threshold; `force` opts out. |
+
+**Gap 1 is narrowed, not closed, and the difference matters.** `ListPriceSeeder` loads a
+maintained, idempotent, fully-traceable price table; Google's published standard
+annual-commitment EUR rates for Business Starter/Standard/Plus are seeded, each row carrying its
+source page, plan and confirmation date. What is *not* covered, and cannot be fixed by writing code:
+
+- **Enterprise and Frontline have no published per-seat price** — Google says "contact sales".
+  Those seats stay `UNPRICED`, an honest "we don't know" rather than a guess.
+- **EUR only.** Google's pricing page is geo-localised; a second source disagreed on
+  promotional detail, which is what confirmed these pages are volatile and regional.
+- **These are annual-commitment rates; flexible costs more per seat** ($8.40 vs $7.00 for
+  Starter in Google's USD prices), so for a `FLEXIBLE` tenant the seeded figure **understates**
+  cost and saving, and the product says so. No flexible EUR rate is seeded until a person reads
+  it off Google's page. The admin override exists for exactly this and takes precedence.
+
+**Someone commercial should check the three numbers against a real Google invoice before
+launch.** They were researched from primary sources, not invented — but a published list price
+and what a customer actually pays are different things, and only the second makes the savings
+figure true for that customer.
+
+**Backend 307 tests, 0 failures, 98.49% lines**, `check` green including the coverage gate.
+**Frontend 156**, 99.45% lines. Every new guard carries mutation evidence — the reuse rule's
+threshold, status and window filters, the `force` flag, and the reaper's mark-before-delete
+ordering each fail their own test and only their own when broken.
+
+**One contract was deliberately inverted, and it is the thing to know here.** Three existing
+tests asserted that a failing result-row delete still left a job `FAILED`. That produces exactly
+the `FAILED`-with-orphaned-results state the ordering exists to prevent — the guarantee was
+self-contradictory, not merely different. It now rolls back and the next sweep retries. README
+gap 2 records the reasoning.
+
+**A verification worth repeating.** The first check that the jar serves the UI returned
+`200 text/html` — from an unrelated app already holding port 8080. The page title is what caught
+it. When verifying a server by hand, assert on something only the right app could return; a
+status code alone confirms that *something* answered.
+
+---
+
+### 5f. The last-login divergence count (2026-09-23)
+
+Built in response to the competitive re-check (`CLAUDE.md` §5): the wedge is **not** "we show
+euros" — Reach Seats already does — it is that everyone else decides dormancy from
+`lastLoginTime`. That difference was a claim in a README and nowhere on the screen.
+
+`SavingsDto.lastLoginMisleadingCount` counts seats this scan judged ACTIVE, **with a recorded
+activity signal behind that verdict**, whose last sign-in alone would have put them outside the
+window. The dashboard renders one line: *"4 seats are in use but have not signed in recently — a
+tool that judged by last sign-in alone would have told you to reclaim them."*
+
+**Why it is worth more than a bigger savings total.** Two tools showing different totals look
+like two opinions and the bigger number tends to win. This reframes the question from *whose
+number is larger* to *whose number is correct*, and it indicts every last-login competitor using
+their own method, on the admin's own domain.
+
+**Two exclusions that each cost us a bigger number, on purpose:**
+- **`UNKNOWN` seats** — absence of data. Calling a rival wrong about a seat we cannot judge is
+  the same dishonesty in reverse.
+- **Too-new seats** — ACTIVE only because they are younger than the window, no activity signal
+  at all. In the fixture this is the difference between **7 and 4**. A last-login tool really
+  would flag a ten-day-old new hire, and that is a real harm — but "this seat is in use" is not
+  a claim we can evidence for them (Rule 9). If that case is worth surfacing it deserves its own
+  line, not a quiet inflation of this one.
+
+**A process note worth keeping.** One mutation test in this batch silently did nothing — the
+string replacement never matched, the file was unchanged, the suite passed, and it was one step
+from being recorded as proof. A mutation test that no-ops is the same false-confidence shape as
+the nine blind guards this project has already found. **Assert the mutation target exists before
+applying it.**
+
+---
+
+### 5g. The drill-down, and a time bomb that went off overnight (2026-09-24)
+
+**The divergence sentence is now verifiable seat by seat.** *"Show these seats"* opens Seats on
+exactly the seats the dashboard counted, and those rows read *"Active · not signed in
+recently."* The count, the filter and the per-row flag share one SQL constant,
+`LAST_LOGIN_MISLEADING`. That was verified, not just designed: loosening only the filter made the
+consistency test fail. The nav's own Seats button clears the filter. Without that, one click on
+the sentence would leave every later visit showing four rows.
+
+**A test that passed yesterday failed today, and nothing in the code had changed.**
+`ScanOrchestratorTest`'s async test called `start()`, which sampled usage dates from
+`LocalDate.now()` against a fixture pinned to 2026-09-16. It worked until the calendar moved the
+sample window past the fixture's data, and on 2026-09-24 it failed on every run with
+`NO_USAGE_DATA`, which is a correct refusal to judge dormancy from missing data. `start()` now
+takes `today` with a wall-clock default, the same pattern `runNow` already used. The assertion now
+reports the error code: a bare "expected COMPLETE but was FAILED" doesn't say why.
+
+**While hunting for others, I found one of my own.** The scan-reuse test from 5e POSTed twice and
+relied on the second request arriving before the first job's async pipeline failed. With no
+stored credentials that happens within milliseconds, and a FAILED job is correctly never reused.
+It passed only because the timing happened to go its way. It now seeds the in-flight job directly,
+and it still fails when reuse is disabled.
+
+**A permanent CSS guard.** `tokens.test.ts` fails on any `var()` that names an undefined token.
+The dashboard's accuracy note had shipped with `var(--border)`, which doesn't exist. Browsers drop
+such declarations without any error, so the border never rendered, and jsdom couldn't have
+detected it.
+
+**Backend 314, frontend 172**, both gates green.
+
+---
+
+### 5h. Per-seat evidence, and a tenth blind guard (2026-09-24)
+
+**Rule 9 is now delivered per seat.** `/seats/{id}/evidence` used to return the whole job's raw
+responses. The seat id only chose which job, so the drawer's *"N raw Google API calls behind
+this verdict"* was a job-wide count presented as if it were about one seat. It now returns only
+the Google responses that **name this seat** by default. `?scope=job` still gives the whole
+scan's bundle. The payoff is clearest on an UNKNOWN seat: its evidence is the Directory and
+Licensing rows and **no usage report at all**, which is the literal record of Google never
+reporting on it. The drawer now says so, but only when the complete list is on screen, because a
+partial page can't prove an absence.
+
+`scan_evidence` has no `seat_id`, since one bulk response serves many seats, so the filter is a
+quoted text match on the stored body. **It matches either the email or the Google user id.** The
+first version matched email only, on my stated belief that every stored shape carries the email.
+It doesn't: the parsed view names users by Google id. That version returned only the Directory
+row for every seat, so every seat looked as if Google had never reported on it. The test caught
+it by comparing the filter to an independent oracle rather than to its own SQL.
+
+**Then the oracle itself was wrong**, in the vacuous direction. The response body is
+`@JsonRawValue`, so addresses arrive as plain quoted strings, and the oracle searched for the
+backslash-escaped form. It would have matched nothing, and "equals an empty expected set" can
+pass vacuously. The oracle is now fixed and asserts that it is non-empty and selective.
+
+**The tenth blind guard in this project, and I wrote it.** A test named *"one seat's address
+never matches inside another's"* still passed with the quoting removed. Every bulk fixture
+response names both `bp-active-1` and `bp-active-10`, so a false substring match changed
+nothing. It now plants a response that names only `bp-active-10`. The collision it guards
+against is the id: `bp-active-1` is a substring of `bp-active-10`, just as a real numeric Google
+id `1234` is a substring of `12345`. It now fails when the quotes are dropped.
+
+**Backend 318, frontend 176**, both gates green.
+
+---
+
+### 5i. Disconnect, and why two Rule 8 guards now allow one exception each (2026-09-24)
+
+**Customers can now have their data deleted.** Before this, nothing ever deleted a tenant's data
+except raw evidence after 30 days, so no privacy policy could honestly promise erasure. Settings →
+*Disconnect this domain…* explains exactly what happens, including that **nothing in Workspace
+changes**, and only then offers the one button that acts. It revokes our Google grant first,
+because deleting first would destroy the token revocation needs, and then deletes the tenant.
+Every table cascades from that row. `DisconnectTest` asks the database for every table with a
+`tenant_id` column and checks each is empty afterwards, so a table added later without a cascade
+fails automatically. A failed revoke doesn't stop the deletion; the admin is told to finish the
+job in their Admin console.
+
+**Two hard-won Rule 8 guards fired, which is what they're for, and both now allow one exact
+exception.** Rule 8 is about the customer's *Workspace*. Deleting *our copy* of their data is a
+different act, but in a licence tool an unexplained "delete" is exactly the ambiguity the rule
+exists to prevent. So:
+- **Backend:** exactly one DELETE mapping may exist, `DisconnectController` at
+  `/api/v1/tenant`. A `DELETE /api/v1/seats/{id}` added to the same controller still fails.
+- **Frontend:** exactly one removal-worded control may exist, with an exact label, reachable only
+  after the explanation. A smuggled *"Also remove unused licences"* button still fails.
+
+The rejected alternative: a synonym the guards don't list ("erase", "wipe"). The frontend guard's
+own comment names that as the failure it exists to catch.
+
+**Backend 328, frontend 192**, both gates green.
+
+---

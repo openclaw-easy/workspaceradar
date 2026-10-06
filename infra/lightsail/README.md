@@ -15,7 +15,7 @@ stays in the repo for a move back (below).
 | Automatic snapshots | Instance and disk, daily at 03:00 UTC; Lightsail keeps the last **7** | ~$0.30–0.80 |
 | Route 53 zones | `workspaceradar.com`, `workspace-radar.com` | $1 |
 | Domains | Both, $16/year each, auto-renew | ~$2.70 |
-| Secrets Manager `licence-reclamation/app` | The off-instance copy of `LR_TOKEN_KEY` and the Google client values | $0.40 |
+| Secrets Manager `licence-reclamation/app` | The off-instance copy of `LR_TOKEN_KEY`, the Google client values and the two GA4 values | $0.40 |
 
 Total: roughly **€15 a month**, domains included.
 

@@ -1,6 +1,6 @@
 <!--
-DRAFT support page. The Marketplace requires a Support URL. Rule 5 (self-serve, no sales call)
-means support is written, never a booked call. {{PLACEHOLDERS}}: see docs/legal/README.md.
+Support page, final since 2026-10-05. The Marketplace requires a Support URL. Rule 5 (self-serve, no sales call)
+means support is written, never a booked call. Defaults chosen: see docs/legal/README.md.
 Every answer below describes what the code does on master; re-check it when that changes.
 -->
 

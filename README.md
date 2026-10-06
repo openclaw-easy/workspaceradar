@@ -2,17 +2,15 @@
 
 Google Workspace licence reclamation: finds licences nobody is using and what they cost, at
 [workspaceradar.com](https://workspaceradar.com) (live since 2026-10-05). The product was
-called "Licence Reclamation" until 2026-10-03 (briefly "WorkspaceCost"); the repo and the code
+called "Licence Reclamation" until 2026-10-04, then "WorkspaceCost" for a day; the repo and the code
 packages keep the old name.
 
 A self-serve Google Workspace Marketplace app that finds genuinely inactive licences and shows
 the admin the exact euro savings from removing them. See `CLAUDE.md` for the product contract
 and `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` for the technical design.
 
-This file is release-readiness documentation (Task 27): how to actually run the thing, and what
-is honestly not done yet. Every claim below was observed by running the commands, not inferred
-from the test suite alone — see `.superpowers/sdd/2026-09-22-batch3-frontend/task-27-report.md`
-for the pasted, raw output this file summarises.
+This file is release-readiness documentation: how to actually run the thing, and what is
+honestly not done yet. `docs/STATUS.md` is where current work is picked up.
 
 ## Prerequisites
 
@@ -21,14 +19,14 @@ for the pasted, raw output this file summarises.
   test suite — `./gradlew test` will fail without a running Docker daemon
 - Node.js + npm, for the frontend (`frontend/package.json` pins Vite 8 / Vitest 5 / TS ~6.0)
 - A Google Cloud project with OAuth credentials, **only if** you intend to complete a real OAuth
-  round trip against Google. Nothing else in this repo needs one — see "What has and hasn't been
-  driven live" below.
+  round trip against Google. Nothing else in this repo needs one — see "Driving the whole path"
+  below.
 
 ## Backend
 
 ```
-cd backend
 docker compose up -d          # from the repo root — starts Postgres on localhost:5433
+cd backend
 # bootRun activates the `dev` profile, which defaults the database to the compose Postgres
 # (localhost:5433, postgres/postgres) and the OAuth redirect to localhost:8080.
 export LR_TOKEN_KEY=$(python3 -c "import secrets,base64;print(base64.b64encode(secrets.token_bytes(32)).decode())")
@@ -37,21 +35,9 @@ export GOOGLE_CLIENT_SECRET=...    # only needed for a real OAuth round trip
 ./gradlew bootRun
 ```
 
-Observed boot (2026-09-26, on branch `growth-features`, against a freshly created database):
-Flyway applies four migrations — `V1__init`, `V2__ai_seats`, `V3__monitoring` and
-`V4__hygiene` — creating 15 application tables plus its own `flyway_schema_history`, **16
-tables total**, counted in `information_schema` on the running container. The app reports:
-
-```
-Successfully applied 4 migrations to schema "public", now at version v4
-Started LicenceReclaimApplicationKt in 1.841 seconds (process running for 2.005)
-```
-
-(On `master`, which has only the V1 schema, it is one migration and 12 tables.)
-
-*Note 2026-09-30:* those branches have since been merged, and `master` now carries thirteen
-migrations, `V1__init` through `V13__change_digest`. The boot above has not been re-captured
-against them.
+On a fresh database Flyway applies every migration in
+`backend/src/main/resources/db/migration` at boot: seventeen today, `V1__init` through
+`V17__edition_scan`.
 
 Run the test suite (backend, from `backend/`):
 
@@ -59,7 +45,7 @@ Run the test suite (backend, from `backend/`):
 ./gradlew test jacocoTestCoverageVerification
 ```
 
-769 tests (2026-10-05, `docs/STATUS.md` §0), all passing, with line coverage enforced at 80%
+All passing (current count in `docs/STATUS.md` §0), with line coverage enforced at 80%
 minimum by `jacocoTestCoverageVerification` (wired into `./gradlew check`). Needs Docker — `PostgresTestBase`
 starts a `postgres:16-alpine` Testcontainer per JVM run, independent of the `docker-compose.yml`
 instance used for `bootRun` above; both can run at once since Testcontainers picks its own port.
@@ -71,7 +57,7 @@ Four schedulers run inside the app on a fixed delay; none needs configuring for 
 | Sweep | Interval | What it does |
 |---|---|---|
 | `StaleJobReaper` | 5 min | Marks scans stuck in flight for 30 min as `FAILED` (`SCAN_ABANDONED`) |
-| `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days. Deletes scans older than 12 months, except each tenant's two latest COMPLETE scans, its newest scan and any in flight. Deletes `seat` rows no kept scan refers to and not seen for 12 months. Disconnects (revoke, then delete) any tenant no admin has opened for 12 months. See `docs/decisions/2026-09-27-scan-history-retention.md` |
+| `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days. Deletes scans older than 12 months, except each tenant's two latest COMPLETE scans, its newest scan and any in flight. Deletes `seat` rows no kept scan refers to and not seen for 12 months. Disconnects (revoke, then delete) any tenant no admin has opened for 12 months. Deletes AI brief attempts older than 2 days. The first sweep runs 15 min after start. See `docs/decisions/2026-09-27-scan-history-retention.md` |
 | `MonitoringScheduler` | hourly (`monitoring.sweep-interval-ms`) | Rescans each connected tenant whose last scan is older than `monitoring.interval` (default `P7D`), unless they switched it off, a scan is in flight, or no admin has opened the app for `monitoring.idle-pause` (default `P90D`; `GET /api/v1/session` records each visit). It uses the stored refresh token, so it calls Google without anyone clicking. |
 | `DigestSender` | 5 min | Sends queued change emails and prunes old ones. Does nothing unless `DIGEST_ENABLED=true`. |
 
@@ -104,6 +90,11 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `DIGEST_FROM` | *(empty)* | The sender, e.g. `changes@<product domain>`. Must be a verified SES identity in `eu-west-1`. |
 | `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the email. |
 | `DIGEST_UNSUBSCRIBE_KEY` | *(empty)* | Base64 HMAC key that signs unsubscribe links. Rotating it breaks the links in emails already sent. |
+| `CONTACT_ENABLED` | `false` | The contact form at `/contact`. Off: the page renders, but a message is refused as unavailable. On: `AWS_REGION` must be `eu-west-1` and the two below must be set, or the app refuses to start. Not switched on live yet (needs SES). |
+| `CONTACT_FROM` | *(empty)* | The sender. Must be a verified SES identity in `eu-west-1`. |
+| `CONTACT_FORWARD_TO` | *(empty)* | The operator's mailbox the messages are forwarded to. Never stored, never committed. |
+| `GA4_MEASUREMENT_ID` | *(empty)* | Server-side funnel events to Google Analytics 4 (Measurement Protocol, `analytics/`): anonymous, no script, no cookie. Off unless both this and `GA4_API_SECRET` are set. |
+| `GA4_API_SECRET` | *(empty)* | See `GA4_MEASUREMENT_ID`. |
 
 Tuning properties, all with working defaults in code (none is in `application.yml`). Set one as
 an environment variable in Spring's relaxed form, dots to underscores and dashes dropped, e.g.
@@ -116,6 +107,8 @@ an environment variable in Spring's relaxed form, dots to underscores and dashes
 | `scan.daily-manual-scans` | `50` | Manual scans per tenant per day before 429. Scheduled rescans are not counted. |
 | `scan.shutdown-grace` | `PT60S` | How long running scans may finish on shutdown before they are marked abandoned. |
 | `monitoring.interval` / `monitoring.idle-pause` / `monitoring.sweep-interval-ms` | `P7D` / `P90D` / `3600000` | See `MonitoringScheduler` above. |
+| `monitoring.transient-retry` / `monitoring.max-per-sweep` | `PT6H` / `10` | How soon a scheduled scan that failed for a reason other than the grant is retried; how many scans one sweep may start. |
+| `contact.per-address-per-hour` / `contact.per-day` | `5` / `50` | Contact form messages accepted per client address per hour, and in total per day. |
 | `licencereclaim.list-prices.seed-on-startup` | `true` | See known gap 1. |
 | `licencereclaim.business-zone` | `Europe/Berlin` | The time zone that dates a business day. |
 
@@ -129,8 +122,11 @@ an environment variable in Spring's relaxed form, dots to underscores and dashes
 - The OAuth flow uses PKCE (S256). A failed callback redirects to `/?connect_error=<code>`,
   which the Connect screen explains. A grant we refuse, and a grant replaced by another admin of
   the same domain, is revoked at Google.
-- `SameOriginWriteFilter` refuses cross-origin POST/PUT/DELETE; every `/api` response carries
-  `Cache-Control: no-store`.
+- `SameOriginWriteFilter` refuses cross-origin POST/PUT/DELETE. `SecurityHeadersFilter` sets
+  the security headers and the CSP, and every `/api` response carries `Cache-Control: no-store`.
+- The signed-out start page is the only document whose CSP allows Google Analytics' hosts; it
+  loads gtag.js only after the visitor accepts the consent banner. Because `/` gets a different
+  policy signed in and signed out, it is served with `Cache-Control: no-cache` and `Vary: Cookie`.
 
 ### Deploying
 
@@ -138,7 +134,8 @@ an environment variable in Spring's relaxed form, dots to underscores and dashes
 
 **Live since 2026-10-05: one Amazon Lightsail instance in `eu-west-1`** (`infra/lightsail/`, about
 €15 a month with the domains). Docker Compose runs the image with Postgres 16 and Caddy (HTTPS from
-Let's Encrypt). Release by pushing a `v*` tag (the Deploy workflow deploys over SSH), or by hand:
+Let's Encrypt). Release by pushing a `v*` tag or running the Deploy workflow on `master` (either
+deploys over SSH), or by hand:
 - Deploy with `LIGHTSAIL_HOST=… ./infra/lightsail/deploy.sh`. It ships the image over SSH.
 - Runbook, costs, safeguards and the move back:
   [`infra/lightsail/README.md`](infra/lightsail/README.md).
@@ -187,20 +184,10 @@ npm install    # if node_modules isn't already present
 npm run dev    # dev server on :5173
 ```
 
-`vite.config.ts` proxies `/api`, `/oauth2` and `/digest` to `http://localhost:8080` in dev — that's what
+`vite.config.ts` proxies `/api`, `/oauth2`, `/digest`, the legal pages (`/privacy`, `/terms`,
+`/support`, `/dpa`, `/impressum`) and `/contact` to `http://localhost:8080` in dev — that's what
 lets the dev server talk to a locally running backend without a CORS story; it has no effect on
-a production build. Observed dev-proxy config, verbatim:
-
-```ts
-server: {
-  proxy: {
-    '/api': 'http://localhost:8080',
-    '/oauth2': 'http://localhost:8080',
-    // The change email's unsubscribe pages are served by the backend, not the SPA.
-    '/digest': 'http://localhost:8080',
-  },
-},
-```
+a production build.
 
 Production build:
 
@@ -208,16 +195,12 @@ Production build:
 npm run build   # tsc -b && vite build -> frontend/dist/
 ```
 
-Observed output (2026-09-26, `growth-features`): `dist/index.html` 6.66 kB (it carries the
-crawlable static landing page), an entry chunk `dist/assets/index-*.js` of 281.73 kB (87.72 kB
-gzipped), and one lazily loaded chunk per signed-in screen — Dashboard, Seats, AI seats,
-History, Security and Settings — so a visitor who never signs in downloads none of them.
-Confirmed servable with `npx vite preview`.
+`dist/index.html` carries the crawlable static landing page. Each signed-in screen — Dashboard,
+Seats, AI seats, History, Security and Settings — is its own lazily loaded chunk, so a visitor
+who never signs in downloads none of them. `npx vite preview` serves the build.
 
-~~**Known gap:** nothing copied `frontend/dist` into the jar, so production needed a separate
-static server.~~ **CLOSED 2026-09-23**, see known gap 3: `bootJar` copies the bundle into the
-jar's `static/`, and the jar serves UI, API and OAuth callback on one origin. The dev proxy is
-still dev-only.
+`bootJar` copies the bundle into the jar's `static/` (known gap 3), and the jar serves UI, API
+and OAuth callback on one origin. The dev proxy is dev-only.
 
 Frontend test suite:
 
@@ -225,7 +208,7 @@ Frontend test suite:
 npx vitest run --coverage
 ```
 
-408 tests (2026-10-04, `docs/STATUS.md` §0), all passing, with lines, statements, branches and
+All passing (current count in `docs/STATUS.md` §0), with lines, statements, branches and
 functions each enforced at 80% minimum by the `thresholds` block in `vite.config.ts`.
 
 ## Driving the whole path
@@ -234,8 +217,7 @@ The app has no built-in "fixture mode" you can flip on for a live `bootRun` inst
 production `GoogleWorkspaceClient` bean is always `HttpGoogleWorkspaceClient`, which calls real
 Google APIs, and a real session is only ever created by a real OAuth callback
 (`OAuthController.callback`, which needs a real Google `code`). Both are gated on real Google
-OAuth credentials and a real (or Workspace-trial) admin consenting, neither of which is available
-here.
+OAuth credentials and a real (or Workspace-trial) admin consenting.
 
 What **was** driven and observed, end to end, against `FixtureDomain` (the same fixture domain
 Batch 2 built expected-savings-to-the-cent assertions against), using real `MockMvc` HTTP
@@ -261,22 +243,22 @@ a real OAuth round trip:
    `Content-Type: text/csv; charset=UTF-8`, `Content-Disposition: attachment; filename="scan-...-seats.csv"`,
    leading `# status=... snapshot_date=... plan=...` comment line present.
 
-The full raw output of that run (every response body, not paraphrased) is pasted into the Task
-27 report.
-
-The growth features on `growth-features` add six endpoints — `GET /scans/{id}/ai-seats`,
-`GET /history`, `PUT /tenant/monitoring`, `GET /scans/{id}/renewal-plan` (+ `.csv`) and
-`GET /scans/{id}/hygiene`. They were not part of that 2026-09-23 run. Each is exercised the same
-way, through real `MockMvc` requests against real Postgres and a real scan of the fixture
-domain, in `AiSeatsApiTest`, `HistoryApiTest`, `RenewalPlanApiTest` and `HygieneApiTest`. The frontend screens for the same path (Connect → Dashboard → Seats → EvidenceDrawer
+Endpoints added since that 2026-09-23 run — AI seats, history and monitoring, the renewal plan,
+hygiene (which also carries mail forwarded outside the domain), the AI brief, the PDF report,
+shared mailboxes, edition fit, and the Settings endpoints for prices, unassigned seats and
+commitments — were not part of it. They are
+exercised the same way, through real `MockMvc` requests against real Postgres and a real scan of
+the fixture domain, in the `*ApiTest` classes under `backend/src/test/.../api/` (`AiSeatsApiTest`,
+`HistoryApiTest`, `RenewalPlanApiTest`, `HygieneApiTest`, `ForwardingApiTest`,
+`SharedMailboxApiTest`, `EditionFitApiTest` and others) and `SettingsTest`. The frontend screens for the same path (Connect → Dashboard → Seats → EvidenceDrawer
 → Settings/CSV) are exercised in the frontend's own test suite (`Dashboard.test.tsx`,
 `Seats.test.tsx`, `EvidenceDrawer.test.tsx`, `SeatTable.test.tsx`) against a mocked `fetch`, not
 against a live backend in this pass — no manual browser click-through was performed.
 
-**No live Google OAuth round trip has been performed.** `GET /oauth2/authorize` was confirmed on
-the wire (see below); the callback leg, token exchange, and a real scan against a real Workspace
-domain were not, because that needs a real Google Cloud OAuth client and a consenting admin,
-neither available here.
+**The first live Google OAuth round trip ran on 2026-10-05**, on the owner's own Workspace
+domain: connect, Directory, Licensing and Reports were all reached. The scan then stopped
+correctly on "no usage data", since the domain was one day old. **No live scan has completed
+yet**; a rescan is due around 2026-10-09.
 
 ## The OAuth entry point (verified on the wire)
 
@@ -284,7 +266,7 @@ neither available here.
 curl -i --max-redirs 0 http://localhost:8080/oauth2/authorize
 ```
 
-Observed response (2026-09-26, `growth-features`):
+Observed response (2026-09-26, locally, with a test client id):
 
 ```
 HTTP/1.1 302
@@ -295,17 +277,17 @@ Seven scopes, zero restricted content scopes:
 
 1. `https://www.googleapis.com/auth/admin.directory.user.readonly`
 2. `https://www.googleapis.com/auth/admin.reports.usage.readonly`
-3. `https://www.googleapis.com/auth/admin.reports.audit.readonly` — **new on `growth-features`**,
-   for the Gemini activity log behind the AI seats view. Google's docs do not say whether it is
-   sensitive or restricted; see known gap 6. *Since merged: `master` requests all seven, with this
-one optional (`OAuthScopes.OPTIONAL`): an admin who refuses it still connects.*
+3. `https://www.googleapis.com/auth/admin.reports.audit.readonly` — for the Gemini activity log
+   behind the AI seats view, and the login log's out-of-domain forwarding events. Optional
+   (`OAuthScopes.OPTIONAL`): an admin who refuses it still connects. The Google Cloud console
+   lists it as sensitive, not restricted (checked 2026-10-05).
 4. `https://www.googleapis.com/auth/apps.licensing`
 5. `openid`
 6. `email`
 7. `profile`
 
-*Note 2026-09-30, not re-observed on the wire:* the URL now also carries
-`code_challenge=...&code_challenge_method=S256` (PKCE, `GoogleOAuthService`).
+The URL now also carries `code_challenge=...&code_challenge_method=S256` (PKCE,
+`GoogleOAuthService`), added after the capture above.
 
 Plus `access_type=offline` and `prompt=consent`, both present. No Gmail/Drive/Calendar *content*
 scope anywhere in the URL — this is what keeps the product out of Google's annual CASA
@@ -315,6 +297,7 @@ decision.
 ## Known gaps
 
 This is a release note, not a marketing page — these are the things that are genuinely not done.
+Items marked closed are kept for the decisions they record, and so their numbers stay stable.
 
 1. **`sku_price` now ships a seeded list-price table — but only for three SKUs, in one
    currency, on one plan.** This gap is *narrowed*, not closed, and the remaining shape of it
@@ -367,7 +350,7 @@ This is a release note, not a marketing page — these are the things that are g
    around this gap was itself broken. The seats table now has a SKU id column, and the two
    halves meet.
 
-2. ~~**The parked `StaleJobReaper` race.**~~ **CLOSED 2026-09-23.** Both failure paths -- the
+2. **Closed 2026-09-23: the parked `StaleJobReaper` race.** Both failure paths -- the
    reaper's sweep and `ScanOrchestrator.failJob` -- now go through `scan/ScanFailureWriter.kt`,
    which marks the job `FAILED` *first* and deletes its `scan_evidence`/result rows only once
    the guarded `UPDATE` has actually claimed the row, both inside one `@Transactional` unit.
@@ -383,8 +366,8 @@ This is a release note, not a marketing page — these are the things that are g
    after it -- is kept as a test of its own. `ScanFailureWriterTest` pins the outcome of the
    interleave directly: an already-terminal job keeps every one of its evidence rows.
 
-3. ~~**Frontend production bundle is not wired to be served by the backend.**~~
-   **CLOSED 2026-09-23.** `backend/build.gradle.kts` now builds `frontend/dist` and copies it
+3. **Closed 2026-09-23: the frontend bundle is served by the backend.**
+   `backend/build.gradle.kts` now builds `frontend/dist` and copies it
    into the jar's `static/` directory, which Spring Boot serves at `/` with no controller and
    no new dependency. There is now a single runnable artifact.
 
@@ -401,7 +384,7 @@ This is a release note, not a marketing page — these are the things that are g
    app already holding port 8080; the title is what caught it. A status code alone would have
    confirmed the wrong thing.)
 
-4. ~~**Every page load starts a fresh full-domain scan.**~~ **CLOSED 2026-09-23.**
+4. **Closed 2026-09-23: a page load no longer starts a fresh full-domain scan.**
    `POST /api/v1/scans` now reuses the tenant's most recent job for the **same
    `thresholdDays`** when that job is either still in flight, or finished successfully
    (`COMPLETE`/`PARTIAL`) within a 30-minute window -- `scan.reuse-window`, configurable. The
@@ -419,19 +402,16 @@ This is a release note, not a marketing page — these are the things that are g
    - **`force: true`** opts out entirely: an admin who has just corrected a licence assignment
      in the Admin console wants to see that change, not the answer from six minutes ago.
 
-5. **No live Google OAuth round trip has been performed against this code.** The redirect leg
-   is verified on the wire (above); the callback, token exchange and a real scan against a real
-   Workspace domain are not — see "Driving the whole path" above for exactly what was and
-   wasn't exercised instead.
+5. **No live scan has completed yet.** The OAuth round trip itself ran live on 2026-10-05
+   (connect, token exchange, Directory, Licensing and Reports), but the only domain connected
+   was a day old and had no usage data, so the scan stopped there by design. See "Driving the
+   whole path" above for what was exercised instead.
 
-6. **The Gemini activity scope is unclassified** (now on `master`).
-   `admin.reports.audit.readonly` is an Admin SDK scope, not a content scope, but Google's
-   documentation doesn't label it sensitive or restricted. **Check it in the GCP console before
-   launch.** If it is restricted, Rule 1 says drop it. The AI seats view then still lists who
-   holds a Gemini add-on, but judges nobody (every seat shows "not judged").
+6. **Closed 2026-10-05: the Gemini activity scope is classified.** The Google Cloud console
+   lists `admin.reports.audit.readonly` as sensitive, not restricted, so Rule 1 doesn't apply.
 
-7. **Weekly rescans run without a click** (now on `master`). They are on by default for
-   every connected tenant, use the stored refresh token, and each one adds a full scan's worth
-   of per-user rows that are kept until disconnect. The admin can switch it off on the History
-   screen. Whether old scans should expire is a retention decision, recorded in
-   `docs/DATA-INVENTORY.md` §5.
+7. **Weekly rescans run without a click.** They are on by default for every connected tenant,
+   use the stored refresh token, and each one adds a full scan's worth of per-user rows. Those
+   are kept for 12 months (`RetentionScheduler` above;
+   `docs/decisions/2026-09-27-scan-history-retention.md`). The admin can switch rescans off on
+   the History screen.

@@ -6,7 +6,9 @@ Google call changes in `HttpGoogleWorkspaceClient.kt`, re-check this file.
 
 **Branding: verified and published 2026-10-05** (consent screen shows WorkspaceRadar's name and
 links). **Data access: not submitted yet**; it needs the demo video below, which needs a
-Workspace super admin.
+completed scan. The first live connect (2026-10-05, `admin@workspaceradar.com`) reached every API,
+but the domain was a day old, so the scan stopped on "no usage data". The rescan is due around
+2026-10-09; record the video after it.
 
 **Order Google enforces:** branding verification first (Branding → "Verify branding"), then data
 access. Branding review reads the home page and privacy policy, so the legal pages must be out of
@@ -27,18 +29,22 @@ Data is fetched only when the connected administrator starts a scan or the weekl
 
 **`admin.reports.usage.readonly`**
 > The core feature decides whether a licensed user is genuinely inactive from Admin SDK Reports
-> **user usage reports** (`userUsageReport.get`, e.g. Gmail, Drive, Calendar, Meet activity
-> counts and timestamps), not from last-login time alone. Those reports are only readable with
-> this scope. We read aggregated counters and dates, never message, file or event content.
+> **user usage reports** (`userUsageReport.get`: sign-in, Gmail, Drive and Chat activity counts
+> and timestamps), not from last-login time alone. The edition-fit check also reads the domain's
+> pooled storage from the **customer usage report** (`customerUsageReports.get`, used and total
+> quota). Those reports are only readable with this scope. We read aggregated counters and dates,
+> never message, file or event content.
 
 **`admin.reports.audit.readonly`**
-> Two optional features read the Reports API activity logs (`activities.list`), which the usage
+> Three optional features read the Reports API activity logs (`activities.list`), which the usage
 > scope above cannot read: (1) for Gemini add-on licences, the `gemini_in_workspace_apps` log, to
 > show whether each licensed user actually uses Gemini; (2) the `login` log's
 > `email_forwarding_out_of_domain` event, to warn the administrator who turned on forwarding of
-> their mail to an outside address. Only the outside domain is kept, never the address. If an
-> administrator declines the scope, the app still works: Gemini seats are "not judged" and the
-> forwarding check says it could not check.
+> their mail to an outside address (only the outside domain is kept, never the address); (3) the
+> `vault` log, only to learn whether anyone used Google Vault recently, since Vault is what
+> Business Plus adds and the edition-fit check must not suggest a cheaper edition that lacks it.
+> If an administrator declines the scope, the app still works: Gemini seats are "not judged", the
+> forwarding check says it could not check, and a Business Plus domain's edition fit is "not judged".
 
 **`apps.licensing`**
 > The Enterprise License Manager API (`licenseAssignments.listForProduct`) tells us which SKU
@@ -65,6 +71,7 @@ bar** on the consent screen, then each sensitive scope being used in the app.
    - the user list / seat table (Directory: `admin.directory.user.readonly`);
    - a user flagged inactive with its activity evidence (Reports usage: `admin.reports.usage.readonly`);
    - the SKU and euro figure per seat (Licensing: `apps.licensing`);
+   - the edition-fit result, which uses the domain's storage (Reports usage) and Vault use (Reports audit);
    - the Gemini/AI seat view and the Security screen's forwarding warning (Reports audit: `admin.reports.audit.readonly`).
 6. Show Settings → disconnect, to show the grant is revoked.
 

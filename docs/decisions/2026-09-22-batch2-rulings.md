@@ -1,6 +1,7 @@
 # Batch 2 — execution decision record
 
-Every ruling made while executing `docs/superpowers/plans/2026-09-22-batch2-persistence-pipeline-api.md`,
+Every ruling made while executing `docs/superpowers/plans/2026-09-22-batch2-persistence-pipeline-api.md`
+(the plan was deleted on 2026-10-06 once executed; it is in git history),
 preserved verbatim from the execution ledger. Each records what was decided, why, and what it
 costs if the decision was wrong. Kept because a decision taken on the project's behalf that
 survives only in a scratch directory was a decision made in secret.

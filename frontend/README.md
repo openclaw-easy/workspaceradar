@@ -16,7 +16,8 @@ npm run build               # tsc -b && vite build -> dist/
 
 ## Dev proxy
 
-In `npm run dev`, `vite.config.ts` proxies `/api`, `/oauth2` and `/digest` to the backend on
+In `npm run dev`, `vite.config.ts` proxies `/api`, `/oauth2`, `/digest`, the legal pages
+(`/privacy`, `/terms`, `/support`, `/dpa`, `/impressum`) and `/contact` to the backend on
 `http://localhost:8080`, so start that first (`./gradlew bootRun` in `backend/`). The proxy is
 dev-only; it has no effect on a production build.
 
@@ -27,3 +28,10 @@ The frontend is not deployed on its own. `backend/build.gradle.kts` (`buildFront
 UI, the API and the OAuth callback from one origin (see `Dockerfile` and
 `infra/lightsail/README.md`). `index.html` carries a crawlable static landing page;
 `src/landing.test.tsx` fails if it drifts from the Connect screen's copy.
+
+## Analytics
+
+Google Analytics runs on the signed-out start page only, and gtag.js loads only after the
+visitor clicks Accept in the consent banner (`src/lib/analytics.ts`,
+`src/screens/ConsentBanner.tsx`). Nothing from Google loads inside the signed-in app. The
+backend's CSP allows Google's hosts on that one page (`SecurityHeadersFilter`).

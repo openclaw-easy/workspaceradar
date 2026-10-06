@@ -1,7 +1,7 @@
 # Google Workspace Licence Reclamation — V1 Design
 
 **Date:** 2026-09-21
-**Status:** Approved design, pending implementation plan
+**Status:** Approved design; built and merged to `master` (Batches 1–3, `docs/FEATURES.md`), live since 2026-10-05
 **Contract:** [CLAUDE.md](../../../CLAUDE.md) · **Research record:** [docs/IDEA.md](../../IDEA.md)
 
 ---

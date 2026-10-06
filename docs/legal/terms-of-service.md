@@ -1,6 +1,6 @@
 <!--
-DRAFT, not legal advice, and not reviewed by a lawyer. Every {{PLACEHOLDER}} is a business or
-legal decision that has not been made; see docs/legal/README.md. Product claims (read-only,
+Final since 2026-10-05; not legal advice, and not reviewed by a lawyer. The defaults chosen are
+listed in docs/legal/README.md. Product claims (read-only,
 estimates, provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
 §2 price wording and the §3 employee-information and works-council duty revised 2026-10-02
 after the pre-launch audit; see docs/legal/README.md.

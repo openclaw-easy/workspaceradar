@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 /**
- * Rolling deploys (docs/superpowers/plans/2026-09-30-ci-cd.md): for a minute or two the old and
+ * Rolling deploys (README.md, "Database migrations and rolling deploys"): for a minute or two the old and
  * the new release run side by side, and Flyway migrates as soon as the new task starts -- so the
  * old release runs against the NEW schema. A migration that drops, renames or tightens anything
  * the old release still reads breaks production mid-deploy, and the deployment circuit breaker

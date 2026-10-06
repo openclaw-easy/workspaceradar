@@ -61,6 +61,10 @@ class SecurityHeadersTest : ApiTestBase() {
             "https://*.googletagmanager.com",
         )
 
+        // The two policies share one URL, so the page is never reused from a cache without asking.
+        assertThat(headersOf("/").getHeader("Cache-Control")).isEqualTo("no-cache")
+        assertThat(headersOf("/").getHeader("Vary")).contains("Cookie")
+
         val signedInApp = mockMvc.get("/") { signedIn(java.util.UUID.randomUUID()) }.andReturn().response.getHeader("Content-Security-Policy")!!
         for (csp in listOf(signedInApp, headersOf("/api/v1/session").getHeader("Content-Security-Policy")!!, headersOf("/privacy").getHeader("Content-Security-Policy")!!)) {
             assertThat(csp).doesNotContain("https://")

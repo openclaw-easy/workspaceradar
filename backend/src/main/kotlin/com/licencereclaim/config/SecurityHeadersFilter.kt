@@ -34,6 +34,12 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
         // Seat lists, CSVs and the PDF carry employee emails and org units: never written to a
         // browser or proxy cache, where the next user of a shared machine could find them.
         if (request.requestURI.startsWith("/api/")) response.setHeader("Cache-Control", "no-store")
+        // The page at `/` gets a different policy signed in and signed out, so a browser must never
+        // reuse one for the other: it revalidates every time (a 304 carries the current headers).
+        if (request.requestURI in LANDING_PATHS) {
+            response.setHeader("Cache-Control", "no-cache")
+            response.setHeader("Vary", "Cookie")
+        }
         chain.doFilter(request, response)
     }
 

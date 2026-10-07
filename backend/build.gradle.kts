@@ -1,8 +1,8 @@
 plugins {
-    kotlin("jvm") version "2.0.21"
-    kotlin("plugin.spring") version "2.0.21"
+    kotlin("jvm") version "2.4.20"
+    kotlin("plugin.spring") version "2.4.20"
     id("org.springframework.boot") version "3.3.5"
-    id("io.spring.dependency-management") version "1.1.6"
+    id("io.spring.dependency-management") version "1.1.7"
     jacoco
 }
 
@@ -22,11 +22,11 @@ dependencies {
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
-    implementation("com.google.auth:google-auth-library-oauth2-http:1.30.1")
+    implementation("com.google.auth:google-auth-library-oauth2-http:1.54.0")
     // AI insights (docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md §3.1): Anthropic's
     // Java SDK with its Bedrock backend. Only insight/ may use it (ArchitectureTest).
-    implementation("com.anthropic:anthropic-java:2.65.0")
-    implementation("com.anthropic:anthropic-java-bedrock:2.65.0")
+    implementation("com.anthropic:anthropic-java:2.68.0")
+    implementation("com.anthropic:anthropic-java-bedrock:2.68.0")
     // Savings report (docs/superpowers/specs/2026-09-28-savings-report-pdf-design.md): XHTML to
     // PDF on Apache PDFBox 3. LGPL, used unmodified as a library. Tests read the PDF's text back
     // with the PDFBox it brings in.
@@ -39,7 +39,7 @@ dependencies {
     // on the classpath, and Spring's RestClient then silently switches to it for every Google
     // call -- different retries, 404 handling and DEBUG wire logging (the log-leak guards in
     // GoogleOAuthServiceTest caught it). SES gets the SDK's JDK-based client instead.
-    implementation(platform("software.amazon.awssdk:bom:2.46.8"))
+    implementation(platform("software.amazon.awssdk:bom:2.55.11"))
     implementation("software.amazon.awssdk:sesv2") {
         exclude(group = "software.amazon.awssdk", module = "apache5-client")
         exclude(group = "software.amazon.awssdk", module = "apache-client")
@@ -52,9 +52,9 @@ dependencies {
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.30.0")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation("org.assertj:assertj-core:3.26.3")
-    testImplementation("org.testcontainers:postgresql:1.20.4")
-    testImplementation("org.testcontainers:junit-jupiter:1.20.4")
+    testImplementation("org.assertj:assertj-core:3.27.7")
+    testImplementation("org.testcontainers:postgresql:1.21.4")
+    testImplementation("org.testcontainers:junit-jupiter:1.21.4")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // Kotlin-friendly wrapper over the Mockito that spring-boot-starter-test already brings
     // in transitively -- Mockito's own any()/eq() return null under the hood, which trips

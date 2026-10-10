@@ -46,13 +46,15 @@ object LookupKeys {
     fun analyticsLabel(lookupKey: String): String = lookupKey.removePrefix("wr_")
 }
 
-/** A Stripe price as this app needs it. [currency] and [interval] are Stripe's lower-case codes. */
+/** A Stripe price as this app needs it. [currency], [interval] and [taxBehavior] are Stripe's lower-case codes. */
 data class StripePrice(
     val id: String,
     val lookupKey: String,
     val unitAmountMinor: Long,
     val currency: String,
     val interval: String,
+    val intervalCount: Long,
+    val taxBehavior: String?,
 )
 
 /**

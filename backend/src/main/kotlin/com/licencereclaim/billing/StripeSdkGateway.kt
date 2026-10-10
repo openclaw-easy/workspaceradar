@@ -120,6 +120,8 @@ private fun Price.toStripePrice() = StripePrice(
     unitAmountMinor = unitAmount ?: 0L,
     currency = currency,
     interval = recurring?.interval ?: "",
+    intervalCount = recurring?.intervalCount ?: 0L,
+    taxBehavior = taxBehavior,
 )
 
 private fun Subscription.toStripeSubscription(): StripeSubscription {

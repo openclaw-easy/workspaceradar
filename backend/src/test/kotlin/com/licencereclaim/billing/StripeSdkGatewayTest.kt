@@ -35,7 +35,7 @@ class StripeSdkGatewayTest {
     private fun decoded(s: String): String = URLDecoder.decode(s, StandardCharsets.UTF_8)
 
     private fun priceJson(id: String, key: String, amount: Long, interval: String) =
-        """{"id":"$id","object":"price","active":true,"currency":"eur","lookup_key":"$key","unit_amount":$amount,"type":"recurring","recurring":{"interval":"$interval","interval_count":1}}"""
+        """{"id":"$id","object":"price","active":true,"currency":"eur","lookup_key":"$key","unit_amount":$amount,"type":"recurring","recurring":{"interval":"$interval","interval_count":1},"tax_behavior":"inclusive"}"""
 
     private fun subscriptionJson(status: String = "active", cancel: Boolean = false) =
         """{"id":"sub_1","object":"subscription","customer":"cus_1","status":"$status","cancel_at_period_end":$cancel,
@@ -48,7 +48,7 @@ class StripeSdkGatewayTest {
     fun `prices are looked up by the four lookup keys, active ones only`() {
         server.enqueue(json("""{"object":"list","url":"/v1/prices","has_more":false,"data":[${priceJson("price_sm", "wr_small_month", 500, "month")}]}"""))
 
-        assertThat(gateway.prices(LookupKeys.ALL)).containsExactly(StripePrice("price_sm", "wr_small_month", 500, "eur", "month"))
+        assertThat(gateway.prices(LookupKeys.ALL)).containsExactly(StripePrice("price_sm", "wr_small_month", 500, "eur", "month", 1, "inclusive"))
 
         val request = server.takeRequest()
         assertThat(request.method).isEqualTo("GET")

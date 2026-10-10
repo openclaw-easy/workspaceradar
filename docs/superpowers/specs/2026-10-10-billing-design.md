@@ -194,8 +194,11 @@ since the server picks the tier.
 ## 6. Configuration and secrets
 
 `BILLING_ENABLED`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_COMP_CUSTOMER_IDS`.
-When enabled, startup fails if a key is missing or the four lookup keys don't resolve (as
-`ContactProperties.requireComplete` does). Keys go to Secrets Manager `licence-reclamation/app`
+When enabled, startup fails if a key is missing, or if Stripe answers with a wrong price set: a
+lookup key missing, or one not in EUR, not every 1 month/year, not tax-inclusive, or not exactly
+500 / 5000 / 1500 / 15000 minor units (as `ContactProperties.requireComplete` does). Stripe not
+answering at all (network, timeout, 5xx) is logged instead; the app starts and resolves the prices
+on first use, asking again at most once a minute (final review, 2026-10-10). Keys go to Secrets Manager `licence-reclamation/app`
 first, then `.env` on the instance via a `sync-billing.sh` modelled on `sync-analytics.sh`, and
 `docker-compose.yml` passes them through. Test-mode keys locally; live keys only on the server.
 

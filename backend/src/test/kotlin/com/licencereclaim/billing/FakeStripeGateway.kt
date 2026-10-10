@@ -106,10 +106,10 @@ class FakeStripeGateway : StripeGateway {
 
     companion object {
         val DEFAULT_PRICES = listOf(
-            StripePrice("price_small_month", "wr_small_month", 500, "eur", "month"),
-            StripePrice("price_small_year", "wr_small_year", 5000, "eur", "year"),
-            StripePrice("price_business_month", "wr_business_month", 1500, "eur", "month"),
-            StripePrice("price_business_year", "wr_business_year", 15000, "eur", "year"),
+            StripePrice("price_small_month", "wr_small_month", 500, "eur", "month", 1, "inclusive"),
+            StripePrice("price_small_year", "wr_small_year", 5000, "eur", "year", 1, "inclusive"),
+            StripePrice("price_business_month", "wr_business_month", 1500, "eur", "month", 1, "inclusive"),
+            StripePrice("price_business_year", "wr_business_year", 15000, "eur", "year", 1, "inclusive"),
         )
     }
 }

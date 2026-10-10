@@ -35,4 +35,13 @@ class BillingDisabledApiTest : ApiTestBase() {
         mockMvc.post("/api/v1/billing/manage") { signedIn(tenant.id) }.andExpect { status { isNotFound() } }
         mockMvc.post("/api/v1/billing/checkout/cs_test_1/sync") { signedIn(tenant.id) }.andExpect { status { isNotFound() } }
     }
+
+    @Test
+    fun `with no webhook secret configured the endpoint does not exist`() {
+        mockMvc.post("/stripe/webhook") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"id":"evt_1"}"""
+            header("Stripe-Signature", "t=1,v1=00")
+        }.andExpect { status { isNotFound() } }
+    }
 }

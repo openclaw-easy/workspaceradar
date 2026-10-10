@@ -1,0 +1,135 @@
+package com.licencereclaim.billing
+
+import com.licencereclaim.analytics.FunnelEvent
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.post
+import java.time.Duration
+import java.time.Instant
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+class StripeWebhookTest : BillingTestBase() {
+
+    private val secret = "whsec_test_secret"
+
+    /** Stripe's scheme: HMAC-SHA256 of "<t>.<payload>" with the endpoint secret, as `t=…,v1=…`. */
+    private fun signature(payload: String, at: Instant = Instant.now(), key: String = secret): String {
+        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key.toByteArray(), "HmacSHA256")) }
+        val hex = mac.doFinal("${at.epochSecond}.$payload".toByteArray()).joinToString("") { "%02x".format(it) }
+        return "t=${at.epochSecond},v1=$hex"
+    }
+
+    private fun event(id: String, type: String, objectJson: String) =
+        """{"id":"$id","object":"event","type":"$type","data":{"object":$objectJson}}"""
+
+    private fun subscriptionEvent(id: String, type: String, subscriptionId: String, snapshotStatus: String = "incomplete") =
+        event(id, type, """{"id":"$subscriptionId","object":"subscription","status":"$snapshotStatus"}""")
+
+    private fun deliver(payload: String, signatureHeader: String? = signature(payload)): ResultActionsDsl =
+        mockMvc.post("/stripe/webhook") {
+            contentType = MediaType.APPLICATION_JSON
+            content = payload
+            signatureHeader?.let { header("Stripe-Signature", it) }
+        }
+
+    private fun recordedEvents(): Int = jdbc.sql("select count(*) from stripe_event").query(Int::class.java).single()
+
+    @Test
+    fun `a subscription event stores what Stripe says now, not the event's snapshot`() {
+        val (tenant, _) = tenantWithScan("hook", licensedUsers = 3)
+        accounts.createIfAbsent(tenant.googleCustomerId, "cus_hook", Instant.now().minusSeconds(60))
+        val sub = stripe.putSubscription("cus_hook", tenant.googleCustomerId, status = "active")
+
+        deliver(subscriptionEvent("evt_1", "customer.subscription.updated", sub.id, snapshotStatus = "incomplete"))
+            .andExpect { status { isOk() } }
+
+        assertThat(accounts.find(tenant.googleCustomerId)!!.status).isEqualTo("active")
+        assertThat(analytics.events.map { it.event }).containsExactly(FunnelEvent.SUBSCRIPTION_STARTED)
+    }
+
+    @Test
+    fun `checkout completed stores the subscription it created, even before any account row`() {
+        val sub = stripe.putSubscription("cus_new", googleCustomerId = null, status = "active")
+        val session = """{"id":"cs_test_9","object":"checkout.session","client_reference_id":"C-fresh","customer":"cus_new","subscription":"${sub.id}"}"""
+
+        deliver(event("evt_2", "checkout.session.completed", session)).andExpect { status { isOk() } }
+
+        val stored = accounts.find("C-fresh")!!
+        assertThat(stored.stripeSubscriptionId).isEqualTo(sub.id)
+        assertThat(stored.stripeCustomerId).isEqualTo("cus_new")
+    }
+
+    @Test
+    fun `a bad, missing or stale signature is a 400 and nothing is recorded`() {
+        val payload = subscriptionEvent("evt_bad", "customer.subscription.updated", "sub_x")
+        deliver(payload, signature(payload, key = "whsec_wrong")).andExpect { status { isBadRequest() } }
+        deliver(payload, null).andExpect { status { isBadRequest() } }
+        deliver(payload, signature(payload, at = Instant.now().minus(Duration.ofMinutes(6)))).andExpect { status { isBadRequest() } }
+        assertThat(recordedEvents()).isZero()
+        assertThat(stripe.subscriptionFetches).isEmpty()
+    }
+
+    @Test
+    fun `a redelivered event is answered 200 and not processed twice`() {
+        val sub = stripe.putSubscription("cus_dup", "C-dup", status = "active")
+        val payload = subscriptionEvent("evt_dup", "customer.subscription.created", sub.id)
+        deliver(payload).andExpect { status { isOk() } }
+        deliver(payload).andExpect { status { isOk() } }
+        assertThat(stripe.subscriptionFetches).containsExactly(sub.id)
+        assertThat(recordedEvents()).isEqualTo(1)
+    }
+
+    @Test
+    fun `Stripe down is a 500 with nothing recorded, so Stripe's retry is processed`() {
+        val sub = stripe.putSubscription("cus_down", "C-down", status = "active")
+        val payload = subscriptionEvent("evt_down", "customer.subscription.created", sub.id)
+
+        stripe.failing = true
+        deliver(payload).andExpect { status { isInternalServerError() } }
+        assertThat(recordedEvents()).isZero()
+
+        stripe.failing = false
+        deliver(payload).andExpect { status { isOk() } }
+        assertThat(accounts.find("C-down")!!.status).isEqualTo("active")
+    }
+
+    @Test
+    fun `an old subscription's late news never replaces the domain's newer live one`() {
+        val (tenant, _) = tenantWithScan("twosubs", licensedUsers = 3)
+        val old = stripe.putSubscription("cus_C-twosubs", tenant.googleCustomerId, status = "canceled")
+        val current = subscribe(tenant.googleCustomerId) // live, stored
+
+        deliver(subscriptionEvent("evt_late", "customer.subscription.deleted", old.id)).andExpect { status { isOk() } }
+
+        val stored = accounts.find(tenant.googleCustomerId)!!
+        assertThat(stored.stripeSubscriptionId).isEqualTo(current.id)
+        assertThat(stored.status).isEqualTo("active")
+    }
+
+    @Test
+    fun `a subscription that ends is counted as ended, once`() {
+        val (tenant, _) = tenantWithScan("ending", licensedUsers = 3)
+        val sub = subscribe(tenant.googleCustomerId)
+        stripe.setSubscription(sub.copy(status = "canceled"))
+
+        deliver(subscriptionEvent("evt_end", "customer.subscription.deleted", sub.id)).andExpect { status { isOk() } }
+        deliver(subscriptionEvent("evt_end2", "customer.subscription.updated", sub.id)).andExpect { status { isOk() } }
+
+        assertThat(analytics.events.map { it.event to it.reason }).containsExactly(FunnelEvent.SUBSCRIPTION_ENDED to "small_month")
+    }
+
+    @Test
+    fun `an event type we don't act on is recorded and answered 200`() {
+        deliver(event("evt_other", "invoice.paid", """{"id":"in_1","object":"invoice"}""")).andExpect { status { isOk() } }
+        assertThat(recordedEvents()).isEqualTo(1)
+        assertThat(stripe.subscriptionFetches).isEmpty()
+    }
+
+    @Test
+    fun `a signed body that is not an event is a 400`() {
+        deliver("""{"hello":"world"}""").andExpect { status { isBadRequest() } }
+    }
+}

@@ -56,7 +56,9 @@ class ContactController(
         // A bot that fills the hidden field is told it worked, so it learns nothing.
         if (website.isNotBlank()) return page(HttpStatus.OK, thanksHtml(null))
 
-        val sender = mailSender.ifAvailable
+        // `contact.enabled` decides: the digest alone also creates a sender, whose contact
+        // settings were never checked. Asked before the limiter, so a refusal costs no allowance.
+        val sender = mailSender.ifAvailable?.takeIf { props.enabled }
             ?: return page(HttpStatus.SERVICE_UNAVAILABLE, notice("The contact form isn't available yet", "Please try again later."))
         if (!limiter.tryAcquire(request.remoteAddr ?: "unknown")) {
             return page(

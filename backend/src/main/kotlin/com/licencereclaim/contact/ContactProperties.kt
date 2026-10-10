@@ -5,8 +5,8 @@ import org.springframework.stereotype.Component
 
 /**
  * `contact.*` settings for the public contact form (§ 5 DDG's second contact channel). Off by
- * default: the page still renders, but no SES client exists and a message is refused as
- * unavailable rather than dropped.
+ * default: the page still renders, but a message is refused as unavailable rather than dropped,
+ * even when the change digest has created an SES client.
  */
 @Component
 class ContactProperties(
@@ -17,6 +17,9 @@ class ContactProperties(
     @Value("\${contact.forward-to:}") val forwardTo: String,
     /** Messages accepted from one client address per hour. */
     @Value("\${contact.per-address-per-hour:5}") val perAddressPerHour: Int,
+    /** Messages accepted from one client address per day: a tenth of [perDay], so closing the
+     *  form for everyone takes ten separate networks, not one patient sender. */
+    @Value("\${contact.per-address-per-day:5}") val perAddressPerDay: Int,
     /** Messages accepted in total per day, so a flood can't exhaust the SES quota (200/day in the sandbox). */
     @Value("\${contact.per-day:50}") val perDay: Int,
 ) {

@@ -3,7 +3,7 @@ package com.licencereclaim.config
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.api.isSignedIn
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
@@ -48,11 +48,12 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
      * Analytics after consent. Every other response, the signed-in app's own document at `/`
      * included, keeps the strict policy, so an injection anywhere else can never reach Google's
      * hosts (googletagmanager.com can serve any container, which would be a CSP bypass).
+     * "Signed in" is the API's own rule, so a sign-in past its absolute lifetime gets this page.
      */
     private fun isSignedOutLandingPage(request: HttpServletRequest): Boolean =
         request.method == "GET" &&
             request.requestURI in LANDING_PATHS &&
-            request.getSession(false)?.getAttribute(OAuthController.TENANT_ATTRIBUTE) == null
+            !request.isSignedIn()
 
     companion object {
         /** `document.documentElement.classList.add("js");` in frontend/index.html. */

@@ -137,6 +137,60 @@ class SettingsTest(
         }.andExpect { status { isUnauthorized() } }
     }
 
+    /**
+     * A renewal date Postgres cannot store (its `date` ends in 5874897 AD) used to reach the
+     * insert and fail as a 500. Anything before 2000 or more than ten years ahead is a typo, not
+     * a contract; a date that has passed is allowed, since the renewal plan says so itself.
+     */
+    @Test
+    fun `a renewal date outside a plausible range is a 400 and is not stored, a past one is accepted`() {
+        val tenant = tenants.create("C-settings-renewal-range", "settings-renewal-range.test")
+        fun putPlan(renewal: String) = mockMvc.put("/api/v1/tenant/plan") {
+            signedIn(tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"planType":"ANNUAL_COMMITMENT","renewalDate":"$renewal"}"""
+        }
+
+        putPlan("+6000000-01-01").andExpect { status { isBadRequest() } }
+        putPlan("1999-12-31").andExpect { status { isBadRequest() } }
+        putPlan(LocalDate.now().plusYears(10).plusDays(2).toString()).andExpect { status { isBadRequest() } }
+        assertThat(tenants.find(tenant.id)!!.renewalDate).isNull()
+
+        putPlan("2020-01-31").andExpect { status { isNoContent() } }
+        putPlan(LocalDate.now().plusYears(10).minusDays(1).toString()).andExpect { status { isNoContent() } }
+    }
+
+    /**
+     * A field left out, or sent as null, used to be read as 0 (or false) for a Kotlin `Long`,
+     * `Int` or `Boolean`: a 204 and a 0.00 ADMIN_DECLARED price, or 0 committed seats. A
+     * fraction was truncated to a whole number. Every settings write now refuses them.
+     */
+    @Test
+    fun `a missing, null or fractional number in a settings write is a 400, never read as 0`() {
+        val (tenantId, _) = runFixtureScan("missing-fields")
+        fun put(path: String, body: String) = mockMvc.put(path) {
+            signedIn(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+        for (body in listOf("""{"currency":"EUR"}""", """{"monthlyPriceMinor":null,"currency":"EUR"}""", """{"monthlyPriceMinor":12.9,"currency":"EUR"}""")) {
+            put("/api/v1/tenant/prices/1010020027", body).andExpect { status { isBadRequest() } }
+        }
+        assertThat(prices.overrides(tenantId)).doesNotContainKey("1010020027")
+
+        for (body in listOf("{}", """{"seats":null}""", """{"seats":3.5}""")) {
+            put("/api/v1/tenant/commitments/1010020027", body).andExpect { status { isBadRequest() } }
+        }
+        assertThat(unassigned(tenantId)["lines"]).isEmpty()
+
+        for (body in listOf("{}", """{"enabled":null}""")) {
+            put("/api/v1/tenant/monitoring", body).andExpect { status { isBadRequest() } }
+            put("/api/v1/tenant/digest", body).andExpect { status { isBadRequest() } }
+        }
+        assertThat(tenants.find(tenantId)!!.monitoringEnabled).isTrue()
+    }
+
     // ---- PUT /api/v1/tenant/currency ----
 
     private fun putCurrency(tenantId: UUID?, currency: String) = mockMvc.put("/api/v1/tenant/currency") {

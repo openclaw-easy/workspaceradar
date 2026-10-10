@@ -9,6 +9,13 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  # Request bodies: a Kotlin `Long`, `Int` or `Boolean` that is missing or null in the JSON was
+  # read as 0 or false (a 204 and a 0.00 declared price, 0 committed seats), and 12.9 as 12.
+  # Both are now a 400. Nullable and defaulted fields are unaffected. Pinned by SettingsTest.
+  jackson:
+    deserialization:
+      fail-on-null-for-primitives: true
+      accept-float-as-int: false
   # How long the web server drains in-flight requests on shutdown (server.shutdown below).
   lifecycle:
     timeout-per-shutdown-phase: 20s

@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
+import java.time.LocalDate
 
 /**
  * `PUT /api/v1/tenant/plan`, `PUT /api/v1/tenant/currency` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18), plus the
@@ -58,6 +59,14 @@ class TenantSettingsController(
     fun updatePlan(@RequestBody body: PlanUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Void> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        // A date Postgres cannot store used to fail the insert as a 500. A past date is allowed:
+        // the renewal plan tells the admin it has passed.
+        body.renewalDate?.let { date ->
+            val latest = LocalDate.now().plusYears(MAX_RENEWAL_YEARS_AHEAD)
+            if (date.isBefore(EARLIEST_RENEWAL_DATE) || date.isAfter(latest)) {
+                throw BadRequestException("renewalDate must be between $EARLIEST_RENEWAL_DATE and $latest, not $date")
+            }
+        }
 
         tenants.updatePlan(tenantId, body.planType, body.renewalDate)
         return ResponseEntity.noContent().build()
@@ -254,5 +263,9 @@ class TenantSettingsController(
 
         /** Matches the column's check constraint (V15). */
         const val MAX_COMMITTED_SEATS = 100_000
+
+        /** A renewal date outside these is a typo, not a Workspace contract. */
+        val EARLIEST_RENEWAL_DATE: LocalDate = LocalDate.of(2000, 1, 1)
+        const val MAX_RENEWAL_YEARS_AHEAD = 10L
     }
 }

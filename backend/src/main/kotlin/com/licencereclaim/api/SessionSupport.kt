@@ -39,6 +39,13 @@ fun HttpServletRequest.tenantId(now: Instant = Instant.now()): UUID? {
 }
 
 /**
+ * Whether this request is signed in, by exactly the rule the API applies ([tenantId]), for code
+ * outside a handler that must agree with it: the start page's CSP and its landing-view count. A
+ * session past [MAX_SESSION_AGE] is signed out here too, and is invalidated as the API would.
+ */
+fun HttpServletRequest.isSignedIn(now: Instant = Instant.now()): Boolean = tenantId(now) != null
+
+/**
  * The admin who signed in to this session (audit B15), for attributing what they change. Null
  * for a session created before the callback recorded it; callers then fall back to the stored
  * credential's email, which names whoever consented last.

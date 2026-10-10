@@ -1,12 +1,15 @@
 package com.licencereclaim.analytics
 
+import com.licencereclaim.api.MAX_SESSION_AGE
 import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.signedInAttributes
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.mock.web.MockFilterChain
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.mock.web.MockHttpSession
+import java.time.Instant
 import java.util.UUID
 
 /** A recording [FunnelAnalytics], shared by the funnel tests. */
@@ -59,9 +62,22 @@ class LandingViewFilterTest {
         run(browserGet("/assets/index.js") { removeHeader("Accept"); addHeader("Accept", "*/*") })
         run(browserGet { method = "HEAD" })
         run(browserGet { setParameter("connect_error", "cancelled") })
-        run(browserGet { setSession(MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID()) }) })
+        run(browserGet { setSession(MockHttpSession().apply { signedInAttributes(UUID.randomUUID()).forEach(::setAttribute) }) })
 
         assertThat(analytics.events).isEmpty()
+    }
+
+    /**
+     * The API ends a sign-in after [MAX_SESSION_AGE] however active the tab. A session past it, or
+     * one with no sign-in time, is signed out there, so the start page it gets is a landing view.
+     */
+    @Test
+    fun `a session the API would refuse as expired is a signed-out visitor, and counted`() {
+        val expired = signedInAttributes(UUID.randomUUID(), Instant.now().minus(MAX_SESSION_AGE).minusSeconds(60))
+        run(browserGet { setSession(MockHttpSession().apply { expired.forEach(::setAttribute) }) })
+        run(browserGet { setSession(MockHttpSession().apply { setAttribute(OAuthController.TENANT_ATTRIBUTE, UUID.randomUUID()) }) })
+
+        assertThat(analytics.events.map { it.event }).containsExactly(FunnelEvent.LANDING_VIEW, FunnelEvent.LANDING_VIEW)
     }
 
     @Test

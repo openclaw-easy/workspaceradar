@@ -1,6 +1,6 @@
 package com.licencereclaim.analytics
 
-import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.api.isSignedIn
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -11,6 +11,8 @@ import org.springframework.web.filter.OncePerRequestFilter
  * Counts [FunnelEvent.LANDING_VIEW] when the landing page is served: a browser navigation
  * (`Accept: text/html`) to `/` that is not signed in, is not a crawler, and is not the Connect
  * screen showing a refused consent (`connect_error`, which the callback already counted).
+ * Signed in means what the API means by it ([isSignedIn]): an admin back after the sign-in
+ * expired sees the start page again, and is counted.
  *
  * The referrer and `utm_source` are read only to pick a [TrafficSource] bucket; neither, nor the
  * user agent used to skip crawlers, is stored or sent anywhere.
@@ -31,7 +33,7 @@ class LandingViewFilter(private val analytics: FunnelAnalytics) : OncePerRequest
             request.requestURI in LANDING_PATHS &&
             request.getHeader("Accept")?.contains("text/html") == true &&
             request.getParameter("connect_error") == null &&
-            request.getSession(false)?.getAttribute(OAuthController.TENANT_ATTRIBUTE) == null &&
+            !request.isSignedIn() &&
             !isCrawler(request.getHeader("User-Agent"))
 
     companion object {

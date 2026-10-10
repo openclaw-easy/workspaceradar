@@ -72,6 +72,21 @@ class SecurityHeadersTest : ApiTestBase() {
         }
     }
 
+    /**
+     * The API refuses a sign-in older than [com.licencereclaim.api.MAX_SESSION_AGE]. An admin back
+     * after that is shown the start page, so it must get the start page's policy, or its consent
+     * banner could never load Google Analytics.
+     */
+    @Test
+    fun `a session past its absolute lifetime gets the start page's policy, like any signed-out visitor`() {
+        val tenantId = java.util.UUID.randomUUID()
+        val stale = java.time.Instant.now().minus(com.licencereclaim.api.MAX_SESSION_AGE).minusSeconds(60)
+
+        val csp = mockMvc.get("/") { signedIn(tenantId, stale) }.andReturn().response.getHeader("Content-Security-Policy")
+        assertThat(csp).isEqualTo(SecurityHeadersFilter.LANDING_CSP)
+        mockMvc.get("/api/v1/session") { signedIn(tenantId, stale) }.andExpect { status { isUnauthorized() } }
+    }
+
     /** Seat lists, CSVs and the PDF name employees: never kept in a browser or proxy cache. */
     @Test
     fun `API responses are never cached, the page is left to its own caching`() {

@@ -88,13 +88,19 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `AI_MODEL` | `anthropic.claude-opus-5` | The Bedrock model id used for the AI-written brief. |
 | `DIGEST_ENABLED` | `false` | Change emails. Off: nothing is queued, no SES client exists, and the History switch is hidden. On: `AWS_REGION` must be `eu-west-1` and the three below must be set, or the app refuses to start. |
 | `DIGEST_FROM` | *(empty)* | The sender, e.g. `changes@<product domain>`. Must be a verified SES identity in `eu-west-1`. |
-| `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the email. |
+| `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the email, and where Stripe sends the payer back (Checkout success and cancel, and the billing portal return). |
 | `DIGEST_UNSUBSCRIBE_KEY` | *(empty)* | Base64 HMAC key that signs unsubscribe links. Rotating it breaks the links in emails already sent. |
 | `CONTACT_ENABLED` | `false` | The contact form at `/contact`. Off: the page renders, but a message is refused as unavailable. On: `AWS_REGION` must be `eu-west-1` and the two below must be set, or the app refuses to start. Not switched on live yet (needs SES). |
 | `CONTACT_FROM` | *(empty)* | The sender. Must be a verified SES identity in `eu-west-1`. |
 | `CONTACT_FORWARD_TO` | *(empty)* | The operator's mailbox the messages are forwarded to. Never stored, never committed. |
 | `GA4_MEASUREMENT_ID` | *(empty)* | Server-side funnel events to Google Analytics 4 (Measurement Protocol, `analytics/`): anonymous, no script, no cookie. Off unless both this and `GA4_API_SECRET` are set. |
 | `GA4_API_SECRET` | *(empty)* | See `GA4_MEASUREMENT_ID`. |
+| `BILLING_ENABLED` | `false` | Billing (`billing/`, [spec](docs/superpowers/specs/2026-10-10-billing-design.md)). Off: everyone is paid and nothing reaches Stripe. On: applies only from `BILLING_CHARGES_FROM`; startup fails unless the Stripe key, the webhook secret, `APP_BASE_URL` and the charges date are set and the four price lookup keys resolve. |
+| `BILLING_CHARGES_FROM` | *(empty)* | `YYYY-MM-DD`, the day charges may start, at least 30 days after the new terms were published. Until then the dashboard shows the notice banner. |
+| `STRIPE_SECRET_KEY` | *(empty)* | A Stripe secret or restricted key (`sk_…`/`rk_…`). Test-mode keys locally, live keys only on the server. Never committed. |
+| `STRIPE_WEBHOOK_SECRET` | *(empty)* | The `whsec_…` of the `/stripe/webhook` endpoint. Without it (and the key) the webhook answers 404. |
+| `BILLING_COMP_CUSTOMER_IDS` | *(empty)* | Google customer ids that are always paid, comma-separated: the owner's domain, the Google reviewer's demo. |
+| `BILLING_PREVIEW_CUSTOMER_IDS` | *(empty)* | Google customer ids that see billing as on while it is dark, for a real test-mode checkout on the live site. |
 
 Tuning properties, all with working defaults in code (none is in `application.yml`). Set one as
 an environment variable in Spring's relaxed form, dots to underscores and dashes dropped, e.g.
@@ -175,6 +181,30 @@ refuses to start on a changed checksum.
 2. Set zero data retention for the region once:
    `curl -X PUT https://bedrock-mantle.eu-west-1.api.aws/v1/data_retention -H "x-api-key: $BEDROCK_API_KEY" -H "Content-Type: application/json" -d '{"mode":"none"}'`.
 3. Set `AI_ENABLED=true`.
+
+### Deploying billing
+
+Billing ([spec](docs/superpowers/specs/2026-10-10-billing-design.md)) ships dark. It is switched on
+in this order; *owner* steps are never done by Claude:
+
+1. *Owner:* the WorkspaceRadar Stripe account, Managed Payments on and its terms accepted, the CLI
+   logged in as `--project-name workspaceradar`. Test-mode products, the four prices and the portal
+   configuration exist (spec §10).
+2. Deploy with billing dark. The deploy publishes the new terms.
+3. *Owner:* a restricted test-mode key (permissions: Customers write, Checkout Sessions write,
+   Subscriptions write, Prices read, Customer portal write) into Secrets Manager:
+   `read -rs V && printf '%s' "$V" | ./infra/lightsail/put-secret.sh STRIPE_SECRET_KEY; unset V`.
+4. The webhook endpoint and its secret (Task 14 of the billing plan has the exact commands), then
+   `BILLING_CHARGES_FROM=<publication date + at least 30 days> LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/sync-billing.sh`.
+   The notice banner runs from now until that day.
+5. One real test-mode checkout in the browser, with the owner's domain in
+   `BILLING_PREVIEW_CUSTOMER_IDS`.
+6. *Owner:* live mode: the same products, prices (same lookup keys) and portal configuration, a live
+   webhook endpoint and a live restricted key, each into Secrets Manager, then `sync-billing.sh`.
+   Before that, the test-mode rows go: `truncate billing_account, stripe_event` once, with the
+   owner's approval, and the preview list is emptied.
+7. On or after the charges date: `BILLING_ENABLED=true LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/sync-billing.sh`.
+   Setting it earlier changes nothing until `BILLING_CHARGES_FROM`.
 
 ## Frontend
 

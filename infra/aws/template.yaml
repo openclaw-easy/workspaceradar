@@ -22,7 +22,7 @@ Parameters:
     Description: At least two public subnets in different availability zones (the default VPC's are fine).
   AppSecretArn:
     Type: String
-    Description: Secrets Manager secret holding GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, LR_TOKEN_KEY, GA4_MEASUREMENT_ID and GA4_API_SECRET (the two GA4 keys must exist, empty to keep analytics off; see README).
+    Description: Secrets Manager secret holding GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, LR_TOKEN_KEY, GA4_MEASUREMENT_ID, GA4_API_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BILLING_COMP_CUSTOMER_IDS and BILLING_PREVIEW_CUSTOMER_IDS (the GA4 and billing keys must exist, empty to keep them off; see README).
   AlarmEmail:
     Type: String
     Description: Where alarms are emailed. Confirm the subscription email AWS sends.
@@ -88,6 +88,15 @@ Parameters:
       Mailbox that contact-form messages (/contact) are forwarded to. Empty keeps the form off
       (the page renders; messages are refused as unavailable). Sent from contact@<DomainName>,
       which must be a verified SES identity in this region (README, "Contact form").
+  BillingEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Billing (docs/superpowers/specs/2026-10-10-billing-design.md). Applies only from BillingChargesFrom.
+  BillingChargesFrom:
+    Type: String
+    Default: ""
+    Description: YYYY-MM-DD, the day charges may start, at least 30 days after the new terms were published. Empty while billing is off.
 
 Conditions:
   FromSnapshot: !Not [!Equals [!Ref DatabaseSnapshotIdentifier, ""]]
@@ -324,6 +333,9 @@ Resources:
             - { Name: CONTACT_ENABLED, Value: !If [ContactOn, "true", "false"] }
             - { Name: CONTACT_FROM, Value: !Sub "contact@${DomainName}" }
             - { Name: CONTACT_FORWARD_TO, Value: !Ref ContactForwardTo }
+            - { Name: APP_BASE_URL, Value: !Sub "https://${DomainName}" }
+            - { Name: BILLING_ENABLED, Value: !Ref BillingEnabled }
+            - { Name: BILLING_CHARGES_FROM, Value: !Ref BillingChargesFrom }
           Secrets:
             - { Name: DB_USER, ValueFrom: !Sub "${DatabaseSecret}:username::" }
             - { Name: DB_PASSWORD, ValueFrom: !Sub "${DatabaseSecret}:password::" }
@@ -332,6 +344,10 @@ Resources:
             - { Name: LR_TOKEN_KEY, ValueFrom: !Sub "${AppSecretArn}:LR_TOKEN_KEY::" }
             - { Name: GA4_MEASUREMENT_ID, ValueFrom: !Sub "${AppSecretArn}:GA4_MEASUREMENT_ID::" }
             - { Name: GA4_API_SECRET, ValueFrom: !Sub "${AppSecretArn}:GA4_API_SECRET::" }
+            - { Name: STRIPE_SECRET_KEY, ValueFrom: !Sub "${AppSecretArn}:STRIPE_SECRET_KEY::" }
+            - { Name: STRIPE_WEBHOOK_SECRET, ValueFrom: !Sub "${AppSecretArn}:STRIPE_WEBHOOK_SECRET::" }
+            - { Name: BILLING_COMP_CUSTOMER_IDS, ValueFrom: !Sub "${AppSecretArn}:BILLING_COMP_CUSTOMER_IDS::" }
+            - { Name: BILLING_PREVIEW_CUSTOMER_IDS, ValueFrom: !Sub "${AppSecretArn}:BILLING_PREVIEW_CUSTOMER_IDS::" }
           LogConfiguration:
             LogDriver: awslogs
             Options:

@@ -59,6 +59,16 @@ services:
       # Set by sync-analytics.sh from Secrets Manager.
       GA4_MEASUREMENT_ID: ${GA4_MEASUREMENT_ID:-}
       GA4_API_SECRET: ${GA4_API_SECRET:-}
+      # Billing (docs/superpowers/specs/2026-10-10-billing-design.md). Dark unless BILLING_ENABLED=true,
+      # and even then only from BILLING_CHARGES_FROM. Stripe values set by sync-billing.sh from
+      # Secrets Manager; empty keeps billing (and the webhook) off.
+      APP_BASE_URL: https://${DOMAIN_NAME}
+      BILLING_ENABLED: ${BILLING_ENABLED:-false}
+      BILLING_CHARGES_FROM: ${BILLING_CHARGES_FROM:-}
+      BILLING_COMP_CUSTOMER_IDS: ${BILLING_COMP_CUSTOMER_IDS:-}
+      BILLING_PREVIEW_CUSTOMER_IDS: ${BILLING_PREVIEW_CUSTOMER_IDS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       # A Lightsail instance has no IAM role: SES (and Bedrock, if AI is ever on) need a scoped
       # access key here. Empty while email and AI are off. On ECS the task role replaces these.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}

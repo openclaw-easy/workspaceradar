@@ -15,7 +15,7 @@ stays in the repo for a move back (below).
 | Automatic snapshots | Instance and disk, daily at 03:00 UTC; Lightsail keeps the last **7** | ~$0.30–0.80 |
 | Route 53 zones | `workspaceradar.com`, `workspace-radar.com` | $1 |
 | Domains | Both, $16/year each, auto-renew | ~$2.70 |
-| Secrets Manager `licence-reclamation/app` | The off-instance copy of `LR_TOKEN_KEY`, the Google client values and the two GA4 values | $0.40 |
+| Secrets Manager `licence-reclamation/app` | The off-instance copy of `LR_TOKEN_KEY`, the Google client values, the two GA4 values and the four billing values | $0.40 |
 
 Total: roughly **€15 a month**, domains included.
 
@@ -115,6 +115,11 @@ Each deploy means about a minute of 502s while the app starts.
   1. Put `GA4_MEASUREMENT_ID` (`G-…`) and `GA4_API_SECRET` (GA4 → Admin → Data streams → the web
      stream → Measurement Protocol API secrets) into the Secrets Manager secret `licence-reclamation/app`.
   2. Run `LIGHTSAIL_HOST=203.0.113.10 ./sync-analytics.sh`. Without both values the app sends nothing.
+- **Billing (Stripe):** see `README.md`, "Deploying billing". In short: `put-secret.sh NAME` puts
+  one value into Secrets Manager (from stdin, never printed), then `sync-billing.sh` copies
+  `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_COMP_CUSTOMER_IDS` and
+  `BILLING_PREVIEW_CUSTOMER_IDS` into `.env` and restarts the app. `BILLING_CHARGES_FROM=…` and
+  `BILLING_ENABLED=…` in its environment set those two switches too.
 - **Contact form or AI:** a Lightsail instance has no IAM role.
   1. Create an IAM user limited to `ses:SendEmail` on the verified domain (plus the forwarding
      address while SES is in the sandbox), or the Bedrock action for AI.

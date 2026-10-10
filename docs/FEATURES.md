@@ -278,6 +278,18 @@ model only words facts already computed, and a validator checks its output numbe
 **Off at launch:** `AI_ENABLED=false`, so only the template brief is shown; no Bedrock call has
 run live. The checks to make when switching it on are in the spec §8 and `docs/STATUS.md`.
 
+### 18. Billing (WorkspaceRadar Paid) — built, dark
+
+Stripe Managed Payments (Link is the merchant of record). **The number stays free:** connecting,
+one full scan every 30 days, the savings figure and the seat list. **Paid** (EUR 5 a month or
+EUR 50 a year up to 25 licensed users, EUR 15 or EUR 150 from 26) unlocks scans any time, weekly
+rescans and the change email, History, AI seats and the three exports. The server picks the tier
+from the latest scan and moves it at renewal (`proration_behavior=none`). Settings → Plan upgrades
+and opens the Stripe portal; locked features show one short card with Upgrade; the server answers
+402 as the backstop. Disconnecting ends the subscription with the period paid. Webhooks are signed,
+idempotent and re-fetch the subscription. Off until `BILLING_ENABLED=true` and
+`BILLING_CHARGES_FROM` (spec `superpowers/specs/2026-10-10-billing-design.md`).
+
 ---
 
 ## Around the product (not numbered features)
@@ -294,8 +306,8 @@ run live. The checks to make when switching it on are in the spec §8 and `docs/
   (`57534c1`, `747bf8f`); legal pages, DPA and Impressum from `docs/legal/`; a contact form at
   `/contact` (off until SES is set up).
 - **Funnel analytics** (2026-10-05/06, `340d7b3`, `2af25be`, `511274a`):
-  - *Server side:* six anonymous funnel events (landing view, connect click, consent ok/failed,
-    first scan ok/failed) sent to GA4's Measurement Protocol at Google's EU endpoint. Each
+  - *Server side:* nine anonymous funnel events (landing view, connect click, consent ok/failed,
+    first scan ok/failed, checkout started, subscription started/ended with tier and interval only) sent to GA4's Measurement Protocol at Google's EU endpoint. Each
     carries only an allow-listed name, traffic-source bucket and error code, with a fresh random
     client id: no cookie, nothing identifying. Scheduled rescans never count as first scans;
     crawlers following the Connect link are not clicks. Off unless `GA4_MEASUREMENT_ID` and

@@ -5,6 +5,37 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-10 (night): billing built and deployed dark
+
+Built in 15 tasks from `docs/superpowers/plans/2026-10-10-billing.md`, each reviewed, then a
+whole-branch review and a final fix wave of 11 items. Merged to master and deployed by hand
+(GitHub Actions budget ran out) as `4028967`: health UP, migration V21 applied, `/stripe/webhook`
+404 because no secret exists yet. Backend 1150 tests, frontend 576, lint 0 warnings.
+
+Decisions:
+- **Prices and tiers:** EUR 5 or 50 a year up to 25 licensed users, EUR 15 or 150 from 26; the
+  server picks the tier from the latest scan and moves it at renewal without proration.
+- **Free vs paid:** the number stays free (connect, one full scan every 30 days, savings figure,
+  seat list). Paid unlocks scans any time, weekly rescans, history, AI seats and exports; the
+  server answers 402 as the backstop.
+- **Disconnect and retention:** disconnecting ends the subscription with the period paid;
+  `billing_account` survives, and is deleted 30 days after the subscription ended if the domain is
+  not connected.
+- **Dates:** `BILLING_CHARGES_FROM=2026-11-15` is set on the instance, so the notice banner runs
+  from today and nothing can be charged earlier. New terms, privacy policy and FAQ published today
+  (Link as merchant of record under Stripe Managed Payments).
+- **Stripe test mode skipped** (owner): live mode directly, with one real EUR 5 checkout on the
+  owner's domain, then cancel and refund. Not done yet; the live objects, key and webhook are next.
+
+Money-safety problems found by review and fixed before deploy: a second subscription (lost first
+webhook, double click, two tabs; now existing subscriptions are synced and an open Checkout
+Session is reused); a charge after disconnect; an unpaid subscription locking the admin out; an
+open Checkout Session for the wrong plan; a startup outage when Stripe is unreachable.
+
+Observed: sessions are in memory, so every deploy signs every admin out (pre-existing).
+
+---
+
 ## 2026-10-10 (evening): the first live Reports answer, and a Gmail signal fix
 
 The owner rescanned `workspaceradar.com`. The scan stopped on `NO_USAGE_DATA`, as designed, and

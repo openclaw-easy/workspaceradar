@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-10 (Flexible-plan list prices) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-10-10 (billing built and deployed dark) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`, the only branch)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -35,6 +35,17 @@ This file is the **current state**. What happened each day, and why, is in
 - **Switched off on purpose:** AI insights (`AI_ENABLED=false`; the instance has no AWS
   credentials), the change digest and the contact form (both need SES, not set up). With AI off,
   the dashboard brief is the template, which is complete on its own.
+- **Billing (Stripe Managed Payments): built, deployed dark.** Spec
+  `docs/superpowers/specs/2026-10-10-billing-design.md`, plan `docs/superpowers/plans/2026-10-10-billing.md`.
+  Free: one full scan every 30 days; WorkspaceRadar Paid (EUR 5 / 15 a month, EUR 50 / 150 a year,
+  by size) unlocks scans any time, weekly rescans, history, AI seats and exports. Link is the
+  merchant of record; new terms, privacy policy and FAQ published 2026-10-10. Deployed by hand as
+  `4028967` (GitHub Actions budget ran out): health UP, migration V21 applied, `/stripe/webhook`
+  404 (no secret yet). `BILLING_CHARGES_FROM=2026-11-15` is set on the instance, so the in-app
+  notice banner runs from 2026-10-10; no charge is possible before 2026-11-15, and only once
+  `BILLING_ENABLED=true`. The owner skipped Stripe test mode (2026-10-10); the test-mode objects
+  from the spec's section 10 still exist there, unused. **Stripe has never been verified live.**
+  **Next (owner):** see section 1, item 4.
 - **Google:** GCP project `workspaceradar`; seven scopes, none restricted
   (`admin.reports.audit.readonly` confirmed sensitive in the console on 2026-10-05); consent screen
   **In production, unverified** (warning screen, 100-user cap); branding verified. The **first
@@ -50,7 +61,7 @@ This file is the **current state**. What happened each day, and why, is in
   annual and undeclared tenants at the annual ones (the lower figure). Changing the declared plan
   reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
   stay unpriced until an admin enters a rate.
-- **Tests (2026-10-10):** backend **1024**, frontend **510**, both green with the 80%
+- **Tests (2026-10-10):** backend **1150**, frontend **576**, both green with the 80%
   coverage gates. CI runs the same on every push.
 - **2026-10-10 audit fixes** are merged and **deployed** (`30ba5ec`, CI and the deploy's smoke
   test green; `progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
@@ -72,9 +83,16 @@ This file is the **current state**. What happened each day, and why, is in
    justifications and the video script). Removes the unverified-app warning and the 100-user cap.
 3. **The Marketplace listing** (`GOOGLE-SETUP.md`): needs the verified app, the listing copy and
    the three legal URLs, which exist.
-4. **Billing:** decisions so far are in `progress.md`, 2026-10-05 (Stripe Managed Payments, two
-   size tiers). Parked until the feature set is settled; no spec or code yet. Terms §4 and the
-   privacy policy need updating, with the 30 days' notice the terms promise, before charging.
+4. **Billing, remaining live-mode steps** (README, "Deploying billing"). Not done yet:
+   - create the live products, prices, customer portal and webhook through the API with the live
+     restricted key (the Stripe CLI's live mode hangs);
+   - the owner stores that key with `put-secret.sh`, then `sync-billing.sh`; check the prices
+     resolve right after;
+   - one real EUR 5 checkout on the owner's domain (`BILLING_PREVIEW_CUSTOMER_IDS`), then cancel
+     and refund;
+   - `BILLING_ENABLED=true` on or after 2026-11-15.
+   Known issue (pre-existing): sessions are in memory, so every deploy or restart signs every
+   admin out.
 5. **SES**, if the contact form or the digest should go on: verify the domain in SES, give the
    instance a scoped IAM user's keys, then `CONTACT_ENABLED` / `DIGEST_ENABLED`
    (`infra/lightsail/README.md`, "Common tasks").
@@ -104,6 +122,8 @@ This file is the **current state**. What happened each day, and why, is in
   (mainly matters after a move back to ECS; Lightsail uses static keys).
 - **SES** (digest, contact form) has never sent a message.
 - **A completed scan** against real Google (§1 step 1).
+- **Stripe**: no live product, price, portal, webhook or checkout exists yet; the webhook, the
+  Checkout round trip and the portal have run only against test doubles (§1 step 4).
 
 Known and accepted: the History screen's never-used line appears only once a second scan exists
 (the dashboard brief shows the same seats from the first scan).

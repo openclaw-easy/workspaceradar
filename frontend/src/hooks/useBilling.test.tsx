@@ -2,7 +2,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "../test/render";
 import { billingDto, jsonResponse } from "../test/billing";
-import { BillingProvider, useBilling } from "./useBilling";
+import { BillingProvider } from "./BillingProvider";
+import { useBilling } from "./useBilling";
 
 function Probe() {
   const { billing, refresh, openPlan } = useBilling();

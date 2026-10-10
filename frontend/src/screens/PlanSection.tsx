@@ -64,6 +64,15 @@ export default function PlanSection({
 
   useEffect(clearCheckoutParams, []);
 
+  // Back from Stripe can restore this page from the back/forward cache with `busy` still set.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   useEffect(() => {
     if (checkoutReturn.kind !== "activating") return;
     let cancelled = false;
@@ -216,7 +225,11 @@ function FreePlan({
             <FormControlLabel value="YEAR" control={<Radio />} label={`Yearly: ${priceLabel(billing, tier, "YEAR", "a year")}`} />
           </RadioGroup>
           <Box>
-            <Button variant="contained" onClick={onUpgrade} disabled={busy}>
+            <Button
+              variant="contained"
+              onClick={onUpgrade}
+              disabled={busy || priceOf(billing, tier, billingInterval) === null}
+            >
               Upgrade
             </Button>
           </Box>

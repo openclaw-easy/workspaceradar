@@ -1,8 +1,9 @@
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BillingContext, BillingProvider } from "../hooks/useBilling";
+import { BillingProvider } from "../hooks/BillingProvider";
+import { BillingContext } from "../hooks/useBilling";
 import { billingDto, jsonResponse, WithBilling } from "../test/billing";
-import { render, screen, waitFor } from "../test/render";
+import { act, render, screen, waitFor } from "../test/render";
 import PlanSection from "./PlanSection";
 
 const PAID = billingDto({
@@ -211,5 +212,29 @@ describe("PlanSection", () => {
     expect(await screen.findByText(/plan has changed since this page loaded/i)).toBeVisible();
     expect(refresh).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Upgrade" })).toBeEnabled();
+  });
+  it("after a redirect, coming back from Stripe through the back/forward cache re-enables the button", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { url: "https://checkout.stripe.test/cs_1" }));
+    render(
+      <WithBilling billing={billingDto()}>
+        <PlanSection navigate={vi.fn()} />
+      </WithBilling>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Upgrade" })).toBeDisabled());
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeEnabled();
+  });
+
+  it("disables Upgrade when the chosen interval has no price", () => {
+    render(
+      <WithBilling billing={billingDto({ prices: [] })}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByLabelText("Monthly: price unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeDisabled();
   });
 });

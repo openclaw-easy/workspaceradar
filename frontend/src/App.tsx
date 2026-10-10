@@ -29,7 +29,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
-import { BillingProvider } from "./hooks/useBilling";
+import { BillingProvider } from "./hooks/BillingProvider";
 import { useScanPoll } from "./hooks/useScanPoll";
 import { scanLimitNotice, PRODUCT_NAME } from "./lib/copy";
 import Connect from "./screens/Connect";

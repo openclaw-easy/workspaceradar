@@ -26,8 +26,16 @@ data class BriefFigure(val value: Long, val unit: FigureUnit, val currency: Curr
 /** Where a brief action's "view" link opens, and the seat-list filter it applies, if any. */
 data class BriefLink(val view: String, val seatsFilter: String? = null)
 
-/** One ranked action in the brief, worded by later tasks but never invented by them. */
-data class BriefAction(val id: String, val kind: BriefActionKind, val figures: List<BriefFigure>, val link: BriefLink?)
+/** One ranked action in the brief, worded by later tasks but never invented by them.
+ *  [unpricedSeats] is how many of a money action's counted seats hold a licence we could not
+ *  price, so its money figure leaves them out (wholly or in part); the text must say so. */
+data class BriefAction(
+    val id: String,
+    val kind: BriefActionKind,
+    val figures: List<BriefFigure>,
+    val link: BriefLink?,
+    val unpricedSeats: Int = 0,
+)
 
 /**
  * Aggregate only: no field may ever hold an email, a Google id, an org unit or a seat id (spec
@@ -55,7 +63,7 @@ enum class WrittenBy { AI, TEMPLATE }
 fun interface BriefWriter { fun write(facts: BriefFacts): BriefText }
 
 /** Why [BriefValidator] rejected a model-written [BriefText]; any rejection falls back to the template. */
-enum class RejectReason { UNKNOWN_ID, MISSING_ID, DUPLICATE_ID, TOO_LONG, UNKNOWN_NUMBER, EMAIL, PROMISES_NOW }
+enum class RejectReason { UNKNOWN_ID, MISSING_ID, DUPLICATE_ID, TOO_LONG, UNKNOWN_NUMBER, EMAIL, PROMISES_NOW, WRONG_CURRENCY, NOT_MONTHLY, UNPRICED_NOT_SAID }
 
 /** Everything [BriefFactsBuilder] needs to build and rank one tenant's brief. */
 data class BriefInputs(

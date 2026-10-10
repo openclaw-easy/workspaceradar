@@ -140,10 +140,10 @@ class ListPriceSeederTest(
         val parsed = ListPriceSeeder.parse(
             """
             # a comment
-            1010020027,Business Starter,EUR,680,2026-09-23
+            1010020027,Business Starter,EUR,680,2026-09-23,ANNUAL
 
                # an indented comment
-            1010020028,Business Standard,EUR,1360,2026-09-23
+            1010020028,Business Standard,EUR,1360,2026-09-23,ANNUAL
             """.trimIndent(),
         )
 
@@ -154,12 +154,40 @@ class ListPriceSeederTest(
 
     @Test
     fun `a malformed row is rejected loudly rather than silently priced wrong`() {
-        assertThatThrownBy { ListPriceSeeder.parse("1010020027,Business Starter,EUR,680") }
+        assertThatThrownBy { ListPriceSeeder.parse("1010020027,Business Starter,EUR,680,2026-09-23") }
+            .describedAs("a row that does not say which plan its price is for")
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("malformed list-price row")
 
-        assertThatThrownBy { ListPriceSeeder.parse("1010020027,Business Starter,EUR,not-a-number,2026-09-23") }
+        assertThatThrownBy { ListPriceSeeder.parse("1010020027,Business Starter,EUR,not-a-number,2026-09-23,ANNUAL") }
             .isInstanceOf(NumberFormatException::class.java)
+    }
+
+    /**
+     * `sku_price` has no plan column, and every reader treats its rows as annual-commitment
+     * rates (the seeder stamps one annual [ListPriceSeeder.SOURCE] on all of them). A Flexible
+     * row added to the file would be labelled annual and priced against annual tenants, so the
+     * seeder refuses it -- failing startup -- until the table can tell the two apart.
+     */
+    @Test
+    fun `a row for any plan but annual is refused until sku_price models the plan`() {
+        listOf("FLEXIBLE", "flexible", "MONTHLY", "").forEach { plan ->
+            assertThatThrownBy { ListPriceSeeder.parse("1010020027,Business Starter,EUR,816,2026-10-02,$plan") }
+                .describedAs(plan)
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("ANNUAL")
+                .hasMessageContaining("sku_price")
+        }
+        assertThat(ListPriceSeeder.parse("1010020027,Business Starter,EUR,680,2026-09-23,ANNUAL").single().source)
+            .isEqualTo(ListPriceSeeder.SOURCE)
+    }
+
+    @Test
+    fun `every row of the shipped file says it is an annual-commitment price`() {
+        val text = ListPriceSeeder::class.java.classLoader.getResourceAsStream(ListPriceSeeder.RESOURCE)!!.bufferedReader().readText()
+        val rows = text.lines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
+
+        assertThat(rows).isNotEmpty().allSatisfy { assertThat(it.split(",").last().trim()).isEqualTo("ANNUAL") }
     }
 
     @Test

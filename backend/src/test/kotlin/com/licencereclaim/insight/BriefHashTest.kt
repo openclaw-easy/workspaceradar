@@ -11,6 +11,6 @@ class BriefHashTest {
 
     @Test fun `the same facts under a different prompt version hash differently`() {
         assertThat(facts.hash()).isEqualTo(facts.hash(BriefPrompt.VERSION))
-        assertThat(facts.hash("brief-v3")).isNotEqualTo(facts.hash(BriefPrompt.VERSION))
+        assertThat(facts.hash(BriefPrompt.VERSION + "-next")).isNotEqualTo(facts.hash(BriefPrompt.VERSION))
     }
 }

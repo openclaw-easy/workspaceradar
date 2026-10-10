@@ -33,6 +33,7 @@ class BriefServiceTest(
     @Autowired val jdbc: JdbcClient,
     @Autowired val mapper: com.fasterxml.jackson.databind.ObjectMapper,
     @Autowired val tx: TransactionTemplate,
+    @Autowired val hygiene: com.licencereclaim.persistence.HygieneRepository,
 ) : PostgresTestBase() {
 
     private var now = Instant.parse("2026-09-27T10:00:00Z")
@@ -122,6 +123,25 @@ class BriefServiceTest(
         val after = service(goodAi).briefFor(tenant, job)
         assertThat(after.factsHash).isNotEqualTo(before.factsHash)
         assertThat(calls.get()).isEqualTo(2)
+    }
+
+    @Test fun `admins without 2-step verification leave out suspended and archived accounts, as the security list does`() {
+        val (tenant, job) = scanned("archived-admin")
+        jdbc.sql("update seat_hygiene set admin_roles = 0, two_sv_enrolled = true, suspended = false, archived = false where scan_job_id = ?")
+            .param(job.id).update()
+        val (active, suspended, archived) = jdbc.sql("select seat_id from seat_hygiene where scan_job_id = ? order by seat_id limit 3")
+            .param(job.id).query(java.util.UUID::class.java).list()
+        fun admin(seat: java.util.UUID, set: String) =
+            jdbc.sql("update seat_hygiene set admin_roles = 1, two_sv_enrolled = false$set where scan_job_id = ? and seat_id = ?")
+                .params(job.id, seat).update()
+        admin(active, "")
+        admin(suspended, ", suspended = true")
+        admin(archived, ", archived = true")
+
+        val summary = com.licencereclaim.hygiene.HygieneEngine().summarise(
+            hygiene.seats(tenant.id, job.id),
+        )
+        assertThat(loader.load(tenant, job).adminsWithout2sv).isEqualTo(1).isEqualTo(summary.adminsTwoSvEnrolled.no)
     }
 
     @Test fun `a clean domain gets the fixed message and no model call`() {

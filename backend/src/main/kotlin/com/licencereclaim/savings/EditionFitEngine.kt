@@ -24,19 +24,25 @@ enum class EditionCaveat { NO_MEET_RECORDING, MEETINGS_OVER_100, MEETINGS_OVER_1
 
 data class EditionFit(
     val state: EditionFitState,
-    /** Why: STORAGE, VAULT_IN_USE, NOT_CHEAPER, STORAGE_UNKNOWN, VAULT_UNKNOWN, MIXED_EDITIONS, CHEAPEST, NO_BUSINESS_EDITION. */
+    /** Why: STORAGE, VAULT_IN_USE, NOT_CHEAPER, STORAGE_UNKNOWN, VAULT_UNKNOWN, MIXED_EDITIONS, CHEAPEST, NO_BUSINESS_EDITION, ALL_COUNTED. */
     val reason: String?,
     val current: BusinessEdition?,
     val target: BusinessEdition?,
+    /** Every seat on the current edition. */
     val seats: Int,
     val usedMb: Long?,
+    /** The target's pool for all [seats], as the dashboard states it. */
     val targetPoolMb: Long?,
     val vaultUsed: Boolean?,
-    /** (current price - target price) x seats a month; null when either is unpriced or nothing is recommended. */
+    /** (current price - target price) x [keptSeats] a month; null when either is unpriced, the two prices
+     *  can't be compared without overstating, or nothing is recommended. */
     val monthlySavingMinor: Long?,
     val provenance: PriceProvenance?,
     val realisation: BankedRealisation,
     val caveats: List<EditionCaveat>,
+    /** The seats the saving and the storage fit are counted over: [seats] less those already
+     *  counted in full by another figure (dormant seats, shared mailboxes), so the figures add up. */
+    val keptSeats: Int = seats,
 )
 
 /**
@@ -45,6 +51,12 @@ data class EditionFit(
  * cheapest cheaper edition whose pooled storage still leaves [HEADROOM] of room, and -- leaving
  * Plus -- no Vault use. What can't be measured (Meet recording, meeting size) is returned as
  * caveats, never assumed away; anything unknown is NOT_JUDGED, never a recommendation.
+ *
+ * Two rules keep the figure from overstating. Seats another figure already counts in full
+ * ([alreadyCounted]: dormant seats, shared mailboxes) are left out of the saving and of the storage
+ * fit, so the edition figure can be read beside those without counting a seat twice. And two
+ * prices on different bases -- one declared, one list -- are never subtracted in a way that can
+ * overstate: see [saving].
  */
 class EditionFitEngine {
 
@@ -53,7 +65,9 @@ class EditionFitEngine {
         usedMb: Long?,
         vaultUsed: Boolean?,
         prices: Map<BusinessEdition, Pair<Long?, PriceProvenance>>,
+        listPrices: Map<BusinessEdition, Long>,
         planType: PlanType,
+        alreadyCounted: Int = 0,
     ): EditionFit {
         val realisation = when (planType) {
             PlanType.FLEXIBLE -> BankedRealisation.NOW
@@ -68,6 +82,8 @@ class EditionFitEngine {
         if (held.size > 1) return result(EditionFitState.NOT_APPLICABLE, "MIXED_EDITIONS", seats = held.values.sum())
         val (current, seats) = held.entries.single().toPair()
         if (current == BusinessEdition.STARTER) return result(EditionFitState.NOT_APPLICABLE, "CHEAPEST", current, seats)
+        val kept = seats - alreadyCounted.coerceIn(0, seats)
+        if (kept == 0) return result(EditionFitState.NOT_APPLICABLE, "ALL_COUNTED", current, seats)
         if (usedMb == null) return result(EditionFitState.NOT_JUDGED, "STORAGE_UNKNOWN", current, seats)
         if (current == BusinessEdition.PLUS) {
             if (vaultUsed == null) return result(EditionFitState.NOT_JUDGED, "VAULT_UNKNOWN", current, seats)
@@ -75,7 +91,8 @@ class EditionFitEngine {
         }
 
         val cheaper = BusinessEdition.entries.filter { it.ordinal < current.ordinal }
-        val fitting = cheaper.filter { usedMb <= (it.poolMbPerUser * seats * HEADROOM).toLong() }
+        // Judged on the kept seats' pool: it must fit whether or not the counted seats are released.
+        val fitting = cheaper.filter { usedMb <= (it.poolMbPerUser * kept * HEADROOM).toLong() }
         val target = fitting.firstOrNull() ?: return result(EditionFitState.FITS_CURRENT, "STORAGE", current, seats)
 
         val (currentPrice, currentProv) = prices[current] ?: (null to PriceProvenance.UNPRICED)
@@ -83,7 +100,8 @@ class EditionFitEngine {
         if (currentPrice != null && targetPrice != null && targetPrice >= currentPrice) {
             return result(EditionFitState.FITS_CURRENT, "NOT_CHEAPER", current, seats)
         }
-        val saving = if (currentPrice != null && targetPrice != null) (currentPrice - targetPrice) * seats else null
+        val perSeat = saving(current, currentPrice, currentProv, target, targetPrice, targetProv, listPrices)
+        val saving = perSeat?.let { it * kept }
         val provenance = saving?.let {
             if (currentProv == PriceProvenance.ADMIN_DECLARED && targetProv == PriceProvenance.ADMIN_DECLARED) {
                 PriceProvenance.ADMIN_DECLARED
@@ -104,7 +122,30 @@ class EditionFitEngine {
             provenance = provenance,
             realisation = realisation,
             caveats = caveatsFor(target),
+            keptSeats = kept,
         )
+    }
+
+    /**
+     * The monthly saving per seat, or null. Both prices on one basis (both declared, both list)
+     * subtract as they are. Mixed -- one declared, one list -- they don't: a Flexible tenant's
+     * declared rate against an annual list price overstates the gap by Flexible's ~20 %, and so
+     * does any declared rate above its list price. A mixed pair is therefore bounded by the list
+     * prices, the one basis both editions share: the current edition at the lower of its declared
+     * and list price, the target at the higher. If the customer's rates scale both editions alike
+     * (a discount, a Flexible uplift), that never exceeds their real gap. Without both list
+     * prices there is no common basis, and the saving stays unpriced rather than guessed.
+     */
+    private fun saving(
+        current: BusinessEdition, currentPrice: Long?, currentProv: PriceProvenance,
+        target: BusinessEdition, targetPrice: Long?, targetProv: PriceProvenance,
+        listPrices: Map<BusinessEdition, Long>,
+    ): Long? {
+        if (currentPrice == null || targetPrice == null) return null
+        if (currentProv == targetProv) return currentPrice - targetPrice
+        val listCurrent = listPrices[current] ?: return null
+        val listTarget = listPrices[target] ?: return null
+        return (minOf(currentPrice, listCurrent) - maxOf(targetPrice, listTarget)).takeIf { it > 0 }
     }
 
     private fun caveatsFor(target: BusinessEdition): List<EditionCaveat> = when (target) {

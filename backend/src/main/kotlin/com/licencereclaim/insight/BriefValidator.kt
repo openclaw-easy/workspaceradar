@@ -1,5 +1,6 @@
 package com.licencereclaim.insight
 
+import com.licencereclaim.money.Currency
 import java.math.BigDecimal
 
 /**
@@ -14,7 +15,26 @@ object BriefValidator {
 
     private val NUMBER = Regex("\\d+(?:[.,\\u00A0 ]\\d+)*")
     private val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
-    private val NOW = Regex("\\b(now|this month|immediately|today)\\b", RegexOption.IGNORE_CASE)
+    /** Any wording that puts a saving before the renewal: "now", "right away", "on your next bill" ... */
+    private val NOW = Regex(
+        "\\b(now|today|tonight|tomorrow|this (week|month)|next (week|month)|immediate(ly)?|instant(ly)?|" +
+            "right away|straight ?away|at once|asap|next (invoice|bill|billing (cycle|period)))\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A per-year period. Every money figure in the facts is monthly, so none may be put beside one. */
+    private val PER_YEAR = Regex(
+        "\\b(a|per|each|every) (year|yr)\\b|/ ?(year|yr)\\b|\\b(annually|yearly|per annum)\\b|" +
+            "\\bannual(ised|ized)? (saving|cost|spend|total|amount)s?\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A currency symbol, ISO code or name. Only the tenant's own may appear: we never convert. */
+    private const val MARKER =
+        "(?:€|\\$|£|¥|₹|\\b(?:EUR|USD|GBP|CHF|JPY|AUD|CAD|NZD|SEK|NOK|DKK|PLN|CZK|HUF|INR|CNY|euros?|dollars?|pounds?)\\b)"
+    private val CURRENCY = Regex(MARKER, RegexOption.IGNORE_CASE)
+    private val MARKER_BEFORE = Regex("$MARKER[ \\u00A0]?$", RegexOption.IGNORE_CASE)
+    private val MARKER_AFTER = Regex("^[ \\u00A0]?$MARKER", RegexOption.IGNORE_CASE)
+    /** A sentence end: the punctuation must be followed by a space, so "1,200.00" is not split. */
+    private val SENTENCE_END = Regex("(?<=[.!?;])\\s+")
     /** Phrases whose digits are not figures. */
     private val IGNORED = Regex("2-step|2sv|two-step", RegexOption.IGNORE_CASE)
     /** A figure written as a word can't be checked against the facts, so any number word is
@@ -57,12 +77,14 @@ object BriefValidator {
         // The headline may talk about any action's figures, plus the renewal date, whatever kind
         // of action put the date on the brief.
         val allowedAll = facts.actions.flatMap { figureValues(it) }.toSet() + dateParts(facts)
-        if (!numbersIn(text.headline).all { it matchesAny allowedAll }) return RejectReason.UNKNOWN_NUMBER
+        val moneyAll = facts.actions.flatMap { moneyValues(it) }.toSet()
+        figures(text.headline, allowedAll, moneyAll, facts.currency)?.let { return it }
         if (facts.realisableAtRenewalOnly && NOW.containsMatchIn(text.headline)) return RejectReason.PROMISES_NOW
         for (a in text.actions) {
             val action = known.getValue(a.id)
-            val allowed = allowedFor(facts, action)
-            if (!numbersIn(a.title + " " + a.body).all { it matchesAny allowed }) return RejectReason.UNKNOWN_NUMBER
+            val written = a.title + ". " + a.body
+            figures(written, allowedFor(facts, action), moneyValues(action), facts.currency)?.let { return it }
+            if (!saysUnpriced(written, action)) return RejectReason.UNPRICED_NOT_SAID
             if (facts.realisableAtRenewalOnly && action.kind in NOW_CHECKED_KINDS && NOW.containsMatchIn(a.title + " " + a.body)) {
                 return RejectReason.PROMISES_NOW
             }
@@ -70,9 +92,51 @@ object BriefValidator {
         return null
     }
 
+    /**
+     * Every number in [s] must be an allowed value, and must also play its part. Any currency but
+     * the tenant's is rejected outright. A number written beside a currency marker is money, so it
+     * must be one of the money figures -- not a count, not a part of the renewal date. And the
+     * money figures are all monthly, so a sentence that holds one may not call it yearly.
+     */
+    private fun figures(s: String, allowed: Set<BigDecimal>, money: Set<BigDecimal>, currency: Currency): RejectReason? {
+        val text = IGNORED.replace(s, " ")
+        if (CURRENCY.findAll(text).any { currencyOf(it.value) != currency }) return RejectReason.WRONG_CURRENCY
+        for (sentence in text.split(SENTENCE_END)) {
+            val numbers = NUMBER.findAll(sentence).toList()
+            if (!numbers.all { it.value matchesAny allowed }) return RejectReason.UNKNOWN_NUMBER
+            val besideCurrency = numbers.filter {
+                MARKER_BEFORE.containsMatchIn(sentence.substring(0, it.range.first)) ||
+                    MARKER_AFTER.containsMatchIn(sentence.substring(it.range.last + 1))
+            }
+            if (!besideCurrency.all { it.value matchesAny money }) return RejectReason.UNKNOWN_NUMBER
+            val hasAmount = besideCurrency.isNotEmpty() || numbers.any { it.value matchesAny money }
+            if (hasAmount && PER_YEAR.containsMatchIn(sentence)) return RejectReason.NOT_MONTHLY
+        }
+        return null
+    }
+
+    /** A money figure that leaves unpriced seats out is only given with how many it leaves out. */
+    private fun saysUnpriced(s: String, action: BriefAction): Boolean {
+        if (action.unpricedSeats <= 0) return true
+        val numbers = NUMBER.findAll(IGNORED.replace(s, " ")).map { it.value }.toList()
+        val money = moneyValues(action)
+        if (numbers.none { it matchesAny money }) return true
+        return numbers.any { it matchesAny setOf(BigDecimal.valueOf(action.unpricedSeats.toLong())) }
+    }
+
+    private fun currencyOf(marker: String): Currency? = when (marker.lowercase()) {
+        "€", "eur", "euro", "euros" -> Currency.EUR
+        "$", "usd", "dollar", "dollars" -> Currency.USD
+        "£", "gbp", "pound", "pounds" -> Currency.GBP
+        else -> null
+    }
+
+    private fun moneyValues(action: BriefAction): Set<BigDecimal> =
+        action.figures.filter { it.unit == FigureUnit.MONEY_MONTHLY }.map { BigDecimal.valueOf(it.value, 2) }.toSet()
+
     private fun figureValues(action: BriefAction): Set<BigDecimal> = action.figures.map {
         if (it.unit == FigureUnit.MONEY_MONTHLY) BigDecimal.valueOf(it.value, 2) else BigDecimal.valueOf(it.value)
-    }.toSet()
+    }.toSet() + listOfNotNull(action.unpricedSeats.takeIf { it > 0 }?.let { BigDecimal.valueOf(it.toLong()) })
 
     private fun dateParts(facts: BriefFacts): Set<BigDecimal> = listOfNotNull(facts.renewalDate).flatMap {
         listOf(it.dayOfMonth, it.monthValue, it.year).map { n -> BigDecimal.valueOf(n.toLong()) }
@@ -87,8 +151,6 @@ object BriefValidator {
             (action.kind in MONEY_KINDS && facts.realisableAtRenewalOnly)
         return figureValues(action) + if (dateRelevant) dateParts(facts) else emptySet()
     }
-
-    private fun numbersIn(s: String): List<String> = NUMBER.findAll(IGNORED.replace(s, " ")).map { it.value }.toList()
 
     /** A token matches if any reasonable reading of its separators gives an allowed value. */
     private infix fun String.matchesAny(allowed: Set<BigDecimal>): Boolean {

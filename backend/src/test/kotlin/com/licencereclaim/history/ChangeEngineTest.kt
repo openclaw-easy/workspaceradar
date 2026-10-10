@@ -24,6 +24,7 @@ class ChangeEngineTest {
         skus: Map<UUID, Set<String>>,
         costs: Map<Pair<UUID, String>, LineCost> = emptyMap(),
         threshold: Int = 90,
+        archived: Set<UUID>? = emptySet(),
     ) = ScanSnapshot(
         jobId = UUID.nameUUIDFromBytes("job-$day".toByteArray()),
         startedAt = Instant.parse("2026-09-01T00:00:00Z").plusSeconds(86_400L * day),
@@ -31,7 +32,28 @@ class ChangeEngineTest {
         stateBySeat = states,
         skusBySeat = skus,
         costBySeatSku = costs,
+        archivedSeats = archived,
     )
+
+    @Test
+    fun `a dormant seat that was archived is not a release -- its licence became an Archived User licence`() {
+        // Archiving swaps the Workspace SKU for an Archived User SKU (product 101034) the scan never
+        // fetches, so the seat looks licence-free. It still costs money: nothing is banked.
+        val first = snap(0, mapOf(a to DORMANT, b to DORMANT), mapOf(a to setOf("sku-std"), b to setOf("sku-std")),
+            mapOf((a to "sku-std") to LineCost(1380, PriceProvenance.LIST_PRICE_ESTIMATE), (b to "sku-std") to LineCost(1380, PriceProvenance.LIST_PRICE_ESTIMATE)))
+        val second = snap(7, emptyMap(), emptyMap(), archived = setOf(a))
+
+        assertThat(engine.compare(first, second).released.map { it.seatId }).containsExactly(b)
+    }
+
+    @Test
+    fun `when the later scan could not tell who was archived, a seat that left the judged roster is not banked`() {
+        val first = snap(0, mapOf(a to DORMANT, b to DORMANT), mapOf(a to setOf("sku-std"), b to setOf("base", "addon")))
+        // a is gone from the verdicts (archived or deleted, we cannot tell); b is still judged.
+        val second = snap(7, mapOf(b to DORMANT), mapOf(b to setOf("base")), archived = null)
+
+        assertThat(engine.compare(first, second).released.map { it.seatId to it.skuId }).containsExactly(b to "addon")
+    }
 
     @Test
     fun `a licence on a dormant seat that is gone next scan is released, valued at the earlier line`() {

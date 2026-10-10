@@ -40,6 +40,14 @@ class HistoryApiTest : ApiTestBase() {
             throw RetryableGoogleException("simulated 5xx burst for $date")
     }
 
+    /** bs-dormant-0 archived (its Workspace licence becomes an Archived User licence, which the
+     *  scan does not fetch), bs-dormant-1 has its licence removed. */
+    private val afterOneArchived = object : GoogleWorkspaceClient by afterTwoReleased {
+        override fun listUsers() = FixtureDomain.client.listUsers().map {
+            if (it.primaryEmail.startsWith("bs-dormant-0@")) it.copy(archived = true) else it
+        }
+    }
+
     private fun history(tenantId: UUID): JsonNode = objectMapper.readTree(
         mockMvc.get("/api/v1/history") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString,
@@ -86,6 +94,18 @@ class HistoryApiTest : ApiTestBase() {
         // Same domain, same day: nobody's activity moved.
         assertThat(change["becameDormant"]).isEmpty()
         assertThat(change["returnedToActivity"]).isEmpty()
+    }
+
+    @Test
+    fun `a dormant seat archived between two scans is not booked as released`() {
+        seedPrices()
+        val tenant = tenants.create("C-hist-archived", "hist-archived.test")
+        scan(tenant.id, FixtureDomain.client)
+        assertThat(scan(tenant.id, afterOneArchived).status).isEqualTo(ScanStatus.COMPLETE)
+
+        val released = history(tenant.id)["released"]
+        assertThat(released["items"].map { it["primaryEmail"].asText() }).containsExactly("bs-dormant-1@fixture.example")
+        assertThat(released["monthlyValue"]["minorUnits"].asLong()).isEqualTo(1380)
     }
 
     /** "Savings banked": the releases as money saved, qualified by the declared plan. */

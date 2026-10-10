@@ -15,6 +15,12 @@
 # figures off that page and add them as their own rows with their own provenance -- never by
 # scaling these up by a guessed factor, and never by editing these rows in place.
 #
+# THE LAST COLUMN IS THE PLAN, AND TODAY IT CAN ONLY BE ANNUAL. The sku_price table has no plan
+# column: every row in it is read as an annual-commitment rate, under the seeder's one annual
+# source label, and priced against every tenant whatever its plan. So ListPriceSeeder refuses
+# any row whose plan is not ANNUAL, and the app will not start with one. Adding FLEXIBLE rows
+# first needs a plan column on sku_price and a pricing engine that picks by the tenant's plan.
+#
 # What these prices ARE:
 #   - Google's published STANDARD list price, in EUR, for the ANNUAL-COMMITMENT plan, per user
 #     per month.
@@ -50,7 +56,7 @@
 # SKU ids are the Licensing API's own, from
 # https://developers.google.com/workspace/admin/licensing/v1/how-tos/products
 #
-# sku_id,sku_name,currency,monthly_minor,effective_from
-1010020027,Business Starter,EUR,680,2026-09-23
-1010020028,Business Standard,EUR,1360,2026-09-23
-1010020025,Business Plus,EUR,2110,2026-09-23
+# sku_id,sku_name,currency,monthly_minor,effective_from,plan
+1010020027,Business Starter,EUR,680,2026-09-23,ANNUAL
+1010020028,Business Standard,EUR,1360,2026-09-23,ANNUAL
+1010020025,Business Plus,EUR,2110,2026-09-23,ANNUAL

@@ -265,8 +265,16 @@ $body
         val check = if (f.caveats.any { it.name == "NO_MEET_RECORDING" }) " Check first that nobody records Meet calls or runs meetings of more than 100 people."
             else if (f.caveats.any { it.name == "MEETINGS_OVER_150" }) " Check first that no meeting has more than 150 people."
             else ""
+        // The saving leaves out seats the dormant and shared-mailbox lines already count in full.
+        val counted = f.seats - f.keptSeats
+        val kept = if (f.monthlySavingMinor != null && counted > 0) {
+            " That is over the ${plural(f.keptSeats, "seat")} left once the $counted counted above " +
+                "${if (counted == 1) "is" else "are"} released, so it adds to those figures without counting a seat twice."
+        } else {
+            ""
+        }
         return "Edition: all ${plural(f.seats, "seat")} are on $current, and the domain's storage fits $target. " +
-            "Moving the whole domain$worth$whenText.$check"
+            "Moving the whole domain$worth$whenText.$kept$check"
     }
 
     /** Paid-but-unassigned seats in one sentence, honest about the plan (feature 13). */

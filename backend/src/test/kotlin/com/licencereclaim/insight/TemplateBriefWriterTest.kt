@@ -59,6 +59,20 @@ class TemplateBriefWriterTest {
         }
     }
 
+    @Test fun `a money total that leaves seats out says so, and passes its validator`() {
+        val dormant = BriefAction("a1", BriefActionKind.DORMANT_ENABLED, listOf(count(7), money(12_345, "123.45 EUR")), null, unpricedSeats = 2)
+        val atRisk = BriefAction("a2", BriefActionKind.AT_RISK_BEFORE_RENEWAL,
+            listOf(count(3, FigureProvenance.PROJECTION), money(7590, "75.90 EUR", FigureProvenance.PROJECTION)), null, unpricedSeats = 1)
+        val f = facts(dormant, atRisk, atRenewalOnly = true)
+        val text = TemplateBriefWriter.write(f)
+        assertThat(text.actions[0].body).isEqualTo(
+            "7 enabled accounts show no activity within your threshold. " +
+                "Monthly cost: 123.45 EUR, which can be saved at renewal (not including 2 seats with a licence we could not price).",
+        )
+        assertThat(text.actions[1].body).contains("Projected cost: 75.90 EUR a month (not including 1 seat with a licence we could not price).")
+        assertThat(BriefValidator.validate(f, text)).isNull()
+    }
+
     @Test fun `a count above 1 stays plural, and never-used is worded as seats`() {
         val f = facts(BriefAction("a1", BriefActionKind.NEVER_USED_LICENCES, listOf(count(3), money(4140, "41.40 EUR")), null))
         val a = TemplateBriefWriter.write(f).actions.single()

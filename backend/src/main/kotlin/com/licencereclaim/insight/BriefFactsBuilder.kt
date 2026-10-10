@@ -44,11 +44,13 @@ object BriefFactsBuilder {
             planType = inputs.planType,
             renewalDate = inputs.renewalDate,
             realisableAtRenewalOnly = inputs.planType != PlanType.FLEXIBLE,
-            actions = ranked.mapIndexed { i, cand -> BriefAction("a${i + 1}", cand.kind, cand.figures, cand.link) },
+            actions = ranked.mapIndexed { i, cand -> BriefAction("a${i + 1}", cand.kind, cand.figures, cand.link, cand.unpricedSeats) },
         )
     }
 
-    private data class Candidate(val kind: BriefActionKind, val figures: List<BriefFigure>, val link: BriefLink?, val moneyMinor: Long)
+    private data class Candidate(
+        val kind: BriefActionKind, val figures: List<BriefFigure>, val link: BriefLink?, val moneyMinor: Long, val unpricedSeats: Int = 0,
+    )
 
     /** 0 = security first, 1 = money, 2 = missing inputs and incomplete scan last. */
     private fun rankBand(kind: BriefActionKind) = when (kind) {
@@ -78,7 +80,10 @@ object BriefFactsBuilder {
             }
             figures += BriefFigure(total.minorUnits, FigureUnit.MONEY_MONTHLY, c, prov, total.format())
         }
-        return Candidate(kind, figures, link, minor)
+        // The count is every seat (it must equal the linked list); the money only the priced lines.
+        // A seat with any unpriced licence is only partly in the total, as in SavingsEngine.
+        val unpriced = seats.count { s -> s.any { it.monthlyAmount == null } }
+        return Candidate(kind, figures, link, minor, unpriced)
     }
 
     private fun aiAction(inputs: BriefInputs, c: Currency): Candidate? {

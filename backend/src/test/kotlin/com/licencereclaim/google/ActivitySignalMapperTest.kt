@@ -123,4 +123,56 @@ class ActivitySignalMapperTest {
         assertThat(defaults.map(UsageReportRow("u1", mapOf("gmail:num_emails_sent" to "1")), date).single().countsAsUse).isTrue()
         assertThat(ActivitySignalMapper.PASSIVE_SIGNAL_KEYS).containsExactly("gmail:num_emails_received")
     }
+
+    /**
+     * The live answer for admin@workspaceradar.com on 2026-10-07 (scan_evidence, 2026-10-10):
+     * asked for `gmail:timestamp_last_interaction`, Google returned `gmail:last_interaction_time`
+     * as an RFC 3339 `datetimeValue` and no parameter under the asked-for name. Reading only the
+     * documented name saw no Gmail use at all, so a person who reads mail but sends none would
+     * have been called dormant (Rule 2).
+     */
+    @Test
+    fun `Google's live last_interaction_time name is read as the Gmail interaction signal`() {
+        val defaults = ActivitySignalMapper()
+        val row = UsageReportRow(
+            "107889812265867407281",
+            mapOf(
+                "accounts:last_login_time" to "2026-10-06T18:31:20.000Z",
+                "gmail:last_interaction_time" to "2026-10-06T15:26:57.000Z",
+                "gmail:num_emails_sent" to "0",
+                "gmail:num_emails_received" to "0",
+                "drive:num_items_created" to "0",
+            ),
+        )
+        val gmail = defaults.map(row, LocalDate.of(2026, 10, 7)).single { it.signalKey == "gmail:timestamp_last_interaction" }
+        assertThat(gmail.lastActiveAt).isEqualTo(Instant.parse("2026-10-06T15:26:57Z"))
+        assertThat(gmail.countsAsUse).isTrue()
+    }
+
+    @Test
+    fun `Drive's timestamp is read under the same live naming`() {
+        val signals = ActivitySignalMapper().map(
+            UsageReportRow("u1", mapOf("drive:last_active_usage_time" to "2026-10-06T09:00:00.000Z")),
+            LocalDate.of(2026, 10, 7),
+        )
+        assertThat(signals.single { it.signalKey == "drive:timestamp_last_active_usage" }.lastActiveAt)
+            .isEqualTo(Instant.parse("2026-10-06T09:00:00Z"))
+    }
+
+    @Test
+    fun `with both names present, the documented one wins and only one signal is produced`() {
+        val signals = ActivitySignalMapper().map(
+            UsageReportRow(
+                "u1",
+                mapOf(
+                    "gmail:timestamp_last_interaction" to Instant.parse("2026-10-05T08:00:00Z").epochSecond.toString(),
+                    "gmail:last_interaction_time" to "2026-10-06T15:26:57.000Z",
+                ),
+            ),
+            LocalDate.of(2026, 10, 7),
+        ).filter { it.signalKey.startsWith("gmail:") }
+        assertThat(signals).singleElement().satisfies({
+            assertThat(it.lastActiveAt).isEqualTo(Instant.parse("2026-10-05T08:00:00Z"))
+        })
+    }
 }

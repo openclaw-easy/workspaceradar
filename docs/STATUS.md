@@ -58,11 +58,16 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 1. Next, in order
 
-1. **Rescan around 2026-10-09**, when Reports has data for the owner's domain: the first completed
-   live scan. Check the raw `scan_evidence` body for the unit of `gmail:timestamp_last_interaction`
-   and `drive:timestamp_last_active_usage` (now read by magnitude; Google documents no unit). It also exercises the 2026-10-05 scan stages (forwarding, edition fit) against real
-   Google for the first time. Optional: one or two unused trial users, so the demo shows a
-   dormant seat with a figure; remove them before the Workspace trial bills on **19 Oct**.
+1. **The first completed live scan.** Rescanned 2026-10-10: still stopped on "no usage data",
+   correctly. Google returned rows for 5–7 Oct, but every date carries a `PARTIAL_DATA_AVAILABLE`
+   warning for Gmail ("not available right now"), and a partly landed date is not data. The
+   domain is five days old; retry in a few days. The same scan's raw evidence answered the
+   timestamp question and found a real bug, fixed the same day: Google returns the Gmail
+   interaction as `gmail:last_interaction_time` (an RFC 3339 `datetimeValue`), not the documented
+   integer `gmail:timestamp_last_interaction`, which the mapper then never saw
+   (`progress.md`, 2026-10-10 "first live Reports answer"). Optional: one or two unused trial
+   users, so the demo shows a dormant seat with a figure; remove them before the Workspace trial
+   bills on **19 Oct**.
 2. **The demo video and Google's verification** (`OAUTH-VERIFICATION.md` has the scope
    justifications and the video script). Removes the unverified-app warning and the 100-user cap.
 3. **The Marketplace listing** (`GOOGLE-SETUP.md`): needs the verified app, the listing copy and

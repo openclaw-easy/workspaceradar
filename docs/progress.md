@@ -5,6 +5,25 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-10 (evening): the first live Reports answer, and a Gmail signal fix
+
+The owner rescanned `workspaceradar.com`. The scan stopped on `NO_USAGE_DATA`, as designed, and
+its stored evidence (`scan_evidence`) showed why and showed a bug:
+- **Why it stopped:** Google answered 200 for 3–8 Oct, with rows for 5–7 Oct, but every date
+  carried `PARTIAL_DATA_AVAILABLE` for `gmail` ("not available right now, please try again after
+  a few hours"), even five days later. A partly landed date is not data (`UsageReport.hasData`),
+  so no date qualified. Left as is: on a domain older than a few days the walk-back finds a
+  complete date. Watch it on the next rescan.
+- **The bug:** asked for `gmail:timestamp_last_interaction`, Google returned
+  `gmail:last_interaction_time` as an RFC 3339 `datetimeValue`, and nothing under the asked-for
+  name. `ActivitySignalMapper` read only the documented name, so Gmail use was invisible: a
+  person who reads mail but sends none, uses no Drive and no Chat would have been judged dormant
+  (Rule 2). `TimestampSignal` now takes aliases (`gmail:last_interaction_time`,
+  `drive:last_active_usage_time`, the same form Google documents for Docs); the signal keeps its
+  documented key, so evidence and the UI are unchanged. Tests replay the live row.
+- **The timestamp-unit question is answered:** the value arrives as RFC 3339, not an integer.
+  The integer-by-magnitude reading stays for the documented name.
+
 ## 2026-10-10 (evening): Flexible-plan list prices
 
 A person read Google's Flexible EUR rates off `workspace.google.com/intl/en_ie/pricing.html` with

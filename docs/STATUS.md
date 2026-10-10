@@ -46,7 +46,7 @@ This file is the **current state**. What happened each day, and why, is in
 - **Prices:** `sku_price` is seeded for Business Starter, Standard and Plus in EUR, at Google's
   annual-commitment rates. A Flexible tenant is told the estimate understates its cost.
   Enterprise, Frontline, AI add-ons and USD/GBP stay unpriced until an admin enters a rate.
-- **Tests (2026-10-10):** backend **999**, frontend **509**, both green with the 80%
+- **Tests (2026-10-10):** backend **1011**, frontend **510**, both green with the 80%
   coverage gates. CI runs the same on every push.
 - **2026-10-10 audit fixes** are merged and **deployed** (`30ba5ec`, CI and the deploy's smoke
   test green; `progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
@@ -97,42 +97,11 @@ This file is the **current state**. What happened each day, and why, is in
 Known and accepted: the History screen's never-used line appears only once a second scan exists
 (the dashboard brief shows the same seats from the first scan).
 
-## 4. Optional code backlog: deferred AI-insights minors
+## 4. Optional code backlog
 
-Triaged as "defer" by the AI insights Phase 1 reviews (2026-09-27). None blocks launch or
-changes a figure. Spot-checked as still open on 2026-10-01.
-
-**Missing tests**
-- `SeatExplainer`: the "In use." branch for an ACTIVE seat with a null `lastActivityAt`.
-- No API test pins that a list row's "why" never has the per-app clause.
-- No API test of `atRisk.beforeRenewal` through the endpoint.
-- Never-used: the exactly-30-days boundary (29 and 31 are pinned).
-- Renewal plan: the at-risk group's `monthlyTotal` / `unpricedLicenceCount` arithmetic, and a
-  null group in non-READY states.
-- `DECLARE_PLAN` using a renewal-date part.
-- A loader/builder failure propagating out of `briefFor`.
-- The positive `BedrockBriefWriter` bean path (enabled + `eu-west-1`).
-- History: `neverUsedLicenceCount` comes from the latest COMPLETE scan across several scans.
-- `/brief` on a PARTIAL scan.
-- The price-override brief test edits `savings_line` directly instead of going through
-  `SavingsRecomputeService.applyPriceOverride`.
-
-**Tidiness and small efficiencies**
-- `SeatController`: hoist `calendar.today()` out of the per-row map.
-- `RenewalPlanController.build` reads verdicts twice per request.
-- Never-used: the first-seen subquery has no `seat_licence(tenant_id, seat_id, sku_id)` index,
-  and is evaluated twice when filtering.
-- `RetentionScheduler.pruneBriefAttempts` logs nothing, unlike the other prunes.
-- A capped tenant with a matching-hash TEMPLATE brief re-saves the same row on every load.
-- `com.licencereclaim.insight` is not in `ArchitectureTest`'s pure-engine list, so
-  `BriefFactsBuilder`'s "pure" claim is not enforced.
-- `BriefController`'s `textById.getValue` relies on the validator's id-set equality, so a
-  divergence would be a 500.
-- The `write_brief` tool schema lacks `maxItems: 5` and `additionalProperties: false`.
-- `BriefCard` sets state synchronously in an effect (oxlint `set-state-in-effect`).
-- `EvidenceDrawer` has two adjacent `signalsState` ok blocks that could merge.
-- Test hygiene: the timeout test takes ~4 s (MockWebServer shutdown), and `AiConfigTest`
-  assumes sequential JUnit and a shell without `ANTHROPIC_BEDROCK_MANTLE_BASE_URL`.
+The deferred AI-insights minors (triaged 2026-09-27) were all closed on 2026-10-10: the missing
+tests added, the tidiness items fixed, migration V19 (an index for the never-used lookup), and
+the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-side is open.
 
 **Behaviour to watch once Bedrock is live, not fix now**
 - AI wording like "no one" or "two-factor" is rejected as a number word, and the brief falls
@@ -205,12 +174,12 @@ reports every seat as dormant** — the spec spends a dedicated guard test on it
 | `infra/lightsail/` | **The live hosting**: compose file, `Caddyfile`, setup and deploy scripts, and the runbook. |
 | `infra/aws/` | The ECS Fargate + RDS CloudFormation, kept for a move back; `bootstrap.yaml` (GitHub OIDC, roles, ECR) is still deployed. |
 | `.github/` | CI (backend, frontend, infrastructure, image), the Deploy workflow (Lightsail over SSH), Dependabot. |
-| `backend/` | Kotlin + Spring Boot, Flyway migrations V1–V17, JaCoCo gate at 0.80 lines. |
+| `backend/` | Kotlin + Spring Boot, Flyway migrations V1–V19, JaCoCo gate at 0.80 lines. |
 | `frontend/` | React + TypeScript + Vite + MUI, Vitest coverage gate at 80 on four metrics. |
 
 ## 7. Environment facts
 
-- GitHub Actions: the budget is $0, so jobs are refused whenever a month's included minutes run out.
+- GitHub Actions: the owner raised the budget on 2026-10-10; before that, jobs were refused once a month's included minutes ran out.
 - AWS account **`123456789012`**, shared with other products (ViralMint, another project,
   another project; their stacks are in `us-east-1` and `eu-central-1`). The local CLI runs as the
   IAM user `local-admin-user`; its default region is `us-east-1`, so pass `--region eu-west-1`.

@@ -5,6 +5,27 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-10 (later): the deferred AI-insights minors, closed
+
+The ~23 items deferred by the AI insights Phase 1 reviews (STATUS §4) are done. Five were
+already done in the code and are now just recorded as such.
+- **Tests added:** "In use." with no activity date; a list row's "why" never carries the
+  per-app clause; never-used at exactly 30 days; no at-risk group outside READY; DECLARE_PLAN
+  with a renewal-date part; a loader failure out of `briefFor` stores nothing; the enabled
+  Bedrock bean path (and refusal outside eu-west-1); the History never-used count across
+  several scans; `/brief` on a PARTIAL scan; the price-override brief test now goes through
+  `SavingsRecomputeService.applyPriceOverride`.
+- **Fixes:** `BriefController` serves the template, marked TEMPLATE, if stored text ever
+  diverges from its actions (was a 500); the `write_brief` schema has `maxItems` and
+  `additionalProperties: false`; `pruneBriefAttempts` logs; `RenewalPlanController` reads
+  verdicts once; the seat list no longer evaluates the never-used subquery twice; **V19** adds
+  the index `seat_licence (tenant_id, seat_id, sku_id)` (expand-only); `ArchitectureTest`
+  enforces the pure insight classes; two slow or order-dependent tests made robust.
+- **Frontend:** the three CI lint warnings (BriefCard's state reset in an effect, the
+  test-helper export rule) and EvidenceDrawer's duplicate block.
+- `BriefPrompt.VERSION` stays `brief-v3`: AI is off, so no AI brief is stored to regenerate.
+- Verified: backend 1011, frontend 510, both gates green.
+
 ## 2026-10-10: backend audit for correctness and robustness, and its fixes
 
 Four parallel audits (scan pipeline, Google client and OAuth, money and savings, HTTP layer)

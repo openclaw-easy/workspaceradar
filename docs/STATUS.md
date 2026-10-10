@@ -85,8 +85,11 @@ This file is the **current state**. What happened each day, and why, is in
 - A lawyer's review of the legal pages, and how long contact messages are kept.
 - Whether to turn on AI insights. If yes: zero data retention, then `AI_ENABLED=true`
   (README, "Deploying AI insights"), then the live checks in §3.
-- Ten open Dependabot pull requests. Several are major upgrades (Spring Boot 4, Postgres 18,
-  TypeScript 7, Gradle 9, Node 26); take them one at a time, not in a release rush.
+- Dependabot: the backend and frontend minor/patch groups were merged and deployed on
+  2026-10-10 (Kotlin 2.0 → 2.4 needs `-Xannotation-default-target=first-only`, see
+  `build.gradle.kts`). Nine major upgrades stay open (Spring Boot 4, Postgres 18, TypeScript 7,
+  Gradle 9, Node 26, Java 25, Mockito-Kotlin 6, MockWebServer 5, @types/node 26); take them one
+  at a time, not in a release rush.
 
 ## 3. Never verified live
 

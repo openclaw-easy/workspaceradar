@@ -33,6 +33,23 @@ describe("PlanSection", () => {
     expect(screen.queryByRole("heading")).toBeNull();
   });
 
+  it("with billing switched off, still shows a subscription Stripe holds, so it can be managed", () => {
+    const { unmount } = render(
+      <WithBilling billing={{ ...PAID, enabled: false, prices: [] }}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+    unmount();
+    render(
+      <WithBilling billing={{ ...PAID, enabled: false, status: "canceled", prices: [] }}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.queryByRole("heading")).toBeNull();
+  });
+
   it("before the first scan, says why there is no upgrade yet", () => {
     render(
       <WithBilling billing={billingDto({ tier: null, licensedUsers: null })}>

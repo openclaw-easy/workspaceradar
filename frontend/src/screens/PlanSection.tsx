@@ -2,7 +2,8 @@
  * Settings → Plan (docs/superpowers/specs/2026-10-10-billing-design.md §5): free or paid, the tier
  * and why, Upgrade with the monthly or yearly choice and both prices; when paid, the renewal date,
  * "ends on" once it is set to end, and the way to manage the subscription. Nothing at all while
- * billing is dark, so Settings is unchanged until it is switched on.
+ * billing is dark, so Settings is unchanged until it is switched on; only a subscription Stripe
+ * still holds (billing switched off after charging) keeps the section, to manage it.
  *
  * Back from Stripe Checkout (`?checkout=success&session_id=…`): the session is synced once and the
  * billing state polled until it says paid, since the webhook may still be on its way. The query is
@@ -60,6 +61,9 @@ const REFUSAL_COPY: Record<string, string> = {
   SUBSCRIPTION_NEEDS_ATTENTION:
     "This domain already has a subscription waiting on a payment. Update the card under Manage subscription rather than buying a second plan.",
 };
+
+/** Stripe statuses of a subscription that has finally ended. */
+const ENDED = new Set(["canceled", "incomplete_expired"]);
 
 /** Stripe statuses of a subscription that exists but is not paid, so its card needs fixing. */
 const NEEDS_PAYMENT = new Set(["unpaid", "incomplete", "paused"]);
@@ -147,7 +151,9 @@ export default function PlanSection({
     void goTo("/api/v1/billing/manage", { method: "POST" }, "We couldn't open the subscription page. Try again in a minute.");
   }
 
-  if (billing === null || !billing.enabled) return null;
+  // Switched off after domains paid: a subscription Stripe still holds stays visible and manageable.
+  const heldSubscription = billing !== null && billing.status !== null && !ENDED.has(billing.status);
+  if (billing === null || (!billing.enabled && !heldSubscription)) return null;
 
   return (
     <Card component="section" aria-labelledby="settings-billing-heading">

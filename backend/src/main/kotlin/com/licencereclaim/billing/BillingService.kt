@@ -137,7 +137,9 @@ class BillingService(
     fun status(tenant: Tenant, now: Instant = Instant.now()): BillingStatus {
         val active = active(tenant, now)
         val users = licensedUsers(tenant.id)
-        val account = if (active) accounts.find(tenant.googleCustomerId) else null
+        // Read even while billing is not active: switched off again after domains paid, Stripe still
+        // charges them, so Settings must still show the subscription and its Manage button.
+        val account = accounts.find(tenant.googleCustomerId)
         val paid = paid(tenant, active, account, now)
         return BillingStatus(
             active = active,
@@ -200,9 +202,12 @@ class BillingService(
         return CheckoutOutcome.Redirect(session.url ?: error("Stripe returned Checkout Session ${session.id} without a URL"))
     }
 
-    /** The customer portal (spec §4.6), or null when billing is not active or there is no Stripe customer. */
+    /**
+     * The customer portal (spec §4.6), or null when Stripe isn't configured or the domain has no
+     * Stripe customer. Not tied to billing being active: a subscription outlives a switch-off.
+     */
     fun manageUrl(tenant: Tenant): String? {
-        if (!active(tenant, Instant.now())) return null
+        if (!props.stripeConfigured) return null
         val account = accounts.find(tenant.googleCustomerId) ?: return null
         return gateway.portalSession(account.stripeCustomerId, "${props.appBaseUrl}/?view=settings")
     }

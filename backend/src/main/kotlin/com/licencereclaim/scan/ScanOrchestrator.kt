@@ -2,6 +2,7 @@ package com.licencereclaim.scan
 
 import com.licencereclaim.analytics.FunnelAnalytics
 import com.licencereclaim.analytics.FunnelEvent
+import com.licencereclaim.billing.ScanBillingListener
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
 import com.licencereclaim.config.BusinessCalendar
@@ -102,6 +103,8 @@ class ScanOrchestrator(
     private val analytics: FunnelAnalytics = FunnelAnalytics.NONE,
     /** Where a scan's default date comes from: [BusinessCalendar.reportDay], Google's UTC day. */
     private val calendar: BusinessCalendar = BusinessCalendar(),
+    /** Billing (spec §3): a paying domain's price follows its size from the next renewal. */
+    private val billingListener: ScanBillingListener = ScanBillingListener.NONE,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -457,6 +460,8 @@ class ScanOrchestrator(
             // After the scan is final, and outside its failure handling: the enqueuer swallows
             // its own errors, so a digest can never fail or change a finished scan.
             runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { digest.afterScan(tenant.id, it) }
+            // Never fails or changes a finished scan: the listener swallows its own errors.
+            runCatching { billingListener.scanFinished(tenant.id) }
             recordFirstScan(tenant, job, null)
         } catch (e: JobNoLongerInFlightException) {
             // Reaped mid-stage; DormancyStage's save refused to write behind the failure.

@@ -5,6 +5,7 @@ import com.licencereclaim.analytics.FunnelEvent
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.persistence.TenantRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Instant
@@ -25,7 +26,8 @@ class BillingService(
     private val results: ScanResultRepository,
     private val gateway: StripeGateway,
     private val analytics: FunnelAnalytics,
-) : Entitlement {
+    private val tenants: TenantRepository,
+) : Entitlement, ScanBillingListener {
 
     private val log = LoggerFactory.getLogger(BillingService::class.java)
 
@@ -168,6 +170,39 @@ class BillingService(
         val isPaying = subscription.status in EntitlementRules.PAID_STATUSES
         if (isPaying && !wasPaying && subscription.status != "past_due") analytics.record(FunnelEvent.SUBSCRIPTION_STARTED, null, label)
         if (wasPaying && !isPaying) analytics.record(FunnelEvent.SUBSCRIPTION_ENDED, null, label)
+    }
+
+    /** After a scan with results (ScanOrchestrator). Logs and swallows every failure: never fails a scan. */
+    override fun scanFinished(tenantId: UUID) {
+        try {
+            syncTier(tenantId)
+        } catch (e: Exception) {
+            log.warn("could not update the billing tier of tenant {} after its scan", tenantId, e)
+        }
+    }
+
+    /**
+     * Spec §3: when the latest scan puts a paying domain in another tier, switch the subscription
+     * item's price with no proration. The current period keeps its price; the next invoice uses the
+     * new one. Both directions: a shrinking domain gets cheaper too. True when it switched.
+     */
+    fun syncTier(tenantId: UUID): Boolean {
+        val tenant = tenants.find(tenantId) ?: return false
+        if (!active(tenant, Instant.now())) return false
+        val account = accounts.find(tenant.googleCustomerId) ?: return false
+        val subscriptionId = account.stripeSubscriptionId ?: return false
+        if (account.status !in EntitlementRules.PAID_STATUSES) return false
+        val interval = LookupKeys.intervalOf(account.priceLookupKey) ?: return false
+        val users = licensedUsers(tenantId) ?: return false
+        val wanted = LookupKeys.of(Tier.forLicensedUsers(users), interval)
+        if (wanted == account.priceLookupKey) return false
+        val subscription = gateway.subscription(subscriptionId)
+        if (subscription.priceLookupKey == wanted) return false.also { syncSubscription(subscriptionId, tenant.googleCustomerId) }
+        val itemId = subscription.itemId ?: return false
+        gateway.switchPrice(itemId, catalog.price(wanted).id)
+        syncSubscription(subscriptionId, tenant.googleCustomerId)
+        log.info("tenant {} now billed at {} from its next renewal ({} licensed users)", tenantId, wanted, users)
+        return true
     }
 
     private fun active(tenant: Tenant, now: Instant): Boolean = props.activeFor(tenant.googleCustomerId, utcDay(now))

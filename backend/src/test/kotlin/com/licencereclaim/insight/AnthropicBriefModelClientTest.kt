@@ -6,22 +6,29 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.savings.PlanType
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceAccessMode
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import software.amazon.awssdk.regions.Region
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 
 /**
  * The real SDK path, against a MockWebServer standing in for the bedrock-mantle endpoint: no AWS
  * call is ever made. Pins the forced tool call on the wire, the reply parsing, and that
  * `ai.timeout` bounds the whole call -- BriefService calls the writer synchronously, so a slow
  * Bedrock must not hold the dashboard.
+ *
+ * Reads the `aws.region` system property (through [requireEuWest1]), which [AiConfigTest] sets:
+ * the lock keeps the two apart should JUnit ever run tests in parallel.
  */
+@ResourceLock(value = Resources.SYSTEM_PROPERTIES, mode = ResourceAccessMode.READ)
 class AnthropicBriefModelClientTest {
     private lateinit var server: MockWebServer
     private val json = ObjectMapper()
@@ -61,8 +68,13 @@ class AnthropicBriefModelClientTest {
         assertThat(body["tool_choice"]["type"].asText()).isEqualTo("tool")
         assertThat(body["tool_choice"]["name"].asText()).isEqualTo("write_brief")
         assertThat(body["tools"].single()["name"].asText()).isEqualTo("write_brief")
-        assertThat(body["tools"].single()["input_schema"]["properties"]["actions"]["items"]["required"].map { it.asText() })
+        val schema = body["tools"].single()["input_schema"]
+        assertThat(schema["properties"]["actions"]["items"]["required"].map { it.asText() })
             .containsExactly("id", "title", "body")
+        // Nothing the brief cannot use: no more actions than the facts can hold, and no extra keys.
+        assertThat(schema["properties"]["actions"]["maxItems"].asInt()).isEqualTo(BriefFactsBuilder.MAX_ACTIONS)
+        assertThat(schema["properties"]["actions"]["items"]["additionalProperties"].asBoolean(true)).isFalse()
+        assertThat(schema["additionalProperties"].asBoolean(true)).isFalse()
         assertThat(body["system"].toString()).contains("write_brief")
         assertThat(body["messages"].single()["content"].toString()).contains("ADMINS_WITHOUT_2SV")
     }
@@ -80,11 +92,12 @@ class AnthropicBriefModelClientTest {
     }
 
     @Test fun `a Bedrock that answers too slowly is cut off at ai-timeout, not after a retry`() {
-        // Answers after 3s: a single attempt fails at ~0.5s. An SDK retry (backoff plus a second
-        // 0.5s attempt) measured ~2.9s here, so the bound below separates the two.
-        val slow = """{"headline":"late","actions":[]}"""
-        server.enqueue(toolUseReply(slow).setHeadersDelay(3, TimeUnit.SECONDS))
-        server.enqueue(toolUseReply(slow).setHeadersDelay(3, TimeUnit.SECONDS))
+        // Never answers: a single attempt fails at ~0.5s. An SDK retry (backoff plus a second
+        // 0.5s attempt) measured ~2.9s here, so the bound below separates the two. NO_RESPONSE,
+        // not a 3s headers delay: shutdown closes a silent socket at once, where it waited out
+        // the delayed reply (~2.5s of this test's ~4s).
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         val timeout = Duration.ofMillis(500)
 
         val writer = bedrockBriefWriter(props(timeout), euWest1) { backend() }
@@ -115,5 +128,26 @@ class AnthropicBriefModelClientTest {
                 .withPropertyValues(*settings)
                 .run { ctx -> assertThat(ctx).hasNotFailed().doesNotHaveBean(BriefWriter::class.java) }
         }
+    }
+
+    @Test fun `with ai enabled in eu-west-1 the BriefWriter bean is the Bedrock writer, on the backend it was given`() {
+        var built = 0
+        ApplicationContextRunner()
+            .withBean(AiConfig::class.java, { AiConfig({ euWest1 }, { built++; backend() }) })
+            .withBean(AiProperties::class.java, { props(Duration.ofSeconds(1)) })
+            .withPropertyValues("ai.enabled=true")
+            .run { ctx ->
+                assertThat(ctx).hasNotFailed().hasSingleBean(BriefWriter::class.java)
+                assertThat(ctx.getBean(BriefWriter::class.java)).isInstanceOf(BedrockBriefWriter::class.java)
+            }
+        assertThat(built).isEqualTo(1)
+    }
+
+    @Test fun `with ai enabled outside eu-west-1 the context refuses to start`() {
+        ApplicationContextRunner()
+            .withBean(AiConfig::class.java, { AiConfig({ mapOf("AWS_REGION" to "us-east-1") }, { backend() }) })
+            .withBean(AiProperties::class.java, { props(Duration.ofSeconds(1)) })
+            .withPropertyValues("ai.enabled=true")
+            .run { ctx -> assertThat(ctx).hasFailed().failure.rootCause().hasMessageContaining("eu-west-1") }
     }
 }

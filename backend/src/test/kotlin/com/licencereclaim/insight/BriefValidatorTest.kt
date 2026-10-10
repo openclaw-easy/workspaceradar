@@ -108,6 +108,23 @@ class BriefValidatorTest {
         assertThat(BriefValidator.validate(factsWithRenewal(), inTheHeadline)).isNull()
     }
 
+    @Test fun `a renewal date part is accepted on a DECLARE_PLAN action, and not on PRICE_MISSING`() {
+        val declare = BriefAction("a3", BriefActionKind.DECLARE_PLAN, emptyList(), BriefLink("settings"))
+        val factsWith = { a3: BriefAction -> BriefFacts(Currency.EUR, PlanType.UNKNOWN, renewalDate, true, listOf(dormant, admins, a3)) }
+        val text = textWithRenewal(
+            headline = "Things to act on",
+            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+            a2 = "2 admins have no 2-step verification.",
+            a3 = "Your contract renews on 15 October 2026: declare your plan in Settings.",
+        )
+        assertThat(BriefValidator.validate(factsWith(declare), text)).isNull()
+
+        val missingPrice = BriefAction("a3", BriefActionKind.PRICE_MISSING, listOf(
+            BriefFigure(4, FigureUnit.COUNT, null, FigureProvenance.MEASURED, "4"),
+        ), BriefLink("settings"))
+        assertThat(BriefValidator.validate(factsWith(missingPrice), text)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+    }
+
     @Test fun `now is rejected on an at-risk action when savings are realisable at renewal only`() {
         val text = textWithRenewal(
             headline = "Things to act on",

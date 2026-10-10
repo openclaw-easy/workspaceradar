@@ -148,6 +148,39 @@ class RenewalPlanApiTest : ApiTestBase() {
     }
 
     @Test
+    fun `there is no at-risk group unless the plan is READY, however many seats are at risk`() {
+        val (tenantId, jobId) = runFixtureScan("renewal-at-risk-states")
+        val today = LocalDate.now(java.time.ZoneId.of("Europe/Berlin"))
+        val atRisk = seatIdByEmailPrefix(tenantId, "bs-active-0@")
+        jdbc.sql(
+            """update dormancy_verdict dv
+               set last_activity_at = ((j.usage_snapshot_date - 45)::timestamp at time zone 'UTC')
+               from scan_job j where j.id = dv.scan_job_id and dv.scan_job_id = ? and dv.seat_id = ?""",
+        ).params(jobId, atRisk).update()
+        fun group(type: PlanType, renewal: LocalDate?): Pair<String, JsonNode?> {
+            tenants.updatePlan(tenantId, type, renewal)
+            val body = plan(tenantId, jobId)
+            return body["state"].asText() to body["atRiskBeforeRenewal"]?.takeIf { !it.isNull }
+        }
+
+        // Guard: with a READY plan this seat is in the group, so its absence below means something.
+        val (readyState, ready) = group(PlanType.ANNUAL_COMMITMENT, today.plusDays(100))
+        assertThat(readyState).isEqualTo("READY")
+        assertThat(ready!!["seats"].map { UUID.fromString(it["seatId"].asText()) }).contains(atRisk)
+
+        listOf(
+            Triple(PlanType.FLEXIBLE, today.plusDays(100), "NOT_ANNUAL"),
+            Triple(PlanType.UNKNOWN, today.plusDays(100), "NOT_ANNUAL"),
+            Triple(PlanType.ANNUAL_COMMITMENT, null, "NEEDS_RENEWAL_DATE"),
+            Triple(PlanType.ANNUAL_COMMITMENT, today.minusDays(3), "RENEWAL_PASSED"),
+        ).forEach { (type, renewal, expected) ->
+            val (state, atRiskGroup) = group(type, renewal)
+            assertThat(state).isEqualTo(expected)
+            assertThat(atRiskGroup).describedAs("$type / $renewal").isNull()
+        }
+    }
+
+    @Test
     fun `seats likely unused by renewal are a separate group, never added to the releasable total`() {
         val (tenantId, jobId) = runFixtureScan("renewal-at-risk")
         val renewal = FixtureDomain.TODAY.plusDays(200)

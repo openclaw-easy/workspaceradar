@@ -104,12 +104,14 @@ class RenewalPlanController(
             return RenewalPlanDto(job.id, job.status, RenewalViewState.PENDING, tenant.renewalDate, null, null, emptyList(), false)
         }
         val licencesBySeat = results.savingsLines(tenant.id, job.id).groupBy { it.seatId }
-        val seatSavings = results.verdicts(tenant.id, job.id).map { SeatSavings(it, licencesBySeat[it.seatId].orEmpty()) }
-        val plan = planner.plan(seatSavings, tenant.planType, tenant.renewalDate, tenant.currency, calendar.today())
+        // Read once: the plan and the at-risk group are built from the same verdicts.
+        val verdicts = results.verdicts(tenant.id, job.id)
+        val seatSavings = verdicts.map { SeatSavings(it, licencesBySeat[it.seatId].orEmpty()) }
+        val today = calendar.today()
+        val plan = planner.plan(seatSavings, tenant.planType, tenant.renewalDate, tenant.currency, today)
         val emails = seats.emails(tenant.id)
         val atRiskGroup = if (plan.state != RenewalPlanState.READY) null else {
-            val today = calendar.today()
-            val projections = results.verdicts(tenant.id, job.id).mapNotNull { v ->
+            val projections = verdicts.mapNotNull { v ->
                 AtRiskProjector.project(v.state, v.confidence, v.lastActivityAt, v.thresholdDays, job.usageSnapshotDate, tenant.renewalDate, today)
                     ?.takeIf { it.beforeRenewal }?.let { v.seatId to it }
             }.toMap()

@@ -1,5 +1,8 @@
 package com.licencereclaim.scan
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.auth.GoogleOAuthService
 import com.licencereclaim.google.FixtureDomain
@@ -17,6 +20,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.mock.mockito.SpyBean
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -196,9 +200,18 @@ class RetentionSchedulerTest(
         briefs.recordAttempt(tenant.id, now.minus(Duration.ofDays(3)))
         briefs.recordAttempt(tenant.id, now)
 
-        scheduler.pruneBriefAttempts()
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(RetentionScheduler::class.java) as Logger
+        logger.addAppender(appender)
+        try {
+            scheduler.pruneBriefAttempts()
+        } finally {
+            logger.detachAppender(appender)
+        }
 
         assertThat(briefs.attemptsSince(tenant.id, Instant.EPOCH)).isEqualTo(1)
+        // Logged like the other prunes, so a sweep that removed rows leaves a trace.
+        assertThat(appender.list.map { it.formattedMessage }).anyMatch { it.matches(Regex("pruned \\d+ brief_ai_attempt row\\(s\\) older than .*")) }
     }
 
     @Test

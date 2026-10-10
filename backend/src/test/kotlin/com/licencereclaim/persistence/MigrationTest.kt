@@ -144,6 +144,15 @@ class MigrationTest(@Autowired val jdbc: JdbcClient) : PostgresTestBase() {
         assertThat(indexes).hasSize(1)
     }
 
+    /** The never-used first-seen lookup (ScanResultRepository.NEVER_USED_LICENCE) goes by
+     *  tenant, seat and SKU across every scan; only scan_job_id and tenant_id were indexed. */
+    @Test
+    fun `seat_licence is indexed for the never-used first-seen lookup`() {
+        val indexes = jdbc.sql("select indexname from pg_indexes where tablename = 'seat_licence' and indexdef like '%(tenant_id, seat_id, sku_id)%'")
+            .query(String::class.java).list()
+        assertThat(indexes).hasSize(1)
+    }
+
     private fun seedTenant(): UUID {
         val id = UUID.randomUUID()
         jdbc.sql("insert into tenant (id, google_customer_id, primary_domain) values (?, ?, ?)")

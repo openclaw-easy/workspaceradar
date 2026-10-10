@@ -207,6 +207,25 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(body["released"]["count"].asInt()).isEqualTo(2)
     }
 
+    /** The count describes the newest COMPLETE scan: not the first scan, which had no licence
+     *  old enough yet, and not a later failed one, whose results were deleted. */
+    @Test
+    fun `the never-used count comes from the latest complete scan, across several scans`() {
+        val tenant = tenants.create("C-hist-never-used", "hist-never-used.test")
+        val first = scan(tenant.id, FixtureDomain.client)
+        jobs.backdateStartedAt(first.id, Instant.now().minus(Duration.ofDays(31)))
+        val second = scan(tenant.id, FixtureDomain.client)
+        assertThat(results.neverUsedSeatIds(tenant.id, first.id)).describedAs("guard: the first scan flags none").isEmpty()
+        assertThat(results.neverUsedSeatIds(tenant.id, second.id)).describedAs("guard: the second flags the new hires").hasSize(3)
+        assertThat(history(tenant.id)["neverUsedLicenceCount"].asInt()).isEqualTo(3)
+
+        val failed = scan(tenant.id, failingAfterRelease)
+        assertThat(failed.status).describedAs("guard").isEqualTo(ScanStatus.FAILED)
+        val body = history(tenant.id)
+        assertThat(body["scans"].first()["jobId"].asText()).describedAs("guard: the failure is the newest scan").isEqualTo(failed.id.toString())
+        assertThat(body["neverUsedLicenceCount"].asInt()).isEqualTo(3)
+    }
+
     @Test
     fun `with one scan there is no change set and nothing released yet`() {
         val (tenantId, jobId) = runFixtureScan("hist-single")

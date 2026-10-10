@@ -32,6 +32,8 @@ object BriefPrompt {
         "headline" to mapOf("type" to "string", "maxLength" to 120),
         "actions" to mapOf(
             "type" to "array",
+            // As many as the facts can hold; the validator still checks the ids one by one.
+            "maxItems" to BriefFactsBuilder.MAX_ACTIONS,
             "items" to mapOf(
                 "type" to "object",
                 "properties" to mapOf(
@@ -40,6 +42,7 @@ object BriefPrompt {
                     "body" to mapOf("type" to "string", "maxLength" to 280),
                 ),
                 "required" to listOf("id", "title", "body"),
+                "additionalProperties" to false,
             ),
         ),
     )

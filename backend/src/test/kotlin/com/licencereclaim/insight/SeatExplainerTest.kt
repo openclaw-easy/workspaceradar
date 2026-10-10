@@ -65,6 +65,10 @@ class SeatExplainerTest {
             .isEqualTo("Last used Drive on 3 June 2026.")
     }
 
+    @Test fun `an active seat with no recorded last activity is just in use`() {
+        assertThat(SeatExplainer.explain(input(state = DormancyState.ACTIVE, lastActivityAt = null))).isEqualTo("In use.")
+    }
+
     @Test fun `the sign-in sentence appears only for last-login-misleading seats`() {
         assertThat(SeatExplainer.explain(input(state = DormancyState.ACTIVE, lastLoginMisleading = true)))
             .isEqualTo(

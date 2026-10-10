@@ -99,6 +99,23 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("Spring annotation in a pure engine").isEmpty()
     }
 
+    /**
+     * The insight package mixes the brief's pure decision code with the Spring services, loader
+     * and Bedrock client around it, so its pure files are named rather than matched by package.
+     * `BriefFactsBuilder` decides what the brief says (Rule 9), so its "pure" claim is enforced
+     * here, not just written in its KDoc: no Spring, no ambient clock, no model SDK.
+     */
+    @Test
+    fun `the brief's decision code in the insight package stays pure`() {
+        val pure = mainSources.filter { it.path.replace('\\', '/').contains("/insight/") && it.name in PURE_INSIGHT_FILES }
+        assertThat(pure.map { it.name }).describedAs("every named pure insight file was found").containsExactlyInAnyOrderElementsOf(PURE_INSIGHT_FILES)
+        val offenders = pure.filter { f ->
+            val text = f.readText()
+            "org.springframework" in text || "com.anthropic" in text || ".now(" in text || "Clock" in text
+        }
+        assertThat(offenders).describedAs("framework, model SDK or ambient clock in pure insight code").isEmpty()
+    }
+
     /** Email (the change digest and the contact form): SES is reached only through
      *  [com.licencereclaim.mail.MailSender], so nothing else can send email. */
     @Test
@@ -119,5 +136,12 @@ class ArchitectureTest {
                 !f.path.replace('\\', '/').contains("/com/licencereclaim/insight/")
         }
         assertThat(offenders.map { it.path }).isEmpty()
+    }
+
+    private companion object {
+        val PURE_INSIGHT_FILES = setOf(
+            "AtRiskProjector.kt", "BriefFactsBuilder.kt", "BriefModel.kt", "BriefPrompt.kt",
+            "BriefValidator.kt", "SeatExplainer.kt", "TemplateBriefWriter.kt",
+        )
     }
 }

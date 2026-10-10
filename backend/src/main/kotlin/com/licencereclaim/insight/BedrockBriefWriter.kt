@@ -44,7 +44,10 @@ class AnthropicBriefModelClient(private val client: AnthropicClient, private val
         val tool = Tool.builder()
             .name(BriefPrompt.TOOL_NAME)
             .description("Return the dashboard brief: a headline and one title and body per action id.")
-            .inputSchema(Tool.InputSchema.builder().properties(properties).required(listOf("headline", "actions")).build())
+            .inputSchema(
+                Tool.InputSchema.builder().properties(properties).required(listOf("headline", "actions"))
+                    .putAdditionalProperty("additionalProperties", JsonValue.from(false)).build(),
+            )
             .build()
         val params = MessageCreateParams.builder()
             .model(model)

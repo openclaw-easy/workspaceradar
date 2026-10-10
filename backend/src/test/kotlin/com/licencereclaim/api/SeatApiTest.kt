@@ -314,6 +314,8 @@ class SeatApiTest : ApiTestBase() {
         rows.forEach { assertThat(it["why"].asText()).isNotBlank() }
         val suspended = rows.first { it["suspended"].asBoolean() }
         assertThat(suspended["why"].asText()).isEqualTo("Suspended in Google Workspace, and still holding a licence.")
+        // The per-app clause needs the per-signal trail, which only the evidence panel loads.
+        assertThat(rows.map { it["why"].asText() }).noneMatch { it.contains("Last used:") }
     }
 
     @Test

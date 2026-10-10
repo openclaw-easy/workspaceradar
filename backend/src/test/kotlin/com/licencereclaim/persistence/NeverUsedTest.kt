@@ -54,6 +54,22 @@ class NeverUsedTest(
         assertThat(results.neverUsedSeatIds(tenant, latest)).isEmpty()
     }
 
+    /** The rule is "at least 30 days": first seen exactly 30 days before this scan started counts,
+     *  a second later does not. Both start times are pinned, so the clock cannot drift between them. */
+    @Test
+    fun `first seen exactly 30 days before this scan is flagged, a second less is not`() {
+        val tenant = tenants.create("C-never-30", "never-30.test").id
+        val first = scan(tenant, daysAgo = 0)
+        val latest = scan(tenant, daysAgo = 0)
+        val latestStart = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+        jobs.backdateStartedAt(latest, latestStart)
+        jobs.backdateStartedAt(first, latestStart.minus(Duration.ofDays(30)))
+        assertThat(results.neverUsedSeatIds(tenant, latest)).containsExactlyInAnyOrderElementsOf(newHires(tenant)).hasSize(3)
+
+        jobs.backdateStartedAt(first, latestStart.minus(Duration.ofDays(30)).plusSeconds(1))
+        assertThat(results.neverUsedSeatIds(tenant, latest)).isEmpty()
+    }
+
     @Test
     fun `any recorded activity clears the flag, and so does suspension`() {
         val tenant = tenants.create("C-never-act", "never-act.test").id

@@ -534,12 +534,14 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     ): List<SeatRow> {
         val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy)
         val params = listOf(tenantId, jobId) + filter.params + listOf(limit, offset)
+        // Filtered on never-used, every row already passed [NEVER_USED]: not evaluated a second time.
+        val neverUsedColumn = if (neverUsedOnly) "true" else "coalesce($NEVER_USED, false)"
         val base = jdbc.sql(
             """select s.id as seat_id, s.primary_email, s.org_unit_path,
                       dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at,
                       dv.determining_signal,
                       coalesce($LAST_LOGIN_MISLEADING, false) as last_login_misleading,
-                      coalesce($NEVER_USED, false) as never_used
+                      $neverUsedColumn as never_used
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id

@@ -2,13 +2,20 @@ package com.licencereclaim.insight
 
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.StoredBrief
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.SavingsRecomputeService
 import com.licencereclaim.scan.ScanOrchestrator
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
@@ -34,6 +41,7 @@ class BriefServiceTest(
     @Autowired val mapper: com.fasterxml.jackson.databind.ObjectMapper,
     @Autowired val tx: TransactionTemplate,
     @Autowired val hygiene: com.licencereclaim.persistence.HygieneRepository,
+    @Autowired val recompute: SavingsRecomputeService,
 ) : PostgresTestBase() {
 
     private var now = Instant.parse("2026-09-27T10:00:00Z")
@@ -118,11 +126,31 @@ class BriefServiceTest(
     @Test fun `a price override changes the facts and regenerates the brief`() {
         val (tenant, job) = scanned("override")
         val before = service(goodAi).briefFor(tenant, job)
-        jdbc.sql("update savings_line set monthly_amount_minor = monthly_amount_minor + 100 where scan_job_id = ? and monthly_amount_minor is not null")
-            .param(job.id).update()
+        // Through the Settings path itself: the override is stored and the scan repriced from it.
+        val (skuId, listMinor) = jdbc.sql(
+            "select sku_id, monthly_amount_minor from savings_line where scan_job_id = ? and monthly_amount_minor is not null limit 1",
+        ).param(job.id).query { rs, _ -> rs.getString("sku_id") to rs.getLong("monthly_amount_minor") }.single()
+        recompute.applyPriceOverride(tenant.id, skuId, Money(listMinor + 100, Currency.EUR), "admin@brief-override.test")
+        assertThat(
+            jdbc.sql("select count(*) from savings_line where scan_job_id = ? and sku_id = ? and monthly_amount_minor = ?")
+                .params(job.id, skuId, listMinor + 100).query(Int::class.java).single(),
+        ).describedAs("guard: the override reached the scan's savings lines").isPositive()
+
         val after = service(goodAi).briefFor(tenant, job)
         assertThat(after.factsHash).isNotEqualTo(before.factsHash)
         assertThat(calls.get()).isEqualTo(2)
+    }
+
+    @Test fun `a failure loading or building the facts propagates, and nothing is stored or called`() {
+        val (tenant, job) = scanned("load-fails")
+        val broken = mock<BriefInputsLoader> { on { load(any(), any()) } doThrow IllegalStateException("database gone") }
+        val failing = BriefService(broken, repo, goodAi, AiProperties(true, "anthropic.claude-opus-5", Duration.ofSeconds(8), 20), clock)
+
+        // Only the model is guarded by a fallback: without facts there is no template to fall back to.
+        assertThatThrownBy { failing.briefFor(tenant, job) }.isInstanceOf(IllegalStateException::class.java).hasMessage("database gone")
+        assertThat(repo.find(tenant.id, job.id)).isNull()
+        assertThat(repo.attemptsSince(tenant.id, Instant.EPOCH)).isZero()
+        assertThat(calls.get()).isZero()
     }
 
     @Test fun `admins without 2-step verification leave out suspended and archived accounts, as the security list does`() {

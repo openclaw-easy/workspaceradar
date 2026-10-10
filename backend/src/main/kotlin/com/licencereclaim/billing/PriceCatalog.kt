@@ -19,7 +19,7 @@ import java.time.Instant
  * whether the call returned, never by Stripe's exception classes.
  */
 @Component
-class PriceCatalog(private val props: BillingProperties, private val gateway: StripeGateway) {
+class PriceCatalog(props: BillingProperties, private val gateway: StripeGateway) {
 
     private val log = LoggerFactory.getLogger(PriceCatalog::class.java)
 

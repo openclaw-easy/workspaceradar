@@ -116,6 +116,19 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("framework, model SDK or ambient clock in pure insight code").isEmpty()
     }
 
+    /** Billing's decisions (who is paid, which tier, when the next free scan is) are plain tables
+     *  in their tests only while these files stay free of Spring, the Stripe SDK and the clock. */
+    @Test
+    fun `billing's model and entitlement rules stay pure`() {
+        val pure = mainSources.filter { it.path.replace('\\', '/').contains("/billing/") && it.name in PURE_BILLING_FILES }
+        assertThat(pure.map { it.name }).describedAs("every named pure billing file was found").containsExactlyInAnyOrderElementsOf(PURE_BILLING_FILES)
+        val offenders = pure.filter { f ->
+            val text = f.readText()
+            "org.springframework" in text || "com.stripe" in text || ".now(" in text || "Clock" in text
+        }
+        assertThat(offenders).describedAs("framework, Stripe SDK or ambient clock in pure billing code").isEmpty()
+    }
+
     /** Email (the change digest and the contact form): SES is reached only through
      *  [com.licencereclaim.mail.MailSender], so nothing else can send email. */
     @Test
@@ -139,6 +152,7 @@ class ArchitectureTest {
     }
 
     private companion object {
+        val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
         val PURE_INSIGHT_FILES = setOf(
             "AtRiskProjector.kt", "BriefFactsBuilder.kt", "BriefModel.kt", "BriefPrompt.kt",
             "BriefValidator.kt", "SeatExplainer.kt", "TemplateBriefWriter.kt",

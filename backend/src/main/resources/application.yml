@@ -147,3 +147,16 @@ contact:
   enabled: ${CONTACT_ENABLED:false}
   from: ${CONTACT_FROM:}
   forward-to: ${CONTACT_FORWARD_TO:}
+
+# Billing (docs/superpowers/specs/2026-10-10-billing-design.md). Off by default: everyone is paid.
+# On, it applies from BILLING_CHARGES_FROM (the terms promise 30 days' notice in the app first).
+# When on, or when BILLING_PREVIEW_CUSTOMER_IDS is set, startup fails unless the Stripe key, the
+# webhook secret and APP_BASE_URL are set and the four lookup keys resolve (BillingConfig).
+billing:
+  enabled: ${BILLING_ENABLED:false}
+  stripe-secret-key: ${STRIPE_SECRET_KEY:}
+  stripe-webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+  comp-customer-ids: ${BILLING_COMP_CUSTOMER_IDS:}
+  preview-customer-ids: ${BILLING_PREVIEW_CUSTOMER_IDS:}
+  charges-from: ${BILLING_CHARGES_FROM:}
+  app-base-url: ${APP_BASE_URL:}

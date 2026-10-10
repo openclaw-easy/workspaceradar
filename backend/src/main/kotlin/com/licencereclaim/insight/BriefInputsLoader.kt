@@ -1,6 +1,7 @@
 package com.licencereclaim.insight
 
 import com.licencereclaim.config.BusinessCalendar
+import com.licencereclaim.hygiene.HygieneEngine
 import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.HygieneRepository
 import com.licencereclaim.persistence.ScanJob
@@ -16,6 +17,7 @@ class BriefInputsLoader(
     private val results: ScanResultRepository,
     private val aiSeats: AiSeatRepository,
     private val hygiene: HygieneRepository,
+    private val hygieneEngine: HygieneEngine,
     private val pricing: InsightPricing,
     private val calendar: BusinessCalendar,
 ) {
@@ -39,7 +41,9 @@ class BriefInputsLoader(
             // Only the never-used licences themselves: a licence still in its grace period is not waste.
             neverUsed = neverUsedSkus.map { (seatId, skus) -> priced[seatId].orEmpty().filter { it.skuId in skus } },
             atRiskBeforeRenewal = atRiskIds.map { priced[it].orEmpty() },
-            adminsWithout2sv = hygiene.seats(tenant.id, job.id).count { !it.suspended && (it.adminRoles ?: 0) > 0 && it.twoSvEnrolled == false },
+            // The security screen's own tally (suspended and archived accounts left out), so the
+            // brief's count always equals the list it links to.
+            adminsWithout2sv = hygieneEngine.summarise(hygiene.seats(tenant.id, job.id)).adminsTwoSvEnrolled.no,
             unpricedSeatCount = job.unpricedSeatCount ?: 0,
         )
     }

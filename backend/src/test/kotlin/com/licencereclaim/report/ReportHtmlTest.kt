@@ -189,6 +189,18 @@ class ReportHtmlTest {
     }
 
     @Test
+    fun `an edition saving over fewer seats than the domain holds says it leaves out the seats counted above`() {
+        val f = editionFit().copy(keptSeats = 34, monthlySavingMinor = 23_120, realisation = com.licencereclaim.history.BankedRealisation.NOW)
+        val t = text(render(facts(summary(PlanType.FLEXIBLE), editionFit = f)))
+        assertThat(t).contains(
+            "Edition: all 40 seats are on Business Standard, and the domain's storage fits Business Starter. " +
+                "Moving the whole domain would save 231.20 EUR a month. " +
+                "That is over the 34 seats left once the 6 counted above are released, so it adds to those figures without counting a seat twice. " +
+                "Check first",
+        )
+    }
+
+    @Test
     fun `a shared role inbox is named with its saving and what to check`() {
         val seat = com.licencereclaim.savings.MailboxSeat(
             UUID.randomUUID(), "info@example.test", com.licencereclaim.dormancy.DormancyState.ACTIVE, false,

@@ -74,12 +74,41 @@ class EditionFitApiTest : ApiTestBase() {
         assertThat(f["target"].asText()).isEqualTo("STARTER")
         val seats = f["seats"].asInt()
         assertThat(seats).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
-        assertThat(f["monthlySaving"]["minorUnits"].asLong()).isEqualTo(seats * 680L)
+        // Dormant seats and shared mailboxes are already in their own figures in full; the edition
+        // saving is over the seats that remain, so the figures never count a seat twice.
+        val counted = countedElsewhere(tenantId, jobId)
+        assertThat(counted).isGreaterThanOrEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS)
+        assertThat(f["monthlySaving"]["minorUnits"].asLong()).isEqualTo((seats - counted) * 680L)
         assertThat(f["provenance"].asText()).isEqualTo("ADMIN_DECLARED")
         assertThat(f["realisation"].asText()).isEqualTo("AT_RENEWAL")
         assertThat(f["renewalDate"].asText()).isEqualTo("2027-03-31")
         assertThat(f["caveats"].map { it.asText() }).contains("NO_MEET_RECORDING", "MEETINGS_OVER_100")
         assertThat(f["storageReportDate"].asText()).isEqualTo(FixtureDomain.SNAPSHOT_DATE.toString())
+    }
+
+    /** Seats the dormant figure and the shared-mailbox figure already count, from the scan itself. */
+    private fun countedElsewhere(tenantId: UUID, jobId: UUID): Int {
+        val dormant = results.verdicts(tenantId, jobId).filter { it.state == com.licencereclaim.dormancy.DormancyState.DORMANT }.map { it.seatId }
+        val mailboxes = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/$jobId/shared-mailboxes") { signedIn(tenantId) }.andReturn().response.contentAsString,
+        )["candidates"].map { UUID.fromString(it["seatId"].asText()) }
+        return (dormant + mailboxes).toSet().size
+    }
+
+    @Test
+    fun `an older scan is judged on its own seat counts, not on a later scan's`() {
+        val (tenantId, jobId) = scan("own-counts", StandardDomain(usedMb = 100L * 1024))
+        val before = fit(tenantId, jobId)["seats"].asInt()
+        // A later scan sees only half the licences; the first scan's storage was measured against its own seats.
+        val half = object : GoogleWorkspaceClient by StandardDomain(usedMb = 100L * 1024) {
+            override fun listLicenceAssignments(): List<LicenceAssignment> =
+                FixtureDomain.client.listLicenceAssignments().map { it.copy(skuId = standard, skuName = "Google Workspace Business Standard") }
+                    .let { it.take(it.size / 2) }
+        }
+        val tenant = tenants.find(tenantId)!!
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, half, FixtureDomain.TODAY)
+
+        assertThat(fit(tenantId, jobId)["seats"].asInt()).isEqualTo(before).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
     }
 
     @Test

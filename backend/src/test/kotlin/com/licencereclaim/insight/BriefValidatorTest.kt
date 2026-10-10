@@ -153,4 +153,90 @@ class BriefValidatorTest {
         assertThat(BriefValidator.validate(facts(), text(a2 = "2 admins have no two-step verification."))).isNull()
         assertThat(BriefValidator.validate(facts(), text(a2 = "2 admins have no Two-Step Verification; someone often forgets."))).isNull()
     }
+
+    @Test fun `every way of promising a saving before renewal is rejected when savings are realisable at renewal only`() {
+        listOf(
+            "now", "right now", "Today", "tonight", "tomorrow", "starting tomorrow", "this week", "this month",
+            "next week", "next month", "immediately", "immediate savings", "instantly", "an instant saving",
+            "right away", "straight away", "straightaway", "at once", "ASAP", "on your next invoice",
+            "on your next bill", "from the next billing cycle", "from your next billing period",
+        ).forEach { phrase ->
+            assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(a1 = "Release 7 seats $phrase to save 1200 EUR.")))
+                .describedAs("body: $phrase").isEqualTo(RejectReason.PROMISES_NOW)
+            assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(headline = "Save 1200 EUR $phrase")))
+                .describedAs("headline: $phrase").isEqualTo(RejectReason.PROMISES_NOW)
+            assertThat(BriefValidator.validate(facts(atRenewalOnly = false), text(a1 = "Release 7 seats $phrase to save 1200 EUR.")))
+                .describedAs("flexible: $phrase").isNull()
+        }
+    }
+
+    @Test fun `words that merely contain a timing word are not a promise`() {
+        listOf(
+            "As is known, 7 seats cost 1200 EUR, which can be saved at renewal.",
+            "7 seats go nowhere and cost 1200 EUR, released at renewal.",
+            "7 seats cost 1200 EUR; acknowledge them before renewal.",
+            "Snowed-under admins: 7 seats cost 1200 EUR, saved at your renewal.",
+            "7 seats cost 1200 EUR a month, which can be saved at renewal.",
+            "7 seats cost 1200 EUR. Their instantiation was long ago; release them at renewal.",
+        ).forEach {
+            assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(a1 = it))).describedAs(it).isNull()
+        }
+    }
+
+    @Test fun `a monthly figure presented as yearly is rejected`() {
+        listOf(
+            "7 seats cost 1,200.00 EUR a year.", "7 seats cost 1200 EUR per year.", "7 seats cost 1200 EUR annually.",
+            "7 seats cost 1200 EUR yearly.", "7 seats cost 1200 EUR per annum.", "7 seats cost 1200 EUR/year.",
+            "7 seats cost 1200 EUR / yr.", "7 seats cost 1200 EUR each year.", "An annual saving of 1200 EUR from 7 seats.",
+            "7 seats: 1200 a year.",
+        ).forEach {
+            assertThat(BriefValidator.validate(facts(), text(a1 = it))).describedAs(it).isEqualTo(RejectReason.NOT_MONTHLY)
+        }
+        assertThat(BriefValidator.validate(facts(), text(headline = "Save 1200 EUR a year"))).isEqualTo(RejectReason.NOT_MONTHLY)
+        // A year in another sentence, or the annual plan, is not the figure's period.
+        assertThat(BriefValidator.validate(facts(), text(a1 = "7 seats have been idle for over a year. They cost 1200 EUR a month."))).isNull()
+        assertThat(BriefValidator.validate(facts(), text(a1 = "On the annual plan, 7 seats cost 1200 EUR a month."))).isNull()
+    }
+
+    @Test fun `a currency other than the tenant's is rejected wherever it appears`() {
+        listOf("$1,200.00", "1200 USD", "£1200", "1200 GBP", "1200 dollars", "1200 CHF", "¥1200").forEach {
+            assertThat(BriefValidator.validate(facts(), text(a1 = "7 seats cost $it a month."))).describedAs(it).isEqualTo(RejectReason.WRONG_CURRENCY)
+        }
+        assertThat(BriefValidator.validate(facts(), text(headline = "Up to $1200 to save"))).isEqualTo(RejectReason.WRONG_CURRENCY)
+        // The tenant's own currency, in any of its spellings, passes.
+        listOf("€1200", "1200 EUR", "1200 euros", "1200 eur").forEach {
+            assertThat(BriefValidator.validate(facts(), text(a1 = "7 seats cost $it a month."))).describedAs(it).isNull()
+        }
+        val usd = BriefFacts(Currency.USD, PlanType.FLEXIBLE, null, false, listOf(
+            dormant.copy(figures = listOf(dormant.figures[0], dormant.figures[1].copy(currency = Currency.USD, display = "1200.00 USD"))), admins,
+        ))
+        assertThat(BriefValidator.validate(usd, text(a1 = "7 seats cost $1,200.00 a month."))).isNull()
+        assertThat(BriefValidator.validate(usd, text(a1 = "7 seats cost 1,200.00 EUR a month."))).isEqualTo(RejectReason.WRONG_CURRENCY)
+    }
+
+    @Test fun `a money figure that leaves unpriced seats out must say how many`() {
+        val partly = facts().copy(actions = listOf(dormant.copy(unpricedSeats = 3), admins))
+        assertThat(BriefValidator.validate(partly, text(a1 = "7 inactive seats cost 1,200.00 EUR a month.")))
+            .isEqualTo(RejectReason.UNPRICED_NOT_SAID)
+        assertThat(BriefValidator.validate(partly, text(a1 = "7 inactive seats cost 1,200.00 EUR a month, 3 of them not priced."))).isNull()
+        // The count of unpriced seats is a figure of that action only.
+        assertThat(BriefValidator.validate(facts(), text(a1 = "7 inactive seats cost 1,200.00 EUR a month, 3 of them not priced.")))
+            .isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        // Without the money figure there is no total to qualify.
+        assertThat(BriefValidator.validate(partly, text(a1 = "7 inactive seats to review."))).isNull()
+    }
+
+    @Test fun `a count or a date part written as money is rejected`() {
+        assertThat(BriefValidator.validate(facts(), text(a1 = "7 EUR could be saved on 7 seats."))).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(BriefValidator.validate(facts(), text(a1 = "Save €7 on 7 seats; they cost 1200 EUR."))).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(BriefValidator.validate(facts(), text(headline = "2 EUR to save"))).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        val withDate = textWithRenewal(
+            headline = "Things to act on",
+            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+            a2 = "2 admins have no 2-step verification.",
+            a3 = "3 seats, about 15 EUR, may go unused by the renewal.",
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(), withDate)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(BriefValidator.validate(factsWithRenewal(), withDate.copy(headline = "2026 EUR at stake"))).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+    }
 }

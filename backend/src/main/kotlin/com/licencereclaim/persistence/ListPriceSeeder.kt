@@ -44,6 +44,12 @@ import java.time.LocalDate
  * (`SavingsLabels.listPriceNote`). The admin override exists for exactly this and takes
  * precedence over anything here. The data file carries the full caveat list; read it before
  * adding a row.
+ *
+ * **Only annual rows, until the table knows the plan.** `sku_price` has no plan column, and
+ * [com.licencereclaim.pricing.PricingEngine] picks a row by date and source whatever the tenant's
+ * plan, so a Flexible row would be priced against annual tenants under the annual [SOURCE]. Each
+ * CSV row therefore names its plan, and [parse] refuses -- failing startup -- any row that isn't
+ * `ANNUAL`. Seeding Flexible rates needs a plan column on `sku_price` first.
  */
 @Component
 class ListPriceSeeder(
@@ -90,6 +96,10 @@ class ListPriceSeeder(
 
     internal companion object {
         const val RESOURCE = "pricing/google-workspace-list-prices.csv"
+        const val COLUMNS = "sku_id,sku_name,currency,monthly_minor,effective_from,plan"
+
+        /** The one plan a row may name while `sku_price` has no plan column: what [SOURCE] says. */
+        const val ANNUAL = "ANNUAL"
 
         /**
          * The `source` every seeded row carries. It names the page, the plan and the capture
@@ -114,7 +124,12 @@ class ListPriceSeeder(
                 .filter { it.isNotEmpty() && !it.startsWith("#") }
                 .map { line ->
                     val parts = line.split(",").map(String::trim)
-                    require(parts.size == 5) { "malformed list-price row: $line" }
+                    require(parts.size == 6) { "malformed list-price row (want $COLUMNS): $line" }
+                    require(parts[5] == ANNUAL) {
+                        "list-price row is for plan '${parts[5]}', but sku_price has no plan column yet and every " +
+                            "seeded row is read as an $ANNUAL (annual-commitment) rate; only $ANNUAL rows can be " +
+                            "seeded until sku_price models the plan: $line"
+                    }
                     Row(
                         skuId = parts[0],
                         currency = parts[2],

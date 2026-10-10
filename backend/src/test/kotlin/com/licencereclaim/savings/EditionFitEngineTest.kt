@@ -21,7 +21,9 @@ class EditionFitEngineTest {
         vaultUsed: Boolean? = false,
         plan: PlanType = PlanType.FLEXIBLE,
         p: Map<BusinessEdition, Pair<Long?, PriceProvenance>> = prices,
-    ) = engine.assess(seats, usedMb, vaultUsed, p, plan)
+        listPrices: Map<BusinessEdition, Long> = mapOf(STARTER to 680L, STANDARD to 1360L, PLUS to 2110L),
+        alreadyCounted: Int = 0,
+    ) = engine.assess(seats, usedMb, vaultUsed, p, listPrices, plan, alreadyCounted)
 
     @Test
     fun `a Standard domain using little storage fits Starter, and the saving is the price gap times its seats`() {
@@ -131,6 +133,84 @@ class EditionFitEngineTest {
 
         val mixed = fit(mapOf(STANDARD to 10), usedMb = 10 * gb, p = prices + (STANDARD to (1300L to declared)))
         assertThat(mixed.provenance).isEqualTo(list)
+        // A declared rate below the list price (a discount) against the target's list price errs low.
+        assertThat(mixed.monthlySavingMinor).isEqualTo(10 * (1300L - 680))
+    }
+
+    @Test
+    fun `a declared Flexible rate is never set against the target's annual list price`() {
+        // Standard declared at a Flexible 16.32, Starter only known at its annual list 6.80. The
+        // gap 16.32 - 6.80 would overstate: Starter on Flexible costs more than 6.80 too. The
+        // like-for-like gap is the two list prices, which errs low for a Flexible tenant.
+        val f = fit(mapOf(STANDARD to 10), usedMb = 10 * gb, p = prices + (STANDARD to (1632L to PriceProvenance.ADMIN_DECLARED)))
+
+        assertThat(f.state).isEqualTo(EditionFitState.RECOMMENDED)
+        assertThat(f.monthlySavingMinor).isEqualTo(10 * (1360L - 680))
+        assertThat(f.provenance).isEqualTo(list)
+    }
+
+    @Test
+    fun `on any plan a declared current rate above its list price is not subtracted from a list price`() {
+        val f = fit(
+            mapOf(STANDARD to 10), usedMb = 10 * gb, plan = PlanType.ANNUAL_COMMITMENT,
+            p = prices + (STANDARD to (1500L to PriceProvenance.ADMIN_DECLARED)),
+        )
+
+        assertThat(f.monthlySavingMinor).isEqualTo(10 * (1360L - 680))
+    }
+
+    @Test
+    fun `a declared target rate below its list price is not subtracted from a list price`() {
+        // The current edition at list, the target at a discounted declared rate: the discount
+        // would likely apply to the current edition too, so the target is taken at its list price.
+        val f = fit(mapOf(STANDARD to 10), usedMb = 10 * gb, p = prices + (STARTER to (500L to PriceProvenance.ADMIN_DECLARED)))
+
+        assertThat(f.monthlySavingMinor).isEqualTo(10 * (1360L - 680))
+        assertThat(f.provenance).isEqualTo(list)
+    }
+
+    @Test
+    fun `mixed bases with a list price missing leave the saving unpriced, never a guess`() {
+        val f = fit(
+            mapOf(STANDARD to 10), usedMb = 10 * gb,
+            p = prices + (STANDARD to (1632L to PriceProvenance.ADMIN_DECLARED)),
+            listPrices = mapOf(STARTER to 680L),
+        )
+
+        assertThat(f.state).isEqualTo(EditionFitState.RECOMMENDED)
+        assertThat(f.monthlySavingMinor).isNull()
+        assertThat(f.provenance).isNull()
+    }
+
+    @Test
+    fun `seats already counted in full elsewhere are left out of the saving and the storage fit`() {
+        // 40 Standard seats, 10 of them dormant (already in the dormant total in full): the edition
+        // saving is over the 30 that would remain, so the two figures can be added.
+        val f = fit(mapOf(STANDARD to 40), usedMb = 160 * gb, alreadyCounted = 10)
+
+        assertThat(f.state).isEqualTo(EditionFitState.RECOMMENDED)
+        assertThat(f.seats).isEqualTo(40)
+        assertThat(f.keptSeats).isEqualTo(30)
+        assertThat(f.monthlySavingMinor).isEqualTo(30 * (1360L - 680))
+        assertThat(f.targetPoolMb).isEqualTo(40 * 30 * gb)
+    }
+
+    @Test
+    fun `storage that only fits the cheaper pool with the counted seats still in it is no fit`() {
+        // Starter for 40 seats pools 1200 GB (80 % = 960 GB); for the 20 kept, 600 GB (80 % = 480 GB).
+        val f = fit(mapOf(STANDARD to 40), usedMb = 700 * gb, alreadyCounted = 20)
+
+        assertThat(f.state).isEqualTo(EditionFitState.FITS_CURRENT)
+        assertThat(f.reason).isEqualTo("STORAGE")
+    }
+
+    @Test
+    fun `when every seat is already counted there is no edition saving to add`() {
+        val f = fit(mapOf(STANDARD to 5), usedMb = 10 * gb, alreadyCounted = 5)
+
+        assertThat(f.state).isEqualTo(EditionFitState.NOT_APPLICABLE)
+        assertThat(f.reason).isEqualTo("ALL_COUNTED")
+        assertThat(f.monthlySavingMinor).isNull()
     }
 
     @Test

@@ -14,6 +14,8 @@ data class ScanSnapshot(
     val skusBySeat: Map<UUID, Set<String>>,
     /** The savings line for a dormant seat's licence at this scan, keyed by (seat, sku). */
     val costBySeatSku: Map<Pair<UUID, String>, LineCost>,
+    /** Seats archived at this scan; null when the scan did not record who was (no hygiene facts). */
+    val archivedSeats: Set<UUID>? = emptySet(),
 )
 
 data class LineCost(val monthlyMinor: Long?, val provenance: PriceProvenance)
@@ -67,6 +69,11 @@ class ChangeEngine {
         val released = from.skusBySeat
             .filter { (seat, _) -> from.stateBySeat[seat] == DormancyState.DORMANT }
             .flatMap { (seat, skus) ->
+                // Archiving moves the seat onto an Archived User licence (product 101034), which
+                // the scan never fetches, so its licences look gone. The seat still costs money
+                // and is no release (audit B6). Archived seats are never judged, so a seat with no
+                // verdict when we can't tell who was archived may be one: under-claim, not bank it.
+                if (to.archivedSeats?.contains(seat) ?: (seat !in to.stateBySeat)) return@flatMap emptyList()
                 val stillHeld = to.skusBySeat[seat].orEmpty()
                 // A licence the seat did not hold before means an edition change (Starter to
                 // Standard, a migrated SKU id), not a release: the seat still costs money,

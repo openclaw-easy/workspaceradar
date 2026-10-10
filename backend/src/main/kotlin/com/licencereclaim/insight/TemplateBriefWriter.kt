@@ -21,6 +21,10 @@ object TemplateBriefWriter : BriefWriter {
 
     private fun when_(facts: BriefFacts) = if (facts.realisableAtRenewalOnly) "at renewal" else "once released"
 
+    /** " (not including 2 seats with a licence we could not price)": the report's own words. */
+    private fun leftOut(a: BriefAction) = if (a.unpricedSeats <= 0) "" else
+        " (not including ${a.unpricedSeats} ${if (a.unpricedSeats == 1) "seat" else "seats"} with a licence we could not price)"
+
     private fun title(a: BriefAction) = when (a.kind) {
         BriefActionKind.SUSPENDED_STILL_LICENSED -> "Suspended accounts still licensed"
         BriefActionKind.DORMANT_ENABLED -> "Inactive seats"
@@ -35,7 +39,7 @@ object TemplateBriefWriter : BriefWriter {
 
     private fun body(facts: BriefFacts, a: BriefAction): String {
         // Pronoun-free, so it reads the same for one seat or many, and for people.
-        val cost = money(a)?.let { " Monthly cost: $it, which can be saved ${when_(facts)}." } ?: ""
+        val cost = money(a)?.let { " Monthly cost: $it, which can be saved ${when_(facts)}${leftOut(a)}." } ?: ""
         return when (a.kind) {
             BriefActionKind.SUSPENDED_STILL_LICENSED ->
                 "${counted(a, "suspended account still holds", "suspended accounts still hold")} a licence.$cost"
@@ -47,7 +51,7 @@ object TemplateBriefWriter : BriefWriter {
                 "${counted(a, "seat has", "seats have")} a licence bought more than a month ago and never used.$cost"
             BriefActionKind.AT_RISK_BEFORE_RENEWAL ->
                 "${counted(a, "seat is", "seats are")} projected to go unused before your renewal." +
-                    (money(a)?.let { " Projected cost: $it a month. This is a projection, not counted in savings." } ?: "")
+                    (money(a)?.let { " Projected cost: $it a month${leftOut(a)}. This is a projection, not counted in savings." } ?: "")
             BriefActionKind.ADMINS_WITHOUT_2SV ->
                 "${counted(a, "account with an admin role has", "accounts with admin roles have")} no 2-step verification."
             BriefActionKind.DECLARE_PLAN -> "Declare your plan type in Settings so savings show when they can be realised."

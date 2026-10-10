@@ -91,6 +91,21 @@ class BriefFactsBuilderTest {
         assertThat(action.figures.map { it.unit }).containsExactly(FigureUnit.COUNT)
     }
 
+    @Test fun `a money action says how many of its seats the total leaves out`() {
+        // A seat with one priced and one unpriced licence is only partly in the total, so it counts too.
+        val partly = SeatSavings(
+            DormancyVerdict(UUID.randomUUID(), DormancyState.DORMANT, null, 200, 90, null, Confidence.HIGH, false),
+            listOf(line(300), line(null)),
+        )
+        val action = BriefFactsBuilder.build(inputs(seatSavings = listOf(dormant(false, 1_000), dormant(false, null), partly))).actions.single()
+        assertThat(action.figures.single { it.unit == FigureUnit.COUNT }.value).isEqualTo(3)
+        assertThat(action.figures.single { it.unit == FigureUnit.MONEY_MONTHLY }.value).isEqualTo(1_300)
+        assertThat(action.unpricedSeats).isEqualTo(2)
+
+        val allPriced = BriefFactsBuilder.build(inputs(seatSavings = listOf(dormant(false, 1_000)))).actions.single()
+        assertThat(allPriced.unpricedSeats).isZero()
+    }
+
     @Test fun `unused AI add-ons count only no-activity verdicts`() {
         fun ai(v: AiSeatVerdict) = AiSeatRecord(UUID.randomUUID(), "x@y.test", "p", "sku", "Gemini", v, null, 0, null, 2_000, eur, PriceProvenance.ADMIN_DECLARED)
         val facts = BriefFactsBuilder.build(inputs(aiSeats = listOf(ai(AiSeatVerdict.NO_ACTIVITY_IN_APPS), ai(AiSeatVerdict.IN_USE))))

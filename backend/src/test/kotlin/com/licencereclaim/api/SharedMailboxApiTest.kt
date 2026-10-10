@@ -21,7 +21,8 @@ import java.util.UUID
 /**
  * Shared role mailboxes on paid seats (feature 16), end to end: the fixture domain plus three
  * extra accounts -- info@ receiving mail and creating nothing (a shared inbox), sales@ that also
- * creates Drive files (someone works in it), and mia@ a person -- scanned for real, then read.
+ * creates Drive files (someone works in it), mia@ a person, and office@ shaped like info@ but
+ * holding no licence (nothing to save) -- scanned for real, then read.
  */
 class SharedMailboxApiTest : ApiTestBase() {
 
@@ -30,6 +31,7 @@ class SharedMailboxApiTest : ApiTestBase() {
         Triple("info", mapOf("gmail:num_emails_received" to "14", "drive:num_items_created" to "0", "chat:num_28day_messages_and_reactions_sent" to "0"), true),
         Triple("sales", mapOf("gmail:num_emails_received" to "9", "drive:num_items_created" to "2", "chat:num_28day_messages_and_reactions_sent" to "0"), true),
         Triple("mia", mapOf("gmail:num_emails_received" to "20", "drive:num_items_created" to "0", "chat:num_28day_messages_and_reactions_sent" to "0"), true),
+        Triple("office", mapOf("gmail:num_emails_received" to "5", "drive:num_items_created" to "0", "chat:num_28day_messages_and_reactions_sent" to "0"), false),
     )
 
     private val client = object : GoogleWorkspaceClient by FixtureDomain.client {
@@ -41,7 +43,8 @@ class SharedMailboxApiTest : ApiTestBase() {
         }
 
         override fun listLicenceAssignments(): List<LicenceAssignment> =
-            FixtureDomain.client.listLicenceAssignments() + extra.map { (id, _, _) -> LicenceAssignment("$id@fixture.example", "Google-Apps", sku, sku) }
+            FixtureDomain.client.listLicenceAssignments() +
+                extra.filter { it.third }.map { (id, _, _) -> LicenceAssignment("$id@fixture.example", "Google-Apps", sku, sku) }
 
         override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
             val base = FixtureDomain.client.getUserUsageReport(date, parameters)
@@ -67,6 +70,7 @@ class SharedMailboxApiTest : ApiTestBase() {
 
     @Test
     fun `an active role inbox that receives mail and creates nothing is the one candidate, priced at its licence`() {
+        // office@ looks the same but holds no licence: there is nothing to save, so it is no candidate.
         val (tenantId, jobId) = scan("found")
 
         val m = mailboxes(tenantId, jobId)

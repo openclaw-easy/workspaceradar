@@ -32,10 +32,12 @@ class SharedMailboxService(
         )
         val skus = results.seatLicenceSkus(tenant.id, jobId)
         val price = licences.skuPrices(tenant)
-        val input = verdicts.map { v ->
-            val held = skus[v.seatId].orEmpty().map(price)
+        // An account holding no licence costs nothing: there is nothing to save by turning it into
+        // a Group, so it is no candidate -- the same as SavingsEngine, never "unpriced".
+        val input = verdicts.filter { skus[it.seatId].orEmpty().isNotEmpty() }.map { v ->
+            val held = skus.getValue(v.seatId).map(price)
             val priced = held.filter { it.first != null }
-            val unpriced = held.isEmpty() || priced.size < held.size
+            val unpriced = priced.size < held.size
             MailboxSeat(
                 seatId = v.seatId,
                 primaryEmail = emails[v.seatId] ?: "",

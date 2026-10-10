@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.SerializationFeature
  *  is stamped onto every AI-written [StoredBrief][com.licencereclaim.persistence.StoredBrief] so a
  *  later prompt change can be told apart from an earlier one in stored data. */
 object BriefPrompt {
-    const val VERSION = "brief-v2"
+    const val VERSION = "brief-v3"
     const val TOOL_NAME = "write_brief"
 
     // ISO dates ("2027-03-01"), not arrays: the model copies what it sees.
@@ -22,6 +22,8 @@ object BriefPrompt {
         - Write every number in digits, never as a word ("3", not "three"; no "half", "double" or "dozen").
         - If "realisableAtRenewalOnly" is true, never say a saving can be made now, this month, today or immediately; say "at renewal".
         - For figures with provenance PROJECTION, say "projected".
+        - If an action's "unpricedSeats" is above 0, its money figure leaves out that many seats we could not price: whenever you give that figure, also say how many seats it does not include.
+        - Every money figure is per month and in the facts' currency. Never call one yearly, and never write another currency.
         - Never name a person. Never tell the admin to delete accounts; removing a licence is their decision.
         - Headline at most 120 characters, titles at most 80, bodies at most 280. Plain, direct English.
     """.trimIndent()

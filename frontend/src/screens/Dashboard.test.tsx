@@ -695,6 +695,22 @@ describe("Dashboard", () => {
     expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).not.toContain("/api/v1/history");
   });
 
+  it.each([
+    ["while a scan is running", statusDto({ status: "QUEUED" })],
+    ["when the scan failed", statusDto({ status: "FAILED", errorCode: "NO_USAGE_DATA" })],
+  ])("shows the 30 days' notice %s", async (_label, status) => {
+    mockFetchByUrl({ "/api/v1/scans/job-1": () => jsonResponse(200, status) });
+    render(
+      <WithBilling billing={billingDto({ chargesFrom: "2026-11-15" })}>
+        <Dashboard jobId="job-1" sessionCurrency="EUR" />
+      </WithBilling>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText(/From 15 November 2026, WorkspaceRadar has a paid plan/)).toBeVisible();
+  });
+
   it("explains a used free scan when Start a new scan is refused", async () => {
     mockFetchByUrl({
       "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" })),

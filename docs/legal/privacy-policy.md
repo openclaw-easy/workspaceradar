@@ -5,9 +5,9 @@ below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the c
 re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
 Retention text follows docs/decisions/2026-09-27-scan-history-retention.md (decided and built 2026-09-27).
 Hosting, backup, log and cookie facts re-checked 2026-10-05 against infra/lightsail/ (the live setup) and
-Billing (Stripe as merchant of record, the subscription record, the billing funnel events) added for the paid plan; facts from DATA-INVENTORY §2-§4.
 DATA-INVENTORY §2.1 (live since 2026-10-05). Raw-response, log, final-snapshot
 and controller-role text revised 2026-10-02 after the pre-launch audit; see docs/legal/README.md.
+Billing (Stripe as merchant of record, the subscription record, the billing funnel events) added for the paid plan; facts from DATA-INVENTORY §2-§4.
 -->
 
 # Privacy Policy
@@ -89,8 +89,8 @@ keep spam out. Please don't send us employee lists or other personal data about 
 ## 5. Deleting your data
 
 In **Settings → Disconnect this domain**, the app first withdraws its access at Google, then
-deletes everything it holds about your domain, all tables included, in one step, except the subscription record described below. If Google does
-not confirm the withdrawal, we still delete everything, and we tell you to remove the app's
+deletes all your Workspace data it holds about your domain, every table included, in one step. Only the subscription record described below stays. If Google does
+not confirm the withdrawal, we still delete all your Workspace data, and we tell you to remove the app's
 access in your Google Admin console yourself.
 
 **A paid plan.** Disconnecting also sets a running subscription to end at the close of the period
@@ -110,7 +110,7 @@ taken.
 
 ## 6. Who we share it with
 
-**Nobody, apart from the service providers who host or process it for us:**
+**Nobody, apart from the service providers who host or process it for us, and Stripe, which sells the paid plan in its own name:**
 
 | Provider | What for | Where |
 |---|---|---|
@@ -118,7 +118,7 @@ taken.
 | Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message | EU, Ireland (eu-west-1) |
 | Google Ireland Limited (Google Workspace, under Google's Cloud Data Processing Addendum) | Our mailbox, where contact-form messages and emails to us arrive and from which we reply | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps from our server, with no personal data; and, only if you accept the cookie banner on the start page, measuring how visitors use that page (see "Visit statistics" below) | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
-| Stripe, through Stripe Managed Payments, as merchant of record (the selling entity is named at checkout and on your receipt) | Selling and billing {{PRODUCT_NAME}} Paid. Stripe collects your payment details and billing email itself; we never see them. We send Stripe only your Google customer id and your domain name | The EU and Stripe's data centres outside it, including the USA (Stripe, Inc. is certified under the EU-US Data Privacy Framework) |
+| Stripe, through Stripe Managed Payments, as merchant of record (the selling entity is named at checkout and on your receipt) | Selling and billing {{PRODUCT_NAME}} Paid. Stripe collects your payment details and billing email itself; we never see them. We send Stripe only your Google customer id and your domain name | The EU and Stripe's data centres outside it. Transfers outside the EU are covered by the safeguards described in Stripe's privacy policy |
 
 We contact Google only to make the read requests in section 3, using your domain's own
 permission, and to send the visit statistics below. We do not sell data. We do not use it for

@@ -283,7 +283,6 @@ function Dashboard({
 
   return (
     <DashboardFrame>
-      <BillingNoticeBanner />
       {/* The figure first (CLAUDE.md §4): what the admin came for, then what to do about it. */}
       {savings !== null && (
         <SavingsHero
@@ -369,6 +368,8 @@ function DashboardFrame({ children }: { children: ReactNode }) {
           Licence savings
         </Typography>
       </Box>
+      {/* The 30 days' notice reaches every admin, in every state of the dashboard. */}
+      <BillingNoticeBanner />
       {children}
     </Box>
   );

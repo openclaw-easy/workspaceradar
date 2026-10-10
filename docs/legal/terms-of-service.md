@@ -78,9 +78,10 @@ too.
 
 - **When charges start.** No earlier than the date the app shows at least 30 days in advance, and
   nothing is charged without your explicit order at checkout.
-- **Who sells it.** You buy {{PRODUCT_NAME}} Paid through Stripe Managed Payments: Stripe sells it
-  to you as merchant of record. Stripe takes the payment, charges any tax due and sends the
-  invoices and receipts, under the terms it shows at checkout.
+- **Who sells it.** You buy the paid plan through Stripe's Managed Payments. The merchant of
+  record, shown at checkout and on your receipt, is Link, Stripe's checkout service: it takes the
+  payment, charges any tax due, sends receipts and invoices, and lets you manage or cancel the
+  subscription at link.com. Card statements show LINK.COM* followed by {{PRODUCT_NAME}}.
 - **Renewal.** The subscription renews automatically every month or every year until it is
   cancelled.
 - **Size changes.** If your domain moves between Small and Business, the new price applies from
@@ -95,7 +96,7 @@ too.
 ## 5. Your data
 
 Your data remains yours. We use it only to provide the service, as described in the Privacy
-Policy and the Data Processing Agreement. You can delete all of it at any time in
+Policy and the Data Processing Agreement. You can delete all your Workspace data at any time in
 **Settings → Disconnect this domain**.
 
 ## 6. Availability and changes
@@ -122,7 +123,7 @@ to remove or keep a licence remain yours.
 
 ## 8. Ending the agreement
 
-You can stop at any time by disconnecting your domain, which deletes your data. We may suspend
+You can stop at any time by disconnecting your domain, which deletes all your Workspace data. We may suspend
 or end access if you breach these terms or misuse the service. Ending a paid subscription does not end this agreement or delete your data: the free plan continues.
 
 ## 9. Changes to these terms

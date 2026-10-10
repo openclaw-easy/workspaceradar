@@ -17,18 +17,38 @@ import com.stripe.param.billingportal.SessionCreateParams as PortalSessionCreate
 
 /**
  * [StripeGateway] on Stripe's official Java SDK. The only class that calls Stripe. [apiBase] is
- * Stripe's API host in production and a local server in [StripeSdkGatewayTest].
+ * Stripe's API host in production and a local server in [StripeSdkGatewayTest]. Timeouts and
+ * retries are this class's defaults (see the companion); BillingConfig passes none.
  *
  * Managed Payments (spec §1, §4.4) is sent as an extra parameter, `managed_payments[enabled]=true`:
  * the SDK's typed builder may not carry it, and the wire form is what Stripe documents.
  */
-class StripeSdkGateway(secretKey: String, apiBase: String, maxNetworkRetries: Int = 2) : StripeGateway {
+class StripeSdkGateway(
+    secretKey: String,
+    apiBase: String,
+    maxNetworkRetries: Int = MAX_NETWORK_RETRIES,
+    connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+    readTimeoutMs: Int = READ_TIMEOUT_MS,
+) : StripeGateway {
 
     private val client: StripeClient = StripeClient.builder()
         .setApiKey(secretKey)
         .setApiBase(apiBase)
         .setMaxNetworkRetries(maxNetworkRetries)
+        .setConnectTimeout(connectTimeoutMs)
+        .setReadTimeout(readTimeoutMs)
         .build()
+
+    companion object {
+        /*
+         * Well under the SDK's defaults (30 s connect, 80 s read): the webhook's fetch runs inside a
+         * database transaction and the tier sync on the scan thread, so a slow Stripe must fail fast.
+         * One retry covers a dropped connection; Stripe's idempotency keys make it safe for POSTs.
+         */
+        const val CONNECT_TIMEOUT_MS = 5_000
+        const val READ_TIMEOUT_MS = 15_000
+        const val MAX_NETWORK_RETRIES = 1
+    }
 
     override fun prices(lookupKeys: List<String>): List<StripePrice> =
         client.v1().prices().list(

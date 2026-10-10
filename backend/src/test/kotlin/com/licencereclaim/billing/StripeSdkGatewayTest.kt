@@ -2,13 +2,17 @@ package com.licencereclaim.billing
 
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import com.stripe.exception.StripeException
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /**
  * The real gateway's requests, against a local server (spec §8): the parameters Stripe must see --
@@ -180,5 +184,34 @@ class StripeSdkGatewayTest {
         val request = server.takeRequest()
         assertThat(request.path).isEqualTo("/v1/billing_portal/sessions")
         assertThat(decoded(request.body.readUtf8())).contains("customer=cus_1", "return_url=https://app.test/?view=settings")
+    }
+
+    @Test
+    fun `by default a failed call is retried once, not more`() {
+        val retrying = StripeSdkGateway("sk_test_123", server.url("/").toString().trimEnd('/'))
+        repeat(3) {
+            server.enqueue(json("""{"error":{"type":"api_error","message":"down"}}""", 500).setHeader("Stripe-Should-Retry", "true"))
+        }
+
+        assertThatThrownBy { retrying.subscription("sub_1") }.isInstanceOf(StripeException::class.java)
+
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a Stripe that stops answering fails the call at the read timeout instead of holding the thread`() {
+        val impatient = StripeSdkGateway("sk_test_123", server.url("/").toString().trimEnd('/'), maxNetworkRetries = 0, readTimeoutMs = 200)
+        server.enqueue(json(subscriptionJson()).setHeadersDelay(3, TimeUnit.SECONDS))
+
+        val started = System.nanoTime()
+        assertThatThrownBy { impatient.subscription("sub_1") }.isInstanceOf(StripeException::class.java)
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2))
+    }
+
+    @Test
+    fun `the production timeouts are short enough for a webhook transaction and the scan thread`() {
+        assertThat(StripeSdkGateway.CONNECT_TIMEOUT_MS).isEqualTo(5_000)
+        assertThat(StripeSdkGateway.READ_TIMEOUT_MS).isEqualTo(15_000)
+        assertThat(StripeSdkGateway.MAX_NETWORK_RETRIES).isEqualTo(1)
     }
 }

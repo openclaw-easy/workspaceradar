@@ -1,6 +1,7 @@
 # Billing: design
 
-**Status: DRAFT 2026-10-10, awaiting the owner's review.** The owner chose on 2026-10-10 to keep
+**Status: APPROVED 2026-10-10** (the owner: "do everything as you recommend", then asked for the Stripe
+setup to go ahead). The owner chose on 2026-10-10 to keep
 the 2026-10-05 prices and split (option A) and to take every other recommendation in this file.
 Decisions from 2026-10-05 are in `docs/progress.md`, "billing decisions so far".
 
@@ -153,11 +154,13 @@ a session whose `client_reference_id` is the caller's own customer id).
 
 ### 4.6 Managing and cancelling
 
-Under Managed Payments, Stripe is the seller and customers manage subscriptions through Link
-(link.com); statements read `LINK.COM* WORKSPACERADAR`. **To verify in test mode first:** whether
-Stripe's customer portal is available under Managed Payments. If yes, `/billing/manage` returns
-a portal session URL; if not, it returns Link's management URL and Settings says so. The
-implementation plan starts with this check.
+**Resolved 2026-10-10** from Stripe's Managed Payments docs ("How it works"): customers can always
+manage subscriptions on link.com, and the merchant may *also* offer the customer portal; it is the
+only way they can change the card on a Managed Payments subscription (the API cannot set
+`default_payment_method`). So `/billing/manage` returns a **customer portal session** URL, and
+Settings mentions link.com as the other place. The portal configuration exists (§10): cancel at
+period end with a reason, update the card, invoices, email/address/VAT id; plan switching off,
+since the server picks the tier.
 
 ### 4.7 Disconnect and abandonment
 
@@ -230,3 +233,30 @@ GA4 funnel (existing allow-listed server events): `checkout_started`, `subscript
 Coupons, trials, seat-based pricing, invoices inside the app (Stripe sends them), currencies
 other than EUR, billing through the Marketplace itself (we bill directly; the listing links to
 our own checkout), refunds tooling.
+
+## 10. Stripe setup (test mode, done 2026-10-10 with the CLI)
+
+Account **WorkspaceRadar** `acct_EXAMPLE0000000001` (DE, EUR; details submitted, charges
+enabled), created by the owner; CLI profile `workspaceradar`. Managed Payments is on: a test
+Checkout Session with `managed_payments[enabled]=true` was created, then expired.
+
+| Object | Id (test mode) |
+|---|---|
+| Product WorkspaceRadar Small (`metadata.tier=SMALL`, tax code `txcd_10103001`) | `prod_EXAMPLE0000000011` |
+| Product WorkspaceRadar Business (`metadata.tier=BUSINESS`, same tax code) | `prod_EXAMPLE0000000010` |
+| `wr_small_month` €5.00 | `price_EXAMPLE0000000002` |
+| `wr_small_year` €50.00 | `price_EXAMPLE0000000003` |
+| `wr_business_month` €15.00 | `price_EXAMPLE0000000004` |
+| `wr_business_year` €150.00 | `price_EXAMPLE0000000005` |
+| Customer portal configuration (default) | `bpc_EXAMPLE0000000000` |
+
+- Prices are **tax-inclusive**: €5 is what the admin pays (owner: "do not over-charge").
+- Managed Payments turns on Adaptive Pricing: a payer outside the euro area sees a converted
+  local price at checkout; we still charge and record EUR.
+- **Not created yet, on purpose:** the webhook endpoint (`/stripe/webhook` doesn't exist until the
+  code ships; a registered endpoint answering 404 makes Stripe send failure emails), and every
+  live-mode object. Live mode repeats this table once test mode works end to end.
+- **Dashboard only (owner):** branding (icon on the Desktop as `workspaceradar-stripe-icon.png`,
+  colours `#4F46E5` / `#7C3AED`), Checkout settings → terms and privacy links, and the support
+  email in business details (Stripe escalates Link support cases to it).
+

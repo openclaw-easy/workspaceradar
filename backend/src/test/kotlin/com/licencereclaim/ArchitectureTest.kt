@@ -151,6 +151,14 @@ class ArchitectureTest {
         assertThat(offenders.map { it.path }).isEmpty()
     }
 
+    /** Billing: Stripe is reached only through billing/StripeGateway (spec §8). */
+    @Test
+    fun `only the billing package may use the Stripe SDK`() {
+        val users = mainSources.filter { it.readText().contains("import com.stripe") }
+        assertThat(users).describedAs("the Stripe SDK is used somewhere").isNotEmpty()
+        assertThat(users.map { it.path }.filterNot { it.replace('\\', '/').contains("/com/licencereclaim/billing/") }).isEmpty()
+    }
+
     private companion object {
         val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
         val PURE_INSIGHT_FILES = setOf(

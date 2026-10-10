@@ -1,0 +1,140 @@
+package com.licencereclaim.billing
+
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+
+/**
+ * The real gateway's requests, against a local server (spec §8): the parameters Stripe must see --
+ * `managed_payments`, `proration_behavior=none`, the lookup keys -- are asserted on the wire, not
+ * on the SDK's builders.
+ */
+class StripeSdkGatewayTest {
+
+    private val server = MockWebServer()
+    private lateinit var gateway: StripeSdkGateway
+
+    @BeforeEach
+    fun start() {
+        server.start()
+        gateway = StripeSdkGateway("sk_test_123", server.url("/").toString().trimEnd('/'), maxNetworkRetries = 0)
+    }
+
+    @AfterEach
+    fun stop() = server.shutdown()
+
+    private fun json(body: String, code: Int = 200) =
+        MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
+
+    private fun decoded(s: String): String = URLDecoder.decode(s, StandardCharsets.UTF_8)
+
+    private fun priceJson(id: String, key: String, amount: Long, interval: String) =
+        """{"id":"$id","object":"price","active":true,"currency":"eur","lookup_key":"$key","unit_amount":$amount,"type":"recurring","recurring":{"interval":"$interval","interval_count":1}}"""
+
+    private fun subscriptionJson(status: String = "active", cancel: Boolean = false) =
+        """{"id":"sub_1","object":"subscription","customer":"cus_1","status":"$status","cancel_at_period_end":$cancel,
+            "metadata":{"google_customer_id":"C0abc"},
+            "items":{"object":"list","has_more":false,"url":"/v1/subscription_items?subscription=sub_1",
+              "data":[{"id":"si_1","object":"subscription_item","current_period_end":1794182400,
+                       "price":${priceJson("price_sm", "wr_small_month", 500, "month")}}]}}"""
+
+    @Test
+    fun `prices are looked up by the four lookup keys, active ones only`() {
+        server.enqueue(json("""{"object":"list","url":"/v1/prices","has_more":false,"data":[${priceJson("price_sm", "wr_small_month", 500, "month")}]}"""))
+
+        assertThat(gateway.prices(LookupKeys.ALL)).containsExactly(StripePrice("price_sm", "wr_small_month", 500, "eur", "month"))
+
+        val request = server.takeRequest()
+        assertThat(request.method).isEqualTo("GET")
+        val path = decoded(request.path!!)
+        assertThat(path).startsWith("/v1/prices?").contains("active=true")
+        LookupKeys.ALL.forEachIndexed { i, key -> assertThat(path).contains("lookup_keys[$i]=$key") }
+        assertThat(request.getHeader("Authorization")).isEqualTo("Bearer sk_test_123")
+    }
+
+    @Test
+    fun `a customer is named after the domain and tagged with the Google customer id`() {
+        server.enqueue(json("""{"id":"cus_9","object":"customer","name":"example.com"}"""))
+
+        assertThat(gateway.createCustomer("C0abc", "example.com")).isEqualTo("cus_9")
+
+        val request = server.takeRequest()
+        assertThat(request.path).isEqualTo("/v1/customers")
+        assertThat(decoded(request.body.readUtf8())).contains("name=example.com", "metadata[google_customer_id]=C0abc")
+    }
+
+    @Test
+    fun `a checkout is a Managed Payments subscription for the caller's own customer`() {
+        server.enqueue(json("""{"id":"cs_test_1","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_test_1","client_reference_id":"C0abc","customer":"cus_1","subscription":null,"mode":"subscription"}"""))
+        val success = "https://app.test/?view=settings&checkout=success&session_id={CHECKOUT_SESSION_ID}"
+
+        val session = gateway.createCheckoutSession(CheckoutRequest("cus_1", "price_sm", "C0abc", success, "https://app.test/?view=settings&checkout=cancelled"))
+
+        assertThat(session).isEqualTo(StripeCheckoutSession("cs_test_1", "https://checkout.stripe.com/c/pay/cs_test_1", "C0abc", "cus_1", null))
+        val request = server.takeRequest()
+        assertThat(request.method).isEqualTo("POST")
+        assertThat(request.path).isEqualTo("/v1/checkout/sessions")
+        assertThat(decoded(request.body.readUtf8())).contains(
+            "mode=subscription",
+            "customer=cus_1",
+            "client_reference_id=C0abc",
+            "line_items[0][price]=price_sm",
+            "line_items[0][quantity]=1",
+            "managed_payments[enabled]=true",
+            "metadata[google_customer_id]=C0abc",
+            "subscription_data[metadata][google_customer_id]=C0abc",
+            "success_url=$success",
+            "cancel_url=https://app.test/?view=settings&checkout=cancelled",
+        )
+    }
+
+    @Test
+    fun `a checkout session Stripe does not know reads as none`() {
+        server.enqueue(json("""{"error":{"type":"invalid_request_error","code":"resource_missing","message":"No such checkout.session: 'cs_x'"}}""", 404))
+        assertThat(gateway.checkoutSession("cs_x")).isNull()
+        assertThat(server.takeRequest().path).isEqualTo("/v1/checkout/sessions/cs_x")
+    }
+
+    @Test
+    fun `a subscription is read with its item's price, lookup key and period end`() {
+        server.enqueue(json(subscriptionJson()))
+
+        assertThat(gateway.subscription("sub_1")).isEqualTo(
+            StripeSubscription("sub_1", "cus_1", "active", "si_1", "price_sm", "wr_small_month", Instant.parse("2026-11-09T00:00:00Z"), false, "C0abc"),
+        )
+        assertThat(server.takeRequest().path).isEqualTo("/v1/subscriptions/sub_1")
+    }
+
+    @Test
+    fun `cancelling sets cancel_at_period_end and nothing else`() {
+        server.enqueue(json(subscriptionJson(cancel = true)))
+        gateway.cancelAtPeriodEnd("sub_1")
+        val request = server.takeRequest()
+        assertThat(request.path).isEqualTo("/v1/subscriptions/sub_1")
+        assertThat(decoded(request.body.readUtf8())).isEqualTo("cancel_at_period_end=true")
+    }
+
+    @Test
+    fun `a tier change switches the item's price with no proration`() {
+        server.enqueue(json("""{"id":"si_1","object":"subscription_item","price":${priceJson("price_bm", "wr_business_month", 1500, "month")}}"""))
+        gateway.switchPrice("si_1", "price_bm")
+        val request = server.takeRequest()
+        assertThat(request.path).isEqualTo("/v1/subscription_items/si_1")
+        assertThat(decoded(request.body.readUtf8())).contains("price=price_bm", "proration_behavior=none")
+    }
+
+    @Test
+    fun `the portal session is for the customer and returns to Settings`() {
+        server.enqueue(json("""{"id":"bps_1","object":"billing_portal.session","url":"https://billing.stripe.com/p/session/test_1"}"""))
+        assertThat(gateway.portalSession("cus_1", "https://app.test/?view=settings")).isEqualTo("https://billing.stripe.com/p/session/test_1")
+        val request = server.takeRequest()
+        assertThat(request.path).isEqualTo("/v1/billing_portal/sessions")
+        assertThat(decoded(request.body.readUtf8())).contains("customer=cus_1", "return_url=https://app.test/?view=settings")
+    }
+}

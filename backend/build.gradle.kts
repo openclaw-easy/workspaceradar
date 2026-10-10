@@ -50,6 +50,9 @@ dependencies {
     // Raw HTML in the markdown is escaped and link URLs are sanitised (LegalPages).
     implementation("org.commonmark:commonmark:0.30.0")
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.30.0")
+    // Billing (docs/superpowers/specs/2026-10-10-billing-design.md §4): Stripe's official Java SDK.
+    // Only the billing package may use it (ArchitectureTest), and only behind StripeGateway.
+    implementation("com.stripe:stripe-java:34.0.0")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.assertj:assertj-core:3.27.7")

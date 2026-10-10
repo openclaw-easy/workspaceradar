@@ -5,6 +5,7 @@ import com.licencereclaim.api.dto.AiSeatDto
 import com.licencereclaim.api.dto.AiSeatsDto
 import com.licencereclaim.api.dto.AiViewState
 import com.licencereclaim.api.dto.MoneyDto
+import com.licencereclaim.billing.PaidFeature
 import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -30,6 +31,7 @@ class AiSeatsController(
     private val aiSeats: AiSeatRepository,
 ) {
 
+    @PaidFeature
     @GetMapping("/{id}/ai-seats")
     fun aiSeats(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<AiSeatsDto> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()

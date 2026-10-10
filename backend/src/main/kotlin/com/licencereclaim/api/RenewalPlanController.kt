@@ -6,6 +6,7 @@ import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.RenewalPlanDto
 import com.licencereclaim.api.dto.RenewalSeatDto
 import com.licencereclaim.api.dto.RenewalViewState
+import com.licencereclaim.billing.PaidFeature
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.insight.AtRiskProjector
 import com.licencereclaim.insight.InsightPricing
@@ -59,6 +60,7 @@ class RenewalPlanController(
 
     /** The READY plan as a file. Any other state has no plan to export, so it is a 409 -- the
      *  UI only offers the link when the plan is READY. */
+    @PaidFeature
     @GetMapping("/api/v1/scans/{id}/renewal-plan.csv")
     fun renewalPlanCsv(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ByteArray> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()

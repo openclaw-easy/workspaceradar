@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.auth.GoogleOAuthService
+import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleWorkspaceClient
@@ -56,6 +57,8 @@ class MonitoringScheduler(
     @Value("\${monitoring.max-per-sweep:10}") private val maxPerSweep: Int,
     /** Monitoring pauses for a tenant no admin has opened for this long (retention decision). */
     @Value("\${monitoring.idle-pause:P90D}") private val idlePause: Duration,
+    /** Weekly rescans are paid (billing spec §4.3); the change digest stops with them. */
+    private val entitlement: Entitlement = Entitlement.EVERYONE,
     /** The scan's date is Google's report day, as for an admin's scan, not the JVM's default zone. */
     private val calendar: BusinessCalendar = BusinessCalendar(),
 ) {
@@ -66,21 +69,29 @@ class MonitoringScheduler(
         runDue(Instant.now(), calendar.reportDay())
     }
 
-    /** Starts a scheduled scan for every due tenant; returns the tenants a scan was started for. */
+    /** Starts a scheduled scan for every due, paid tenant; returns the tenants a scan was started for. */
     fun runDue(now: Instant, today: LocalDate): List<UUID> =
-        tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry), now.minus(idlePause)).take(maxPerSweep).mapNotNull { tenantId ->
-            try {
-                val tenant = tenants.find(tenantId) ?: return@mapNotNull null
-                // Rescan with the threshold the admin last used, so consecutive scans compare.
-                val threshold = jobs.latestFinished(tenantId)?.thresholdDays ?: DormancyEngine.DEFAULT_THRESHOLD_DAYS
-                when (orchestrator.startIfIdle(tenantId, threshold, ScanTrigger.SCHEDULED, clients.clientFor(tenant), today)) {
-                    is ScanOrchestrator.StartOutcome.Started -> tenantId
-                    is ScanOrchestrator.StartOutcome.Busy -> null
-                }
-            } catch (e: Exception) {
-                log.warn("scheduled scan for tenant {} could not start", tenantId, e)
-                null
+        tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry), now.minus(idlePause))
+            .asSequence()
+            .mapNotNull { tenantId -> tenants.find(tenantId) }
+            // Filtered before the cap: a free tenant stays "due" for ever, so counted against the cap
+            // it would take every sweep's places and starve the paid tenants behind it.
+            .filter { tenant -> runCatching { entitlement.isPaid(tenant) }.getOrDefault(false) }
+            .take(maxPerSweep)
+            .mapNotNull { tenant -> start(tenant, today) }
+            .toList()
+
+    private fun start(tenant: Tenant, today: LocalDate): UUID? =
+        try {
+            // Rescan with the threshold the admin last used, so consecutive scans compare.
+            val threshold = jobs.latestFinished(tenant.id)?.thresholdDays ?: DormancyEngine.DEFAULT_THRESHOLD_DAYS
+            when (orchestrator.startIfIdle(tenant.id, threshold, ScanTrigger.SCHEDULED, clients.clientFor(tenant), today)) {
+                is ScanOrchestrator.StartOutcome.Started -> tenant.id
+                is ScanOrchestrator.StartOutcome.Busy -> null
             }
+        } catch (e: Exception) {
+            log.warn("scheduled scan for tenant {} could not start", tenant.id, e)
+            null
         }
 
     /** When the next scheduled scan becomes due for a tenant whose latest scan started at [lastStartedAt]. */

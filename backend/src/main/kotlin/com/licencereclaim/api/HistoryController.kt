@@ -8,6 +8,7 @@ import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.ReleasedLicenceDto
 import com.licencereclaim.api.dto.ReleasedSummaryDto
 import com.licencereclaim.api.dto.SeatRefDto
+import com.licencereclaim.billing.PaidFeature
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.digest.DigestProperties
 import com.licencereclaim.history.BankedSavingsCalculator
@@ -41,6 +42,7 @@ class HistoryController(
     private val calendar: BusinessCalendar,
 ) {
 
+    @PaidFeature
     @GetMapping("/api/v1/history")
     fun history(http: HttpServletRequest): ResponseEntity<HistoryDto> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()

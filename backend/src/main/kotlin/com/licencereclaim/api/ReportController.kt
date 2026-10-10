@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.billing.PaidFeature
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -32,6 +33,7 @@ class ReportController(
     private val calendar: BusinessCalendar,
 ) {
 
+    @PaidFeature
     @GetMapping("/api/v1/scans/{id}/report.pdf")
     fun report(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ByteArray> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()

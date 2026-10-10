@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.billing.PaidFeature
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -41,6 +42,7 @@ class ExportController(
     private val results: ScanResultRepository,
 ) {
 
+    @PaidFeature
     @GetMapping("/api/v1/scans/{id}/seats.csv")
     fun seatsCsv(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ByteArray> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()

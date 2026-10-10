@@ -1,6 +1,8 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.FreeScanUsedDto
 import com.licencereclaim.api.dto.ScanFailedDto
+import com.licencereclaim.billing.BillingReasons
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantMismatchException
 import org.slf4j.LoggerFactory
@@ -8,6 +10,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -72,6 +75,14 @@ class BadRequestException(message: String) : RuntimeException(message)
 class ScanRateLimitedException(val retryAfterSeconds: Long) :
     RuntimeException("scan rate limit reached; retry after $retryAfterSeconds s")
 
+/**
+ * A free tenant's manual scan, refused because its one completed scan of the last 30 days is used
+ * (billing spec §2). Answered 402 with when the next free scan is and [latestJobId], the scan the
+ * app shows instead: it asks for a scan on every load, and must land on the latest one, not an error.
+ */
+class FreeScanUsedException(val nextFreeScanAt: Instant, val latestJobId: UUID?) :
+    RuntimeException("free scan used; next one at $nextFreeScanAt")
+
 @RestControllerAdvice
 class ApiExceptionHandler {
 
@@ -102,6 +113,11 @@ class ApiExceptionHandler {
         ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
             .header("Retry-After", e.retryAfterSeconds.toString())
             .body(mapOf("error" to SCAN_RATE_LIMITED))
+
+    @ExceptionHandler(FreeScanUsedException::class)
+    fun handleFreeScanUsed(e: FreeScanUsedException): ResponseEntity<FreeScanUsedDto> =
+        ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED)
+            .body(FreeScanUsedDto(BillingReasons.FREE_SCAN_USED, e.nextFreeScanAt, e.latestJobId))
 
     companion object {
         const val SCAN_IN_PROGRESS = "SCAN_IN_PROGRESS"

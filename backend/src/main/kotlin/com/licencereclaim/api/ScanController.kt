@@ -5,6 +5,7 @@ import com.licencereclaim.api.dto.ScanCreateRequestDto
 import com.licencereclaim.api.dto.ScanCreatedDto
 import com.licencereclaim.api.dto.ScanStatusDto
 import com.licencereclaim.auth.GoogleOAuthService
+import com.licencereclaim.billing.BillingService
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.money.Currency
@@ -58,6 +59,7 @@ import java.util.UUID
  * bounded here: a `force` start needs [forceCooldown] since the tenant's last manual start, and
  * no tenant starts more than [dailyManualScans] manual scans in 24 hours, a number normal use
  * never reaches. Both answer 429 with `Retry-After`. Scheduled scans are not counted.
+ * Before them, a free tenant's scan is refused with 402 once its free scan is used (billing spec §4.3).
  */
 @RestController
 @RequestMapping("/api/v1/scans")
@@ -68,6 +70,7 @@ class ScanController(
     private val results: ScanResultRepository,
     private val oauth: GoogleOAuthService,
     private val restClient: RestClient,
+    private val billing: BillingService,
     @Value("\${scan.reuse-window:PT30M}") private val reuseWindow: Duration,
     @Value("\${scan.force-cooldown:PT10M}") private val forceCooldown: Duration,
     @Value("\${scan.daily-manual-scans:50}") private val dailyManualScans: Int,
@@ -92,6 +95,10 @@ class ScanController(
                     .body(ScanCreatedDto(reusable.id, reused = true))
             }
         }
+
+        // Billing (spec §4.3): a free tenant gets one completed scan per 30 days. After reuse, which
+        // starts nothing (the app asks for a scan on every load), and before the rate limits.
+        billing.freeScanBlock(tenant)?.let { throw FreeScanUsedException(it.nextFreeScanAt, it.latestJobId) }
 
         // A scan already running is answered by startIfIdle below with a 409 naming it, which
         // tells the admin more than a 429 would, and starts nothing either way. A scheduled scan

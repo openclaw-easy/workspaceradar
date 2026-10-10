@@ -62,3 +62,6 @@ data class RedirectDto(val url: String)
 
 /** A refusal billing explains: [com.licencereclaim.billing.BillingReasons]. */
 data class BillingReasonDto(val reason: String)
+
+/** 402 from `POST /api/v1/scans` (spec §4.3): when the next free scan is, and the scan to show meanwhile. */
+data class FreeScanUsedDto(val reason: String, val nextFreeScanAt: Instant, val latestJobId: java.util.UUID?)

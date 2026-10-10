@@ -1,0 +1,232 @@
+# Billing: design
+
+**Status: DRAFT 2026-10-10, awaiting the owner's review.** The owner chose on 2026-10-10 to keep
+the 2026-10-05 prices and split (option A) and to take every other recommendation in this file.
+Decisions from 2026-10-05 are in `docs/progress.md`, "billing decisions so far".
+
+---
+
+## 1. Why, and the principles
+
+**Goal:** WorkspaceRadar earns money, self-serve, without breaking the wedge.
+
+- **The number stays free** (CLAUDE.md §4, Rule 4). Connecting, the first scan, the savings
+  figure and the seat list never ask for a card, an email or a plan. Every upgrade prompt
+  appears only *after* the admin has seen their number.
+- **Self-serve only** (Rule 5). Upgrade, change and cancel happen without talking to anyone.
+- **Do not over-charge** (owner, 2026-10-05: "we want more payers"). When in doubt the code
+  picks the cheaper tier, keeps a price until renewal, and keeps paid features through
+  Stripe's retry period.
+- **No data is taken away.** Ending a subscription stops future paid work; it never deletes or
+  hides what the admin already has.
+
+**Success:** an admin goes from the dashboard to paid in about a minute; nobody is ever billed
+for a domain they disconnected; every subscription state shown in the app is traceable to a
+Stripe object (the billing version of Rule 9).
+
+## 2. What is free and what is paid
+
+| | Free | Paid |
+|---|---|---|
+| Connect, scan, savings number, seat list, evidence drawer, brief | ✓ | ✓ |
+| Renewal planner, Security (forwarding, shared mailboxes), edition fit, unassigned seats, price overrides, currency, plan type | ✓ | ✓ |
+| Scans | one **completed** scan per rolling 30 days | any time (existing rate limits) |
+| Weekly rescans and the change digest | – | ✓ |
+| History (screen, never-used trend, savings banked card) | – | ✓ |
+| AI seats view | – | ✓ |
+| Exports: seat CSV, renewal-plan CSV, savings report PDF | – | ✓ |
+
+- A scan that ends `FAILED`, `ABANDONED` or `SCAN_SUPERSEDED` does not use up the free scan;
+  `COMPLETE` and `PARTIAL` do. The free limit counts `MANUAL` scans only (free tenants have no
+  `SCHEDULED` ones).
+- "Savings banked" needs two scans, so it is paid by construction; it sits with History.
+- A free tenant sees a locked feature as a short card ("Part of WorkspaceRadar Paid: weekly
+  rescans, history, AI seats and exports. €5 a month for your domain.") with one Upgrade
+  button. Never a modal, never on the Connect screen (`Connect.test.tsx` keeps asserting that).
+
+## 3. Prices and tiers
+
+Four Stripe prices, looked up by **lookup key** (no price ids in config):
+
+| Lookup key | Tier | Interval | Amount |
+|---|---|---|---|
+| `wr_small_month` | Small, ≤ 25 licensed users | month | €5.00 |
+| `wr_small_year` | Small | year | €50.00 |
+| `wr_business_month` | Business, 26+ | month | €15.00 |
+| `wr_business_year` | Business | year | €150.00 |
+
+All EUR, tax behaviour as Managed Payments requires, product tax code `txcd_10103001`.
+
+- **Licensed users** = distinct seats holding at least one licence in the tenant's latest
+  `COMPLETE` or `PARTIAL` scan (`count(distinct seat_id)` over `seat_licence`), suspended ones
+  included, since Google bills them too. A new query, `ScanResultRepository.licensedUserCount`.
+- Upgrade is offered only once such a scan exists, so the tier is always known at checkout.
+- **Tier changes take effect at renewal.** After each scan of a paid tenant, if the computed tier
+  differs from the subscription's, the subscription item's price is switched with
+  `proration_behavior=none`: the current period keeps its price, the next invoice uses the new
+  one. Applies both ways (a shrinking domain gets cheaper too).
+
+## 4. Architecture
+
+New package `com.licencereclaim.billing`, using the official `stripe-java` SDK.
+
+### 4.1 Data (one migration, expand-only)
+
+```
+billing_account (
+  google_customer_id      text primary key,       -- NOT a FK to tenant: survives disconnect
+  stripe_customer_id      text not null unique,
+  stripe_subscription_id  text unique,
+  status                  text,                   -- Stripe's subscription status, verbatim
+  price_lookup_key        text,
+  current_period_end      timestamptz,
+  cancel_at_period_end    boolean not null default false,
+  stripe_synced_at        timestamptz not null    -- the Stripe object's state we last stored
+)
+stripe_event (id text primary key, type text not null, received_at timestamptz not null)
+```
+
+Keyed by Google customer id because disconnect deletes the `tenant` row and everything under
+it (`DisconnectService`), while a Stripe subscription lives on. A reconnect of the same Google
+customer finds its subscription again. `stripe_event` makes webhooks idempotent; rows older
+than 30 days are pruned by `RetentionScheduler`.
+
+No personal data is stored: Stripe collects the payer's email and card itself, as merchant of
+record. We send Stripe only the Google customer id (as `client_reference_id` and metadata) and
+the primary domain (as the customer's name, so the receipt says which domain it is for).
+
+### 4.2 Entitlement
+
+`BillingService.isPaid(tenant): Boolean`, the one place every gate asks.
+
+- Billing **disabled** (`BILLING_ENABLED=false`, the default): everyone is paid. This is
+  today's behaviour, so the code can ship dark and be switched on after the notice period (§7).
+- Otherwise paid when the account's `status` is `active`, `trialing` or `past_due`
+  (`past_due` = Stripe is still retrying the card), **or** `canceled` with
+  `current_period_end` in the future.
+- Free for `unpaid`, `incomplete`, `incomplete_expired`, `canceled` past the period end, or no
+  account.
+- `BILLING_COMP_CUSTOMER_IDS` (comma-separated Google customer ids): always paid. For the
+  owner's own domain and the Google reviewer's demo; no UI.
+
+### 4.3 Gates
+
+- **API:** paid endpoints (History, AI seats, the three exports) answer **402** with
+  `{ "reason": "PAID_FEATURE" }` for a free tenant. A small interceptor keyed by a
+  `@PaidFeature` annotation on the handler, so a new endpoint opts in visibly.
+- **Manual scans:** `ScanController` answers **402** `{ "reason": "FREE_SCAN_USED",
+  "nextFreeScanAt": … }` for a free tenant whose last completed manual scan is under 30 days
+  old. Checked before the existing rate limits.
+- **Weekly rescans:** `TenantRepository.dueForMonitoring` stays as is; `MonitoringScheduler`
+  skips tenants that are not paid, so the digest stops with them.
+- The frontend reads `GET /api/v1/billing` (below) once per session view and renders locked
+  cards; the 402 is the backstop, not the UX.
+
+### 4.4 Endpoints
+
+| Endpoint | Auth | Does |
+|---|---|---|
+| `GET /api/v1/billing` | session | `{ enabled, paid, tier, licensedUsers, status, interval, currentPeriodEnd, cancelAtPeriodEnd, nextFreeScanAt, prices }` |
+| `POST /api/v1/billing/checkout` `{ interval: MONTH \| YEAR }` | session | Creates a Checkout Session (`mode=subscription`, `managed_payments[enabled]=true`, the tier's price, `client_reference_id` = Google customer id, success/cancel back to Settings) and returns its URL. 409 if already paid. |
+| `POST /api/v1/billing/manage` | session | Returns the URL where the payer manages the subscription (§4.6). |
+| `POST /stripe/webhook` | Stripe signature | §4.5 |
+
+The webhook path is outside `/api` and needs no session. `SameOriginWriteFilter` already lets
+a request with neither `Sec-Fetch-Site` nor `Origin` through; the signature is the authority,
+as the HMAC token is for unsubscribe.
+
+### 4.5 Webhooks
+
+Events: `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`.
+
+1. Read the raw body; verify `Stripe-Signature` with `Webhook.constructEvent` (5-minute
+   tolerance). Bad signature → 400, logged without the body.
+2. Insert the event id into `stripe_event`; a duplicate → 200 and stop.
+3. **Re-fetch the subscription from Stripe** and store that, rather than trusting the event's
+   snapshot. Events can arrive out of order; the fetched object is current by definition.
+4. 200. Any failure → 500, so Stripe retries (it does for 3 days).
+
+A checkout completes in the browser before the webhook may arrive, so the success page polls
+`GET /api/v1/billing` for a few seconds and also triggers a direct sync of that Checkout
+Session (`POST /api/v1/billing/checkout/{sessionId}/sync`, same code path as step 3, only for
+a session whose `client_reference_id` is the caller's own customer id).
+
+### 4.6 Managing and cancelling
+
+Under Managed Payments, Stripe is the seller and customers manage subscriptions through Link
+(link.com); statements read `LINK.COM* WORKSPACERADAR`. **To verify in test mode first:** whether
+Stripe's customer portal is available under Managed Payments. If yes, `/billing/manage` returns
+a portal session URL; if not, it returns Link's management URL and Settings says so. The
+implementation plan starts with this check.
+
+### 4.7 Disconnect and abandonment
+
+- On disconnect (by the admin, or the 365-day abandonment sweep), if the Google customer has an
+  active subscription, set `cancel_at_period_end=true` at Stripe. The admin is leaving; billing
+  them further would be over-charging. The disconnect dialog says so: "Your paid plan ends on
+  {date}; you won't be charged again."
+- A Stripe failure here does not block the disconnect (the Google revoke and data deletion are
+  the promise); it is logged and retried by a sweep that cancels any subscription whose Google
+  customer has no tenant row.
+
+## 5. Frontend
+
+- **Settings → Plan** section: free or paid, tier and why ("18 licensed users, so Small"),
+  monthly/yearly choice with both prices, Upgrade; when paid, renewal date, "ends on" when
+  cancelled, Manage button.
+- **Locked states** for History, AI seats, the export buttons, and the scan button once the free
+  scan is used ("Your next free scan is on 9 November. Paid scans any time.").
+- **Return from Checkout:** Settings with `?checkout=success` shows "Payment received, your
+  plan is being activated" until `paid` turns true.
+- Copy follows the app's rules: no pronoun for people, currency always stated.
+
+## 6. Configuration and secrets
+
+`BILLING_ENABLED`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_COMP_CUSTOMER_IDS`.
+When enabled, startup fails if a key is missing or the four lookup keys don't resolve (as
+`ContactProperties.requireComplete` does). Keys go to Secrets Manager `licence-reclamation/app`
+first, then `.env` on the instance via a `sync-billing.sh` modelled on `sync-analytics.sh`, and
+`docker-compose.yml` passes them through. Test-mode keys locally; live keys only on the server.
+
+## 7. Legal and rollout
+
+Billing ships **dark** (`BILLING_ENABLED=false`), then:
+
+1. Update Terms §4 (fees, tiers, renewal, cancellation, no refunds for a partial period beyond
+   what the law and Stripe's MoR terms give), the "while the service is free" liability line,
+   the privacy policy (Stripe as merchant of record, what we send it), and the FAQ copies in
+   `frontend/index.html` and `llms.txt`. Stripe receives no Workspace data, so it is not a
+   sub-processor under the DPA; the privacy policy still names it.
+2. The terms promise **30 days' notice in the app** before charging: a dismissible banner on
+   the dashboard from the day the new terms are published.
+3. Owner's steps (never done by Claude): create the separate WorkspaceRadar Stripe account,
+   enable Managed Payments and accept its terms, `stripe login` the CLI to it.
+4. Test mode end to end (products, prices, webhook endpoint, `stripe listen`, `stripe trigger`),
+   then live mode products and webhook, then `BILLING_ENABLED=true` on or after day 30.
+
+GA4 funnel (existing allow-listed server events): `checkout_started`, `subscription_started`,
+`subscription_ended`, with tier and interval only.
+
+## 8. Testing
+
+- Entitlement: every Stripe status × billing on/off × comp list, as a pure table test.
+- Gates: each `@PaidFeature` endpoint 402s free and 200s paid; an architecture test fails if a
+  History/AI-seats/export handler lacks the annotation.
+- Free scan: completed, partial, failed, superseded, 29 vs 31 days.
+- Webhook: valid and invalid signatures, duplicate event, out-of-order events (the re-fetch
+  wins), Stripe down → 500.
+- Stripe calls go through one `StripeGateway` interface; tests use a fake, plus a
+  MockWebServer test of the real gateway's requests (`managed_payments`, `proration_behavior`,
+  lookup keys).
+- Tier: 25 vs 26 licensed users; a tier change after a scan switches the price with no
+  proration.
+- Disconnect cancels at period end; a Stripe failure doesn't block the disconnect.
+- Frontend: Plan section in each state, locked cards, the success polling, Connect still free
+  of payment words.
+- Live, before switching on: one real test-mode checkout through Managed Payments in the browser.
+
+## 9. Not in this version
+
+Coupons, trials, seat-based pricing, invoices inside the app (Stripe sends them), currencies
+other than EUR, billing through the Marketplace itself (we bill directly; the listing links to
+our own checkout), refunds tooling.

@@ -110,8 +110,10 @@ class AiSeatEngine {
                 else -> now
             }
             val used = activity.byUserEmail[user.primaryEmail.lowercase()]
+            // This holder's own log unread while others' were (2026-10-10 audit): theirs is unknown.
+            val read = activity.fetched && user.primaryEmail.lowercase() !in activity.unavailableUsers
             val (verdict, reason) = when {
-                !activity.fetched -> AiSeatVerdict.NOT_JUDGED to NotJudgedReason.ACTIVITY_UNAVAILABLE
+                !read -> AiSeatVerdict.NOT_JUDGED to NotJudgedReason.ACTIVITY_UNAVAILABLE
                 used != null && used.eventCount > 0 -> AiSeatVerdict.IN_USE to null
                 // Younger than the window and nothing yet: too soon to say, not "not using it".
                 user.creationTime.isAfter(activity.windowStart) -> AiSeatVerdict.NOT_JUDGED to NotJudgedReason.ACCOUNT_TOO_NEW
@@ -128,7 +130,7 @@ class AiSeatEngine {
                 skuName = assignment.skuName,
                 verdict = verdict,
                 notJudgedReason = reason,
-                eventCount = if (activity.fetched) used?.eventCount ?: 0 else null,
+                eventCount = if (read) used?.eventCount ?: 0 else null,
                 lastActivityAt = used?.lastActivityAt,
                 heldSince = heldSince,
             )

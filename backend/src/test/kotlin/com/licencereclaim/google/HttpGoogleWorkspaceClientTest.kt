@@ -36,6 +36,7 @@ class HttpGoogleWorkspaceClientTest {
         maxAttempts: Int = 3,
         baseBackoffMs: Long = 5L,
         maxBackoffMs: Long = GoogleRetry.DEFAULT_MAX_BACKOFF_MS,
+        maxRetryAfterMs: Long = GoogleRetry.DEFAULT_MAX_RETRY_AFTER_MS,
     ): HttpGoogleWorkspaceClient {
         val baseUrl = server.url("").toString().trimEnd('/')
         return HttpGoogleWorkspaceClient(
@@ -48,6 +49,7 @@ class HttpGoogleWorkspaceClientTest {
             maxAttempts = maxAttempts,
             baseBackoffMs = baseBackoffMs,
             maxBackoffMs = maxBackoffMs,
+            maxRetryAfterMs = maxRetryAfterMs,
         )
     }
 
@@ -57,12 +59,14 @@ class HttpGoogleWorkspaceClientTest {
         "usageReports":[{"date":"2026-09-16","entity":{"type":"USER_ACCOUNT","profileId":"1001"},
           "parameters":[{"name":"accounts:last_login_time","datetimeValue":"2026-09-16T08:00:00.000Z"}]}]}"""
 
+    private val probeParams = listOf("accounts:last_login_time")
+
     /** It used to download the whole report -- every page, stored as evidence -- up to six times. */
     @Test
     fun `probing a date asks for one row, reads one page, and says whether the date has data`() {
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow))
 
-        assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16))).isTrue()
+        assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16), probeParams)).isTrue()
 
         assertThat(server.requestCount).describedAs("never follows nextPageToken").isEqualTo(1)
         assertThat(server.takeRequest().path).contains("/usage/users/all/dates/2026-09-16").contains("maxResults=1&")
@@ -75,7 +79,28 @@ class HttpGoogleWorkspaceClientTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[]}"""))
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"warnings\":[{\"code\":\"PARTIAL_DATA_AVAILABLE\"}],")))
 
-        repeat(3) { assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16))).isFalse() }
+        repeat(3) { assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16), probeParams)).isFalse() }
+    }
+
+    /**
+     * 2026-10-10 audit: the probe asked only for `accounts:last_login_time`. Accounts data can
+     * land a day before Gmail/Drive's, so the probe said "yes", the scan's full-parameter report
+     * for that date then carried a partial-data warning and was dropped, and with the snapshot
+     * dropped every seat was UNKNOWN. The probe now asks for exactly what the scan will, and a
+     * partial answer steps back a day.
+     */
+    @Test
+    fun `the snapshot resolver probes with the scan's own parameters and steps past a partly landed date`() {
+        val params = ActivitySignalMapper().parameterNames()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"warnings\":[{\"code\":\"PARTIAL_DATA_AVAILABLE\"}],")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow))
+
+        val resolved = SnapshotDateResolver(client(), params).resolve(LocalDate.of(2026, 9, 20))
+
+        assertThat(resolved).isEqualTo(LocalDate.of(2026, 9, 17))
+        repeat(2) {
+            assertThat(server.takeRequest().path).contains("parameters=${params.joinToString(",")}")
+        }
     }
 
     /** Google's real body for a date that hasn't landed (as reported by GAM users, March 2025). */
@@ -95,7 +120,7 @@ class HttpGoogleWorkspaceClientTest {
         server.enqueue(notYetAvailable)
         server.enqueue(notYetAvailable)
 
-        assertThat(client(maxAttempts = 5).hasUsageData(LocalDate.of(2026, 9, 16))).isFalse()
+        assertThat(client(maxAttempts = 5).hasUsageData(LocalDate.of(2026, 9, 16), probeParams)).isFalse()
         val report = client(maxAttempts = 5).getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
         assertThat(report.hasData).isFalse()
         assertThat(server.requestCount).describedAs("never retried").isEqualTo(2)
@@ -119,7 +144,7 @@ class HttpGoogleWorkspaceClientTest {
             MockResponse().setResponseCode(400)
                 .setBody("""{"error":{"code":400,"message":"Invalid value 'foo:bar'. Values must match the following regular expression","errors":[{"reason":"invalid"}]}}"""),
         )
-        assertThatThrownBy { client().hasUsageData(LocalDate.of(2026, 9, 16)) }
+        assertThatThrownBy { client().hasUsageData(LocalDate.of(2026, 9, 16), probeParams) }
             .isInstanceOf(PermanentGoogleException::class.java)
 
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"nextPageToken\":\"PAGE2\",")))
@@ -163,14 +188,15 @@ class HttpGoogleWorkspaceClientTest {
         assertThat(server.requestCount).isEqualTo(2)
     }
 
-    /** A huge or hostile Retry-After can never park a scan thread beyond the cap. */
+    /** A huge or hostile Retry-After can never park a scan thread beyond the cap -- since the
+     *  2026-10-10 audit its own cap ([GoogleRetry.DEFAULT_MAX_RETRY_AFTER_MS]), shrunk here. */
     @Test
     fun `a Retry-After beyond the cap is capped`() {
         server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "3600"))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"users":[]}"""))
 
         val started = System.nanoTime()
-        client(maxAttempts = 3, maxBackoffMs = 50).listUsers()
+        client(maxAttempts = 3, maxBackoffMs = 50, maxRetryAfterMs = 50).listUsers()
 
         assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(2_000L)
     }
@@ -634,6 +660,92 @@ class HttpGoogleWorkspaceClientTest {
 
         val request = server.takeRequest()
         assertThat(request.getHeader("Authorization")).isEqualTo("Bearer test-token")
+    }
+
+    // ---- permission lost after connect (2026-10-10 audit) ----
+
+    /**
+     * A grant the admin narrowed or an admin role removed after connect used to fail as a plain
+     * permanent error -- SCAN_ERROR, retried by monitoring every few hours for 90 days, and the
+     * admin never told to reconnect. It is now its own type, which the scan reports as AUTH_FAILED.
+     */
+    @Test
+    fun `a 401 or a non-quota 403 on Directory, Licensing or Reports is a lost permission`() {
+        val forbidden = """{"error":{"code":403,"message":"Not Authorized to access this resource/api","errors":[{"reason":"forbidden"}]}}"""
+        server.enqueue(MockResponse().setResponseCode(403).setBody(forbidden))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"code":401,"status":"UNAUTHENTICATED"}}"""))
+        server.enqueue(MockResponse().setResponseCode(403).setBody(forbidden))
+
+        assertThatThrownBy { client(maxAttempts = 5).listUsers() }.isInstanceOf(GooglePermissionDeniedException::class.java)
+        assertThatThrownBy { client(maxAttempts = 5).listLicenceAssignments() }.isInstanceOf(GooglePermissionDeniedException::class.java)
+        assertThatThrownBy { client(maxAttempts = 5).getUserUsageReport(LocalDate.of(2026, 9, 16), probeParams) }
+            .isInstanceOf(GooglePermissionDeniedException::class.java)
+        assertThat(server.requestCount).describedAs("never retried").isEqualTo(3)
+    }
+
+    @Test
+    fun `other permanent errors are not mistaken for a lost permission`() {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":{"code":404}}"""))
+        assertThatThrownBy { client().listUsers() }
+            .isInstanceOf(PermanentGoogleException::class.java)
+            .isNotInstanceOf(GooglePermissionDeniedException::class.java)
+    }
+
+    /** An optional read refused keeps degrading only its own feature, as before. */
+    @Test
+    fun `a 403 on an optional read still only makes that read unavailable`() {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"code":403,"errors":[{"reason":"forbidden"}]}}"""))
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"code":403,"errors":[{"reason":"forbidden"}]}}"""))
+
+        val from = java.time.Instant.parse("2026-09-01T00:00:00Z")
+        val to = java.time.Instant.parse("2026-09-02T00:00:00Z")
+        assertThat(client().getMailForwardingEvents(from, to).unavailableReason).isEqualTo("PERMISSION_DENIED")
+        assertThat(client().hasVaultActivity(from, to)).isNull()
+    }
+
+    // ---- page loop guard (2026-10-10 audit) ----
+
+    /** A server repeating a page token would have looped for ever, re-reading the same page. */
+    @Test
+    fun `a repeated page token fails the listing instead of looping`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"users":[${userJson("1", "a@x.test")}],"nextPageToken":"T1"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"users":[${userJson("2", "b@x.test")}],"nextPageToken":"T2"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"users":[${userJson("1", "a@x.test")}],"nextPageToken":"T1"}"""))
+
+        assertThatThrownBy { client().listUsers() }
+            .isInstanceOf(PermanentGoogleException::class.java)
+            .hasMessageContaining("repeated")
+        assertThat(server.requestCount).isEqualTo(3)
+    }
+
+    @Test
+    fun `a listing that never ends stops at the page cap`() {
+        repeat(4) { i ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[${licenceJson("u$i", "1010020027")}],"nextPageToken":"P$i"}"""))
+        }
+
+        val capped = HttpGoogleWorkspaceClient(
+            restClient = RestClient.builder().build(), accessToken = { "t" }, customerId = "C123",
+            adminBaseUrl = server.url("").toString().trimEnd('/'), licensingBaseUrl = server.url("").toString().trimEnd('/'),
+            maxAttempts = 1, baseBackoffMs = 1, maxPages = 3,
+        )
+
+        assertThatThrownBy { capped.listLicenceAssignments() }
+            .isInstanceOf(PermanentGoogleException::class.java)
+            .hasMessageContaining("3 pages")
+        assertThat(server.requestCount).isEqualTo(3)
+    }
+
+    @Test
+    fun `a repeated page token on an optional read makes it unavailable, not an endless loop`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"nextPageToken":"same"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"nextPageToken":"same"}"""))
+
+        val from = java.time.Instant.parse("2026-09-01T00:00:00Z")
+        val result = client().getMailForwardingEvents(from, from.plusSeconds(86_400))
+
+        assertThat(result.fetched).isFalse()
+        assertThat(server.requestCount).isEqualTo(2)
     }
 
     private data class RawCall(val api: String, val endpoint: String, val params: String, val body: String, val status: Int)

@@ -66,6 +66,22 @@ class AiSeatEngineTest {
         assertThat(j.eventCount).describedAs("unknown, so null -- a 0 would claim we counted").isNull()
     }
 
+    /** 2026-10-10 audit: one holder's log unreadable leaves that holder unjudged, not everyone. */
+    @Test
+    fun `a holder whose own log could not be read is not judged, the others are`() {
+        val unread = user("u1")
+        val read = user("u2")
+        val activity = activity(true).copy(unavailableUsers = setOf("u1@ex.test"))
+        val prior = heldBeforeBaseline(unread) + heldBeforeBaseline(read)
+        val js = engine.judge(tenant, listOf(aiSeat("U1@ex.test"), aiSeat("u2@ex.test")), listOf(unread, read), activity, seatIdFor, prior, now)
+            .associateBy { it.primaryEmail }
+
+        assertThat(js.getValue("u1@ex.test").verdict).isEqualTo(AiSeatVerdict.NOT_JUDGED)
+        assertThat(js.getValue("u1@ex.test").notJudgedReason).isEqualTo(NotJudgedReason.ACTIVITY_UNAVAILABLE)
+        assertThat(js.getValue("u1@ex.test").eventCount).isNull()
+        assertThat(js.getValue("u2@ex.test").verdict).isEqualTo(AiSeatVerdict.NO_ACTIVITY_IN_APPS)
+    }
+
     @Test
     fun `an account younger than the window with nothing yet is too new, not unused`() {
         val newHire = user("u1", created = "2026-09-15T00:00:00Z")

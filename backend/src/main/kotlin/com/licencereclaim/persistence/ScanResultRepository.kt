@@ -716,10 +716,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                  and (dv.last_activity_at at time zone 'UTC')::date + dv.threshold_days <= ?)"""
 
         /** The seat half of never-used (AI insights spec §2.3), over alias dv. ACTIVE only: a
-         *  DORMANT seat is already counted as dormant, and would otherwise be counted twice. */
+         *  DORMANT seat is already counted as dormant, and would otherwise be counted twice.
+         *  Mail received is not use (2026-10-10 audit), so a passive signal row does not clear it. */
         const val NEVER_USED_SEAT = """(dv.state = 'ACTIVE' and not dv.suspended and dv.last_activity_at is null
                  and not exists (select 1 from seat_activity a
-                                 where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null))"""
+                                 where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null
+                                   and a.signal_key <> 'gmail:num_emails_received'))"""
 
         /** The licence half, over aliases sl (seat_licence), dv and j: the (seat, SKU) pair was
          *  first seen at least 30 days before this scan started. */

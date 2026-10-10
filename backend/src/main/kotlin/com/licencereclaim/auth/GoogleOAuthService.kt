@@ -4,9 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.google.GoogleCredentialRejectedException
 import com.licencereclaim.google.GoogleCustomerIdResolver
+import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.persistence.CredentialRepository
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URLEncoder
@@ -92,6 +95,7 @@ class GoogleOAuthService(
     private val revokeEndpoint: String = "https://oauth2.googleapis.com/revoke",
 ) {
     private val json = ObjectMapper()
+    private val log = LoggerFactory.getLogger(GoogleOAuthService::class.java)
 
     init {
         // Item 6 of the batch-2 fix wave: postForm below hands the client secret and the
@@ -270,20 +274,42 @@ class GoogleOAuthService(
 
     // ---- token endpoint plumbing ----
 
+    /**
+     * One POST to the token endpoint. How a failure is classified decides who is told what:
+     *
+     *  - 400/401 with `invalid_grant`: the customer's grant is gone ([GoogleCredentialRejectedException],
+     *    the scan says "reconnect"). Any other 400/401 -- `invalid_client`, `unauthorized_client` --
+     *    is our own client's configuration ([OAuthClientConfigurationException], logged at error;
+     *    2026-10-10 audit: it used to read as every tenant's grant revoked).
+     *  - 429, 5xx, or no response at all: Google or the network blinking. A
+     *    [RetryableGoogleException], so a refresh mid-scan -- it runs inside the Google client's
+     *    GET -- is retried within [com.licencereclaim.google.GoogleRetry]'s bounded budget like any
+     *    other 5xx, instead of failing the whole scan (2026-10-10 audit).
+     *
+     * The status and Google's bare error code are reported; the body never is -- a failed grant
+     * can echo back request fields Google chooses to include, and this class takes no chances.
+     */
     private fun postForm(vararg params: Pair<String, String>): JsonNode {
         val formBody = params.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, StandardCharsets.UTF_8)}" }
-        val (status, responseBody) = restClient.post()
-            .uri(tokenEndpoint)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .body(formBody)
-            .exchange { _, response ->
-                response.statusCode.value() to response.body.readBytes().toString(Charsets.UTF_8)
-            } ?: (0 to "")
-        // The status is reported; the body never is -- a failed grant can echo back request
-        // fields Google chooses to include, and this class takes no chances with that.
-        // 400/401 is Google refusing the credential (a revoked grant is `invalid_grant`); anything
-        // else is Google or the network failing, which is not the admin's to fix.
-        if (status == 400 || status == 401) throw GoogleCredentialRejectedException("Google token endpoint returned HTTP $status")
+        val (status, responseBody) = try {
+            restClient.post()
+                .uri(tokenEndpoint)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body(formBody)
+                .exchange { _, response ->
+                    response.statusCode.value() to response.body.readBytes().toString(Charsets.UTF_8)
+                } ?: (0 to "")
+        } catch (e: ResourceAccessException) {
+            // No message: a transport exception can carry the request, and the request carries secrets.
+            throw RetryableGoogleException("Google token endpoint unreachable")
+        }
+        if (status == 400 || status == 401) {
+            val error = tokenErrorCode(responseBody)
+            if (error == "invalid_grant") throw GoogleCredentialRejectedException("Google token endpoint returned HTTP $status (invalid_grant)")
+            log.error("Google token endpoint refused this app's OAuth client: HTTP {} ({})", status, error ?: "no error code")
+            throw OAuthClientConfigurationException("Google token endpoint returned HTTP $status (${error ?: "no error code"})")
+        }
+        if (status == 429 || status >= 500 || status == 0) throw RetryableGoogleException("Google token endpoint returned HTTP $status")
         if (status !in 200..299) throw IllegalStateException("Google token endpoint returned HTTP $status")
         return try {
             json.readTree(responseBody)
@@ -291,6 +317,10 @@ class GoogleOAuthService(
             throw IllegalStateException("Google token endpoint returned an unparseable response", e)
         }
     }
+
+    /** OAuth's `error` code from a refusal body (RFC 6749 §5.2), only when it is a bare identifier. */
+    private fun tokenErrorCode(body: String): String? =
+        runCatching { json.readTree(body)?.get("error").textOrNull() }.getOrNull()?.takeIf { it.matches(OAUTH_ERROR_CODE) }
 
     private data class IdTokenClaims(val email: String, val hostedDomain: String?)
 
@@ -365,5 +395,6 @@ class GoogleOAuthService(
         val SCOPES = OAuthScopes.SENSITIVE
 
         private const val AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+        private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")
     }
 }

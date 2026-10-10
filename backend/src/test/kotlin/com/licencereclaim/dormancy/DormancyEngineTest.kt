@@ -113,6 +113,25 @@ class DormancyEngineTest {
         assertThat(verdict.daysInactive).isEqualTo(3)
     }
 
+    /**
+     * 2026-10-10 audit: a leaver's mailbox goes on receiving newsletters. Mail arriving is not
+     * the person doing anything, so it never rescues a seat from DORMANT, nor becomes the
+     * verdict's last activity.
+     */
+    @Test
+    fun `a signal that does not count as use never makes a seat active`() {
+        val verdict = engine.judge(
+            input(signals = listOf(
+                ActivitySignal("gmail:num_emails_received", snapshot, at(snapshot), countsAsUse = false),
+                ActivitySignal("accounts:last_login_time", snapshot, at(snapshot.minusDays(200))),
+            )),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.DORMANT)
+        assertThat(verdict.determiningSignal).isEqualTo("accounts:last_login_time")
+        assertThat(verdict.lastActivityAt).isEqualTo(at(snapshot.minusDays(200)))
+    }
+
     @Test
     fun `the most recent signal wins when several report activity`() {
         val verdict = engine.judge(

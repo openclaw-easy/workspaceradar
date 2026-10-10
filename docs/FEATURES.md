@@ -32,7 +32,7 @@ yields exactly **916.90 EUR**, asserted to the cent.
 |---|---|---|
 | 1 | Project skeleton | Gradle + Spring Boot |
 | 2 | `Money` value type | integer minor units, no floating point in the money path |
-| 3 | **Dormancy engine** | the spec's §8 decision table; absence of data is `UNKNOWN` |
+| 3 | **Dormancy engine** | the spec's §8 decision table; absence of data is `UNKNOWN`; mail received is not use (2026-10-10 audit) |
 | 4 | **Pricing engine** | override → list price → `UNPRICED`, with a provenance tag |
 | 5 | **Savings engine** | realisability-qualified totals; no unqualified total exists |
 | 6 | Google client + fixture domain | the interface, signal mapper, and the 312-seat regression fixture |
@@ -256,6 +256,10 @@ receive mail but created no Drive file and sent no Chat message on any sampled d
 Google Group or alias would do. Computed from stored scan data, priced at read time
 (`savings/SharedMailboxEngine.kt`). Dashboard card and PDF line. **A suggestion, never a
 verdict**: mailbox delegation is only visible behind a restricted scope.
+Since the 2026-10-10 audit, mail *received* no longer makes a seat ACTIVE (it is passive: a
+leaver's inbox keeps receiving newsletters). The count is still fetched for this check, so a
+role inbox is listed here only when something else (a sign-in, mail sent) keeps it ACTIVE; one
+that nobody signs in to is now an idle seat instead, and counted once, there.
 
 ### 17. AI insights, Phase 1
 

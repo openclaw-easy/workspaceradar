@@ -65,6 +65,22 @@ class NeverUsedTest(
         assertThat(results.neverUsedSeatIds(tenant, latest)).doesNotContain(used, suspended).hasSize(1)
     }
 
+    /** 2026-10-10 audit: mail arriving in a mailbox is not its owner using the licence. */
+    @Test
+    fun `received mail alone does not clear the flag, any real activity row does`() {
+        val tenant = tenants.create("C-never-recv", "never-recv.test").id
+        scan(tenant, daysAgo = 31)
+        val latest = scan(tenant, daysAgo = 0)
+        val (receivesOnly, sends) = newHires(tenant).sorted().take(2)
+        fun activity(seat: UUID, key: String) = jdbc.sql(
+            """insert into seat_activity (id, tenant_id, scan_job_id, seat_id, signal_key, report_date, last_active_at)
+               values (?, ?, ?, ?, ?, current_date, now())""",
+        ).params(UUID.randomUUID(), tenant, latest, seat, key).update()
+        activity(receivesOnly, "gmail:num_emails_received")
+        activity(sends, "gmail:num_emails_sent")
+        assertThat(results.neverUsedSeatIds(tenant, latest)).contains(receivesOnly).doesNotContain(sends)
+    }
+
     @Test
     fun `dormant seats are never double-counted as never-used`() {
         val tenant = tenants.create("C-never-dormant", "never-dormant.test").id

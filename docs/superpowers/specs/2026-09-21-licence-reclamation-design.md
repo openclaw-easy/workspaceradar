@@ -240,7 +240,10 @@ number, on screen almost immediately. §4 is satisfied here, not at the end.
 1. **Resolve the snapshot date.** Walk back from `today − 2`, requesting a cheap probe
    report per day, until a non-empty response. Give up at `today − 7` and fail the job
    loudly rather than reporting a domain of dormant seats. Store in
-   `scan_job.usage_snapshot_date`.
+   `scan_job.usage_snapshot_date`. *(2026-10-10 audit: the one-row probe asks for the same
+   parameter list the samples do, and a partial-data warning counts as "not landed", so a
+   date where Accounts has landed but Gmail/Drive have not is stepped past rather than
+   accepted and then dropped, which made every seat UNKNOWN.)*
 2. **Sample backwards.** For threshold `T`, request `userUsageReport` at dates
    `S, S−30, S−60 … ` until `T` is covered. Each report covers a 30-day interaction window,
    so the samples tile the threshold period.
@@ -262,8 +265,18 @@ Idempotent by `scan_job_id` — a retried stage overwrites its own rows and noth
 A seat is **ACTIVE** if any signal shows interaction inside the threshold period:
 
 - `accounts:last_login_time`
-- `gmail:timestamp_last_interaction`, `gmail:num_emails_sent`, `gmail:num_emails_received`
+- `gmail:timestamp_last_interaction`, `gmail:num_emails_sent`
 - Drive, Calendar and Meet equivalents
+
+*Changed 2026-10-10 (audit): `gmail:num_emails_received` is no longer a dormancy signal.
+Receiving mail is passive: a leaver's mailbox keeps receiving newsletters, and counting that
+kept the seat ACTIVE for ever. It is still fetched and stored (`PassiveCountSignal`) because the
+shared-mailbox check needs to know an inbox receives mail, but it never decides a verdict,
+never clears the never-used flag and never appears as "Last used" in the seat's why. Also
+2026-10-10: the integer timestamps (`gmail:timestamp_last_interaction`,
+`drive:timestamp_last_active_usage`) are documented by Google only as "integer", so their unit
+(seconds, milliseconds or microseconds) is read from their magnitude; a value outside all three
+plausible ranges is no signal, never a date.*
 
 *Exact Drive/Calendar/Meet parameter names must be confirmed against live API discovery
 during implementation — community reports show at least one commonly cited name

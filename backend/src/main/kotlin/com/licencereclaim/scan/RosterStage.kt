@@ -1,9 +1,12 @@
 package com.licencereclaim.scan
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.google.GoogleWorkspaceClient
-import com.licencereclaim.google.keyedByDirectoryId
+import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.google.matchedToDirectory
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -13,6 +16,7 @@ import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricedLicence
 import com.licencereclaim.pricing.PricingEngine
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.LocalDate
 
@@ -47,6 +51,15 @@ data class RosterResult(
  * List prices and admin overrides are loaded once per run, not once per seat -- at fixture
  * scale (316 seats) a per-seat query would be 316 avoidable round trips on the exact path
  * the zero-friction promise depends on being fast.
+ *
+ * **A licence naming no Directory user is left out, and recorded** (2026-10-10 audit). Licensing
+ * lags Directory after a rename or a delete, so one assignment can name an address no user has
+ * any more. That used to fail the whole stage, on the reasoning that dropping it would silently
+ * understate committed spend. In practice it left the admin with no figure at all, on every
+ * rescan, until Google caught up. Now such a licence is never priced and never judged -- there is
+ * no seat to put it on -- and it is not silent: the excluded assignments are written to the
+ * scan's evidence (`licensing` / [UNMATCHED_EVIDENCE_ENDPOINT]) next to the Licensing responses
+ * they came from (Rule 9), and the count is logged. Emails stay in the evidence, not the log.
  */
 @Component
 class RosterStage(
@@ -55,27 +68,28 @@ class RosterStage(
     private val prices: SkuPriceRepository,
     private val jobs: ScanJobRepository,
     private val pricingEngine: PricingEngine,
+    private val evidence: EvidenceRepository,
 ) {
+    private val log = LoggerFactory.getLogger(RosterStage::class.java)
+    private val json = ObjectMapper()
 
     fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, asOf: LocalDate): RosterResult {
         val users = client.listUsers()
         val seatIdByUser = seats.upsertAll(tenant.id, users)
 
-        val assignments = client.listLicenceAssignments().keyedByDirectoryId(users)
+        val match = client.listLicenceAssignments().matchedToDirectory(users)
+        if (match.unmatched.isNotEmpty()) recordUnmatched(tenant, job, match.unmatched)
+        val assignments = match.matched
         results.saveLicences(tenant.id, job.id, seatIdByUser, assignments)
 
         val listPrices = prices.listPrices(tenant.currency, asOf)
         val overrides = prices.overrides(tenant.id)
 
         val pricedLicences = assignments.map { assignment ->
-            // A licence naming a user absent from the roster (a deprovisioned account whose
-            // licence assignment lingers, say) fails the whole stage rather than being
-            // skipped. The alternative considered -- drop the row, note it in evidence, keep
-            // going -- was rejected: a dropped licence would silently understate committed
-            // spend, and a wrong money figure the admin cannot detect is worse than a scan
-            // that visibly fails. A loud failure here is recoverable; a quiet one is not.
+            // Every matched assignment names a roster user, whose seat upsertAll just wrote; a
+            // miss here is a bug in this stage, not Google lag, and still fails loudly.
             val seatId = seatIdByUser[assignment.userId]
-                ?: error("no seat for user ${assignment.userId} -- roster must be saved before pricing")
+                ?: error("no seat for a matched licence -- roster must be saved before pricing")
             pricingEngine.price(seatId, assignment.skuId, tenant.currency, overrides, listPrices, asOf)
         }
 
@@ -97,6 +111,30 @@ class RosterStage(
             unpricedSeats = unpricedSeats,
             roster = Roster(users, assignments),
         )
+    }
+
+    private fun recordUnmatched(tenant: Tenant, job: ScanJob, unmatched: List<LicenceAssignment>) {
+        log.warn(
+            "scan {} tenant {}: {} licence assignment(s) name no Directory user; left out of the scan, recorded as evidence",
+            job.id, tenant.id, unmatched.size,
+        )
+        val body = mapOf(
+            "excludedCount" to unmatched.size,
+            "reason" to "Licensing names a user the Directory listing does not contain (renamed or deleted since); " +
+                "these licences were not priced and not judged",
+            "assignments" to unmatched.map {
+                mapOf("userId" to it.userId, "productId" to it.productId, "skuId" to it.skuId, "skuName" to it.skuName)
+            },
+        )
+        evidence.record(
+            tenant.id, job.id, "licensing", UNMATCHED_EVIDENCE_ENDPOINT,
+            json.writeValueAsString(mapOf("customerId" to tenant.googleCustomerId)), json.writeValueAsString(body), 200,
+        )
+    }
+
+    companion object {
+        /** The evidence endpoint name the excluded assignments are recorded under. */
+        const val UNMATCHED_EVIDENCE_ENDPOINT = "licenseAssignments.unmatched"
     }
 }
 

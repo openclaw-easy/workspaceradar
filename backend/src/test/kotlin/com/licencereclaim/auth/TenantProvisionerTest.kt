@@ -82,6 +82,44 @@ class TenantProvisionerTest(
         assertThat(credentials.adminEmail(first.id)).isEqualTo("other@example.com")
     }
 
+    /**
+     * 2026-10-10 audit: read-previous -> revoke -> save had no lock. Two other admins connecting
+     * at once both read the same previous grant, both revoked it, and whichever saved first was
+     * overwritten without ever being revoked: an orphaned grant still authorised at Google. The
+     * swap is now serialised per tenant, and the displaced grant is revoked after it commits.
+     */
+    @Test
+    fun `two other admins connecting at once leave exactly one grant, and revoke every one they displace`() {
+        val revoked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val slowRevoker = mock<GoogleOAuthService>().also {
+            whenever(it.revokeToken(any())).thenAnswer { call ->
+                revoked += call.getArgument<String>(0)
+                Thread.sleep(300) // a real revoke is a network round trip; widen the window
+                true
+            }
+        }
+        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker)
+        val tenant = concurrent.provision(token(googleCustomerId = "C-race", refreshToken = "1//original", adminEmail = "first@example.com"))
+
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val results = listOf("a", "b").map { who ->
+            pool.submit {
+                start.await()
+                concurrent.provision(token(googleCustomerId = "C-race", refreshToken = "1//token-$who", adminEmail = "$who@example.com"))
+            }
+        }
+        start.countDown()
+        results.forEach { it.get(10, java.util.concurrent.TimeUnit.SECONDS) }
+        pool.shutdown()
+
+        val kept = credentials.refreshToken(tenant.id)!!
+        assertThat(kept).isIn("1//token-a", "1//token-b")
+        val displaced = setOf("1//original", "1//token-a", "1//token-b") - kept
+        assertThat(revoked).describedAs("every grant replaced is revoked once, and the kept one never")
+            .containsExactlyInAnyOrderElementsOf(displaced)
+    }
+
     @Test
     fun `holdsGrantFor finds the stored admin case-insensitively, and no one else`() {
         provisioner.provision(token(adminEmail = "admin@example.com"))

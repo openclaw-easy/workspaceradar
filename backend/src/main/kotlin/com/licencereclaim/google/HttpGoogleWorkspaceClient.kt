@@ -41,14 +41,40 @@ class HttpGoogleWorkspaceClient(
     private val maxAttempts: Int = GoogleRetry.DEFAULT_MAX_ATTEMPTS,
     private val baseBackoffMs: Long = GoogleRetry.DEFAULT_BASE_BACKOFF_MS,
     private val maxBackoffMs: Long = GoogleRetry.DEFAULT_MAX_BACKOFF_MS,
+    private val maxRetryAfterMs: Long = GoogleRetry.DEFAULT_MAX_RETRY_AFTER_MS,
     /** The clock a future `endTime` is judged against (audit B24); a parameter so tests can fix it. */
     private val now: () -> Instant = Instant::now,
+    /** The most pages any one listing may run to ([PageCursor]); a parameter so tests can reach it. */
+    private val maxPages: Int = DEFAULT_MAX_PAGES,
 ) : GoogleWorkspaceClient {
 
     private val json = ObjectMapper()
 
+    /**
+     * Every paged loop below follows `nextPageToken` through one of these (2026-10-10 audit).
+     * Nothing stopped a server that repeated a token -- or never stopped handing out new ones --
+     * from keeping a scan thread re-reading pages for ever. A repeated token, or more than
+     * [maxPages] pages, fails that listing with a [PermanentGoogleException]: a core listing
+     * then fails the scan loudly, an optional one is reported unavailable, like any other
+     * unreadable response.
+     */
+    private inner class PageCursor(private val context: String) {
+        private val seen = HashSet<String>()
+        private var pages = 0
+
+        /** Called once per page read, with that page's token; returns the token to fetch next. */
+        fun next(token: String?): String? {
+            pages++
+            if (token == null) return null
+            if (!seen.add(token)) throw PermanentGoogleException("Google $context repeated a nextPageToken; stopped rather than loop")
+            if (pages >= maxPages) throw PermanentGoogleException("Google $context ran past $maxPages pages; stopped")
+            return token
+        }
+    }
+
     override fun listUsers(): List<GoogleUser> {
         val users = mutableListOf<GoogleUser>()
+        val cursor = PageCursor("directory.users.list")
         var pageToken: String? = null
         while (true) {
             val url = buildString {
@@ -60,7 +86,7 @@ class HttpGoogleWorkspaceClient(
             val body = fetch("directory", "users.list", requestParams, url)
             val page = parsePage("directory.users.list", body, "users", ::parseUser)
             users += page.items
-            pageToken = page.nextPageToken
+            pageToken = cursor.next(page.nextPageToken)
             if (pageToken == null) return users
         }
     }
@@ -68,6 +94,7 @@ class HttpGoogleWorkspaceClient(
     override fun listLicenceAssignments(): List<LicenceAssignment> {
         val assignments = mutableListOf<LicenceAssignment>()
         for (productId in WORKSPACE_PRODUCT_IDS) {
+            val cursor = PageCursor("licensing.licenseAssignments.listForProduct")
             var pageToken: String? = null
             while (true) {
                 val url = buildString {
@@ -79,7 +106,7 @@ class HttpGoogleWorkspaceClient(
                 val body = fetch("licensing", "licenseAssignments.listForProduct", requestParams, url)
                 val page = parsePage("licensing.licenseAssignments.listForProduct", body, "items", ::parseLicenceAssignment)
                 assignments += page.items
-                pageToken = page.nextPageToken
+                pageToken = cursor.next(page.nextPageToken)
                 if (pageToken == null) break
             }
         }
@@ -88,6 +115,7 @@ class HttpGoogleWorkspaceClient(
 
     override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
         val rows = mutableListOf<UsageReportRow>()
+        val cursor = PageCursor("reports.userUsageReport.get")
         var pageToken: String? = null
         val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
         val paramsCsv = parameters.joinToString(",")
@@ -107,7 +135,7 @@ class HttpGoogleWorkspaceClient(
                     val page = parsePage("reports.userUsageReport.get", reportPage.body, "usageReports", ::parseUsageRow)
                     rows += page.items
                     incomplete = incomplete || hasAvailabilityWarning(reportPage.body)
-                    pageToken = page.nextPageToken
+                    pageToken = cursor.next(page.nextPageToken)
                     if (pageToken == null) return UsageReport(date, rows, incomplete)
                 }
             }
@@ -118,11 +146,16 @@ class HttpGoogleWorkspaceClient(
      * One page of one row. The resolver used to call [getUserUsageReport] for this -- every page
      * of the report, each stored as evidence, for up to six candidate dates -- only to learn
      * whether the date had landed. The page is still recorded: it is what the snapshot date rests on.
+     *
+     * Asked with the scan's own [parameters] (2026-10-10 audit), so a partial-data warning on
+     * any of them -- Gmail or Drive not landed yet while Accounts has -- is seen here, and the
+     * resolver steps back a day, instead of the scan dropping its own snapshot date later.
      */
-    override fun hasUsageData(date: LocalDate): Boolean {
+    override fun hasUsageData(date: LocalDate, parameters: List<String>): Boolean {
         val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val url = "$adminBaseUrl/admin/reports/v1/usage/users/all/dates/$dateStr?maxResults=1&parameters=$PROBE_PARAMETER"
-        val requestParams = requestParamsOf("date" to dateStr, "parameters" to PROBE_PARAMETER, "maxResults" to 1)
+        val paramsCsv = parameters.joinToString(",")
+        val url = "$adminBaseUrl/admin/reports/v1/usage/users/all/dates/$dateStr?maxResults=1&parameters=$paramsCsv"
+        val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "maxResults" to 1)
         return when (val page = fetchReportPage(requestParams, url, isFirstPage = true)) {
             is ReportPage.NotFound -> false
             is ReportPage.Data ->
@@ -135,6 +168,7 @@ class HttpGoogleWorkspaceClient(
         try {
             val assignments = mutableListOf<LicenceAssignment>()
             for (productId in AI_ADD_ON_PRODUCT_IDS) {
+                val cursor = PageCursor("licensing.aiAddOns.listForProduct")
                 var pageToken: String? = null
                 while (true) {
                     val url = buildString {
@@ -149,7 +183,7 @@ class HttpGoogleWorkspaceClient(
                     }
                     val page = parsePage("licensing.aiAddOns.listForProduct", body, "items", ::parseLicenceAssignment)
                     assignments += page.items
-                    pageToken = page.nextPageToken
+                    pageToken = cursor.next(page.nextPageToken)
                     if (pageToken == null) break
                 }
             }
@@ -165,6 +199,13 @@ class HttpGoogleWorkspaceClient(
      * domain-wide `users/all` read this replaced returned every Gemini event anyone made -- since
      * January 2025 every Business user has Gemini -- and stored every page as evidence. Events are
      * credited to the holder asked about, so an actor email Google leaves out loses nothing.
+     *
+     * **A holder Google cannot find is unread on their own** (2026-10-10 audit). A 404 or 400 on
+     * one holder's log -- renamed or deleted since the licence listing -- used to make the whole
+     * result unread, so every other holder went unjudged too. That holder now goes into
+     * [GeminiActivity.unavailableUsers], with nothing kept from any page of theirs already read,
+     * and the rest are still read. A refused permission or a transient failure is the domain's,
+     * not one user's, and still makes the whole result unread.
      */
     override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {
         fun unavailable(reason: String) =
@@ -175,9 +216,11 @@ class HttpGoogleWorkspaceClient(
         val endParam = sentEnd?.let { "&endTime=$it" } ?: ""
         return try {
             val byUser = mutableMapOf<String, GeminiUserActivity>()
-            for (email in userEmails.map { it.lowercase() }.distinct()) {
+            val unreadUsers = mutableSetOf<String>()
+            holders@ for (email in userEmails.map { it.lowercase() }.distinct()) {
                 var count = 0
                 var latest: Instant? = null
+                val cursor = PageCursor("reports.activities.list gemini_in_workspace_apps")
                 var pageToken: String? = null
                 while (true) {
                     val url = buildString {
@@ -188,11 +231,17 @@ class HttpGoogleWorkspaceClient(
                     val requestParams = requestParamsOf(
                         "userKey" to email, "startTime" to start.toString(), "endTime" to sentEnd?.toString(), "pageToken" to pageToken,
                     )
-                    // Any page that cannot be read makes the WHOLE result unavailable. Returning what
-                    // was read so far as "fetched" would turn a partial log into confident "no
-                    // activity" verdicts for every holder not yet read.
+                    // A page that cannot be read never leaves a partial log behind as "fetched": that
+                    // would turn it into confident "no activity" verdicts. This holder's 404/400 is
+                    // theirs alone; any other refusal is the whole result's.
                     val body = when (val r = fetchOptional("reports", "activities.list gemini_in_workspace_apps", requestParams, url)) {
-                        is Optional.Unavailable -> return unavailable(r.reason)
+                        is Optional.Unavailable ->
+                            if (r.reason in PER_USER_UNAVAILABLE) {
+                                unreadUsers += email
+                                continue@holders
+                            } else {
+                                return unavailable(r.reason)
+                            }
                         is Optional.Body -> r.body
                     }
                     val page = parsePage("reports.activities.list", body, "items", ::parseActivityItem)
@@ -200,12 +249,12 @@ class HttpGoogleWorkspaceClient(
                         count += item.eventCount
                         latest = maxOf(latest ?: item.time, item.time)
                     }
-                    pageToken = page.nextPageToken
+                    pageToken = cursor.next(page.nextPageToken)
                     if (pageToken == null) break
                 }
                 if (count > 0) byUser[email] = GeminiUserActivity(count, latest!!)
             }
-            GeminiActivity(byUser, fetched = true, windowStart = start, windowEnd = end)
+            GeminiActivity(byUser, fetched = true, windowStart = start, windowEnd = end, unavailableUsers = unreadUsers)
         } catch (e: RetryableGoogleException) {
             unavailable("TRANSIENT_ERROR")
         } catch (e: PermanentGoogleException) {
@@ -219,6 +268,7 @@ class HttpGoogleWorkspaceClient(
         val endParam = sentEnd?.let { "&endTime=$it" } ?: ""
         return try {
             val events = mutableListOf<ForwardingEvent>()
+            val cursor = PageCursor("reports.activities.list login")
             var pageToken: String? = null
             while (true) {
                 val url = buildString {
@@ -240,7 +290,7 @@ class HttpGoogleWorkspaceClient(
                 }
                 val page = parsePage("reports.activities.list", body, "items", ::parseForwardingItem)
                 events += page.items.flatten()
-                pageToken = page.nextPageToken
+                pageToken = cursor.next(page.nextPageToken)
                 if (pageToken == null) break
             }
             ForwardingActivity(events, fetched = true, windowStart = start, windowEnd = end)
@@ -336,7 +386,7 @@ class HttpGoogleWorkspaceClient(
         url: String,
         redactForRecord: (String) -> String = { it },
     ): Optional =
-        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs) {
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
             val raw = performGet(url)
             recordRaw(api, endpoint, requestParams, if (raw.status in 200..299) raw.copy(body = redactForRecord(raw.body)) else raw)
             when {
@@ -351,7 +401,7 @@ class HttpGoogleWorkspaceClient(
     // ---- HTTP + retry plumbing ----
 
     private fun fetch(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): String =
-        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs) {
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
             val raw = performGet(url)
             recordRaw(api, endpoint, requestParams, raw)
             classify(api, endpoint, raw)
@@ -363,7 +413,7 @@ class HttpGoogleWorkspaceClient(
     }
 
     private fun fetchReportPage(requestParams: Map<String, Any?>, url: String, isFirstPage: Boolean): ReportPage =
-        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs) {
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
             val raw = performGet(url)
             recordRaw("reports", "userUsageReport.get", requestParams, raw)
             when {
@@ -386,8 +436,7 @@ class HttpGoogleWorkspaceClient(
                 isFirstPage && isNotYetAvailable(raw) -> ReportPage.NotFound
                 isRetryable(raw) ->
                     throw RetryableGoogleException("Google reports.userUsageReport.get returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
-                else ->
-                    throw PermanentGoogleException("Google reports.userUsageReport.get returned ${raw.status}${errorReason(raw.body)}")
+                else -> throw permanentFailure("reports", "userUsageReport.get", raw)
             }
         }
 
@@ -395,8 +444,17 @@ class HttpGoogleWorkspaceClient(
         raw.status in 200..299 -> raw.body
         isRetryable(raw) ->
             throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
-        else ->
-            throw PermanentGoogleException("Google $api.$endpoint returned ${raw.status}${errorReason(raw.body)}")
+        else -> throw permanentFailure(api, endpoint, raw)
+    }
+
+    /**
+     * A core read's non-retryable failure. A 401, or a 403 [isRetryable] did not already claim as
+     * a quota limit, is the granted permission gone ([GooglePermissionDeniedException], so the scan
+     * says "reconnect"); anything else stays a plain [PermanentGoogleException].
+     */
+    private fun permanentFailure(api: String, endpoint: String, raw: RawResponse): PermanentGoogleException {
+        val message = "Google $api.$endpoint returned ${raw.status}${errorReason(raw.body)}"
+        return if (raw.status == 401 || raw.status == 403) GooglePermissionDeniedException(message) else PermanentGoogleException(message)
     }
 
     /** Percent-encodes an opaque value Google handed us (a page token may carry `+`, `/`,
@@ -634,8 +692,11 @@ class HttpGoogleWorkspaceClient(
         private const val FORWARDING_PARAMETER = "email_forwarding_destination_address"
         private const val FORWARDING_FIELDS = "nextPageToken,items(id/time,actor/email,events(name,parameters(name,value)))"
         private const val LICENCE_FIELDS = "nextPageToken,items(userId,productId,skuId,skuName)"
-        private const val PROBE_PARAMETER = "accounts:last_login_time"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
+        /** Optional-read outcomes that are about the one user asked for (unknown or invalid key). */
+        private val PER_USER_UNAVAILABLE = setOf("HTTP_404", "HTTP_400")
+        /** Far beyond any real domain (5M users at 500 a page); only a runaway listing reaches it. */
+        const val DEFAULT_MAX_PAGES = 10_000
         private val RATE_LIMIT_REASONS = setOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded")
         /** A Google error reason or status is a bare identifier; anything else is not echoed. */
         private val ERROR_REASON = Regex("[A-Za-z_]{1,64}")

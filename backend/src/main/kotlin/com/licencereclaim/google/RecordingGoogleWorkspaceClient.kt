@@ -70,9 +70,14 @@ class RecordingGoogleWorkspaceClient(
         delegate.listAiAddOnAssignments()
             .also { record("licensing", "aiAddOns.listForProduct", emptyMap<String, Any>(), it) }
 
-    override fun hasUsageData(date: LocalDate): Boolean =
-        delegate.hasUsageData(date)
-            .also { record("reports", "userUsageReport.get probe", mapOf("date" to date.toString(), "maxResults" to 1), it) }
+    override fun hasUsageData(date: LocalDate, parameters: List<String>): Boolean =
+        delegate.hasUsageData(date, parameters)
+            .also {
+                record(
+                    "reports", "userUsageReport.get probe",
+                    mapOf("date" to date.toString(), "parameters" to parameters, "maxResults" to 1), it,
+                )
+            }
 
     override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity =
         delegate.getGeminiActivity(start, end, userEmails)

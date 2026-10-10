@@ -34,6 +34,15 @@ class SnapshotDateResolverTest {
         assertThat(client.reportDates).isEmpty()
     }
 
+    /** 2026-10-10 audit: the probe asks for what the scan will read, not one Accounts parameter. */
+    @Test
+    fun `probes with the parameters it was given`() {
+        val client = clientWithDataOn(today.minusDays(2))
+        val params = listOf("accounts:last_login_time", "gmail:num_emails_sent")
+        SnapshotDateResolver(client, params).resolve(today)
+        assertThat(client.probedParameters).containsExactly(params)
+    }
+
     @Test
     fun `never asks for today or yesterday`() {
         val client = clientWithDataOn(today.minusDays(4))

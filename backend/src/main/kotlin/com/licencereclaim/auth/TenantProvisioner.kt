@@ -17,9 +17,11 @@ import org.springframework.stereotype.Component
  * **A replaced grant is revoked.** When a *different* admin connects the same customer, their
  * token replaces the previous admin's, which we then no longer hold. Left alone, that grant
  * would stay authorised at Google with nothing here able to revoke it -- and disconnect would
- * report `revokedAtGoogle` while having revoked only the newest one. It is revoked first, best
- * effort. The *same* admin re-consenting is not revoked: Google revokes per account and client,
- * so that would kill the new token too.
+ * report `revokedAtGoogle` while having revoked only the newest one. It is revoked once the new
+ * grant is stored, best effort; the swap itself is serialised per tenant
+ * ([CredentialRepository.replace]), so admins connecting at once cannot orphan one another's
+ * grant (2026-10-10 audit). The *same* admin re-consenting is not revoked: Google revokes per
+ * account and client, so that would kill the new token too.
  *
  * **Change emails follow the connecting admin** (pre-launch audit 2026-10-02). When an admin
  * other than the stored `digest_recipient` connects, the digest is switched off rather than
@@ -44,13 +46,14 @@ class TenantProvisioner(
             ?: tenants.create(token.googleCustomerId, token.primaryDomain)
         val refreshToken = token.refreshToken
         if (refreshToken != null) {
-            val previousAdmin = credentials.adminEmail(tenant.id)
-            if (previousAdmin != null && !previousAdmin.equals(token.adminEmail, ignoreCase = true)) {
-                val previousToken = credentials.refreshToken(tenant.id)
-                val revoked = previousToken != null && oauth.revokeToken(previousToken)
+            // Swapped under a per-tenant lock, revoked after it commits (2026-10-10 audit): see
+            // CredentialRepository.replace. Two admins connecting at once each displace a
+            // different grant, so neither is left orphaned at Google.
+            val displaced = credentials.replace(tenant.id, token.adminEmail, refreshToken, token.grantedScopes)
+            if (displaced != null && !displaced.adminEmail.equals(token.adminEmail, ignoreCase = true)) {
+                val revoked = oauth.revokeToken(displaced.refreshToken)
                 log.info("tenant {}: grant replaced by another admin; previous grant revokedAtGoogle={}", tenant.id, revoked)
             }
-            credentials.save(tenant.id, token.adminEmail, refreshToken, token.grantedScopes)
         }
         val recipient = tenant.digestRecipient
         if (recipient != null && !recipient.equals(token.adminEmail, ignoreCase = true)) {

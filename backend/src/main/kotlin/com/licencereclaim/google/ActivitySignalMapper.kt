@@ -21,6 +21,14 @@ data class CountSignal(override val key: String) : SignalSpec
 data class RollingCountSignal(override val key: String, val days: Int) : SignalSpec
 
 /**
+ * A count of something that happens TO the account rather than BY its holder: mail received
+ * (2026-10-10 audit). Read and stored like a [CountSignal], because the shared-mailbox check
+ * needs to know an inbox receives mail, but never use: a leaver's mailbox goes on receiving
+ * newsletters, and counting that kept every such seat ACTIVE.
+ */
+data class PassiveCountSignal(override val key: String) : SignalSpec
+
+/**
  * Turns raw usage-report parameters into activity signals.
  *
  * Signal keys are data, not hardcoded strings, so a key that Google rejects degrades one
@@ -37,24 +45,47 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
             val raw = row.parameters[spec.key]
             val lastActive = when (spec) {
                 is TimestampSignal -> parseInstant(raw)
-                is CountSignal -> if (positive(raw)) reportDate.atStartOfDay(ZoneOffset.UTC).toInstant() else null
+                is CountSignal, is PassiveCountSignal ->
+                    if (positive(raw)) reportDate.atStartOfDay(ZoneOffset.UTC).toInstant() else null
                 is RollingCountSignal ->
                     if (positive(raw)) reportDate.minusDays(spec.days - 1L).atStartOfDay(ZoneOffset.UTC).toInstant() else null
             }
-            ActivitySignal(spec.key, reportDate, lastActive)
+            ActivitySignal(spec.key, reportDate, lastActive, countsAsUse = spec !is PassiveCountSignal)
         }
 
     private fun positive(raw: String?) = (raw?.toLongOrNull() ?: 0L) > 0L
 
-    /** Epoch milliseconds or RFC 3339. Google's "never" sentinel reads as null ([orNullIfNever]). */
+    /** An integer epoch timestamp ([fromEpochInteger]) or RFC 3339. Google's "never" sentinel
+     *  reads as null ([orNullIfNever]). */
     private fun parseInstant(raw: String?): Instant? {
         if (raw.isNullOrBlank()) return null
-        val instant = raw.toLongOrNull()?.let { Instant.ofEpochMilli(it) }
-            ?: runCatching { Instant.parse(raw) }.getOrNull()
+        val integer = raw.toLongOrNull()
+        val instant = if (integer != null) fromEpochInteger(integer) else runCatching { Instant.parse(raw) }.getOrNull()
         return instant?.orNullIfNever()
     }
 
     companion object {
+        /** Keys read and stored but never use (see [PassiveCountSignal]). SQL that asks "did this
+         *  seat do anything" over `seat_activity` has to leave them out as well. */
+        val PASSIVE_SIGNAL_KEYS: Set<String> = setOf("gmail:num_emails_received")
+
+        /**
+         * Google documents `gmail:timestamp_last_interaction` and `drive:timestamp_last_active_usage`
+         * only as "integer", never their unit (2026-10-10 audit). Assuming milliseconds turned
+         * seconds into January 1970 -- a long-dormant seat -- and microseconds into year 50,000.
+         * The unit is told apart by magnitude instead: from 1e9 seconds (2001) up, the three
+         * ranges below cannot overlap for any date this product will see. `0` stays Google's
+         * "never" ([orNullIfNever]); anything else outside the ranges is no signal, never a date.
+         */
+        internal fun fromEpochInteger(value: Long): Instant? = when (value) {
+            0L -> Instant.EPOCH
+            in 1_000_000_000L until 100_000_000_000L -> Instant.ofEpochSecond(value)
+            in 100_000_000_000L until 100_000_000_000_000L -> Instant.ofEpochMilli(value)
+            in 100_000_000_000_000L until 100_000_000_000_000_000L ->
+                Instant.ofEpochSecond(value / 1_000_000, (value % 1_000_000) * 1_000)
+            else -> null
+        }
+
         /**
          * Verified 2026-09-22 against Google's user-usage parameter reference.
          *
@@ -66,12 +97,15 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
          * Chat (audit B2, verified 2026-09-27): only 28-day rolling counts exist, hence
          * [RollingCountSignal]. Calendar and Meet activity is only in the audit activity log,
          * behind an optional scope, so it is not a dormancy signal; the UI states that limit.
+         *
+         * `gmail:num_emails_received` is a [PassiveCountSignal] since the 2026-10-10 audit: still
+         * fetched for the shared-mailbox check, no longer a reason to call a seat ACTIVE.
          */
         val DEFAULT_SIGNALS: List<SignalSpec> = listOf(
             TimestampSignal("accounts:last_login_time"),
             TimestampSignal("gmail:timestamp_last_interaction"),
             CountSignal("gmail:num_emails_sent"),
-            CountSignal("gmail:num_emails_received"),
+            PassiveCountSignal("gmail:num_emails_received"),
             TimestampSignal("drive:timestamp_last_active_usage"),
             CountSignal("drive:num_items_created"),
             RollingCountSignal("chat:num_28day_conversations_read", 28),

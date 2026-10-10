@@ -12,13 +12,20 @@ class NoUsageDataException(message: String) : RuntimeException(message)
  * usable date is never today. Asking for a date whose data has not landed returns an empty
  * report, and an empty report would make every seat look dormant -- so exhausting the search
  * is a hard failure, not a result.
+ *
+ * Probes with [parameters], the same list the scan will fetch (2026-10-10 audit). Probing
+ * Accounts alone accepted a date whose Gmail/Drive data had only partly landed; the scan then
+ * dropped that date as partial, and with the snapshot gone every seat was UNKNOWN.
  */
-class SnapshotDateResolver(private val client: GoogleWorkspaceClient) {
+class SnapshotDateResolver(
+    private val client: GoogleWorkspaceClient,
+    private val parameters: List<String> = ActivitySignalMapper().parameterNames(),
+) {
 
     fun resolve(today: LocalDate): LocalDate {
         for (lag in OLDEST_LAG_DAYS..GIVE_UP_LAG_DAYS) {
             val candidate = today.minusDays(lag.toLong())
-            if (client.hasUsageData(candidate)) return candidate
+            if (client.hasUsageData(candidate, parameters)) return candidate
         }
         throw NoUsageDataException(
             "no usage data between ${today.minusDays(GIVE_UP_LAG_DAYS.toLong())} and " +

@@ -716,3 +716,55 @@ export interface SharedMailboxesDto {
   realisation: BankedRealisation;
   renewalDate: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// BillingDto.kt (docs/superpowers/specs/2026-10-10-billing-design.md §4.4)
+// ---------------------------------------------------------------------------
+
+export type BillingTier = "SMALL" | "BUSINESS";
+export type BillingInterval = "MONTH" | "YEAR";
+
+export interface BillingPriceDto {
+  lookupKey: string;
+  tier: BillingTier;
+  interval: BillingInterval;
+  amount: Money;
+}
+
+/** `GET /api/v1/billing`. Every subscription field is the Stripe object as last fetched. */
+export interface BillingDto {
+  /** Billing applies to this domain now; false while it is dark. */
+  enabled: boolean;
+  paid: boolean;
+  complimentary: boolean;
+  /** The tier the latest finished scan implies; null before one exists. */
+  tier: BillingTier | null;
+  licensedUsers: number | null;
+  /** The tier the subscription bills now. */
+  subscribedTier: BillingTier | null;
+  /** Stripe's subscription status, verbatim. */
+  status: string | null;
+  interval: BillingInterval | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  nextFreeScanAt: string | null;
+  /** Only while the 30 days' notice runs: the day charges start (`YYYY-MM-DD`). */
+  chargesFrom: string | null;
+  prices: BillingPriceDto[];
+}
+
+export interface CheckoutRequestDto {
+  interval: BillingInterval;
+}
+
+/** Where the browser goes next: Stripe Checkout or the customer portal. */
+export interface RedirectDto {
+  url: string;
+}
+
+/** A 402: a paid feature, or a used free scan (with the scan to show instead). */
+export interface PaymentRequiredDto {
+  reason: "PAID_FEATURE" | "FREE_SCAN_USED";
+  nextFreeScanAt?: string | null;
+  latestJobId?: string | null;
+}

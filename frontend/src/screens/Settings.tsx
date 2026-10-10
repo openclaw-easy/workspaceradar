@@ -77,6 +77,7 @@ import { formatMoney, parseMoneyInputMinorUnits } from "../format/money";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import DisconnectSection, { type DisconnectOutcome } from "./DisconnectSection";
 import SkuPriceList from "./SkuPriceList";
+import PlanSection from "./PlanSection";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import {
@@ -354,6 +355,8 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       </Box>
 
       <Stack spacing={3}>
+        {/* Billing (spec §5). Renders nothing while billing is dark. */}
+        <PlanSection />
         <SettingsCard id="settings-plan-heading" title="Your Workspace plan">
           <Hint>
             No Google API tells us which billing plan you're on, so we ask. Your answer changes

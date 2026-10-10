@@ -26,9 +26,10 @@
  * save through `onRepriced`, which asks the poll for the scan again (`scanRefresh`). A plan save
  * does not: nothing the status endpoint returns depends on the plan.
  */
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
+import { BillingProvider } from "./hooks/useBilling";
 import { useScanPoll } from "./hooks/useScanPoll";
 import { scanLimitNotice, PRODUCT_NAME } from "./lib/copy";
 import Connect from "./screens/Connect";
@@ -112,6 +113,8 @@ function App() {
   // anything but "All"; the nav's own Seats button resets it, so arriving at Seats the ordinary
   // way never silently inherits a filter from an earlier click.
   const [seatsFilter, setSeatsFilter] = useState<SeatsFilterValue>("");
+  // A locked card's Upgrade, and the free-scan notice, open Settings, where the plan is chosen.
+  const openPlan = useCallback(() => setView("settings"), []);
 
   // Settings gates its CSV export on the scan's own state: `ExportController` throws a 409 on a
   // FAILED job, so an always-live link navigates the browser straight to a raw JSON error body
@@ -264,7 +267,7 @@ function App() {
   ];
 
   return (
-    <>
+    <BillingProvider onOpenPlan={openPlan}>
       {/* The nav sits ahead of every screen's content, which is exactly the case a skip link
           exists for. Visually hidden until it receives keyboard focus. */}
       <Link
@@ -414,7 +417,7 @@ function App() {
       <Container component="footer" maxWidth="lg">
         <LegalLinks />
       </Container>
-    </>
+    </BillingProvider>
   );
 }
 

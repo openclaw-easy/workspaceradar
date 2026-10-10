@@ -30,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Settings from "./Settings";
 import { DELETE_CONTROL_LABEL } from "./DisconnectSection";
 import type { SessionDto } from "../api/types";
+import { billingDto, WithBilling } from "../test/billing";
 
 function emptyResponse(status: number): Response {
   return new Response(null, { status });
@@ -525,5 +526,15 @@ describe("Settings", () => {
     expect(current).toHaveAttribute("title", expect.stringMatching(/list price/i));
     expect(current).toHaveAttribute("aria-description", expect.stringMatching(/list price/i));
     expect(screen.getByText(/admin-declared/i)).toBeVisible();
+  });
+  it("shows the WorkspaceRadar plan first when billing is on", () => {
+    render(
+      <WithBilling billing={billingDto()}>
+        <Settings session={session()} jobId="job-1" />
+      </WithBilling>,
+    );
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings[0]).toBe("Your WorkspaceRadar plan");
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
   });
 });

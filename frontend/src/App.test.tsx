@@ -17,6 +17,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "./test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { billingDto } from "./test/billing";
 import { DELETE_CONTROL_LABEL } from "./screens/DisconnectSection";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -1035,5 +1036,39 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: /^security$/i })).toHaveAttribute("aria-current", "page");
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/v1/scans/job-1/hygiene");
+  });
+  it("reads the billing state once and shows a free domain its plan in Settings", async () => {
+    const user = userEvent.setup();
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/billing": () => jsonResponse(200, billingDto()),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, {
+          jobId: "job-1",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 18,
+          committedMonthly: { minorUnits: 25000, currency: "EUR" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
+    });
+
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /^settings$/i }));
+
+    expect(await screen.findByRole("heading", { name: "Your WorkspaceRadar plan" })).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/billing")).toHaveLength(1);
   });
 });

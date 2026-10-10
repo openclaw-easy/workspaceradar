@@ -95,4 +95,21 @@ describe("BriefCard", () => {
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
     await waitFor(() => expect(container.textContent).toBe(""));
   });
+
+  it("shows the loading state, not the old brief, when the scan changes", async () => {
+    mockBrief(200, brief());
+    const { rerender } = render(<BriefCard jobId="job-1" />);
+    expect(await screen.findByText("Two things this week")).toBeInTheDocument();
+
+    let release!: (r: Response) => void;
+    vi.mocked(fetch).mockReturnValue(new Promise<Response>((r) => { release = r; }));
+    rerender(<BriefCard jobId="job-2" />);
+    expect(screen.queryByText("Two things this week")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Loading this week's actions")).toBeInTheDocument();
+
+    release(new Response(JSON.stringify(brief({ jobId: "job-2", headline: "One thing" })), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    }));
+    expect(await screen.findByText("One thing")).toBeInTheDocument();
+  });
 });

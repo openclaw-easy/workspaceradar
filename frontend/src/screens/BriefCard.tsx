@@ -32,30 +32,26 @@ function figureLabel(f: BriefFigure): string {
 }
 
 export default function BriefCard({ jobId, onOpenLink }: BriefCardProps) {
-  const [brief, setBrief] = useState<BriefDto | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "hidden">("loading");
+  // Keyed by the job it was loaded for, so a new jobId reads as loading during render instead
+  // of an effect resetting state (which renders twice).
+  const [loaded, setLoaded] = useState<{ jobId: string; brief: BriefDto | null } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setState("loading");
     fetchJson<BriefDto>(`/api/v1/scans/${jobId}/brief`).then((result) => {
       if (cancelled) return;
-      if (result.kind === "ok") {
-        setBrief(result.value);
-        setState("ready");
-      } else {
-        setState("hidden");
-      }
+      setLoaded({ jobId, brief: result.kind === "ok" ? result.value : null });
     });
     return () => {
       cancelled = true;
     };
   }, [jobId]);
 
-  if (state === "hidden") return null;
-  if (state === "loading" || !brief) {
+  if (!loaded || loaded.jobId !== jobId) {
     return <Skeleton variant="rounded" height={96} sx={{ mb: 2.5 }} aria-label="Loading this week's actions" />;
   }
+  const brief = loaded.brief;
+  if (!brief) return null;
 
   return (
     <Card variant="outlined" component="section" aria-labelledby="brief-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 2.5 }}>

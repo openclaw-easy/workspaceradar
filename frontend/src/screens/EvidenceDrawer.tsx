@@ -157,14 +157,14 @@ function EvidenceDrawer({ seatId, jobId, onClose }: EvidenceDrawerProps) {
           </IconButton>
         </Stack>
         {signalsState.kind === "ok" && (
-          <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
-            {signalsState.value.primaryEmail}
-          </Typography>
-        )}
-        {signalsState.kind === "ok" && (
-          <Typography component="p" variant="body1" sx={{ mt: 1 }}>
-            {signalsState.value.why}
-          </Typography>
+          <>
+            <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
+              {signalsState.value.primaryEmail}
+            </Typography>
+            <Typography component="p" variant="body1" sx={{ mt: 1 }}>
+              {signalsState.value.why}
+            </Typography>
+          </>
         )}
       </Box>
 

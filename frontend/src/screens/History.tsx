@@ -58,10 +58,11 @@ type Load =
   | { kind: "loading" }
   | { kind: "ok"; value: HistoryDto }
   | { kind: "unauthenticated" }
+  | { kind: "locked" }
   | { kind: "error" };
 
 function History({ scanStatus }: HistoryProps) {
-  const { billing } = useBilling();
+  const { billing, refresh } = useBilling();
   const locked = isLocked(billing);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
 
@@ -73,15 +74,19 @@ function History({ scanStatus }: HistoryProps) {
       if (cancelled) return;
       if (result.kind === "ok" && result.value) setLoad({ kind: "ok", value: result.value });
       else if (result.kind === "unauthenticated") setLoad({ kind: "unauthenticated" });
-      else setLoad({ kind: "error" });
+      else if (result.kind === "error" && result.status === 402 && result.payment?.reason === "PAID_FEATURE") {
+        // Stale billing state: the server says free. Show the locked card, and catch the app up.
+        setLoad({ kind: "locked" });
+        void refresh();
+      } else setLoad({ kind: "error" });
     });
     return () => {
       cancelled = true;
     };
-  }, [scanStatus, locked]);
+  }, [scanStatus, locked, refresh]);
 
   let content: ReactNode;
-  if (locked) {
+  if (locked || load.kind === "locked") {
     content = <LockedFeatureCard title="History, weekly rescans and the change email" />;
   } else if (load.kind === "loading") {
     content = <LinearProgress aria-label="Loading history" />;

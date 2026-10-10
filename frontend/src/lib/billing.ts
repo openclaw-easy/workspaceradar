@@ -39,6 +39,13 @@ export function nextFreeScanText(nextFreeScanAt: string): string {
   return `Your next free scan is on ${formatLongDate(nextFreeScanAt.slice(0, 10))}. Paid scans any time.`;
 }
 
+/** A refused free scan: the date when the server named one, the plain fact when it did not. */
+export function freeScanUsedText(nextFreeScanAt: string | null): string {
+  return nextFreeScanAt
+    ? nextFreeScanText(nextFreeScanAt)
+    : "The free scan of the last 30 days is used. Paid scans any time.";
+}
+
 /** Spec §5: "18 licensed users, so Small". */
 export function tierReason(licensedUsers: number, tier: BillingTier): string {
   return `${licensedUsers} licensed ${licensedUsers === 1 ? "user" : "users"}, so ${TIER_NAME[tier]}`;

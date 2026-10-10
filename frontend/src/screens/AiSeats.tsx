@@ -54,6 +54,7 @@ type Load =
   | { kind: "ok"; value: AiSeatsDto }
   | { kind: "unauthenticated" }
   | { kind: "scanFailed" }
+  | { kind: "locked" }
   | { kind: "error" };
 
 const VERDICT_LABEL: Record<AiSeatDto["verdict"], string> = {
@@ -70,7 +71,7 @@ const NOT_JUDGED_DETAIL: Record<NonNullable<AiSeatDto["notJudgedReason"]>, strin
 };
 
 function AiSeats({ jobId, scanStatus }: AiSeatsProps) {
-  const { billing } = useBilling();
+  const { billing, refresh } = useBilling();
   const locked = isLocked(billing);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
 
@@ -82,14 +83,18 @@ function AiSeats({ jobId, scanStatus }: AiSeatsProps) {
       if (result.kind === "ok" && result.value) setLoad({ kind: "ok", value: result.value });
       else if (result.kind === "unauthenticated") setLoad({ kind: "unauthenticated" });
       else if (result.kind === "scanFailed") setLoad({ kind: "scanFailed" });
-      else setLoad({ kind: "error" });
+      else if (result.kind === "error" && result.status === 402 && result.payment?.reason === "PAID_FEATURE") {
+        // Stale billing state: the server says free. Show the locked card, and catch the app up.
+        setLoad({ kind: "locked" });
+        void refresh();
+      } else setLoad({ kind: "error" });
     });
     return () => {
       cancelled = true;
     };
-  }, [jobId, scanStatus, locked]);
+  }, [jobId, scanStatus, locked, refresh]);
 
-  return <AiFrame>{locked ? <LockedFeatureCard title="AI seats view" /> : body(load)}</AiFrame>;
+  return <AiFrame>{locked || load.kind === "locked" ? <LockedFeatureCard title="AI seats view" /> : body(load)}</AiFrame>;
 }
 
 function body(load: Load): ReactNode {

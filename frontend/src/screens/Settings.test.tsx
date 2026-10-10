@@ -547,4 +547,16 @@ describe("Settings", () => {
     expect(screen.queryByRole("link", { name: /download seats as csv/i })).toBeNull();
     expect(screen.getByRole("button", { name: "Download seats as CSV, part of WorkspaceRadar Paid" })).toBeVisible();
   });
+
+  it.each([
+    ["no billing state", null],
+    ["billing switched off", billingDto({ enabled: false })],
+  ])("keeps the seat CSV a plain download with %s", (_name, billing) => {
+    render(
+      <WithBilling billing={billing}>
+        <Settings session={session()} jobId="job-1" scanStatus="COMPLETE" />
+      </WithBilling>,
+    );
+    expect(screen.getByRole("link", { name: /download seats as csv/i })).toBeVisible();
+  });
 });

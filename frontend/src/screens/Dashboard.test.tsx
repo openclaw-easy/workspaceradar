@@ -716,4 +716,43 @@ describe("Dashboard", () => {
     expect(screen.getByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
   });
+
+  it("says when the next free scan is when Start a new scan is refused with neither a date nor a scan", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" })),
+      "/api/v1/scans": () => jsonResponse(402, { reason: "FREE_SCAN_USED" }),
+    });
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("The free scan of the last 30 days is used. Paid scans any time.")).toBeVisible();
+  });
+
+  it("says the free scan is used when starting one is refused with neither a date nor a scan", async () => {
+    mockFetchByUrl({ "/api/v1/scans": () => jsonResponse(402, { reason: "FREE_SCAN_USED" }) });
+    render(<Dashboard sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("The free scan of the last 30 days is used. Paid scans any time.")).toBeVisible();
+    expect(screen.queryByText(/could not start a scan/i)).toBeNull();
+  });
+
+  it("never locks the PDF report with no billing state", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({})),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
+    });
+    render(<Dashboard jobId="job-1" sessionCurrency="EUR" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByRole("link", { name: /download report \(pdf\)/i })).toBeVisible();
+  });
 });

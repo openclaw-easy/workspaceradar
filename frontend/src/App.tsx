@@ -31,7 +31,7 @@ import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
 import { BillingProvider } from "./hooks/BillingProvider";
 import { useScanPoll } from "./hooks/useScanPoll";
-import { nextFreeScanText } from "./lib/billing";
+import { freeScanUsedText } from "./lib/billing";
 import { scanLimitNotice, PRODUCT_NAME } from "./lib/copy";
 import Connect from "./screens/Connect";
 import LegalLinks from "./screens/LegalLinks";
@@ -227,8 +227,8 @@ function App() {
               `force`, so only the daily cap can refuse it. */}
           {jobCreationFailure.kind === "rateLimited"
             ? scanLimitNotice("daily", jobCreationFailure.retryAfterSeconds)
-            : jobCreationFailure.kind === "freeScanUsed" && jobCreationFailure.nextFreeScanAt
-              ? nextFreeScanText(jobCreationFailure.nextFreeScanAt)
+            : jobCreationFailure.kind === "freeScanUsed"
+              ? freeScanUsedText(jobCreationFailure.nextFreeScanAt)
               : "We could not start a scan. Reload the page to try again."}
         </Alert>
       </NoticePage>

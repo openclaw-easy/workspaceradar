@@ -42,7 +42,7 @@ import type { Currency, SavingsDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
-import { isLocked, nextFreeScanText } from "../lib/billing";
+import { freeScanUsedText, isLocked, nextFreeScanText } from "../lib/billing";
 import { scanLimitNotice } from "../lib/copy";
 import BankedSavingsCard from "./BankedSavingsCard";
 import BriefCard from "./BriefCard";
@@ -183,8 +183,8 @@ function Dashboard({
         <Alert severity="error" variant="outlined">
           {creationFailure.kind === "rateLimited"
             ? scanLimitNotice("daily", creationFailure.retryAfterSeconds)
-            : creationFailure.kind === "freeScanUsed" && creationFailure.nextFreeScanAt
-              ? nextFreeScanText(creationFailure.nextFreeScanAt)
+            : creationFailure.kind === "freeScanUsed"
+              ? freeScanUsedText(creationFailure.nextFreeScanAt)
               : "We could not start a scan. Reload the page to try again."}
         </Alert>
       </DashboardFrame>
@@ -386,9 +386,7 @@ function RestartNotice({ state, onUpgrade }: { state: RestartState; onUpgrade: (
           </Button>
         }
       >
-        {state.nextFreeScanAt
-          ? nextFreeScanText(state.nextFreeScanAt)
-          : "The free scan of the last 30 days is used. Paid scans any time."}
+        {freeScanUsedText(state.nextFreeScanAt)}
       </Alert>
     );
   }

@@ -1123,4 +1123,22 @@ describe("App", () => {
     render(<App />);
     expect(await screen.findByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
   });
+
+  it("says the free scan is used when the first scan is refused with neither a date nor a scan", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(402, { reason: "FREE_SCAN_USED" }),
+    });
+    render(<App />);
+    expect(await screen.findByText("The free scan of the last 30 days is used. Paid scans any time.")).toBeVisible();
+    expect(screen.queryByText(/could not start a scan/i)).toBeNull();
+  });
 });

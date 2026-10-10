@@ -413,4 +413,35 @@ describe("History", () => {
     expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it("shows the paid-plan card and refreshes billing when the server says 402 to a domain billed as paid", async () => {
+    const refresh = vi.fn(async () => billingDto());
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(402, { reason: "PAID_FEATURE" }));
+    await act(async () => {
+      render(
+        <WithBilling billing={billingDto({ paid: true })} refresh={refresh}>
+          <History />
+        </WithBilling>,
+      );
+    });
+    expect(screen.getByRole("heading", { name: "History, weekly rescans and the change email" })).toBeVisible();
+    expect(screen.queryByText(/couldn't load/i)).toBeNull();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["no billing state", null],
+    ["billing switched off", billingDto({ enabled: false })],
+  ])("never locks with %s", async (_name, billing) => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, history({})));
+    await act(async () => {
+      render(
+        <WithBilling billing={billing}>
+          <History />
+        </WithBilling>,
+      );
+    });
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+    expect(fetch).toHaveBeenCalled();
+  });
 });

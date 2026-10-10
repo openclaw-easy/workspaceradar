@@ -396,4 +396,19 @@ describe("RenewalPlan", () => {
     await userEvent.click(screen.getByRole("button", { name: "Download plan (CSV), part of WorkspaceRadar Paid" }));
     expect(openPlan).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ["no billing state", null],
+    ["billing switched off", billingDto({ enabled: false })],
+  ])("keeps the plan CSV a plain download with %s", async (_name, billing) => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, plan()));
+    await act(async () => {
+      render(
+        <WithBilling billing={billing}>
+          <RenewalPlan jobId="job-1" />
+        </WithBilling>,
+      );
+    });
+    expect(screen.getByRole("link", { name: /download plan/i })).toBeVisible();
+  });
 });

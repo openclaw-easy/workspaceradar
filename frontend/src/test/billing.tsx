@@ -30,14 +30,16 @@ export function billingDto(overrides: Partial<BillingDto> = {}): BillingDto {
 export function WithBilling({
   billing,
   openPlan = () => {},
+  refresh = async () => billing,
   children,
 }: {
   billing: BillingDto | null;
   openPlan?: () => void;
+  refresh?: () => Promise<BillingDto | null>;
   children: ReactNode;
 }) {
   return (
-    <BillingContext.Provider value={{ billing, refresh: async () => billing, openPlan }}>{children}</BillingContext.Provider>
+    <BillingContext.Provider value={{ billing, refresh, openPlan }}>{children}</BillingContext.Provider>
   );
 }
 

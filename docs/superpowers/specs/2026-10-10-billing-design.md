@@ -92,6 +92,8 @@ it (`DisconnectService`), while a Stripe subscription lives on. A reconnect of t
 customer finds its subscription again. `stripe_event` makes webhooks idempotent; rows older
 than 30 days are pruned by `RetentionScheduler`.
 
+Owner decision 2026-10-10: an ended `billing_account` of a domain that is not connected is deleted 30 days after its subscription ended (`RetentionScheduler.pruneEndedBillingAccounts`); a connected domain keeps its row, so a free tenant can still find its Stripe customer.
+
 No personal data is stored: Stripe collects the payer's email and card itself, as merchant of
 record. We send Stripe only the Google customer id (as `client_reference_id` and metadata) and
 the primary domain (as the customer's name, so the receipt says which domain it is for).

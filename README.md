@@ -300,7 +300,7 @@ This is a release note, not a marketing page — these are the things that are g
 Items marked closed are kept for the decisions they record, and so their numbers stay stable.
 
 1. **`sku_price` now ships a seeded list-price table — but only for three SKUs, in one
-   currency, on one plan.** This gap is *narrowed*, not closed, and the remaining shape of it
+   currency.** This gap is *narrowed*, not closed, and the remaining shape of it
    matters more than the part that is done.
 
    **What now works.** `ListPriceSeeder` loads
@@ -309,10 +309,13 @@ Items marked closed are kept for the decisions they record, and so their numbers
    Business Starter, Business Standard and Business Plus are in that file, first captured on
    2026-09-23 and confirmed as the annual-commitment column on 2026-10-02 from
    `workspace.google.com/intl/en_ie/pricing.html` (earlier docs wrongly called them
-   flexible-plan rates; migration V14 relabels any row seeded under that label). Every row
-   carries that page, plan and confirmation date in its `source` column, so any figure on
-   screen can be walked back to a published number (Rule 9). Disable with
-   `licencereclaim.list-prices.seed-on-startup=false`.
+   flexible-plan rates; migration V14 relabels any row seeded under that label). Since
+   2026-10-10 the file also holds Google's **Flexible** EUR rates, read off the same page by a
+   person with the Annual toggle off, and `sku_price.plan` (migration V20) says which plan each
+   row is for. A `FLEXIBLE` tenant is priced at the Flexible rows; `ANNUAL_COMMITMENT` and
+   `UNKNOWN` tenants at the annual rows, the lower figure. Every row carries its page, plan and
+   capture date in its `source` column, so any figure on screen can be walked back to a
+   published number (Rule 9). Disable with `licencereclaim.list-prices.seed-on-startup=false`.
 
    **What is still missing, and none of it is a coding task:**
    - **Enterprise and Frontline SKUs have no published per-seat price at all** — Google says
@@ -325,20 +328,21 @@ Items marked closed are kept for the decisions they record, and so their numbers
      (`PUT /api/v1/tenant/currency`), which reprices every kept figure. With no list price in
      that currency, seats show as unpriced until the admin enters rates, and committed spend
      is shown as absent (null), not zero, when nothing could be priced (`RosterStage`).
-   - **These are annual-commitment rates; no flexible rate is seeded.** Flexible costs more
-     per seat (in Google's USD prices, Starter is $8.40 flexible vs $7.00 annual), so for a
-     `FLEXIBLE` tenant **these rows understate the real cost and saving**. That is the safe
-     direction, and the dashboard, PDF report and change email say so per plan
-     (`SavingsLabels.listPriceNote` / `listPriceNote` in `lib/copy.ts`). Google's flexible EUR
-     figures are rendered by JavaScript and were not machine-readable; a person must read them
-     off the page and add them as their own rows. Never scale these up by a guessed factor. The
-     admin's per-SKU override (Settings → `ADMIN_DECLARED`) takes precedence and is the right
-     fix; the product tags everything from this table `LIST_PRICE_ESTIMATE` precisely because
-     of gaps like this one.
+   - **A tenant that has not declared its plan is priced at the annual rate.** If it is on
+     Flexible, that understates its cost and saving — the safe direction — and the dashboard,
+     PDF report and change email say so (`SavingsLabels.listPriceNote` / `listPriceNote` in
+     `lib/copy.ts`). A Flexible tenant on a SKU with no Flexible row is unpriced, never shown
+     the annual figure as its own. The admin's per-SKU override (Settings → `ADMIN_DECLARED`)
+     takes precedence over either plan's rate.
+   - **Every Flexible row needs an annual twin.** A release from before V20 reads every row
+     whatever its plan and takes the latest `effective_from`, then the greatest `source`. So each
+     Flexible row needs an annual row with the same SKU, currency and date whose `source` sorts
+     after it, or that release would price annual tenants at the Flexible rate during a deploy
+     or after a rollback. `ListPriceSeeder` refuses to start otherwise; the CSV header explains.
    - **Google reprices.** Re-capture and add a row with a later `effective_from` rather than
      editing one in place, so a historical scan still explains the figure it showed.
 
-   **Before launch, someone with commercial knowledge should check these three numbers against
+   **Before launch, someone with commercial knowledge should check these six numbers against
    a real Google invoice.** They were researched, not invented — but a published list price and
    what a given customer actually pays are different things, and only the second one makes the
    savings figure true for that customer.

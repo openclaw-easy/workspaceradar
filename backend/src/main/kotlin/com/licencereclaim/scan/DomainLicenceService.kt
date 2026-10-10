@@ -35,7 +35,7 @@ class DomainLicenceService(
 
     fun licences(tenant: Tenant): List<DomainLicence> {
         // The same resolution as PricingEngine: the most recent effective price, ties by source.
-        val list = prices.listPrices(tenant.currency, calendar.today())
+        val list = prices.listPrices(tenant.currency, tenant.planType, calendar.today())
             .groupBy { it.skuId }
             .mapValues { (_, ps) -> ps.maxWith(compareBy({ it.effectiveFrom }, { it.source })).monthlyPrice }
         val declared = prices.overrides(tenant.id).mapValues { it.value.monthlyPrice }
@@ -51,7 +51,7 @@ class DomainLicenceService(
 
     /** Every SKU's price for this tenant: the declared rate, else the list price, else unpriced. */
     fun skuPrices(tenant: Tenant): (String) -> Pair<Long?, PriceProvenance> {
-        val list = prices.listPrices(tenant.currency, calendar.today())
+        val list = prices.listPrices(tenant.currency, tenant.planType, calendar.today())
             .groupBy { it.skuId }
             .mapValues { (_, ps) -> ps.maxWith(compareBy({ it.effectiveFrom }, { it.source })).monthlyPrice.minorUnits }
         val declared = prices.overrides(tenant.id).filterValues { it.monthlyPrice.currency == tenant.currency }

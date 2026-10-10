@@ -59,7 +59,7 @@ class AiSeatStage(
         )
 
         val overrides = prices.overrides(tenant.id)
-        val listPrices = prices.listPrices(tenant.currency, today)
+        val listPrices = prices.listPrices(tenant.currency, tenant.planType, today)
         val seats = judgements.map { j ->
             val priced = pricing.price(j.seatId, j.skuId, tenant.currency, overrides, listPrices, today)
             AiSeatRecord(

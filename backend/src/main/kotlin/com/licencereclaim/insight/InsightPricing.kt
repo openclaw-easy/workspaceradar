@@ -25,7 +25,7 @@ class InsightPricing(
         if (seatIds.isEmpty()) return emptyMap()
         val asOf = calendar.today()
         val overrides = prices.overrides(tenant.id)
-        val listPrices = prices.listPrices(tenant.currency, asOf)
+        val listPrices = prices.listPrices(tenant.currency, tenant.planType, asOf)
         return results.seatLicenceSkus(tenant.id, jobId)
             .filterKeys { it in seatIds }
             .mapValues { (seatId, skus) -> skus.map { engine.price(seatId, it, tenant.currency, overrides, listPrices, asOf) } }

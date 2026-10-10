@@ -23,17 +23,18 @@ object SavingsLabels {
 
     /**
      * Which plan the list-price estimate is priced at, and which way it errs for this tenant.
-     * The seeded list prices are Google's annual-commitment rates (pricing CSV, confirmed
-     * 2026-10-02). Flexible is billed more per seat, so for a FLEXIBLE tenant an estimate
-     * understates both cost and saving -- the safe direction, and never scaled up by a guess.
+     * Since 2026-10-10 the price table holds both of Google's published rates: a FLEXIBLE tenant
+     * is priced at the Flexible one and an ANNUAL_COMMITMENT tenant at the annual one, so for
+     * both the estimate matches the declared plan. An UNKNOWN tenant is priced at the annual
+     * rate, the lower one: if it is in fact on Flexible, the estimate understates cost and
+     * saving -- the safe direction -- and declaring the plan fixes it.
      * Mirrors `listPriceNote` in `frontend/src/lib/copy.ts` word for word.
      */
     fun listPriceNote(planType: PlanType): String = when (planType) {
         PlanType.ANNUAL_COMMITMENT ->
             "Estimates use Google's annual-commitment list price, which matches the plan you declared."
         PlanType.FLEXIBLE ->
-            "Estimates use Google's annual-commitment list price. The Flexible plan costs more per seat, " +
-                "so the real amounts are likely higher than shown."
+            "Estimates use Google's Flexible-plan list price, which matches the plan you declared."
         PlanType.UNKNOWN ->
             "Estimates use Google's annual-commitment list price. If you're on the Flexible plan, " +
                 "the real amounts are likely higher than shown."

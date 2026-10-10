@@ -270,6 +270,127 @@ class SettingsTest(
         putCurrency(null, "USD").andExpect { status { isUnauthorized() } }
     }
 
+    // ---- the declared plan picks the list price (2026-10-10) ----
+
+    /** A Flexible list price for every fixture SKU that has an annual one, 1.00 EUR dearer, so the two are told apart. */
+    private fun seedFlexiblePrices() {
+        FixtureDomain.listPrices.forEach { price ->
+            jdbc.sql(
+                """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from, plan)
+                   values (?, ?, ?, 'fixture-flexible', ?, 'FLEXIBLE')""",
+            ).params(price.skuId, price.monthlyPrice.currency.name, price.monthlyPrice.minorUnits + 100, price.effectiveFrom).update()
+        }
+    }
+
+    private fun putPlan(tenantId: UUID, plan: String, renewal: String? = null) = mockMvc.put("/api/v1/tenant/plan") {
+        signedIn(tenantId)
+        contentType = MediaType.APPLICATION_JSON
+        content = """{"planType":"$plan","renewalDate":${renewal?.let { "\"$it\"" } ?: "null"}}"""
+    }.andExpect { status { isNoContent() } }
+
+    /** What every dormant seat's licence of [skuId] in [jobId] is costed at, and how. */
+    private fun lines(jobId: UUID, skuId: String): Set<Pair<Long?, String>> =
+        jdbc.sql("select monthly_amount_minor, price_provenance from savings_line where scan_job_id = ? and sku_id = ?")
+            .params(jobId, skuId)
+            .query { rs, _ -> (rs.getObject("monthly_amount_minor") as Number?)?.toLong() to rs.getString("price_provenance") }
+            .set()
+
+    private fun listPriceOf(tenantId: UUID, skuId: String): Long = objectMapper.readTree(
+        mockMvc.get("/api/v1/tenant/prices") { signedIn(tenantId) }.andExpect { status { isOk() } }.andReturn().response.contentAsString,
+    )["skus"].single { it["skuId"].asText() == skuId }["listPrice"]["minorUnits"].asLong()
+
+    /**
+     * A Flexible tenant is priced at Google's Flexible list price; annual and undeclared tenants
+     * at the annual one, the lower figure. Like a currency change, a plan change reprices every
+     * kept scan -- stored amounts are frozen at scan time, and every screen describes them by
+     * the tenant's current plan.
+     */
+    @Test
+    fun `declaring the Flexible plan reprices every kept scan at the Flexible list price, and annual or unknown back at the annual one`() {
+        val (tenantId, firstJob) = runFixtureScan("plan-flexible")
+        seedFlexiblePrices()
+        val secondJob = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY).id
+        val jobIds = listOf(firstJob, secondJob)
+        // Undeclared: the annual rate, though Flexible rows now exist.
+        jobIds.forEach { assertThat(lines(it, "1010020027")).containsExactly(1380L to "LIST_PRICE_ESTIMATE") }
+        val annualCommitted = jobs.find(tenantId, secondJob)!!.committedMonthlyMinor!!
+
+        putPlan(tenantId, "FLEXIBLE")
+
+        // 40*1480 + 10*2300 + 3*2630 + 5*1480: FixtureDomain's dormant seats at the Flexible rows.
+        val flexibleTotal = 97_490L
+        jobIds.forEach { jobId ->
+            assertThat(lines(jobId, "1010020027")).containsExactly(1480L to "LIST_PRICE_ESTIMATE")
+            assertThat(savings(tenantId, jobId)["realisableNow"]["minorUnits"].asLong()).isEqualTo(flexibleTotal)
+            assertThat(jobs.find(tenantId, jobId)!!.committedMonthlyMinor).isGreaterThan(annualCommitted)
+        }
+        assertThat(listPriceOf(tenantId, "1010020027")).describedAs("Settings' price table").isEqualTo(1480)
+
+        putPlan(tenantId, "ANNUAL_COMMITMENT", "2027-03-31")
+        jobIds.forEach { jobId ->
+            assertThat(lines(jobId, "1010020027")).containsExactly(1380L to "LIST_PRICE_ESTIMATE")
+            assertThat(savings(tenantId, jobId)["realisableAtRenewal"]["minorUnits"].asLong())
+                .isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+            assertThat(jobs.find(tenantId, jobId)!!.committedMonthlyMinor).isEqualTo(annualCommitted)
+        }
+        assertThat(listPriceOf(tenantId, "1010020027")).isEqualTo(1380)
+
+        putPlan(tenantId, "FLEXIBLE")
+        putPlan(tenantId, "UNKNOWN")
+        jobIds.forEach { jobId ->
+            assertThat(lines(jobId, "1010020027")).describedAs("unknown is never priced at the higher rate")
+                .containsExactly(1380L to "LIST_PRICE_ESTIMATE")
+            assertThat(savings(tenantId, jobId)["realisableNow"]["minorUnits"].asLong())
+                .isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+        }
+    }
+
+    @Test
+    fun `a declared price still wins over the Flexible list price`() {
+        val (tenantId, jobId) = runFixtureScan("plan-override")
+        seedFlexiblePrices()
+        mockMvc.put("/api/v1/tenant/prices/1010020027") {
+            signedIn(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"monthlyPriceMinor":1000,"currency":"EUR"}"""
+        }.andExpect { status { isNoContent() } }
+
+        putPlan(tenantId, "FLEXIBLE")
+
+        assertThat(lines(jobId, "1010020027")).containsExactly(1000L to "ADMIN_DECLARED")
+        assertThat(lines(jobId, "1010020020")).containsExactly(2300L to "LIST_PRICE_ESTIMATE")
+    }
+
+    /** No fallback across plans: an annual figure is never shown to a Flexible tenant as theirs. */
+    @Test
+    fun `a Flexible tenant is unpriced on a SKU with no Flexible list price, never priced at the annual rate`() {
+        val (tenantId, jobId) = runFixtureScan("plan-no-flexible-row")
+
+        putPlan(tenantId, "FLEXIBLE")
+
+        assertThat(lines(jobId, "1010020027")).containsExactly(null to "UNPRICED")
+        assertThat(savings(tenantId, jobId)["byProvenance"].has("LIST_PRICE_ESTIMATE")).isFalse()
+    }
+
+    /**
+     * Only a plan change reprices. A newer annual list price added since the scan is not pulled
+     * into it by an unrelated edit of the renewal date: a scan keeps explaining its own figure.
+     */
+    @Test
+    fun `changing only the renewal date reprices nothing and keeps the plan`() {
+        val (tenantId, jobId) = runFixtureScan("plan-renewal-only")
+        putPlan(tenantId, "ANNUAL_COMMITMENT", "2027-03-31")
+        jdbc.sql(
+            """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
+               values ('1010020027', 'EUR', 9999, 'fixture-later', date '2026-01-01')""",
+        ).update()
+
+        putPlan(tenantId, "ANNUAL_COMMITMENT", "2027-06-30")
+
+        assertThat(lines(jobId, "1010020027")).containsExactly(1380L to "LIST_PRICE_ESTIMATE")
+        assertThat(tenants.find(tenantId)!!.renewalDate).isEqualTo(LocalDate.of(2027, 6, 30))
+    }
+
     // ---- PUT /api/v1/tenant/prices/{skuId} ----
 
     /** B20: an override could be changed but never withdrawn. */

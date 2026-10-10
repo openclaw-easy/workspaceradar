@@ -42,7 +42,7 @@ class EditionFitService(
         val dormant = results.verdicts(tenant.id, jobId).filter { it.state == DormancyState.DORMANT }.map { it.seatId }
         val counted = (dormant + mailboxes.find(tenant, jobId).candidates.map { it.seatId }).toSet()
             .count { seat -> skusBySeat[seat].orEmpty().any { BusinessEdition.ofSku(it) != null } }
-        val list = prices.listPrices(tenant.currency, calendar.today())
+        val list = prices.listPrices(tenant.currency, tenant.planType, calendar.today())
             .groupBy { it.skuId }
             .mapValues { (_, ps) -> ps.maxWith(compareBy({ it.effectiveFrom }, { it.source })).monthlyPrice.minorUnits }
         val declared = prices.overrides(tenant.id).filterValues { it.monthlyPrice.currency == tenant.currency }

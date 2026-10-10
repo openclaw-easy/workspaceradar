@@ -85,7 +85,7 @@ class RosterStage(
         val assignments = match.matched.distinctBy { it.userId.lowercase() to it.skuId }
         results.saveLicences(tenant.id, job.id, seatIdByUser, assignments)
 
-        val listPrices = prices.listPrices(tenant.currency, asOf)
+        val listPrices = prices.listPrices(tenant.currency, tenant.planType, asOf)
         val overrides = prices.overrides(tenant.id)
 
         val pricedLicences = assignments.map { assignment ->

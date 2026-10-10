@@ -20,24 +20,27 @@ import { formatLongDate, todayIsoDate } from "../format/date";
 
 /**
  * The accessible description carried on every `LIST_PRICE_ESTIMATE` figure, as both `title` and
- * `aria-description` -- see `Reconciliation.tsx`'s doc comment for why both are needed. The
- * seeded list prices are Google's annual-commitment rates (pricing CSV, confirmed 2026-10-02).
+ * `aria-description` -- see `Reconciliation.tsx`'s doc comment for why both are needed. It names
+ * no plan: since 2026-10-10 a `FLEXIBLE` tenant is priced at Google's Flexible list price and
+ * every other tenant at the annual-commitment one, and `listPriceNote` says which.
  */
 export const ESTIMATE_SOURCE =
-  "Estimated from Google's published annual-commitment list price for this SKU — not a rate you told us you pay.";
+  "Estimated from Google's published list price for this SKU — not a rate you told us you pay.";
 
 /**
- * Which plan a list-price estimate is priced at, and which way it errs for this tenant. Flexible
- * is billed more per seat than annual, so for a `FLEXIBLE` tenant the estimate is low -- the safe
- * direction; nothing is ever scaled up by a guessed factor. Mirrors the backend's
- * `SavingsLabels.listPriceNote` word for word, so the PDF and the email say what the screen says.
+ * Which plan a list-price estimate is priced at, and which way it errs for this tenant. A
+ * `FLEXIBLE` tenant is priced at Google's Flexible list price and an `ANNUAL_COMMITMENT` one at
+ * the annual price, so both match. An `UNKNOWN` tenant gets the annual price, the lower one, so
+ * if it is on Flexible the estimate is low -- the safe direction; nothing is ever scaled up by a
+ * guessed factor. Mirrors the backend's `SavingsLabels.listPriceNote` word for word, so the PDF
+ * and the email say what the screen says.
  */
 export function listPriceNote(planType: PlanType): string {
   switch (planType) {
     case "ANNUAL_COMMITMENT":
       return "Estimates use Google's annual-commitment list price, which matches the plan you declared.";
     case "FLEXIBLE":
-      return "Estimates use Google's annual-commitment list price. The Flexible plan costs more per seat, so the real amounts are likely higher than shown.";
+      return "Estimates use Google's Flexible-plan list price, which matches the plan you declared.";
     case "UNKNOWN":
       return "Estimates use Google's annual-commitment list price. If you're on the Flexible plan, the real amounts are likely higher than shown.";
   }

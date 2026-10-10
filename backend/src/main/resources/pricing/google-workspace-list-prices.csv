@@ -2,49 +2,48 @@
 #
 # EVERY ROW MUST BE TRACEABLE. No figure belongs here that cannot be pointed at a published
 # Google page; a plausible-looking invented price is worse than no row at all, because the
-# product renders an em dash for a missing price and a confident number for a wrong one.
+# product renders an em dash for a missing price and a confident number for a wrong one. The
+# last column, `source`, is that pointer: page, toggle state, plan, currency, capture date. It is
+# stored as is and is part of sku_price's primary key, so never edit a shipped row's source.
 #
-# CONFIRMED 2026-10-02: these three figures (6.80 / 13.60 / 21.10) are Google's ANNUAL-
-# commitment rates, not the Flexible ones. Re-checked on 2026-10-02 against
-# https://workspace.google.com/intl/en_ie/pricing.html (and /intl/de/pricing.html): the page as
-# served has the "Annual (Save 16% with one-year commitment)" toggle on and shows exactly these
-# figures. An earlier version of this header called them flexible-plan rates; that was wrong.
+# TWO PLANS, BOTH READ OFF THE SAME PAGE: https://workspace.google.com/intl/en_ie/pricing.html
+#   - ANNUAL: the "Annual (Save 16% with one-year commitment)" toggle ON. 6.80 / 13.60 / 21.10.
+#     First captured 2026-09-23 (from /pricing.html), confirmed as the annual column on
+#     2026-10-02, and re-confirmed by a person on 2026-10-10 (the 2026-10-10 annual rows).
+#   - FLEXIBLE: the same toggle OFF, read by a person on 2026-10-10 (the toggle is rendered by
+#     JavaScript, so no machine read is possible). 8.10 / 16.20 / 25.30.
+#   A tenant that declared FLEXIBLE is priced at the FLEXIBLE rows; every other tenant
+#   (ANNUAL_COMMITMENT, and UNKNOWN too) at the ANNUAL rows, the lower and conservative figure.
+#   A SKU with no FLEXIBLE row is UNPRICED for a Flexible tenant -- never priced at the annual
+#   rate, and never at the annual rate scaled up by a guessed factor.
 #
-# STILL OPEN: Google's flexible EUR rates. The Flexible toggle is rendered by JavaScript and
-# could not be read by machine, so no flexible row exists. A person must read the Flexible
-# figures off that page and add them as their own rows with their own provenance -- never by
-# scaling these up by a guessed factor, and never by editing these rows in place.
-#
-# THE LAST COLUMN IS THE PLAN, AND TODAY IT CAN ONLY BE ANNUAL. The sku_price table has no plan
-# column: every row in it is read as an annual-commitment rate, under the seeder's one annual
-# source label, and priced against every tenant whatever its plan. So ListPriceSeeder refuses
-# any row whose plan is not ANNUAL, and the app will not start with one. Adding FLEXIBLE rows
-# first needs a plan column on sku_price and a pricing engine that picks by the tenant's plan.
+# EVERY FLEXIBLE ROW NEEDS AN ANNUAL TWIN THAT SORTS AFTER IT. A release from before migration
+# V20 does not know the plan column: it reads every row and, per SKU, takes the latest
+# effective_from with ties broken by the greatest source. So a FLEXIBLE row must always have an
+# ANNUAL row with the same sku_id, currency and effective_from whose source compares greater, or
+# that release would price annual tenants at the Flexible rate. That is why the 2026-10-10
+# annual rows exist (same amounts, re-confirmed that day), and why both 2026-10-10 sources record
+# the page's toggle state: "annual-toggle-on" sorts after "annual-toggle-off". ListPriceSeeder
+# refuses to start without such a twin.
 #
 # What these prices ARE:
-#   - Google's published STANDARD list price, in EUR, for the ANNUAL-COMMITMENT plan, per user
-#     per month.
-#   - First captured from https://workspace.google.com/pricing.html on 2026-09-23 (that is the
-#     effective_from below); confirmed as the annual-commitment column on 2026-10-02 from
-#     https://workspace.google.com/intl/en_ie/pricing.html, which is what the seeder's source
-#     tag records.
+#   - Google's published STANDARD list price, in EUR, per user per month, for the plan named.
 #   - Already inclusive of the Jan 2025 Gemini bundling -- that rise is in today's published
 #     figure, so do NOT add the ~+$2/seat adjustment mentioned in CLAUDE.md on top of these.
 #
 # What these prices are NOT, and every one of these is a reason the product tags them
 # LIST_PRICE_ESTIMATE rather than a measured fact:
-#   - NOT the flexible (monthly, no-commitment) rate. Flexible costs more per seat (in Google's
-#     USD prices Starter is $8.40 flexible vs $7.00 annual, ~20% more), so for a FLEXIBLE tenant
-#     these rows UNDERSTATE the real cost and the real saving. That is the safe direction; the
-#     product says so, and the admin's per-SKU override (Settings -> ADMIN_DECLARED) is the
-#     correct fix and takes precedence.
-#   - NOT promotional. Google was running introductory discounts at capture time; those expire
-#     and are deliberately excluded.
+#   - NOT promotional. The page shows time-limited introductory prices ("20-30% off for 3
+#     months") beside the struck-through standard ones; those expire and are deliberately
+#     excluded. Only the standard (struck-through) figure is recorded.
+#   - NOT the customer's invoice. Discounts, resellers and old contracts differ; the admin's
+#     per-SKU override (Settings -> ADMIN_DECLARED) is the correct fix and takes precedence.
 #   - NOT currency-general. EUR only. Google's pricing page is geo-localised, and a figure
 #     seen in one region does not hold in another. Add other currencies only from that
 #     region's own published page.
 #   - NOT stable. Google reprices; re-capture and add a new row with a later effective_from
 #     rather than editing one in place, so a historical scan still explains its own figure.
+#     A new FLEXIBLE row needs its ANNUAL twin at the same effective_from (see above).
 #
 # Deliberately ABSENT, and they must stay absent until a real published figure exists:
 #   - Enterprise Standard/Plus (1010020026, 1010020020): Google publishes "contact sales", no
@@ -56,7 +55,13 @@
 # SKU ids are the Licensing API's own, from
 # https://developers.google.com/workspace/admin/licensing/v1/how-tos/products
 #
-# sku_id,sku_name,currency,monthly_minor,effective_from,plan
-1010020027,Business Starter,EUR,680,2026-09-23,ANNUAL
-1010020028,Business Standard,EUR,1360,2026-09-23,ANNUAL
-1010020025,Business Plus,EUR,2110,2026-09-23,ANNUAL
+# sku_id,sku_name,currency,monthly_minor,effective_from,plan,source
+1010020027,Business Starter,EUR,680,2026-09-23,ANNUAL,workspace.google.com/intl/en_ie/pricing.html:annual-commitment-standard:EUR:2026-10-02
+1010020028,Business Standard,EUR,1360,2026-09-23,ANNUAL,workspace.google.com/intl/en_ie/pricing.html:annual-commitment-standard:EUR:2026-10-02
+1010020025,Business Plus,EUR,2110,2026-09-23,ANNUAL,workspace.google.com/intl/en_ie/pricing.html:annual-commitment-standard:EUR:2026-10-02
+1010020027,Business Starter,EUR,680,2026-10-10,ANNUAL,workspace.google.com/intl/en_ie/pricing.html:annual-toggle-on:annual-commitment-standard:EUR:2026-10-10
+1010020028,Business Standard,EUR,1360,2026-10-10,ANNUAL,workspace.google.com/intl/en_ie/pricing.html:annual-toggle-on:annual-commitment-standard:EUR:2026-10-10
+1010020025,Business Plus,EUR,2110,2026-10-10,ANNUAL,workspace.google.com/intl/en_ie/pricing.html:annual-toggle-on:annual-commitment-standard:EUR:2026-10-10
+1010020027,Business Starter,EUR,810,2026-10-10,FLEXIBLE,workspace.google.com/intl/en_ie/pricing.html:annual-toggle-off:flexible-standard:EUR:2026-10-10
+1010020028,Business Standard,EUR,1620,2026-10-10,FLEXIBLE,workspace.google.com/intl/en_ie/pricing.html:annual-toggle-off:flexible-standard:EUR:2026-10-10
+1010020025,Business Plus,EUR,2530,2026-10-10,FLEXIBLE,workspace.google.com/intl/en_ie/pricing.html:annual-toggle-off:flexible-standard:EUR:2026-10-10

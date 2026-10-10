@@ -76,7 +76,10 @@ class MonitoringScheduler(
             .mapNotNull { tenantId -> tenants.find(tenantId) }
             // Filtered before the cap: a free tenant stays "due" for ever, so counted against the cap
             // it would take every sweep's places and starve the paid tenants behind it.
-            .filter { tenant -> runCatching { entitlement.isPaid(tenant) }.getOrDefault(false) }
+            .filter { tenant -> runCatching { entitlement.isPaid(tenant) }
+                    .onFailure { log.warn("entitlement check for tenant {} failed; skipping it this sweep", tenant.id, it) }
+                    .getOrDefault(false)
+            }
             .take(maxPerSweep)
             .mapNotNull { tenant -> start(tenant, today) }
             .toList()

@@ -67,4 +67,17 @@ class MonitoringBillingTest : PostgresTestBase() {
         assertThat(started).containsExactlyInAnyOrder(a, b)
         awaitTerminal(a); awaitTerminal(b)
     }
+
+    @Test
+    fun `an entitlement check that throws skips only that tenant`() {
+        val broken = connected("broken", daysAgo = 10)
+        val paid = connected("okpaid", daysAgo = 9)
+        val sweep = MonitoringScheduler(
+            tenants, jobs, orchestrator, MonitoringClientFactory { { FixtureDomain.client } },
+            Duration.ofDays(7), Duration.ofHours(6), 10, Duration.ofDays(90),
+            Entitlement { if (it.id == broken) error("billing down") else it.id == paid },
+        )
+        assertThat(sweep.runDue(now, FixtureDomain.TODAY)).containsExactly(paid)
+        awaitTerminal(paid)
+    }
 }

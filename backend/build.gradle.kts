@@ -64,7 +64,15 @@ dependencies {
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
 }
 
-kotlin { compilerOptions { freeCompilerArgs.add("-Xjsr305=strict") } }
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xjsr305=strict")
+        // Kotlin 2.2+ also puts an annotation on a constructor `val` onto its backing field, so
+        // Spring would inject every `@Value` property twice (once more, by field). Keep Kotlin
+        // 2.0's rule: the annotation stays on the constructor parameter only.
+        freeCompilerArgs.add("-Xannotation-default-target=first-only")
+    }
+}
 
 tasks.withType<Test> {
     useJUnitPlatform()

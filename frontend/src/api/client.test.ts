@@ -59,6 +59,14 @@ describe("fetchJson", () => {
     expect(result).toEqual({ kind: "scanFailed", errorCode: "QUOTA_EXCEEDED", jobId: "abc" });
   });
 
+  it("maps billing's 409 to an error carrying its reason, not to a failed scan", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { reason: "ALREADY_PAID" }));
+
+    const result = await fetchJson("/api/v1/billing/checkout", { method: "POST" });
+
+    expect(result).toEqual({ kind: "error", status: 409, reason: "ALREADY_PAID" });
+  });
+
   it("maps an unmapped status (500) to an error result carrying the status", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
 

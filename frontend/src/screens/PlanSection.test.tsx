@@ -200,19 +200,62 @@ describe("PlanSection", () => {
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
   });
 
-  it("a 409 ALREADY_PAID re-reads the plan instead of spinning, and says it changed", async () => {
-    const refresh = vi.fn(async () => PAID);
-    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "ALREADY_PAID" }));
+  it.each([
+    ["ALREADY_PAID", "This domain already has a paid plan; it is shown above."],
+    ["NO_SCAN_YET", "A plan can be chosen once the first scan has finished."],
+    [
+      "SUBSCRIPTION_NEEDS_ATTENTION",
+      "This domain already has a subscription waiting on a payment. Update the card under Manage subscription rather than buying a second plan.",
+    ],
+  ])("a 409 %s re-reads the plan instead of spinning, and says why", async (reason, copy) => {
+    const refresh = vi.fn(async () => billingDto());
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason }));
     render(
       <BillingContext.Provider value={{ billing: billingDto(), refresh, openPlan: () => {} }}>
         <PlanSection navigate={vi.fn()} />
       </BillingContext.Provider>,
     );
     await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
-    expect(await screen.findByText(/plan has changed since this page loaded/i)).toBeVisible();
+    expect(await screen.findByText(copy)).toBeVisible();
     expect(refresh).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Upgrade" })).toBeEnabled();
   });
+
+  it("a 409 with no reason it knows is the plain retryable error", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "SOMETHING_NEW" }));
+    render(
+      <WithBilling billing={billingDto()}>
+        <PlanSection navigate={vi.fn()} />
+      </WithBilling>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(await screen.findByText("We couldn't open the checkout. Try again in a minute.")).toBeVisible();
+  });
+
+  it("a free domain whose subscription failed to pay can open the subscription page to fix the card", async () => {
+    const navigate = vi.fn();
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { url: "https://billing.stripe.test/p/cus_1" }));
+    render(
+      <WithBilling billing={billingDto({ status: "unpaid", subscribedTier: "SMALL", interval: "MONTH" })}>
+        <PlanSection navigate={navigate} />
+      </WithBilling>,
+    );
+    expect(screen.getByText(/subscription is waiting on a payment/i)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://billing.stripe.test/p/cus_1"));
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/billing/manage");
+  });
+
+  it("a free domain whose subscription has ended can still open the subscription page for its invoices, with no payment warning", () => {
+    render(
+      <WithBilling billing={billingDto({ status: "canceled" })}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeVisible();
+    expect(screen.queryByText(/waiting on a payment/i)).toBeNull();
+  });
+
   it("after a redirect, coming back from Stripe through the back/forward cache re-enables the button", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { url: "https://checkout.stripe.test/cs_1" }));
     render(

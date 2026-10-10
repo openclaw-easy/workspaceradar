@@ -10,7 +10,9 @@
  * cleaned in an effect, so React's StrictMode double render can't lose it.
  *
  * The subscription button says "Manage subscription": Settings allows exactly one removal-worded
- * control (Settings.test.tsx), and cancelling happens on Stripe's page, not here.
+ * control (Settings.test.tsx), and cancelling happens on Stripe's page, not here. A free domain
+ * still gets it whenever a subscription exists (`status` set): an unpaid or incomplete one is fixed
+ * there, and the checkout refuses to sell a second (409 SUBSCRIPTION_NEEDS_ATTENTION).
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -50,6 +52,17 @@ function clearCheckoutParams() {
   const query = params.toString();
   window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
 }
+
+/** Billing's 409 reasons (BillingReasons.kt), each with its own explanation. */
+const REFUSAL_COPY: Record<string, string> = {
+  ALREADY_PAID: "This domain already has a paid plan; it is shown above.",
+  NO_SCAN_YET: "A plan can be chosen once the first scan has finished.",
+  SUBSCRIPTION_NEEDS_ATTENTION:
+    "This domain already has a subscription waiting on a payment. Update the card under Manage subscription rather than buying a second plan.",
+};
+
+/** Stripe statuses of a subscription that exists but is not paid, so its card needs fixing. */
+const NEEDS_PAYMENT = new Set(["unpaid", "incomplete", "paused"]);
 
 export default function PlanSection({
   navigate = (url) => window.location.assign(url),
@@ -111,10 +124,11 @@ export default function PlanSection({
       return;
     }
     setBusy(false);
-    if (result.kind === "scanFailed") {
-      // A 409: the plan changed since this page loaded (already paid, or no scan yet).
+    const refused = result.kind === "error" && result.status === 409 ? REFUSAL_COPY[result.reason ?? ""] : undefined;
+    if (refused) {
+      // The server knows more than this page did: show the plan as it is now, and why.
       await refresh();
-      setError("Your plan has changed since this page loaded; it is shown above.");
+      setError(refused);
       return;
     }
     setError(failure);
@@ -165,6 +179,7 @@ export default function PlanSection({
             onInterval={setBillingInterval}
             busy={busy}
             onUpgrade={upgrade}
+            onManage={manage}
           />
         )}
         {error && (
@@ -188,17 +203,32 @@ function FreePlan({
   onInterval,
   busy,
   onUpgrade,
+  onManage,
 }: {
   billing: BillingDto;
   billingInterval: BillingInterval;
   onInterval: (value: BillingInterval) => void;
   busy: boolean;
   onUpgrade: () => void;
+  onManage: () => void;
 }) {
   const { tier, licensedUsers } = billing;
   return (
     <Stack spacing={2} sx={{ maxWidth: 560 }}>
       <Typography component="p">Free: one full scan every 30 days, with the savings figure and the seat list.</Typography>
+      {billing.status !== null && NEEDS_PAYMENT.has(billing.status) && (
+        <Alert severity="warning" variant="outlined">
+          A subscription is waiting on a payment, so the paid plan isn&apos;t active. The card can be updated under Manage
+          subscription.
+        </Alert>
+      )}
+      {billing.status !== null && (
+        <Box>
+          <Button variant="outlined" onClick={onManage} disabled={busy}>
+            Manage subscription
+          </Button>
+        </Box>
+      )}
       {billing.nextFreeScanAt && (
         <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
           {nextFreeScanText(billing.nextFreeScanAt)}

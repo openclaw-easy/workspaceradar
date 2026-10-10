@@ -126,4 +126,7 @@ object BillingReasons {
     const val FREE_SCAN_USED = "FREE_SCAN_USED"
     const val ALREADY_PAID = "ALREADY_PAID"
     const val NO_SCAN_YET = "NO_SCAN_YET"
+
+    /** A subscription exists but isn't paid (unpaid, incomplete, paused): fix it in the portal, don't buy again. */
+    const val SUBSCRIPTION_NEEDS_ATTENTION = "SUBSCRIPTION_NEEDS_ATTENTION"
 }

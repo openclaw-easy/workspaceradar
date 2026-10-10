@@ -111,6 +111,41 @@ class BillingCheckoutApiTest : BillingTestBase() {
     }
 
     @Test
+    fun `a stored subscription that is live but unpaid sends the admin to fix it, not to buy a second one`() {
+        val (tenant, _) = tenantWithScan("unpaid", licensedUsers = 3)
+        subscribe(tenant.googleCustomerId, status = "unpaid")
+
+        checkout(tenant.id, "MONTH").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value(BillingReasons.SUBSCRIPTION_NEEDS_ATTENTION) }
+        }
+
+        assertThat(stripe.checkoutRequests).isEmpty()
+    }
+
+    @Test
+    fun `an incomplete subscription only Stripe knows about is stored, and also needs attention`() {
+        val (tenant, _) = tenantWithScan("incompleteonly", licensedUsers = 3)
+        accounts.createIfAbsent(tenant.googleCustomerId, "cus_incompleteonly", Instant.now().minusSeconds(60))
+        val sub = stripe.putSubscription("cus_incompleteonly", tenant.googleCustomerId, status = "incomplete")
+
+        checkout(tenant.id, "YEAR").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value(BillingReasons.SUBSCRIPTION_NEEDS_ATTENTION) }
+        }
+
+        assertThat(stripe.checkoutRequests).isEmpty()
+        assertThat(accounts.find(tenant.googleCustomerId)!!.stripeSubscriptionId).isEqualTo(sub.id)
+    }
+
+    @Test
+    fun `a past-due payer is still paid, so already paid`() {
+        val (tenant, _) = tenantWithScan("pastdue", licensedUsers = 3)
+        subscribe(tenant.googleCustomerId, status = "past_due")
+        checkout(tenant.id, "MONTH").andExpect { status { isConflict() }; jsonPath("$.reason") { value(BillingReasons.ALREADY_PAID) } }
+    }
+
+    @Test
     fun `a bad interval is a 400`() {
         val (tenant, _) = tenantWithScan("badinterval", licensedUsers = 3)
         checkout(tenant.id, "WEEK").andExpect { status { isBadRequest() } }

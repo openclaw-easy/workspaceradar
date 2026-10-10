@@ -130,7 +130,7 @@ the primary domain (as the customer's name, so the receipt says which domain it 
 | Endpoint | Auth | Does |
 |---|---|---|
 | `GET /api/v1/billing` | session | `{ enabled, paid, tier, licensedUsers, status, interval, currentPeriodEnd, cancelAtPeriodEnd, nextFreeScanAt, prices }` |
-| `POST /api/v1/billing/checkout` `{ interval: MONTH \| YEAR }` | session | Creates a Checkout Session (`mode=subscription`, `managed_payments[enabled]=true`, the tier's price, `client_reference_id` = Google customer id, success/cancel back to Settings) and returns its URL. 409 if already paid. |
+| `POST /api/v1/billing/checkout` `{ interval: MONTH \| YEAR }` | session | Creates a Checkout Session (`mode=subscription`, `managed_payments[enabled]=true`, the tier's price, `client_reference_id` = Google customer id, success/cancel back to Settings) and returns its URL. 409 `{ reason }`: `ALREADY_PAID` (a paid status), `SUBSCRIPTION_NEEDS_ATTENTION` (a live but unpaid subscription: `unpaid`, `incomplete`, `paused`; Settings shows Manage subscription so the card is fixed in the portal, never a second plan), `NO_SCAN_YET`. |
 | `POST /api/v1/billing/manage` | session | Returns the URL where the payer manages the subscription (§4.6). |
 | `POST /stripe/webhook` | Stripe signature | §4.5 |
 

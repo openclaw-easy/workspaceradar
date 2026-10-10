@@ -9,7 +9,9 @@
  *   - 404 -> `{ kind: "notFound" }`
  *   - 409 -> `{ kind: "scanFailed", errorCode, jobId }` (a `FAILED` job's savings/status read --
  *     see `ApiExceptionHandler.handleScanFailed`, body is `ScanFailedDto` -- or, with
- *     `errorCode: "SCAN_IN_PROGRESS"`, a scan refused because `jobId` is already running)
+ *     `errorCode: "SCAN_IN_PROGRESS"`, a scan refused because `jobId` is already running);
+ *     but a 409 whose body carries billing's `reason` (`BillingReasonDto`) ->
+ *     `{ kind: "error", status: 409, reason }`, so Settings can tell its refusals apart
  *   - 2xx -> `{ kind: "ok", value }`
  *   - 429 -> `{ kind: "error", status: 429, retryAfterSeconds }`, the server's `Retry-After` in
  *     seconds, or null when it sent none it could be read from (`ScanController`'s rate limit)
@@ -41,11 +43,19 @@ export type FetchResult<T> =
   | { kind: "unauthenticated" }
   | { kind: "notFound" }
   | { kind: "scanFailed"; errorCode: string | null; jobId: string | null }
-  | { kind: "error"; status: number; retryAfterSeconds?: number | null; payment?: PaymentRequiredDto };
+  | {
+      kind: "error";
+      status: number;
+      retryAfterSeconds?: number | null;
+      payment?: PaymentRequiredDto;
+      /** Billing's 409 reason (`ALREADY_PAID`, `NO_SCAN_YET`, `SUBSCRIPTION_NEEDS_ATTENTION`). */
+      reason?: string;
+    };
 
-interface ScanFailedBody {
-  errorCode: string | null;
+interface ConflictBody {
+  errorCode?: string | null;
   jobId?: string | null;
+  reason?: unknown;
 }
 
 export async function fetchJson<T>(input: string, init?: RequestInit): Promise<FetchResult<T>> {
@@ -65,8 +75,9 @@ export async function fetchJson<T>(input: string, init?: RequestInit): Promise<F
   }
 
   if (response.status === 409) {
-    const body = await readJsonBody<ScanFailedBody>(response);
+    const body = await readJsonBody<ConflictBody>(response);
     if (!body.ok) return { kind: "error", status: response.status };
+    if (typeof body.value?.reason === "string") return { kind: "error", status: 409, reason: body.value.reason };
     return { kind: "scanFailed", errorCode: body.value?.errorCode ?? null, jobId: body.value?.jobId ?? null };
   }
 

@@ -36,6 +36,8 @@ class BillingController(private val billing: BillingService, private val tenants
         return when (val outcome = billing.startCheckout(tenant, request.interval)) {
             is BillingService.CheckoutOutcome.Redirect -> ResponseEntity.ok(RedirectDto(outcome.url))
             BillingService.CheckoutOutcome.AlreadyPaid -> ResponseEntity.status(409).body(BillingReasonDto(BillingReasons.ALREADY_PAID))
+            BillingService.CheckoutOutcome.NeedsAttention ->
+                ResponseEntity.status(409).body(BillingReasonDto(BillingReasons.SUBSCRIPTION_NEEDS_ATTENTION))
             BillingService.CheckoutOutcome.NoScanYet -> ResponseEntity.status(409).body(BillingReasonDto(BillingReasons.NO_SCAN_YET))
             BillingService.CheckoutOutcome.Unavailable -> ResponseEntity.notFound().build()
         }

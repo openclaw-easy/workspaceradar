@@ -105,6 +105,9 @@ class BillingService(
     sealed interface CheckoutOutcome {
         data class Redirect(val url: String) : CheckoutOutcome
         data object AlreadyPaid : CheckoutOutcome
+
+        /** A live subscription exists but is not paid: 409 [BillingReasons.SUBSCRIPTION_NEEDS_ATTENTION]. */
+        data object NeedsAttention : CheckoutOutcome
         data object NoScanYet : CheckoutOutcome
         data object Unavailable : CheckoutOutcome
     }
@@ -152,7 +155,8 @@ class BillingService(
     /**
      * A Stripe Checkout Session for the tier the latest scan implies (spec §4.4). The stored
      * subscription is re-fetched first: a payer whose webhook was lost is found paid and not sold a
-     * second plan.
+     * second plan. Only a paid status answers [CheckoutOutcome.AlreadyPaid]; a live but unpaid one
+     * answers [CheckoutOutcome.NeedsAttention], and Settings offers the portal to fix the card.
      */
     fun startCheckout(tenant: Tenant, interval: BillingInterval, now: Instant = Instant.now()): CheckoutOutcome {
         if (!active(tenant, now)) return CheckoutOutcome.Unavailable
@@ -161,10 +165,17 @@ class BillingService(
         val users = licensedUsers(tenant.id) ?: return CheckoutOutcome.NoScanYet
         // A customer may already have paid (webhooks lost, tab closed) or have a session open (double
         // click, two tabs): ask Stripe before selling again, or two live subscriptions could bill one customer.
+        // A live subscription that isn't paid (unpaid, incomplete, paused) is fixed in the portal,
+        // where the card can be changed; a second one would bill the customer twice once it is.
         accounts.find(tenant.googleCustomerId)?.let { existing ->
-            gateway.liveSubscriptions(existing.stripeCustomerId).firstOrNull()?.let {
+            val live = gateway.liveSubscriptions(existing.stripeCustomerId)
+            live.firstOrNull { it.status in EntitlementRules.PAID_STATUSES }?.let {
                 store(it, tenant.googleCustomerId)
                 return CheckoutOutcome.AlreadyPaid
+            }
+            live.firstOrNull()?.let {
+                store(it, tenant.googleCustomerId)
+                return CheckoutOutcome.NeedsAttention
             }
             gateway.openCheckoutUrl(existing.stripeCustomerId)?.let { return CheckoutOutcome.Redirect(it) }
         }

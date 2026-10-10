@@ -37,12 +37,11 @@ import java.time.LocalDate
  * Google-side mutation (CLAUDE.md rule 8, "we read; we do not delete" -- `SettingsTest` pins the
  * exact PUT and DELETE mappings, so a new one is a deliberate edit).
  *
- * [updatePlan] needs no follow-up recompute: [SavingsController] reads `tenant.plan_type`
- * fresh on every request rather than from a value frozen into a persisted row, so the plan
- * change is visible immediately. [updatePrice] is the opposite case -- see
- * [SavingsRecomputeService]'s own KDoc for why declaring a price override must trigger a
- * `savings_line` rebuild for the tenant's latest job to actually change what
- * `GET /api/v1/scans/{id}/savings` serves, without a rescan.
+ * [updatePlan] and [updatePrice] both rebuild stored figures: [SavingsController] reads which
+ * figures are realisable from `tenant.plan_type` on every request, but the amounts in
+ * `savings_line` are frozen at scan time, and both the plan (Flexible or annual list price) and
+ * a declared price change them -- see [SavingsRecomputeService]'s own KDoc. Without the rebuild,
+ * `GET /api/v1/scans/{id}/savings` would keep serving the old figure until a rescan.
  */
 @RestController
 class TenantSettingsController(
@@ -67,7 +66,7 @@ class TenantSettingsController(
             }
         }
 
-        tenants.updatePlan(tenantId, body.planType, body.renewalDate)
+        recompute.changePlan(tenantId, body.planType, body.renewalDate)
         return ResponseEntity.noContent().build()
     }
 

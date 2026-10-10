@@ -5,6 +5,38 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-10 (evening): Flexible-plan list prices
+
+A person read Google's Flexible EUR rates off `workspace.google.com/intl/en_ie/pricing.html` with
+the Annual toggle off: Business Starter **8.10**, Standard **16.20**, Plus **25.30** (the standard,
+struck-through prices; the "20–30% off for 3 months" introductory prices are not used). With the
+toggle on, the page still shows 6.80 / 13.60 / 21.10, the annual rates already seeded.
+- **Schema:** migration **V20** adds `sku_price.plan` (`ANNUAL` | `FLEXIBLE`, default `ANNUAL`).
+  Expand-only; the primary key is unchanged, since a Flexible row has its own `source`.
+- **Price file and seeder:** the CSV gained a `source` column (page, toggle state, plan, currency,
+  capture date), the three Flexible rows, and three annual rows re-confirmed on 2026-10-10.
+  `ListPriceSeeder` accepts both plans and refuses a source that does not name the row's plan.
+- **Pricing:** `SkuPriceRepository.listPrices` now takes the tenant's plan: `FLEXIBLE` gets the
+  Flexible rows; `ANNUAL_COMMITMENT` and `UNKNOWN` the annual rows (the lower figure, so a saving
+  is never overstated). No fallback across plans: a Flexible tenant on a SKU with no Flexible row
+  sees it unpriced. Every pricing path goes through it (scan stages, every repricing, Settings'
+  price table, edition fit, unassigned seats, the brief), and an admin override still wins.
+- **Plan change reprices**, like a currency change: `PUT /api/v1/tenant/plan` now goes through
+  `SavingsRecomputeService.changePlan`, which reprices every kept scan when the plan type changes.
+  On the deploy that first seeds the Flexible rows, `FlexibleListPriceRollout` reprices the kept
+  scans of tenants already on `FLEXIBLE`, so their figures match the new note at once.
+- **Rolling-deploy safety:** a release from before V20 reads every row and takes the latest
+  `effective_from`, then the greatest `source`. The Flexible rows would have won that pick (they
+  are dated 2026-10-10). So each one has an annual twin at the same date whose source sorts after
+  it (`annual-toggle-on` > `annual-toggle-off`), and the seeder refuses to start on a Flexible row
+  without one. `ListPriceSeederTest` replays V1's query and the old pick against the seeded table.
+- **Copy:** a Flexible tenant is now told "Estimates use Google's Flexible-plan list price, which
+  matches the plan you declared." instead of "likely higher than shown". The note for an
+  undeclared plan is unchanged and still true. The per-figure tooltip (`ESTIMATE_SOURCE`) no
+  longer names the annual plan.
+- Still open: an invoice check of the six figures; Enterprise/Frontline; currencies but EUR.
+- Verified: backend 1024, frontend 510, both coverage gates green. Not deployed yet.
+
 ## 2026-10-10 (later): the deferred AI-insights minors, closed
 
 The ~23 items deferred by the AI insights Phase 1 reviews (STATUS §4) are done. Five were

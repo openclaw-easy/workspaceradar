@@ -277,7 +277,7 @@ class ReportHtmlTest {
         val t = text(render(facts()))
         assertThat(t).contains("4,180.00*")
         assertThat(t).contains("* Estimated, in whole or in part, from Google's published list price")
-        // The fixture is FLEXIBLE: the annual-commitment list price understates their cost.
+        // The fixture is FLEXIBLE: priced at, and told it is priced at, the Flexible list price.
         assertThat(t).contains(SavingsLabels.listPriceNote(PlanType.FLEXIBLE))
     }
 

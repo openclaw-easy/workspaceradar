@@ -54,6 +54,11 @@ class TenantRepository(private val jdbc: JdbcClient) {
         ).params(planType.name, renewalDate, tenantId).update()
     }
 
+    /** Every tenant that declared [planType]. */
+    fun idsOnPlan(planType: PlanType): List<UUID> =
+        jdbc.sql("select id from tenant where plan_type = ? order by id")
+            .param(planType.name).query(UUID::class.java).list()
+
     private fun map(rs: java.sql.ResultSet, @Suppress("UNUSED_PARAMETER") rowNum: Int) = Tenant(
         id = rs.getObject("id", UUID::class.java),
         googleCustomerId = rs.getString("google_customer_id"),

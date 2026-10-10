@@ -9,8 +9,8 @@ import {
   scanLimitNotice,
 } from "./copy";
 
-// The seeded list prices are Google's annual-commitment rates (pricing CSV, confirmed 2026-10-02).
-// These strings must match the backend's SavingsLabels.listPriceNote word for word.
+// Since 2026-10-10 a FLEXIBLE tenant is priced at Google's Flexible list price, everyone else at
+// the annual-commitment one (pricing CSV). These strings must match the backend's SavingsLabels.listPriceNote word for word.
 describe("listPriceNote", () => {
   it("tells an annual tenant the estimate matches their plan, with no overstatement warning", () => {
     expect(listPriceNote("ANNUAL_COMMITMENT")).toBe(
@@ -18,10 +18,11 @@ describe("listPriceNote", () => {
     );
   });
 
-  it("tells a flexible tenant the estimate is low, because flexible costs more per seat", () => {
+  it("tells a flexible tenant the estimate uses the Flexible price and matches their plan, with no understatement warning", () => {
     expect(listPriceNote("FLEXIBLE")).toBe(
-      "Estimates use Google's annual-commitment list price. The Flexible plan costs more per seat, so the real amounts are likely higher than shown.",
+      "Estimates use Google's Flexible-plan list price, which matches the plan you declared.",
     );
+    expect(listPriceNote("FLEXIBLE")).not.toMatch(/higher than shown|annual-commitment/);
   });
 
   it("tells an undeclared plan which list price was used, and what Flexible would mean", () => {
@@ -30,11 +31,12 @@ describe("listPriceNote", () => {
     );
   });
 
-  it("never says a list price overstates, and the per-figure description names the annual plan", () => {
+  it("never says a list price overstates, and the per-figure description names no plan, since it is either", () => {
     for (const plan of ["ANNUAL_COMMITMENT", "FLEXIBLE", "UNKNOWN"] as const) {
       expect(listPriceNote(plan)).not.toMatch(/overstate/i);
     }
-    expect(ESTIMATE_SOURCE).toContain("annual-commitment list price");
+    expect(ESTIMATE_SOURCE).toContain("published list price");
+    expect(ESTIMATE_SOURCE).not.toMatch(/annual|flexible/i);
   });
 });
 

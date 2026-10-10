@@ -4,6 +4,7 @@ import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
+import com.licencereclaim.savings.PlanType
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.Assertions.catchThrowable
@@ -74,8 +75,8 @@ class ScanRepositoriesTest(
                values ('sku', 'EUR', 1600, 'source-b', date '2025-01-01'),
                       ('sku', 'EUR', 1500, 'source-a', date '2025-01-01')""",
         ).update()
-        val first = prices.listPrices(Currency.EUR, LocalDate.of(2026, 9, 22))
-        val again = prices.listPrices(Currency.EUR, LocalDate.of(2026, 9, 22))
+        val first = prices.listPrices(Currency.EUR, PlanType.UNKNOWN, LocalDate.of(2026, 9, 22))
+        val again = prices.listPrices(Currency.EUR, PlanType.UNKNOWN, LocalDate.of(2026, 9, 22))
         assertThat(first.map { it.source }).isEqualTo(again.map { it.source })
         assertThat(first.map { it.source }).isSorted()
     }

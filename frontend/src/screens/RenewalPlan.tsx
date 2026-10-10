@@ -43,7 +43,7 @@ export interface RenewalPlanProps {
   onDeclarePlan?: () => void;
 }
 
-/** Shown under a list-price total. This screen is annual-only, and the seeded list prices are
+/** Shown under a list-price total. This screen is annual-only, and an annual tenant is priced at
  *  Google's annual-commitment rates, so the note says they match the plan rather than warning. */
 const LIST_PRICE_ON_ANNUAL_NOTE = `${listPriceNote("ANNUAL_COMMITMENT")} Enter what you pay in Settings for an exact figure.`;
 

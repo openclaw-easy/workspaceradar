@@ -2,8 +2,10 @@ package com.licencereclaim.persistence
 
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
+import com.licencereclaim.pricing.ListPricePlan
 import com.licencereclaim.pricing.PriceOverride
 import com.licencereclaim.pricing.SkuPrice
+import com.licencereclaim.savings.PlanType
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.time.LocalDate
@@ -17,17 +19,27 @@ import java.util.UUID
 class SkuPriceRepository(private val jdbc: JdbcClient) {
 
     /**
+     * The list prices that apply to a tenant on [planType], in [currency], as of [asOf].
+     *
+     * **Which plan's rows** ([pricePlanFor]): a tenant that declared FLEXIBLE gets Google's
+     * Flexible rows; every other tenant -- ANNUAL_COMMITMENT, and UNKNOWN too -- gets the annual
+     * rows, the lower figure, so a saving is never overstated for a tenant whose plan we do not
+     * know. There is no fallback across plans: a SKU with no Flexible row is UNPRICED for a
+     * Flexible tenant (an em dash, its own counted category), never an annual figure presented
+     * as theirs. Every caller -- the scan stages, every repricing, Settings, edition fit, the
+     * brief -- comes through here, so none of them can price a tenant at the other plan's rate.
+     *
      * Deterministic order (see Review Focus 5): without `order by effective_from, source` the
      * resolved price would depend on Postgres's row order and the headline figure would stop
      * being reproducible between runs.
      */
-    fun listPrices(currency: Currency, asOf: LocalDate): List<SkuPrice> =
+    fun listPrices(currency: Currency, planType: PlanType, asOf: LocalDate): List<SkuPrice> =
         jdbc.sql(
-            """select sku_id, currency, monthly_list_price_minor, source, effective_from
+            """select sku_id, currency, monthly_list_price_minor, source, effective_from, plan
                from sku_price
-               where currency = ? and effective_from <= ?
+               where currency = ? and plan = ? and effective_from <= ?
                order by effective_from, source""",
-        ).params(currency.name, asOf).query { rs, _ ->
+        ).params(currency.name, pricePlanFor(planType).name, asOf).query { rs, _ ->
             SkuPrice(
                 skuId = rs.getString("sku_id"),
                 monthlyPrice = Money(
@@ -36,6 +48,7 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                 ),
                 source = rs.getString("source"),
                 effectiveFrom = rs.getDate("effective_from").toLocalDate(),
+                plan = ListPricePlan.valueOf(rs.getString("plan")),
             )
         }.list()
 
@@ -149,6 +162,13 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                    or exists (select 1 from ai_seat where tenant_id = ? and sku_id = ?)""",
         ).params(skuId, tenantId, skuId, tenantId, skuId).query(Boolean::class.java).single()
 }
+
+/**
+ * The list-price plan a tenant is priced at: Flexible rows only for a tenant that declared
+ * FLEXIBLE; annual rows for everyone else, UNKNOWN included -- the lower, conservative figure.
+ */
+fun pricePlanFor(planType: PlanType): ListPricePlan =
+    if (planType == PlanType.FLEXIBLE) ListPricePlan.FLEXIBLE else ListPricePlan.ANNUAL
 
 /** A SKU the domain holds, as Settings lists it. */
 data class DomainSku(val skuId: String, val skuName: String, val seatCount: Int)

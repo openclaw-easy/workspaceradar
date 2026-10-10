@@ -85,7 +85,7 @@ class DormancyStage(
             planType = tenant.planType,
             renewalDate = tenant.renewalDate,
             overrides = prices.overrides(tenant.id),
-            listPrices = prices.listPrices(tenant.currency, today),
+            listPrices = prices.listPrices(tenant.currency, tenant.planType, today),
         )
 
         // Nothing below this line runs unless calculate() returns normally. A

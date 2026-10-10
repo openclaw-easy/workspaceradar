@@ -111,7 +111,7 @@ class HistoryApiTest : ApiTestBase() {
     /** "Savings banked": the releases as money saved, qualified by the declared plan. */
     @Test
     fun `released licences are banked from today on a flexible plan`() {
-        seedPrices()
+        seedPrices(alsoFlexible = true)
         val tenant = tenants.create("C-hist-banked-flex", "hist-banked-flex.test")
         tenants.updatePlan(tenant.id, com.licencereclaim.savings.PlanType.FLEXIBLE, null)
         scan(tenant.id, FixtureDomain.client)

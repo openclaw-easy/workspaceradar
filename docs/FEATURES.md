@@ -96,7 +96,8 @@ did not (tests that could not fail; one rule worded two ways on two screens, now
 [`decisions/2026-09-23-batch3-rulings.md`](decisions/2026-09-23-batch3-rulings.md).
 
 The four gaps carried out of Batch 3 are all closed: list prices are seeded (`ListPriceSeeder`,
-three Business SKUs in EUR at annual-commitment rates — CLAUDE.md §9 has what is still open), a
+three Business SKUs in EUR at annual-commitment and, since 2026-10-10, Flexible rates, picked by
+the tenant's declared plan — CLAUDE.md §9 has what is still open), a
 recent scan is reused within `scan.reuse-window` instead of rescanning on every load, the backend
 serves the built frontend, and evidence is per seat (`63926c0`).
 
@@ -177,8 +178,8 @@ price) at more of the Workspace bill.
   Dashboard.
 - **Deliberate limits:** never shown to a non-annual tenant, never without a renewal date (it asks
   for one). Its total *is* `SavingsEngine.realisableAtRenewal`, so no figure appears that is not
-  already in the savings envelope. Seeded prices are annual-commitment rates, so on this
-  annual-only plan the estimate matches the plan; the CSV says which list price it used.
+  already in the savings envelope. An annual tenant is priced at the annual-commitment rates, so
+  on this annual-only plan the estimate matches the plan; the CSV says which list price it used.
 
 ### 4. Security hygiene
 

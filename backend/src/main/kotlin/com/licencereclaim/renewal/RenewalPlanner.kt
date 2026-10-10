@@ -50,7 +50,7 @@ data class RenewalPlan(
      *  re-added here, so the plan cannot show a figure the dashboard does not. */
     val atRenewalTotal: Money?,
     val seats: List<RenewalSeat>,
-    /** At least one price is Google's list price. The seeded list prices are Google's
+    /** At least one price is Google's list price. An annual tenant is priced at Google's
      *  annual-commitment rates, so on this (annual-only) plan the estimate matches the plan the
      *  admin declared; it is still an estimate, not their invoice, and the UI says so. */
     val listPriceOnAnnualPlan: Boolean,

@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-10 (backend audit fixes) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-10-10 (Flexible-plan list prices) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`, the only branch)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -43,10 +43,14 @@ This file is the **current state**. What happened each day, and why, is in
   old). **No live scan has completed yet.**
 - **Legal pages:** final since 2026-10-05, not lawyer-reviewed (defaults listed in
   `docs/legal/README.md`). Served at `/privacy`, `/terms`, `/support`, `/dpa`, `/impressum`.
-- **Prices:** `sku_price` is seeded for Business Starter, Standard and Plus in EUR, at Google's
-  annual-commitment rates. A Flexible tenant is told the estimate understates its cost.
-  Enterprise, Frontline, AI add-ons and USD/GBP stay unpriced until an admin enters a rate.
-- **Tests (2026-10-10):** backend **1011**, frontend **510**, both green with the 80%
+- **Prices:** `sku_price` is seeded for Business Starter, Standard and Plus in EUR, at both of
+  Google's published rates since 2026-10-10: annual-commitment (6.80 / 13.60 / 21.10) and Flexible
+  (8.10 / 16.20 / 25.30), each row tagged with its plan (`sku_price.plan`, migration V20) and a
+  source naming page, plan and capture date. A Flexible tenant is priced at the Flexible rates;
+  annual and undeclared tenants at the annual ones (the lower figure). Changing the declared plan
+  reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
+  stay unpriced until an admin enters a rate.
+- **Tests (2026-10-10):** backend **1024**, frontend **510**, both green with the 80%
   coverage gates. CI runs the same on every push.
 - **2026-10-10 audit fixes** are merged and **deployed** (`30ba5ec`, CI and the deploy's smoke
   test green; `progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
@@ -75,9 +79,8 @@ This file is the **current state**. What happened each day, and why, is in
 - Confirm ICANN's domain verification email, and keep `LR_TOKEN_KEY` from Secrets Manager in a
   password manager, if not done yet.
 - Accept Google's Cloud data processing terms in the Workspace Admin console.
-- Google's **Flexible-plan EUR prices**, read off the pricing page by a person (the page renders
-  them with JavaScript; never scale the annual ones up by a guess), and the three seeded prices
-  checked against a real invoice.
+- The seeded prices **checked against a real invoice**, annual and Flexible. (Google's Flexible
+  EUR prices were read off the pricing page by a person on 2026-10-10 and are seeded.)
 - A TMview/USPTO trademark search for "WorkspaceRadar".
 - A lawyer's review of the legal pages, and how long contact messages are kept.
 - Whether to turn on AI insights. If yes: zero data retention, then `AI_ENABLED=true`

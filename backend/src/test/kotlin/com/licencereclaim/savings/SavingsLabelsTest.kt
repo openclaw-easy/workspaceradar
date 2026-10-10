@@ -4,9 +4,10 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 /**
- * The seeded list prices are Google's annual-commitment rates (confirmed 2026-10-02), so the
- * note says which plan an estimate is priced at and which way it errs for this tenant. It must
- * never again say the list price overstates an annual plan, and never scale a figure up.
+ * Since 2026-10-10 a FLEXIBLE tenant is priced at Google's Flexible list price and every other
+ * tenant at the annual-commitment one, so the note says which plan an estimate is priced at and
+ * which way it errs for this tenant. It must never say the list price overstates, never scale a
+ * figure up, and never again tell a Flexible tenant its figure is low when it is not.
  */
 class SavingsLabelsTest {
 
@@ -17,12 +18,11 @@ class SavingsLabelsTest {
     }
 
     @Test
-    fun `a flexible tenant is told the estimate is low, because flexible costs more per seat`() {
+    fun `a flexible tenant is told the estimate uses the Flexible price and matches their plan`() {
         assertThat(SavingsLabels.listPriceNote(PlanType.FLEXIBLE))
-            .isEqualTo(
-                "Estimates use Google's annual-commitment list price. The Flexible plan costs more per seat, " +
-                    "so the real amounts are likely higher than shown.",
-            )
+            .isEqualTo("Estimates use Google's Flexible-plan list price, which matches the plan you declared.")
+            .doesNotContain("higher than shown")
+            .doesNotContain("annual-commitment")
     }
 
     @Test

@@ -62,16 +62,24 @@ abstract class ApiTestBase : PostgresTestBase() {
     @Autowired protected lateinit var seats: SeatRepository
     @Autowired protected lateinit var results: ScanResultRepository
 
-    protected fun seedPrices() {
-        FixtureDomain.listPrices.forEach { price ->
-            jdbc.sql(
-                """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from)
-                   values (?, ?, ?, ?, ?)
-                   on conflict (sku_id, currency, effective_from, source) do nothing""",
-            ).params(
-                price.skuId, price.monthlyPrice.currency.name, price.monthlyPrice.minorUnits,
-                price.source, price.effectiveFrom,
-            ).update()
+    /**
+     * FixtureDomain's list prices, as annual rows. [alsoFlexible] adds the same amounts as
+     * Flexible rows, for a test about a Flexible tenant that is not about the plan's rate: a
+     * Flexible tenant is priced only at Flexible rows (SkuPriceRepository.listPrices).
+     */
+    protected fun seedPrices(alsoFlexible: Boolean = false) {
+        val plans = if (alsoFlexible) listOf("ANNUAL", "FLEXIBLE") else listOf("ANNUAL")
+        plans.forEach { plan ->
+            FixtureDomain.listPrices.forEach { price ->
+                jdbc.sql(
+                    """insert into sku_price (sku_id, currency, monthly_list_price_minor, source, effective_from, plan)
+                       values (?, ?, ?, ?, ?, ?)
+                       on conflict (sku_id, currency, effective_from, source) do nothing""",
+                ).params(
+                    price.skuId, price.monthlyPrice.currency.name, price.monthlyPrice.minorUnits,
+                    if (plan == "ANNUAL") price.source else "${price.source}-flexible", price.effectiveFrom, plan,
+                ).update()
+            }
         }
     }
 

@@ -15,7 +15,7 @@
 > `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are final since 2026-10-05 (every placeholder filled, conservative defaults; not lawyer-reviewed, `docs/legal/README.md`). **First live Google OAuth round trip: 2026-10-05**, on the owner's own Workspace domain
 > (connect, directory, licensing and Reports all reached; the scan then stopped correctly on "no usage data",
 > since the domain was one day old). Not done: a completed live scan, and list prices are seeded for only three SKUs in EUR, at Google's
-> annual-commitment rates (confirmed 2026-10-02; no flexible rate seeded yet, §9).
+> annual-commitment and Flexible rates (Flexible read off Google's page and seeded 2026-10-10, §9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
 > listing copy and security page were "drafted in prior work" — **they never existed** and were
 > designed fresh in [the V1 spec](docs/superpowers/specs/2026-09-21-licence-reclamation-design.md).
@@ -204,12 +204,16 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
   to its source page, plan and confirmation date. Current published prices already include the
   Jan 2025 Gemini bundling. **Corrected 2026-10-02:** these were long described as flexible-plan
   rates; re-checking `workspace.google.com/intl/en_ie/pricing.html` showed the Annual toggle on
-  and exactly these figures. Provenance, price file and copy now say annual; an annual tenant's
-  estimate matches its plan, and a `FLEXIBLE` tenant is told the estimate *understates* its cost
-  (flexible is ~20% more per seat in Google's USD prices). **Still open:** Enterprise and
-  Frontline (Google publishes no per-seat price), every currency but EUR, and flexible-plan EUR
-  rates (JS-rendered; a person must read them off the page — never scale annual up by a guess).
-  Someone commercial should check the three numbers against a real invoice before launch.
+  and exactly these figures. **Flexible rates added 2026-10-10:** a person read them off the same
+  page with the Annual toggle off (8.10 / 16.20 / 25.30, the standard struck-through prices, not
+  the time-limited introductory ones) and re-confirmed the annual ones. `sku_price` has a `plan`
+  column (V20); a `FLEXIBLE` tenant is priced at the Flexible rows, `ANNUAL_COMMITMENT` and
+  `UNKNOWN` at the annual rows (the lower figure, so a saving is never overstated), an admin
+  override still wins, and a plan change reprices every kept scan. Every Flexible row needs an
+  annual row at the same date whose `source` sorts after it, so a release from before V20 still
+  picks the annual rate (the seeder refuses to start otherwise). **Still open:** Enterprise and
+  Frontline (Google publishes no per-seat price) and every currency but EUR. Someone commercial
+  should check the six numbers against a real invoice before launch.
   **Currency, 2026-09-30:** admins can now declare USD or GBP as their billing currency
   (Settings). No USD/GBP list price is seeded, so those licences show as unpriced until the
   admin enters their own rates; nothing is ever converted.

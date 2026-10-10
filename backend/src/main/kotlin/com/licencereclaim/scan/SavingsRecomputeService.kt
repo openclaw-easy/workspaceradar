@@ -30,9 +30,10 @@ import java.util.UUID
  * unchanged until the next rescan, breaking the "the savings number is a real number" rule
  * (CLAUDE.md rule 3) the moment a file or screen is left open across an override.
  *
- * `PUT /api/v1/tenant/plan` needs no equivalent call: [com.licencereclaim.api.SavingsController]
- * reads `tenant.plan_type` fresh on every request rather than a value baked into a persisted
- * row, so a plan change is visible immediately with no recompute.
+ * `PUT /api/v1/tenant/plan` reprices too ([changePlan]), since 2026-10-10: which figures are
+ * realisable is still read from `tenant.plan_type` on every request, but the *price* is not --
+ * a FLEXIBLE tenant is priced at Google's Flexible list price and everyone else at the annual
+ * one ([SkuPriceRepository.listPrices]), and stored amounts are frozen at scan time.
  *
  * Which jobs: the tenant's latest finished one (what the screens show) and any scan still in
  * flight. A running scan loaded its prices when it started, so an override declared meanwhile
@@ -121,10 +122,43 @@ class SavingsRecomputeService(
         if (currency == tenant.currency) return null
         tenants.updateCurrency(tenant.id, currency)
         prices.deleteOverridesNotIn(tenant.id, currency)
-        val repriced = tenant.copy(currency = currency)
-        val asOf = calendar.today()
-        jobs.repriceableIds(tenant.id).forEach { recompute(repriced, it, asOf) }
+        repriceAll(tenant.copy(currency = currency), calendar.today())
         return null
+    }
+
+    /**
+     * Declares the tenant's plan and renewal date, and -- when the plan type changes -- reprices
+     * **every kept scan** at the new plan's list price, as [changeCurrency] does for a currency:
+     * stored figures carry no plan of their own, and the dashboard, History and the reports all
+     * describe them by the tenant's current plan, so repricing only the latest scan would leave
+     * older ones priced at the other plan's rate under this plan's note.
+     *
+     * Unlike a currency change it is not refused while a scan runs: the running scan is repriced
+     * here like any other, and [repriceFinishing] re-reads the tenant under this same lock before
+     * the scan is published, so its final figures are at the new plan's price either way -- the
+     * reasoning a price override already relies on ([applyPriceOverride]).
+     */
+    @Transactional
+    fun changePlan(tenantId: UUID, planType: PlanType, renewalDate: LocalDate?) {
+        val tenant = lockedTenant(tenantId)
+        tenants.updatePlan(tenant.id, planType, renewalDate)
+        if (planType == tenant.planType) return
+        repriceAll(tenant.copy(planType = planType), calendar.today())
+    }
+
+    /**
+     * Reprices every kept scan of a tenant at today's list prices for its plan, under the tenant
+     * lock. For when the list prices themselves gained a plan: the first Flexible rows (seeded
+     * 2026-10-10) would otherwise reach a Flexible tenant's figures only at its next scan, while
+     * every screen already said they were Flexible prices ([FlexibleListPriceRollout]).
+     */
+    @Transactional
+    fun repriceAllKept(tenantId: UUID) {
+        repriceAll(lockedTenant(tenantId), calendar.today())
+    }
+
+    private fun repriceAll(tenant: Tenant, asOf: LocalDate) {
+        jobs.repriceableIds(tenant.id).forEach { recompute(tenant, it, asOf) }
     }
 
     /**
@@ -162,7 +196,7 @@ class SavingsRecomputeService(
     fun recompute(tenant: Tenant, jobId: UUID, asOf: LocalDate) {
         val job = jobs.lockForRepricing(tenant.id, jobId) ?: return
         val overrides = prices.overrides(tenant.id)
-        val listPrices = prices.listPrices(tenant.currency, asOf)
+        val listPrices = prices.listPrices(tenant.currency, tenant.planType, asOf)
         fun price(seatId: UUID, skuId: String) =
             pricingEngine.price(seatId, skuId, tenant.currency, overrides, listPrices, asOf)
 

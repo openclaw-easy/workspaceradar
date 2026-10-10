@@ -16,9 +16,9 @@ import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.scan.DomainLicenceService
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
-import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.PriceCurrencyMismatchException
 import com.licencereclaim.scan.SavingsRecomputeService
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
@@ -51,7 +51,6 @@ class TenantSettingsController(
     private val recompute: SavingsRecomputeService,
     private val prices: SkuPriceRepository,
     private val digest: DigestProperties,
-    private val jobs: ScanJobRepository,
     private val licences: DomainLicenceService,
 ) {
 
@@ -77,14 +76,15 @@ class TenantSettingsController(
      * only currency Google's list prices are seeded in; a US or UK admin sets theirs here, and
      * every kept figure is repriced in it ([SavingsRecomputeService.changeCurrency]). With no
      * list price in that currency, licences show as unpriced until the admin enters their rates.
-     * 409 while a scan runs, like a second scan would be.
+     * 409 while a scan runs, like a second scan would be -- decided inside
+     * [SavingsRecomputeService.changeCurrency], under the tenant lock a scan's creation takes,
+     * so a scan starting at the same moment cannot slip between the check and the change.
      */
     @PutMapping("/api/v1/tenant/currency")
     fun updateCurrency(@RequestBody body: CurrencyUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Void> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
-        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
-        jobs.inFlight(tenantId)?.let { throw ScanInProgressException(it.id, it.status) }
-        recompute.changeCurrency(tenant, body.currency)
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        recompute.changeCurrency(tenantId, body.currency)?.let { throw ScanInProgressException(it.id, it.status) }
         return ResponseEntity.noContent().build()
     }
 
@@ -207,7 +207,12 @@ class TenantSettingsController(
         }
 
         val declaredBy = http.adminEmail() ?: credentials.adminEmail(tenantId) ?: "unknown"
-        recompute.applyPriceOverride(tenant, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
+        try {
+            recompute.applyPriceOverride(tenantId, skuId, Money(body.monthlyPriceMinor, body.currency), declaredBy)
+        } catch (e: PriceCurrencyMismatchException) {
+            // The check above, repeated under the tenant lock: the currency changed in between.
+            throw BadRequestException(e.message!!)
+        }
 
         return ResponseEntity.noContent().build()
     }
@@ -221,8 +226,8 @@ class TenantSettingsController(
     @DeleteMapping("/api/v1/tenant/prices/{skuId}")
     fun clearPrice(@PathVariable skuId: String, http: HttpServletRequest): ResponseEntity<Void> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
-        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
-        recompute.clearPriceOverride(tenant, skuId)
+        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        recompute.clearPriceOverride(tenantId, skuId)
         return ResponseEntity.noContent().build()
     }
 

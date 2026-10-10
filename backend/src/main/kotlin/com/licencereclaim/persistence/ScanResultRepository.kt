@@ -32,6 +32,12 @@ import java.util.UUID
 @Repository
 class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
 
+    /**
+     * One row per (seat, SKU), however often the Licensing API listed it (audit 2026-10-10,
+     * finding 7): its pages are read while the data can change, so the same assignment can come
+     * back twice, and a second row would break `seat_licence`'s unique key and fail the scan. A
+     * seat holds a SKU or it does not; the first listing is kept.
+     */
     @Transactional
     fun saveLicences(
         tenantId: UUID,
@@ -44,6 +50,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         val batchArgs = assignments.map { assignment ->
             val seatId = seatIdByUser[assignment.userId]
                 ?: error("no seat for user ${assignment.userId} -- roster must be saved before licences")
+            seatId to assignment
+        }.distinctBy { (seatId, assignment) -> seatId to assignment.skuId }.map { (seatId, assignment) ->
             arrayOf<Any?>(
                 UUID.randomUUID(), tenantId, jobId, seatId,
                 assignment.productId, assignment.skuId, assignment.skuName,
@@ -99,6 +107,16 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 )
             },
         )
+        // Audit 2026-10-10, finding 2: the seat row holds the latest roster's last login --
+        // every later roster stage overwrites it, even one whose scan then fails -- so
+        // LAST_LOGIN_MISLEADING read from it made an older scan's figure drift. Copied in this
+        // same transaction, it is the value this scan's own roster wrote moments earlier: one
+        // scan runs per tenant at a time.
+        jdbc.sql(
+            """update dormancy_verdict dv set last_login_time = s.last_login_time, last_login_captured = true
+               from seat s
+               where s.id = dv.seat_id and s.tenant_id = dv.tenant_id and dv.tenant_id = ? and dv.scan_job_id = ?""",
+        ).params(tenantId, jobId).update()
     }
 
     /**
@@ -107,12 +125,18 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      * (planType != ANNUAL_COMMITMENT), decided once by the caller and applied to every line.
      * Currency is not read off [PricedLicence] -- an UNPRICED line carries no [Money] at all --
      * so it is taken from the tenant's own record instead, which every priced line must agree
-     * with anyway (PricingEngine never returns a price outside the tenant's currency).
+     * with anyway (PricingEngine never returns a price outside the tenant's currency). That
+     * holds because the currency cannot change while the job is in flight, and every repricing
+     * reads the tenant under the same lock ([ScanJobRepository.lockTenant]; audit 2026-10-10,
+     * finding 3).
+     *
+     * One line per (seat, SKU), like [saveLicences] and for the same reason (finding 7).
      */
     @Transactional
-    fun saveSavingsLines(tenantId: UUID, jobId: UUID, lines: List<PricedLicence>, realisableNow: Boolean) {
+    fun saveSavingsLines(tenantId: UUID, jobId: UUID, pricedLines: List<PricedLicence>, realisableNow: Boolean) {
         jdbc.sql("delete from savings_line where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
+        val lines = pricedLines.distinctBy { it.seatId to it.skuId }
         if (lines.isEmpty()) return
         val currency = jdbc.sql("select currency from tenant where id = ?")
             .param(tenantId).query(String::class.java).single().trim()
@@ -185,10 +209,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         // Row-locks the job for the rest of this transaction, so the reaper's mark-and-clear
         // and this save serialise: either the reaper failed the job first and nothing is
         // written here, or this commits first and the reaper's clear removes it with the mark.
-        val inFlight = jdbc.sql("select 1 from scan_job where id = ? and tenant_id = ? and status in (?, ?) for update")
-            .params(jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name)
-            .query(Int::class.java).optional().isPresent
-        if (!inFlight) throw JobNoLongerInFlightException(jobId)
+        jdbc.lockJobInFlight(tenantId, jobId)
         saveActivity(tenantId, jobId, signalsBySeat)
         saveVerdicts(tenantId, jobId, verdicts)
         saveSavingsLines(tenantId, jobId, lines, realisableNow)
@@ -251,13 +272,19 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      * orchestrator's own status transition (`markFinished` throwing after a fully successful
      * save does not -- this is the case this method exists for).
      *
-     * Deliberately scoped to stage 2's tables only -- `seat_licence` and `scan_job`'s roster
-     * figures are stage 1's, and a stage-1-complete, stage-2-failed job legitimately keeps
-     * them: the committed-spend figure they represent was correctly computed, and Rule 8's
-     * "we read; we do not delete" governs Google licences, not our own stale result rows.
+     * Deliberately scoped to stage 2's tables and the optional stages' -- `seat_licence` and
+     * `scan_job`'s roster figures are stage 1's, and a stage-1-complete, stage-2-failed job
+     * legitimately keeps them: the committed-spend figure they represent was correctly computed,
+     * and Rule 8's "we read; we do not delete" governs Google licences, not our own stale result
+     * rows. `scan_evidence` stays too: it is the record of what Google answered, failure or not.
+     * Every optional stage's rows go (audit 2026-10-10, finding 5): forwarding and edition rows
+     * used to survive a FAILED job.
      */
     @Transactional
     fun deleteResults(tenantId: UUID, jobId: UUID) {
+        jdbc.sql("delete from mail_forwarding where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from forwarding_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from edition_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         // The AI seat view is a result of the scan too: a FAILED job must not keep one behind it.
         jdbc.sql("delete from ai_seat where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
@@ -697,12 +724,20 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
          *
          * A job with no snapshot date yields `null` for the date arithmetic; the explicit
          * `is not null` guard keeps that a clean `false` rather than a three-valued `null`.
+         *
+         * The last login is the one this scan's roster read, snapshotted on the verdict
+         * ([saveVerdicts]), not the seat's current value, which later rosters overwrite (audit
+         * 2026-10-10, finding 2). A verdict written before V18 has no snapshot and falls back to
+         * the seat's value, as before.
          */
+        private const val LAST_LOGIN_AT =
+            "(case when dv.last_login_captured then dv.last_login_time else s.last_login_time end)"
+
         const val LAST_LOGIN_MISLEADING = """(dv.state = 'ACTIVE'
                  and dv.last_activity_at is not null
                  and j.usage_snapshot_date is not null
-                 and (s.last_login_time is null
-                      or s.last_login_time < (j.usage_snapshot_date - make_interval(days => dv.threshold_days))))"""
+                 and ($LAST_LOGIN_AT is null
+                      or $LAST_LOGIN_AT < (j.usage_snapshot_date - make_interval(days => dv.threshold_days))))"""
 
         /** SQL twin of [com.licencereclaim.insight.AtRiskProjector]; agreement is tested in SeatApiTest. */
         const val AT_RISK = """(dv.state = 'ACTIVE' and dv.confidence = 'HIGH'
@@ -766,3 +801,18 @@ data class SeatSignalRow(val signalKey: String, val reportDate: LocalDate, val l
 /** The job was reaped or otherwise finished while its pipeline was still running. */
 class JobNoLongerInFlightException(jobId: UUID) :
     RuntimeException("scan $jobId is no longer in flight; its results were not saved")
+
+/**
+ * Row-locks the job for the rest of the caller's transaction, and throws
+ * [JobNoLongerInFlightException] unless it is still QUEUED or ROSTER_READY. Every save of a
+ * scan's results starts with this, so it serialises with the reaper's and the shutdown hook's
+ * mark-and-clear ([com.licencereclaim.scan.ScanFailureWriter]): either the job was failed first
+ * and nothing is written, or the save commits first and the clear removes it with the mark.
+ * Must run inside a transaction; outside one the lock would end with the statement.
+ */
+internal fun JdbcClient.lockJobInFlight(tenantId: UUID, jobId: UUID) {
+    val inFlight = sql("select 1 from scan_job where id = ? and tenant_id = ? and status in (?, ?) for update")
+        .params(jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name)
+        .query(Int::class.java).optional().isPresent
+    if (!inFlight) throw JobNoLongerInFlightException(jobId)
+}

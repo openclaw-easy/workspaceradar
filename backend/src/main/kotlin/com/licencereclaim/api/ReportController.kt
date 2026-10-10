@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
@@ -12,7 +13,6 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
-import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -29,6 +29,7 @@ class ReportController(
     private val tenants: TenantRepository,
     private val loader: ReportFactsLoader,
     private val renderer: PdfRenderer,
+    private val calendar: BusinessCalendar,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/report.pdf")
@@ -38,7 +39,7 @@ class ReportController(
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
 
-        val facts = loader.load(tenant, job, LocalDate.now()) ?: throw ScanInProgressException(job.id, job.status)
+        val facts = loader.load(tenant, job, calendar.today()) ?: throw ScanInProgressException(job.id, job.status)
         val pdf = renderer.render(ReportHtml.render(facts))
 
         val domain = tenant.primaryDomain.lowercase().replace(Regex("[^a-z0-9.-]"), "-")

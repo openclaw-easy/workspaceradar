@@ -34,13 +34,14 @@ class StaleJobReaper(
 
     @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
     fun reapStaleJobs() {
-        val cutoff = Instant.now().minus(STALE_AFTER)
-        val stale = jobs.staleJobs(cutoff)
+        val now = Instant.now()
+        val cutoff = now.minus(STALE_AFTER)
+        val stale = jobs.staleJobs(cutoff, now.minus(QUEUED_STALE_AFTER))
         stale.forEach { job ->
             try {
                 val reaped = failures.failAndClear(
                     job.tenantId, job.id, ERROR_CODE,
-                    "no progress since ${job.id} was created; swept as abandoned",
+                    "no progress since its last stamp; swept as abandoned",
                 )
                 if (reaped) {
                     log.warn("reaped stale scan {} for tenant {} ({}) -- stuck at its last status since before {}", job.id, job.tenantId, ERROR_CODE, cutoff)
@@ -62,6 +63,16 @@ class StaleJobReaper(
          *  minute; a job still QUEUED/ROSTER_READY half an hour after it started is not "slow",
          *  it is abandoned -- the JVM that was running it is gone. */
         val STALE_AFTER: Duration = Duration.ofMinutes(30)
+
+        /**
+         * The bound for a QUEUED job no thread has picked up yet (audit 2026-10-10, finding 1).
+         * Waiting is not abandonment: the monitoring executor runs one scan at a time behind a
+         * queue of up to 50, so a scheduled scan can legitimately wait hours, and reaping it at
+         * [STALE_AFTER] failed it before it ran. A graceful shutdown already fails what its queue
+         * held ([ScanOrchestrator.failUnfinishedScansOnShutdown]); this catches only a job whose
+         * JVM died without one. Six hours is 50 queued scans at seven minutes each.
+         */
+        val QUEUED_STALE_AFTER: Duration = Duration.ofHours(6)
 
         /** Frequent enough that an abandoned job doesn't sit unreaped for long, cheap enough
          *  (an indexed range scan over scan_job) to run this often. */

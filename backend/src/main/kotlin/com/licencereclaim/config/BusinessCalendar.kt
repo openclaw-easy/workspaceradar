@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 /**
  * "Today" for anything compared with a calendar date an admin typed, such as a renewal date
@@ -12,11 +13,26 @@ import java.time.ZoneId
  * yesterday. The product sells to EU admins, so the default zone is Europe/Berlin
  * (`licencereclaim.business-zone` overrides it). Google's own report dates stay in UTC; this
  * is only for dates people choose.
+ *
+ * Every "today" in the app comes from here (audit 2026-10-10, finding 6), never from
+ * `LocalDate.now()`, whose zone is whatever the JVM's default happens to be: [today] for the
+ * admin's day, [reportDay] for the day a scan asks Google about.
  */
 @Component
 class BusinessCalendar(
-    @Value("\${licencereclaim.business-zone:Europe/Berlin}") val zone: ZoneId = ZoneId.of("Europe/Berlin"),
+    @Value("\${licencereclaim.business-zone:Europe/Berlin}") val zone: ZoneId = DEFAULT_ZONE,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     fun today(): LocalDate = LocalDate.now(clock.withZone(zone))
+
+    /**
+     * Today in Google's report calendar, which is UTC: the date a scan samples usage reports
+     * back from and bounds its activity windows with. A Berlin date would be a day ahead between
+     * midnight and 02:00, asking Google for a day that has not happened in its calendar yet.
+     */
+    fun reportDay(): LocalDate = LocalDate.now(clock.withZone(ZoneOffset.UTC))
+
+    companion object {
+        val DEFAULT_ZONE: ZoneId = ZoneId.of("Europe/Berlin")
+    }
 }

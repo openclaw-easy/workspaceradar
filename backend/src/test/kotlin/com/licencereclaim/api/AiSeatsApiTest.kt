@@ -300,8 +300,12 @@ class AiSeatsApiTest : ApiTestBase() {
         val (tenantId, jobId) = scan("rerun", AiClient())
         val tenant = tenants.find(tenantId)!!
         val job = jobs.find(tenantId, jobId)!!
-        // Re-running the stage for the same job must not duplicate rows.
+        // Re-running the stage for the same job must not duplicate rows. The stage only writes
+        // while its job is in flight (audit 2026-10-10, finding 5), so the re-run happens as if
+        // the job were still running, and the job is put back as it finished.
+        jdbc.sql("update scan_job set status = 'ROSTER_READY' where id = ?").param(jobId).update()
         aiSeatStageRerun(tenant, job)
+        jdbc.sql("update scan_job set status = ? where id = ?").params(job.status.name, jobId).update()
         assertThat(aiView(tenantId, jobId)["seatCount"].asInt()).isEqualTo(4)
     }
 

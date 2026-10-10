@@ -4,6 +4,7 @@ import com.licencereclaim.analytics.FunnelAnalytics
 import com.licencereclaim.analytics.FunnelEvent
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.digest.DigestEnqueuer
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleCredentialRejectedException
@@ -99,6 +100,8 @@ class ScanOrchestrator(
     @Value("\${scan.shutdown-grace:PT60S}") private val shutdownGrace: Duration = Duration.ofSeconds(60),
     /** A domain's first scan is the funnel's last step ([recordFirstScan]). */
     private val analytics: FunnelAnalytics = FunnelAnalytics.NONE,
+    /** Where a scan's default date comes from: [BusinessCalendar.reportDay], Google's UTC day. */
+    private val calendar: BusinessCalendar = BusinessCalendar(),
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -113,16 +116,17 @@ class ScanOrchestrator(
         tenantId: UUID,
         thresholdDays: Int,
         client: GoogleWorkspaceClient,
-        // Defaulted to the wall clock, exactly as production wants, and the same idiom
-        // [runNow] and [SavingsRecomputeService] already use. It exists so a caller can pin
-        // the date: without it this was the ONLY path whose sample window could not be fixed,
-        // and a test driving it against a date-pinned fixture passed until the calendar moved
-        // past the fixture's data and then failed every run -- a time bomb, not a flake.
-        today: LocalDate = LocalDate.now(),
+        // Defaulted to the calendar's report day, exactly as production wants, and the same
+        // idiom [runNow] already uses. It exists so a caller can pin the date: without it this
+        // was the ONLY path whose sample window could not be fixed, and a test driving it
+        // against a date-pinned fixture passed until the calendar moved past the fixture's
+        // data and then failed every run -- a time bomb, not a flake.
+        today: LocalDate = calendar.reportDay(),
     ): ScanJob {
         requireValidThreshold(thresholdDays)
-        val tenant = requireTenant(tenantId)
+        requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
+        val tenant = requireTenant(tenantId)
         try {
             submit(executor, tenant, job, client, today)
         } catch (e: RejectedExecutionException) {
@@ -155,11 +159,12 @@ class ScanOrchestrator(
         adminBaseUrl: String? = null,
         licensingBaseUrl: String? = null,
         // Same reason as the other overload's `today`.
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = calendar.reportDay(),
     ): ScanJob {
         requireValidThreshold(thresholdDays)
-        val tenant = requireTenant(tenantId)
+        requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
+        val tenant = requireTenant(tenantId)
         val client = buildHttpClient(restClient, accessToken, customerId, tenant.id, job.id, adminBaseUrl, licensingBaseUrl)
         try {
             submit(executor, tenant, job, client, today)
@@ -190,15 +195,16 @@ class ScanOrchestrator(
         thresholdDays: Int,
         trigger: ScanTrigger,
         clientFor: (ScanJob) -> GoogleWorkspaceClient,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = calendar.reportDay(),
     ): StartOutcome {
         requireValidThreshold(thresholdDays)
-        val tenant = requireTenant(tenantId)
+        requireTenant(tenantId)
         // A running scan can finish between "busy" and "which one": if it has, try once more.
         val job = jobs.createIfIdle(tenantId, thresholdDays, trigger)
             ?: jobs.inFlight(tenantId)?.let { return StartOutcome.Busy(it) }
             ?: jobs.createIfIdle(tenantId, thresholdDays, trigger)
             ?: return StartOutcome.Busy(jobs.inFlight(tenantId) ?: error("tenant $tenantId stayed busy with no scan in flight"))
+        val tenant = requireTenant(tenantId)
         try {
             val client = clientFor(job)
             val pool = if (trigger == ScanTrigger.SCHEDULED) monitoringExecutor else executor
@@ -253,15 +259,23 @@ class ScanOrchestrator(
         tenantId: UUID,
         thresholdDays: Int,
         client: GoogleWorkspaceClient,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = calendar.reportDay(),
     ): ScanJob {
         requireValidThreshold(thresholdDays)
-        val tenant = requireTenant(tenantId)
+        requireTenant(tenantId)
         val job = jobs.create(tenantId, thresholdDays)
+        val tenant = requireTenant(tenantId)
         runPipeline(tenant, job, client, today)
         return jobs.find(tenantId, job.id)!!
     }
 
+    /**
+     * Read before the job exists, so a missing tenant creates no job row; and read again after,
+     * for the pipeline to use (audit 2026-10-10, finding 3). From the moment the job is in flight
+     * a currency change is refused under the tenant lock
+     * ([SavingsRecomputeService.changeCurrency]), so only a read taken after creation is
+     * guaranteed to be the currency the scan's figures are labelled with when it saves them.
+     */
     private fun requireTenant(tenantId: UUID): Tenant =
         tenants.find(tenantId) ?: error("no tenant $tenantId")
 
@@ -351,7 +365,13 @@ class ScanOrchestrator(
                 if (!it) log.warn("scan {} for tenant {} is no longer in flight; stopping before {}", job.id, tenant.id, stage)
             }
 
-        if (!stillInFlight("the roster")) return
+        // The job is "started" only now, when a thread has it (audit 2026-10-10, finding 1):
+        // until this stamp the reaper treats it as waiting, not abandoned, and an admin's scan
+        // may supersede it if it is a scheduled one -- in which case this finds it terminal.
+        if (!jobs.markPickedUp(tenant.id, job.id)) {
+            log.warn("scan {} for tenant {} is no longer in flight; not starting it", job.id, tenant.id)
+            return
+        }
         try {
             // See the class KDoc: an HttpGoogleWorkspaceClient already recorded its own raw
             // evidence (built by buildHttpClient, wired to this exact job) as each HTTP call
@@ -429,8 +449,10 @@ class ScanOrchestrator(
                 ScanStatus.PARTIAL
             }
             // This scan loaded its prices when it started; an override the admin declared since
-            // then must still reach its figures before they are published.
-            recompute.recompute(tenant, job.id, today)
+            // then must still reach its figures before they are published. Under the tenant lock,
+            // with the tenant read again there, so every figure is priced and labelled in one
+            // currency (audit 2026-10-10, finding 3).
+            recompute.repriceFinishing(tenant.id, job.id, today)
             jobs.markFinished(tenant.id, job.id, status, result.snapshotDate)
             // After the scan is final, and outside its failure handling: the enqueuer swallows
             // its own errors, so a digest can never fail or change a finished scan.

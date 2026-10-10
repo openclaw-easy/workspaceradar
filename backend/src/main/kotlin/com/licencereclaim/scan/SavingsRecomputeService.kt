@@ -1,9 +1,11 @@
 package com.licencereclaim.scan
 
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.AiSeatRepository
+import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -41,6 +43,12 @@ import java.util.UUID
  * What: everything priced from `sku_price` and overrides -- the dormant seats' savings lines,
  * the roster's committed monthly spend (shown beside them, so repricing one without the other
  * could show more money idle than the domain spends), and the AI seat view's prices.
+ *
+ * **One currency at a time** (audit 2026-10-10, finding 3). Stored amounts carry the currency
+ * they were priced in only implicitly, so every entry point here takes the per-tenant lock job
+ * creation takes ([ScanJobRepository.lockTenant]) and reads the tenant *under it*, never a
+ * [Tenant] its caller read earlier. Before, a currency change could interleave with a price
+ * override or a scan's start, and EUR minor units were stored or shown as USD.
  */
 @Component
 class SavingsRecomputeService(
@@ -50,6 +58,7 @@ class SavingsRecomputeService(
     private val pricingEngine: PricingEngine,
     private val aiSeats: AiSeatRepository,
     private val tenants: TenantRepository,
+    private val calendar: BusinessCalendar,
 ) {
 
     /**
@@ -64,11 +73,17 @@ class SavingsRecomputeService(
      * inconsistent. Batch 2 already paid down exactly this class of risk for stage 2's own
      * persistence (see [ScanResultRepository.saveScanResults]'s KDoc); the settings path gets
      * the same treatment here.
+     *
+     * The price's currency is checked against the tenant's as read under the lock: a currency
+     * change that landed after the caller's own check would otherwise store an EUR rate on a USD
+     * tenant and reprice its latest scan in EUR under a USD label.
      */
     @Transactional
-    fun applyPriceOverride(tenant: Tenant, skuId: String, price: Money, declaredBy: String, asOf: LocalDate = LocalDate.now()) {
+    fun applyPriceOverride(tenantId: UUID, skuId: String, price: Money, declaredBy: String) {
+        val tenant = lockedTenant(tenantId)
+        if (price.currency != tenant.currency) throw PriceCurrencyMismatchException(price.currency, tenant.currency)
         prices.upsertOverride(tenant.id, skuId, price, declaredBy)
-        recomputeCurrent(tenant, asOf)
+        recomputeCurrent(tenant, calendar.today())
     }
 
     /**
@@ -77,9 +92,10 @@ class SavingsRecomputeService(
      * the recompute ran unlocked, able to interleave with a scan's own repricing.
      */
     @Transactional
-    fun clearPriceOverride(tenant: Tenant, skuId: String, asOf: LocalDate = LocalDate.now()) {
+    fun clearPriceOverride(tenantId: UUID, skuId: String) {
+        val tenant = lockedTenant(tenantId)
         prices.deleteOverride(tenant.id, skuId)
-        recomputeCurrent(tenant, asOf)
+        recomputeCurrent(tenant, calendar.today())
     }
 
     /**
@@ -93,16 +109,41 @@ class SavingsRecomputeService(
      * currency becomes UNPRICED (an em dash), never a converted guess. Declared rates in the old
      * currency no longer apply and are removed.
      *
-     * The caller refuses this while a scan runs: its pipeline read the old currency when it
-     * started and would write figures in it after this returned.
+     * Refused while a scan runs, which is returned so the caller can name it: its pipeline
+     * would write figures in the old currency after this returned. The check is made here,
+     * under the tenant lock, not by the caller beforehand: a scan created between the two would
+     * otherwise slip through. Returns null when the change was made (or was no change).
      */
     @Transactional
-    fun changeCurrency(tenant: Tenant, currency: Currency, asOf: LocalDate = LocalDate.now()) {
-        if (currency == tenant.currency) return
+    fun changeCurrency(tenantId: UUID, currency: Currency): ScanJob? {
+        val tenant = lockedTenant(tenantId)
+        jobs.inFlight(tenantId)?.let { return it }
+        if (currency == tenant.currency) return null
         tenants.updateCurrency(tenant.id, currency)
         prices.deleteOverridesNotIn(tenant.id, currency)
         val repriced = tenant.copy(currency = currency)
+        val asOf = calendar.today()
         jobs.repriceableIds(tenant.id).forEach { recompute(repriced, it, asOf) }
+        return null
+    }
+
+    /**
+     * A scan's last repricing before it is marked finished ([ScanOrchestrator]): the job's own
+     * stages priced with the tenant read when it started, so this re-reads it under the lock and
+     * reprices everything in that one currency -- the same one [ScanResultRepository.saveSavingsLines]
+     * labels the lines with. The job is still in flight afterwards, so no currency change can
+     * land before it finishes.
+     */
+    @Transactional
+    fun repriceFinishing(tenantId: UUID, jobId: UUID, asOf: LocalDate) {
+        recompute(lockedTenant(tenantId), jobId, asOf)
+    }
+
+    // No default arguments read [calendar] on these @Transactional methods: Kotlin evaluates a
+    // default on the Spring proxy, whose fields are null. The day is taken inside the body.
+    private fun lockedTenant(tenantId: UUID): Tenant {
+        jobs.lockTenant(tenantId)
+        return tenants.find(tenantId) ?: error("no tenant $tenantId")
     }
 
     private fun recomputeCurrent(tenant: Tenant, asOf: LocalDate) {
@@ -118,7 +159,7 @@ class SavingsRecomputeService(
      * recomputes -- or a recompute and the pipeline's own save -- cannot interleave.
      */
     @Transactional
-    fun recompute(tenant: Tenant, jobId: UUID, asOf: LocalDate = LocalDate.now()) {
+    fun recompute(tenant: Tenant, jobId: UUID, asOf: LocalDate) {
         val job = jobs.lockForRepricing(tenant.id, jobId) ?: return
         val overrides = prices.overrides(tenant.id)
         val listPrices = prices.listPrices(tenant.currency, asOf)
@@ -127,14 +168,19 @@ class SavingsRecomputeService(
 
         val skusBySeat = results.seatLicenceSkus(tenant.id, job.id)
 
-        // No roster yet means no committed figure to replace; RosterStage will write it.
-        if (job.status != ScanStatus.QUEUED) {
+        // No roster yet means no committed figure to replace; RosterStage will write it. The
+        // seat count is what markRosterReady writes with it, so a job that failed before its
+        // roster finished (some seat_licence rows, no figure) is left without one too.
+        if (job.seatCount != null) {
             val (committed, unpricedSeats) = committedSpend(
                 skusBySeat.flatMap { (seatId, skus) -> skus.map { price(seatId, it) } },
                 tenant.currency,
             )
             jobs.updateCommitted(tenant.id, job.id, committed?.minorUnits, unpricedSeats)
         }
+        // A FAILED job's stage-2 rows were cleared with the failure; the committed figure is all
+        // it kept, and all there is to reprice (audit 2026-10-10, finding 4).
+        if (job.status == ScanStatus.FAILED) return
 
         val dormantSeatIds = results.verdicts(tenant.id, job.id)
             .filter { it.state == DormancyState.DORMANT }
@@ -148,3 +194,7 @@ class SavingsRecomputeService(
         }
     }
 }
+
+/** A declared price in a currency the tenant is not (or, after a concurrent change, no longer) billed in. */
+class PriceCurrencyMismatchException(val declared: Currency, val tenantCurrency: Currency) :
+    RuntimeException("price override currency $declared does not match tenant currency $tenantCurrency")

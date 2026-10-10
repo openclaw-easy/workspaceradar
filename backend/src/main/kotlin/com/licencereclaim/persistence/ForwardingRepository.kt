@@ -21,9 +21,11 @@ data class ForwardingRow(val actorEmail: String, val destinationDomain: String, 
 @Repository
 class ForwardingRepository(private val jdbc: JdbcClient) {
 
-    /** The scan row and every forwarding row in one transaction, replacing anything for this job. */
+    /** The scan row and every forwarding row in one transaction, replacing anything for this job --
+     *  only while the job is in flight, under its row lock (audit 2026-10-10, finding 5). */
     @Transactional
     fun save(tenantId: UUID, jobId: UUID, scan: ForwardingScanRecord, rows: List<ForwardingRow>) {
+        jdbc.lockJobInFlight(tenantId, jobId)
         jdbc.sql("delete from mail_forwarding where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from forwarding_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql(

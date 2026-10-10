@@ -76,7 +76,18 @@ data class ScanJob(
     val trigger: ScanTrigger = ScanTrigger.MANUAL,
     /** Archived users left out of the dormancy judgement (audit B6); null before the roster stage. */
     val archivedSkippedCount: Int? = null,
-)
+    /** When an executor thread picked the job up ([ScanJobRepository.markPickedUp]); null while it
+     *  still waits in a queue, and for jobs from before V18. */
+    val pickedUpAt: Instant? = null,
+) {
+    /**
+     * A scheduled scan still waiting in the monitoring queue: nothing has run for it, so an
+     * admin's own scan takes its place rather than waiting behind it (audit 2026-10-10, finding 1;
+     * see [ScanJobRepository.createIfIdle]).
+     */
+    val waitingScheduled: Boolean
+        get() = trigger == ScanTrigger.SCHEDULED && status == ScanStatus.QUEUED && pickedUpAt == null
+}
 
 /**
  * One row per scan run. Unlike [SeatRepository], a job's id is not deterministic -- every
@@ -104,10 +115,19 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      * returns null. The monitoring sweep starts scans only through this, so it never starts a
      * scan while any other -- scheduled or the admin's -- is running. The check and the insert run under a per-tenant transaction
      * advisory lock: without it, two callers could both see "nothing in flight" and both insert.
+     *
+     * One exception, for an admin's ([ScanTrigger.MANUAL]) scan only: a scheduled scan still
+     * waiting in the monitoring queue ([ScanJob.waitingScheduled]) is failed as [SUPERSEDED]
+     * and the admin's starts instead (audit 2026-10-10, finding 1). That queue runs one scan at a
+     * time, so the admin could otherwise wait behind a whole sweep. Safe because nothing has run
+     * for it: the guarded UPDATEs here and in [markPickedUp] serialise on the row, so either the
+     * thread picked it up first (it is running; the admin gets "busy") or it was superseded first
+     * (the thread finds it terminal and does nothing).
      */
     @Transactional
     fun createIfIdle(tenantId: UUID, thresholdDays: Int, trigger: ScanTrigger): ScanJob? {
         lockTenant(tenantId)
+        if (trigger == ScanTrigger.MANUAL) supersedeWaitingScheduled(tenantId)
         if (inFlight(tenantId) != null) return null
         val id = UUID.randomUUID()
         jdbc.sql(
@@ -117,8 +137,25 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         return find(tenantId, id)!!
     }
 
-    /** Held until the surrounding transaction ends. Keyed on the tenant id folded to 64 bits. */
-    private fun lockTenant(tenantId: UUID) {
+    private fun supersedeWaitingScheduled(tenantId: UUID) {
+        jdbc.sql(
+            """update scan_job set status = ?, error_code = ?, error_detail = ?, finished_at = now()
+               where tenant_id = ? and status = ? and trigger = ? and picked_up_at is null""",
+        ).params(
+            ScanStatus.FAILED.name, SUPERSEDED, "replaced by an admin's scan before it started",
+            tenantId, ScanStatus.QUEUED.name, ScanTrigger.SCHEDULED.name,
+        ).update()
+    }
+
+    /**
+     * The per-tenant lock: held until the surrounding transaction ends, so it must be called
+     * inside one. Keyed on the tenant id folded to 64 bits. Taken by job creation, by every
+     * settings write that reprices figures (currency, price overrides) and by a scan's final
+     * repricing ([com.licencereclaim.scan.SavingsRecomputeService]), so "is a scan in flight?"
+     * and "which currency is the tenant in?" are each answered consistently under it (audit
+     * 2026-10-10, finding 3).
+     */
+    fun lockTenant(tenantId: UUID) {
         jdbc.sql("select pg_advisory_xact_lock(?)")
             .param(tenantId.mostSignificantBits xor tenantId.leastSignificantBits)
             .query { _, _ -> Unit }.list()
@@ -247,17 +284,24 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
     /**
      * Jobs stranded in a non-terminal status ([ScanStatus.QUEUED] or
      * [ScanStatus.ROSTER_READY]) that have made no progress (`last_progress_at`, see
-     * [recordProgress]) since [olderThan] -- see
+     * [recordProgress]) since [olderThan] -- or, for a QUEUED job no thread has picked up yet,
+     * since [queuedBefore]: waiting in a live executor queue is not abandonment (audit
+     * 2026-10-10, finding 1), so it gets a bound only a lost queue could exceed. See
      * [com.licencereclaim.scan.StaleJobReaper], item 9 of the batch-2 fix wave. Every failure
      * path inside [com.licencereclaim.scan.ScanOrchestrator.runPipeline] is guarded, but a
      * JVM restart, a deploy, or a genuinely hung Google call has no code path there to run at
      * all -- this is the sweep that gives such a job a terminal status instead of leaving a
      * caller polling it forever.
      */
-    fun staleJobs(olderThan: Instant): List<ScanJob> =
-        jdbc.sql("$SELECT where status in (?, ?) and last_progress_at < ?")
-            .params(ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name, Timestamp.from(olderThan))
-            .query(::map).list()
+    fun staleJobs(olderThan: Instant, queuedBefore: Instant): List<ScanJob> =
+        jdbc.sql(
+            """$SELECT where status in (?, ?)
+                 and last_progress_at < case when status = ? and picked_up_at is null
+                                             then ?::timestamptz else ?::timestamptz end""",
+        ).params(
+            ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
+            ScanStatus.QUEUED.name, Timestamp.from(queuedBefore), Timestamp.from(olderThan),
+        ).query(::map).list()
 
     /**
      * The most recent job this tenant already has that a new `POST /api/v1/scans` should reuse
@@ -280,6 +324,8 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      *   not make the Reports API's missing days reappear.
      * - **Never [ScanStatus.FAILED].** A retry after a failure must actually retry; reusing a
      *   failure would strand the tenant on it with no way forward but the `force` flag.
+     * - **Never a scheduled scan still waiting in the queue** ([ScanJob.waitingScheduled]): the
+     *   admin would wait behind the whole monitoring queue. [createIfIdle] supersedes it instead.
      *
      * The window bounds both cases, not just the finished one. An in-flight job older than the
      * window is one [com.licencereclaim.scan.StaleJobReaper] is about to mark
@@ -290,6 +336,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         jdbc.sql(
             """$SELECT where tenant_id = ? and threshold_days = ? and started_at >= ?
                  and status in (?, ?, ?, ?)
+                 and not (status = ? and trigger = ? and picked_up_at is null)
                order by started_at desc limit 1""",
         ).params(
             tenantId,
@@ -299,12 +346,18 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             ScanStatus.ROSTER_READY.name,
             ScanStatus.COMPLETE.name,
             ScanStatus.PARTIAL.name,
+            ScanStatus.QUEUED.name,
+            ScanTrigger.SCHEDULED.name,
         ).query(::map).optional().orElse(null)
 
-    /** Every kept scan of this tenant that has figures to reprice: all but the FAILED ones. */
+    /**
+     * Every kept scan of this tenant, for a currency change to reprice. FAILED ones too (audit
+     * 2026-10-10, finding 4): their stage-2 rows are gone, but a scan that failed after its roster
+     * keeps a committed-spend figure, and every reader labels it with the tenant's currency.
+     */
     fun repriceableIds(tenantId: UUID): List<UUID> =
-        jdbc.sql("select id from scan_job where tenant_id = ? and status <> ? order by started_at")
-            .params(tenantId, ScanStatus.FAILED.name)
+        jdbc.sql("select id from scan_job where tenant_id = ? order by started_at")
+            .param(tenantId)
             .query(UUID::class.java)
             .list()
 
@@ -316,6 +369,18 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         ).params(tenantId, ScanTrigger.MANUAL.name, Timestamp.from(since))
             .query { rs, _ -> rs.getTimestamp("started_at").toInstant() }
             .list()
+
+    /**
+     * Stamps the moment an executor thread picked the job up (once) and its progress, and says
+     * whether the job was still in flight. `false` means it was reaped, superseded or otherwise
+     * finished while it waited, so the pipeline must not run. Guarded on status like every
+     * transition here, which is what makes superseding a waiting job safe: see [createIfIdle].
+     */
+    fun markPickedUp(tenantId: UUID, jobId: UUID): Boolean =
+        jdbc.sql(
+            """update scan_job set picked_up_at = coalesce(picked_up_at, now()), last_progress_at = now()
+               where id = ? and tenant_id = ? and status in (?, ?)""",
+        ).params(jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name).update() > 0
 
     /**
      * Test support only -- same shape as [EvidenceRepository.backdate]: ages a job's
@@ -331,14 +396,14 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
 
     /**
      * Row-locks a job for a price recompute, for the rest of the caller's transaction, and
-     * returns it -- or null when it no longer exists or has FAILED (its results are gone, so
-     * there is nothing to reprice). The lock serialises two recomputes of the same job, and a
-     * recompute against the pipeline's own save, so their delete-then-insert of savings lines
-     * can never interleave into duplicates.
+     * returns it -- or null when it no longer exists. A FAILED job is returned too: its results
+     * are gone, but its committed-spend figure is not (see [repriceableIds]). The lock serialises
+     * two recomputes of the same job, and a recompute against the pipeline's own save, so their
+     * delete-then-insert of savings lines can never interleave into duplicates.
      */
     fun lockForRepricing(tenantId: UUID, jobId: UUID): ScanJob? =
-        jdbc.sql("$SELECT where tenant_id = ? and id = ? and status <> ? for update")
-            .params(tenantId, jobId, ScanStatus.FAILED.name)
+        jdbc.sql("$SELECT where tenant_id = ? and id = ? for update")
+            .params(tenantId, jobId)
             .query(::map).optional().orElse(null)
 
     /** Replaces the roster stage's committed figures after a price override re-resolved them. */
@@ -425,6 +490,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         startedAt = rs.getTimestamp("started_at").toInstant(),
         trigger = ScanTrigger.valueOf(rs.getString("trigger")),
         archivedSkippedCount = rs.getInt("archived_skipped_count").let { if (rs.wasNull()) null else it },
+        pickedUpAt = rs.getTimestamp("picked_up_at")?.toInstant(),
     )
 
     /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
@@ -439,11 +505,15 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         return elements.map { it.toLocalDate() }
     }
 
-    private companion object {
-        const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
+    companion object {
+        /** The error code of a scheduled scan an admin's scan replaced before it started. */
+        const val SUPERSEDED = "SCAN_SUPERSEDED"
+
+        private const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
                                      threshold_days, error_code,
                                      seat_count, committed_monthly_minor, unpriced_seat_count,
-                                     sampled_dates, fetched_dates, started_at, trigger, archived_skipped_count
+                                     sampled_dates, fetched_dates, started_at, trigger, archived_skipped_count,
+                                     picked_up_at
                               from scan_job"""
     }
 }

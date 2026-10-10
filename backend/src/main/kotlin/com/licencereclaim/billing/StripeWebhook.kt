@@ -29,14 +29,20 @@ class StripeWebhookHandler(
     private val objectMapper: ObjectMapper,
     private val tx: TransactionTemplate,
 ) {
+    private val log = LoggerFactory.getLogger(StripeWebhookHandler::class.java)
+
     enum class Outcome { PROCESSED, DUPLICATE, IGNORED, BAD_SIGNATURE, MALFORMED }
 
     fun handle(payload: String, signature: String?, now: Instant = Instant.now()): Outcome {
         if (!StripeSignature.isValid(payload, signature, props.stripeWebhookSecret)) return Outcome.BAD_SIGNATURE
-        val event = runCatching { objectMapper.readTree(payload) }.getOrNull() ?: return Outcome.MALFORMED
-        val id = event.path("id").textOrNull()
-        val type = event.path("type").textOrNull()
-        if (id == null || type == null) return Outcome.MALFORMED
+        val event = runCatching { objectMapper.readTree(payload) }.getOrNull()
+        val id = event?.path("id")?.textOrNull()
+        val type = event?.path("type")?.textOrNull()
+        if (id == null || type == null) {
+            // Signed by Stripe yet unusable: a Stripe change worth knowing about. The type only, never the body.
+            log.warn("signed Stripe webhook is not a usable event (type {}); answered 400", type ?: "unreadable")
+            return Outcome.MALFORMED
+        }
         val obj = event.path("data").path("object")
         return tx.execute {
             if (!accounts.recordEvent(id, type, now)) return@execute Outcome.DUPLICATE
@@ -79,8 +85,10 @@ class StripeWebhookController(private val props: BillingProperties, private val 
         val outcome = try {
             handler.handle(String(body ?: ByteArray(0), Charsets.UTF_8), signature)
         } catch (e: Exception) {
-            // The type and where, never the body: Stripe retries for three days.
-            log.error("Stripe webhook failed; Stripe will retry: {} at {}", e.javaClass.simpleName, e.stackTrace.firstOrNull())
+            // The cause's class and message (Stripe's and the database's carry no body or secret),
+            // never the body itself: Stripe retries for three days.
+            val cause = e.cause ?: e
+            log.error("Stripe webhook failed; Stripe will retry: {}: {}", cause.javaClass.name, cause.message)
             return ResponseEntity.internalServerError().build()
         }
         return when (outcome) {

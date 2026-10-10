@@ -1,8 +1,13 @@
 package com.licencereclaim.billing
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.analytics.FunnelEvent
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.post
@@ -131,5 +136,44 @@ class StripeWebhookTest : BillingTestBase() {
     @Test
     fun `a signed body that is not an event is a 400`() {
         deliver("""{"hello":"world"}""").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `a failure is logged with the cause's class and message, never the body or the secret`() {
+        val sub = stripe.putSubscription("cus_logged", "C-logged", status = "active")
+        val payload = subscriptionEvent("evt_logged", "customer.subscription.created", sub.id)
+        stripe.failing = true
+
+        val logged = captureLogs { deliver(payload).andExpect { status { isInternalServerError() } } }
+
+        val error = logged.single { it.level == Level.ERROR }.formattedMessage
+        assertThat(error).contains("java.lang.IllegalStateException", "fake Stripe is unavailable")
+        assertThat(logged.joinToString("\n") { it.formattedMessage }).doesNotContain("evt_logged", secret)
+    }
+
+    @Test
+    fun `a signed body that is not a usable event is warned about, naming its type when it has one`() {
+        val logged = captureLogs {
+            deliver("""{"type":"customer.subscription.updated","data":{}}""").andExpect { status { isBadRequest() } }
+            deliver("not json at all").andExpect { status { isBadRequest() } }
+        }
+
+        val warnings = logged.filter { it.level == Level.WARN }.map { it.formattedMessage }
+        assertThat(warnings).hasSize(2)
+        assertThat(warnings[0]).contains("customer.subscription.updated")
+        assertThat(warnings[1]).contains("unreadable")
+    }
+
+    private fun captureLogs(block: () -> Unit): List<ILoggingEvent> {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val loggers = listOf(StripeWebhookController::class.java, StripeWebhookHandler::class.java)
+            .map { LoggerFactory.getLogger(it) as Logger }
+        loggers.forEach { it.addAppender(appender) }
+        try {
+            block()
+        } finally {
+            loggers.forEach { it.detachAppender(appender) }
+        }
+        return appender.list.toList()
     }
 }

@@ -182,10 +182,32 @@ class HttpAiClientTest {
         assertThat(result.windowStart).isEqualTo(start)
     }
 
+    /**
+     * 2026-10-10 audit: one holder Google cannot find (a 404/400 -- renamed or deleted since the
+     * licence listing) used to make the whole result unread, so every other holder went
+     * unjudged too. Now that one holder is unread and the rest are still read. The rule that
+     * matters is unchanged: the holder whose log could not be read never reads as "no activity".
+     */
     @Test
-    fun `a failure for a later holder makes the whole activity result unread, not partial`() {
-        server.enqueue(json("""{"items":[${activity("a@ex.test", "2026-09-01T10:00:00Z")}]}"""))
+    fun `a holder Google cannot find is unread on their own, the others are still read`() {
+        server.enqueue(json("""{"error":{"code":404}}""", 404))
+        server.enqueue(json("""{"items":[${activity("b@ex.test", "2026-09-01T10:00:00Z")}],"nextPageToken":"p2"}"""))
         server.enqueue(json("""{"error":{"code":400}}""", 400))
+        server.enqueue(json("""{"items":[${activity("c@ex.test", "2026-09-02T10:00:00Z")}]}"""))
+
+        val result = client().getGeminiActivity(start, end, listOf("a@ex.test", "b@ex.test", "c@ex.test"))
+
+        assertThat(result.fetched).isTrue()
+        assertThat(result.unavailableUsers).describedAs("b's later page failed: a partial log is not used")
+            .containsExactlyInAnyOrder("a@ex.test", "b@ex.test")
+        assertThat(result.byUserEmail.keys).containsExactly("c@ex.test")
+    }
+
+    /** A refused permission is the domain's, not one user's: still the whole result unread. */
+    @Test
+    fun `a permission refusal for a later holder still makes the whole activity result unread`() {
+        server.enqueue(json("""{"items":[${activity("a@ex.test", "2026-09-01T10:00:00Z")}]}"""))
+        server.enqueue(json("""{"error":{"code":403}}""", 403))
 
         val result = client().getGeminiActivity(start, end, listOf("a@ex.test", "b@ex.test"))
 

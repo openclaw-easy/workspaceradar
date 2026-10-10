@@ -61,6 +61,10 @@ data class GeminiUserActivity(val eventCount: Int, val lastActivityAt: Instant)
  * Coverage limit, stated wherever this is shown: the source log is Gemini *inside Workspace
  * apps*. Use of products it does not cover (e.g. NotebookLM, the standalone Gemini app) is
  * invisible here, so "no events" means "no Gemini activity in Workspace apps", not "unused".
+ *
+ * [unavailableUsers] (lower-cased emails, 2026-10-10 audit): holders whose own log could not be
+ * read while the rest were. The same honesty rule, per holder: absent from [byUserEmail] means
+ * nothing to them -- never "no activity".
  */
 data class GeminiActivity(
     val byUserEmail: Map<String, GeminiUserActivity>,
@@ -68,6 +72,7 @@ data class GeminiActivity(
     val windowStart: Instant,
     val windowEnd: Instant,
     val unavailableReason: String? = null,
+    val unavailableUsers: Set<String> = emptySet(),
 )
 
 /**
@@ -113,8 +118,7 @@ data class CustomerStorage(
  *
  * Matched on the email case-insensitively, then on the Directory id (an older record, or a
  * test double, may already carry the id). An assignment that matches neither is returned
- * unchanged, so the caller's own "no seat for user" guard still fails the scan loudly rather
- * than a licence being dropped and committed spend silently understated.
+ * unchanged; [matchedToDirectory] is the form that separates those out.
  */
 fun List<LicenceAssignment>.keyedByDirectoryId(users: List<GoogleUser>): List<LicenceAssignment> {
     val idByEmail = users.associate { it.primaryEmail.lowercase() to it.id }
@@ -125,4 +129,19 @@ fun List<LicenceAssignment>.keyedByDirectoryId(users: List<GoogleUser>): List<Li
             ?: return@map assignment
         assignment.copy(userId = id)
     }
+}
+
+/** [matched] re-keyed to Directory ids; [unmatched] as Licensing sent them, naming no Directory user. */
+data class DirectoryMatch(val matched: List<LicenceAssignment>, val unmatched: List<LicenceAssignment>)
+
+/**
+ * [keyedByDirectoryId], split (2026-10-10 audit). Licensing lags Directory after a rename or a
+ * delete, so a licence can name an address no Directory user has any more. Failing the whole scan
+ * over one such licence -- the old behaviour -- left the admin with no figure at all; the caller
+ * now leaves [DirectoryMatch.unmatched] out (never priced, never judged) and records them.
+ */
+fun List<LicenceAssignment>.matchedToDirectory(users: List<GoogleUser>): DirectoryMatch {
+    val ids = users.mapTo(HashSet()) { it.id }
+    val (matched, unmatched) = keyedByDirectoryId(users).zip(this).partition { (keyed, _) -> keyed.userId in ids }
+    return DirectoryMatch(matched.map { it.first }, unmatched.map { it.second })
 }

@@ -37,9 +37,13 @@ class FakeGoogleWorkspaceClient(
 
     override fun listLicenceAssignments(): List<LicenceAssignment> = licences
 
-    override fun hasUsageData(date: LocalDate): Boolean {
+    /** The parameter list each probe asked for, in order. */
+    val probedParameters: MutableList<List<String>> = mutableListOf()
+
+    override fun hasUsageData(date: LocalDate, parameters: List<String>): Boolean {
         requestedDates += date
         probedDates += date
+        probedParameters += parameters
         return date in availableDates && usageByDate[date].orEmpty().isNotEmpty()
     }
 

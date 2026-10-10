@@ -69,6 +69,39 @@ class SignalsApiTest : ApiTestBase() {
         assertThat(why).contains("Last used: ")
     }
 
+    /**
+     * 2026-10-10 audit: a leaver's mailbox keeps receiving mail. That count is kept as evidence
+     * (it is in the trail) but is not use: the seat stays DORMANT and the why does not say
+     * "Gmail" was last used the day a newsletter arrived.
+     */
+    @Test
+    fun `mail received by a dormant seat is in the trail but neither revives it nor reads as Gmail use`() {
+        val dormantIds = FixtureDomain.client.listUsers().filter { it.primaryEmail.startsWith("bs-dormant-") }.mapTo(HashSet()) { it.id }
+        val client = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): com.licencereclaim.google.UsageReport {
+                val base = FixtureDomain.client.getUserUsageReport(date, parameters)
+                return base.copy(rows = base.rows.map { row ->
+                    if (row.userId in dormantIds) row.copy(parameters = row.parameters + ("gmail:num_emails_received" to "12")) else row
+                })
+            }
+        }
+        seedPrices()
+        val tenant = tenants.create("C-signals-received", "signals-received.test")
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        val seatId = seatIdByEmailPrefix(tenant.id, "bs-dormant-")
+
+        val body = objectMapper.readTree(
+            mockMvc.get("/api/v1/seats/$seatId/signals") { signedIn(tenant.id) }
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+
+        assertThat(body["state"].asText()).isEqualTo("DORMANT")
+        val received = body["sampledDates"].flatMap { it["signals"] }.filter { it["signalKey"].asText() == "gmail:num_emails_received" }
+        assertThat(received).describedAs("kept as evidence").isNotEmpty()
+        // The fixture's own (silent) Gmail signals still read "never"; received mail adds no date.
+        assertThat(body["why"].asText()).contains("Gmail never")
+    }
+
     /** B4: the drawer must show the scan the table row came from, not whichever finished last. */
     @Test
     fun `signals and evidence pin to the job the caller names, even after a newer scan`() {

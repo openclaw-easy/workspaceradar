@@ -20,7 +20,8 @@ class DormancyEngine {
         }
 
         val cutoff = snapshotDate.minusDays(thresholdDays.toLong()).atStartOfDay(ZoneOffset.UTC).toInstant()
-        val latest = input.signals.filter { it.lastActiveAt != null }.maxByOrNull { it.lastActiveAt!! }
+        // Only signals that are the person doing something: mail arriving is not (2026-10-10 audit).
+        val latest = input.signals.filter { it.countsAsUse && it.lastActiveAt != null }.maxByOrNull { it.lastActiveAt!! }
         val complete = input.fetchedDates.containsAll(input.sampledDates)
         val sampledConfidence = if (complete) Confidence.HIGH else Confidence.DEGRADED
 

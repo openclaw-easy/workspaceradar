@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.util.UriComponentsBuilder
 import java.io.Serializable
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 
@@ -24,7 +23,7 @@ import java.util.UUID
  * a callback whose `state` doesn't match what this session itself put there is a forged or
  * replayed request, and is rejected before the authorization `code` is ever exchanged (an
  * exchange call is not idempotent from Google's side, so a code must never be spent on an
- * unverified callback). The comparison itself is constant-time ([constantTimeEquals]); there
+ * unverified callback). The comparison itself is constant-time ([PendingConnects.take]); there
  * is no practical timing oracle on a per-session nonce, but the check costs nothing.
  *
  * There is no Spring Security on the classpath, so nothing rotates the session id for us.
@@ -46,7 +45,9 @@ import java.util.UUID
  * or a reloaded callback used to get -- reads as "this product is broken".
  *
  * **PKCE.** [authorize] also stores an S256 code verifier next to `state`, and only that
- * session can complete the exchange (see [GoogleOAuthService.exchange]).
+ * session can complete the exchange (see [GoogleOAuthService.exchange]). Several Connects can be
+ * pending at once, each with its own verifier ([PendingConnects], 2026-10-10 audit), so a
+ * second tab no longer breaks the first.
  *
  * Google can grant a *subset* of [GoogleOAuthService.SCOPES] (a partial consent). Provisioning
  * that anyway would create a tenant that looks connected right up until its first scan hits a
@@ -97,8 +98,10 @@ class OAuthController(
         }
         val state = UUID.randomUUID().toString()
         val verifier = GoogleOAuthService.newCodeVerifier()
-        session.setAttribute(STATE_ATTRIBUTE, state)
-        session.setAttribute(CODE_VERIFIER_ATTRIBUTE, verifier)
+        // Added to, not replaced: Connect open in another tab keeps working (2026-10-10 audit).
+        val pending = (session.getAttribute(PENDING_CONNECTS_ATTRIBUTE) as? PendingConnects) ?: PendingConnects()
+        pending.add(state, verifier, Instant.now())
+        session.setAttribute(PENDING_CONNECTS_ATTRIBUTE, pending)
         response.sendRedirect(oauth.authorizationUrl(state, GoogleOAuthService.codeChallenge(verifier)))
     }
 
@@ -112,12 +115,15 @@ class OAuthController(
     ) {
         // Never creates a session: a callback without one cannot carry a state we issued.
         val session = request.getSession(false)
-        val expectedState = session?.getAttribute(STATE_ATTRIBUTE) as? String
-        val verifier = session?.getAttribute(CODE_VERIFIER_ATTRIBUTE) as? String
+        // Single-use: the matching state, if any, is consumed here whatever happens next; any
+        // other tab's pending state is left for that tab.
+        val pending = session?.getAttribute(PENDING_CONNECTS_ATTRIBUTE) as? PendingConnects
+        val verifier = if (state != null) pending?.take(state, Instant.now()) else null
+        if (pending != null) {
+            if (pending.isEmpty()) session.removeAttribute(PENDING_CONNECTS_ATTRIBUTE) else session.setAttribute(PENDING_CONNECTS_ATTRIBUTE, pending)
+        }
         // Set only by a signed-out authorize: this callback is a new connection, part of the funnel.
         val funnel = session?.getAttribute(FUNNEL_ATTRIBUTE) as? FunnelMark
-        session?.removeAttribute(STATE_ATTRIBUTE)
-        session?.removeAttribute(CODE_VERIFIER_ATTRIBUTE)
         session?.removeAttribute(FUNNEL_ATTRIBUTE)
         val refuseWith = { reason: ConnectError -> refuse(response, reason, funnel) }
 
@@ -128,9 +134,8 @@ class OAuthController(
             return refuseWith(ConnectError.CANCELLED)
         }
 
-        if (session == null || expectedState == null || verifier == null || state == null ||
-            !constantTimeEquals(expectedState, state) || code == null
-        ) {
+        // A verifier is found only for a state this session issued (compared in constant time).
+        if (session == null || verifier == null || code == null) {
             log.warn("OAuth callback rejected: state mismatch or missing authorization code")
             return refuseWith(ConnectError.INVALID_STATE)
         }
@@ -195,12 +200,9 @@ class OAuthController(
     /** In the session from a signed-out authorize to its callback: this connect is part of the funnel. */
     data class FunnelMark(val source: TrafficSource?) : Serializable
 
-    private fun constantTimeEquals(a: String, b: String): Boolean =
-        MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
-
     companion object {
-        const val STATE_ATTRIBUTE = "oauth_state"
-        const val CODE_VERIFIER_ATTRIBUTE = "oauth_code_verifier"
+        /** A [PendingConnects]: each started Connect's state and PKCE verifier. */
+        const val PENDING_CONNECTS_ATTRIBUTE = "oauth_pending_connects"
         const val TENANT_ATTRIBUTE = "tenantId"
         /** The admin who signed in to this session (audit B15): who an override or disconnect is attributed to. */
         const val ADMIN_EMAIL_ATTRIBUTE = "adminEmail"

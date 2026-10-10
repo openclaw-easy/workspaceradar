@@ -10,6 +10,7 @@ import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
 import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
 import com.licencereclaim.google.GoogleCredentialRejectedException
 import com.licencereclaim.google.GoogleCustomerIdResolver
+import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.persistence.CredentialRepository
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -471,16 +472,78 @@ class GoogleOAuthServiceTest {
     /** D3: a refused grant is told apart from Google being down, so monitoring can retry the
      *  second within hours and leave the first alone for a week. */
     @Test
-    fun `a refresh refused with 400 or 401 is a rejected credential, a 5xx is not`() {
+    fun `a refresh refused with invalid_grant is a rejected credential, a 5xx is not`() {
         val tenantId = UUID.randomUUID()
         whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
         server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant"}"""))
-        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized_client"}"""))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid_grant"}"""))
         server.enqueue(MockResponse().setResponseCode(503))
 
         assertThatThrownBy { service().accessToken(tenantId) }.isInstanceOf(GoogleCredentialRejectedException::class.java)
         assertThatThrownBy { service().accessToken(tenantId) }.isInstanceOf(GoogleCredentialRejectedException::class.java)
         assertThatThrownBy { service().accessToken(tenantId) }.isNotInstanceOf(GoogleCredentialRejectedException::class.java)
+    }
+
+    /**
+     * 2026-10-10 audit: `invalid_client` / `unauthorized_client` mean OUR client id or secret is
+     * wrong. Read as a revoked grant, that failed every tenant as AUTH_FAILED -- "reconnect" --
+     * and parked monitoring for a week, over something only the operator can fix. Only
+     * `invalid_grant` is the customer's grant being gone. (This test used to assert the opposite
+     * for `unauthorized_client`; the audit found that behaviour wrong.)
+     */
+    @Test
+    fun `a refresh refused because of our own client configuration is not the customer's rejected grant`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid_client","error_description":"The OAuth client was not found."}"""))
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"unauthorized_client"}"""))
+
+        repeat(2) {
+            assertThatThrownBy { service().accessToken(tenantId) }
+                .isInstanceOf(OAuthClientConfigurationException::class.java)
+                .isNotInstanceOf(GoogleCredentialRejectedException::class.java)
+                .hasMessageNotContaining("not found")
+        }
+    }
+
+    /**
+     * 2026-10-10 audit: a 5xx/429 from the token endpoint during a mid-scan refresh threw a plain
+     * IllegalStateException, which the Google client's retry does not retry -- one blip failed
+     * the whole scan. It is now the same retryable failure a 5xx from Directory is.
+     */
+    @Test
+    fun `a token endpoint 5xx, 429 or network failure is retryable`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setResponseCode(429))
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
+
+        repeat(3) {
+            assertThatThrownBy { service().accessToken(tenantId) }.isInstanceOf(RetryableGoogleException::class.java)
+        }
+    }
+
+    /** End to end with the Google client: the blip is retried inside the same GET's backoff. */
+    @Test
+    fun `a token refresh blip mid-scan is retried by the Google client, not fatal`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenReturn("1//stored-refresh-token")
+        server.enqueue(MockResponse().setResponseCode(502))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody(accessToken = "ya29.after-blip")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"users":[]}"""))
+
+        val google = com.licencereclaim.google.HttpGoogleWorkspaceClient(
+            restClient = RestClient.builder().build(),
+            accessToken = service().accessTokenSource(tenantId),
+            customerId = "C123",
+            adminBaseUrl = server.url("").toString().trimEnd('/'),
+            maxAttempts = 3,
+            baseBackoffMs = 5L,
+        )
+
+        assertThat(google.listUsers()).isEmpty()
+        assertThat(server.requestCount).isEqualTo(3)
     }
 
     @Test

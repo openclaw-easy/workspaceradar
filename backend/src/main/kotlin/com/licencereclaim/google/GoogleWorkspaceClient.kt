@@ -16,8 +16,11 @@ interface GoogleWorkspaceClient {
     /**
      * Whether Google has usage data for [date], from a single one-row page (audit B10). The
      * same rule as [UsageReport.hasData]: a date not landed, empty, or flagged partial is no data.
+     * [parameters] are the ones the scan will then ask for (2026-10-10 audit): Accounts data
+     * lands before Gmail/Drive's, so probing one Accounts parameter said "yes" for a date whose
+     * full report Google then flagged partial.
      */
-    fun hasUsageData(date: LocalDate): Boolean
+    fun hasUsageData(date: LocalDate, parameters: List<String>): Boolean
 
     /** Paid AI add-on assignments. Never throws for a readable-but-refused listing: it reports
      *  `fetched = false` instead, so the core scan is never failed by the AI view. */

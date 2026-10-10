@@ -7,6 +7,7 @@ import com.licencereclaim.config.AsyncConfig
 import com.licencereclaim.digest.DigestEnqueuer
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleCredentialRejectedException
+import com.licencereclaim.google.GooglePermissionDeniedException
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.HttpGoogleWorkspaceClient
 import com.licencereclaim.google.NoUsageDataException
@@ -452,8 +453,11 @@ class ScanOrchestrator(
             // it was thrown, is what diagnosis needs; the same rule as DigestSender's.
             // A refused grant is the one failure only the admin can fix, and monitoring must not
             // retry it within hours (D3), so it gets its own code wherever in the chain it sits.
-            if (generateSequence<Throwable>(e) { it.cause }.any { it is GoogleCredentialRejectedException }) {
-                log.warn("scan {} for tenant {} failed: Google refused the stored credential ({})", job.id, tenant.id, describe(e))
+            // So is a permission lost after connect (a 401/403 on a core read, 2026-10-10 audit),
+            // which used to be SCAN_ERROR: retried for 90 days, the admin never told to reconnect.
+            // Our own OAuth client being refused is NOT this: no reconnect fixes it (SCAN_ERROR, logged at error).
+            if (generateSequence<Throwable>(e) { it.cause }.any { it is GoogleCredentialRejectedException || it is GooglePermissionDeniedException }) {
+                log.warn("scan {} for tenant {} failed: Google refused the stored credential or its permission ({})", job.id, tenant.id, describe(e))
                 failJob(tenant, job, AUTH_FAILED, e.javaClass.simpleName)
             } else {
                 log.error("scan {} for tenant {} failed: {}", job.id, tenant.id, describe(e))

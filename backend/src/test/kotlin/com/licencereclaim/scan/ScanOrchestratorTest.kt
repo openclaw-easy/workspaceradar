@@ -93,6 +93,65 @@ class ScanOrchestratorTest(
         assertThat(jobs.latest(tenant.id)!!.errorCode).isEqualTo("AUTH_FAILED")
     }
 
+    /**
+     * 2026-10-10 audit: a permission lost after connect (a 401/403 from Directory, Licensing or
+     * Reports) failed as SCAN_ERROR -- transient to monitoring, so retried every 6 hours for 90
+     * days while the admin was never told to reconnect. It is the admin's to fix: AUTH_FAILED.
+     */
+    @Test
+    fun `a permission lost after connect fails as AUTH_FAILED, so the admin is told to reconnect`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-perm", "orch-perm.test")
+        val refused = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listLicenceAssignments() =
+                throw com.licencereclaim.google.GooglePermissionDeniedException("Google licensing returned 403 (forbidden)")
+        }
+
+        orchestrator.runNow(tenant.id, 90, refused, FixtureDomain.TODAY)
+
+        assertThat(jobs.latest(tenant.id)!!.errorCode).isEqualTo("AUTH_FAILED")
+    }
+
+    /** 2026-10-10 audit: our own OAuth client misconfigured is the operator's problem, not every tenant's. */
+    @Test
+    fun `our own OAuth client being refused fails as SCAN_ERROR, not AUTH_FAILED`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-client", "orch-client.test")
+        val refused = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers() = throw com.licencereclaim.auth.OAuthClientConfigurationException("invalid_client")
+        }
+
+        orchestrator.runNow(tenant.id, 90, refused, FixtureDomain.TODAY)
+
+        assertThat(jobs.latest(tenant.id)!!.errorCode).isEqualTo("SCAN_ERROR")
+    }
+
+    /**
+     * 2026-10-10 audit: Licensing lags Directory after a rename or delete, so one licence can name
+     * an address no Directory user has. That failed the whole scan. Now the licence is left out
+     * -- never priced, never judged -- recorded as evidence, and the scan completes for the rest.
+     */
+    @Test
+    fun `a licence naming no Directory user is left out and recorded, and the scan completes`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-unmatched", "orch-unmatched.test")
+        val lagging = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listLicenceAssignments() = FixtureDomain.client.listLicenceAssignments() +
+                com.licencereclaim.google.LicenceAssignment("renamed-away@fixture.example", "Google-Apps", "1010020027", "Business Standard")
+        }
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, lagging, FixtureDomain.TODAY)
+
+        assertThat(job.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        assertThat(job.seatCount).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        val licences = jdbc.sql("select count(*) from seat_licence where scan_job_id = ?").param(job.id).query(Int::class.java).single()
+        assertThat(licences).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        val recorded = evidence.all(tenant.id, job.id).filter { it.endpoint == "licenseAssignments.unmatched" }
+        assertThat(recorded).singleElement().satisfies({
+            assertThat(it.responseBody).contains("renamed-away@fixture.example").contains("\"excludedCount\": 1")
+        })
+    }
+
     /** The same pipeline, recording funnel events; the shared bean's analytics is switched off in tests. */
     private fun countingOrchestrator(analytics: com.licencereclaim.analytics.FunnelAnalytics) = ScanOrchestrator(
         tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,

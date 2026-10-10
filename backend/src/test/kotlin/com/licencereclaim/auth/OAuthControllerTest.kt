@@ -13,6 +13,7 @@ import com.licencereclaim.savings.PlanType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -61,10 +62,12 @@ class OAuthControllerTest {
         renewalDate = null,
     )
 
-    /** A session as [OAuthController.authorize] leaves it: a state and a PKCE verifier. */
+    private fun pending(session: jakarta.servlet.http.HttpSession) =
+        session.getAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE) as PendingConnects?
+
+    /** A session as [OAuthController.authorize] leaves it: a state and its PKCE verifier. */
     private fun pendingSession() = MockHttpSession().apply {
-        setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
-        setAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE, "the-verifier")
+        setAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE, PendingConnects().apply { add("the-real-state", "the-verifier", java.time.Instant.now()) })
     }
 
     @Test
@@ -78,8 +81,8 @@ class OAuthControllerTest {
         controller.authorize(request, response)
 
         val session = request.getSession(false)!!
-        val storedState = session.getAttribute(OAuthController.STATE_ATTRIBUTE) as String
-        val verifier = session.getAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE) as String
+        val storedState = pending(session)!!.states.single()
+        val verifier = pending(session)!!.take(storedState, java.time.Instant.now())!!
         assertThat(storedState).isNotBlank()
         assertThat(response.redirectedUrl).contains(storedState)
         assertThat(response.redirectedUrl).contains("code_challenge=${GoogleOAuthService.codeChallenge(verifier)}")
@@ -125,16 +128,55 @@ class OAuthControllerTest {
         assertThat(response.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
     }
 
-    /** PKCE: a state alone is not enough, the verifier must be in the same session. */
+    /** PKCE: a state is only ever accepted together with the verifier this session stored for it. */
     @Test
-    fun `a matching state without the PKCE verifier is refused`() {
-        val session = MockHttpSession().apply { setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state") }
+    fun `a session with no pending connect is refused`() {
+        val session = MockHttpSession()
         val response = MockHttpServletResponse()
 
         controller.callback("the-real-state", "some-code", null, requestWithSession(session), response)
 
         verify(oauth, never()).exchange(any(), any())
         assertThat(response.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
+    }
+
+    /**
+     * 2026-10-10 audit: the session held one state, so opening Connect in a second tab replaced
+     * the first tab's -- and finishing the first tab then failed as an invalid state. Each tab's
+     * state now keeps its own verifier.
+     */
+    @Test
+    fun `with Connect opened in two tabs, finishing the first one still works, with its own verifier`() {
+        whenever(oauth.authorizationUrl(any(), any())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth")
+        val session = MockHttpSession()
+        controller.authorize(requestWithSession(session), MockHttpServletResponse())
+        val (firstState) = pending(session)!!.states
+        controller.authorize(requestWithSession(session), MockHttpServletResponse())
+        assertThat(pending(session)!!.states).hasSize(2)
+        val token = fullyGrantedToken()
+        whenever(oauth.exchange(eq("code-1"), any())).thenReturn(token)
+        whenever(provisioner.provision(token)).thenReturn(tenantFor(token, UUID.randomUUID()))
+        val response = MockHttpServletResponse()
+
+        controller.callback(firstState, "code-1", null, requestWithSession(session), response)
+
+        assertThat(response.redirectedUrl).isEqualTo("/")
+        assertThat(pending(session)!!.states).describedAs("single-use: only the second tab's is left").hasSize(1).doesNotContain(firstState)
+    }
+
+    @Test
+    fun `only the last few Connect attempts are kept, and each expires like the pre-login session`() {
+        val pending = PendingConnects()
+        val t0 = java.time.Instant.parse("2026-10-10T10:00:00Z")
+        (1..7).forEach { pending.add("s$it", "v$it", t0) }
+
+        assertThat(pending.states).containsExactly("s3", "s4", "s5", "s6", "s7")
+        assertThat(pending.take("s1", t0)).isNull()
+        assertThat(pending.take("s7", t0)).isEqualTo("v7")
+        assertThat(pending.take("s7", t0)).describedAs("single-use").isNull()
+        val expired = t0.plusSeconds(OAuthController.PRE_AUTH_SESSION_TIMEOUT_SECONDS + 1L)
+        assertThat(pending.take("s6", expired)).isNull()
+        assertThat(pending.states).isEmpty()
     }
 
     @Test
@@ -234,8 +276,7 @@ class OAuthControllerTest {
         assertThat(session.getAttribute(OAuthController.SIGNED_IN_AT_ATTRIBUTE)).isNotNull()
         assertThat(response.redirectedUrl).isEqualTo("/")
         // The state and verifier are single-use: a replay of the same callback must not find them.
-        assertThat(session.getAttribute(OAuthController.STATE_ATTRIBUTE)).isNull()
-        assertThat(session.getAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE)).isNull()
+        assertThat(pending(session)?.states.orEmpty()).doesNotContain("the-real-state")
     }
 
     /**
@@ -405,8 +446,7 @@ class OAuthControllerTest {
     @Test
     fun `the consent outcome of a counted click is counted with the same source`() {
         val session = signedOutAuthorize("https://workspaceradar.com/?utm_source=perplexity").apply {
-            setAttribute(OAuthController.STATE_ATTRIBUTE, "the-real-state")
-            setAttribute(OAuthController.CODE_VERIFIER_ATTRIBUTE, "the-verifier")
+            setAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE, PendingConnects().apply { add("the-real-state", "the-verifier", java.time.Instant.now()) })
         }
         val token = fullyGrantedToken()
         whenever(oauth.exchange("real-code", "the-verifier")).thenReturn(token)

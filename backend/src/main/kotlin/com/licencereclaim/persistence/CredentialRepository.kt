@@ -3,6 +3,7 @@ package com.licencereclaim.persistence
 import com.licencereclaim.auth.TokenCipher
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 /**
@@ -23,6 +24,28 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
                  granted_scopes = excluded.granted_scopes,
                  updated_at = now()""",
         ).params(tenantId, adminEmail, cipher.encrypt(refreshToken, tenantId), scopes.toTypedArray()).update()
+    }
+
+    /** The grant [replace] displaced: who held it, and its refresh token (to revoke at Google). */
+    data class DisplacedGrant(val adminEmail: String, val refreshToken: String) {
+        override fun toString(): String = "DisplacedGrant(adminEmail=$adminEmail, refreshToken=<redacted>)"
+    }
+
+    /**
+     * [save], returning the grant it replaced -- read and written under a lock on the tenant row,
+     * in one transaction (2026-10-10 audit). Two admins of one domain connecting at once used to
+     * both read the same previous grant, both revoke it, and the first one saved was overwritten
+     * without ever being revoked: an orphaned grant, still authorised at Google. Serialised here,
+     * each caller displaces exactly the grant that was current when it wrote. The caller revokes
+     * it AFTER this returns -- never a Google call while the lock is held.
+     */
+    @Transactional
+    fun replace(tenantId: UUID, adminEmail: String, refreshToken: String, scopes: List<String>): DisplacedGrant? {
+        jdbc.sql("select id from tenant where id = ? for update").param(tenantId).query { _, _ -> Unit }.list()
+        val previousAdmin = adminEmail(tenantId)
+        val previousToken = previousAdmin?.let { refreshToken(tenantId) }
+        save(tenantId, adminEmail, refreshToken, scopes)
+        return if (previousAdmin != null && previousToken != null) DisplacedGrant(previousAdmin, previousToken) else null
     }
 
     fun refreshToken(tenantId: UUID): String? =

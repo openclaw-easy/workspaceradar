@@ -120,10 +120,10 @@ every raw response you look at (item 5): CLAUDE.md Rule 9.
    one request (`ActivitySignalMapper.DEFAULT_SIGNALS`), and one name Google rejects fails the
    whole request with a 400:
    ```
-   accounts:last_login_time        (also the probe, HttpGoogleWorkspaceClient PROBE_PARAMETER)
+   accounts:last_login_time
    gmail:timestamp_last_interaction
    gmail:num_emails_sent
-   gmail:num_emails_received
+   gmail:num_emails_received        (read for the shared-mailbox check; not a dormancy signal since 2026-10-10)
    drive:timestamp_last_active_usage
    drive:num_items_created
    chat:num_28day_conversations_read

@@ -25,9 +25,17 @@ class LicenceKeyingTest {
     }
 
     @Test
-    fun `a holder absent from the roster is left unchanged, so the caller's guard still fails loudly`() {
+    fun `a holder absent from the roster is left unchanged`() {
         assertThat(listOf(licence("gone@example.test")).keyedByDirectoryId(users).single().userId)
             .isEqualTo("gone@example.test")
+    }
+
+    /** 2026-10-10 audit: Licensing lags Directory; the unmatched are separated, not fatal. */
+    @Test
+    fun `matching separates the licences that name no Directory user, as Licensing sent them`() {
+        val match = listOf(licence("Alice@example.test"), licence("gone@example.test"), licence("1002")).matchedToDirectory(users)
+        assertThat(match.matched.map { it.userId }).containsExactly("1001", "1002")
+        assertThat(match.unmatched).containsExactly(licence("gone@example.test"))
     }
 
     @Test

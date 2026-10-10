@@ -10,6 +10,7 @@ import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.insight.AtRiskProjector
 import com.licencereclaim.insight.SeatExplainer
 import com.licencereclaim.insight.SeatExplanationInput
@@ -258,7 +259,9 @@ class SeatController(
             )
         }
 
-        val latestByApp = rows.groupBy { SeatExplainer.appOf(it.signalKey) }
+        // Mail arriving is not the person using Gmail (2026-10-10 audit): in the trail, not in "Last used".
+        val latestByApp = rows.filter { it.signalKey !in ActivitySignalMapper.PASSIVE_SIGNAL_KEYS }
+            .groupBy { SeatExplainer.appOf(it.signalKey) }
             .mapValues { (_, appRows) -> appRows.mapNotNull { it.lastActiveAt }.maxOrNull() }
         val why = SeatExplainer.explain(
             SeatExplanationInput(

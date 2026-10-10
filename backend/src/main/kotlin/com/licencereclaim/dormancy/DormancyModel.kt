@@ -9,11 +9,16 @@ enum class DormancyState { DORMANT, ACTIVE, UNKNOWN }
 enum class Confidence { HIGH, DEGRADED }
 
 /** One activity signal read from one usage report. [lastActiveAt] is null when the report
- *  covered this seat but showed no interaction. */
+ *  covered this seat but showed no interaction.
+ *
+ *  [countsAsUse] false marks a signal that is read and kept as evidence but proves nothing
+ *  about the person: mail *arriving* in a mailbox (2026-10-10 audit). [DormancyEngine] never
+ *  lets such a signal decide a verdict. */
 data class ActivitySignal(
     val signalKey: String,
     val reportDate: LocalDate,
     val lastActiveAt: Instant?,
+    val countsAsUse: Boolean = true,
 )
 
 data class SeatActivityInput(

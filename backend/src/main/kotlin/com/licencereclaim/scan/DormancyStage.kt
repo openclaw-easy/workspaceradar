@@ -71,7 +71,7 @@ class DormancyStage(
     fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate, roster: Roster): ReclamationResult {
         val calculator = ReclamationCalculator(
             client = client,
-            resolver = SnapshotDateResolver(client),
+            resolver = SnapshotDateResolver(client, mapper.parameterNames()),
             mapper = mapper,
             dormancyEngine = dormancyEngine,
             pricingEngine = pricingEngine,

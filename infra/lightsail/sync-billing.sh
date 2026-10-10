@@ -21,9 +21,10 @@ SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST")
 extra=""
 if [[ -n "${BILLING_CHARGES_FROM:-}" ]]; then
   # The shape first, then a real calendar day (no 2026-02-30): the app refuses to start on a bad one.
-  [[ "$BILLING_CHARGES_FROM" =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]$ ]] \
-    && python3 -c 'import datetime, sys; datetime.date.fromisoformat(sys.argv[1])' "$BILLING_CHARGES_FROM" 2>/dev/null \
-    || { echo "BILLING_CHARGES_FROM must be a calendar date, YYYY-MM-DD" >&2; exit 1; }
+  if ! [[ "$BILLING_CHARGES_FROM" =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]$ ]] \
+    || ! python3 -c 'import datetime, sys; datetime.date.fromisoformat(sys.argv[1])' "$BILLING_CHARGES_FROM" 2>/dev/null; then
+    echo "BILLING_CHARGES_FROM must be a calendar date, YYYY-MM-DD" >&2; exit 1
+  fi
   extra+=$'\n'"BILLING_CHARGES_FROM=$BILLING_CHARGES_FROM"
 fi
 if [[ -n "${BILLING_ENABLED:-}" ]]; then

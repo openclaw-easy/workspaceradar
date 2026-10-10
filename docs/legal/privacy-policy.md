@@ -5,13 +5,14 @@ below is traced to docs/DATA-INVENTORY.md, which is traced to the code. If the c
 re-check this file against the inventory before publishing it (Rule 9 applied to legal text).
 Retention text follows docs/decisions/2026-09-27-scan-history-retention.md (decided and built 2026-09-27).
 Hosting, backup, log and cookie facts re-checked 2026-10-05 against infra/lightsail/ (the live setup) and
+Billing (Stripe as merchant of record, the subscription record, the billing funnel events) added for the paid plan; facts from DATA-INVENTORY §2-§4.
 DATA-INVENTORY §2.1 (live since 2026-10-05). Raw-response, log, final-snapshot
 and controller-role text revised 2026-10-02 after the pre-launch audit; see docs/legal/README.md.
 -->
 
 # Privacy Policy
 
-**{{PRODUCT_NAME}}** · Last updated: 5 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 10 October 2026
 
 This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
 domain, what we keep, for how long, and who sees it.
@@ -69,6 +70,7 @@ code makes a changing request to Google.
 | A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect, or until you change the billing currency (prices in the old currency are deleted) |
 | If you use the [contact form](/contact): your name, email address and message | To answer you | **Not stored by the app.** Forwarded by email to our mailbox the moment you send it, and kept there until your request is dealt with, at most 12 months |
 | If you use the contact form: your IP address | To stop abuse: at most 5 messages per address per hour | **Held in memory for at most one hour**, never written to the database or the logs |
+| If your domain has a paid plan: the Stripe customer and subscription ids, the subscription's status, size, billing interval, renewal date and whether it is set to end, keyed by your Google customer id. No name, email address or card details: Stripe collects those itself | To know what you paid for, and to make sure a subscription ends when you disconnect | While the subscription runs, and until 30 days after it has ended if your domain is no longer connected; then deleted automatically. It is kept after you disconnect, so that a subscription still running is ended and never charged again |
 | Database backups, containing all of the above | To recover from a failure | **7 days**, after which they are overwritten (section 5) |
 | Technical logs: internal record ids, error codes, error types and, for some errors, an error message and the code location where it happened. We do not write email addresses or anyone's data to them on purpose. A failed scan is logged with only the error type and where it happened, and our database is set not to include data values in its error messages | To run and fix the service | **30 days** |
 
@@ -87,9 +89,14 @@ keep spam out. Please don't send us employee lists or other personal data about 
 ## 5. Deleting your data
 
 In **Settings → Disconnect this domain**, the app first withdraws its access at Google, then
-deletes everything it holds about your domain, all tables included, in one step. If Google does
+deletes everything it holds about your domain, all tables included, in one step, except the subscription record described below. If Google does
 not confirm the withdrawal, we still delete everything, and we tell you to remove the app's
 access in your Google Admin console yourself.
+
+**A paid plan.** Disconnecting also sets a running subscription to end at the close of the period
+already paid, so you are not charged again. The subscription record in section 4 (no Workspace
+data and no personal data) is kept for that purpose, and deleted automatically 30 days after the
+subscription has ended unless you have connected again.
 
 After 12 months with nobody from your organisation opening the app, we do the same
 automatically. Because we do not collect a contact address, we cannot warn you beforehand.
@@ -111,6 +118,7 @@ taken.
 | Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message | EU, Ireland (eu-west-1) |
 | Google Ireland Limited (Google Workspace, under Google's Cloud Data Processing Addendum) | Our mailbox, where contact-form messages and emails to us arrive and from which we reply | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps from our server, with no personal data; and, only if you accept the cookie banner on the start page, measuring how visitors use that page (see "Visit statistics" below) | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
+| Stripe, through Stripe Managed Payments, as merchant of record (the selling entity is named at checkout and on your receipt) | Selling and billing {{PRODUCT_NAME}} Paid. Stripe collects your payment details and billing email itself; we never see them. We send Stripe only your Google customer id and your domain name | The EU and Stripe's data centres outside it, including the USA (Stripe, Inc. is certified under the EU-US Data Privacy Framework) |
 
 We contact Google only to make the read requests in section 3, using your domain's own
 permission, and to send the visit statistics below. We do not sell data. We do not use it for
@@ -120,8 +128,8 @@ inside the app it never does. The CSV files you export are downloaded by you and
 
 **Visit statistics.** To see how many people find us and how many get to a savings number, our
 server (not your browser) tells Google Analytics when one of these steps happens: the start page
-is opened, Connect is clicked, Google's sign-in succeeds or fails, and a domain's first scan
-finishes or fails. Each message contains only the name of the step, a broad category of where the
+is opened, Connect is clicked, Google's sign-in succeeds or fails, a domain's first scan
+finishes or fails, a checkout is started, and a subscription starts or ends (with its size and billing interval only). Each message contains only the name of the step, a broad category of where the
 visit came from (for example "search engine Google", "ChatGPT" or "direct"), and for a failure a
 short error code. It contains **no IP address, no browser details, no email address, no domain
 and no identifier**: every message carries a new random number, so Google cannot link two of them

@@ -27,5 +27,5 @@ Every figure is qualified by the admin's plan: savings on a Flexible plan are re
 ## Facts
 
 - Permissions: Admin SDK Directory (read-only), Reports usage and audit (read-only), Enterprise License Manager (listed by Google as "view and manage"; the app only lists). No Gmail, Drive or Calendar content scopes.
-- Price: free while starting out; at least 30 days' notice in the app before any charge.
+- Price: finding the number is free (one full scan every 30 days). WorkspaceRadar Paid, for scans any time, weekly rescans, history, AI seats and exports, is €5 a month per domain, €15 from 26 licensed users (€50 and €150 a year), sold through Stripe.
 - Not affiliated with or endorsed by Google. Google Workspace is a trademark of Google LLC.

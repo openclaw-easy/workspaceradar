@@ -31,7 +31,10 @@ describe("Connect", () => {
   it("offers connection with no email capture, no card and no demo booking", () => {
     render(<Connect />);
     expect(screen.queryByLabelText(/email/i)).toBeNull();
-    expect(screen.queryByText(/book a demo|credit card|free trial/i)).toBeNull();
+    // Billing (spec §2): no upgrade prompt and no checkout on Connect. The FAQ states the price
+    // in plain words, which is information, not a prompt.
+    expect(screen.queryByText(/book a demo|credit card|free trial|upgrade|checkout/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /upgrade/i })).toBeNull();
     expect(screen.getByRole("link", { name: /connect google workspace/i })).toHaveAttribute(
       "href",
       "/oauth2/authorize",
@@ -66,7 +69,9 @@ describe("Connect", () => {
     render(<Connect />);
     const body = document.body.textContent ?? "";
     expect(body).not.toMatch(/save up to/i);
-    expect(body).not.toMatch(/€\s?\d/);
+    // The cost FAQ states the plan prices (information, spec §7.1); no other euro figure may appear.
+    const withoutPlanPrices = body.replace(/for €5 a month per domain \(€15 from 26 licensed users\), or €50 and €150 a year/, "");
+    expect(withoutPlanPrices).not.toMatch(/€\s?\d/);
     expect(body).not.toMatch(/\d[\d,]*\.\d\d/);
   });
 });

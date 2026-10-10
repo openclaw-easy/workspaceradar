@@ -59,7 +59,7 @@ Erlangen. The rest are defaults the owner allowed:
 
 | Item | Filled with |
 |---|---|
-| Effective date | 5 October 2026 |
+| Effective date | 5 October 2026; terms §4, §7, §8 and privacy §4–§6 revised for billing on 10 October 2026 (corrected to the deploy date in Task 14) |
 | Data protection officer | none named (sole trader; § 38 BDSG threshold not reached) |
 | Contact-message retention | at most 12 months |
 | Restore policy | after restoring a backup, re-delete everything deleted since it was taken |
@@ -69,8 +69,8 @@ Erlangen. The rest are defaults the owner allowed:
 | Organisational measures | only the operator has production access (personal credentials, SSH keys, SSH only from the operator's address; a deploy opens SSH to GitHub's runner for its duration) |
 | Supervisory authority | BayLDA, Ansbach |
 | Legal basis (admin sign-in identity) | Art. 6(1)(b) and (f) GDPR |
-| Fees | free; 30 days' notice before charges, none without consent |
-| Liability | standard German B2B clause (unlimited for intent, gross negligence, life/body/health, ProdHaftG, guarantees; essential obligations capped at foreseeable typical damage; only intent and gross negligence while free) |
+| Fees | one full scan every 30 days free; WorkspaceRadar Paid €5/€15 a month (€50/€150 a year) per domain by size (25 licensed users), sold by Stripe Managed Payments as merchant of record; charges no earlier than BILLING_CHARGES_FROM, shown in the app 30 days ahead |
+| Liability | standard German B2B clause (unlimited for intent, gross negligence, life/body/health, ProdHaftG, guarantees; essential obligations capped at foreseeable typical damage; only intent and gross negligence on the free plan) |
 | Notice periods | 30 days (terms changes, discontinuation, sub-processor changes, audits); DSAR answers within 30 days |
 | Breach notice | within 48 hours, to the connecting administrator's email |
 | Audit costs | each party its own; the Controller pays its auditor |

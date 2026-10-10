@@ -4,11 +4,12 @@ listed in docs/legal/README.md. Product claims (read-only,
 estimates, provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
 §2 price wording and the §3 employee-information and works-council duty revised 2026-10-02
 after the pre-launch audit; see docs/legal/README.md.
+§4 fees, §7 and §8 revised for the paid plan (docs/superpowers/specs/2026-10-10-billing-design.md); see docs/legal/README.md.
 -->
 
 # Terms of Service
 
-**{{PRODUCT_NAME}}** · Last updated: 5 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 10 October 2026
 
 These terms are an agreement between **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}
 ("we"), and the organisation whose Google Workspace domain is connected to {{PRODUCT_NAME}}
@@ -59,8 +60,37 @@ You agree to:
 
 ## 4. Fees
 
-The service is currently free. We will give at least 30 days' notice in the app before
-introducing charges, and nothing will be charged without your explicit consent.
+Finding your number is free: connecting your domain, one full scan every 30 days, the savings
+figure, the seat list and the evidence behind each figure.
+
+**{{PRODUCT_NAME}} Paid** adds scans at any time, weekly rescans with the change email, the
+history, the AI seats view and the exports (the seat list and the renewal plan as CSV, the savings
+report as PDF). Per connected domain it costs:
+
+| Size | Monthly | Yearly |
+|---|---|---|
+| Small: up to 25 licensed users | €5.00 | €50.00 |
+| Business: 26 or more licensed users | €15.00 | €150.00 |
+
+Prices include any VAT that applies. Licensed users are the users holding at least one Google
+Workspace licence in your latest finished scan, suspended users included, since Google bills them
+too.
+
+- **When charges start.** No earlier than the date the app shows at least 30 days in advance, and
+  nothing is charged without your explicit order at checkout.
+- **Who sells it.** You buy {{PRODUCT_NAME}} Paid through Stripe Managed Payments: Stripe sells it
+  to you as merchant of record. Stripe takes the payment, charges any tax due and sends the
+  invoices and receipts, under the terms it shows at checkout.
+- **Renewal.** The subscription renews automatically every month or every year until it is
+  cancelled.
+- **Size changes.** If your domain moves between Small and Business, the new price applies from
+  your next renewal; the period already paid keeps its price.
+- **Cancelling.** You can cancel at any time in **Settings → Manage subscription**, or on
+  link.com. Paid features stay on until the end of the period already paid, and nothing more is
+  charged. Disconnecting your domain cancels the subscription in the same way.
+- **Refunds.** There is no refund for the unused part of a period, except where the law or the
+  merchant of record's terms give one.
+- **Price changes** are shown in the app at least 30 days before they apply to your next renewal.
 
 ## 5. Your data
 
@@ -84,7 +114,7 @@ fulfilment makes the proper performance of this agreement possible at all, and o
 regularly rely), and then only for the typical damage that was foreseeable when the agreement
 was made. Otherwise, liability for slight negligence is excluded.
 
-While the service is free, we are liable only for intent and gross negligence, except for injury
+On the free plan, we are liable only for intent and gross negligence, except for injury
 to life, body or health.
 
 The savings figures are estimates based on Google's data and list prices (see the app). Decisions
@@ -93,7 +123,7 @@ to remove or keep a licence remain yours.
 ## 8. Ending the agreement
 
 You can stop at any time by disconnecting your domain, which deletes your data. We may suspend
-or end access if you breach these terms or misuse the service.
+or end access if you breach these terms or misuse the service. Ending a paid subscription does not end this agreement or delete your data: the free plan continues.
 
 ## 9. Changes to these terms
 

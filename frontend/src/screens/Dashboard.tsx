@@ -44,6 +44,7 @@ import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
 import { freeScanUsedText, isLocked, nextFreeScanText } from "../lib/billing";
 import { scanLimitNotice } from "../lib/copy";
+import BillingNoticeBanner from "./BillingNoticeBanner";
 import BankedSavingsCard from "./BankedSavingsCard";
 import BriefCard from "./BriefCard";
 import Reconciliation from "./Reconciliation";
@@ -282,6 +283,7 @@ function Dashboard({
 
   return (
     <DashboardFrame>
+      <BillingNoticeBanner />
       {/* The figure first (CLAUDE.md §4): what the admin came for, then what to do about it. */}
       {savings !== null && (
         <SavingsHero

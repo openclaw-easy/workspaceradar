@@ -68,6 +68,8 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `seat_hygiene` | Per user: **2-step verification status, admin role count, third-party app count, Google's password strength and length labels, less secure app access**, and whether the account was suspended or archived at the scan | The Security screen. Never a password, only Google's label about it |
 | `tenant_sku_price_override` | The price an admin declared, and **who declared it (their email)** | Price correction, with attribution. Always in the tenant's currency: changing the billing currency **deletes every override in another currency**, attribution included (`SavingsRecomputeService.changeCurrency`, `SkuPriceRepository.deleteOverridesNotIn`) |
 | `tenant_sku_commitment` | None. Per SKU: how many seats the admin says they pay for, from their invoice, and when they said so (no admin email; `V15__tenant_sku_commitment.sql`) | Paid but unassigned seats (feature 13). Deleted with the tenant |
+| `billing_account` | None. Per Google customer id (not per tenant, and **not deleted on disconnect**): the Stripe customer and subscription ids, the subscription's status, price lookup key (size and interval), period end, whether it is set to end, and when it was last fetched from Stripe (`V21__billing.sql`) | Billing (spec 2026-10-10): who is paid, and ending a subscription when its domain disconnects. Stripe, as merchant of record, holds the payer's email and card; we never receive them |
+| `stripe_event` | None. Stripe event id, type and when it arrived | Webhook idempotency |
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 | `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`). AI is off at launch (`AI_ENABLED=false`), so live briefs are the template wording |
 | `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |
@@ -146,7 +148,9 @@ operator's own address. They carry metric values only. The health check requests
 | `scan_evidence` (raw responses) | **30 days**, or until disconnect, whichever is sooner | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
 | A scan and everything it stored (`seat_licence`, `seat_activity`, `dormancy_verdict`, `savings_line`, `ai_*`, `*hygiene*`, `forwarding_scan`, `mail_forwarding`, `edition_scan`) | **12 months.** Each tenant's two latest COMPLETE scans, its newest scan and any scan in flight are kept however old | `RetentionScheduler.pruneExpiredHistory`, `ScanJobRepository.pruneHistory`, `HISTORY_RETENTION = 365 days` |
 | `seat` (a person's email, org unit, last sign-in) | Until no kept scan refers to them **and** no scan has seen them for 12 months | `SeatRepository.pruneUnreferenced` |
-| Everything else in §2 | **Until the admin disconnects, or 12 months after an admin last opened the app** | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days` |
+| Everything else in §2 (except `billing_account` and `stripe_event`, below) | **Until the admin disconnects, or 12 months after an admin last opened the app** | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days` |
+| `billing_account` | Kept through a disconnect on purpose, so a running subscription is ended and never charged again; **deleted 30 days after the subscription has ended** if the domain is not connected (owner decision 2026-10-10) | `BillingService.tenantDisconnected`; `RetentionScheduler.cancelOrphanedSubscriptions`; `RetentionScheduler.pruneEndedBillingAccounts` |
+| `stripe_event` | **30 days** | `RetentionScheduler.pruneStripeEvents`, `STRIPE_EVENT_RETENTION = 30 days` |
 | `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
 | `brief_ai_attempt` | **2 days** | `RetentionScheduler.kt`, `briefs.pruneAttempts(now - 2 days)` |
 | `digest_outbox` | **30 days**, or sooner with its scan or on disconnect | `DigestSender.sweep`, `PRUNE_AFTER = 30 days`; `V13__change_digest.sql` foreign key `on delete cascade` to `scan_job` |
@@ -190,6 +194,13 @@ collected (Rule 4).
 - **Google.** Only the read calls in §1, made with the tenant's own OAuth token. Google is the
   data source, not a recipient of anything we store. Separately, Google Analytics receives the
   anonymous funnel events and, with consent, the start-page measurement below.
+- **Stripe (Managed Payments, merchant of record): billing.** When an admin upgrades, the app sends
+  Stripe the Google customer id (`client_reference_id` and metadata) and the primary domain (as the
+  customer's name), and creates the Checkout Session, portal sessions and subscription changes
+  (`billing/StripeSdkGateway.kt`, the only class that calls Stripe). Stripe collects the payer's
+  card and email itself. Stripe receives no Workspace data, so it is not a sub-processor under the
+  DPA; the privacy policy names it as a recipient. The GA4 funnel gains `checkout_started`,
+  `subscription_started` and `subscription_ended`, carrying tier and interval only.
 - **Contact form (`/contact`, `ContactController`): built, not live.** It is off unless
   `CONTACT_ENABLED=true` (`application.yml`; the deploy defaults it to false), and it needs SES
   first (below). While off, the page renders but a message is refused as unavailable. When on:

@@ -67,6 +67,6 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "What does it cost?",
-    a: "It's free while we're starting out. We'll give at least 30 days' notice in the app before introducing any charge, and nothing is charged without your consent.",
+    a: "Finding your number is free: connect, run a full scan every 30 days, and see every idle seat and what it costs. WorkspaceRadar Paid adds scans at any time, weekly rescans, history, AI seats and exports, for €5 a month per domain (€15 from 26 licensed users), or €50 and €150 a year. No card is needed to see your number.",
   },
 ];

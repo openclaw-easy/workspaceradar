@@ -52,6 +52,9 @@ class StaleJobReaperTest(
     fun `a QUEUED job older than the staleness threshold is marked FAILED with SCAN_ABANDONED`() {
         val tenant = tenants.create("C-stale-queued", "stale-queued.test")
         val job = jobs.create(tenant.id, 90)
+        // Picked up by a thread, then stuck: a job still waiting in a queue has its own, longer
+        // bound (audit 2026-10-10, finding 1; QueuedScanTest).
+        jobs.markPickedUp(tenant.id, job.id)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
 
         reaper.reapStaleJobs()
@@ -66,6 +69,9 @@ class StaleJobReaperTest(
         val tenant = tenants.create("C-stale-roster", "stale-roster.test")
         val job = jobs.create(tenant.id, 90)
         jobs.markRosterReady(tenant.id, job.id, seatCount = 1, committedMonthlyMinor = 0L, unpricedSeatCount = 0)
+        // Picked up by a thread, then stuck: a job still waiting in a queue has its own, longer
+        // bound (audit 2026-10-10, finding 1; QueuedScanTest).
+        jobs.markPickedUp(tenant.id, job.id)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
 
         reaper.reapStaleJobs()
@@ -191,6 +197,9 @@ class StaleJobReaperTest(
         val tenant = tenants.create("C-stale-terminal", "stale-terminal.test")
         val job = jobs.create(tenant.id, 90)
         jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, null)
+        // Picked up by a thread, then stuck: a job still waiting in a queue has its own, longer
+        // bound (audit 2026-10-10, finding 1; QueuedScanTest).
+        jobs.markPickedUp(tenant.id, job.id)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
 
         reaper.reapStaleJobs()
@@ -215,6 +224,9 @@ class StaleJobReaperTest(
     fun `a job the reaper already failed cannot be resurrected by a late markFinished call from the live pipeline`() {
         val tenant = tenants.create("C-race-mark-finished", "race-mark-finished.test")
         val job = jobs.create(tenant.id, 90)
+        // Picked up by a thread, then stuck: a job still waiting in a queue has its own, longer
+        // bound (audit 2026-10-10, finding 1; QueuedScanTest).
+        jobs.markPickedUp(tenant.id, job.id)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
 
         reaper.reapStaleJobs()
@@ -259,6 +271,9 @@ class StaleJobReaperTest(
     fun `a job the reaper already failed cannot be resurrected by a late markRosterReady call`() {
         val tenant = tenants.create("C-race-mark-roster", "race-mark-roster.test")
         val job = jobs.create(tenant.id, 90)
+        // Picked up by a thread, then stuck: a job still waiting in a queue has its own, longer
+        // bound (audit 2026-10-10, finding 1; QueuedScanTest).
+        jobs.markPickedUp(tenant.id, job.id)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
 
         reaper.reapStaleJobs()
@@ -287,6 +302,9 @@ class StaleJobReaperTest(
     fun `a failure clearing result rows rolls the mark back and leaves the job for the next sweep`() {
         val tenant = tenants.create("C-stale-delete-throws", "stale-delete-throws.test")
         val job = jobs.create(tenant.id, 90)
+        // Picked up by a thread, then stuck: a job still waiting in a queue has its own, longer
+        // bound (audit 2026-10-10, finding 1; QueuedScanTest).
+        jobs.markPickedUp(tenant.id, job.id)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
         doThrow(RuntimeException("boom -- forced failure clearing result rows"))
             .whenever(results).deleteResults(any(), any())
@@ -318,6 +336,7 @@ class StaleJobReaperTest(
         val doomed = jobs.create(tenant.id, 90)
         val other = jobs.create(tenant.id, 120)
         listOf(doomed, other).forEach {
+            jobs.markPickedUp(tenant.id, it.id)
             jobs.backdateStartedAt(it.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
         }
         doThrow(RuntimeException("boom -- only this job's delete fails"))
@@ -345,6 +364,9 @@ class StaleJobReaperTest(
     fun `a failure marking the job FAILED does not escape the sweep`() {
         val tenant = tenants.create("C-stale-mark-throws", "stale-mark-throws.test")
         val job = jobs.create(tenant.id, 90)
+        // Picked up by a thread, then stuck: a job still waiting in a queue has its own, longer
+        // bound (audit 2026-10-10, finding 1; QueuedScanTest).
+        jobs.markPickedUp(tenant.id, job.id)
         jobs.backdateStartedAt(job.id, Instant.now().minus(StaleJobReaper.STALE_AFTER.plusMinutes(1)))
         doThrow(RuntimeException("boom -- forced failure marking FAILED"))
             .whenever(jobs).markFailed(any(), any(), any(), any())

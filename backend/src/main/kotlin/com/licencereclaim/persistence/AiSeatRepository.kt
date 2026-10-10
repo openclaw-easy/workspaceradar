@@ -47,9 +47,15 @@ class AiSeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: J
      * Writes the scan-level record and every seat in one transaction, replacing anything already
      * stored for this job -- so a reader can never see the scan row without its seats, and a
      * retried stage cannot leave duplicates behind.
+     *
+     * Writes only while the job is in flight, under its row lock (audit 2026-10-10, finding 5):
+     * a job the reaper or the shutdown hook failed meanwhile gets nothing written behind it.
+     * One row per (seat, SKU), however often the Licensing API listed it (finding 7).
      */
     @Transactional
-    fun save(tenantId: UUID, jobId: UUID, scan: AiScanRecord, seats: List<AiSeatRecord>) {
+    fun save(tenantId: UUID, jobId: UUID, scan: AiScanRecord, judgedSeats: List<AiSeatRecord>) {
+        jdbc.lockJobInFlight(tenantId, jobId)
+        val seats = judgedSeats.distinctBy { it.seatId to it.skuId }
         delete(tenantId, jobId)
         jdbc.sql(
             """insert into ai_scan (scan_job_id, tenant_id, assignments_fetched, activity_fetched, unavailable_reason,

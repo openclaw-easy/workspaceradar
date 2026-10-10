@@ -21,6 +21,14 @@ class BusinessCalendarTest {
         assertThat(calendar.today()).isEqualTo(LocalDate.of(2026, 10, 1))
     }
 
+    /** Google keys its usage reports by UTC day; a scan asks for those, not for the admin's day. */
+    @Test
+    fun `the report day stays the UTC day when the business day has already turned`() {
+        val halfPastMidnightInBerlin = Clock.fixed(Instant.parse("2026-09-30T22:30:00Z"), ZoneOffset.UTC)
+        val calendar = BusinessCalendar(ZoneId.of("Europe/Berlin"), halfPastMidnightInBerlin)
+        assertThat(calendar.reportDay()).isEqualTo(LocalDate.of(2026, 9, 30))
+    }
+
     @Test
     fun `the zone defaults to Central European time`() {
         assertThat(BusinessCalendar().zone).isEqualTo(ZoneId.of("Europe/Berlin"))

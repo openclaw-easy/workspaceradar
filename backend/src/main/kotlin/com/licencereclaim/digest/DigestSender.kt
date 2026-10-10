@@ -1,5 +1,6 @@
 package com.licencereclaim.digest
 
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.mail.MailSender
 import com.licencereclaim.mail.MailSendFailed
 import com.licencereclaim.persistence.DigestOutboxRepository
@@ -13,7 +14,6 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.LocalDate
-import java.time.ZoneOffset
 
 /**
  * Drains `digest_outbox` (spec §5). Delivery is at-least-once: a crash between SES accepting a
@@ -27,6 +27,7 @@ class DigestSender(
     private val outbox: DigestOutboxRepository,
     private val tenants: TenantRepository,
     private val mailSender: ObjectProvider<MailSender>,
+    private val calendar: BusinessCalendar,
 ) {
     private val log = LoggerFactory.getLogger(DigestSender::class.java)
 
@@ -39,8 +40,9 @@ class DigestSender(
         runCatching { outbox.pruneOlderThan(PRUNE_AFTER) }.onFailure { log.error("change digest prune failed", it) }
     }
 
-    /** Sends every due row; returns how many were sent. */
-    fun sendDue(today: LocalDate = LocalDate.now(ZoneOffset.UTC)): Int {
+    /** Sends every due row; returns how many were sent. [today] is the admin's day: the email
+     *  compares it with the renewal date they typed (audit 2026-10-10, finding 6). */
+    fun sendDue(today: LocalDate = calendar.today()): Int {
         val sender = mailSender.ifAvailable ?: return 0
         return outbox.claimDue(BATCH, MAX_ATTEMPTS, MAX_AGE, RETRY_AFTER).count { row -> sendOne(sender, row, today) }
     }
@@ -57,7 +59,7 @@ class DigestSender(
             val email = DigestEmail.render(
                 facts = outbox.parseFacts(row),
                 recipient = row.recipient,
-                optedInOn = tenant.digestOptedInAt?.atZone(ZoneOffset.UTC)?.toLocalDate(),
+                optedInOn = tenant.digestOptedInAt?.atZone(calendar.zone)?.toLocalDate(),
                 links = links(row),
                 today = today,
             )

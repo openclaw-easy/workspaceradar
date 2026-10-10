@@ -15,9 +15,11 @@ data class HygieneScanRecord(val fetched: Boolean, val unavailableReason: String
 @Repository
 class HygieneRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
 
-    /** Scan row and every seat in one transaction, replacing anything stored for this job. */
+    /** Scan row and every seat in one transaction, replacing anything stored for this job --
+     *  only while the job is in flight, under its row lock (audit 2026-10-10, finding 5). */
     @Transactional
     fun save(tenantId: UUID, jobId: UUID, scan: HygieneScanRecord, seats: List<SeatHygiene>) {
+        jdbc.lockJobInFlight(tenantId, jobId)
         delete(tenantId, jobId)
         jdbc.sql(
             """insert into hygiene_scan (scan_job_id, tenant_id, fetched, unavailable_reason, report_date)

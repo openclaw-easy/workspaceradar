@@ -83,6 +83,24 @@ class ScanApiTest : ApiTestBase() {
             .isEqualTo(1)
     }
 
+    /** Audit 2026-10-10, finding 1: a weekly rescan still waiting behind others in the monitoring
+     *  queue used to be handed to the admin (reuse) or block their force (409) until it ran. */
+    @Test
+    fun `an admin's POST takes the place of a scheduled scan still waiting in the queue`() {
+        val tenant = tenants.create("C-scan-supersede", "scan-supersede.test")
+        val waiting = jobs.createIfIdle(tenant.id, DormancyEngine.DEFAULT_THRESHOLD_DAYS, com.licencereclaim.persistence.ScanTrigger.SCHEDULED)!!
+
+        val result = mockMvc.post("/api/v1/scans") { signedIn(tenant.id) }
+            .andExpect { status { isAccepted() } }
+            .andExpect { jsonPath("$.reused") { value(false) } }
+            .andReturn()
+        val startedId = UUID.fromString(objectMapper.readTree(result.response.contentAsString)["jobId"].asText())
+
+        assertThat(startedId).isNotEqualTo(waiting.id)
+        assertThat(jobs.find(tenant.id, waiting.id)!!.status).isEqualTo(ScanStatus.FAILED)
+        awaitTerminal(tenant.id, startedId)
+    }
+
     @Test
     fun `the first POST for a tenant with no reusable job starts one and says so`() {
         val tenant = tenants.create("C-scan-first", "scan-first.test")

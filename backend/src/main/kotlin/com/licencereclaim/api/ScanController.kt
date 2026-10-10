@@ -94,8 +94,11 @@ class ScanController(
         }
 
         // A scan already running is answered by startIfIdle below with a 409 naming it, which
-        // tells the admin more than a 429 would, and starts nothing either way.
-        if (jobs.inFlight(tenantId) == null) enforceRateLimit(tenantId, forced = request?.force == true, now = Instant.now())
+        // tells the admin more than a 429 would, and starts nothing either way. A scheduled scan
+        // still waiting in its queue is not "running": this request will take its place (see
+        // ScanJobRepository.createIfIdle), so it is rate-limited like any other start.
+        val running = jobs.inFlight(tenantId)?.takeUnless { it.waitingScheduled }
+        if (running == null) enforceRateLimit(tenantId, forced = request?.force == true, now = Instant.now())
 
         // One scan at a time per tenant (D2). A same-threshold request already got the running
         // job back above; `force` or a different threshold while one runs is a 409 naming it.

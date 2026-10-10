@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.util.UUID
 
@@ -18,7 +19,11 @@ data class EditionScanRecord(
 @Repository
 class EditionScanRepository(private val jdbc: JdbcClient) {
 
+    /** Replaces this job's row, only while the job is in flight and under its row lock (audit
+     *  2026-10-10, finding 5) -- one transaction, so the lock holds until the insert commits. */
+    @Transactional
     fun save(tenantId: UUID, jobId: UUID, r: EditionScanRecord) {
+        jdbc.lockJobInFlight(tenantId, jobId)
         jdbc.sql("delete from edition_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql(
             """insert into edition_scan (scan_job_id, tenant_id, storage_fetched, storage_report_date, used_mb, total_mb,

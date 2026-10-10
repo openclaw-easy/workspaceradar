@@ -67,6 +67,16 @@ class DigestFactsBuilderTest {
         byProvenance = mapOf(PriceProvenance.LIST_PRICE_ESTIMATE to Money(listPriceMinor, Currency.EUR)),
     )
 
+    /** Audit 2026-10-10, finding 6: the dates an EU admin reads are their own calendar's. */
+    @Test
+    fun `scan dates are the business zone's days, not UTC's`() {
+        val late = change().let { it.copy(to = it.to.copy(startedAt = Instant.parse("2026-09-28T22:30:00Z"))) }
+
+        val facts = DigestFactsBuilder.build(late, summary(), "example.test", java.time.ZoneId.of("Europe/Berlin"))!!
+
+        assertThat(facts.scanOn).isEqualTo(LocalDate.of(2026, 9, 29))
+    }
+
     @Test
     fun `newly dormant seats are costed from the new scan, their own lines only`() {
         val facts = DigestFactsBuilder.build(change(), summary(), "example.test")!!

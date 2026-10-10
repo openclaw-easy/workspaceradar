@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.auth.GoogleOAuthService
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.persistence.ScanJob
@@ -55,12 +56,14 @@ class MonitoringScheduler(
     @Value("\${monitoring.max-per-sweep:10}") private val maxPerSweep: Int,
     /** Monitoring pauses for a tenant no admin has opened for this long (retention decision). */
     @Value("\${monitoring.idle-pause:P90D}") private val idlePause: Duration,
+    /** The scan's date is Google's report day, as for an admin's scan, not the JVM's default zone. */
+    private val calendar: BusinessCalendar = BusinessCalendar(),
 ) {
     private val log = LoggerFactory.getLogger(MonitoringScheduler::class.java)
 
     @Scheduled(fixedDelayString = "\${monitoring.sweep-interval-ms:3600000}", initialDelayString = "\${monitoring.sweep-interval-ms:3600000}")
     fun sweep() {
-        runDue(Instant.now(), LocalDate.now())
+        runDue(Instant.now(), calendar.reportDay())
     }
 
     /** Starts a scheduled scan for every due tenant; returns the tenants a scan was started for. */

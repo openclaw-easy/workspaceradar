@@ -1,5 +1,6 @@
 package com.licencereclaim.digest
 
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.persistence.DigestOutboxRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanStatus
@@ -24,6 +25,7 @@ class DigestEnqueuer(
     private val history: HistoryService,
     private val savings: SavingsReader,
     private val outbox: DigestOutboxRepository,
+    private val calendar: BusinessCalendar,
 ) {
     private val log = LoggerFactory.getLogger(DigestEnqueuer::class.java)
 
@@ -45,7 +47,7 @@ class DigestEnqueuer(
         // this one is no longer "what just changed".
         val change = history.history(tenantId).latestChange?.takeIf { it.to.jobId == job.id } ?: return false
         val summary = savings.read(tenant, job).summary ?: return false
-        val facts = DigestFactsBuilder.build(change, summary, tenant.primaryDomain) ?: return false
+        val facts = DigestFactsBuilder.build(change, summary, tenant.primaryDomain, calendar.zone) ?: return false
 
         return outbox.enqueue(tenantId, job.id, recipient, facts).also {
             if (it) log.info("queued a change digest for scan {} tenant {}", job.id, tenantId)

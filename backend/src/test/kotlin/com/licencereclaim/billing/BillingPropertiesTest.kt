@@ -66,4 +66,14 @@ class BillingPropertiesTest {
         assertThat(props().webhookConfigured).isTrue()
         assertThat(props(enabled = false).needsStripe).isFalse()
     }
+
+    @Test
+    fun `a malformed charges date is ignored while billing is off, and fails startup by name while it is on`() {
+        assertThat(props(enabled = false, chargesFrom = "2026-02-30").chargesFrom).isNull()
+        assertThat(props(enabled = false, chargesFrom = "15.11.2026").noticeShownOn(LocalDate.of(2026, 11, 1))).isFalse()
+        assertThatThrownBy { props(enabled = true, chargesFrom = "2026-13-01") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("BILLING_CHARGES_FROM")
+            .hasMessageContaining("2026-13-01")
+    }
 }

@@ -1,8 +1,10 @@
 package com.licencereclaim.billing
 
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 /**
  * `billing.*` (spec §6). Off by default: everyone is paid, as before billing existed.
@@ -27,7 +29,7 @@ class BillingProperties(
     /** Always paid, with no UI: the owner's own domain and the Google reviewer's demo. */
     val compCustomerIds: Set<String> = idSet(compCustomerIds)
     val previewCustomerIds: Set<String> = idSet(previewCustomerIds)
-    val chargesFrom: LocalDate? = chargesFrom.trim().takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
+    val chargesFrom: LocalDate? = parseChargesFrom(chargesFrom.trim(), enabled)
     val appBaseUrl: String = appBaseUrl.trim().trimEnd('/')
 
     val stripeConfigured: Boolean get() = stripeSecretKey.isNotBlank()
@@ -58,6 +60,24 @@ class BillingProperties(
     }
 
     private companion object {
+        private val log = LoggerFactory.getLogger(BillingProperties::class.java)
+
         fun idSet(raw: String): Set<String> = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+        /**
+         * Not a secret, so the value may be named. Off, a typo must not stop the app (billing is
+         * dark and the date unused); on, it would leave the charges day unknown, so startup fails
+         * naming the setting rather than with a bare DateTimeParseException.
+         */
+        fun parseChargesFrom(raw: String, enabled: Boolean): LocalDate? {
+            if (raw.isEmpty()) return null
+            return try {
+                LocalDate.parse(raw)
+            } catch (e: DateTimeParseException) {
+                require(!enabled) { "BILLING_CHARGES_FROM must be a calendar date like 2026-11-15, not '$raw'" }
+                log.warn("ignoring BILLING_CHARGES_FROM '{}' while billing is off: not a calendar date like 2026-11-15", raw)
+                null
+            }
+        }
     }
 }

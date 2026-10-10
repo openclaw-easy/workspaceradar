@@ -118,8 +118,10 @@ Each deploy means about a minute of 502s while the app starts.
 - **Billing (Stripe):** see `README.md`, "Deploying billing". In short: `put-secret.sh NAME` puts
   one value into Secrets Manager (from stdin, never printed), then `sync-billing.sh` copies
   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_COMP_CUSTOMER_IDS` and
-  `BILLING_PREVIEW_CUSTOMER_IDS` into `.env` and restarts the app. `BILLING_CHARGES_FROM=…` and
-  `BILLING_ENABLED=…` in its environment set those two switches too.
+  `BILLING_PREVIEW_CUSTOMER_IDS` into `.env` (whichever Secrets Manager holds; the two Stripe keys
+  only as a pair) and restarts the app. `BILLING_CHARGES_FROM=…` and `BILLING_ENABLED=…` in its
+  environment set those two switches too, so the charges date can be set before any key exists.
+  Then `./check-secret-sync.sh`.
 - **Contact form or AI:** a Lightsail instance has no IAM role.
   1. Create an IAM user limited to `ses:SendEmail` on the verified domain (plus the forwarding
      address while SES is in the sandbox), or the Bedrock action for AI.
@@ -199,8 +201,8 @@ matches.
 
   When you add a setting to the app, add it to both. Settings deliberately set on only one side
   are listed, with a reason, at the top of the test.
-- **`check-secret-sync.sh`** compares `LR_TOKEN_KEY` and the Google client between `.env` and
-  Secrets Manager, by fingerprint only (no value is printed). Every customer's refresh token is
+- **`check-secret-sync.sh`** compares `LR_TOKEN_KEY`, the Google client and the two Stripe secrets
+  between `.env` and Secrets Manager, by fingerprint only (no value is printed). Every customer's refresh token is
   encrypted with that key, so if the copies drift, the move back makes every customer reconnect.
   **Rule:** change a secret in Secrets Manager first, then in `.env`, then run the check.
 

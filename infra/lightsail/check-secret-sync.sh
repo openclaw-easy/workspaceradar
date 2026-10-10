@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks that the instance's .env and the Secrets Manager copy (licence-reclamation/app) hold the
-# same LR_TOKEN_KEY, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Compares SHA-256 fingerprints only:
-# no value is printed, copied or written to disk.
+# same LR_TOKEN_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, STRIPE_SECRET_KEY and
+# STRIPE_WEBHOOK_SECRET. Compares SHA-256 fingerprints only: no value is printed, copied or written
+# to disk. Before billing has keys, both Stripe sides are empty and match.
 #
 #   LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/check-secret-sync.sh
 #
@@ -13,7 +14,7 @@ set -euo pipefail
 
 : "${LIGHTSAIL_HOST:?set LIGHTSAIL_HOST}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/workspaceradar-lightsail}"
-KEYS=(LR_TOKEN_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET)
+KEYS=(LR_TOKEN_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET)
 
 remote="$(ssh -i "$SSH_KEY" -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST" \
   "for k in ${KEYS[*]}; do v=\$(grep -m1 \"^\$k=\" /opt/workspaceradar/.env | cut -d= -f2-); printf '%s %s\n' \"\$k\" \"\$(printf '%s' \"\$v\" | sha256sum | cut -c1-16)\"; done")"

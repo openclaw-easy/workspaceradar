@@ -104,6 +104,23 @@ class BillingAccountRepositoryTest : PostgresTestBase() {
     }
 
     @Test
+    fun `licensed users count only that scan of that tenant, and a suspended user holding a licence counts`() {
+        val tenant = tenants.create("C-scoped", "scoped.test")
+        val older = seedFinishedScan(jdbc, tenant.id, licensedUsers = 7)
+        val latest = seedFinishedScan(jdbc, tenant.id, licensedUsers = 4)
+        val other = tenants.create("C-neighbour", "neighbour.test")
+        seedFinishedScan(jdbc, other.id, licensedUsers = 9)
+        jdbc.sql(
+            """update seat set suspended = true
+               where id = (select seat_id from seat_licence where scan_job_id = ? order by seat_id limit 1)""",
+        ).param(latest).update()
+
+        assertThat(results.licensedUserCount(tenant.id, latest)).isEqualTo(4)
+        assertThat(results.licensedUserCount(tenant.id, older)).isEqualTo(7)
+        assertThat(results.licensedUserCount(other.id, latest)).isZero()
+    }
+
+    @Test
     fun `the last completed manual scan ignores failures and scheduled scans`() {
         val tenant = tenants.create("C-last", "last.test")
         val day = Duration.ofDays(1)

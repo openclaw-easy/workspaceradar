@@ -1,11 +1,13 @@
 package com.licencereclaim.billing
 
+import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.get
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 class BillingStatusApiTest : BillingTestBase() {
@@ -80,5 +82,18 @@ class BillingStatusApiTest : BillingTestBase() {
         val (tenant, _) = tenantWithScan("lapsed", licensedUsers = 3)
         subscribe(tenant.googleCustomerId, status = "canceled", periodEnd = Instant.now().minus(Duration.ofDays(1)))
         assertThat(billingOf(tenant.id)["paid"].asBoolean()).isFalse()
+    }
+
+    @Test
+    fun `while the 30 days' notice runs, the day charges start is reported`() {
+        val tenant = tenants.create("C-notice", "notice.test")
+        val beforeCharges = Instant.parse("2025-12-15T09:00:00Z") // billing.charges-from is 2026-01-01
+
+        val status = billing.status(tenant, beforeCharges)
+
+        assertThat(status.toDto().chargesFrom).isEqualTo(LocalDate.of(2026, 1, 1))
+        assertThat(status.active).isFalse()
+        assertThat(status.paid).isTrue()
+        assertThat(billing.status(tenant, Instant.parse("2026-01-01T00:00:00Z")).chargesFrom).isNull()
     }
 }

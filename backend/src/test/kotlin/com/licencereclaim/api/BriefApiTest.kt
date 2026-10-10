@@ -1,7 +1,10 @@
 package com.licencereclaim.api
 
 import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
@@ -46,6 +49,54 @@ class BriefApiTest : ApiTestBase() {
         jobs.markFailed(tenant.id, failed.id, "NO_USAGE_DATA", null)
         mockMvc.get("/api/v1/scans/${failed.id}/brief") { signedIn(tenant.id) }
             .andExpect { status { isNotFound() } }
+    }
+
+    /** A PARTIAL scan has results, so it has a brief, and the brief says the figures are incomplete. */
+    @Test fun `a PARTIAL scan gets a brief that says part of the scan didn't finish`() {
+        seedPrices()
+        val tenant = tenants.create("C-brief-partial", "brief-partial.test")
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
+            FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
+        }
+        val degraded = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = usageByDate, availableDates = FixtureDomain.sampleDates.toSet() - FixtureDomain.SNAPSHOT_DATE.minusDays(60),
+        )
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
+        assertThat(job.status).describedAs("guard").isEqualTo(ScanStatus.PARTIAL)
+        // Room in the five actions for the trailing one: a declared plan, and every seat priced.
+        tenants.updatePlan(tenant.id, PlanType.FLEXIBLE, null)
+        jdbc.sql("update scan_job set unpriced_seat_count = 0 where id = ?").param(job.id).update()
+
+        val json = objectMapper.readTree(
+            mockMvc.get("/api/v1/scans/${job.id}/brief") { signedIn(tenant.id) }
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+        val incomplete = json["actions"].single { it["kind"].asText() == "SCAN_INCOMPLETE" }
+        assertThat(incomplete["body"].asText()).isEqualTo("Part of this scan didn't finish, so some figures may be missing.")
+    }
+
+    /** The validator guarantees one text per action; stored text that somehow diverged from its
+     *  facts used to be a 500 on the dashboard. The facts are still right, so they get the template. */
+    @Test fun `stored text that does not match the brief's actions falls back to the template, never a 500`() {
+        val (tenantId, jobId) = runFixtureScan("brief-diverged")
+        val url = "/api/v1/scans/$jobId/brief"
+        val original = objectMapper.readTree(
+            mockMvc.get(url) { signedIn(tenantId) }.andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+        assertThat(original["actions"].size()).describedAs("guard").isPositive()
+        jdbc.sql(
+            """update scan_brief set text_json = jsonb_set(jsonb_set(text_json, '{actions}', '[]'::jsonb), '{headline}', '"Stored"'::jsonb)
+               where scan_job_id = ?""",
+        ).param(jobId).update()
+
+        val served = objectMapper.readTree(
+            mockMvc.get(url) { signedIn(tenantId) }.andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+        assertThat(served["writtenBy"].asText()).isEqualTo("TEMPLATE")
+        assertThat(served["headline"].asText()).isEqualTo(original["headline"].asText()).isNotEqualTo("Stored")
+        assertThat(served["actions"]).isEqualTo(original["actions"])
     }
 
     /** The frontend's `buildSeatsUrl`, for each filter a brief action can link to. */

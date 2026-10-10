@@ -78,8 +78,15 @@ internal fun bedrockBriefWriter(props: AiProperties, env: Map<String, String>, b
     return BedrockBriefWriter(AnthropicBriefModelClient(bedrockClient(backend(), props.timeout), props.model))
 }
 
-@Configuration
-class AiConfig {
+/** Not proxied: its one bean method calls no other, and a CGLIB subclass would hide the Kotlin
+ *  defaults below from Spring. */
+@Configuration(proxyBeanMethods = false)
+class AiConfig(
+    // Kotlin defaults, as BriefService's clock: there are no such beans, and a test passes its
+    // own environment and backend, so the enabled path can be built without AWS credentials.
+    private val env: () -> Map<String, String> = System::getenv,
+    private val backend: () -> Backend = { pinnedEuWest1Backend(BedrockMantleBackend.builder()) },
+) {
     /** Only exists with `ai.enabled=true`; otherwise [BriefService] gets `null` and always uses the template.
      *  Credentials come from the standard AWS chain (the task role on ECS, an access key in .env on
      *  Lightsail); the region is
@@ -87,5 +94,5 @@ class AiConfig {
      *  shutdown (inferred `close()`). */
     @Bean
     @ConditionalOnProperty(name = ["ai.enabled"], havingValue = "true")
-    fun briefWriter(props: AiProperties): BriefWriter = bedrockBriefWriter(props, System.getenv()) { pinnedEuWest1Backend(BedrockMantleBackend.builder()) }
+    fun briefWriter(props: AiProperties): BriefWriter = bedrockBriefWriter(props, env(), backend)
 }

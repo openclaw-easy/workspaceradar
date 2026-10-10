@@ -80,7 +80,11 @@ class RetentionScheduler(
     /** The brief AI-attempt log only feeds the daily cap; two days is plenty. */
     @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun pruneBriefAttempts() {
-        briefs.pruneAttempts(Instant.now().minus(Duration.ofDays(2)))
+        val cutoff = Instant.now().minus(Duration.ofDays(2))
+        val removed = briefs.pruneAttempts(cutoff)
+        if (removed > 0) {
+            log.info("pruned {} brief_ai_attempt row(s) older than {}", removed, cutoff)
+        }
     }
 
     companion object {

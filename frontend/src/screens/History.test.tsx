@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HistoryDto, ReleasedLicenceDto, ReleasedSummaryDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
 import History from "./History";
+import { billingDto, WithBilling } from "../test/billing";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -400,5 +401,16 @@ describe("History", () => {
       rerender(<History scanStatus="COMPLETE" />);
     });
     expect(screen.getByText("2 licences")).toBeVisible();
+  });
+
+  it("shows a free domain the paid-plan card and never asks for the history", () => {
+    render(
+      <WithBilling billing={billingDto()}>
+        <History />
+      </WithBilling>,
+    );
+    expect(screen.getByRole("heading", { name: "History, weekly rescans and the change email" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

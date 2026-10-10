@@ -74,7 +74,10 @@ import type {
   SessionDto,
 } from "../api/types";
 import { formatMoney, parseMoneyInputMinorUnits } from "../format/money";
+import { useBilling } from "../hooks/useBilling";
+import { isLocked } from "../lib/billing";
 import { ESTIMATE_SOURCE } from "../lib/copy";
+import { PaidButton } from "./PaidFeature";
 import DisconnectSection, { type DisconnectOutcome } from "./DisconnectSection";
 import SkuPriceList from "./SkuPriceList";
 import PlanSection from "./PlanSection";
@@ -232,6 +235,7 @@ function Hint({ children }: { children: ReactNode }) {
 }
 
 function Settings({ session, jobId, scanStatus = null, onSessionChange, onDisconnected, onRepriced }: SettingsProps) {
+  const { billing } = useBilling();
   const [planType, setPlanType] = useState<PlanType>(session.planType);
   const [renewalDate, setRenewalDate] = useState<string>(session.renewalDate ?? "");
   const [planValidationError, setPlanValidationError] = useState<string | null>(null);
@@ -555,6 +559,8 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
               This scan didn't finish, so there's no seat list to export. Reload the page to start
               a new one.
             </Typography>
+          ) : isLocked(billing) ? (
+            <PaidButton label="Download seats as CSV" variant="outlined" />
           ) : (
             <Button href={exportUrl(jobId)} variant="outlined" startIcon={<DownloadRoundedIcon />}>
               Download seats as CSV

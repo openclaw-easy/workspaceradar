@@ -117,6 +117,13 @@ describe("fetchJson", () => {
       throw new Error("expected ok");
     }
   });
+  it("keeps a 402's reason, and a 402 with no readable body is still a 402", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(402, { reason: "PAID_FEATURE" }));
+    expect(await fetchJson("/api/v1/history")).toEqual({ kind: "error", status: 402, payment: { reason: "PAID_FEATURE" } });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("<html>", { status: 402 }));
+    expect(await fetchJson("/api/v1/history")).toEqual({ kind: "error", status: 402, payment: undefined });
+  });
+
 });
 
 describe("startScan", () => {
@@ -165,6 +172,18 @@ describe("startScan", () => {
   it("reports anything else as failed", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
 
+    expect(await startScan({})).toEqual({ kind: "failed" });
+  });
+
+  it("reads a used free scan's 402, naming the scan to show and when the next free one is", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse(402, { reason: "FREE_SCAN_USED", nextFreeScanAt: "2026-11-09T10:00:00Z", latestJobId: "job-old" }),
+    );
+    expect(await startScan({})).toEqual({ kind: "freeScanUsed", nextFreeScanAt: "2026-11-09T10:00:00Z", latestJobId: "job-old" });
+  });
+
+  it("treats any other 402 on a scan start as a failure", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(402, { reason: "PAID_FEATURE" }));
     expect(await startScan({})).toEqual({ kind: "failed" });
   });
 });

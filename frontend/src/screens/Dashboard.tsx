@@ -39,8 +39,10 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchJson, startScan, type StartScanOutcome } from "../api/client";
 import type { Currency, SavingsDto } from "../api/types";
+import { useBilling } from "../hooks/useBilling";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
+import { isLocked, nextFreeScanText } from "../lib/billing";
 import { scanLimitNotice } from "../lib/copy";
 import BankedSavingsCard from "./BankedSavingsCard";
 import BriefCard from "./BriefCard";
@@ -103,6 +105,8 @@ function Dashboard({
   const [ownRefresh, setOwnRefresh] = useState(0);
   const [restart, setRestart] = useState<RestartState>({ kind: "idle" });
   const jobId = restartedJobId ?? jobIdProp ?? ownJobId;
+  const { billing, openPlan } = useBilling();
+  const locked = isLocked(billing);
 
   useEffect(() => {
     if (jobIdProp !== undefined) return;
@@ -112,6 +116,9 @@ function Dashboard({
       if (cancelled) return;
       if (outcome.kind === "started") {
         setOwnJobId(outcome.jobId);
+      } else if (outcome.kind === "freeScanUsed" && outcome.latestJobId) {
+        // Billing: the free scan of the last 30 days is used; show the latest scan, not an error.
+        setOwnJobId(outcome.latestJobId);
       } else {
         setCreationFailure(outcome);
       }
@@ -176,7 +183,9 @@ function Dashboard({
         <Alert severity="error" variant="outlined">
           {creationFailure.kind === "rateLimited"
             ? scanLimitNotice("daily", creationFailure.retryAfterSeconds)
-            : "We could not start a scan. Reload the page to try again."}
+            : creationFailure.kind === "freeScanUsed" && creationFailure.nextFreeScanAt
+              ? nextFreeScanText(creationFailure.nextFreeScanAt)
+              : "We could not start a scan. Reload the page to try again."}
         </Alert>
       </DashboardFrame>
     );
@@ -192,7 +201,7 @@ function Dashboard({
         <Alert severity="error" variant="outlined" action={newScanAction}>
           This scan isn't responding.
         </Alert>
-        <RestartNotice state={restart} />
+        <RestartNotice state={restart} onUpgrade={openPlan} />
       </DashboardFrame>
     );
   }
@@ -256,7 +265,7 @@ function Dashboard({
         <Alert severity="error" variant="outlined" action={action}>
           {failureCopy(errorCode)}
         </Alert>
-        <RestartNotice state={restart} />
+        <RestartNotice state={restart} onUpgrade={openPlan} />
       </DashboardFrame>
     );
   }
@@ -282,14 +291,30 @@ function Dashboard({
           onReviewSeats={onOpenLink ? () => onOpenLink("seats", "DORMANT") : undefined}
           // The figure, with its qualifiers, for whoever approves the cut -- they never log in
           // (docs/superpowers/specs/2026-09-28-savings-report-pdf-design.md).
-          reportHref={jobId !== null ? `/api/v1/scans/${jobId}/report.pdf` : undefined}
+          reportHref={jobId !== null && !locked ? `/api/v1/scans/${jobId}/report.pdf` : undefined}
+          reportLocked={locked}
         />
+      )}
+      {/* Billing (spec §5): after the number, never before it. */}
+      {locked && billing?.nextFreeScanAt && (
+        <Alert
+          severity="info"
+          variant="outlined"
+          sx={{ mb: 2.5 }}
+          action={
+            <Button color="inherit" size="small" onClick={openPlan}>
+              Upgrade
+            </Button>
+          }
+        >
+          {nextFreeScanText(billing.nextFreeScanAt)}
+        </Alert>
       )}
       {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && (
         <BriefCard jobId={jobId} onOpenLink={onOpenLink} />
       )}
       {/* What earlier scans' advice has already saved: tenant-wide, so independent of this job. */}
-      {(status === "COMPLETE" || status === "PARTIAL") && (
+      {!locked && (status === "COMPLETE" || status === "PARTIAL") && (
         <BankedSavingsCard onOpenHistory={onOpenHistory} onDeclarePlan={onDeclarePlan} />
       )}
       {/* Licences on the invoice that sit on no one: a separate figure, never added to the idle seats. */}
@@ -348,7 +373,25 @@ function DashboardFrame({ children }: { children: ReactNode }) {
 }
 
 /** What became of "Start a new scan", when it did not simply lead to the new scan. */
-function RestartNotice({ state }: { state: RestartState }) {
+function RestartNotice({ state, onUpgrade }: { state: RestartState; onUpgrade: () => void }) {
+  if (state.kind === "freeScanUsed") {
+    return (
+      <Alert
+        severity="info"
+        variant="outlined"
+        sx={{ mt: 1.5 }}
+        action={
+          <Button color="inherit" size="small" onClick={onUpgrade}>
+            Upgrade
+          </Button>
+        }
+      >
+        {state.nextFreeScanAt
+          ? nextFreeScanText(state.nextFreeScanAt)
+          : "The free scan of the last 30 days is used. Paid scans any time."}
+      </Alert>
+    );
+  }
   if (state.kind === "rateLimited") {
     return (
       <Alert severity="info" variant="outlined" sx={{ mt: 1.5 }}>

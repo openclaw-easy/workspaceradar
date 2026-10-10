@@ -12,6 +12,7 @@ import { act, fireEvent, render, screen, within } from "../test/render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "./Dashboard";
 import type { SavingsDto, ScanStatusDto } from "../api/types";
+import { billingDto, WithBilling } from "../test/billing";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -668,5 +669,51 @@ describe("Dashboard", () => {
     expect(within(screen.getByRole("table", { name: "Savings reconciliation" })).getByText(/monthly licence spend/i)).toBeVisible();
     // The card itself is still (silently) loading -- not an error, not blocking anything else.
     expect(screen.getByLabelText(/loading this week's actions/i)).toBeInTheDocument();
+  });
+
+  it("tells a free domain when its next free scan is, locks the PDF report and hides the banked card", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1/savings": () => jsonResponse(200, savingsDto({})),
+      "/api/v1/scans/job-1/brief": () => emptyResponse(404),
+      "/api/v1/scans/job-1": () =>
+        jsonResponse(200, statusDto({ status: "COMPLETE", committedMonthly: { minorUnits: 533420, currency: "EUR" } })),
+    });
+    const openPlan = vi.fn();
+    render(
+      <WithBilling billing={billingDto({ nextFreeScanAt: "2026-11-09T10:00:00Z" })} openPlan={openPlan}>
+        <Dashboard jobId="job-1" sessionCurrency="EUR" />
+      </WithBilling>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: /download report \(pdf\)/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Download report (PDF), part of WorkspaceRadar Paid" }));
+    expect(openPlan).toHaveBeenCalledOnce();
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).not.toContain("/api/v1/history");
+  });
+
+  it("explains a used free scan when Start a new scan is refused", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans/job-1": () => jsonResponse(200, statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" })),
+      "/api/v1/scans": () =>
+        jsonResponse(402, { reason: "FREE_SCAN_USED", nextFreeScanAt: "2026-11-09T10:00:00Z", latestJobId: "job-0" }),
+    });
+    render(
+      <WithBilling billing={billingDto()}>
+        <Dashboard jobId="job-1" sessionCurrency="EUR" />
+      </WithBilling>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
   });
 });

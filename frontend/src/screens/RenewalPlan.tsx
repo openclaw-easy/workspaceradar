@@ -15,8 +15,11 @@
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { AtRiskGroupDto, Money, RenewalPlanDto, RenewalSeatDto } from "../api/types";
+import { useBilling } from "../hooks/useBilling";
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
+import { isLocked } from "../lib/billing";
+import { PaidButton } from "./PaidFeature";
 import ProvenanceFigure from "./ProvenanceFigure";
 import { listPriceNote } from "../lib/copy";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
@@ -53,6 +56,7 @@ const RENEWAL_PREVIEW_ROWS = 10;
 type Load = { kind: "loading" } | { kind: "ok"; value: RenewalPlanDto } | { kind: "error" };
 
 function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
+  const { billing } = useBilling();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [showAll, setShowAll] = useState(false);
 
@@ -113,14 +117,18 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
         </Box>
         {plan.seats.length > 0 && (
           <Box>
-            <Button
-              href={`/api/v1/scans/${jobId}/renewal-plan.csv`}
-              variant="outlined"
-              size="small"
-              startIcon={<DownloadRoundedIcon />}
-            >
-              Download plan (CSV)
-            </Button>
+            {isLocked(billing) ? (
+              <PaidButton label="Download plan (CSV)" variant="outlined" size="small" />
+            ) : (
+              <Button
+                href={`/api/v1/scans/${jobId}/renewal-plan.csv`}
+                variant="outlined"
+                size="small"
+                startIcon={<DownloadRoundedIcon />}
+              >
+                Download plan (CSV)
+              </Button>
+            )}
           </Box>
         )}
       </Stack>

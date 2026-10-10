@@ -32,6 +32,8 @@ import { alpha } from "@mui/material/styles";
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { DisconnectResultDto } from "../api/types";
+import { formatLongDate } from "../format/date";
+import { useBilling } from "../hooks/useBilling";
 
 export const DELETE_CONTROL_LABEL = "Disconnect and delete this app's copy of your data";
 
@@ -55,6 +57,12 @@ export interface DisconnectSectionProps {
 }
 
 function DisconnectSection({ primaryDomain, onDisconnected }: DisconnectSectionProps) {
+  const { billing } = useBilling();
+  // Billing spec §4.7: disconnecting sets a running subscription to end with the period paid.
+  const paidPlanEnd =
+    billing?.enabled && billing.paid && !billing.complimentary && billing.currentPeriodEnd
+      ? formatLongDate(billing.currentPeriodEnd.slice(0, 10))
+      : null;
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const keepRef = useRef<HTMLButtonElement>(null);
 
@@ -129,6 +137,11 @@ function DisconnectSection({ primaryDomain, onDisconnected }: DisconnectSectionP
             <Typography component="p" variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
               Nothing in your Google Workspace changes. No user, licence or file is removed or altered.
             </Typography>
+            {paidPlanEnd && (
+              <Typography component="p" variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+                Your paid plan ends on {paidPlanEnd}; you won&apos;t be charged again.
+              </Typography>
+            )}
             <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
               This can&apos;t be undone. To use the app again you would connect afresh.
             </Typography>

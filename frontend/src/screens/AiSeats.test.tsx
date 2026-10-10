@@ -3,6 +3,7 @@ import type { AiSeatDto, AiSeatsDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
 import { AI_COVERAGE_NOTE } from "../lib/copy";
 import AiSeats from "./AiSeats";
+import { billingDto, WithBilling } from "../test/billing";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -250,5 +251,16 @@ describe("AiSeats", () => {
     });
     expect(screen.getByRole("rowheader", { name: "bob@example.com" })).toBeVisible();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a free domain the paid-plan card and never asks for the AI seat view", () => {
+    render(
+      <WithBilling billing={billingDto()}>
+        <AiSeats jobId="job-1" />
+      </WithBilling>,
+    );
+    expect(screen.getByRole("heading", { name: "AI seats view" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

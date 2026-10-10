@@ -13,6 +13,8 @@
  *   - 2xx -> `{ kind: "ok", value }`
  *   - 429 -> `{ kind: "error", status: 429, retryAfterSeconds }`, the server's `Retry-After` in
  *     seconds, or null when it sent none it could be read from (`ScanController`'s rate limit)
+ *   - 402 -> `{ kind: "error", status: 402, payment }`: billing's reason (a paid feature, or a used
+ *     free scan naming the scan to show); `payment` is undefined when the body can't be read
  *   - anything else, OR a 2xx/409 whose body is not valid JSON -> `{ kind: "error", status }`
  *   - no response at all (offline, DNS failure, a CORS refusal) -> `{ kind: "error", status: 0 }`
  *
@@ -32,14 +34,14 @@
  * mid-response) resolves as an error carrying the status that did arrive.
  */
 
-import type { ScanCreateRequestDto, ScanCreatedDto } from "./types";
+import type { PaymentRequiredDto, ScanCreateRequestDto, ScanCreatedDto } from "./types";
 
 export type FetchResult<T> =
   | { kind: "ok"; value: T }
   | { kind: "unauthenticated" }
   | { kind: "notFound" }
   | { kind: "scanFailed"; errorCode: string | null; jobId: string | null }
-  | { kind: "error"; status: number; retryAfterSeconds?: number | null };
+  | { kind: "error"; status: number; retryAfterSeconds?: number | null; payment?: PaymentRequiredDto };
 
 interface ScanFailedBody {
   errorCode: string | null;
@@ -66,6 +68,11 @@ export async function fetchJson<T>(input: string, init?: RequestInit): Promise<F
     const body = await readJsonBody<ScanFailedBody>(response);
     if (!body.ok) return { kind: "error", status: response.status };
     return { kind: "scanFailed", errorCode: body.value?.errorCode ?? null, jobId: body.value?.jobId ?? null };
+  }
+
+  if (response.status === 402) {
+    const body = await readJsonBody<PaymentRequiredDto>(response);
+    return { kind: "error", status: 402, payment: body.ok && body.value ? body.value : undefined };
   }
 
   if (response.ok) {
@@ -125,6 +132,7 @@ export function scanJobFrom(result: FetchResult<{ jobId: string }>): string | nu
 export type StartScanOutcome =
   | { kind: "started"; jobId: string }
   | { kind: "rateLimited"; retryAfterSeconds: number | null }
+  | { kind: "freeScanUsed"; nextFreeScanAt: string | null; latestJobId: string | null }
   | { kind: "failed" };
 
 /**
@@ -140,6 +148,13 @@ export async function startScan(request: ScanCreateRequestDto): Promise<StartSca
   });
   const jobId = scanJobFrom(result);
   if (jobId) return { kind: "started", jobId };
+  if (result.kind === "error" && result.status === 402 && result.payment?.reason === "FREE_SCAN_USED") {
+    return {
+      kind: "freeScanUsed",
+      nextFreeScanAt: result.payment.nextFreeScanAt ?? null,
+      latestJobId: result.payment.latestJobId ?? null,
+    };
+  }
   if (result.kind === "error" && result.status === 429) {
     return { kind: "rateLimited", retryAfterSeconds: result.retryAfterSeconds ?? null };
   }

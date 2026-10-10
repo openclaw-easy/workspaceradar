@@ -7,6 +7,7 @@ import { act, render, screen } from "../test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DisconnectSection, { DELETE_CONTROL_LABEL } from "./DisconnectSection";
+import { billingDto, WithBilling } from "../test/billing";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -174,5 +175,15 @@ describe("DisconnectSection", () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(/session has expired/i);
+  });
+
+  it("tells a paying domain its plan ends with the period paid and is not charged again", async () => {
+    render(
+      <WithBilling billing={billingDto({ paid: true, status: "active", currentPeriodEnd: "2026-11-09T00:00:00Z" })}>
+        <DisconnectSection primaryDomain="example.com" />
+      </WithBilling>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /disconnect this domain/i }));
+    expect(screen.getByText("Your paid plan ends on 9 November 2026; you won't be charged again.")).toBeVisible();
   });
 });

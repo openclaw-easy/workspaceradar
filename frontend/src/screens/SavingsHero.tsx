@@ -15,6 +15,7 @@ import { alpha } from "@mui/material/styles";
 import type { Money, SavingsDto } from "../api/types";
 import { formatMoney } from "../format/money";
 import { atRenewalQualifier } from "../lib/copy";
+import { PaidButton } from "./PaidFeature";
 import ProvenanceFigure from "./ProvenanceFigure";
 
 export interface SavingsHeroProps {
@@ -27,6 +28,8 @@ export interface SavingsHeroProps {
   onReviewSeats?: () => void;
   /** The PDF report for this scan; omitted when there is none to link. */
   reportHref?: string;
+  /** The PDF report is part of the paid plan and this domain is free: show it locked. */
+  reportLocked?: boolean;
 }
 
 const money = (m: Money) => `${formatMoney(m)} ${m.currency}`;
@@ -42,7 +45,7 @@ function headline(s: SavingsDto): { label: string; figure: Money | null } {
   };
 }
 
-export default function SavingsHero({ savings, committedMonthly, thresholdDays = null, onReviewSeats, reportHref }: SavingsHeroProps) {
+export default function SavingsHero({ savings, committedMonthly, thresholdDays = null, onReviewSeats, reportHref, reportLocked = false }: SavingsHeroProps) {
   const { label, figure } = headline(savings);
   const listPrice = savings.byProvenance.LIST_PRICE_ESTIMATE ?? null;
   const estimated = listPrice !== null && listPrice.minorUnits > 0 && figure !== null;
@@ -137,7 +140,7 @@ export default function SavingsHero({ savings, committedMonthly, thresholdDays =
           <Stat label="Of your spend sits idle" value={idleShare === null ? "—" : `${idleShare}%`} />
         </Box>
 
-        {((onReviewSeats && !noneDormant) || reportHref) && (
+        {((onReviewSeats && !noneDormant) || reportHref || reportLocked) && (
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mt: { xs: 2.5, md: 3 } }}>
             {onReviewSeats && !noneDormant && (
               <Button
@@ -150,16 +153,25 @@ export default function SavingsHero({ savings, committedMonthly, thresholdDays =
                 Review idle seats
               </Button>
             )}
-            {reportHref && (
-              <Button
-                href={reportHref}
+            {reportLocked ? (
+              <PaidButton
+                label="Download report (PDF)"
                 size="large"
                 variant="outlined"
-                startIcon={<PictureAsPdfOutlinedIcon />}
                 sx={{ color: "#fff", borderColor: alpha("#fff", 0.5), "&:hover": { borderColor: "#fff", bgcolor: alpha("#fff", 0.08) } }}
-              >
-                Download report (PDF)
-              </Button>
+              />
+            ) : (
+              reportHref && (
+                <Button
+                  href={reportHref}
+                  size="large"
+                  variant="outlined"
+                  startIcon={<PictureAsPdfOutlinedIcon />}
+                  sx={{ color: "#fff", borderColor: alpha("#fff", 0.5), "&:hover": { borderColor: "#fff", bgcolor: alpha("#fff", 0.08) } }}
+                >
+                  Download report (PDF)
+                </Button>
+              )
             )}
           </Stack>
         )}

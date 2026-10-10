@@ -4,6 +4,7 @@ import type { RenewalPlanDto, RenewalSeatDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import RenewalPlan from "./RenewalPlan";
+import { billingDto, WithBilling } from "../test/billing";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -378,5 +379,21 @@ describe("RenewalPlan", () => {
     expect(rows()).toHaveLength(10);
     const controls = [...screen.queryAllByRole("button"), ...screen.queryAllByRole("link")].map((el) => el.textContent);
     expect(controls.sort()).toEqual(["Download plan (CSV)", "Show all 12"]);
+  });
+
+  it("keeps the plan free and locks only its CSV for a free domain", async () => {
+    const openPlan = vi.fn();
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, plan()));
+    await act(async () => {
+      render(
+        <WithBilling billing={billingDto()} openPlan={openPlan}>
+          <RenewalPlan jobId="job-1" />
+        </WithBilling>,
+      );
+    });
+    expect(screen.getByRole("table", { name: "Renewal plan" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /download plan/i })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Download plan (CSV), part of WorkspaceRadar Paid" }));
+    expect(openPlan).toHaveBeenCalledOnce();
   });
 });

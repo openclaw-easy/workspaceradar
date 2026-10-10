@@ -31,6 +31,7 @@ import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
 import { BillingProvider } from "./hooks/BillingProvider";
 import { useScanPoll } from "./hooks/useScanPoll";
+import { nextFreeScanText } from "./lib/billing";
 import { scanLimitNotice, PRODUCT_NAME } from "./lib/copy";
 import Connect from "./screens/Connect";
 import LegalLinks from "./screens/LegalLinks";
@@ -163,6 +164,10 @@ function App() {
       if (cancelled) return;
       if (outcome.kind === "started") {
         setJobId(outcome.jobId);
+      } else if (outcome.kind === "freeScanUsed" && outcome.latestJobId) {
+        // Billing: this load asked for a scan, as every load does; the free one is used, so the
+        // latest scan is shown, with the next free date on the dashboard.
+        setJobId(outcome.latestJobId);
       } else {
         setJobCreationFailure(outcome);
       }
@@ -222,7 +227,9 @@ function App() {
               `force`, so only the daily cap can refuse it. */}
           {jobCreationFailure.kind === "rateLimited"
             ? scanLimitNotice("daily", jobCreationFailure.retryAfterSeconds)
-            : "We could not start a scan. Reload the page to try again."}
+            : jobCreationFailure.kind === "freeScanUsed" && jobCreationFailure.nextFreeScanAt
+              ? nextFreeScanText(jobCreationFailure.nextFreeScanAt)
+              : "We could not start a scan. Reload the page to try again."}
         </Alert>
       </NoticePage>
     );

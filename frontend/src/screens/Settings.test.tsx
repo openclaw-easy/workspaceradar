@@ -537,4 +537,14 @@ describe("Settings", () => {
     expect(headings[0]).toBe("Your WorkspaceRadar plan");
     expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
   });
+
+  it("locks the seat CSV for a free domain", () => {
+    render(
+      <WithBilling billing={billingDto()}>
+        <Settings session={session()} jobId="job-1" scanStatus="COMPLETE" />
+      </WithBilling>,
+    );
+    expect(screen.queryByRole("link", { name: /download seats as csv/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Download seats as CSV, part of WorkspaceRadar Paid" })).toBeVisible();
+  });
 });

@@ -1071,4 +1071,56 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Your WorkspaceRadar plan" })).toBeVisible();
     expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/billing")).toHaveLength(1);
   });
+
+  it("opens a free domain's latest scan when its free scan is used, instead of an error", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/billing": () => jsonResponse(200, billingDto({ nextFreeScanAt: "2026-11-09T10:00:00Z" })),
+      "/api/v1/scans/job-old": () =>
+        jsonResponse(200, {
+          jobId: "job-old",
+          status: "ROSTER_READY",
+          thresholdDays: 90,
+          snapshotDate: null,
+          seatCount: 18,
+          committedMonthly: { minorUnits: 25000, currency: "EUR" },
+          unpricedSeatCount: 0,
+          degradedVerdictCount: 0,
+          errorCode: null,
+        }),
+      "/api/v1/scans": () =>
+        jsonResponse(402, { reason: "FREE_SCAN_USED", nextFreeScanAt: "2026-11-09T10:00:00Z", latestJobId: "job-old" }),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
+    expect(screen.queryByText(/could not start a scan/i)).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-old");
+  });
+
+  it("says when the next free scan is when there is no scan to show", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(402, { reason: "FREE_SCAN_USED", nextFreeScanAt: "2026-11-09T10:00:00Z", latestJobId: null }),
+    });
+    render(<App />);
+    expect(await screen.findByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
+  });
 });

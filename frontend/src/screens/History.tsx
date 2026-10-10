@@ -17,10 +17,13 @@
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { HistoryDto, Money, ReleasedLicenceDto, ScanStatus, SeatRefDto } from "../api/types";
+import { useBilling } from "../hooks/useBilling";
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
+import { isLocked } from "../lib/billing";
 import { SCAN_STATUS_LABEL } from "../lib/copy";
 import { shortLicenceName } from "../lib/licence";
+import { LockedFeatureCard } from "./PaidFeature";
 import ProvenanceFigure from "./ProvenanceFigure";
 import {
   Alert,
@@ -58,9 +61,13 @@ type Load =
   | { kind: "error" };
 
 function History({ scanStatus }: HistoryProps) {
+  const { billing } = useBilling();
+  const locked = isLocked(billing);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
 
   useEffect(() => {
+    // A free domain is never asked for: the endpoint would only answer 402 (billing spec §4.3).
+    if (locked) return;
     let cancelled = false;
     fetchJson<HistoryDto>("/api/v1/history").then((result) => {
       if (cancelled) return;
@@ -71,10 +78,12 @@ function History({ scanStatus }: HistoryProps) {
     return () => {
       cancelled = true;
     };
-  }, [scanStatus]);
+  }, [scanStatus, locked]);
 
   let content: ReactNode;
-  if (load.kind === "loading") {
+  if (locked) {
+    content = <LockedFeatureCard title="History, weekly rescans and the change email" />;
+  } else if (load.kind === "loading") {
     content = <LinearProgress aria-label="Loading history" />;
   } else if (load.kind === "unauthenticated") {
     content = (

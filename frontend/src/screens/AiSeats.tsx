@@ -17,9 +17,12 @@
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { AiSeatDto, AiSeatsDto, Money, ScanStatus } from "../api/types";
+import { useBilling } from "../hooks/useBilling";
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney, formatMoneyOrDash } from "../format/money";
+import { isLocked } from "../lib/billing";
 import { AI_COVERAGE_NOTE } from "../lib/copy";
+import { LockedFeatureCard } from "./PaidFeature";
 import {
   Alert,
   Box,
@@ -67,9 +70,12 @@ const NOT_JUDGED_DETAIL: Record<NonNullable<AiSeatDto["notJudgedReason"]>, strin
 };
 
 function AiSeats({ jobId, scanStatus }: AiSeatsProps) {
+  const { billing } = useBilling();
+  const locked = isLocked(billing);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
 
   useEffect(() => {
+    if (locked) return;
     let cancelled = false;
     fetchJson<AiSeatsDto>(`/api/v1/scans/${jobId}/ai-seats`).then((result) => {
       if (cancelled) return;
@@ -81,9 +87,9 @@ function AiSeats({ jobId, scanStatus }: AiSeatsProps) {
     return () => {
       cancelled = true;
     };
-  }, [jobId, scanStatus]);
+  }, [jobId, scanStatus, locked]);
 
-  return <AiFrame>{body(load)}</AiFrame>;
+  return <AiFrame>{locked ? <LockedFeatureCard title="AI seats view" /> : body(load)}</AiFrame>;
 }
 
 function body(load: Load): ReactNode {

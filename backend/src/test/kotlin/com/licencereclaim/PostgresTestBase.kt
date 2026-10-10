@@ -33,7 +33,9 @@ abstract class PostgresTestBase {
     companion object {
         @JvmStatic
         protected val postgres: PostgreSQLContainer<*> =
-            PostgreSQLContainer("postgres:16-alpine").apply { start() }
+            // max_connections raised: every distinct test configuration is one more cached Spring
+            // context, each with its own pool, and the default 100 ran out once billing added one.
+            PostgreSQLContainer("postgres:16-alpine").withCommand("postgres", "-c", "max_connections=300").apply { start() }
 
         @JvmStatic
         @DynamicPropertySource

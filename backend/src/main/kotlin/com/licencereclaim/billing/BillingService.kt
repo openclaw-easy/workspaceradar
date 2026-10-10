@@ -163,6 +163,7 @@ class BillingService(
         accounts.find(tenant.googleCustomerId)?.stripeSubscriptionId?.let { syncSubscription(it, tenant.googleCustomerId) }
         if (isPaid(tenant, now)) return CheckoutOutcome.AlreadyPaid
         val users = licensedUsers(tenant.id) ?: return CheckoutOutcome.NoScanYet
+        val lookupKey = LookupKeys.of(Tier.forLicensedUsers(users), interval)
         // A customer may already have paid (webhooks lost, tab closed) or have a session open (double
         // click, two tabs): ask Stripe before selling again, or two live subscriptions could bill one customer.
         // A live subscription that isn't paid (unpaid, incomplete, paused) is fixed in the portal,
@@ -177,9 +178,13 @@ class BillingService(
                 store(it, tenant.googleCustomerId)
                 return CheckoutOutcome.NeedsAttention
             }
-            gateway.openCheckoutUrl(existing.stripeCustomerId)?.let { return CheckoutOutcome.Redirect(it) }
+            // An open session is reused only at the price wanted now: the admin may have switched to
+            // yearly, or the latest scan moved the domain to another tier. Any other is expired first.
+            gateway.openCheckoutSession(existing.stripeCustomerId)?.let { open ->
+                if (open.priceLookupKey == lookupKey && open.url != null) return CheckoutOutcome.Redirect(open.url)
+                gateway.expireCheckoutSession(open.id)
+            }
         }
-        val lookupKey = LookupKeys.of(Tier.forLicensedUsers(users), interval)
         val account = accounts.find(tenant.googleCustomerId)
             ?: accounts.createIfAbsent(tenant.googleCustomerId, gateway.createCustomer(tenant.googleCustomerId, tenant.primaryDomain), now)
         val session = gateway.createCheckoutSession(

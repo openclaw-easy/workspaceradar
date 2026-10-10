@@ -78,6 +78,8 @@ data class StripeCheckoutSession(
     val clientReferenceId: String?,
     val customerId: String?,
     val subscriptionId: String?,
+    /** The lookup key of the session's one price; read only when listing open sessions. */
+    val priceLookupKey: String? = null,
 )
 
 data class CheckoutRequest(

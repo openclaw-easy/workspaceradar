@@ -16,8 +16,11 @@ interface StripeGateway {
     /** The customer's subscriptions in [EntitlementRules.LIVE_STATUSES], newest first. */
     fun liveSubscriptions(customerId: String): List<StripeSubscription>
 
-    /** The URL of the customer's newest still-open Checkout Session, or null when there is none. */
-    fun openCheckoutUrl(customerId: String): String?
+    /** The customer's newest still-open Checkout Session, with its price's lookup key, or null when there is none. */
+    fun openCheckoutSession(customerId: String): StripeCheckoutSession?
+
+    /** Expires an open Checkout Session, so it can no longer be paid. */
+    fun expireCheckoutSession(sessionId: String)
     fun cancelAtPeriodEnd(subscriptionId: String)
 
     /** Switches the item's price with `proration_behavior=none` (spec §3). */
@@ -43,7 +46,8 @@ private object UnconfiguredStripeGateway : StripeGateway {
     override fun checkoutSession(sessionId: String): StripeCheckoutSession? = no()
     override fun subscription(subscriptionId: String): StripeSubscription = no()
     override fun liveSubscriptions(customerId: String): List<StripeSubscription> = no()
-    override fun openCheckoutUrl(customerId: String): String? = no()
+    override fun openCheckoutSession(customerId: String): StripeCheckoutSession? = no()
+    override fun expireCheckoutSession(sessionId: String): Unit = no()
     override fun cancelAtPeriodEnd(subscriptionId: String): Unit = no()
     override fun switchPrice(subscriptionItemId: String, priceId: String): Unit = no()
     override fun portalSession(stripeCustomerId: String, returnUrl: String): String = no()

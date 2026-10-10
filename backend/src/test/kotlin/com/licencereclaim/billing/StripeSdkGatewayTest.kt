@@ -124,16 +124,35 @@ class StripeSdkGatewayTest {
     }
 
     @Test
-    fun `the open checkout session is the customer's newest open one, or none`() {
-        server.enqueue(json("""{"object":"list","url":"/v1/checkout/sessions","has_more":false,"data":[{"id":"cs_1","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_1"}]}"""))
+    fun `the open checkout session is the customer's newest open one, with its price's lookup key, or none`() {
+        server.enqueue(
+            json(
+                """{"object":"list","url":"/v1/checkout/sessions","has_more":false,"data":[{"id":"cs_1","object":"checkout.session",
+                   "url":"https://checkout.stripe.com/c/pay/cs_1","client_reference_id":"C0abc","customer":"cus_1","subscription":null,
+                   "line_items":{"object":"list","has_more":false,"url":"/v1/checkout/sessions/cs_1/line_items",
+                     "data":[{"id":"li_1","object":"item","quantity":1,"price":${priceJson("price_sy", "wr_small_year", 5000, "year")}}]}}]}""",
+            ),
+        )
         server.enqueue(json("""{"object":"list","url":"/v1/checkout/sessions","has_more":false,"data":[]}"""))
 
-        assertThat(gateway.openCheckoutUrl("cus_1")).isEqualTo("https://checkout.stripe.com/c/pay/cs_1")
-        assertThat(gateway.openCheckoutUrl("cus_2")).isNull()
+        assertThat(gateway.openCheckoutSession("cus_1")).isEqualTo(
+            StripeCheckoutSession("cs_1", "https://checkout.stripe.com/c/pay/cs_1", "C0abc", "cus_1", null, "wr_small_year"),
+        )
+        assertThat(gateway.openCheckoutSession("cus_2")).isNull()
 
         val request = server.takeRequest()
         assertThat(request.method).isEqualTo("GET")
-        assertThat(decoded(request.path!!)).startsWith("/v1/checkout/sessions?").contains("customer=cus_1", "status=open", "limit=1")
+        assertThat(decoded(request.path!!)).startsWith("/v1/checkout/sessions?")
+            .contains("customer=cus_1", "status=open", "limit=1", "expand[0]=data.line_items")
+    }
+
+    @Test
+    fun `an open session is expired by id`() {
+        server.enqueue(json("""{"id":"cs_1","object":"checkout.session","status":"expired","url":null}"""))
+        gateway.expireCheckoutSession("cs_1")
+        val request = server.takeRequest()
+        assertThat(request.method).isEqualTo("POST")
+        assertThat(request.path).isEqualTo("/v1/checkout/sessions/cs_1/expire")
     }
 
     @Test

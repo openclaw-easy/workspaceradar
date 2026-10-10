@@ -18,6 +18,7 @@ class FakeStripeGateway : StripeGateway {
     val priceSwitches = mutableListOf<Pair<String, String>>()
     val portalRequests = mutableListOf<String>()
     val subscriptionFetches = mutableListOf<String>()
+    val expiredSessions = mutableListOf<String>()
     @Volatile var failing = false
     private var seq = 0
 
@@ -25,7 +26,7 @@ class FakeStripeGateway : StripeGateway {
 
     fun reset() {
         listOf(prices, subscriptions, sessions).forEach { it.clear() }
-        listOf(customersCreated, checkoutRequests, cancelled, priceSwitches, portalRequests, subscriptionFetches).forEach { it.clear() }
+        listOf(customersCreated, checkoutRequests, cancelled, priceSwitches, portalRequests, subscriptionFetches, expiredSessions).forEach { it.clear() }
         DEFAULT_PRICES.forEach { prices[it.lookupKey] = it }
         failing = false
     }
@@ -41,7 +42,8 @@ class FakeStripeGateway : StripeGateway {
     override fun createCheckoutSession(request: CheckoutRequest): StripeCheckoutSession {
         up(); checkoutRequests += request
         val id = "cs_test_fake_${++seq}"
-        return StripeCheckoutSession(id, "https://checkout.stripe.test/$id", request.googleCustomerId, request.customerId, null)
+        val lookupKey = prices.values.single { it.id == request.priceId }.lookupKey
+        return StripeCheckoutSession(id, "https://checkout.stripe.test/$id", request.googleCustomerId, request.customerId, null, lookupKey)
             .also { sessions[id] = it }
     }
 
@@ -56,8 +58,12 @@ class FakeStripeGateway : StripeGateway {
         up(); return subscriptions.values.filter { it.customerId == customerId && it.status in EntitlementRules.LIVE_STATUSES }.reversed()
     }
 
-    override fun openCheckoutUrl(customerId: String): String? {
-        up(); return sessions.values.lastOrNull { it.customerId == customerId && it.subscriptionId == null }?.url
+    override fun openCheckoutSession(customerId: String): StripeCheckoutSession? {
+        up(); return sessions.values.lastOrNull { it.customerId == customerId && it.subscriptionId == null && it.id !in expiredSessions }
+    }
+
+    override fun expireCheckoutSession(sessionId: String) {
+        up(); expiredSessions += sessionId
     }
 
     override fun cancelAtPeriodEnd(subscriptionId: String) {

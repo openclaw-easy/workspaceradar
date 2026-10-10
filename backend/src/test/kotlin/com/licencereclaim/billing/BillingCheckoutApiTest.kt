@@ -62,12 +62,43 @@ class BillingCheckoutApiTest : BillingTestBase() {
     fun `an open checkout session of the customer is returned instead of a second one`() {
         val (tenant, _) = tenantWithScan("opensession", licensedUsers = 3)
         accounts.createIfAbsent(tenant.googleCustomerId, "cus_open", Instant.now().minusSeconds(60))
-        stripe.sessions["cs_test_open"] = StripeCheckoutSession("cs_test_open", "https://checkout.stripe.test/cs_test_open", tenant.googleCustomerId, "cus_open", null)
+        stripe.sessions["cs_test_open"] = StripeCheckoutSession(
+            "cs_test_open", "https://checkout.stripe.test/cs_test_open", tenant.googleCustomerId, "cus_open", null, "wr_small_year",
+        )
 
         val body = checkout(tenant.id, "YEAR").andExpect { status { isOk() } }.andReturn().response.contentAsString
 
         assertThat(objectMapper.readTree(body)["url"].asText()).isEqualTo("https://checkout.stripe.test/cs_test_open")
         assertThat(stripe.checkoutRequests).isEmpty()
+        assertThat(stripe.expiredSessions).isEmpty()
+    }
+
+    @Test
+    fun `choosing yearly after a monthly session was opened expires that session and opens a yearly one`() {
+        val (tenant, _) = tenantWithScan("changedmind", licensedUsers = 3)
+        val monthly = objectMapper.readTree(checkout(tenant.id, "MONTH").andExpect { status { isOk() } }.andReturn().response.contentAsString)["url"].asText()
+
+        val yearly = objectMapper.readTree(checkout(tenant.id, "YEAR").andExpect { status { isOk() } }.andReturn().response.contentAsString)["url"].asText()
+
+        assertThat(yearly).isNotEqualTo(monthly)
+        assertThat(stripe.checkoutRequests.map { it.priceId }).containsExactly("price_small_month", "price_small_year")
+        assertThat(stripe.expiredSessions).containsExactly(monthly.substringAfterLast('/'))
+        assertThat(stripe.customersCreated).hasSize(1)
+    }
+
+    @Test
+    fun `a session opened before the domain grew past 25 is expired, and the Business price is sold`() {
+        val (tenant, _) = tenantWithScan("grew", licensedUsers = 3)
+        accounts.createIfAbsent(tenant.googleCustomerId, "cus_grew", Instant.now().minusSeconds(60))
+        stripe.sessions["cs_test_small"] = StripeCheckoutSession(
+            "cs_test_small", "https://checkout.stripe.test/cs_test_small", tenant.googleCustomerId, "cus_grew", null, "wr_small_month",
+        )
+        seedFinishedScan(jdbc, tenant.id, licensedUsers = 30)
+
+        checkout(tenant.id, "MONTH").andExpect { status { isOk() } }
+
+        assertThat(stripe.expiredSessions).containsExactly("cs_test_small")
+        assertThat(stripe.checkoutRequests.single().priceId).isEqualTo("price_business_month")
     }
 
     @Test

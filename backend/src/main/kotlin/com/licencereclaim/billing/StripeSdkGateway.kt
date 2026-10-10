@@ -77,10 +77,22 @@ class StripeSdkGateway(secretKey: String, apiBase: String, maxNetworkRetries: In
             SubscriptionListParams.builder().setCustomer(customerId).setStatus(SubscriptionListParams.Status.ALL).build(),
         ).data.filter { it.status in EntitlementRules.LIVE_STATUSES }.map { it.toStripeSubscription() }
 
-    override fun openCheckoutUrl(customerId: String): String? =
+    /** Line items are not on a listed session unless expanded; the price inside carries the lookup key. */
+    override fun openCheckoutSession(customerId: String): StripeCheckoutSession? =
         client.v1().checkout().sessions().list(
-            SessionListParams.builder().setCustomer(customerId).setStatus(SessionListParams.Status.OPEN).setLimit(1L).build(),
-        ).data.firstOrNull()?.url
+            SessionListParams.builder()
+                .setCustomer(customerId)
+                .setStatus(SessionListParams.Status.OPEN)
+                .setLimit(1L)
+                .addExpand("data.line_items")
+                .build(),
+        ).data.firstOrNull()?.let { session ->
+            session.toStripeCheckoutSession().copy(priceLookupKey = session.lineItems?.data?.singleOrNull()?.price?.lookupKey)
+        }
+
+    override fun expireCheckoutSession(sessionId: String) {
+        client.v1().checkout().sessions().expire(sessionId)
+    }
 
     override fun cancelAtPeriodEnd(subscriptionId: String) {
         client.v1().subscriptions().update(subscriptionId, SubscriptionUpdateParams.builder().setCancelAtPeriodEnd(true).build())

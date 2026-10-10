@@ -48,8 +48,8 @@ This file is the **current state**. What happened each day, and why, is in
   Enterprise, Frontline, AI add-ons and USD/GBP stay unpriced until an admin enters a rate.
 - **Tests (2026-10-10):** backend **999**, frontend **509**, both green with the 80%
   coverage gates. CI runs the same on every push.
-- **2026-10-10 audit fixes** are on branch `audit-fixes-2026-10-10`, not yet merged or deployed
-  (`progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
+- **2026-10-10 audit fixes** are merged and **deployed** (`30ba5ec`, CI and the deploy's smoke
+  test green; `progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
   received no longer counts as use.
 
 ## 1. Next, in order

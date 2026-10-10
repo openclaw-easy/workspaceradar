@@ -38,7 +38,8 @@ changes:
   bodies are 400s (global Jackson setting); renewal dates are range-checked; expired sessions get
   the signed-out page; the contact limiter groups IPv6 by /64 and gives each source a daily share.
 
-Tests: backend 907 → 999, frontend 506 → 509, coverage gates green. Not deployed yet.
+Tests: backend 907 → 999, frontend 506 → 509, coverage gates green. Merged to master and deployed
+the same day (`30ba5ec`, Deploy run 38043661406; health and smoke test UP, no rollback).
 
 ## 2026-10-06: docs sweep
 

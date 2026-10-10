@@ -32,35 +32,75 @@ class BillingService(
     private val log = LoggerFactory.getLogger(BillingService::class.java)
 
     /**
-     * Spec §4.7: the admin is leaving, so billing them further would be over-charging. A live
-     * subscription is set to end with the period already paid. Throws on a Stripe failure; the
-     * caller logs it, and [cancelOrphans] retries.
+     * Spec §4.7: the admin is leaving, so billing them further would be over-charging. Every live
+     * subscription Stripe holds for the domain's customer is set to end with the period already
+     * paid, not only the stored one: a lost webhook leaves none stored, and two tabs that both paid
+     * leave one unstored. Throws on a Stripe failure; the caller logs it, and [cancelOrphans] retries.
      */
     override fun tenantDisconnected(googleCustomerId: String) {
         if (!props.stripeConfigured) return
         val account = accounts.find(googleCustomerId) ?: return
-        val subscriptionId = account.stripeSubscriptionId ?: return
-        if (account.cancelAtPeriodEnd || account.status !in EntitlementRules.LIVE_STATUSES) return
-        gateway.cancelAtPeriodEnd(subscriptionId)
-        syncSubscription(subscriptionId, googleCustomerId)
-        log.info("subscription {} of disconnected domain set to end with its period", subscriptionId)
+        val ended = endLiveSubscriptions(account)
+        if (ended > 0) log.info("{} subscription(s) of a disconnected domain set to end with their period", ended)
     }
 
-    /** Live subscriptions whose domain is gone (a disconnect that met a Stripe failure). Returns how many were ended. */
-    fun cancelOrphans(): Int =
-        accounts.orphanedLive().count { account ->
+    /**
+     * Sets every live subscription of [account]'s Stripe customer that is not already ending to end
+     * with its period, and stores what Stripe then says. Returns how many it set to end now.
+     */
+    private fun endLiveSubscriptions(account: BillingAccount): Int {
+        val live = gateway.liveSubscriptions(account.stripeCustomerId)
+        val toEnd = live.filterNot { it.cancelAtPeriodEnd }
+        toEnd.forEach { gateway.cancelAtPeriodEnd(it.id) }
+        // A stored one Stripe no longer lists as live has ended: refresh it, so the row can be pruned.
+        account.stripeSubscriptionId
+            ?.takeIf { stored -> account.status in EntitlementRules.LIVE_STATUSES && live.none { it.id == stored } }
+            ?.let { syncSubscription(it, account.googleCustomerId) }
+        // Oldest first, so the row ends up holding the newest.
+        live.reversed().forEach { syncSubscription(it.id, account.googleCustomerId) }
+        return toEnd.size
+    }
+
+    /**
+     * The daily sweep of every domain that is gone (a disconnect that met a Stripe failure, or a
+     * subscription the app never heard of). Returns how many subscriptions it actually set to end.
+     */
+    fun cancelOrphans(): Int {
+        if (!props.stripeConfigured) return 0
+        return accounts.ofGoneDomains().sumOf { account ->
             try {
-                tenantDisconnected(account.googleCustomerId)
-                true
+                endLiveSubscriptions(account)
             } catch (e: Exception) {
-                log.warn("could not end subscription {} of a disconnected domain; next sweep retries", account.stripeSubscriptionId, e)
-                false
+                log.warn("could not end the subscriptions of Stripe customer {} of a disconnected domain; next sweep retries", account.stripeCustomerId, e)
+                0
             }
         }
+    }
 
     fun pruneEvents(olderThan: Instant): Int = accounts.pruneEvents(olderThan)
 
-    fun pruneEndedAccounts(now: Instant): Int = accounts.pruneEnded(now.minus(BillingAccountRepository.ENDED_RETENTION))
+    /**
+     * Deletes the accounts of gone domains 30 days after their subscription ended, each only once
+     * Stripe confirms its customer has no live subscription left (a lost webhook can leave a live
+     * one the row doesn't show). One it still finds is set to end instead, and kept. A Stripe
+     * failure keeps the row for the next sweep. Returns how many rows were deleted.
+     */
+    fun pruneEndedAccounts(now: Instant): Int {
+        if (!props.stripeConfigured) return 0
+        return accounts.endedOfGoneDomains(now.minus(BillingAccountRepository.ENDED_RETENTION)).count { account ->
+            try {
+                if (gateway.liveSubscriptions(account.stripeCustomerId).isEmpty()) {
+                    accounts.deleteOfGoneDomain(account.googleCustomerId)
+                } else {
+                    endLiveSubscriptions(account)
+                    false
+                }
+            } catch (e: Exception) {
+                log.warn("could not check Stripe customer {} before deleting its ended account; next sweep retries", account.stripeCustomerId, e)
+                false
+            }
+        }
+    }
 
     sealed interface CheckoutOutcome {
         data class Redirect(val url: String) : CheckoutOutcome
@@ -189,6 +229,13 @@ class BillingService(
         if (replacesLiveOne && subscription.status !in EntitlementRules.LIVE_STATUSES) {
             log.info("ignored ended subscription {}: domain has a newer live one", subscription.id)
             return before
+        }
+        if (replacesLiveOne) {
+            // Two tabs that both paid, or a lost webhook: one customer billed twice. The owner refunds one.
+            log.warn(
+                "Stripe customer {} has a second live subscription {} besides {}; one should be refunded",
+                subscription.customerId, subscription.id, before?.stripeSubscriptionId,
+            )
         }
         if (accounts.storeSubscription(googleCustomerId, subscription, fetchedAt)) recordTransition(before, subscription)
         return accounts.find(googleCustomerId)

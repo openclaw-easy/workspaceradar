@@ -62,23 +62,36 @@ class BillingAccountRepository(private val jdbc: JdbcClient) {
     fun pruneEvents(olderThan: Instant): Int =
         jdbc.sql("delete from stripe_event where received_at < ?").param(Timestamp.from(olderThan)).update()
 
-    /** Live subscriptions, not yet set to end, whose Google customer has no tenant row (spec §4.7). */
-    fun orphanedLive(): List<BillingAccount> =
+    /**
+     * Every account whose Google customer has no tenant row, whatever its stored status (spec §4.7).
+     * The stored subscription id may be missing or stale (a lost webhook, two tabs that both paid),
+     * so the sweep asks Stripe about the customer rather than trusting this row.
+     */
+    fun ofGoneDomains(): List<BillingAccount> =
         jdbc.sql(
-            """$SELECT where stripe_subscription_id is not null and not cancel_at_period_end
-                 and status in (${EntitlementRules.LIVE_STATUSES.joinToString { "'$it'" }})
-                 and not exists (select 1 from tenant t where t.google_customer_id = billing_account.google_customer_id)
+            """$SELECT where not exists (select 1 from tenant t where t.google_customer_id = billing_account.google_customer_id)
                order by google_customer_id""",
         ).query(::map).list()
 
-    /** Ended accounts of domains no longer connected, past [cutoff] (owner decision 2026-10-10). */
-    fun pruneEnded(cutoff: Instant): Int =
+    /**
+     * Accounts of domains no longer connected whose stored subscription ended before [cutoff] (owner
+     * decision 2026-10-10). Candidates only: BillingService deletes one after Stripe confirms its
+     * customer has no live subscription left.
+     */
+    fun endedOfGoneDomains(cutoff: Instant): List<BillingAccount> =
         jdbc.sql(
-            """delete from billing_account b
-               where (b.status is null or b.status not in (${EntitlementRules.LIVE_STATUSES.joinToString { "'$it'" }}))
-                 and coalesce(b.current_period_end, b.stripe_synced_at) < ?
+            """$SELECT where (status is null or status not in (${EntitlementRules.LIVE_STATUSES.joinToString { "'$it'" }}))
+                 and coalesce(current_period_end, stripe_synced_at) < ?
+                 and not exists (select 1 from tenant t where t.google_customer_id = billing_account.google_customer_id)
+               order by google_customer_id""",
+        ).param(Timestamp.from(cutoff)).query(::map).list()
+
+    /** Deletes the account, unless its domain has reconnected meanwhile. True when it was deleted. */
+    fun deleteOfGoneDomain(googleCustomerId: String): Boolean =
+        jdbc.sql(
+            """delete from billing_account b where b.google_customer_id = ?
                  and not exists (select 1 from tenant t where t.google_customer_id = b.google_customer_id)""",
-        ).param(Timestamp.from(cutoff)).update()
+        ).param(googleCustomerId).update() > 0
 
     private fun map(rs: ResultSet, @Suppress("UNUSED_PARAMETER") rowNum: Int) = BillingAccount(
         googleCustomerId = rs.getString("google_customer_id"),

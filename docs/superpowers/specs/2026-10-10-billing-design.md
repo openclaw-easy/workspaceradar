@@ -170,9 +170,15 @@ since the server picks the tier.
   active subscription, set `cancel_at_period_end=true` at Stripe. The admin is leaving; billing
   them further would be over-charging. The disconnect dialog says so: "Your paid plan ends on
   {date}; you won't be charged again."
+- **Every** live subscription of the domain's Stripe customer is set to end, asked of Stripe, not
+  only the stored one: a lost webhook leaves none stored, and two tabs that both paid leave one
+  unstored (final review, 2026-10-10). A second live subscription is logged as a warning when it
+  is first stored, so the owner can refund one.
 - A Stripe failure here does not block the disconnect (the Google revoke and data deletion are
-  the promise); it is logged and retried by a sweep that cancels any subscription whose Google
-  customer has no tenant row.
+  the promise); it is logged and retried by a daily sweep that asks Stripe about the customer of
+  every account whose Google customer has no tenant row, whatever its stored status. An ended
+  account of a gone domain is deleted 30 days after its period only once Stripe confirms its
+  customer has no live subscription left.
 
 ## 5. Frontend
 

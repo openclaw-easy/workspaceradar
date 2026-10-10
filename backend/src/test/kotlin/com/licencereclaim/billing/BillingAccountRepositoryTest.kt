@@ -61,13 +61,39 @@ class BillingAccountRepositoryTest : PostgresTestBase() {
     }
 
     @Test
-    fun `a live subscription whose domain is gone is an orphan, unless it already ends`() {
+    fun `every account of a gone domain is swept, whatever its status, even with no subscription stored`() {
         tenants.create("C-connected", "connected.test")
         accounts.storeSubscription("C-connected", sub(id = "sub_a").copy(customerId = "cus_a"), t0)
         accounts.storeSubscription("C-gone", sub(id = "sub_b").copy(customerId = "cus_b"), t0)
         accounts.storeSubscription("C-gone-ending", sub(id = "sub_c", cancel = true).copy(customerId = "cus_c"), t0)
         accounts.storeSubscription("C-gone-ended", sub(id = "sub_d", status = "canceled").copy(customerId = "cus_d"), t0)
-        assertThat(accounts.orphanedLive().map { it.googleCustomerId }).containsExactly("C-gone")
+        accounts.storeSubscription("C-gone-trialing", sub(id = "sub_e", status = "trialing").copy(customerId = "cus_e"), t0)
+        accounts.storeSubscription("C-gone-pastdue", sub(id = "sub_f", status = "past_due").copy(customerId = "cus_f"), t0)
+        accounts.createIfAbsent("C-gone-nosub", "cus_g", t0)
+
+        assertThat(accounts.ofGoneDomains().map { it.googleCustomerId }).containsExactly(
+            "C-gone", "C-gone-ended", "C-gone-ending", "C-gone-nosub", "C-gone-pastdue", "C-gone-trialing",
+        )
+        val noSub = accounts.ofGoneDomains().single { it.googleCustomerId == "C-gone-nosub" }
+        assertThat(noSub.stripeSubscriptionId).isNull()
+        assertThat(noSub.stripeCustomerId).isEqualTo("cus_g")
+    }
+
+    @Test
+    fun `prune candidates are ended or never-paid accounts of gone domains past the cutoff, and a reconnected one is never deleted`() {
+        accounts.storeSubscription("C-old-ended", sub(id = "sub_a", status = "canceled").copy(customerId = "cus_a", currentPeriodEnd = t0.minus(Duration.ofDays(40))), t0)
+        accounts.createIfAbsent("C-old-nosub", "cus_b", t0.minus(Duration.ofDays(40)))
+        accounts.storeSubscription("C-old-live", sub(id = "sub_c", status = "past_due").copy(customerId = "cus_c", currentPeriodEnd = t0.minus(Duration.ofDays(40))), t0)
+        accounts.createIfAbsent("C-new-nosub", "cus_d", t0)
+
+        assertThat(accounts.endedOfGoneDomains(t0.minus(Duration.ofDays(30))).map { it.googleCustomerId })
+            .containsExactly("C-old-ended", "C-old-nosub")
+
+        tenants.create("C-old-nosub", "back.test")
+        assertThat(accounts.deleteOfGoneDomain("C-old-nosub")).isFalse()
+        assertThat(accounts.deleteOfGoneDomain("C-old-ended")).isTrue()
+        assertThat(accounts.find("C-old-nosub")).isNotNull()
+        assertThat(accounts.find("C-old-ended")).isNull()
     }
 
     @Test

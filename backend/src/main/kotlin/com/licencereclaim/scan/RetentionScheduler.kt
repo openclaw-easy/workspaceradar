@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.auth.DisconnectService
+import com.licencereclaim.billing.BillingService
 import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
@@ -37,6 +38,7 @@ class RetentionScheduler(
     private val tenants: TenantRepository,
     private val disconnect: DisconnectService,
     private val briefs: BriefRepository,
+    private val billing: BillingService,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -87,9 +89,33 @@ class RetentionScheduler(
         }
     }
 
+    /** Billing spec §4.7: subscriptions of domains disconnected while Stripe was unreachable. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun cancelOrphanedSubscriptions() {
+        val ended = billing.cancelOrphans()
+        if (ended > 0) log.info("set {} subscription(s) of disconnected domains to end", ended)
+    }
+
+    /** Webhook event ids only make redeliveries idempotent; Stripe retries for 3 days. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneStripeEvents() {
+        val removed = billing.pruneEvents(Instant.now().minus(STRIPE_EVENT_RETENTION))
+        if (removed > 0) log.info("pruned {} stripe_event row(s)", removed)
+    }
+
+    /** Ended subscriptions of disconnected domains: kept 30 days past the period, then deleted. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneEndedBillingAccounts() {
+        val removed = billing.pruneEndedAccounts(Instant.now())
+        if (removed > 0) log.info("deleted {} ended billing_account row(s) of disconnected domains", removed)
+    }
+
     companion object {
         /** Spec section 13. */
         val RETENTION: Duration = Duration.ofDays(30)
+
+        /** `stripe_event` rows (billing spec §4.1). */
+        val STRIPE_EVENT_RETENTION: Duration = Duration.ofDays(30)
 
         /** Scan results, and the details of people no kept scan refers to. */
         val HISTORY_RETENTION: Duration = Duration.ofDays(365)

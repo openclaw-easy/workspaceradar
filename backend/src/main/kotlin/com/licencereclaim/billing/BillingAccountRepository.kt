@@ -71,6 +71,15 @@ class BillingAccountRepository(private val jdbc: JdbcClient) {
                order by google_customer_id""",
         ).query(::map).list()
 
+    /** Ended accounts of domains no longer connected, past [cutoff] (owner decision 2026-10-10). */
+    fun pruneEnded(cutoff: Instant): Int =
+        jdbc.sql(
+            """delete from billing_account b
+               where (b.status is null or b.status not in (${EntitlementRules.LIVE_STATUSES.joinToString { "'$it'" }}))
+                 and coalesce(b.current_period_end, b.stripe_synced_at) < ?
+                 and not exists (select 1 from tenant t where t.google_customer_id = b.google_customer_id)""",
+        ).param(Timestamp.from(cutoff)).update()
+
     private fun map(rs: ResultSet, @Suppress("UNUSED_PARAMETER") rowNum: Int) = BillingAccount(
         googleCustomerId = rs.getString("google_customer_id"),
         stripeCustomerId = rs.getString("stripe_customer_id"),

@@ -1,5 +1,6 @@
 package com.licencereclaim.auth
 
+import com.licencereclaim.billing.DisconnectBilling
 import com.licencereclaim.persistence.TenantRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -21,6 +22,10 @@ import java.util.UUID
  * a Google outage is not a reason to keep it. The result says whether Google confirmed, so the
  * UI can tell the admin to remove the app from their Admin console themselves if it did not.
  *
+ * **A paid plan ends with the period paid.** After the deletion, never before it, a live
+ * subscription is set to end ([DisconnectBilling]); a Stripe failure is logged and retried by
+ * `RetentionScheduler.cancelOrphanedSubscriptions`, never a reason to keep the data.
+ *
  * **Rule 8 is untouched.** This deletes *our copy* of the customer's data. It makes no call to
  * Directory, Licensing or Reports and cannot change a user or a licence in their Workspace.
  */
@@ -28,15 +33,24 @@ import java.util.UUID
 class DisconnectService(
     private val oauth: GoogleOAuthService,
     private val tenants: TenantRepository,
+    private val billing: DisconnectBilling = DisconnectBilling.NONE,
 ) {
     private val log = LoggerFactory.getLogger(DisconnectService::class.java)
 
     data class Result(val revokedAtGoogle: Boolean, val dataDeleted: Boolean)
 
     fun disconnect(tenantId: UUID): Result {
+        val googleCustomerId = tenants.find(tenantId)?.googleCustomerId
         val revoked = oauth.revoke(tenantId)
         val deleted = tenants.delete(tenantId)
         log.info("disconnected tenant {}: revokedAtGoogle={} dataDeleted={}", tenantId, revoked, deleted)
+        if (googleCustomerId != null) {
+            try {
+                billing.tenantDisconnected(googleCustomerId)
+            } catch (e: Exception) {
+                log.warn("could not end the subscription of disconnected tenant {}; the orphan sweep retries", tenantId, e)
+            }
+        }
         return Result(revokedAtGoogle = revoked, dataDeleted = deleted)
     }
 }

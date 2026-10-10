@@ -27,9 +27,40 @@ class BillingService(
     private val gateway: StripeGateway,
     private val analytics: FunnelAnalytics,
     private val tenants: TenantRepository,
-) : Entitlement, ScanBillingListener {
+) : Entitlement, ScanBillingListener, DisconnectBilling {
 
     private val log = LoggerFactory.getLogger(BillingService::class.java)
+
+    /**
+     * Spec §4.7: the admin is leaving, so billing them further would be over-charging. A live
+     * subscription is set to end with the period already paid. Throws on a Stripe failure; the
+     * caller logs it, and [cancelOrphans] retries.
+     */
+    override fun tenantDisconnected(googleCustomerId: String) {
+        if (!props.stripeConfigured) return
+        val account = accounts.find(googleCustomerId) ?: return
+        val subscriptionId = account.stripeSubscriptionId ?: return
+        if (account.cancelAtPeriodEnd || account.status !in EntitlementRules.LIVE_STATUSES) return
+        gateway.cancelAtPeriodEnd(subscriptionId)
+        syncSubscription(subscriptionId, googleCustomerId)
+        log.info("subscription {} of disconnected domain set to end with its period", subscriptionId)
+    }
+
+    /** Live subscriptions whose domain is gone (a disconnect that met a Stripe failure). Returns how many were ended. */
+    fun cancelOrphans(): Int =
+        accounts.orphanedLive().count { account ->
+            try {
+                tenantDisconnected(account.googleCustomerId)
+                true
+            } catch (e: Exception) {
+                log.warn("could not end subscription {} of a disconnected domain; next sweep retries", account.stripeSubscriptionId, e)
+                false
+            }
+        }
+
+    fun pruneEvents(olderThan: Instant): Int = accounts.pruneEvents(olderThan)
+
+    fun pruneEndedAccounts(now: Instant): Int = accounts.pruneEnded(now.minus(BillingAccountRepository.ENDED_RETENTION))
 
     sealed interface CheckoutOutcome {
         data class Redirect(val url: String) : CheckoutOutcome

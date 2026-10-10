@@ -91,6 +91,17 @@ describe("Connect -- the licence permission disclosure", () => {
     expect(text).toMatch(/makes no call that could change a licence/i);
   });
 
+  it("warns about Google's unverified-app screen before the admin is sent there", () => {
+    // Until Google's data-access verification passes, Google shows "Google hasn't verified this
+    // app" after the Connect click. Met cold, it reads as a threat; announced here, it doesn't.
+    render(<Connect />);
+
+    const note = screen.getByRole("note", { name: /before google's screen/i });
+    expect(note.textContent).toMatch(/Google hasn.t verified this app/i);
+    expect(note.textContent).toMatch(/Advanced/);
+    expect(note.textContent).toMatch(/only reads/i);
+  });
+
   describe("when the OAuth callback sends the admin back with a reason", () => {
     afterEach(() => window.history.replaceState(null, "", "/"));
 

@@ -70,6 +70,13 @@ const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <ShieldRoundedIcon />, text: "Read-only: this app makes no call that could change your Workspace" },
 ];
 
+/**
+ * True once Google's data-access verification passes. Until then Google shows "Google hasn't
+ * verified this app" after the Connect click; the note under the button says so first, because a
+ * warning the admin was told about reads as a step, not a threat. Set to true, and the note goes.
+ */
+const GOOGLE_VERIFIED = false;
+
 const SCOPES = [
   "See your users and which org unit they sit in",
   "See which Workspace apps each user has actually used, and your domain's total storage",
@@ -210,6 +217,19 @@ function Connect({ analytics = true }: Props): ReactNode {
               >
                 Connect Google Workspace
               </Button>
+              {!GOOGLE_VERIFIED && (
+                <Typography
+                  role="note"
+                  aria-label="Before Google's screen"
+                  variant="body2"
+                  component="p"
+                  sx={{ mt: 2, maxWidth: 520, color: "rgba(255,255,255,0.85)" }}
+                >
+                  Google's review of WorkspaceRadar is still in progress, so Google will first show a
+                  "Google hasn't verified this app" screen. To continue, choose Advanced, then Go to
+                  WorkspaceRadar. The app only reads: it makes no call that could change your Workspace.
+                </Typography>
+              )}
             </Grid>
 
             <Grid size={{ xs: 12, md: 5 }}>

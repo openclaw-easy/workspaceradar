@@ -284,9 +284,10 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
     /**
      * Jobs stranded in a non-terminal status ([ScanStatus.QUEUED] or
      * [ScanStatus.ROSTER_READY]) that have made no progress (`last_progress_at`, see
-     * [recordProgress]) since [olderThan] -- or, for a QUEUED job no thread has picked up yet,
-     * since [queuedBefore]: waiting in a live executor queue is not abandonment (audit
-     * 2026-10-10, finding 1), so it gets a bound only a lost queue could exceed. See
+     * [recordProgress]) since [olderThan] -- or, for a SCHEDULED job still QUEUED that no thread
+     * has picked up, since [queuedBefore]: waiting in the one-thread monitoring queue is not
+     * abandonment (audit 2026-10-10, finding 1), so it gets a bound only a lost queue could
+     * exceed. An admin's scan keeps [olderThan]: its queue is short, and an admin is polling. See
      * [com.licencereclaim.scan.StaleJobReaper], item 9 of the batch-2 fix wave. Every failure
      * path inside [com.licencereclaim.scan.ScanOrchestrator.runPipeline] is guarded, but a
      * JVM restart, a deploy, or a genuinely hung Google call has no code path there to run at
@@ -296,11 +297,11 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
     fun staleJobs(olderThan: Instant, queuedBefore: Instant): List<ScanJob> =
         jdbc.sql(
             """$SELECT where status in (?, ?)
-                 and last_progress_at < case when status = ? and picked_up_at is null
+                 and last_progress_at < case when status = ? and trigger = ? and picked_up_at is null
                                              then ?::timestamptz else ?::timestamptz end""",
         ).params(
             ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
-            ScanStatus.QUEUED.name, Timestamp.from(queuedBefore), Timestamp.from(olderThan),
+            ScanStatus.QUEUED.name, ScanTrigger.SCHEDULED.name, Timestamp.from(queuedBefore), Timestamp.from(olderThan),
         ).query(::map).list()
 
     /**

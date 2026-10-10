@@ -65,7 +65,8 @@ class StaleJobReaper(
         val STALE_AFTER: Duration = Duration.ofMinutes(30)
 
         /**
-         * The bound for a QUEUED job no thread has picked up yet (audit 2026-10-10, finding 1).
+         * The bound for a SCHEDULED job still QUEUED that no thread has picked up (audit
+         * 2026-10-10, finding 1); an admin's scan keeps [STALE_AFTER].
          * Waiting is not abandonment: the monitoring executor runs one scan at a time behind a
          * queue of up to 50, so a scheduled scan can legitimately wait hours, and reaping it at
          * [STALE_AFTER] failed it before it ran. A graceful shutdown already fails what its queue

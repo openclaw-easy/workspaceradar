@@ -7,8 +7,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** What [SeatExplainer] needs about one seat. [latestByApp] is filled only where the per-signal
- *  trail is loaded (the evidence panel); list rows leave it empty. */
+/** What [SeatExplainer] needs about one seat. [latestByApp] and [stillReceivesMail] are filled
+ *  only where the per-signal trail is loaded (the evidence panel); list rows leave them empty. */
 data class SeatExplanationInput(
     val state: DormancyState,
     val confidence: Confidence,
@@ -17,6 +17,8 @@ data class SeatExplanationInput(
     val determiningSignal: String?,
     val lastLoginMisleading: Boolean,
     val latestByApp: Map<String, Instant?> = emptyMap(),
+    /** Mail arrived on a sampled date. Not use (2026-10-10 audit), but it matters before removing. */
+    val stillReceivesMail: Boolean = false,
 )
 
 /**
@@ -39,9 +41,22 @@ object SeatExplainer {
         }
         val perApp = perApp(input.latestByApp)
         val degraded = input.confidence == Confidence.DEGRADED && input.state != DormancyState.UNKNOWN
-        return listOf(main, perApp).filter { it.isNotEmpty() }.joinToString(" ") +
+        return listOf(main, perApp, mailWarning(input)).filter { it.isNotEmpty() }.joinToString(" ") +
             if (degraded) " Some reports were missing, so this is less certain." else ""
     }
+
+    /**
+     * Received mail stopped counting as use (2026-10-10 audit), so a role inbox like info@ that
+     * nobody signs in to is now an idle seat. Removing its licence would stop that mail arriving,
+     * so an idle seat that still receives mail says so (Rule 8: the admin decides, informed).
+     */
+    private fun mailWarning(i: SeatExplanationInput): String =
+        if (i.stillReceivesMail && i.state == DormancyState.DORMANT && !i.suspended) {
+            "Mail still arrives at this address: before removing the licence, keep it reachable " +
+                "(an alias, a Google Group or forwarding), or that mail stops arriving."
+        } else {
+            ""
+        }
 
     fun appOf(signalKey: String?): String = when (signalKey?.substringBefore(':')) {
         "gmail" -> "Gmail"

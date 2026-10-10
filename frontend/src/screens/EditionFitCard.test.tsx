@@ -13,7 +13,7 @@ const eur = (minorUnits: number) => ({ minorUnits, currency: "EUR" as const });
 
 function dto(over: Partial<EditionFitDto> = {}): EditionFitDto {
   return {
-    jobId: "job-1", state: "RECOMMENDED", reason: null, current: "STANDARD", target: "STARTER", seats: 40,
+    jobId: "job-1", state: "RECOMMENDED", reason: null, current: "STANDARD", target: "STARTER", seats: 40, keptSeats: 40,
     usedMb: 160 * 1024, targetPoolMb: 40 * 30 * 1024, storageReportDate: "2026-10-02", vaultUsed: false,
     monthlySaving: eur(27200), provenance: "LIST_PRICE_ESTIMATE", realisation: "NOW", renewalDate: null,
     caveats: ["NO_MEET_RECORDING", "MEETINGS_OVER_100"],
@@ -39,6 +39,15 @@ describe("edition copy", () => {
     expect(c.when).toContain("from your next bill");
     expect(editionCopy(dto({ realisation: "AT_RENEWAL", renewalDate: "2027-03-31" })).when).toContain("at renewal on 31 March 2027");
     expect(editionCopy(dto({ realisation: "DEPENDS_ON_PLAN" })).when).toContain("on an annual plan, at renewal");
+  });
+
+  it("says the saving covers only the seats not already counted as idle or shared mailboxes", () => {
+    const c = editionCopy(dto({ keptSeats: 34 }));
+    expect(c.detail).toContain(
+      "The saving counts the 34 seats left once the 6 already counted as idle or as shared mailboxes are removed, so it adds to those figures.",
+    );
+    expect(editionCopy(dto()).detail).not.toContain("already counted");
+    expect(editionCopy(dto({ keptSeats: 34, monthlySaving: null })).detail).not.toContain("already counted");
   });
 
   it("says Vault went unused when leaving Plus, and names the target without a price", () => {

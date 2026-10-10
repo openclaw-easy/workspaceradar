@@ -56,6 +56,19 @@ class QueuedScanTest(
         assertThat(reaped.errorCode).isEqualTo(StaleJobReaper.ERROR_CODE)
     }
 
+    /** The long bound is for the monitoring queue only. An admin's scan queues behind at most a
+     *  few others, so one still waiting after the running-job bound was lost with its JVM. */
+    @Test
+    fun `an admin's scan never picked up is reaped on the running-job bound, as before`() {
+        val tenant = tenants.create("C-q-manual", "q-manual.test")
+        val job = jobs.createIfIdle(tenant.id, 90, ScanTrigger.MANUAL)!!
+        age(job.id, StaleJobReaper.STALE_AFTER.plusMinutes(1))
+
+        reaper.reapStaleJobs()
+
+        assertThat(jobs.find(tenant.id, job.id)!!.status).isEqualTo(ScanStatus.FAILED)
+    }
+
     @Test
     fun `a job a thread picked up is reaped on the running-job bound`() {
         val tenant = tenants.create("C-q-picked", "q-picked.test")

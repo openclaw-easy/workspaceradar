@@ -394,6 +394,8 @@ describe("Dashboard", () => {
 
   it.each([
     ["AUTH_FAILED", /google no longer accepts our access to your domain/i],
+    ["AUTH_FAILED", /no longer a super admin/i],
+    ["SCAN_SUPERSEDED", /replaced by the scan you started/i],
     ["SCAN_ERROR", /something went wrong on our side/i],
     ["SCAN_REJECTED", /something went wrong on our side/i],
   ])("says what a %s failure means, not that Google has no usage data", async (errorCode, copy) => {

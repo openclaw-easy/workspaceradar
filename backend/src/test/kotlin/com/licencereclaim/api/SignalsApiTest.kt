@@ -100,6 +100,8 @@ class SignalsApiTest : ApiTestBase() {
         assertThat(received).describedAs("kept as evidence").isNotEmpty()
         // The fixture's own (silent) Gmail signals still read "never"; received mail adds no date.
         assertThat(body["why"].asText()).contains("Gmail never")
+        // Removing the licence would stop that mail arriving: the admin is told before deciding.
+        assertThat(body["why"].asText()).contains("Mail still arrives at this address")
     }
 
     /** B4: the drawer must show the scan the table row came from, not whichever finished last. */

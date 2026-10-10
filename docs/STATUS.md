@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-06 (docs sweep) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-10-10 (backend audit fixes) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`, the only branch)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -46,13 +46,17 @@ This file is the **current state**. What happened each day, and why, is in
 - **Prices:** `sku_price` is seeded for Business Starter, Standard and Plus in EUR, at Google's
   annual-commitment rates. A Flexible tenant is told the estimate understates its cost.
   Enterprise, Frontline, AI add-ons and USD/GBP stay unpriced until an admin enters a rate.
-- **Tests (2026-10-06):** backend **907**, frontend **506**, both green with the 80%
+- **Tests (2026-10-10):** backend **999**, frontend **509**, both green with the 80%
   coverage gates. CI runs the same on every push.
+- **2026-10-10 audit fixes** are on branch `audit-fixes-2026-10-10`, not yet merged or deployed
+  (`progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
+  received no longer counts as use.
 
 ## 1. Next, in order
 
 1. **Rescan around 2026-10-09**, when Reports has data for the owner's domain: the first completed
-   live scan. It also exercises the 2026-10-05 scan stages (forwarding, edition fit) against real
+   live scan. Check the raw `scan_evidence` body for the unit of `gmail:timestamp_last_interaction`
+   and `drive:timestamp_last_active_usage` (now read by magnitude; Google documents no unit). It also exercises the 2026-10-05 scan stages (forwarding, edition fit) against real
    Google for the first time. Optional: one or two unused trial users, so the demo shows a
    dormant seat with a figure; remove them before the Workspace trial bills on **19 Oct**.
 2. **The demo video and Google's verification** (`OAUTH-VERIFICATION.md` has the scope

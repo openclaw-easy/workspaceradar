@@ -16,7 +16,24 @@ class SeatExplainerTest {
         determiningSignal: String? = "gmail:timestamp_last_interaction",
         lastLoginMisleading: Boolean = false,
         latestByApp: Map<String, Instant?> = emptyMap(),
-    ) = SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading, latestByApp)
+        stillReceivesMail: Boolean = false,
+    ) = SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading, latestByApp, stillReceivesMail)
+
+    @Test fun `an idle seat that still receives mail warns before the licence is removed`() {
+        assertThat(SeatExplainer.explain(input(stillReceivesMail = true))).isEqualTo(
+            "No activity since 3 June 2026 (last seen in Gmail). " +
+                "Mail still arrives at this address: before removing the licence, keep it reachable " +
+                "(an alias, a Google Group or forwarding), or that mail stops arriving.",
+        )
+    }
+
+    @Test fun `the mail warning is only for idle seats`() {
+        listOf(
+            input(state = DormancyState.ACTIVE, stillReceivesMail = true),
+            input(state = DormancyState.UNKNOWN, confidence = Confidence.DEGRADED, stillReceivesMail = true),
+            input(suspended = true, stillReceivesMail = true),
+        ).forEach { assertThat(SeatExplainer.explain(it)).doesNotContain("Mail still arrives") }
+    }
 
     @Test fun `dormant with a last activity names the date and the app`() {
         assertThat(SeatExplainer.explain(input()))

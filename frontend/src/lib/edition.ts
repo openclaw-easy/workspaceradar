@@ -40,7 +40,12 @@ export function editionCopy(f: EditionFitDto): { headline: string; detail: strin
       ? ` Your domain uses ${formatStorage(f.usedMb)} of storage; ${target} includes ${formatStorage(f.targetPoolMb)} for ${f.seats} users.`
       : "";
   const vault = f.current === "PLUS" && f.vaultUsed === false ? " Nobody used Vault in the last six months." : "";
-  const detail = `All ${f.seats} seats are on ${current}.${storage}${vault}`;
+  const counted = f.seats - f.keptSeats;
+  const overlap =
+    f.monthlySaving && counted > 0
+      ? ` The saving counts the ${f.keptSeats} seats left once the ${counted} already counted as idle or as shared mailboxes are removed, so it adds to those figures.`
+      : "";
+  const detail = `All ${f.seats} seats are on ${current}.${storage}${vault}${overlap}`;
   const when =
     f.realisation === "NOW"
       ? `Moving the whole domain to ${target} would save this from your next bill.`

@@ -79,6 +79,7 @@ class EditionFitApiTest : ApiTestBase() {
         val counted = countedElsewhere(tenantId, jobId)
         assertThat(counted).isGreaterThanOrEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS)
         assertThat(f["monthlySaving"]["minorUnits"].asLong()).isEqualTo((seats - counted) * 680L)
+        assertThat(f["keptSeats"].asInt()).isEqualTo(seats - counted)
         assertThat(f["provenance"].asText()).isEqualTo("ADMIN_DECLARED")
         assertThat(f["realisation"].asText()).isEqualTo("AT_RENEWAL")
         assertThat(f["renewalDate"].asText()).isEqualTo("2027-03-31")

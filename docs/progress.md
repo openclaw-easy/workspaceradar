@@ -5,6 +5,41 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-10: backend audit for correctness and robustness, and its fixes
+
+Four parallel audits (scan pipeline, Google client and OAuth, money and savings, HTTP layer)
+found no critical defect and no cross-tenant or CSRF hole. Every finding was fixed test-first on
+branch `audit-fixes-2026-10-10`, one commit per area plus integration follow-ups. Headline
+changes:
+- **Received mail is no longer use** (owner's decision). `gmail:num_emails_received` kept every
+  leaver's inbox ACTIVE, the most common reclaimable seat. It is still fetched (shared-mailbox
+  check, evidence trail) but never decides a verdict. An idle seat that still receives mail
+  says so in its "why", so removing the licence doesn't silently stop that mail.
+- **Integer activity timestamps read by magnitude** (seconds, ms or µs): Google documents no
+  unit. Still to confirm on the first completed live scan (raw `scan_evidence`).
+- **Scans finish or fail honestly:** a licence with no Directory user is left out and recorded
+  as evidence instead of failing every scan; a lost permission (401/403 on a core read) is
+  `AUTH_FAILED` with reconnect copy, not a 90-day retry loop; token-endpoint 5xx is retried; the
+  snapshot probe asks for the full parameter list; our own `invalid_client` is not blamed on the
+  customer.
+- **Scan jobs:** a job is started when a thread picks it up (V18 `picked_up_at`); a scheduled scan
+  waiting in the one-thread monitoring queue is no longer reaped, and an admin's scan supersedes
+  it (`SCAN_SUPERSEDED`). Last login is snapshotted per verdict (V18), so an old scan's
+  "a last-login tool would get these wrong" count no longer drifts.
+- **Money:** currency changes, price overrides and a scan's final repricing serialise on the
+  tenant lock; failed scans' committed figures are repriced; the edition saving can no longer be
+  overstated by mixing a declared Flexible rate with an annual list price, and counts only seats
+  not already in the idle or shared-mailbox figures (`keptSeats` on the API, copy on the card);
+  the price CSV carries an explicit plan and the seeder refuses anything but ANNUAL.
+- **AI brief validator** catches far more "save it now" phrasings, wrong currencies and
+  per-year wording on monthly figures. **Business dates** come from `BusinessCalendar`
+  everywhere (Google's report day stays UTC).
+- **HTTP:** the contact form obeys `contact.enabled`; missing/null/fractional numbers in request
+  bodies are 400s (global Jackson setting); renewal dates are range-checked; expired sessions get
+  the signed-out page; the contact limiter groups IPv6 by /64 and gives each source a daily share.
+
+Tests: backend 907 → 999, frontend 506 → 509, coverage gates green. Not deployed yet.
+
 ## 2026-10-06: docs sweep
 
 Every doc checked against the code. `STATUS.md` was rewritten as current state only; its

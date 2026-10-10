@@ -19,6 +19,9 @@ data class EditionFitDto(
     val current: BusinessEdition?,
     val target: BusinessEdition?,
     val seats: Int,
+    /** The seats [monthlySaving] is over: [seats] less the idle and shared-mailbox seats already
+     *  counted in full in their own figures, so the figures never count a seat twice. */
+    val keptSeats: Int,
     val usedMb: Long?,
     val targetPoolMb: Long?,
     val storageReportDate: LocalDate?,

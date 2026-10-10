@@ -679,6 +679,9 @@ export interface EditionFitDto {
   current: BusinessEdition | null;
   target: BusinessEdition | null;
   seats: number;
+  /** Seats the saving is over: [seats] less the idle and shared-mailbox seats already counted in
+   *  their own figures, so the edition figure adds to them (2026-10-10 audit). */
+  keptSeats: number;
   usedMb: number | null;
   targetPoolMb: number | null;
   storageReportDate: string | null;

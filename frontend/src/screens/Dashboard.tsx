@@ -374,7 +374,9 @@ function failureCopy(errorCode: string | null): string {
     case "SCAN_ABANDONED":
       return "This scan stopped before it finished.";
     case "AUTH_FAILED":
-      return "Google no longer accepts our access to your domain — the app may have been removed in your Admin console. Connect again to scan.";
+      return "Google no longer accepts our access to your domain — the app may have been removed in your Admin console, or the admin who connected it is no longer a super admin. Connect again, as a super admin, to scan.";
+    case "SCAN_SUPERSEDED":
+      return "This scheduled scan was replaced by the scan you started, before it ran.";
     default:
       return "Something went wrong on our side while scanning, so we stopped rather than show a figure we can't stand behind. Try again in a few minutes.";
   }

@@ -32,7 +32,7 @@ class EditionFitController(
         val finished = job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL
         val assessed = if (finished) editionFit.assess(tenant, id) else null
         fun empty(state: String) = EditionFitDto(
-            id, state, null, null, null, 0, null, null, null, null, null, null,
+            id, state, null, null, null, 0, 0, null, null, null, null, null, null,
             BankedRealisation.DEPENDS_ON_PLAN, tenant.renewalDate, emptyList(),
         )
         if (!finished) return ResponseEntity.ok(empty("PENDING"))
@@ -45,6 +45,7 @@ class EditionFitController(
                 current = fit.current,
                 target = fit.target,
                 seats = fit.seats,
+                keptSeats = fit.keptSeats,
                 usedMb = fit.usedMb,
                 targetPoolMb = fit.targetPoolMb,
                 storageReportDate = record.storageReportDate.takeIf { record.storageFetched },

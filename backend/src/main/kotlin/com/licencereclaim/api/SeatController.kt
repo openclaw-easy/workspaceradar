@@ -269,6 +269,7 @@ class SeatController(
                 verdict.determiningSignal,
                 lastLoginMisleading = results.isLastLoginMisleading(tenantId, resolvedJobId, id),
                 latestByApp = latestByApp,
+                stillReceivesMail = rows.any { it.signalKey in ActivitySignalMapper.PASSIVE_SIGNAL_KEYS && it.lastActiveAt != null },
             ),
         )
 

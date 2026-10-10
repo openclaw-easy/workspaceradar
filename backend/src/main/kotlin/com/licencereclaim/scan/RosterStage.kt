@@ -79,7 +79,10 @@ class RosterStage(
 
         val match = client.listLicenceAssignments().matchedToDirectory(users)
         if (match.unmatched.isNotEmpty()) recordUnmatched(tenant, job, match.unmatched)
-        val assignments = match.matched
+        // Licensing can list one (user, SKU) twice, across pages while assignments change
+        // (2026-10-10 audit). One licence is paid for once: counted once here, as the final
+        // repricing and seat_licence already do.
+        val assignments = match.matched.distinctBy { it.userId.lowercase() to it.skuId }
         results.saveLicences(tenant.id, job.id, seatIdByUser, assignments)
 
         val listPrices = prices.listPrices(tenant.currency, asOf)

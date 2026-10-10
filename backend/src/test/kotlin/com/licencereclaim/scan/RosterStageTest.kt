@@ -3,6 +3,7 @@ package com.licencereclaim.scan
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.RecordingGoogleWorkspaceClient
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
@@ -211,5 +212,25 @@ class RosterStageTest(
 
         val distinctIds = jdbc.sql("select count(distinct id) from seat").query(Int::class.java).single()
         assertThat(distinctIds).isEqualTo(totalSeats)
+    }
+
+    /** Licensing can return one (user, SKU) twice, across pages while assignments change. The
+     *  figure published at ROSTER_READY must count that licence once, as the final one does. */
+    @Test
+    fun `a licence the Licensing API lists twice is counted once in the committed figure`() {
+        seedPrices()
+        val tenant = tenants.create("C-roster-dup", "roster-dup.test")
+        val job = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
+        val repeated = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listLicenceAssignments() =
+                FixtureDomain.client.listLicenceAssignments().let { it + it.first() }
+        }
+
+        val result = rosterStage.run(tenant, job, repeated, FixtureDomain.TODAY)
+
+        assertThat(result.monthlyCommitted)
+            .isEqualTo(Money(204 * 1380L + 80 * 2200L + 30 * 2530L, Currency.EUR))
+        assertThat(result.roster.licences).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(jobs.find(tenant.id, job.id)!!.committedMonthlyMinor).isEqualTo(204 * 1380L + 80 * 2200L + 30 * 2530L)
     }
 }

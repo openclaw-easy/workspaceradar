@@ -307,7 +307,8 @@ idempotent and re-fetch the subscription. Off until `BILLING_ENABLED=true` and
   `/contact` (off until SES is set up).
 - **Funnel analytics** (2026-10-05/06, `340d7b3`, `2af25be`, `511274a`):
   - *Server side:* nine anonymous funnel events (landing view, connect click, consent ok/failed,
-    first scan ok/failed, checkout started, subscription started/ended with tier and interval only) sent to GA4's Measurement Protocol at Google's EU endpoint. Each
+    first scan ok/failed, checkout started, subscription started/ended with tier and interval
+    only) sent to GA4's Measurement Protocol at Google's EU endpoint. Each
     carries only an allow-listed name, traffic-source bucket and error code, with a fresh random
     client id: no cookie, nothing identifying. Scheduled rescans never count as first scans;
     crawlers following the Connect link are not clicks. Off unless `GA4_MEASUREMENT_ID` and
@@ -317,4 +318,4 @@ idempotent and re-fetch the subscription. Off until `BILLING_ENABLED=true` and
     Never inside the app. Google's hosts are allowed only in the start page's CSP; the signed-in
     app keeps `'self'`, and `/` revalidates on every load so the two policies never mix
     (`55eb902`).
-- **Billing:** decided but parked until the features settle (`docs/STATUS.md`).
+- **Billing:** see feature 18 above; built, dark.

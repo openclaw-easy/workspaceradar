@@ -84,8 +84,9 @@ This file is the **current state**. What happened each day, and why, is in
 3. **The Marketplace listing** (`GOOGLE-SETUP.md`): needs the verified app, the listing copy and
    the three legal URLs, which exist.
 4. **Billing, remaining live-mode steps** (README, "Deploying billing"). Not done yet:
-   - create the live products, prices, customer portal and webhook through the API with the live
-     restricted key (the Stripe CLI's live mode hangs);
+   - create the live products, prices, customer portal and webhook through the API with the
+     owner's live restricted key: the Stripe CLI's live key is read-only (`more_permissions_required`
+     on `POST /v1/products --live`), and its live mode also hangs;
    - the owner stores that key with `put-secret.sh`, then `sync-billing.sh`; check the prices
      resolve right after;
    - one real EUR 5 checkout on the owner's domain (`BILLING_PREVIEW_CUSTOMER_IDS`), then cancel

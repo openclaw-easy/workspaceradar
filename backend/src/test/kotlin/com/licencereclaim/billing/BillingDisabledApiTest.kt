@@ -4,7 +4,9 @@ import com.licencereclaim.api.ApiTestBase
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
 
 /** Billing dark, the default and every deploy until it is switched on: everyone is paid. */
 class BillingDisabledApiTest : ApiTestBase() {
@@ -20,5 +22,17 @@ class BillingDisabledApiTest : ApiTestBase() {
         assertThat(body["paid"].asBoolean()).isTrue()
         assertThat(body["prices"]).isEmpty()
         assertThat(body["chargesFrom"].isNull).isTrue()
+    }
+
+    @Test
+    fun `while dark there is no checkout, portal or sync`() {
+        val tenant = tenants.create("C-dark-post", "dark-post.test")
+        mockMvc.post("/api/v1/billing/checkout") {
+            signedIn(tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"interval":"MONTH"}"""
+        }.andExpect { status { isNotFound() } }
+        mockMvc.post("/api/v1/billing/manage") { signedIn(tenant.id) }.andExpect { status { isNotFound() } }
+        mockMvc.post("/api/v1/billing/checkout/cs_test_1/sync") { signedIn(tenant.id) }.andExpect { status { isNotFound() } }
     }
 }

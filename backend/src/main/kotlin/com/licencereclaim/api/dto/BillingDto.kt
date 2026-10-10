@@ -53,3 +53,12 @@ fun BillingStatus.toDto() = BillingDto(
         BillingPriceDto(it.lookupKey, LookupKeys.tierOf(it.lookupKey)!!, LookupKeys.intervalOf(it.lookupKey)!!, MoneyDto(it.unitAmountMinor, Currency.EUR))
     },
 )
+
+/** `POST /api/v1/billing/checkout`. */
+data class CheckoutRequestDto(val interval: BillingInterval)
+
+/** Where the browser goes next: Stripe Checkout or the customer portal. */
+data class RedirectDto(val url: String)
+
+/** A refusal billing explains: [com.licencereclaim.billing.BillingReasons]. */
+data class BillingReasonDto(val reason: String)

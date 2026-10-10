@@ -1,8 +1,11 @@
 package com.licencereclaim.billing
 
+import com.licencereclaim.analytics.FunnelAnalytics
+import com.licencereclaim.analytics.FunnelEvent
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.Tenant
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.time.LocalDate
@@ -20,7 +23,18 @@ class BillingService(
     private val catalog: PriceCatalog,
     private val jobs: ScanJobRepository,
     private val results: ScanResultRepository,
+    private val gateway: StripeGateway,
+    private val analytics: FunnelAnalytics,
 ) : Entitlement {
+
+    private val log = LoggerFactory.getLogger(BillingService::class.java)
+
+    sealed interface CheckoutOutcome {
+        data class Redirect(val url: String) : CheckoutOutcome
+        data object AlreadyPaid : CheckoutOutcome
+        data object NoScanYet : CheckoutOutcome
+        data object Unavailable : CheckoutOutcome
+    }
 
     override fun isPaid(tenant: Tenant): Boolean = isPaid(tenant, Instant.now())
 
@@ -62,9 +76,96 @@ class BillingService(
         )
     }
 
+    /**
+     * A Stripe Checkout Session for the tier the latest scan implies (spec §4.4). The stored
+     * subscription is re-fetched first: a payer whose webhook was lost is found paid and not sold a
+     * second plan.
+     */
+    fun startCheckout(tenant: Tenant, interval: BillingInterval, now: Instant = Instant.now()): CheckoutOutcome {
+        if (!active(tenant, now)) return CheckoutOutcome.Unavailable
+        accounts.find(tenant.googleCustomerId)?.stripeSubscriptionId?.let { syncSubscription(it, tenant.googleCustomerId) }
+        if (isPaid(tenant, now)) return CheckoutOutcome.AlreadyPaid
+        val users = licensedUsers(tenant.id) ?: return CheckoutOutcome.NoScanYet
+        val lookupKey = LookupKeys.of(Tier.forLicensedUsers(users), interval)
+        val account = accounts.find(tenant.googleCustomerId)
+            ?: accounts.createIfAbsent(tenant.googleCustomerId, gateway.createCustomer(tenant.googleCustomerId, tenant.primaryDomain), now)
+        val session = gateway.createCheckoutSession(
+            CheckoutRequest(
+                customerId = account.stripeCustomerId,
+                priceId = catalog.price(lookupKey).id,
+                googleCustomerId = tenant.googleCustomerId,
+                successUrl = "${props.appBaseUrl}/?view=settings&checkout=success&session_id={CHECKOUT_SESSION_ID}",
+                cancelUrl = "${props.appBaseUrl}/?view=settings&checkout=cancelled",
+            ),
+        )
+        analytics.record(FunnelEvent.CHECKOUT_STARTED, null, LookupKeys.analyticsLabel(lookupKey))
+        return CheckoutOutcome.Redirect(session.url ?: error("Stripe returned Checkout Session ${session.id} without a URL"))
+    }
+
+    /** The customer portal (spec §4.6), or null when billing is not active or there is no Stripe customer. */
+    fun manageUrl(tenant: Tenant): String? {
+        if (!active(tenant, Instant.now())) return null
+        val account = accounts.find(tenant.googleCustomerId) ?: return null
+        return gateway.portalSession(account.stripeCustomerId, "${props.appBaseUrl}/?view=settings")
+    }
+
+    /**
+     * The success page's direct sync (spec §4.5): only a session whose `client_reference_id` is the
+     * caller's own. False for anything else, which the controller answers as 404.
+     */
+    fun syncCheckout(tenant: Tenant, sessionId: String): Boolean {
+        if (!active(tenant, Instant.now()) || !SESSION_ID.matches(sessionId)) return false
+        val session = gateway.checkoutSession(sessionId) ?: return false
+        if (session.clientReferenceId != tenant.googleCustomerId) return false
+        session.subscriptionId?.let { syncSubscription(it, tenant.googleCustomerId) }
+        return true
+    }
+
+    /**
+     * Fetches [subscriptionId] from Stripe and stores what Stripe says now (spec §4.5 step 3): never
+     * an event's snapshot. The domain is found by its Stripe customer, then the subscription's
+     * metadata, then [googleCustomerIdHint]. An old subscription's late news never replaces a newer
+     * live one. Records `subscription_started` / `subscription_ended` on a real transition.
+     */
+    fun syncSubscription(subscriptionId: String, googleCustomerIdHint: String?): BillingAccount? {
+        val subscription = gateway.subscription(subscriptionId)
+        // Taken after the fetch, on the same clock as createIfAbsent's stamp, so a fresh row never outranks it.
+        val fetchedAt = Instant.now()
+        val googleCustomerId = accounts.findByStripeCustomer(subscription.customerId)?.googleCustomerId
+            ?: subscription.googleCustomerId
+            ?: googleCustomerIdHint
+        if (googleCustomerId == null) {
+            log.warn("Stripe subscription {} belongs to no known domain; ignored", subscription.id)
+            return null
+        }
+        val before = accounts.find(googleCustomerId)
+        val replacesLiveOne = before?.stripeSubscriptionId != null && before.stripeSubscriptionId != subscription.id &&
+            before.status in EntitlementRules.LIVE_STATUSES
+        if (replacesLiveOne && subscription.status !in EntitlementRules.LIVE_STATUSES) {
+            log.info("ignored ended subscription {}: domain has a newer live one", subscription.id)
+            return before
+        }
+        if (accounts.storeSubscription(googleCustomerId, subscription, fetchedAt)) recordTransition(before, subscription)
+        return accounts.find(googleCustomerId)
+    }
+
+    private fun recordTransition(before: BillingAccount?, subscription: StripeSubscription) {
+        val label = subscription.priceLookupKey?.let(LookupKeys::analyticsLabel)
+        val sameSubscription = before?.stripeSubscriptionId == subscription.id
+        val wasPaying = sameSubscription && before?.status in EntitlementRules.PAID_STATUSES
+        val isPaying = subscription.status in EntitlementRules.PAID_STATUSES
+        if (isPaying && !wasPaying && subscription.status != "past_due") analytics.record(FunnelEvent.SUBSCRIPTION_STARTED, null, label)
+        if (wasPaying && !isPaying) analytics.record(FunnelEvent.SUBSCRIPTION_ENDED, null, label)
+    }
+
     private fun active(tenant: Tenant, now: Instant): Boolean = props.activeFor(tenant.googleCustomerId, utcDay(now))
 
     private fun complimentary(tenant: Tenant): Boolean = tenant.googleCustomerId in props.compCustomerIds
 
     private fun utcDay(now: Instant): LocalDate = now.atZone(ZoneOffset.UTC).toLocalDate()
+
+    private companion object {
+        /** Stripe Checkout Session ids; anything else never reaches Stripe. */
+        val SESSION_ID = Regex("cs_[A-Za-z0-9_]{1,200}")
+    }
 }

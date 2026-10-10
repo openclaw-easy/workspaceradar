@@ -17,6 +17,12 @@ enum class FunnelEvent(val eventName: String) {
     FIRST_SCAN_OK("first_scan_ok"),
     /** `reason` is the scan's error code, e.g. NO_USAGE_DATA. */
     FIRST_SCAN_FAILED("first_scan_failed"),
+    /** An Upgrade click reached Stripe Checkout. `reason` is tier and interval, e.g. `small_month`. */
+    CHECKOUT_STARTED("checkout_started"),
+    /** A subscription became active. `reason` as above. */
+    SUBSCRIPTION_STARTED("subscription_started"),
+    /** A paying subscription ended (canceled, unpaid or expired). `reason` as above. */
+    SUBSCRIPTION_ENDED("subscription_ended"),
 }
 
 /**

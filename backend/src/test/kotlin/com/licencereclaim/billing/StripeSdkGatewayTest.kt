@@ -112,6 +112,31 @@ class StripeSdkGatewayTest {
     }
 
     @Test
+    fun `live subscriptions are listed for the customer across all statuses and filtered to live ones`() {
+        val canceled = subscriptionJson("canceled").replace("sub_1", "sub_old")
+        server.enqueue(json("""{"object":"list","url":"/v1/subscriptions","has_more":false,"data":[${subscriptionJson("active")},$canceled]}"""))
+
+        assertThat(gateway.liveSubscriptions("cus_1").map { it.id }).containsExactly("sub_1")
+
+        val request = server.takeRequest()
+        assertThat(request.method).isEqualTo("GET")
+        assertThat(decoded(request.path!!)).startsWith("/v1/subscriptions?").contains("customer=cus_1", "status=all")
+    }
+
+    @Test
+    fun `the open checkout session is the customer's newest open one, or none`() {
+        server.enqueue(json("""{"object":"list","url":"/v1/checkout/sessions","has_more":false,"data":[{"id":"cs_1","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_1"}]}"""))
+        server.enqueue(json("""{"object":"list","url":"/v1/checkout/sessions","has_more":false,"data":[]}"""))
+
+        assertThat(gateway.openCheckoutUrl("cus_1")).isEqualTo("https://checkout.stripe.com/c/pay/cs_1")
+        assertThat(gateway.openCheckoutUrl("cus_2")).isNull()
+
+        val request = server.takeRequest()
+        assertThat(request.method).isEqualTo("GET")
+        assertThat(decoded(request.path!!)).startsWith("/v1/checkout/sessions?").contains("customer=cus_1", "status=open", "limit=1")
+    }
+
+    @Test
     fun `cancelling sets cancel_at_period_end and nothing else`() {
         server.enqueue(json(subscriptionJson(cancel = true)))
         gateway.cancelAtPeriodEnd("sub_1")

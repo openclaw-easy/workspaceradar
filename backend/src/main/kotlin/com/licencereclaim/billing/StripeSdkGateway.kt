@@ -8,8 +8,10 @@ import com.stripe.model.checkout.Session
 import com.stripe.param.CustomerCreateParams
 import com.stripe.param.PriceListParams
 import com.stripe.param.SubscriptionItemUpdateParams
+import com.stripe.param.SubscriptionListParams
 import com.stripe.param.SubscriptionUpdateParams
 import com.stripe.param.checkout.SessionCreateParams
+import com.stripe.param.checkout.SessionListParams
 import java.time.Instant
 import com.stripe.param.billingportal.SessionCreateParams as PortalSessionCreateParams
 
@@ -69,6 +71,16 @@ class StripeSdkGateway(secretKey: String, apiBase: String, maxNetworkRetries: In
 
     override fun subscription(subscriptionId: String): StripeSubscription =
         client.v1().subscriptions().retrieve(subscriptionId).toStripeSubscription()
+
+    override fun liveSubscriptions(customerId: String): List<StripeSubscription> =
+        client.v1().subscriptions().list(
+            SubscriptionListParams.builder().setCustomer(customerId).setStatus(SubscriptionListParams.Status.ALL).build(),
+        ).data.filter { it.status in EntitlementRules.LIVE_STATUSES }.map { it.toStripeSubscription() }
+
+    override fun openCheckoutUrl(customerId: String): String? =
+        client.v1().checkout().sessions().list(
+            SessionListParams.builder().setCustomer(customerId).setStatus(SessionListParams.Status.OPEN).setLimit(1L).build(),
+        ).data.firstOrNull()?.url
 
     override fun cancelAtPeriodEnd(subscriptionId: String) {
         client.v1().subscriptions().update(subscriptionId, SubscriptionUpdateParams.builder().setCancelAtPeriodEnd(true).build())

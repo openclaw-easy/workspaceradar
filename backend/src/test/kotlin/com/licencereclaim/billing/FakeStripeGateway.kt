@@ -52,6 +52,14 @@ class FakeStripeGateway : StripeGateway {
         return subscriptions[subscriptionId] ?: throw NoSuchElementException("no subscription $subscriptionId")
     }
 
+    override fun liveSubscriptions(customerId: String): List<StripeSubscription> {
+        up(); return subscriptions.values.filter { it.customerId == customerId && it.status in EntitlementRules.LIVE_STATUSES }.reversed()
+    }
+
+    override fun openCheckoutUrl(customerId: String): String? {
+        up(); return sessions.values.lastOrNull { it.customerId == customerId && it.subscriptionId == null }?.url
+    }
+
     override fun cancelAtPeriodEnd(subscriptionId: String) {
         up(); cancelled += subscriptionId
         subscriptions[subscriptionId] = subscriptions.getValue(subscriptionId).copy(cancelAtPeriodEnd = true)

@@ -6,6 +6,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.post
+import java.time.Instant
 import java.util.UUID
 
 class BillingCheckoutApiTest : BillingTestBase() {
@@ -35,12 +36,38 @@ class BillingCheckoutApiTest : BillingTestBase() {
     }
 
     @Test
-    fun `a second checkout reuses the Stripe customer`() {
+    fun `a second checkout reuses the Stripe customer and the still-open session`() {
         val (tenant, _) = tenantWithScan("again", licensedUsers = 2)
-        checkout(tenant.id, "MONTH").andExpect { status { isOk() } }
-        checkout(tenant.id, "MONTH").andExpect { status { isOk() } }
+        val first = objectMapper.readTree(checkout(tenant.id, "MONTH").andExpect { status { isOk() } }.andReturn().response.contentAsString)["url"].asText()
+        val second = objectMapper.readTree(checkout(tenant.id, "MONTH").andExpect { status { isOk() } }.andReturn().response.contentAsString)["url"].asText()
+        assertThat(second).isEqualTo(first)
+        assertThat(stripe.checkoutRequests).hasSize(1)
         assertThat(stripe.customersCreated).hasSize(1)
-        assertThat(stripe.checkoutRequests.map { it.customerId }.distinct()).hasSize(1)
+    }
+
+    @Test
+    fun `a customer already paid at Stripe whose webhooks were lost is found and not sold again`() {
+        val (tenant, _) = tenantWithScan("nostoredsub", licensedUsers = 3)
+        accounts.createIfAbsent(tenant.googleCustomerId, "cus_nostored", Instant.now().minusSeconds(60))
+        val sub = stripe.putSubscription("cus_nostored", tenant.googleCustomerId)
+
+        checkout(tenant.id, "MONTH").andExpect { status { isConflict() }; jsonPath("$.reason") { value(BillingReasons.ALREADY_PAID) } }
+
+        assertThat(stripe.checkoutRequests).isEmpty()
+        assertThat(accounts.find(tenant.googleCustomerId)!!.stripeSubscriptionId).isEqualTo(sub.id)
+        assertThat(billing.isPaid(tenants.find(tenant.id)!!)).isTrue()
+    }
+
+    @Test
+    fun `an open checkout session of the customer is returned instead of a second one`() {
+        val (tenant, _) = tenantWithScan("opensession", licensedUsers = 3)
+        accounts.createIfAbsent(tenant.googleCustomerId, "cus_open", Instant.now().minusSeconds(60))
+        stripe.sessions["cs_test_open"] = StripeCheckoutSession("cs_test_open", "https://checkout.stripe.test/cs_test_open", tenant.googleCustomerId, "cus_open", null)
+
+        val body = checkout(tenant.id, "YEAR").andExpect { status { isOk() } }.andReturn().response.contentAsString
+
+        assertThat(objectMapper.readTree(body)["url"].asText()).isEqualTo("https://checkout.stripe.test/cs_test_open")
+        assertThat(stripe.checkoutRequests).isEmpty()
     }
 
     @Test

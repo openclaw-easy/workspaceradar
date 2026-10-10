@@ -86,6 +86,15 @@ class BillingService(
         accounts.find(tenant.googleCustomerId)?.stripeSubscriptionId?.let { syncSubscription(it, tenant.googleCustomerId) }
         if (isPaid(tenant, now)) return CheckoutOutcome.AlreadyPaid
         val users = licensedUsers(tenant.id) ?: return CheckoutOutcome.NoScanYet
+        // A customer may already have paid (webhooks lost, tab closed) or have a session open (double
+        // click, two tabs): ask Stripe before selling again, or two live subscriptions could bill one customer.
+        accounts.find(tenant.googleCustomerId)?.let { existing ->
+            gateway.liveSubscriptions(existing.stripeCustomerId).firstOrNull()?.let {
+                store(it, tenant.googleCustomerId)
+                return CheckoutOutcome.AlreadyPaid
+            }
+            gateway.openCheckoutUrl(existing.stripeCustomerId)?.let { return CheckoutOutcome.Redirect(it) }
+        }
         val lookupKey = LookupKeys.of(Tier.forLicensedUsers(users), interval)
         val account = accounts.find(tenant.googleCustomerId)
             ?: accounts.createIfAbsent(tenant.googleCustomerId, gateway.createCustomer(tenant.googleCustomerId, tenant.primaryDomain), now)
@@ -128,7 +137,10 @@ class BillingService(
      * live one. Records `subscription_started` / `subscription_ended` on a real transition.
      */
     fun syncSubscription(subscriptionId: String, googleCustomerIdHint: String?): BillingAccount? {
-        val subscription = gateway.subscription(subscriptionId)
+        return store(gateway.subscription(subscriptionId), googleCustomerIdHint)
+    }
+
+    private fun store(subscription: StripeSubscription, googleCustomerIdHint: String?): BillingAccount? {
         // Taken after the fetch, on the same clock as createIfAbsent's stamp, so a fresh row never outranks it.
         val fetchedAt = Instant.now()
         val googleCustomerId = accounts.findByStripeCustomer(subscription.customerId)?.googleCustomerId

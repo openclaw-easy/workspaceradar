@@ -372,6 +372,19 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             .list()
 
     /**
+     * When the tenant's latest admin-started scan that finished with results started, or null.
+     * Billing's free-scan rule (spec §2): COMPLETE and PARTIAL use the free scan; FAILED -- which
+     * includes SCAN_ABANDONED and SCAN_SUPERSEDED -- does not, and scheduled scans never count.
+     */
+    fun lastCompletedManualStart(tenantId: UUID): Instant? =
+        jdbc.sql(
+            """select started_at from scan_job where tenant_id = ? and trigger = ? and status in (?, ?)
+               order by started_at desc limit 1""",
+        ).params(tenantId, ScanTrigger.MANUAL.name, ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name)
+            .query { rs, _ -> rs.getTimestamp("started_at").toInstant() }
+            .optional().orElse(null)
+
+    /**
      * Stamps the moment an executor thread picked the job up (once) and its progress, and says
      * whether the job was still in flight. `false` means it was reaped, superseded or otherwise
      * finished while it waited, so the pipeline must not run. Guarded on status like every

@@ -666,6 +666,14 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     fun seatLicenceSkus(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> = skuIdsByJob(tenantId, jobId)
 
     /**
+     * Licensed users in [jobId]: distinct seats holding at least one licence, suspended ones
+     * included, since Google bills them too. What billing's tier is decided on (spec §3).
+     */
+    fun licensedUserCount(tenantId: UUID, jobId: UUID): Int =
+        jdbc.sql("select count(distinct seat_id) from seat_licence where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).query(Int::class.java).single()
+
+    /**
      * Per seat, which of [keys] were read on any sampled date of [jobId] (first set) and which
      * showed activity on at least one (second set) -- the shared-mailbox check's evidence.
      */

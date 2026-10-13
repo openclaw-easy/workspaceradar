@@ -29,6 +29,7 @@ class GuidesApiTest : ApiTestBase() {
         "/google-workspace-license-management, en-GB",
         "/de/google-workspace-lizenzmanagement, de",
         "/de/ungenutzte-google-workspace-lizenzen, de",
+        "/microsoft-365-license-optimization, en-GB",
     )
     fun `each guide is public HTML with its own canonical URL, language, description and Article data`(path: String, lang: String) {
         val html = page(path)
@@ -114,6 +115,9 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(page("/de/google-workspace-preise")).contains("href=\"/de/ungenutzte-google-workspace-lizenzen\"")
         assertThat(page("/de/ungenutzte-google-workspace-lizenzen"))
             .contains("href=\"/de/google-workspace-preise\"", "href=\"/de/google-workspace-lizenzmanagement\"")
+        assertThat(page("/microsoft-365-license-optimization"))
+            .contains("href=\"/unused-google-workspace-licenses\"", "WorkspaceRadar scans Google Workspace, not Microsoft 365")
+            .doesNotContain("class=\"cta\"", "hreflang")
         assertThat(page("/google-workspace-license-management"))
             .contains("href=\"/unused-google-workspace-licenses\"", "href=\"/google-workspace-pricing\"")
         assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString)

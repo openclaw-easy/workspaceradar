@@ -25,6 +25,7 @@ Every figure is qualified by the admin's plan: savings on a Flexible plan are re
 - [Google Workspace license management](https://workspaceradar.com/google-workspace-license-management): how licenses work, where to assign and remove them in the Admin console, automatic licensing, and reducing licenses on Flexible and annual plans
 - [Google Workspace Lizenzmanagement (Deutsch)](https://workspaceradar.com/de/google-workspace-lizenzmanagement): the license management guide in German
 - [Ungenutzte Google Workspace Lizenzen finden (Deutsch)](https://workspaceradar.com/de/ungenutzte-google-workspace-lizenzen): the unused-licenses guide in German
+- [Microsoft 365 license optimization](https://workspaceradar.com/microsoft-365-license-optimization): finding inactive users and unused licenses in Microsoft 365 by hand (WorkspaceRadar itself covers Google Workspace only)
 - [Support](https://workspaceradar.com/support): common questions and how to reach us
 - [Privacy policy](https://workspaceradar.com/privacy): exactly what is read, kept and for how long
 - [Terms of service](https://workspaceradar.com/terms)

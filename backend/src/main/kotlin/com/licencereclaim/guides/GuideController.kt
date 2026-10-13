@@ -53,6 +53,9 @@ class GuideController {
     @GetMapping(UNUSED_DE, produces = [MediaType.TEXT_HTML_VALUE])
     fun unusedDe() = serve(UNUSED_DE, emptyMap())
 
+    @GetMapping(MICROSOFT_365, produces = [MediaType.TEXT_HTML_VALUE])
+    fun microsoft365() = serve(MICROSOFT_365, emptyMap())
+
     private fun serve(path: String, params: Map<String, String>): ResponseEntity<String> {
         val guide = guides.getValue(path)
         val body = guide.body { guide.locale.calculator(path, Calculator.parse(params), prices) }
@@ -77,7 +80,8 @@ class GuideController {
         const val LICENSE_MANAGEMENT = "/google-workspace-license-management"
         const val LICENSE_MANAGEMENT_DE = "/de/google-workspace-lizenzmanagement"
         const val UNUSED_DE = "/de/ungenutzte-google-workspace-lizenzen"
-        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE)
+        const val MICROSOFT_365 = "/microsoft-365-license-optimization"
+        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365)
         val FILES = listOf(
             "google-workspace-pricing.md",
             "google-workspace-preise.md",
@@ -85,6 +89,7 @@ class GuideController {
             "google-workspace-license-management.md",
             "google-workspace-lizenzmanagement.md",
             "ungenutzte-google-workspace-lizenzen.md",
+            "microsoft-365-license-optimization.md",
         )
     }
 }

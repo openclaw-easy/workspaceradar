@@ -1,0 +1,110 @@
+package com.licencereclaim.guides
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.api.ApiTestBase
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.get
+import java.io.File
+
+/** The guides as a crawler and a reader get them: real resources, real prices, real routes. */
+class GuidesApiTest : ApiTestBase() {
+
+    private val prices = GuidePrices.load()
+
+    private fun page(path: String): String = mockMvc.get(path).andExpect {
+        status { isOk() }
+        content { contentTypeCompatibleWith(MediaType.TEXT_HTML) }
+        header { exists("Content-Security-Policy") }
+    }.andReturn().response.contentAsString
+
+    @ParameterizedTest
+    @CsvSource(
+        "/google-workspace-pricing, en-GB",
+        "/de/google-workspace-preise, de",
+        "/unused-google-workspace-licenses, en-GB",
+    )
+    fun `each guide is public HTML with its own canonical URL, language, description and Article data`(path: String, lang: String) {
+        val html = page(path)
+        val head = html.substringBefore("</head>")
+
+        assertThat(html).startsWith("<!DOCTYPE html>").contains("<html lang=\"$lang\">")
+        assertThat(head).contains("<link rel=\"canonical\" href=\"https://workspaceradar.com$path\"/>")
+        assertThat(head).containsPattern("<meta name=\"description\" content=\"[^\"]{80,200}\"/>")
+        // An unfilled placeholder in the content (the stylesheet's own "}}" is fine).
+        assertThat(html.substringAfter("<main>")).contains("<h1>").doesNotContain("{{", "}}")
+
+        val json = Regex("<script type=\"application/ld\\+json\">(.*?)</script>").find(head)!!.groupValues[1]
+        val ld = ObjectMapper().readTree(json)
+        assertThat(ld["@type"].asText()).isEqualTo("Article")
+        assertThat(ld["inLanguage"].asText()).isEqualTo(lang)
+        assertThat(ld["mainEntityOfPage"].asText()).isEqualTo("https://workspaceradar.com$path")
+        assertThat(ld.has("offers") || ld.has("aggregateRating")).isFalse()
+    }
+
+    @Test
+    fun `the two pricing guides name each other as language versions`() {
+        listOf("/google-workspace-pricing", "/de/google-workspace-preise").forEach { path ->
+            assertThat(page(path)).contains(
+                "<link rel=\"alternate\" hreflang=\"en\" href=\"https://workspaceradar.com/google-workspace-pricing\"/>",
+                "<link rel=\"alternate\" hreflang=\"de\" href=\"https://workspaceradar.com/de/google-workspace-preise\"/>",
+                "<link rel=\"alternate\" hreflang=\"x-default\" href=\"https://workspaceradar.com/google-workspace-pricing\"/>",
+            )
+        }
+        assertThat(page("/unused-google-workspace-licenses")).doesNotContain("hreflang")
+    }
+
+    @Test
+    fun `every price on the pricing guides is the product's own list price`() {
+        val en = page("/google-workspace-pricing")
+        val de = page("/de/google-workspace-preise")
+
+        prices.editions.forEach {
+            assertThat(en).contains(GuideLocale.EN.money(it.annualMinor), GuideLocale.EN.money(it.flexibleMinor))
+            assertThat(de).contains(GuideLocale.DE.money(it.annualMinor), GuideLocale.DE.money(it.flexibleMinor))
+        }
+        assertThat(en).contains(GuideLocale.EN.date(prices.asOf))
+        assertThat(de).contains(GuideLocale.DE.date(prices.asOf))
+    }
+
+    @Test
+    fun `the calculator answers on the guide's own URL, and its canonical stays the bare one`() {
+        val html = mockMvc.get("/google-workspace-pricing?users=25&edition=standard&plan=annual&idle=3")
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString
+        val standard = prices.of(Edition.STANDARD).annualMinor
+
+        assertThat(html).contains("class=\"result\"", GuideLocale.EN.money(25 * standard), GuideLocale.EN.money(3 * standard * 12))
+        assertThat(html).contains("<link rel=\"canonical\" href=\"https://workspaceradar.com/google-workspace-pricing\"/>")
+    }
+
+    @Test
+    fun `a nonsense question gets the form back with the reason, not an error page`() {
+        val html = mockMvc.get("/de/google-workspace-preise?users=5000&edition=standard&plan=annual")
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString
+
+        assertThat(html).contains("role=\"alert\"", "1 bis 300").doesNotContain("class=\"result\"")
+    }
+
+    @Test
+    fun `the guides link to each other and to the home page, and every page's nav reaches them`() {
+        assertThat(page("/google-workspace-pricing")).contains("href=\"/unused-google-workspace-licenses\"", "href=\"/\"")
+        assertThat(page("/unused-google-workspace-licenses")).contains("href=\"/google-workspace-pricing\"")
+        assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString)
+            .contains("href=\"/google-workspace-pricing\"", "href=\"/unused-google-workspace-licenses\"")
+    }
+
+    @Test
+    fun `every guide is in the sitemap and in llms txt`() {
+        val publicDir = File("../frontend/public")
+        val sitemap = File(publicDir, "sitemap.xml").readText()
+        val llms = File(publicDir, "llms.txt").readText()
+
+        GuideController.PATHS.forEach { path ->
+            assertThat(sitemap).contains("<loc>https://workspaceradar.com$path</loc>")
+            assertThat(llms).contains("(https://workspaceradar.com$path)")
+        }
+    }
+}

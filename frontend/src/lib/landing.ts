@@ -70,3 +70,14 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
     a: "Finding your number is free: connect, run a full scan every 30 days, and see every idle seat and what it costs. WorkspaceRadar Paid adds scans at any time, weekly rescans, history, AI seats and exports, for €5 a month per domain (€15 from 26 licensed users), or €50 and €150 a year. No card is needed to see your number.",
   },
 ];
+
+/**
+ * The guides (backend GuideController), linked from the home page so search engines find them
+ * from the page they already index. index.html carries the same links; src/landing.test.tsx
+ * keeps the two identical.
+ */
+export const GUIDE_LINKS = [
+  { href: "/google-workspace-pricing", label: "Google Workspace pricing in euros" },
+  { href: "/de/google-workspace-preise", label: "Google Workspace Preise (Deutsch)" },
+  { href: "/unused-google-workspace-licenses", label: "How to find unused licenses" },
+] as const;

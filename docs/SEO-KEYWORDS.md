@@ -7,8 +7,11 @@ account `123456789012`, with auto-renew and WHOIS privacy on. The product is **W
 *Status 2026-10-06: the site is **live at https://workspaceradar.com** (since 2026-10-05), and
 `workspace-radar.com` 301-redirects to it. Shipped on the site: the brand (logo, favicons, share
 image, robots.txt, sitemap; `747bf8f`) and the landing copy, FAQ, JSON-LD structured data and
-`llms.txt` (`57534c1`). None of the content pages in §5 exists yet. The trademark search below is
-still open.*
+`llms.txt` (`57534c1`). The trademark search below is still open.*
+
+*2026-10-13: the first three §5 pages are live: `/google-workspace-pricing`, `/de/google-workspace-preise`
+and `/unused-google-workspace-licenses` (design: `docs/superpowers/specs/2026-10-13-seo-guides-design.md`).
+The guides use the US spelling "license" throughout, as searchers do; the app keeps "licence".*
 
 **How the name moved, 2026-10-03 to 2026-10-05**
 1. **`licensecosts.com` was dropped:** its search volume is driver's licences, and the name

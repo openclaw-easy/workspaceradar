@@ -101,6 +101,7 @@ class ListPriceSeeder(
 
     internal data class Row(
         val skuId: String,
+        val skuName: String,
         val currency: String,
         val monthlyMinor: Long,
         val source: String,
@@ -145,6 +146,7 @@ class ListPriceSeeder(
                     }
                     Row(
                         skuId = parts[0],
+                        skuName = parts[1],
                         currency = parts[2],
                         monthlyMinor = parts[3].toLong(),
                         source = source,

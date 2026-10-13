@@ -38,7 +38,16 @@ class LegalPage private constructor(val title: String, val html: String, val pla
             }
             val title = requireNotNull(TITLE.find(source)) { "a legal page needs a '# Title' heading" }.groupValues[1].trim()
             val placeholders = PLACEHOLDER.findAll(source).map { it.groupValues[1] }.distinct().toList()
-            return LegalPage(title, renderer.render(parser.parse(source)), placeholders)
+            return LegalPage(title, followInternalLinks(renderer.render(parser.parse(source))), placeholders)
         }
+
+        /**
+         * The URL sanitiser marks every link `rel="nofollow"`, which also tells search engines not to
+         * follow links between our own pages. Keep it on links that leave the site; drop it on
+         * same-site paths ("/support", never "//host", which leaves the site).
+         */
+        fun followInternalLinks(html: String): String = INTERNAL_NOFOLLOW.replace(html, "<a href=\"/")
+
+        private val INTERNAL_NOFOLLOW = Regex("""<a rel="nofollow" href="/(?!/)""")
     }
 }

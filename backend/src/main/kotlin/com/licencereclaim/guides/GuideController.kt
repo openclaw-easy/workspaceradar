@@ -1,0 +1,71 @@
+package com.licencereclaim.guides
+
+import com.licencereclaim.legal.PublicPage
+import org.springframework.core.io.ClassPathResource
+import org.springframework.http.CacheControl
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.time.Duration
+
+/**
+ * The guides: public, server-rendered pages written for search (docs/SEO-KEYWORDS.md §5,
+ * docs/superpowers/specs/2026-10-13-seo-guides-design.md). No session, no JavaScript. All are
+ * rendered at startup, so a broken guide stops the app rather than serving a 500 later.
+ *
+ * A calculator answer lives on the guide's own URL with query parameters; the canonical link
+ * stays the bare URL, so those variants never compete with the guide in search.
+ */
+@RestController
+class GuideController {
+
+    private val prices = GuidePrices.load()
+
+    private val guides: Map<String, Guide> = FILES.associate { file ->
+        val guide = Guide.render(file, ClassPathResource("guides/$file").getContentAsString(Charsets.UTF_8), prices)
+        guide.path to guide
+    }
+
+    init {
+        require(guides.keys == PATHS) { "the guides' paths ${guides.keys} must be exactly the mapped routes $PATHS" }
+        guides.values.forEach { guide ->
+            guide.alternates.values.forEach { require(it in guides) { "${guide.path} names an alternate $it that is not a guide" } }
+        }
+    }
+
+    @GetMapping(PRICING, produces = [MediaType.TEXT_HTML_VALUE])
+    fun pricing(@RequestParam params: Map<String, String>) = serve(PRICING, params)
+
+    @GetMapping(PRICING_DE, produces = [MediaType.TEXT_HTML_VALUE])
+    fun pricingDe(@RequestParam params: Map<String, String>) = serve(PRICING_DE, params)
+
+    @GetMapping(UNUSED, produces = [MediaType.TEXT_HTML_VALUE])
+    fun unused() = serve(UNUSED, emptyMap())
+
+    private fun serve(path: String, params: Map<String, String>): ResponseEntity<String> {
+        val guide = guides.getValue(path)
+        val body = guide.body { guide.locale.calculator(path, Calculator.parse(params), prices) }
+        val html = PublicPage.html(
+            title = guide.title,
+            body = body,
+            path = path,
+            description = guide.description,
+            lang = guide.locale.lang,
+            alternates = guide.alternates,
+            head = guide.jsonLd(),
+        )
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic())
+            .body(html)
+    }
+
+    companion object {
+        const val PRICING = "/google-workspace-pricing"
+        const val PRICING_DE = "/de/google-workspace-preise"
+        const val UNUSED = "/unused-google-workspace-licenses"
+        val PATHS = setOf(PRICING, PRICING_DE, UNUSED)
+        val FILES = listOf("google-workspace-pricing.md", "google-workspace-preise.md", "unused-google-workspace-licenses.md")
+    }
+}

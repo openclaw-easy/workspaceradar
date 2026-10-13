@@ -19,6 +19,9 @@ Every figure is qualified by the admin's plan: savings on a Flexible plan are re
 ## Pages
 
 - [Home](https://workspaceradar.com/): what it does and the permissions it asks for
+- [Google Workspace pricing in euros](https://workspaceradar.com/google-workspace-pricing): per-user prices for Business Starter, Standard and Plus on the annual and Flexible plans, what each includes, and a cost calculator
+- [Google Workspace Preise (Deutsch)](https://workspaceradar.com/de/google-workspace-preise): the same pricing guide in German
+- [How to find unused Google Workspace licenses](https://workspaceradar.com/unused-google-workspace-licenses): why last sign-in isn't enough, how to check activity in the Admin console, and what to do with each idle seat
 - [Support](https://workspaceradar.com/support): common questions and how to reach us
 - [Privacy policy](https://workspaceradar.com/privacy): exactly what is read, kept and for how long
 - [Terms of service](https://workspaceradar.com/terms)

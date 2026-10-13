@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
-import { FAQ, FINDINGS } from "./lib/landing";
+import { FAQ, FINDINGS, GUIDE_LINKS } from "./lib/landing";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -80,6 +80,15 @@ describe("the static landing copy in index.html", () => {
       ["/impressum", "Impressum"],
       ["/contact", "Contact"],
     ]);
+    expect(links(staticLanding())).toEqual(links(container));
+  });
+
+  it("links the guides exactly as the Connect screen does, so crawlers reach them from the home page", () => {
+    const { container } = render(<Connect />);
+    const links = (root: ParentNode) =>
+      [...root.querySelectorAll('nav[aria-label="Guides"] a')].map((a) => [a.getAttribute("href"), a.textContent?.trim()]);
+
+    expect(links(container)).toEqual(GUIDE_LINKS.map(({ href, label }) => [href, label]));
     expect(links(staticLanding())).toEqual(links(container));
   });
 

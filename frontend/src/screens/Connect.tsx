@@ -37,7 +37,7 @@
  * differs, in either direction.
  */
 import { PRODUCT_NAME } from "../lib/copy";
-import { FAQ, FINDINGS } from "../lib/landing";
+import { FAQ, FINDINGS, GUIDE_LINKS } from "../lib/landing";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
 import Logo from "./Logo";
@@ -357,6 +357,13 @@ function Connect({ analytics = true }: Props): ReactNode {
                 {a}
               </Typography>
             </Box>
+          ))}
+        </Box>
+        <Box component="nav" aria-label="Guides" sx={{ display: "flex", flexWrap: "wrap", gap: 2.5, mt: { xs: 4, md: 6 } }}>
+          {GUIDE_LINKS.map(({ href, label }) => (
+            <Link key={href} href={href} variant="body2" underline="hover">
+              {label}
+            </Link>
           ))}
         </Box>
         <LegalLinks />

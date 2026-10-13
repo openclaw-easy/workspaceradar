@@ -108,4 +108,12 @@ class LegalPageTest {
 
         assertThat(page.placeholders).contains("IF_VAT_ID")
     }
+
+    @Test
+    fun `links between our own pages are followed, links that leave the site are not`() {
+        val page = LegalPage.render("# T\n\n[home](/) [support](/support) [g](https://google.com) [p](//evil.example)")
+
+        assertThat(page.html).contains("<a href=\"/\">home</a>", "<a href=\"/support\">support</a>")
+        assertThat(page.html).contains("<a rel=\"nofollow\" href=\"https://google.com\">", "<a rel=\"nofollow\" href=\"//evil.example\">")
+    }
 }

@@ -38,6 +38,31 @@ class LegalPagesApiTest : ApiTestBase() {
         assertThat(body).doesNotContain("<!--")
     }
 
+    /** Search engines met these pages with no canonical URL and no description until 2026-10-13,
+     *  so Google wrote its own snippet. Each page names itself, never the start page or another. */
+    @ParameterizedTest
+    @CsvSource("/privacy", "/terms", "/support", "/dpa", "/impressum", "/contact")
+    fun `each page states its own canonical URL, a description and a share card`(path: String) {
+        val body = mockMvc.get(path).andReturn().response.contentAsString
+        val head = body.substringBefore("</head>")
+
+        assertThat(head).contains("<link rel=\"canonical\" href=\"https://workspaceradar.com$path\"/>")
+        assertThat(head).contains("<meta property=\"og:url\" content=\"https://workspaceradar.com$path\"/>")
+        val description = Regex("<meta name=\"description\" content=\"([^\"]+)\"/>").find(head)?.groupValues?.get(1)
+        assertThat(description).describedAs("description of $path").isNotNull().hasSizeBetween(50, 200)
+        assertThat(head).contains("<meta property=\"og:description\" content=\"$description\"/>")
+        assertThat(Regex("rel=\"canonical\"").findAll(head).count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `no two pages share a description`() {
+        val descriptions = listOf("/privacy", "/terms", "/support", "/dpa", "/impressum", "/contact").map { path ->
+            Regex("<meta name=\"description\" content=\"([^\"]+)\"/>")
+                .find(mockMvc.get(path).andReturn().response.contentAsString)!!.groupValues[1]
+        }
+        assertThat(descriptions).doesNotHaveDuplicates()
+    }
+
     /** Every placeholder was filled on 2026-10-05, so Google's verification reviewers and the
      *  Marketplace see final pages. A placeholder added later makes its page a draft again
      *  (banner + noindex, LegalPageTest), and this test says so before it ships. */

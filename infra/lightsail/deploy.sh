@@ -62,6 +62,13 @@ start "$IMAGE"
 echo "==> Waiting for the app to report healthy"
 if healthy; then
   echo "UP"
+  # The Caddyfile is a bind mount, so `up` doesn't restart Caddy when only that file changed. A
+  # reload applies it. Done after the health check, so a failure here never skips the rollback
+  # above: an invalid Caddyfile is refused, the running config keeps serving, and this fails.
+  if ! "${SSH[@]}" "cd $DIR && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile"; then
+    echo "$IMAGE is live, but Caddy refused the new Caddyfile and kept the old config." >&2
+    exit 1
+  fi
   # Keep the 3 newest app images: the live one and two to roll back to.
   "${SSH[@]}" "docker images workspaceradar --format '{{.Repository}}:{{.Tag}}' | tail -n +4 | xargs -r docker rmi >/dev/null; docker image prune -f >/dev/null"
   echo "Deployed $IMAGE"

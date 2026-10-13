@@ -95,6 +95,8 @@ The workflow (`.github/workflows/deploy.yml`):
 3. **pulls newer Postgres and Caddy images**;
 4. restarts, and waits up to 5 minutes for the health check. **If the new release isn't healthy,
    the previous image is put back.**
+5. once healthy, reloads Caddy so a changed `Caddyfile` takes effect (`up` alone doesn't: it's a
+   bind mount). An invalid one is refused, the running config keeps serving, and the deploy fails.
 
 It keeps the 3 newest app images, and refuses uncommitted changes (`ALLOW_DIRTY=1` overrides).
 Each deploy means about a minute of 502s while the app starts.

@@ -7,11 +7,22 @@ package com.licencereclaim.legal
  */
 object PublicPage {
 
-    fun html(title: String, body: String, noindex: Boolean = false): String {
+    /**
+     * [path] is the page's own path, for its canonical URL; [description] is the snippet a search
+     * result shows. Both are required so that a new page can't ship without them.
+     */
+    fun html(title: String, body: String, path: String, description: String, noindex: Boolean = false): String {
+        require(path.startsWith("/")) { "a public page's path starts with /: $path" }
         val robots = if (noindex) "\n<meta name=\"robots\" content=\"noindex\"/>" else ""
+        val url = SITE + path
         return """<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>$robots
 <title>${esc(title)} — WorkspaceRadar</title>
+<meta name="description" content="${esc(description)}"/>
+<link rel="canonical" href="$url"/>
+<meta property="og:type" content="website"/><meta property="og:site_name" content="WorkspaceRadar"/>
+<meta property="og:title" content="${esc(title)} — WorkspaceRadar"/><meta property="og:description" content="${esc(description)}"/>
+<meta property="og:url" content="$url"/><meta property="og:image" content="$SITE/og-image.jpg"/>
 $ICONS
 <style>$STYLE</style></head>
 <body>
@@ -21,6 +32,9 @@ $ICONS
 $body</main>
 </body></html>"""
     }
+
+    /** The one public origin, as in frontend/public/sitemap.xml and index.html's canonical link. */
+    const val SITE = "https://workspaceradar.com"
 
     /** The favicon set every page links (frontend/public), so a legal page's tab shows the mark too. */
     const val ICONS = "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\"/>" +

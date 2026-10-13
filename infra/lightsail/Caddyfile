@@ -25,7 +25,8 @@
 	}
 }
 
-# The second domain only redirects, path kept, so search engines see one site.
-{$REDIRECT_DOMAIN_NAME} {
+# The second domain and both www names only redirect, path kept, so search engines see one site.
+# Each name needs its Route 53 A record before Caddy loads this, or its certificate can't be issued.
+{$REDIRECT_DOMAIN_NAME}, www.{$DOMAIN_NAME}, www.{$REDIRECT_DOMAIN_NAME} {
 	redir https://{$DOMAIN_NAME}{uri} permanent
 }

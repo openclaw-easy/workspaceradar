@@ -118,7 +118,9 @@ describe("the static landing copy in index.html", () => {
 describe("the page's machine-readable description", () => {
   it("has a real description and a title that says what the product does", () => {
     const doc = parsed();
-    expect(doc.title).toMatch(/Google Workspace licences/i);
+    // US spelling in the title: searchers type "license", even in the UK (docs/SEO-KEYWORDS.md).
+    // The page itself keeps the house spelling, "licence".
+    expect(doc.title).toMatch(/Google Workspace licenses/i);
     const description = doc.querySelector('meta[name="description"]')?.getAttribute("content") ?? "";
     // The differentiator has to be in the one sentence a search result shows.
     expect(description).toMatch(/Reports API/);

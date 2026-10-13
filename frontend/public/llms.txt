@@ -23,6 +23,8 @@ Every figure is qualified by the admin's plan: savings on a Flexible plan are re
 - [Privacy policy](https://workspaceradar.com/privacy): exactly what is read, kept and for how long
 - [Terms of service](https://workspaceradar.com/terms)
 - [Data processing agreement](https://workspaceradar.com/dpa)
+- [Contact](https://workspaceradar.com/contact): a form; replies by email within two working days
+- [Impressum](https://workspaceradar.com/impressum): the operator, a sole trader in Erlangen, Germany
 
 ## Facts
 

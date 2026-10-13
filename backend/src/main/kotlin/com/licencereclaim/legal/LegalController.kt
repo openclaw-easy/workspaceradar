@@ -24,8 +24,8 @@ class LegalController(private val operator: OperatorDetails) {
 
     private val log = LoggerFactory.getLogger(LegalController::class.java)
 
-    private val pages: Map<String, LegalPage> = FILES.mapValues { (_, file) ->
-        LegalPage.render(ClassPathResource("legal/$file").getContentAsString(Charsets.UTF_8), operator.values)
+    private val pages: Map<String, LegalPage> = FILES.mapValues { (_, source) ->
+        LegalPage.render(ClassPathResource("legal/${source.file}").getContentAsString(Charsets.UTF_8), operator.values)
     }
 
     init {
@@ -53,10 +53,10 @@ class LegalController(private val operator: OperatorDetails) {
         val page = pages.getValue(path)
         return ResponseEntity.ok()
             .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic())
-            .body(document(page))
+            .body(document(path, page))
     }
 
-    private fun document(page: LegalPage): String {
+    private fun document(path: String, page: LegalPage): String {
         // A draft must not pass as the final text, to a reader or to a search engine.
         val banner = if (page.isDraft) {
             "<p class=\"draft\"><strong>Draft, not yet in force.</strong> Some details on this page " +
@@ -64,17 +64,38 @@ class LegalController(private val operator: OperatorDetails) {
         } else {
             ""
         }
-        return PublicPage.html(page.title, banner + page.html, noindex = page.isDraft)
+        return PublicPage.html(page.title, banner + page.html, path, FILES.getValue(path).description, noindex = page.isDraft)
     }
+
+    /** A page's markdown file, and the one-sentence description a search result shows for it. */
+    data class Source(val file: String, val description: String)
 
     companion object {
         val FILES = mapOf(
-            "/privacy" to "privacy-policy.md",
-            "/terms" to "terms-of-service.md",
-            "/support" to "support.md",
-            "/dpa" to "data-processing-agreement.md",
-            "/impressum" to "impressum.md",
+            "/privacy" to Source(
+                "privacy-policy.md",
+                "What WorkspaceRadar reads from Google Workspace (directory, licences and usage reports, never " +
+                    "email or file content), what it keeps, for how long, and how to delete it.",
+            ),
+            "/terms" to Source(
+                "terms-of-service.md",
+                "The terms for using WorkspaceRadar, the read-only Google Workspace licence audit: the free scan, " +
+                    "the paid plan, and why the savings it shows are estimates, not advice.",
+            ),
+            "/support" to Source(
+                "support.md",
+                "Answers on WorkspaceRadar: why idle seats are judged by usage reports rather than last sign-in, " +
+                    "why Google says the app can manage licences, the weekly scan, and deleting your data.",
+            ),
+            "/dpa" to Source(
+                "data-processing-agreement.md",
+                "The data processing agreement (Art. 28 GDPR) between a Google Workspace customer and " +
+                    "WorkspaceRadar, including sub-processors and hosting in the EU (Ireland).",
+            ),
+            "/impressum" to Source(
+                "impressum.md",
+                "Impressum (§ 5 DDG): who operates WorkspaceRadar and how to reach them.",
+            ),
         )
-
     }
 }

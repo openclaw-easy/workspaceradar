@@ -64,11 +64,13 @@ class LegalController(private val operator: OperatorDetails) {
         } else {
             ""
         }
-        return PublicPage.html(page.title, banner + page.html, path, FILES.getValue(path).description, noindex = page.isDraft)
+        val source = FILES.getValue(path)
+        return PublicPage.html(page.title, banner + page.html, path, source.description, noindex = page.isDraft, lang = source.lang)
     }
 
-    /** A page's markdown file, and the one-sentence description a search result shows for it. */
-    data class Source(val file: String, val description: String)
+    /** A page's markdown file, the one-sentence description a search result shows for it, and the
+     *  language it is written in (screen readers and search engines read `<html lang>`). */
+    data class Source(val file: String, val description: String, val lang: String = "en-GB")
 
     companion object {
         val FILES = mapOf(
@@ -95,6 +97,7 @@ class LegalController(private val operator: OperatorDetails) {
             "/impressum" to Source(
                 "impressum.md",
                 "Impressum (§ 5 DDG): who operates WorkspaceRadar and how to reach them.",
+                lang = "de",
             ),
         )
     }

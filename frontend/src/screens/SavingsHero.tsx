@@ -95,7 +95,8 @@ export default function SavingsHero({ savings, committedMonthly, thresholdDays =
               No idle licences
             </Typography>
             <Typography component="p" sx={{ color: alpha("#fff", 0.85), mt: 0.75, maxWidth: "60ch" }}>
-              Every seat we could judge was used {thresholdDays === null ? "recently" : `in the last ${thresholdDays} days`}.
+              {/* Not "was used": a seat too new to judge is in this count without having been used (live scan, 2026-10-13). */}
+              No seat we could judge has been idle {thresholdDays === null ? "for long" : `for ${thresholdDays} days`}.
               Nothing to release right now.
             </Typography>
           </>

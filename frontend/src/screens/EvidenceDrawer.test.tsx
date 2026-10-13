@@ -214,7 +214,7 @@ describe("EvidenceDrawer", () => {
 
     // Every one of the three dates says so, in as many words -- not one is allowed to render
     // as a report that came back empty.
-    const unfetched = screen.getAllByText(/this report was never fetched/i);
+    const unfetched = screen.getAllByText(/google returned no data for this date/i);
     expect(unfetched).toHaveLength(3);
     expect(screen.queryByText(/returned no signals to sample/i)).toBeNull();
     expect(screen.queryByText(/no activity in this report/i)).toBeNull();
@@ -277,13 +277,13 @@ describe("EvidenceDrawer", () => {
     expect(fetchedNoSignals).not.toBeNull();
 
     expect(within(fetchedNoActivity).getByText(/no activity in this report/i)).toBeVisible();
-    expect(within(neverFetched).getByText(/this report was never fetched/i)).toBeVisible();
+    expect(within(neverFetched).getByText(/google returned no data for this date/i)).toBeVisible();
 
     // Neither of the other two rows may borrow either message -- a fetched-but-empty report is
     // its own third state, not a re-spelling of "never fetched".
-    expect(within(fetchedNoSignals).queryByText(/never fetched/i)).toBeNull();
+    expect(within(fetchedNoSignals).queryByText(/returned no data/i)).toBeNull();
     expect(within(neverFetched).queryByText(/no activity/i)).toBeNull();
-    expect(within(fetchedNoActivity).queryByText(/never fetched/i)).toBeNull();
+    expect(within(fetchedNoActivity).queryByText(/returned no data/i)).toBeNull();
   });
 
   it("marks a partly landed report, and never calls a signal missing from it 'no activity'", async () => {

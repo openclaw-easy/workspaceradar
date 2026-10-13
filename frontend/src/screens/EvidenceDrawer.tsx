@@ -313,7 +313,7 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
                   </Box>
                 )}
                 {!date.fetched ? (
-                  <Notice>This report was never fetched.</Notice>
+                  <Notice>Google returned no data for this date.</Notice>
                 ) : date.signals.length === 0 ? (
                   <Notice>This report returned no signals to sample.</Notice>
                 ) : (

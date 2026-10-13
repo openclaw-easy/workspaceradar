@@ -52,7 +52,7 @@ class BriefApiTest : ApiTestBase() {
     }
 
     /** A PARTIAL scan has results, so it has a brief, and the brief says the figures are incomplete. */
-    @Test fun `a PARTIAL scan gets a brief that says part of the scan didn't finish`() {
+    @Test fun `a PARTIAL scan gets a brief that says some usage reports were missing or incomplete`() {
         seedPrices()
         val tenant = tenants.create("C-brief-partial", "brief-partial.test")
         val fullParameters = ActivitySignalMapper().parameterNames()
@@ -74,7 +74,7 @@ class BriefApiTest : ApiTestBase() {
                 .andExpect { status { isOk() } }.andReturn().response.contentAsString,
         )
         val incomplete = json["actions"].single { it["kind"].asText() == "SCAN_INCOMPLETE" }
-        assertThat(incomplete["body"].asText()).isEqualTo("Part of this scan didn't finish, so some figures may be missing.")
+        assertThat(incomplete["body"].asText()).isEqualTo("Some of Google's usage reports were missing or incomplete, so some seats may not have been judged.")
     }
 
     /** The validator guarantees one text per action; stored text that somehow diverged from its

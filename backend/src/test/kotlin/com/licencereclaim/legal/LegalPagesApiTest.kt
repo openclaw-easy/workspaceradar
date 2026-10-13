@@ -54,6 +54,13 @@ class LegalPagesApiTest : ApiTestBase() {
         assertThat(Regex("rel=\"canonical\"").findAll(head).count()).isEqualTo(1)
     }
 
+    /** The Impressum is written in German (§ 5 DDG) and was served as `lang="en-GB"` until 2026-10-13. */
+    @ParameterizedTest
+    @CsvSource("/privacy, en-GB", "/terms, en-GB", "/support, en-GB", "/dpa, en-GB", "/impressum, de")
+    fun `each page declares the language it is written in`(path: String, lang: String) {
+        assertThat(mockMvc.get(path).andReturn().response.contentAsString).contains("<html lang=\"$lang\">")
+    }
+
     @Test
     fun `no two pages share a description`() {
         val descriptions = listOf("/privacy", "/terms", "/support", "/dpa", "/impressum", "/contact").map { path ->

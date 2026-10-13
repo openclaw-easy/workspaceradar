@@ -87,7 +87,7 @@ describe("SavingsHero", () => {
     );
 
     expect(screen.getByText("No idle licences")).toBeVisible();
-    expect(screen.getByText(/used in the last 60 days/)).toBeVisible();
+    expect(screen.getByText(/no seat we could judge has been idle for 60 days/i)).toBeVisible();
     expect(screen.queryByRole("button", { name: /review idle seats/i })).toBeNull();
     expect(screen.getByRole("link", { name: /download report \(pdf\)/i })).toBeVisible();
   });

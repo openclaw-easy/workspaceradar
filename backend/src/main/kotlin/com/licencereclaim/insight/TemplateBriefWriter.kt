@@ -57,7 +57,7 @@ object TemplateBriefWriter : BriefWriter {
             BriefActionKind.DECLARE_PLAN -> "Declare your plan type in Settings so savings show when they can be realised."
             BriefActionKind.PRICE_MISSING ->
                 "${counted(a, "seat holds", "seats hold")} a licence with no known price. Enter your price in Settings."
-            BriefActionKind.SCAN_INCOMPLETE -> "Part of this scan didn't finish, so some figures may be missing."
+            BriefActionKind.SCAN_INCOMPLETE -> "Some of Google's usage reports were missing or incomplete, so some seats may not have been judged."
         }
     }
 }

@@ -22,6 +22,7 @@ import com.licencereclaim.savings.SavingsSummary
 import com.licencereclaim.savings.SeatSavings
 import org.slf4j.LoggerFactory
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 
 data class ScanConfig(
@@ -163,10 +164,11 @@ class ReclamationCalculator(
         val signalsByUser = mutableMapOf<String, MutableList<ActivitySignal>>()
         val present = mutableSetOf<String>()
         val inSnapshot = reports.firstOrNull { it.date == snapshot }?.rows?.mapTo(HashSet()) { it.userId }
+        val createdOn = roster.users.associate { it.id to it.creationTime.atZone(ZoneOffset.UTC).toLocalDate() }
         reports.forEach { report ->
             report.rows.forEach { row ->
                 present += row.userId
-                signalsByUser.getOrPut(row.userId) { mutableListOf() } += mapper.map(row, report.date)
+                signalsByUser.getOrPut(row.userId) { mutableListOf() } += mapper.map(row, report.date, createdOn[row.userId])
             }
         }
 

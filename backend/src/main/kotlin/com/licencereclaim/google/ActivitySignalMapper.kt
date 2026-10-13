@@ -21,6 +21,9 @@ data class CountSignal(override val key: String) : SignalSpec
  * A count over a rolling window ending on the report date, e.g. Chat's 28-day counts. A positive
  * count proves activity somewhere in `[date - (days - 1), date]`, so it is dated at the start of
  * that span: the only day the count actually proves, and the one that never overstates recency.
+ * Never before the account existed, though: for an account younger than the span, the span
+ * starts on its creation day (live scan, 2026-10-13: a 9-day-old account showed Chat use dated
+ * three weeks before it was created).
  */
 data class RollingCountSignal(override val key: String, val days: Int) : SignalSpec
 
@@ -43,7 +46,8 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
 
     fun parameterNames(): List<String> = specs.map { it.key }
 
-    fun map(row: UsageReportRow, reportDate: LocalDate): List<ActivitySignal> =
+    /** [accountCreated], when known, is the earliest day a [RollingCountSignal] can be dated. */
+    fun map(row: UsageReportRow, reportDate: LocalDate, accountCreated: LocalDate? = null): List<ActivitySignal> =
         specs.mapNotNull { spec ->
             val name = namesOf(spec).firstOrNull { row.parameters.containsKey(it) } ?: return@mapNotNull null
             val raw = row.parameters[name]
@@ -52,7 +56,14 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
                 is CountSignal, is PassiveCountSignal ->
                     if (positive(raw)) reportDate.atStartOfDay(ZoneOffset.UTC).toInstant() else null
                 is RollingCountSignal ->
-                    if (positive(raw)) reportDate.minusDays(spec.days - 1L).atStartOfDay(ZoneOffset.UTC).toInstant() else null
+                    if (positive(raw)) {
+                        val spanStart = reportDate.minusDays(spec.days - 1L)
+                        // Clamped to the report date too: a creation date after it is bad data, not a reason to date use later.
+                        val earliest = accountCreated?.coerceAtMost(reportDate) ?: spanStart
+                        maxOf(spanStart, earliest).atStartOfDay(ZoneOffset.UTC).toInstant()
+                    } else {
+                        null
+                    }
             }
             ActivitySignal(spec.key, reportDate, lastActive, countsAsUse = spec !is PassiveCountSignal)
         }

@@ -289,6 +289,23 @@ class EndToEndFixtureTest {
             .allSatisfy { assertThat(it.verdict.confidence).isEqualTo(Confidence.DEGRADED) }
     }
 
+    /** Live scan, 2026-10-13: a 9-day-old account's 28-day Chat count was dated before it existed. */
+    @Test
+    fun `a young account's rolling Chat count is dated no earlier than its creation day`() {
+        val created = FixtureDomain.SNAPSHOT_DATE.minusDays(9)
+        val user = com.licencereclaim.google.GoogleUser(
+            "young", "young@fixture.example", suspended = false, archived = false, orgUnitPath = "/",
+            creationTime = created.atTime(15, 0).toInstant(java.time.ZoneOffset.UTC), lastLoginTime = null,
+        )
+        val row = com.licencereclaim.google.UsageReportRow("young", mapOf("chat:num_28day_conversations_read" to "1"))
+        val young = com.licencereclaim.google.FakeGoogleWorkspaceClient(listOf(user), emptyList(), mapOf(FixtureDomain.SNAPSHOT_DATE to listOf(row)))
+        val result = ReclamationCalculator(young, SnapshotDateResolver(young), ActivitySignalMapper(), DormancyEngine(), PricingEngine(), SavingsEngine())
+            .calculate(FixtureDomain.TODAY, config())
+
+        val chat = result.signalsBySeat.values.single().single { it.signalKey == "chat:num_28day_conversations_read" }
+        assertThat(chat.lastActiveAt).isEqualTo(created.atStartOfDay(java.time.ZoneOffset.UTC).toInstant())
+    }
+
     @Test
     fun `fully landed reports leave every date complete`() {
         assertThat(baseline.completeDates).isEqualTo(baseline.fetchedDates)

@@ -61,6 +61,20 @@ class ActivitySignalMapperTest {
         assertThat(signals.single().lastActiveAt).isEqualTo(date.minusDays(27).atStartOfDay(java.time.ZoneOffset.UTC).toInstant())
     }
 
+    /** Live scan, 2026-10-13: a 9-day-old account's Chat use was dated three weeks before it existed. */
+    @Test
+    fun `a rolling count is never dated before the account was created, nor after the report date`() {
+        val rolling = ActivitySignalMapper(listOf(RollingCountSignal("chat:num_28day_conversations_read", 28)))
+        val row = UsageReportRow("u1", mapOf("chat:num_28day_conversations_read" to "1"))
+        fun dated(created: java.time.LocalDate?) = rolling.map(row, date, created).single().lastActiveAt
+        fun day(d: java.time.LocalDate) = d.atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
+
+        assertThat(dated(date.minusDays(6))).describedAs("younger than the span").isEqualTo(day(date.minusDays(6)))
+        assertThat(dated(date.minusDays(400))).describedAs("older than the span").isEqualTo(day(date.minusDays(27)))
+        assertThat(dated(date.plusDays(3))).describedAs("a creation date after the report").isEqualTo(day(date))
+        assertThat(dated(null)).describedAs("creation unknown").isEqualTo(day(date.minusDays(27)))
+    }
+
     @Test
     fun `a zero rolling count is no interaction`() {
         val rolling = ActivitySignalMapper(listOf(RollingCountSignal("chat:num_28day_conversations_read", 28)))

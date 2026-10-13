@@ -24,6 +24,7 @@ class DormancyEngineTest {
         fetched: Set<LocalDate> = sampled,
         present: Boolean = true,
         inSnapshot: Boolean = present,
+        complete: Set<LocalDate> = fetched,
     ) = SeatActivityInput(
         seatId = UUID.randomUUID(),
         createdAt = createdAt,
@@ -33,7 +34,65 @@ class DormancyEngineTest {
         fetchedDates = fetched,
         presentInAnyReport = present,
         presentInSnapshotReport = inSnapshot,
+        completeDates = complete,
     )
+
+    // ---- Partly landed reports (live scan, 2026-10-13) ----
+
+    private val idleSince200 = listOf(ActivitySignal("accounts:last_login_time", snapshot, at(snapshot.minusDays(200))))
+
+    @Test
+    fun `on a partly landed snapshot, activity it does show still makes the seat active at full confidence`() {
+        val verdict = engine.judge(
+            input(
+                signals = listOf(ActivitySignal("chat:num_28day_conversations_read", snapshot, at(snapshot.minusDays(27)))),
+                complete = sampled - snapshot,
+            ),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.ACTIVE)
+        assertThat(verdict.confidence).isEqualTo(Confidence.HIGH)
+    }
+
+    /** The application still missing may be exactly where this person works: never dormant. */
+    @Test
+    fun `on a partly landed snapshot, a seat showing no activity is unknown, never dormant`() {
+        for (complete in listOf(sampled - snapshot, emptySet())) {
+            val verdict = engine.judge(input(signals = idleSince200, complete = complete), snapshot, threshold)
+            assertThat(verdict.state).describedAs("complete=%s", complete).isEqualTo(DormancyState.UNKNOWN)
+            assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+        }
+    }
+
+    @Test
+    fun `a partly landed older date degrades a dormant verdict, as a missing one does, but does not prevent it`() {
+        val verdict = engine.judge(input(signals = idleSince200, complete = sampled - snapshot.minusDays(60)), snapshot, threshold)
+        assertThat(verdict.state).isEqualTo(DormancyState.DORMANT)
+        assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+    }
+
+    @Test
+    fun `with every report fully landed, the same idle seat is dormant at full confidence`() {
+        val verdict = engine.judge(input(signals = idleSince200), snapshot, threshold)
+        assertThat(verdict.state).isEqualTo(DormancyState.DORMANT)
+        assertThat(verdict.confidence).isEqualTo(Confidence.HIGH)
+    }
+
+    @Test
+    fun `partial data changes neither the suspended rule nor the new-account rule`() {
+        val noneComplete = emptySet<LocalDate>()
+        assertThat(engine.judge(input(suspended = true, complete = noneComplete), snapshot, threshold).state)
+            .isEqualTo(DormancyState.DORMANT)
+        val young = engine.judge(input(createdAt = at(snapshot.minusDays(9)), complete = noneComplete), snapshot, threshold)
+        assertThat(young.state).isEqualTo(DormancyState.ACTIVE)
+        assertThat(young.determiningSignal).isEqualTo("accounts:creation_time")
+    }
+
+    @Test
+    fun `a date cannot be complete without having been fetched`() {
+        assertThatThrownBy { engine.judge(input(fetched = sampled - snapshot, complete = sampled), snapshot, threshold) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+    }
 
     @Test
     fun `a seat missing from the newest report is unknown, not dormant on older data`() {

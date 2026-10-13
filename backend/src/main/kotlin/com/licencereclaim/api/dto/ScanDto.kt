@@ -37,8 +37,8 @@ data class ScanCreatedDto(val jobId: UUID, val reused: Boolean = false)
  * savings figure; see `GET /api/v1/scans/{id}/savings` for that.
  *
  * [degradedVerdictCount] is the job-level confidence signal: zero while no dormancy verdicts
- * exist yet, and non-zero exactly when [status] is [ScanStatus.PARTIAL] (a verdict was judged
- * from an incomplete set of sample dates).
+ * exist yet, and otherwise the verdicts judged on incomplete evidence. A [ScanStatus.PARTIAL]
+ * job usually has some, but not always: a seat seen active needs no complete report set.
  */
 data class ScanStatusDto(
     val jobId: UUID,

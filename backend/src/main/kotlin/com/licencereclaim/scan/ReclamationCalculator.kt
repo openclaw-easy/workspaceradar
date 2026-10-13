@@ -10,6 +10,7 @@ import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.NoUsageDataException
 import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.google.SnapshotDateResolver
+import com.licencereclaim.google.UsageAvailability
 import com.licencereclaim.google.keyedByDirectoryId
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceOverride
@@ -36,7 +37,11 @@ data class ScanConfig(
 data class ReclamationResult(
     val snapshotDate: LocalDate,
     val sampledDates: Set<LocalDate>,
+    /** Dates whose report came back with rows, fully or partly landed. */
     val fetchedDates: Set<LocalDate>,
+    /** The [fetchedDates] Google flagged as fully landed. A scan is COMPLETE only when this
+     *  covers every sampled date; [partialDates] are the rest of [fetchedDates]. */
+    val completeDates: Set<LocalDate>,
     val seats: List<SeatSavings>,
     val summary: SavingsSummary,
     /**
@@ -48,7 +53,10 @@ data class ReclamationResult(
      * hand. Carrying the map that already exists here is the smaller change.
      */
     val signalsBySeat: Map<UUID, List<ActivitySignal>>,
-)
+) {
+    /** Fetched, but Google said some applications' data had not landed. */
+    val partialDates: Set<LocalDate> get() = fetchedDates - completeDates
+}
 
 /**
  * The Directory + Licensing roster a scan needs: every user and every licence assignment.
@@ -104,7 +112,13 @@ class ReclamationCalculator(
         // proves the gap when DormancyEngine/ScanOrchestrator compare the two sets. A date
         // that plainly has no data (an empty 200, or Google's first-page 404 "not landed") is
         // unaffected by this -- it already comes back as a normal, non-throwing
-        // `UsageReport(date, emptyList())` with `hasData == false`.
+        // `UsageReport(date, emptyList())` with availability NONE.
+        //
+        // A PARTIAL date (rows, plus Google's warning that some application has not landed) is
+        // kept (live scan 2026-10-13): its activity is real and counts, but it is left out of
+        // `complete`, so DormancyEngine never reads a missing activity on it as idleness and
+        // the job cannot finish COMPLETE. Dropping it instead failed every scan of a domain
+        // whose Gmail stayed partial for a week.
         //
         // Only RetryableGoogleException is caught -- deliberately narrower than a blanket
         // `runCatching`, which would also swallow a raw Error and a genuine parser bug
@@ -128,8 +142,9 @@ class ReclamationCalculator(
                 log.warn("dropping sample date {} -- fetch failed after retries were exhausted: {}", date, e.message)
                 null
             }
-        }.filter { it.hasData }
+        }.filter { it.availability != UsageAvailability.NONE }
         val fetched = reports.map { it.date }.toSet()
+        val complete = reports.filter { it.availability == UsageAvailability.COMPLETE }.map { it.date }.toSet()
 
         // The floor SnapshotDateResolver's own probe cannot provide by itself: its probe
         // dates and parameters differ from the sample loop above, so a 5xx burst spanning
@@ -176,6 +191,7 @@ class ReclamationCalculator(
                     // Null when the snapshot report was not fetched. The value is then unused:
                     // DormancyEngine judges every activity-dependent seat UNKNOWN (rule 4c).
                     presentInSnapshotReport = inSnapshot?.contains(user.id) ?: true,
+                    completeDates = complete,
                 ),
                 snapshot,
                 config.thresholdDays,
@@ -190,6 +206,7 @@ class ReclamationCalculator(
             snapshotDate = snapshot,
             sampledDates = sampled.toSet(),
             fetchedDates = fetched,
+            completeDates = complete,
             seats = seats,
             summary = savingsEngine.summarise(seats, config.planType, config.renewalDate, config.currency),
             signalsBySeat = signalsBySeat,

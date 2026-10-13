@@ -149,18 +149,20 @@ class HttpGoogleWorkspaceClient(
      *
      * Asked with the scan's own [parameters] (2026-10-10 audit), so a partial-data warning on
      * any of them -- Gmail or Drive not landed yet while Accounts has -- is seen here, and the
-     * resolver steps back a day, instead of the scan dropping its own snapshot date later.
+     * resolver can prefer an older date that has fully landed.
      */
-    override fun hasUsageData(date: LocalDate, parameters: List<String>): Boolean {
+    override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability {
         val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
         val paramsCsv = parameters.joinToString(",")
         val url = "$adminBaseUrl/admin/reports/v1/usage/users/all/dates/$dateStr?maxResults=1&parameters=$paramsCsv"
         val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "maxResults" to 1)
         return when (val page = fetchReportPage(requestParams, url, isFirstPage = true)) {
-            is ReportPage.NotFound -> false
-            is ReportPage.Data ->
-                parsePage("reports.userUsageReport.get", page.body, "usageReports", ::parseUsageRow).items.isNotEmpty() &&
-                    !hasAvailabilityWarning(page.body)
+            is ReportPage.NotFound -> UsageAvailability.NONE
+            is ReportPage.Data -> UsageReport(
+                date,
+                parsePage("reports.userUsageReport.get", page.body, "usageReports", ::parseUsageRow).items,
+                incomplete = hasAvailabilityWarning(page.body),
+            ).availability
         }
     }
 

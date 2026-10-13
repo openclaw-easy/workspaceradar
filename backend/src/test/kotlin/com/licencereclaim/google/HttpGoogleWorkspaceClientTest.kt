@@ -66,7 +66,7 @@ class HttpGoogleWorkspaceClientTest {
     fun `probing a date asks for one row, reads one page, and says whether the date has data`() {
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow))
 
-        assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16), probeParams)).isTrue()
+        assertThat(client().usageAvailability(LocalDate.of(2026, 9, 16), probeParams)).isEqualTo(UsageAvailability.COMPLETE)
 
         assertThat(server.requestCount).describedAs("never follows nextPageToken").isEqualTo(1)
         assertThat(server.takeRequest().path).contains("/usage/users/all/dates/2026-09-16").contains("maxResults=1&")
@@ -74,12 +74,18 @@ class HttpGoogleWorkspaceClientTest {
     }
 
     @Test
-    fun `a probe of a date not landed, empty, or flagged partial is no data`() {
+    fun `a probe of a date not landed or empty is no data, and one flagged partial is partial`() {
         server.enqueue(MockResponse().setResponseCode(404))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[]}"""))
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"warnings\":[{\"code\":\"PARTIAL_DATA_AVAILABLE\"}],")))
+        // Flagged, but with no rows at all: nothing to use, so no data rather than partial.
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"warnings":[{"code":"DATA_NOT_AVAILABLE"}],"usageReports":[]}"""))
 
-        repeat(3) { assertThat(client().hasUsageData(LocalDate.of(2026, 9, 16), probeParams)).isFalse() }
+        val date = LocalDate.of(2026, 9, 16)
+        assertThat(client().usageAvailability(date, probeParams)).isEqualTo(UsageAvailability.NONE)
+        assertThat(client().usageAvailability(date, probeParams)).isEqualTo(UsageAvailability.NONE)
+        assertThat(client().usageAvailability(date, probeParams)).isEqualTo(UsageAvailability.PARTIAL)
+        assertThat(client().usageAvailability(date, probeParams)).isEqualTo(UsageAvailability.NONE)
     }
 
     /**
@@ -87,10 +93,10 @@ class HttpGoogleWorkspaceClientTest {
      * land a day before Gmail/Drive's, so the probe said "yes", the scan's full-parameter report
      * for that date then carried a partial-data warning and was dropped, and with the snapshot
      * dropped every seat was UNKNOWN. The probe now asks for exactly what the scan will, and a
-     * partial answer steps back a day.
+     * fully landed older date is preferred to a partial newer one.
      */
     @Test
-    fun `the snapshot resolver probes with the scan's own parameters and steps past a partly landed date`() {
+    fun `the snapshot resolver probes with the scan's own parameters and prefers a fully landed older date`() {
         val params = ActivitySignalMapper().parameterNames()
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"warnings\":[{\"code\":\"PARTIAL_DATA_AVAILABLE\"}],")))
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow))
@@ -120,7 +126,7 @@ class HttpGoogleWorkspaceClientTest {
         server.enqueue(notYetAvailable)
         server.enqueue(notYetAvailable)
 
-        assertThat(client(maxAttempts = 5).hasUsageData(LocalDate.of(2026, 9, 16), probeParams)).isFalse()
+        assertThat(client(maxAttempts = 5).usageAvailability(LocalDate.of(2026, 9, 16), probeParams)).isEqualTo(UsageAvailability.NONE)
         val report = client(maxAttempts = 5).getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
         assertThat(report.hasData).isFalse()
         assertThat(server.requestCount).describedAs("never retried").isEqualTo(2)
@@ -138,13 +144,38 @@ class HttpGoogleWorkspaceClientTest {
         assertThat(resolved).isEqualTo(LocalDate.of(2026, 9, 16))
     }
 
+    /**
+     * Google's own bodies from the first completed-connection live scan (2026-10-13), trimmed to
+     * one parameter: the newest date not yet available, then six days each carrying a row and a
+     * Gmail partial-data warning that never cleared. Every date was refused, so the scan failed
+     * NO_USAGE_DATA with data in hand. It now resolves to the freshest partly landed date.
+     */
+    @Test
+    fun `when Google flags every recent date partial, the resolver settles on the freshest one`() {
+        fun partialFor(date: String) = MockResponse().setResponseCode(200).setBody(
+            """{"kind":"admin#reports#usageReports",
+                "warnings":[{"code":"PARTIAL_DATA_AVAILABLE",
+                  "data":[{"key":"date","value":"$date"},{"key":"application","value":"gmail"}],
+                  "message":"Data for date $date for application gmail is not available right now, please try again after a few hours."}],
+                "usageReports":[{"date":"$date","entity":{"type":"USER_ACCOUNT","profileId":"1001"},
+                  "parameters":[{"name":"accounts:last_login_time","datetimeValue":"2026-10-10T21:25:32.000Z"}]}]}""",
+        )
+        server.enqueue(notYetAvailable)
+        listOf("2026-10-10", "2026-10-09", "2026-10-08", "2026-10-07", "2026-10-06").forEach { server.enqueue(partialFor(it)) }
+
+        val resolved = SnapshotDateResolver(client(), probeParams).resolve(LocalDate.of(2026, 10, 13))
+
+        assertThat(resolved).isEqualTo(LocalDate.of(2026, 10, 10))
+        assertThat(server.requestCount).describedAs("looked for a fully landed date first").isEqualTo(6)
+    }
+
     @Test
     fun `any other 400 is still a permanent error, and so is not-yet-available on a later page`() {
         server.enqueue(
             MockResponse().setResponseCode(400)
                 .setBody("""{"error":{"code":400,"message":"Invalid value 'foo:bar'. Values must match the following regular expression","errors":[{"reason":"invalid"}]}}"""),
         )
-        assertThatThrownBy { client().hasUsageData(LocalDate.of(2026, 9, 16), probeParams) }
+        assertThatThrownBy { client().usageAvailability(LocalDate.of(2026, 9, 16), probeParams) }
             .isInstanceOf(PermanentGoogleException::class.java)
 
         server.enqueue(MockResponse().setResponseCode(200).setBody(oneRow.replace("\"nextPageToken\":\"more\",", "\"nextPageToken\":\"PAGE2\",")))
@@ -391,11 +422,12 @@ class HttpGoogleWorkspaceClientTest {
 
     /**
      * Google answers 200 with rows for a date that has only partly landed, and says so only in
-     * `warnings`. Counting that date as fetched would judge every user missing from it on
-     * older data, at HIGH confidence -- the false-dormant verdict this product exists to avoid.
+     * `warnings`. Its rows are kept (live scan, 2026-10-13) but the report is PARTIAL, never
+     * complete data: reading it as complete would judge every user missing from it on older
+     * data, at HIGH confidence -- the false-dormant verdict this product exists to avoid.
      */
     @Test
-    fun `a report Google flags as partial or unavailable is not data, even with rows`() {
+    fun `a report Google flags as partial or unavailable keeps its rows but is not complete data`() {
         listOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE").forEach { code ->
             server.enqueue(
                 MockResponse().setResponseCode(200).setBody(
@@ -411,6 +443,8 @@ class HttpGoogleWorkspaceClientTest {
             val report = client().getUserUsageReport(LocalDate.of(2026, 9, 16), listOf("accounts:last_login_time"))
 
             assertThat(report.hasData).describedAs(code).isFalse()
+            assertThat(report.availability).describedAs(code).isEqualTo(UsageAvailability.PARTIAL)
+            assertThat(report.rows.map { it.userId }).describedAs(code).containsExactly("1001")
         }
     }
 

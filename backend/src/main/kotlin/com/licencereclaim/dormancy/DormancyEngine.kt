@@ -18,11 +18,14 @@ class DormancyEngine {
         require(thresholdDays in MIN_THRESHOLD_DAYS..MAX_THRESHOLD_DAYS) {
             "threshold must be between $MIN_THRESHOLD_DAYS and $MAX_THRESHOLD_DAYS days, was $thresholdDays"
         }
+        require(input.fetchedDates.containsAll(input.completeDates)) {
+            "completeDates must be a subset of fetchedDates, but ${input.completeDates - input.fetchedDates} were not fetched"
+        }
 
         val cutoff = snapshotDate.minusDays(thresholdDays.toLong()).atStartOfDay(ZoneOffset.UTC).toInstant()
         // Only signals that are the person doing something: mail arriving is not (2026-10-10 audit).
         val latest = input.signals.filter { it.countsAsUse && it.lastActiveAt != null }.maxByOrNull { it.lastActiveAt!! }
-        val complete = input.fetchedDates.containsAll(input.sampledDates)
+        val complete = input.completeDates.containsAll(input.sampledDates)
         val sampledConfidence = if (complete) Confidence.HIGH else Confidence.DEGRADED
 
         fun verdict(
@@ -67,11 +70,13 @@ class DormancyEngine {
             return verdict(DormancyState.UNKNOWN, null, confidence = Confidence.DEGRADED)
         }
 
-        // 4c. The newest report itself was not fetched (pre-launch audit 2026-10-02). It is the
-        // only one carrying the most recent ~30 days of activity timestamps, so without it a
-        // user who came back last week looks idle on the older reports alone. No current data
-        // for any seat: UNKNOWN, never priced. A missing *older* date still falls through to 5.
-        if (snapshotDate !in input.fetchedDates) {
+        // 4c. The newest report was not fetched (pre-launch audit 2026-10-02), or only partly
+        // landed (live scan 2026-10-13). It is the only one carrying the most recent ~30 days of
+        // activity timestamps, so without all of it a user who came back last week -- in the very
+        // application still missing -- looks idle. Activity it did show already returned ACTIVE
+        // at 3; anything else is UNKNOWN, never priced. A missing or partial *older* date still
+        // falls through to 5, at DEGRADED confidence.
+        if (snapshotDate !in input.completeDates) {
             return verdict(DormancyState.UNKNOWN, null, confidence = Confidence.DEGRADED)
         }
 

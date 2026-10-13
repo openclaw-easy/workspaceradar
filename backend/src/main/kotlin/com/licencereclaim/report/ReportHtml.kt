@@ -313,7 +313,11 @@ $body
 
     /** `degradedEvidenceNote` in `lib/copy.ts`. */
     private fun degradedNote(count: Int): String =
-        "Some usage reports were missing, so ${plural(count, "seat")} ${if (count == 1) "is" else "are"} judged on incomplete evidence."
+        if (count == 0) {
+            "Some usage reports were missing or incomplete, but no seat's verdict depended on them."
+        } else {
+            "Some usage reports were missing or incomplete, so ${plural(count, "seat")} ${if (count == 1) "is" else "are"} judged on incomplete evidence."
+        }
 
     private fun esc(text: String): String = buildString(text.length) {
         text.forEach { c ->

@@ -5,7 +5,8 @@ import java.time.LocalDate
 
 /**
  * Fixture-driven implementation. [availableDates] models Google's reporting lag: a request
- * for a date outside it returns an empty report, exactly as the real API does.
+ * for a date outside it returns an empty report, exactly as the real API does. [partialDates]
+ * models Google's partial-data warning: rows come back, flagged as only partly landed.
  */
 class FakeGoogleWorkspaceClient(
     private val users: List<GoogleUser>,
@@ -22,6 +23,7 @@ class FakeGoogleWorkspaceClient(
     /** Out-of-domain forwarding turned on, as the login audit log reports it. Null simulates a
      *  log that could not be read. Defaults to a read log with nobody forwarding. */
     private val forwardingEvents: List<ForwardingEvent>? = emptyList(),
+    private val partialDates: Set<LocalDate> = emptySet(),
 ) : GoogleWorkspaceClient {
 
     override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
@@ -40,11 +42,12 @@ class FakeGoogleWorkspaceClient(
     /** The parameter list each probe asked for, in order. */
     val probedParameters: MutableList<List<String>> = mutableListOf()
 
-    override fun hasUsageData(date: LocalDate, parameters: List<String>): Boolean {
+    override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability {
         requestedDates += date
         probedDates += date
         probedParameters += parameters
-        return date in availableDates && usageByDate[date].orEmpty().isNotEmpty()
+        val rows = if (date in availableDates) usageByDate[date].orEmpty() else emptyList()
+        return UsageReport(date, rows, incomplete = date in partialDates).availability
     }
 
     override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
@@ -54,7 +57,7 @@ class FakeGoogleWorkspaceClient(
         val rows = usageByDate[date].orEmpty().map { row ->
             UsageReportRow(row.userId, row.parameters.filterKeys { it in parameters })
         }
-        return UsageReport(date, rows)
+        return UsageReport(date, rows, incomplete = date in partialDates)
     }
 
     override fun listAiAddOnAssignments(): AiAddOnListing = aiAddOns

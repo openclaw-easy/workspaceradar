@@ -70,8 +70,8 @@ class RecordingGoogleWorkspaceClient(
         delegate.listAiAddOnAssignments()
             .also { record("licensing", "aiAddOns.listForProduct", emptyMap<String, Any>(), it) }
 
-    override fun hasUsageData(date: LocalDate, parameters: List<String>): Boolean =
-        delegate.hasUsageData(date, parameters)
+    override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability =
+        delegate.usageAvailability(date, parameters)
             .also {
                 record(
                     "reports", "userUsageReport.get probe",

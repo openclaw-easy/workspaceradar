@@ -9,10 +9,14 @@ class SnapshotDateResolverTest {
 
     private val today: LocalDate = LocalDate.of(2026, 9, 21)
 
-    private fun clientWithDataOn(vararg dates: LocalDate): FakeGoogleWorkspaceClient {
-        val rows = listOf(UsageReportRow("u1", mapOf("accounts:last_login_time" to "1")))
-        return FakeGoogleWorkspaceClient(emptyList(), emptyList(), dates.associateWith { rows })
-    }
+    private val rows = listOf(UsageReportRow("u1", mapOf("accounts:last_login_time" to "1")))
+
+    private fun clientWithDataOn(vararg dates: LocalDate): FakeGoogleWorkspaceClient =
+        FakeGoogleWorkspaceClient(emptyList(), emptyList(), dates.associateWith { rows })
+
+    /** [complete] fully landed, [partial] carrying Google's partial-data warning. */
+    private fun client(complete: List<LocalDate>, partial: List<LocalDate>) =
+        FakeGoogleWorkspaceClient(emptyList(), emptyList(), (complete + partial).associateWith { rows }, partialDates = partial.toSet())
 
     @Test
     fun `returns the freshest date that actually has data`() {
@@ -56,6 +60,27 @@ class SnapshotDateResolverTest {
         assertThatThrownBy { SnapshotDateResolver(client).resolve(today) }
             .isInstanceOf(NoUsageDataException::class.java)
             .hasMessageContaining(today.minusDays(7).toString())
+    }
+
+    @Test
+    fun `prefers an older date that fully landed to a fresher one only partly landed`() {
+        val client = client(complete = listOf(today.minusDays(5)), partial = listOf(today.minusDays(2), today.minusDays(3)))
+        assertThat(SnapshotDateResolver(client).resolve(today)).isEqualTo(today.minusDays(5))
+        assertThat(client.probedDates).containsExactly(today.minusDays(2), today.minusDays(3), today.minusDays(4), today.minusDays(5))
+    }
+
+    /** Live scan, 2026-10-13: Gmail stayed partial on every date, and refusing them failed the scan. */
+    @Test
+    fun `settles for the freshest partly landed date when no date in the window fully landed`() {
+        val client = client(complete = emptyList(), partial = (3L..7L).map { today.minusDays(it) })
+        assertThat(SnapshotDateResolver(client).resolve(today)).isEqualTo(today.minusDays(3))
+        assertThat(client.probedDates).describedAs("searched the whole window for a complete date first").hasSize(6)
+    }
+
+    @Test
+    fun `a partly landed date outside the window does not stop the failure`() {
+        val client = client(complete = emptyList(), partial = listOf(today.minusDays(8)))
+        assertThatThrownBy { SnapshotDateResolver(client).resolve(today) }.isInstanceOf(NoUsageDataException::class.java)
     }
 
     @Test

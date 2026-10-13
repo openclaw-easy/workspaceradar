@@ -205,11 +205,15 @@ export interface SignalDto {
  * "fetched, no interaction shown" (fetched=true, every signal's lastActiveAt null) -- see the
  * Kotlin KDoc: "absence of data is not absence of activity". Do not collapse these into a
  * sentinel; render off `fetched`, never off `signals.length === 0` alone.
+ *
+ * `partial`: fetched, but Google flagged the report as only partly landed. Its activity happened;
+ * a signal with no activity on it may simply not have landed, so it is never shown as "no activity".
  */
 export interface SampledDateDto {
   reportDate: string;
   fetched: boolean;
   signals: SignalDto[];
+  partial: boolean;
 }
 
 /**

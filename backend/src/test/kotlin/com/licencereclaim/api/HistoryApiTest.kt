@@ -36,7 +36,7 @@ class HistoryApiTest : ApiTestBase() {
      *  already read a licence list with those two seats missing. */
     private val failingAfterRelease = object : GoogleWorkspaceClient by afterTwoReleased {
         override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport =
-            // The snapshot probe is hasUsageData, which still delegates, so the date resolves.
+            // The snapshot probe is usageAvailability, which still delegates, so the date resolves.
             throw RetryableGoogleException("simulated 5xx burst for $date")
     }
 

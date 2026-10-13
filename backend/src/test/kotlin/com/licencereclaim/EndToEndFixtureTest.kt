@@ -1,11 +1,14 @@
 package com.licencereclaim
 
+import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyEngine
+import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.google.SnapshotDateResolver
+import com.licencereclaim.google.UsageAvailability
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.pricing.PriceOverride
@@ -200,7 +203,7 @@ class EndToEndFixtureTest {
     @Test
     fun `a resolver that can find no recent data still throws, is not swallowed by the sample-date fix`() {
         val neverLands = object : GoogleWorkspaceClient by client {
-            override fun hasUsageData(date: LocalDate, parameters: List<String>) = false
+            override fun usageAvailability(date: LocalDate, parameters: List<String>) = com.licencereclaim.google.UsageAvailability.NONE
             override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
                 com.licencereclaim.google.UsageReport(date, emptyList())
         }
@@ -215,6 +218,81 @@ class EndToEndFixtureTest {
 
         org.assertj.core.api.Assertions.assertThatThrownBy { noDataCalculator.calculate(FixtureDomain.TODAY, config()) }
             .isInstanceOf(com.licencereclaim.google.NoUsageDataException::class.java)
+    }
+
+    // ---- Partly landed reports (live scan, 2026-10-13) ----
+
+    /** The fixture domain, with Google flagging [partial] dates as only partly landed. */
+    private fun calculatorWithPartial(partial: Set<LocalDate>): ReclamationCalculator {
+        val flagged = object : GoogleWorkspaceClient by client {
+            override fun usageAvailability(date: LocalDate, parameters: List<String>) =
+                client.usageAvailability(date, parameters).let {
+                    if (date in partial && it != UsageAvailability.NONE) UsageAvailability.PARTIAL else it
+                }
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
+                client.getUserUsageReport(date, parameters).let { if (date in partial) it.copy(incomplete = true) else it }
+        }
+        return ReclamationCalculator(flagged, SnapshotDateResolver(flagged), ActivitySignalMapper(), DormancyEngine(), PricingEngine(), SavingsEngine())
+    }
+
+    private val baseline by lazy { calculator.calculate(FixtureDomain.TODAY, config()) }
+
+    /**
+     * The property partial data must keep, seat by seat, against the fully landed baseline: no
+     * activity is lost (ACTIVE stays ACTIVE), and no idleness is claimed from a gap (a seat
+     * dormant only for lack of activity becomes UNKNOWN). Suspension needs no usage data.
+     */
+    private fun assertNeverOverclaims(result: com.licencereclaim.scan.ReclamationResult) {
+        val before = baseline.seats.associate { it.verdict.seatId to it.verdict }
+        assertThat(result.seats).hasSameSizeAs(baseline.seats)
+        result.seats.map { it.verdict }.forEach { v ->
+            val expected = when (before.getValue(v.seatId).state) {
+                DormancyState.ACTIVE -> DormancyState.ACTIVE
+                DormancyState.DORMANT -> if (v.suspended) DormancyState.DORMANT else DormancyState.UNKNOWN
+                DormancyState.UNKNOWN -> DormancyState.UNKNOWN
+            }
+            assertThat(v.state).describedAs("seat %s", v.seatId).isEqualTo(expected)
+        }
+        assertThat(result.summary.dormantSeatCount).isEqualTo(result.seats.count { it.verdict.suspended })
+    }
+
+    @Test
+    fun `a partly landed snapshot is scanned, not failed, and claims no idleness from its gap`() {
+        val result = calculatorWithPartial(setOf(FixtureDomain.SNAPSHOT_DATE)).calculate(FixtureDomain.TODAY, config())
+
+        assertThat(result.snapshotDate).isEqualTo(FixtureDomain.SNAPSHOT_DATE)
+        assertThat(result.fetchedDates).isEqualTo(baseline.fetchedDates)
+        assertThat(result.partialDates).containsExactly(FixtureDomain.SNAPSHOT_DATE)
+        assertNeverOverclaims(result)
+        assertThat(result.summary.activeSeatCount).isEqualTo(FixtureDomain.EXPECTED_ACTIVE_SEATS)
+    }
+
+    /** The live case: Gmail flagged on every date. Still a result, still nothing over-claimed. */
+    @Test
+    fun `when every sampled date is partly landed the scan still completes and over-claims nothing`() {
+        val result = calculatorWithPartial(FixtureDomain.sampleDates.toSet()).calculate(FixtureDomain.TODAY, config())
+
+        assertThat(result.completeDates).isEmpty()
+        assertThat(result.partialDates).isEqualTo(result.fetchedDates)
+        assertNeverOverclaims(result)
+    }
+
+    @Test
+    fun `a partly landed older date keeps every dormant verdict, at degraded confidence`() {
+        val older = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val result = calculatorWithPartial(setOf(older)).calculate(FixtureDomain.TODAY, config())
+
+        assertThat(result.partialDates).containsExactly(older)
+        assertThat(result.summary.dormantSeatCount).isEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS)
+        assertThat(result.summary.realisableNow).isEqualTo(Money(FixtureDomain.EXPECTED_REALISABLE_MINOR, Currency.EUR))
+        assertThat(result.seats.filter { it.verdict.state == DormancyState.DORMANT && !it.verdict.suspended })
+            .allSatisfy { assertThat(it.verdict.confidence).isEqualTo(Confidence.DEGRADED) }
+    }
+
+    @Test
+    fun `fully landed reports leave every date complete`() {
+        assertThat(baseline.completeDates).isEqualTo(baseline.fetchedDates)
+        assertThat(baseline.partialDates).isEmpty()
     }
 
     @Test

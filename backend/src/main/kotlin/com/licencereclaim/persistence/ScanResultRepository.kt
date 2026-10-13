@@ -205,6 +205,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         realisableNow: Boolean,
         sampledDates: List<LocalDate>,
         fetchedDates: List<LocalDate>,
+        partialDates: List<LocalDate>,
     ) {
         // Row-locks the job for the rest of this transaction, so the reaper's mark-and-clear
         // and this save serialise: either the reaper failed the job first and nothing is
@@ -213,7 +214,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         saveActivity(tenantId, jobId, signalsBySeat)
         saveVerdicts(tenantId, jobId, verdicts)
         saveSavingsLines(tenantId, jobId, lines, realisableNow)
-        saveSampleDates(tenantId, jobId, sampledDates, fetchedDates)
+        saveSampleDates(tenantId, jobId, sampledDates, fetchedDates, partialDates)
     }
 
     /**
@@ -231,13 +232,16 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      * from `seat_activity` row presence (which is wrong for a seat a fetched report simply
      * said nothing about).
      *
-     * [require] guards the one invariant this data must hold -- `fetchedDates` is always a
-     * subset of `sampledDates`; that containment *is* what
-     * [com.licencereclaim.persistence.ScanStatus.PARTIAL] means (see
-     * [com.licencereclaim.dormancy.DormancyEngine]'s own `fetchedDates.containsAll(sampledDates)`
-     * check). It holds today only because [com.licencereclaim.scan.DormancyStage] is this
-     * method's one caller and always passes a subset; the guard exists so a future second
-     * caller cannot violate it silently.
+     * [partialDates] (V22) are the fetched dates Google flagged as only partly landed: real
+     * activity, but no proof of idleness (see [com.licencereclaim.google.UsageAvailability]).
+     *
+     * [require] guards the invariants this data must hold -- `partialDates ⊆ fetchedDates ⊆
+     * sampledDates`. A job is [com.licencereclaim.persistence.ScanStatus.PARTIAL] exactly when
+     * some sampled date is missing from `fetchedDates` or present in `partialDates` (see
+     * [com.licencereclaim.dormancy.DormancyEngine]'s own `completeDates.containsAll(sampledDates)`
+     * check). They hold today only because [com.licencereclaim.scan.DormancyStage] is this
+     * method's one caller and always passes subsets; the guard exists so a future second
+     * caller cannot violate them silently.
      *
      * Carries no status predicate of its own (unlike [markFinished][ScanJobRepository.markFinished]/
      * [markRosterReady][ScanJobRepository.markRosterReady]/[markFailed][ScanJobRepository.markFailed]
@@ -247,17 +251,28 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      * [tenantId] at all -- so this throws [TenantMismatchException] directly.
      */
     @Transactional
-    fun saveSampleDates(tenantId: UUID, jobId: UUID, sampledDates: List<LocalDate>, fetchedDates: List<LocalDate>) {
+    fun saveSampleDates(
+        tenantId: UUID,
+        jobId: UUID,
+        sampledDates: List<LocalDate>,
+        fetchedDates: List<LocalDate>,
+        partialDates: List<LocalDate>,
+    ) {
         require(sampledDates.containsAll(fetchedDates)) {
             "fetchedDates must be a subset of sampledDates -- fetchedDates contained " +
                 "${fetchedDates - sampledDates.toSet()} which sampledDates did not"
         }
+        require(fetchedDates.containsAll(partialDates)) {
+            "partialDates must be a subset of fetchedDates -- partialDates contained " +
+                "${partialDates - fetchedDates.toSet()} which fetchedDates did not"
+        }
         val updated = jdbc.sql(
-            """update scan_job set sampled_dates = ?, fetched_dates = ?
+            """update scan_job set sampled_dates = ?, fetched_dates = ?, partial_dates = ?
                where id = ? and tenant_id = ?""",
         ).params(
             sampledDates.map(Date::valueOf).toTypedArray(),
             fetchedDates.map(Date::valueOf).toTypedArray(),
+            partialDates.map(Date::valueOf).toTypedArray(),
             jobId, tenantId,
         ).update()
         if (updated != 1) throw TenantMismatchException(jobId, tenantId)

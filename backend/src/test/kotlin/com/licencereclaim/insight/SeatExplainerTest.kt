@@ -52,7 +52,7 @@ class SeatExplainerTest {
 
     @Test fun `unknown is explained as not judged, never as inactive`() {
         assertThat(SeatExplainer.explain(input(state = DormancyState.UNKNOWN, confidence = Confidence.DEGRADED)))
-            .isEqualTo("Couldn't be judged: Google returned no usage report for this person.")
+            .isEqualTo("Couldn't be judged: Google's recent usage data for this person is missing or incomplete, and missing data is never counted as inactivity.")
     }
 
     @Test fun `a new account in its grace period is not judged yet`() {
@@ -90,7 +90,7 @@ class SeatExplainerTest {
 
     @Test fun `degraded confidence is qualified`() {
         assertThat(SeatExplainer.explain(input(confidence = Confidence.DEGRADED)))
-            .endsWith(" Some reports were missing, so this is less certain.")
+            .endsWith(" Some reports were missing or incomplete, so this is less certain.")
     }
 
     @Test fun `no pronoun is ever used for the person`() {

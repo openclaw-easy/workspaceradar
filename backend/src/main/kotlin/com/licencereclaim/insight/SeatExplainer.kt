@@ -33,7 +33,11 @@ object SeatExplainer {
     fun explain(input: SeatExplanationInput): String {
         val main = when {
             input.suspended -> "Suspended in Google Workspace, and still holding a licence."
-            input.state == DormancyState.UNKNOWN -> "Couldn't be judged: Google returned no usage report for this person."
+            // Covers every UNKNOWN cause: no report for this person, the newest report not fetched,
+            // or Google flagging it as only partly landed (live scan, 2026-10-13).
+            input.state == DormancyState.UNKNOWN ->
+                "Couldn't be judged: Google's recent usage data for this person is missing or incomplete, " +
+                    "and missing data is never counted as inactivity."
             input.determiningSignal == CREATION_SIGNAL ->
                 "A new account, created within the inactivity threshold, so it isn't judged yet."
             input.state == DormancyState.ACTIVE -> active(input)
@@ -42,7 +46,7 @@ object SeatExplainer {
         val perApp = perApp(input.latestByApp)
         val degraded = input.confidence == Confidence.DEGRADED && input.state != DormancyState.UNKNOWN
         return listOf(main, perApp, mailWarning(input)).filter { it.isNotEmpty() }.joinToString(" ") +
-            if (degraded) " Some reports were missing, so this is less certain." else ""
+            if (degraded) " Some reports were missing or incomplete, so this is less certain." else ""
     }
 
     /**

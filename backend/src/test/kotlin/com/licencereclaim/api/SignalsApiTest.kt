@@ -239,8 +239,39 @@ class SignalsApiTest : ApiTestBase() {
         assertThat(allSignalKeys).allMatch { it in realSignalKeys }
     }
 
+    /** Live scan, 2026-10-13: a partly landed snapshot is shown as fetched-but-partial, and a
+     *  seat that looked idle on it is explained as unjudged, not as dormant. */
+    @Test
+    fun `a partly landed date is fetched and marked partial, and the idle-looking seat on it is unknown`() {
+        seedPrices()
+        val tenant = tenants.create("C-signals-partly-landed", "signals-partly-landed.test")
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val partialSnapshot = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, fullParameters).rows },
+            partialDates = setOf(FixtureDomain.SNAPSHOT_DATE),
+        )
+
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, partialSnapshot, FixtureDomain.TODAY)
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+
+        val body = objectMapper.readTree(
+            mockMvc.get("/api/v1/seats/${seatIdByEmailPrefix(tenant.id, "bp-dormant-")}/signals") { signedIn(tenant.id) }
+                .andExpect { status { isOk() } }
+                .andReturn().response.contentAsString,
+        )
+        assertThat(body["state"].asText()).isEqualTo("UNKNOWN")
+        assertThat(body["why"].asText()).contains("missing or incomplete").doesNotContain("No activity since")
+
+        val byDate = body["sampledDates"].associateBy { LocalDate.parse(it["reportDate"].asText()) }
+        assertThat(byDate.values).allSatisfy { assertThat(it["fetched"].asBoolean()).isTrue() }
+        assertThat(byDate.getValue(FixtureDomain.SNAPSHOT_DATE)["partial"].asBoolean()).isTrue()
+        assertThat(byDate.filterKeys { it != FixtureDomain.SNAPSHOT_DATE }.values)
+            .allSatisfy { assertThat(it["partial"].asBoolean()).isFalse() }
+    }
+
     /**
-     * The other half of Task 19 fix round 2: a date the scan genuinely fetched, whose report
+     * The other half of Task 19 fix round 2:a date the scan genuinely fetched, whose report
      * simply said nothing about THIS seat (absent from that report's rows entirely, not merely
      * showing null activity), must never be mistaken for a date the scan never fetched at all.
      * Before persisting `scan_job.fetched_dates`, `fetched` was inferred from

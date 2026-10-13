@@ -34,6 +34,7 @@ function seatSignals(overrides: Partial<SeatSignalsDto>): SeatSignalsDto {
       {
         reportDate: "2026-08-17",
         fetched: true,
+        partial: false,
         signals: [
           { signalKey: "gmail:timestamp_last_interaction", lastActiveAt: "2026-08-16T10:00:00Z" },
         ],
@@ -105,6 +106,7 @@ describe("EvidenceDrawer", () => {
         {
           reportDate: "2026-08-17",
           fetched: true,
+          partial: false,
           signals: [
             { signalKey: "gmail:timestamp_last_interaction", lastActiveAt: "2026-08-16T10:00:00Z" },
           ],
@@ -112,6 +114,7 @@ describe("EvidenceDrawer", () => {
         {
           reportDate: "2026-07-18",
           fetched: true,
+          partial: false,
           signals: [
             { signalKey: "calendar:timestamp_last_event", lastActiveAt: "2026-07-01T08:00:00Z" },
           ],
@@ -195,9 +198,9 @@ describe("EvidenceDrawer", () => {
         lastActivityAt: null,
         determiningSignal: null,
         sampledDates: [
-          { reportDate: "2026-08-17", fetched: false, signals: [] },
-          { reportDate: "2026-07-18", fetched: false, signals: [] },
-          { reportDate: "2026-06-19", fetched: false, signals: [] },
+          { reportDate: "2026-08-17", fetched: false, partial: false, signals: [] },
+          { reportDate: "2026-07-18", fetched: false, partial: false, signals: [] },
+          { reportDate: "2026-06-19", fetched: false, partial: false, signals: [] },
         ],
       }),
       jobEvidence({}),
@@ -241,16 +244,19 @@ describe("EvidenceDrawer", () => {
         {
           reportDate: "2026-08-17",
           fetched: true,
+          partial: false,
           signals: [{ signalKey: "gmail:timestamp_last_interaction", lastActiveAt: null }],
         },
         {
           reportDate: "2026-07-18",
           fetched: false,
+          partial: false,
           signals: [],
         },
         {
           reportDate: "2026-06-19",
           fetched: true,
+          partial: false,
           signals: [],
         },
       ],
@@ -278,6 +284,49 @@ describe("EvidenceDrawer", () => {
     expect(within(fetchedNoSignals).queryByText(/never fetched/i)).toBeNull();
     expect(within(neverFetched).queryByText(/no activity/i)).toBeNull();
     expect(within(fetchedNoActivity).queryByText(/never fetched/i)).toBeNull();
+  });
+
+  it("marks a partly landed report, and never calls a signal missing from it 'no activity'", async () => {
+    // Live scan, 2026-10-13: Google flagged Gmail as not landed on every date. The activity such a
+    // report shows is real; a signal with none may just not have arrived yet.
+    const signals = seatSignals({
+      sampledDates: [
+        {
+          reportDate: "2026-10-10",
+          fetched: true,
+          partial: true,
+          signals: [
+            { signalKey: "accounts:last_login_time", lastActiveAt: "2026-10-10T21:25:32Z" },
+            { signalKey: "gmail:num_emails_sent", lastActiveAt: null },
+          ],
+        },
+        {
+          reportDate: "2026-09-10",
+          fetched: true,
+          partial: false,
+          signals: [{ signalKey: "gmail:num_emails_sent", lastActiveAt: null }],
+        },
+      ],
+    });
+    mockFetchResponses(signals, jobEvidence({}));
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    await screen.findByText(/none shown \(report incomplete\)/i);
+
+    const partial = document.querySelector('[data-report-date="2026-10-10"]') as HTMLElement;
+    const complete = document.querySelector('[data-report-date="2026-09-10"]') as HTMLElement;
+    expect(partial).toHaveAttribute("data-partial", "true");
+    expect(within(partial).getByText(/google marked this report incomplete/i)).toBeVisible();
+    expect(within(partial).getByText(/none shown \(report incomplete\)/i)).toBeVisible();
+    expect(within(partial).queryByText(/no activity in this report/i)).toBeNull();
+
+    // A fully landed report keeps its plain "no activity" -- there, it is a finding.
+    expect(complete).toHaveAttribute("data-partial", "false");
+    expect(within(complete).queryByText(/google marked this report incomplete/i)).toBeNull();
+    expect(within(complete).getByText(/no activity in this report/i)).toBeVisible();
   });
 
   it("links to the raw Google responses behind the scan, rather than inlining them", async () => {

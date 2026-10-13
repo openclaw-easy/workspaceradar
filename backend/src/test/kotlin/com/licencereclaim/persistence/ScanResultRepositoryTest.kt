@@ -341,11 +341,33 @@ class ScanResultRepositoryTest(
             LocalDate.of(2026, 7, 18), LocalDate.of(2026, 6, 19),
         )
         val fetched = sampled - LocalDate.of(2026, 7, 18)
-        results.saveSampleDates(tenant.id, job.id, sampled, fetched)
+        val partial = listOf(LocalDate.of(2026, 9, 16))
+        results.saveSampleDates(tenant.id, job.id, sampled, fetched, partial)
 
         val reloaded = jobs.find(tenant.id, job.id)!!
         assertThat(reloaded.sampledDates).containsExactlyInAnyOrderElementsOf(sampled)
         assertThat(reloaded.fetchedDates).containsExactlyInAnyOrderElementsOf(fetched)
+        assertThat(reloaded.partialDates).containsExactlyElementsOf(partial)
+    }
+
+    @Test
+    fun `a job whose dates were never saved has no partial dates either`() {
+        val tenant = tenants.create("C-sample-dates-none", "sample-dates-none.test")
+        val job = jobs.create(tenant.id, 90)
+        assertThat(jobs.find(tenant.id, job.id)!!.partialDates).isNull()
+    }
+
+    /** A partly landed date is one Google returned rows for, so it must have been fetched. */
+    @Test
+    fun `saveSampleDates rejects a partial date that was not fetched`() {
+        val tenant = tenants.create("C-sample-dates-partial", "sample-dates-partial.test")
+        val job = jobs.create(tenant.id, 90)
+        val sampled = listOf(LocalDate.of(2026, 9, 16), LocalDate.of(2026, 8, 17))
+
+        assertThatThrownBy {
+            results.saveSampleDates(tenant.id, job.id, sampled, listOf(LocalDate.of(2026, 9, 16)), listOf(LocalDate.of(2026, 8, 17)))
+        }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(jobs.find(tenant.id, job.id)!!.sampledDates).isNull()
     }
 
     @Test
@@ -355,14 +377,14 @@ class ScanResultRepositoryTest(
         val job = jobs.create(a.id, 90)
 
         assertThatThrownBy {
-            results.saveSampleDates(b.id, job.id, listOf(LocalDate.of(2026, 9, 16)), listOf(LocalDate.of(2026, 9, 16)))
+            results.saveSampleDates(b.id, job.id, listOf(LocalDate.of(2026, 9, 16)), listOf(LocalDate.of(2026, 9, 16)), emptyList())
         }.isInstanceOf(TenantMismatchException::class.java)
 
         assertThat(jobs.find(a.id, job.id)!!.sampledDates).isNull()
     }
 
-    /** `fetched ⊆ sampled` is what `PARTIAL` means -- see [DormancyEngine][com.licencereclaim.dormancy.DormancyEngine]'s
-     *  own `complete = fetchedDates.containsAll(sampledDates)` check. Guarded here so a future
+    /** `fetched ⊆ sampled` is part of what `PARTIAL` means -- see [DormancyEngine][com.licencereclaim.dormancy.DormancyEngine]'s
+     *  own `complete = completeDates.containsAll(sampledDates)` check. Guarded here so a future
      *  second caller of [ScanResultRepository.saveSampleDates] cannot violate that relationship
      *  silently; today [com.licencereclaim.scan.DormancyStage] is the only caller and always
      *  passes a subset, but the guard does not depend on that staying true. */
@@ -373,7 +395,7 @@ class ScanResultRepositoryTest(
         val sampled = listOf(LocalDate.of(2026, 9, 16), LocalDate.of(2026, 8, 17))
         val fetchedWithExtra = sampled + LocalDate.of(2026, 7, 18)
 
-        assertThatThrownBy { results.saveSampleDates(tenant.id, job.id, sampled, fetchedWithExtra) }
+        assertThatThrownBy { results.saveSampleDates(tenant.id, job.id, sampled, fetchedWithExtra, emptyList()) }
             .isInstanceOf(IllegalArgumentException::class.java)
 
         // Rejected before any write -- the row stays untouched, not partially written.

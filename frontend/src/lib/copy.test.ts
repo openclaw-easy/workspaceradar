@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ESTIMATE_SOURCE,
   atRenewalQualifier,
+  degradedEvidenceNote,
   DORMANCY_COVERAGE_NOTE,
   lastLoginMisleadingNote,
   listPriceNote,
@@ -109,5 +110,17 @@ describe("atRenewalQualifier", () => {
 
   it("says the date is unknown when none was declared", () => {
     expect(atRenewalQualifier(null, "2026-09-27")).toBe("Releasable at renewal (renewal date unknown)");
+  });
+});
+
+describe("degradedEvidenceNote", () => {
+  // The backend's ReportHtml.degradedNote says the same, word for word.
+  it("counts the seats judged on incomplete evidence", () => {
+    expect(degradedEvidenceNote(1)).toBe("Some usage reports were missing or incomplete, so 1 seat is judged on incomplete evidence.");
+    expect(degradedEvidenceNote(3)).toBe("Some usage reports were missing or incomplete, so 3 seats are judged on incomplete evidence.");
+  });
+
+  it("never counts zero seats: a partial scan can leave every verdict standing", () => {
+    expect(degradedEvidenceNote(0)).toBe("Some usage reports were missing or incomplete, but no seat's verdict depended on them.");
   });
 });

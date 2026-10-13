@@ -19,6 +19,8 @@
  * on purpose --
  *   - never fetched: `fetched: false`, `signals: []`
  *   - fetched, seat showed nothing: `fetched: true`, every signal's `lastActiveAt` is `null`
+ *   - fetched but only partly landed (`partial: true`): its activity is shown, and a signal without
+ *     any is labelled as not landed, never as "no activity" -- the same rule, one level down
  * Every branch below keys off `fetched` directly. It must never infer "never fetched" from
  * `signals.length === 0`, because a fetched report with truly no signals to sample (`fetched:
  * true`, `signals: []`) is a real, distinct state from "we never asked Google" -- collapsing them
@@ -71,7 +73,7 @@ const STATE_LABEL: Record<DormancyState, string> = {
 
 const CONFIDENCE_NOTE: Record<Confidence, string> = {
   HIGH: "",
-  DEGRADED: " (degraded confidence — some reports were missing)",
+  DEGRADED: " (degraded confidence — some reports were missing or incomplete)",
 };
 
 type LoadState<T> = { kind: "loading" } | { kind: "ok"; value: T } | { kind: "error" };
@@ -281,6 +283,7 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
                 key={date.reportDate}
                 data-report-date={date.reportDate}
                 data-fetched={date.fetched}
+                data-partial={date.partial}
                 sx={{
                   bgcolor: "background.paper",
                   border: 1,
@@ -301,6 +304,14 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
                  * That is the one line this whole component exists to get right -- see the file
                  * doc comment and `SampledDateDto`'s own KDoc.
                  */}
+                {date.fetched && date.partial && (
+                  <Box sx={{ mb: 1 }}>
+                    <Notice>
+                      Google marked this report incomplete: some apps' data hadn't landed yet. Activity
+                      shown here is real; a missing one isn't counted as inactivity.
+                    </Notice>
+                  </Box>
+                )}
                 {!date.fetched ? (
                   <Notice>This report was never fetched.</Notice>
                 ) : date.signals.length === 0 ? (
@@ -317,7 +328,11 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
                           <Identifier value={signal.signalKey} />
                         </Box>
                         <Box component="span" sx={{ ml: "auto", whiteSpace: "nowrap" }}>
-                          {signal.lastActiveAt ? formatShortDateTime(signal.lastActiveAt) : "No activity in this report"}
+                          {signal.lastActiveAt
+                            ? formatShortDateTime(signal.lastActiveAt)
+                            : date.partial
+                              ? "None shown (report incomplete)"
+                              : "No activity in this report"}
                         </Box>
                       </Box>
                     ))}

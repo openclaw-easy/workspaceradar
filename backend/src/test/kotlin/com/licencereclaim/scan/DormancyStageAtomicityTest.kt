@@ -98,7 +98,7 @@ class DormancyStageAtomicityTest(
     fun `a throw during saveSampleDates leaves the job FAILED with no verdicts, savings or sample dates behind it`() {
         seedPrices()
         doThrow(RuntimeException("boom -- forced failure during saveSampleDates"))
-            .whenever(results).saveSampleDates(any(), any(), any(), any())
+            .whenever(results).saveSampleDates(any(), any(), any(), any(), any())
 
         val tenant = tenants.create("C-atomicity-dates", "atomicity-dates.test")
 

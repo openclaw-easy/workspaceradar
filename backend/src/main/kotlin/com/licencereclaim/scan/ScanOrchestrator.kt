@@ -442,11 +442,12 @@ class ScanOrchestrator(
                 runCatching { edition.recordUnavailable(tenant, job, "EDITION_STAGE_ERROR") }
             }
 
-            // COMPLETE requires every sampled date to have actually been fetched; any
-            // shortfall is PARTIAL, never silently promoted to COMPLETE. This is exactly the
-            // fetchedDates-vs-sampledDates comparison DormancyEngine itself uses to decide
-            // Confidence.DEGRADED per verdict, applied here at the job level.
-            val status = if (result.fetchedDates.containsAll(result.sampledDates)) {
+            // COMPLETE requires every sampled date to have been fetched with every application
+            // landed; a missing or partly landed date is PARTIAL, never silently promoted to
+            // COMPLETE. This is exactly the completeDates-vs-sampledDates comparison
+            // DormancyEngine itself uses to decide Confidence.DEGRADED per verdict, applied here
+            // at the job level.
+            val status = if (result.completeDates.containsAll(result.sampledDates)) {
                 ScanStatus.COMPLETE
             } else {
                 ScanStatus.PARTIAL

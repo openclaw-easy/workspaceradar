@@ -114,6 +114,7 @@ class DormancyStage(
             // write (this class's own prior fix round) was a bug.
             sampledDates = result.sampledDates.toList(),
             fetchedDates = result.fetchedDates.toList(),
+            partialDates = result.partialDates.toList(),
         )
 
         return result

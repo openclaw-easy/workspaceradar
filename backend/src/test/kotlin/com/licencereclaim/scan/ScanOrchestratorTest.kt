@@ -3,6 +3,7 @@ package com.licencereclaim.scan
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
@@ -233,12 +234,12 @@ class ScanOrchestratorTest(
     fun `every sample date failing after the snapshot already resolved still FAILS the scan as NO_USAGE_DATA`() {
         seedPrices()
         val tenant = tenants.create("C-orch-all-samples-fail", "orch-all-samples-fail.test")
-        // The probe (SnapshotDateResolver) goes through hasUsageData, which this double leaves
+        // The probe (SnapshotDateResolver) goes through usageAvailability, which this double leaves
         // delegated to the fixture, so the snapshot resolves while every sample-loop report
         // fails -- without needing to know either call's exact dates.
         val allSamplesFail = object : GoogleWorkspaceClient by FixtureDomain.client {
             override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport =
-                // The snapshot probe is hasUsageData, which still delegates, so the date resolves.
+                // The snapshot probe is usageAvailability, which still delegates, so the date resolves.
                 throw RetryableGoogleException("simulated 5xx burst for $date")
         }
 
@@ -285,6 +286,42 @@ class ScanOrchestratorTest(
             ReclamationCalculator.sampleDates(FixtureDomain.SNAPSHOT_DATE, FixtureDomain.THRESHOLD_DAYS),
         )
         assertThat(job.fetchedDates).containsExactlyInAnyOrderElementsOf(FixtureDomain.sampleDates)
+        assertThat(job.partialDates).isEmpty()
+    }
+
+    /**
+     * Live scan, 2026-10-13: Google returned rows for every date and flagged Gmail as not landed
+     * on each one. The scan used to fail NO_USAGE_DATA with that data in hand. It now finishes
+     * PARTIAL, keeps the activity it saw, prices no seat as idle on the strength of the gap, and
+     * records which dates were partial.
+     */
+    @Test
+    fun `a domain whose every report is only partly landed finishes PARTIAL instead of failing`() {
+        seedPrices()
+        val tenant = tenants.create("C-orch-all-partial", "orch-all-partial.test")
+        val fullParameters = ActivitySignalMapper().parameterNames()
+        val allPartial = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, fullParameters).rows },
+            partialDates = FixtureDomain.sampleDates.toSet(),
+        )
+
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, allPartial, FixtureDomain.TODAY)
+
+        val job = jobs.latest(tenant.id)!!
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+        assertThat(job.errorCode).isNull()
+        assertThat(job.usageSnapshotDate).isEqualTo(FixtureDomain.SNAPSHOT_DATE)
+        assertThat(job.fetchedDates).containsExactlyInAnyOrderElementsOf(FixtureDomain.sampleDates)
+        assertThat(job.partialDates).containsExactlyInAnyOrderElementsOf(FixtureDomain.sampleDates)
+
+        val verdicts = results.verdicts(tenant.id, job.id)
+        assertThat(verdicts).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(verdicts.count { it.state == DormancyState.ACTIVE }).isEqualTo(FixtureDomain.EXPECTED_ACTIVE_SEATS)
+        assertThat(verdicts.filter { it.state == DormancyState.DORMANT }).allSatisfy { assertThat(it.suspended).isTrue() }
+        // Only suspended seats are priced as savings: their verdict needs no usage data at all.
+        val suspendedSeats = verdicts.filter { it.suspended }.mapTo(HashSet()) { it.seatId }
+        assertThat(results.savingsLines(tenant.id, job.id)).allSatisfy { assertThat(it.seatId).isIn(suspendedSeats) }
     }
 
     /**

@@ -28,12 +28,16 @@ data class SeatActivityInput(
     val signals: List<ActivitySignal>,
     /** Report dates the pipeline intended to sample. */
     val sampledDates: Set<LocalDate>,
-    /** Report dates the pipeline actually retrieved. A shortfall degrades confidence. */
+    /** Report dates the pipeline actually retrieved, fully or partly landed. Their activity counts. */
     val fetchedDates: Set<LocalDate>,
     /** False when this seat appeared in none of the retrieved reports. */
     val presentInAnyReport: Boolean,
     /** False when the snapshot-date report was fetched and does not mention this seat. */
     val presentInSnapshotReport: Boolean,
+    /** The [fetchedDates] on which every application had landed (no partial-data warning), so the
+     *  absence of activity on them is evidence. A shortfall against [sampledDates] degrades
+     *  confidence; a snapshot outside it rules out DORMANT. Defaults to all of [fetchedDates]. */
+    val completeDates: Set<LocalDate> = fetchedDates,
 )
 
 data class DormancyVerdict(

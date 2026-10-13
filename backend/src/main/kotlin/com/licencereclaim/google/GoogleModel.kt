@@ -25,14 +25,31 @@ data class LicenceAssignment(
 data class UsageReportRow(val userId: String, val parameters: Map<String, String?>)
 
 /**
- * [incomplete] is true when Google flagged the date as only partly landed (a 200 with rows and a
- * `PARTIAL_DATA_AVAILABLE` / `DATA_NOT_AVAILABLE` warning). Such a date is not data: a user
- * missing from it would otherwise be judged on older reports at full confidence.
+ * How much of one date's usage data Google has published. Google returns no rows for a date whose
+ * data has not landed ([NONE]), and rows plus a `PARTIAL_DATA_AVAILABLE` / `DATA_NOT_AVAILABLE`
+ * warning for a date where some applications have landed and others not ([PARTIAL]).
+ *
+ * A [PARTIAL] date is real data with a gap in it: activity it shows happened, but the absence of
+ * activity proves nothing, because the missing application may hold it. Live scan, 2026-10-13: a
+ * new domain's Gmail stayed "not available right now" on every date for a week, so a rule that
+ * treated PARTIAL as NONE failed every scan of that domain.
+ */
+enum class UsageAvailability { NONE, PARTIAL, COMPLETE }
+
+/**
+ * [incomplete] is true when Google flagged the date as only partly landed (see [UsageAvailability]).
+ * Its rows are still real: [ReclamationCalculator][com.licencereclaim.scan.ReclamationCalculator]
+ * counts the activity in them, and never reads a missing activity in them as idleness.
  */
 data class UsageReport(val date: LocalDate, val rows: List<UsageReportRow>, val incomplete: Boolean = false) {
-    /** Google returns an empty report for a date whose data has not landed yet, and a partial
-     *  one, flagged only in `warnings`, for a date that has half landed. Neither counts. */
-    val hasData: Boolean get() = rows.isNotEmpty() && !incomplete
+    val availability: UsageAvailability get() = when {
+        rows.isEmpty() -> UsageAvailability.NONE
+        incomplete -> UsageAvailability.PARTIAL
+        else -> UsageAvailability.COMPLETE
+    }
+
+    /** Every application landed: the absence of a user or of a signal is itself a fact. */
+    val hasData: Boolean get() = availability == UsageAvailability.COMPLETE
 }
 
 /**

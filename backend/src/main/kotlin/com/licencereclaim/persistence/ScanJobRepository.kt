@@ -72,6 +72,9 @@ data class ScanJob(
      */
     val sampledDates: List<LocalDate>?,
     val fetchedDates: List<LocalDate>?,
+    /** The [fetchedDates] Google flagged as only partly landed (V22): their activity is evidence,
+     *  their silence is not. Null for a job scanned before V22, which kept no partial date. */
+    val partialDates: List<LocalDate>? = null,
     val startedAt: Instant? = null,
     val trigger: ScanTrigger = ScanTrigger.MANUAL,
     /** Archived users left out of the dormancy judgement (audit B6); null before the roster stage. */
@@ -501,6 +504,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         unpricedSeatCount = rs.getInt("unpriced_seat_count").let { if (rs.wasNull()) null else it },
         sampledDates = readDateArray(rs, "sampled_dates"),
         fetchedDates = readDateArray(rs, "fetched_dates"),
+        partialDates = readDateArray(rs, "partial_dates"),
         startedAt = rs.getTimestamp("started_at").toInstant(),
         trigger = ScanTrigger.valueOf(rs.getString("trigger")),
         archivedSkippedCount = rs.getInt("archived_skipped_count").let { if (rs.wasNull()) null else it },
@@ -526,7 +530,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         private const val SELECT = """select id, tenant_id, status, usage_snapshot_date,
                                      threshold_days, error_code,
                                      seat_count, committed_monthly_minor, unpriced_seat_count,
-                                     sampled_dates, fetched_dates, started_at, trigger, archived_skipped_count,
+                                     sampled_dates, fetched_dates, partial_dates, started_at, trigger, archived_skipped_count,
                                      picked_up_at
                               from scan_job"""
     }

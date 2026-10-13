@@ -251,11 +251,14 @@ class SeatController(
         val sampledDatesOldestFirst =
             (job.sampledDates ?: ReclamationCalculator.sampleDates(snapshotDate, job.thresholdDays)).sorted()
         val fetchedDatesSet = job.fetchedDates?.toSet() ?: rowsByDate.keys
+        // Null before V22, when a partial date was dropped rather than kept: none was partial.
+        val partialDatesSet = job.partialDates?.toSet().orEmpty()
         val sampledDates = sampledDatesOldestFirst.map { date ->
             SampledDateDto(
                 reportDate = date,
                 fetched = date in fetchedDatesSet,
                 signals = rowsByDate[date].orEmpty().map { SignalDto(it.signalKey, it.lastActiveAt) },
+                partial = date in fetchedDatesSet && date in partialDatesSet,
             )
         }
 

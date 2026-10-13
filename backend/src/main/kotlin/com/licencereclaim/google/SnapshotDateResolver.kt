@@ -14,8 +14,15 @@ class NoUsageDataException(message: String) : RuntimeException(message)
  * is a hard failure, not a result.
  *
  * Probes with [parameters], the same list the scan will fetch (2026-10-10 audit). Probing
- * Accounts alone accepted a date whose Gmail/Drive data had only partly landed; the scan then
- * dropped that date as partial, and with the snapshot gone every seat was UNKNOWN.
+ * Accounts alone accepted a date whose Gmail/Drive data had only partly landed.
+ *
+ * Prefers a date where every application has landed ([UsageAvailability.COMPLETE]), even an
+ * older one: on it, no activity means no activity. Only when no such date exists in the window
+ * does it settle for the freshest [UsageAvailability.PARTIAL] one (live scan, 2026-10-13: a new
+ * domain's Gmail was flagged partial on every date for a week, and refusing those dates failed
+ * every scan). A partial snapshot is safe to scan from because
+ * [com.licencereclaim.dormancy.DormancyEngine] never calls a seat dormant on it: the activity it
+ * shows counts, the activity it lacks proves nothing.
  */
 class SnapshotDateResolver(
     private val client: GoogleWorkspaceClient,
@@ -23,11 +30,16 @@ class SnapshotDateResolver(
 ) {
 
     fun resolve(today: LocalDate): LocalDate {
+        var freshestPartial: LocalDate? = null
         for (lag in OLDEST_LAG_DAYS..GIVE_UP_LAG_DAYS) {
             val candidate = today.minusDays(lag.toLong())
-            if (client.hasUsageData(candidate, parameters)) return candidate
+            when (client.usageAvailability(candidate, parameters)) {
+                UsageAvailability.COMPLETE -> return candidate
+                UsageAvailability.PARTIAL -> if (freshestPartial == null) freshestPartial = candidate
+                UsageAvailability.NONE -> Unit
+            }
         }
-        throw NoUsageDataException(
+        return freshestPartial ?: throw NoUsageDataException(
             "no usage data between ${today.minusDays(GIVE_UP_LAG_DAYS.toLong())} and " +
                 "${today.minusDays(OLDEST_LAG_DAYS.toLong())}; refusing to report dormancy from missing data",
         )

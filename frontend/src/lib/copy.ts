@@ -123,7 +123,9 @@ export function atRenewalQualifier(renewalDate: string | null, today: string = t
  * `degradedVerdictCount` -- the number of verdicts reached without the full report set.
  */
 export function degradedEvidenceNote(count: number): string {
-  return `Some usage reports were missing, so ${count} seat${count === 1 ? "" : "s"} ${
+  // A partial scan can leave every verdict untouched: e.g. each seat was seen active anyway.
+  if (count === 0) return "Some usage reports were missing or incomplete, but no seat's verdict depended on them.";
+  return `Some usage reports were missing or incomplete, so ${count} seat${count === 1 ? "" : "s"} ${
     count === 1 ? "is" : "are"
   } judged on incomplete evidence.`;
 }

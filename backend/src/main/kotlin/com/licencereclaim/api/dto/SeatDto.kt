@@ -144,6 +144,10 @@ data class SignalDto(
  *  - **Fetched, no interaction shown**: `fetched = true`, [signals] is NON-EMPTY, with every
  *    entry's [SignalDto.lastActiveAt] `null`.
  *
+ * [partial] (live scan, 2026-10-13) marks a fetched date Google flagged as only partly landed:
+ * the activity in [signals] happened, but a missing one may just not have landed, so it is
+ * never read as no activity. Always false when [fetched] is false.
+ *
  * An earlier version of this type carried one flat list of signal rows with a `fetched`
  * boolean on each row, using a sentinel `signalKey` ("not_fetched") to stand in for a row with
  * nothing real to report. That was rejected on review: a sentinel string is the weakest way to
@@ -157,6 +161,7 @@ data class SampledDateDto(
     val reportDate: LocalDate,
     val fetched: Boolean,
     val signals: List<SignalDto>,
+    val partial: Boolean = false,
 )
 
 /**

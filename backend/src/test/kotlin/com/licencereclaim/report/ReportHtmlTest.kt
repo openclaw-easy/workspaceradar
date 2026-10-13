@@ -329,6 +329,14 @@ class ReportHtmlTest {
         assertThat(loud).contains("4 seats are judged on incomplete evidence")
     }
 
+    /** Live scan, 2026-10-13: partial reports, but the domain's one seat was seen active anyway. */
+    @Test
+    fun `a partial scan whose verdicts all stood says so, rather than counting 0 seats`() {
+        val t = text(render(facts(status = ScanStatus.PARTIAL, degraded = 0)))
+        assertThat(t).contains("Some usage reports were missing or incomplete, but no seat's verdict depended on them.")
+        assertThat(t).doesNotContain("0 seats are judged")
+    }
+
     @Test
     fun `the method and the no-changes statement are always stated`() {
         val t = text(render(facts()))

@@ -1,0 +1,12 @@
+-- Report dates Google returned rows for but flagged as only partly landed (a PARTIAL_DATA_AVAILABLE
+-- or DATA_NOT_AVAILABLE warning). Expand-only (README, "Database migrations and rolling deploys"):
+-- one new nullable column; nothing existing changes.
+--
+-- From this release fetched_dates holds every date whose report came back with rows, partial or
+-- not, because the activity in a partial report is real and verdicts rest on it (live scan,
+-- 2026-10-13). partial_dates is the subset of fetched_dates where some application was missing,
+-- so the absence of activity there proved nothing. Always a subset of fetched_dates.
+--
+-- Null for jobs scanned before this column: those never kept a partial date (they dropped it), so
+-- null reads as "none".
+alter table scan_job add column partial_dates date[];

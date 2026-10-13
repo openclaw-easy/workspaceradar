@@ -243,15 +243,21 @@ number, on screen almost immediately. §4 is satisfied here, not at the end.
    `scan_job.usage_snapshot_date`. *(2026-10-10 audit: the one-row probe asks for the same
    parameter list the samples do, and a partial-data warning counts as "not landed", so a
    date where Accounts has landed but Gmail/Drive have not is stepped past rather than
-   accepted and then dropped, which made every seat UNKNOWN.)*
+   accepted and then dropped, which made every seat UNKNOWN.)* *(Changed 2026-10-13, live
+   scan: a new domain's Gmail was flagged partial on every date for a week, so "step past
+   partial" failed every scan with data in hand. The probe now answers none / partial /
+   complete; the resolver still prefers the freshest **complete** date in the window, and only
+   if there is none settles for the freshest **partial** one. See §8 for why that is safe.)*
 2. **Sample backwards.** For threshold `T`, request `userUsageReport` at dates
    `S, S−30, S−60 … ` until `T` is covered. Each report covers a 30-day interaction window,
    so the samples tile the threshold period.
 3. **Record every signal** into `seat_activity` — raw, per seat, per date.
 4. **Decide** (see §8) and write `dormancy_verdict`.
 5. Recompute `savings_line.realisable_now`. Set `status = COMPLETE` when every sample
-   date was fetched, or `PARTIAL` when one or more could not be — `PARTIAL` means the
-   figure is usable but some verdicts carry `DEGRADED` confidence, and the UI says so.
+   date was fetched with every application landed, or `PARTIAL` when one or more could not
+   be fetched or came back flagged partial (2026-10-13) — `PARTIAL` means the figure is
+   usable but some verdicts may carry `DEGRADED` confidence, and the UI says so. Partly
+   landed dates are kept (their activity is real) and recorded in `scan_job.partial_dates`.
 
 Rate-limit and 5xx handling: exponential backoff with jitter, bounded retries. A sample
 date that cannot be fetched degrades confidence; it never silently becomes dormancy.
@@ -291,6 +297,8 @@ hardcoded strings.*
 | A signal shows activity within `T` | `ACTIVE` |
 | All sample dates fetched, no signal in `T` | `DORMANT`, confidence `HIGH` |
 | Some sample dates missing or beyond retention | `DORMANT`, confidence `DEGRADED` |
+| An older sample date only partly landed (2026-10-13) | `DORMANT`, confidence `DEGRADED` |
+| Newest (snapshot) report not fetched, or only partly landed, and no signal in `T` | `UNKNOWN` — the missing application may hold the activity |
 | Seat absent from every usage report | `UNKNOWN` |
 | Seat created inside the threshold window | `ACTIVE` (too new to judge) |
 | Seat suspended | `DORMANT`, flagged separately — already reclaimable |

@@ -79,8 +79,8 @@ kosten Geld und leisten nichts:
 ## So senken Sie Ihre Google Workspace Kosten
 
 1. **Finden Sie die Lizenzen, die niemand nutzt**: nach tatsächlicher Aktivität, nicht nach der
-   letzten Anmeldung. [How to find unused Google Workspace licenses](/unused-google-workspace-licenses)
-   (auf Englisch) erklärt den Unterschied.
+   letzten Anmeldung. [Ungenutzte Google Workspace Lizenzen finden](/de/ungenutzte-google-workspace-lizenzen)
+   erklärt den Unterschied.
 2. **Archivieren statt sperren.** Ein archiviertes Konto behält seine Daten auf einer günstigeren
    Lizenz für archivierte Nutzer und gibt die volle Lizenz frei.
 3. **Sammelpostfächer in Gruppen oder Aliase umwandeln.**

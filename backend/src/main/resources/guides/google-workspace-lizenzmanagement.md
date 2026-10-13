@@ -108,8 +108,8 @@ Verschwendung:
    zugewiesen sind. Im Jahresvertrag ist die Differenz Geld für niemanden.
 2. **Zugewiesen oder genutzt?** Prüfen Sie für jeden lizenzierten Nutzer die tatsächliche Aktivität in
    Gmail, Drive und Chat der letzten 90 Tage, nicht nur die letzte Anmeldung.
-   [How to find unused Google Workspace licenses](/unused-google-workspace-licenses) (auf Englisch)
-   zeigt, wie.
+   [Ungenutzte Google Workspace Lizenzen finden](/de/ungenutzte-google-workspace-lizenzen) zeigt,
+   wie.
 3. **Gesperrte Konten.** Google berechnet gesperrte Nutzer wie aktive. Archivieren oder löschen.
 4. **Sammelpostfächer.** info@ oder office@ auf einer bezahlten Lizenz lassen sich meist durch eine
    Google-Gruppe oder einen Alias ersetzen.

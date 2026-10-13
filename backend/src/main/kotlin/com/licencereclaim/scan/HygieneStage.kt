@@ -33,6 +33,7 @@ class HygieneStage(
             tenant.id, ReclamationCalculator::seatIdFor, roster.users.map { seatId(it.id) }, report,
             suspended = roster.users.filter { it.suspended }.mapTo(HashSet()) { seatId(it.id) },
             archived = roster.users.filter { it.archived }.mapTo(HashSet()) { seatId(it.id) },
+            directoryAdmin = roster.users.mapNotNull { u -> u.isAdmin?.let { seatId(u.id) to it } }.toMap(),
         )
         repo.save(tenant.id, job.id, HygieneScanRecord(true, null, reportDate), seats)
     }

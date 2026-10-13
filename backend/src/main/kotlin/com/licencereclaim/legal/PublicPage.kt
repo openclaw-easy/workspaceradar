@@ -15,6 +15,9 @@ object PublicPage {
      * [alternates] are the language versions of the same page as `hreflang` to path, this page
      * included (search engines ignore a set that doesn't name the page itself). [head] is extra
      * markup for the head, such as JSON-LD; the caller escapes it.
+     *
+     * [canonical] false leaves out the canonical link and `og:url`: an error page is not a page
+     * at that address, and naming one would tell a search engine otherwise.
      */
     fun html(
         title: String,
@@ -25,6 +28,7 @@ object PublicPage {
         lang: String = "en-GB",
         alternates: Map<String, String> = emptyMap(),
         head: String = "",
+        canonical: Boolean = true,
     ): String {
         require(path.startsWith("/")) { "a public page's path starts with /: $path" }
         require(alternates.isEmpty() || path in alternates.values) { "the alternates of $path must include $path itself" }
@@ -38,10 +42,9 @@ object PublicPage {
 <html lang="${esc(lang)}"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>$robots
 <title>${esc(title)} — WorkspaceRadar</title>
 <meta name="description" content="${esc(description)}"/>
-<link rel="canonical" href="$url"/>
-<meta property="og:type" content="website"/><meta property="og:site_name" content="WorkspaceRadar"/>
+${if (canonical) "<link rel=\"canonical\" href=\"$url\"/>\n" else ""}<meta property="og:type" content="website"/><meta property="og:site_name" content="WorkspaceRadar"/>
 <meta property="og:title" content="${esc(title)} — WorkspaceRadar"/><meta property="og:description" content="${esc(description)}"/>
-<meta property="og:url" content="$url"/><meta property="og:image" content="$SITE/og-image.jpg"/>$hreflang$extra
+${if (canonical) "<meta property=\"og:url\" content=\"$url\"/>" else ""}<meta property="og:image" content="$SITE/og-image.jpg"/>$hreflang$extra
 $ICONS
 <style>$STYLE</style></head>
 <body>

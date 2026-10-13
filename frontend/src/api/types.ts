@@ -627,7 +627,10 @@ export interface SeatHygieneDto {
   inReport: boolean;
   twoSvEnrolled: boolean | null;
   twoSvEnforced: boolean | null;
+  /** The report's role count; null when Google left it out, even for a known admin. */
   adminRoles: number | null;
+  /** Holds an admin role: the Directory's own answer, else `adminRoles > 0`, else unknown (null). */
+  admin: boolean | null;
   authorizedApps: number | null;
   passwordStrength: "STRONG" | "WEAK" | null;
   passwordStrengthRaw: string | null;

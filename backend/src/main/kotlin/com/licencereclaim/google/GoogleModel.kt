@@ -11,6 +11,11 @@ data class GoogleUser(
     val orgUnitPath: String,
     val creationTime: Instant,
     val lastLoginTime: Instant?,
+    /** Directory's `isAdmin` (super admin) or `isDelegatedAdmin`: true if either is, false only when
+     *  Google said no to both, null when it sent neither. Read because the usage report's
+     *  `accounts:num_roles_assigned` can be missing (live scan, 2026-10-13: a super admin showed as
+     *  "no admin known" on the Security screen). */
+    val isAdmin: Boolean? = null,
 )
 
 /** From the Enterprise License Manager. Carries SKU identity only -- there is no price

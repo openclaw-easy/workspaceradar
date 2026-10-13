@@ -134,6 +134,8 @@ describe("the page's machine-readable description", () => {
     // The differentiator has to be in the one sentence a search result shows.
     expect(description).toMatch(/Reports API/);
     expect(description).toMatch(/not last sign-in|rather than last sign-in/i);
+    // Google shows about 155 characters; a longer one is cut mid-sentence (it was 294 until 2026-10-13).
+    expect(description.length).toBeLessThanOrEqual(160);
   });
 
   it("ships JSON-LD that parses, names only the real domain and files, and invents no price or rating", () => {

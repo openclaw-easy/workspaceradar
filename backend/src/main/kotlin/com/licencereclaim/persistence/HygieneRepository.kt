@@ -29,13 +29,14 @@ class HygieneRepository(private val jdbc: JdbcClient, private val jdbcTemplate: 
         jdbcTemplate.batchUpdate(
             """insert into seat_hygiene (scan_job_id, seat_id, tenant_id, in_report, two_sv_enrolled,
                                          two_sv_enforced, admin_roles, authorized_apps, password_strength,
-                                         password_length_compliance, less_secure_apps_allowed, suspended, archived)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                         password_length_compliance, less_secure_apps_allowed, suspended, archived,
+                                         is_admin)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             seats.map { s ->
                 arrayOf<Any?>(
                     jobId, s.seatId, tenantId, s.inReport, s.twoSvEnrolled, s.twoSvEnforced, s.adminRoles,
                     s.authorizedApps, s.passwordStrengthRaw, s.passwordLengthComplianceRaw, s.lessSecureAppsAllowed,
-                    s.suspended, s.archived,
+                    s.suspended, s.archived, s.admin,
                 )
             },
         )
@@ -63,12 +64,13 @@ class HygieneRepository(private val jdbc: JdbcClient, private val jdbcTemplate: 
         fun int(c: String): Int? = rs.getInt(c).let { if (rs.wasNull()) null else it }
         val strength = rs.getString("password_strength")
         val length = rs.getString("password_length_compliance")
+        val adminRoles = int("admin_roles")
         return SeatHygiene(
             seatId = rs.getObject("seat_id", UUID::class.java),
             inReport = rs.getBoolean("in_report"),
             twoSvEnrolled = bool("two_sv_enrolled"),
             twoSvEnforced = bool("two_sv_enforced"),
-            adminRoles = int("admin_roles"),
+            adminRoles = adminRoles,
             authorizedApps = int("authorized_apps"),
             // Re-interpreted from Google's verbatim label, the same way the engine did.
             passwordStrength = PasswordStrength.entries.firstOrNull { it.name == strength?.trim()?.uppercase() },
@@ -82,6 +84,8 @@ class HygieneRepository(private val jdbc: JdbcClient, private val jdbcTemplate: 
             lessSecureAppsAllowed = bool("less_secure_apps_allowed"),
             suspended = rs.getBoolean("suspended"),
             archived = rs.getBoolean("archived"),
+            // Null before V23 (and when neither source said): the report's role count, as the engine had it.
+            admin = bool("is_admin") ?: adminRoles?.let { it > 0 },
         )
     }
 }

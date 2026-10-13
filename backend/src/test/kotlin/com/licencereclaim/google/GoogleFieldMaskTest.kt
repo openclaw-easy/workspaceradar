@@ -71,7 +71,7 @@ class GoogleFieldMaskTest {
 
     private val fullUser = """{"kind":"admin#directory#user","id":"1001","etag":"\"e\"","primaryEmail":"alice@ex.test",
         "name":{"givenName":"Alice","familyName":"Example","fullName":"Alice Example"},
-        "isAdmin":false,"suspended":false,"archived":false,"orgUnitPath":"/Sales",
+        "isAdmin":false,"isDelegatedAdmin":false,"suspended":false,"archived":false,"orgUnitPath":"/Sales",
         "creationTime":"2024-01-01T00:00:00.000Z","lastLoginTime":"2026-09-10T09:00:00.000Z",
         "phones":[{"value":"+353 1 555 0100","type":"work"}],
         "addresses":[{"type":"home","formatted":"1 Secret Lane, Dublin"}],
@@ -87,7 +87,7 @@ class GoogleFieldMaskTest {
         val url = server.takeRequest().requestUrl!!
         assertThat(url.queryParameter("projection")).isEqualTo("basic")
         assertThat(url.queryParameter("fields"))
-            .isEqualTo("nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime)")
+            .isEqualTo("nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime,isAdmin,isDelegatedAdmin)")
         // Encoded, not raw: a literal `(` `,` `)` in the query is left to each proxy's mercy.
         assertThat(url.encodedQuery).contains("fields=nextPageToken%2Cusers%28id%2C")
     }
@@ -102,13 +102,33 @@ class GoogleFieldMaskTest {
             GoogleUser(
                 id = "1001", primaryEmail = "alice@ex.test", suspended = false, archived = false, orgUnitPath = "/Sales",
                 creationTime = Instant.parse("2024-01-01T00:00:00Z"), lastLoginTime = Instant.parse("2026-09-10T09:00:00Z"),
+                isAdmin = false,
             ),
         )
         val stored = mapper.readTree(recorded.single())
         assertThat(stored.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("users")
         assertThat(stored["users"][0].fieldNames().asSequence().toSet())
-            .containsExactlyInAnyOrder("id", "primaryEmail", "suspended", "archived", "orgUnitPath", "creationTime", "lastLoginTime")
+            .containsExactlyInAnyOrder(
+                "id", "primaryEmail", "suspended", "archived", "orgUnitPath", "creationTime", "lastLoginTime", "isAdmin", "isDelegatedAdmin",
+            )
         assertThat(recorded.single()).doesNotContain("555", "Secret Lane", "elsewhere.test", "salaryBand", "Alice Example")
+    }
+
+    /** Live scan, 2026-10-13: the usage report left out the role count, hiding the super admin. */
+    @Test
+    fun `a user is an admin if Google says either kind of admin, and not one only if it says no to both`() {
+        fun user(id: String, flags: String) = """{"id":"$id","primaryEmail":"$id@ex.test","orgUnitPath":"/",
+            "creationTime":"2024-01-01T00:00:00.000Z"$flags}"""
+        fullBodies["/admin/directory/v1/users"] = """{"users":[
+            ${user("super", ",\"isAdmin\":true,\"isDelegatedAdmin\":false")},
+            ${user("delegated", ",\"isAdmin\":false,\"isDelegatedAdmin\":true")},
+            ${user("neither", ",\"isAdmin\":false,\"isDelegatedAdmin\":false")},
+            ${user("half", ",\"isAdmin\":false")},
+            ${user("silent", "")}]}"""
+
+        val admin = client().listUsers().associate { it.id to it.isAdmin }
+
+        assertThat(admin).isEqualTo(mapOf("super" to true, "delegated" to true, "neither" to false, "half" to null, "silent" to null))
     }
 
     // ---- Gemini activities.list ----

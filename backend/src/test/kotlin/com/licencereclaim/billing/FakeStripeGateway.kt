@@ -2,6 +2,7 @@ package com.licencereclaim.billing
 
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /**
  * Stripe as the billing code sees it, in memory (spec §8: "tests use a fake"). Every call is
@@ -87,7 +88,8 @@ class FakeStripeGateway : StripeGateway {
         googleCustomerId: String?,
         status: String = "active",
         lookupKey: String = "wr_small_month",
-        periodEnd: Instant = Instant.now().plus(Duration.ofDays(20)),
+        // Whole seconds, as Stripe sends them (see BillingTestBase.subscribe).
+        periodEnd: Instant = Instant.now().plus(Duration.ofDays(20)).truncatedTo(ChronoUnit.SECONDS),
         cancelAtPeriodEnd: Boolean = false,
     ): StripeSubscription {
         val n = ++seq

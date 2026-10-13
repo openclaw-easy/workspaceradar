@@ -633,7 +633,20 @@ class HttpGoogleWorkspaceClient(
             creationTime = Instant.parse(node["creationTime"].asText()),
             // Never signed in is 1970-01-01, not an absent field: see GoogleTimes.kt.
             lastLoginTime = node["lastLoginTime"].textOrNull()?.let { Instant.parse(it).orNullIfNever() },
+            isAdmin = adminStatus(node),
         )
+
+    /** Either kind of admin is an admin; "not an admin" needs Google to have said no to both. */
+    private fun adminStatus(node: JsonNode): Boolean? {
+        fun flag(name: String) = node[name]?.takeIf { it.isBoolean }?.booleanValue()
+        val superAdmin = flag("isAdmin")
+        val delegated = flag("isDelegatedAdmin")
+        return when {
+            superAdmin == true || delegated == true -> true
+            superAdmin == false && delegated == false -> false
+            else -> null
+        }
+    }
 
     private fun parseLicenceAssignment(node: JsonNode): LicenceAssignment =
         LicenceAssignment(
@@ -687,7 +700,7 @@ class HttpGoogleWorkspaceClient(
          * verdict without failing anything.
          */
         private const val USER_FIELDS =
-            "nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime)"
+            "nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime,isAdmin,isDelegatedAdmin)"
         private const val GEMINI_ACTIVITY_FIELDS = "nextPageToken,items(id/time,events/name)"
         private const val STORAGE_PARAMETERS = "accounts:used_quota_in_mb,accounts:total_quota_in_mb"
         private const val FORWARDING_EVENT = "email_forwarding_out_of_domain"

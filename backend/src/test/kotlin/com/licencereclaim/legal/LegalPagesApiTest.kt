@@ -1,6 +1,7 @@
 package com.licencereclaim.legal
 
 import com.licencereclaim.api.ApiTestBase
+import jakarta.servlet.RequestDispatcher
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -59,6 +60,41 @@ class LegalPagesApiTest : ApiTestBase() {
     @CsvSource("/privacy, en-GB", "/terms, en-GB", "/support, en-GB", "/dpa, en-GB", "/impressum, de")
     fun `each page declares the language it is written in`(path: String, lang: String) {
         assertThat(mockMvc.get(path).andReturn().response.contentAsString).contains("<html lang=\"$lang\">")
+    }
+
+    /** Found on the live site, 2026-10-13: a mistyped address showed Spring's "Whitelabel Error Page". */
+    @Test
+    fun `a browser gets a site page for a missing address, and an API client still gets JSON`() {
+        val html = mockMvc.get("/error") {
+            requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+            requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/no-such-page")
+            accept(MediaType.TEXT_HTML)
+        }.andExpect {
+            status { isNotFound() }
+            content { contentTypeCompatibleWith(MediaType.TEXT_HTML) }
+        }.andReturn().response.contentAsString
+
+        assertThat(html).startsWith("<!DOCTYPE html>").contains("<h1>Page not found</h1>", "href=\"/\"", "noindex")
+        assertThat(html).doesNotContain("Whitelabel", "rel=\"canonical\"", "og:url", "/no-such-page")
+
+        mockMvc.get("/error") {
+            requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+            accept(MediaType.APPLICATION_JSON)
+        }.andExpect {
+            status { isNotFound() }
+            content { contentTypeCompatibleWith(MediaType.APPLICATION_JSON) }
+        }
+    }
+
+    @Test
+    fun `any other error a browser meets says so without naming the cause`() {
+        val html = mockMvc.get("/error") {
+            requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
+            requestAttr(RequestDispatcher.ERROR_EXCEPTION, IllegalStateException("secret detail"))
+            accept(MediaType.TEXT_HTML)
+        }.andExpect { status { isInternalServerError() } }.andReturn().response.contentAsString
+
+        assertThat(html).contains("<h1>Something went wrong</h1>").doesNotContain("secret detail", "IllegalStateException", "Whitelabel")
     }
 
     @Test

@@ -9,7 +9,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 function seat(n: number, overrides: Partial<SeatHygieneDto> = {}): SeatHygieneDto {
-  return {
+  const base: Omit<SeatHygieneDto, "admin"> = {
     seatId: `s${n}`,
     primaryEmail: `person${n}@example.com`,
     inReport: true,
@@ -25,6 +25,9 @@ function seat(n: number, overrides: Partial<SeatHygieneDto> = {}): SeatHygieneDt
     archived: false,
     ...overrides,
   };
+  // Like the backend: an admin is whoever holds a role, unless the test says otherwise.
+  const admin = "admin" in overrides ? overrides.admin! : base.adminRoles === null ? null : base.adminRoles > 0;
+  return { ...base, admin };
 }
 
 const t = (yes: number, no: number, unknown: number): Tally => ({ yes, no, unknown });
@@ -174,6 +177,14 @@ describe("Security", () => {
     await renderWith(jsonResponse(200, view()));
     await userEvent.setup().selectOptions(screen.getByLabelText("Show"), "all");
     expect(rowFor("person3@example.com").getByText("Unknown (Google: MEDIUM)")).toBeVisible();
+  });
+
+  // Live scan, 2026-10-13: Google left out the role count, and the domain's super admin vanished.
+  it("lists an admin the Directory names even when the report left out the role count", async () => {
+    await renderWith(jsonResponse(200, view({ seats: [seat(1, { adminRoles: null, admin: true }), seat(2)] })));
+    expect(screen.getByText("1 person")).toBeVisible();
+    expect(rowFor("person1@example.com").getByText("Admin")).toBeVisible();
+    expect(screen.queryByText(/no one is known to hold an admin role/i)).toBeNull();
   });
 
   it("says so when no one is known to be an admin", async () => {

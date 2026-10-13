@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Primary
 import org.springframework.test.context.TestPropertySource
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /** Stripe and GA4 replaced by in-memory fakes; `@Primary` wins over the real beans of the same type. */
@@ -70,7 +71,9 @@ abstract class BillingTestBase : ApiTestBase() {
         googleCustomerId: String,
         status: String = "active",
         lookupKey: String = "wr_small_month",
-        periodEnd: Instant = Instant.now().plus(Duration.ofDays(20)),
+        // Whole seconds, as Stripe sends them. A nanosecond Instant (Linux clocks) is rounded by Postgres to
+        // the microsecond, so a test comparing it back failed on CI about half the time (2026-10-13).
+        periodEnd: Instant = Instant.now().plus(Duration.ofDays(20)).truncatedTo(ChronoUnit.SECONDS),
         cancelAtPeriodEnd: Boolean = false,
     ): StripeSubscription {
         val customerId = "cus_$googleCustomerId"

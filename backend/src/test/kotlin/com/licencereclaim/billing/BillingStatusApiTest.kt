@@ -63,7 +63,7 @@ class BillingStatusApiTest : BillingTestBase() {
         assertThat(body["status"].asText()).isEqualTo("active")
         assertThat(body["subscribedTier"].asText()).isEqualTo("SMALL")
         assertThat(body["interval"].asText()).isEqualTo("YEAR")
-        assertThat(Instant.parse(body["currentPeriodEnd"].asText())).isEqualTo(sub.currentPeriodEnd!!.truncatedTo(ChronoUnit.MICROS))
+        assertThat(Instant.parse(body["currentPeriodEnd"].asText())).isEqualTo(sub.currentPeriodEnd)
         assertThat(body["cancelAtPeriodEnd"].asBoolean()).isFalse()
         assertThat(body["nextFreeScanAt"].isNull).isTrue()
     }

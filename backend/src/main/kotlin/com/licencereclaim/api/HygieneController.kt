@@ -81,6 +81,7 @@ class HygieneController(
                         twoSvEnrolled = it.twoSvEnrolled,
                         twoSvEnforced = it.twoSvEnforced,
                         adminRoles = it.adminRoles,
+                        admin = it.admin,
                         authorizedApps = it.authorizedApps,
                         passwordStrength = it.passwordStrength,
                         passwordStrengthRaw = it.passwordStrengthRaw,

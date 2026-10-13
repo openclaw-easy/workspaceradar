@@ -17,7 +17,10 @@ data class SeatHygieneDto(
     val inReport: Boolean,
     val twoSvEnrolled: Boolean?,
     val twoSvEnforced: Boolean?,
+    /** The report's role count; null when Google left it out, even for a known admin. */
     val adminRoles: Int?,
+    /** Holds an admin role: the Directory's answer, else [adminRoles] > 0, else unknown (null). */
+    val admin: Boolean?,
     val authorizedApps: Int?,
     val passwordStrength: PasswordStrength?,
     /** Google's label verbatim, for a value we do not interpret. */

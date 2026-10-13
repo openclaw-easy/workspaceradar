@@ -31,6 +31,12 @@ data class SeatHygiene(
     /** Suspended or archived accounts cannot sign in, so they are shown but never tallied (B7). */
     val suspended: Boolean = false,
     val archived: Boolean = false,
+    /**
+     * Holds an admin role. The Directory's own answer when it gave one ([com.licencereclaim.google.GoogleUser.isAdmin],
+     * read live at the scan), else [adminRoles] > 0 from the report, else unknown. The report's role
+     * count alone went missing on the first live scan (2026-10-13), hiding the domain's super admin.
+     */
+    val admin: Boolean? = adminRoles?.let { it > 0 },
 )
 
 /** A yes/no fact across seats: how many are yes, how many no, and how many we could not tell. */
@@ -41,7 +47,7 @@ data class HygieneSummary(
     val seatCount: Int,
     val twoSvEnrolled: Tally,
     val twoSvEnforced: Tally,
-    /** Seats with at least one admin role; unknown when the role count was not reported. */
+    /** Seats holding an admin role ([SeatHygiene.admin]); unknown when neither source said. */
     val admins: Tally,
     /** Among seats known to hold an admin role: enrolled in 2SV or not. */
     val adminsTwoSvEnrolled: Tally,
@@ -66,6 +72,8 @@ class HygieneEngine {
         report: UsageReport,
         suspended: Set<UUID> = emptySet(),
         archived: Set<UUID> = emptySet(),
+        /** The Directory's admin status per seat, where Google gave one. */
+        directoryAdmin: Map<UUID, Boolean> = emptyMap(),
     ): List<SeatHygiene> {
         val rowsBySeat = report.rows.associateBy { seatIdFor(tenantId, it.userId) }
         return seatIds.sorted().map { seatId ->
@@ -93,7 +101,11 @@ class HygieneEngine {
                     lessSecureAppsAllowed = bool(p[LESS_SECURE_APPS]),
                 )
             }
-            facts.copy(suspended = seatId in suspended, archived = seatId in archived)
+            facts.copy(
+                suspended = seatId in suspended,
+                archived = seatId in archived,
+                admin = directoryAdmin[seatId] ?: facts.admin,
+            )
         }
     }
 
@@ -101,12 +113,12 @@ class HygieneEngine {
         val seats = all.filter { !it.suspended && !it.archived }
         fun tally(f: (SeatHygiene) -> Boolean?) =
             Tally(seats.count { f(it) == true }, seats.count { f(it) == false }, seats.count { f(it) == null })
-        val knownAdmins = seats.filter { (it.adminRoles ?: 0) > 0 }
+        val knownAdmins = seats.filter { it.admin == true }
         return HygieneSummary(
             seatCount = seats.size,
             twoSvEnrolled = tally { it.twoSvEnrolled },
             twoSvEnforced = tally { it.twoSvEnforced },
-            admins = tally { s -> s.adminRoles?.let { it > 0 } },
+            admins = tally { it.admin },
             adminsTwoSvEnrolled = Tally(
                 knownAdmins.count { it.twoSvEnrolled == true },
                 knownAdmins.count { it.twoSvEnrolled == false },

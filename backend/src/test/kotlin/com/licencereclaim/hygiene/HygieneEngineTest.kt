@@ -118,6 +118,49 @@ class HygieneEngineTest {
         assertThat(sum.lessSecureAppsAllowed).isEqualTo(Tally(yes = 0, no = 4, unknown = 1))
     }
 
+    // ---- Admin status from the Directory (live scan, 2026-10-13) ----
+
+    private fun judgeWithDirectory(rows: List<UsageReportRow>, seats: List<String>, directory: Map<String, Boolean>) =
+        engine.judge(
+            tenant, ::seatIdFor, seats.map(::seat), UsageReport(LocalDate.of(2026, 9, 16), rows),
+            directoryAdmin = directory.mapKeys { seat(it.key) },
+        ).associateBy { it.seatId }
+
+    @Test
+    fun `an admin the Directory names counts as one even when the report left out the role count`() {
+        val noRoles = fullRow - ADMIN_ROLES
+        val bySeat = judgeWithDirectory(listOf(UsageReportRow("a", noRoles), UsageReportRow("b", noRoles)), listOf("a", "b"), mapOf("a" to true))
+
+        assertThat(bySeat.getValue(seat("a")).admin).isTrue()
+        assertThat(bySeat.getValue(seat("a")).adminRoles).describedAs("the report's own value stays as Google sent it").isNull()
+        assertThat(bySeat.getValue(seat("b")).admin).describedAs("neither source said").isNull()
+
+        val summary = engine.summarise(bySeat.values.toList())
+        assertThat(summary.admins).isEqualTo(Tally(1, 0, 1))
+        assertThat(summary.adminsTwoSvEnrolled).isEqualTo(Tally(1, 0, 0))
+    }
+
+    @Test
+    fun `the Directory, read live, wins over the report's older role count`() {
+        val bySeat = judgeWithDirectory(
+            listOf(UsageReportRow("demoted", fullRow), UsageReportRow("promoted", fullRow + (ADMIN_ROLES to "0"))),
+            listOf("demoted", "promoted"),
+            mapOf("demoted" to false, "promoted" to true),
+        )
+        assertThat(bySeat.getValue(seat("demoted")).admin).isFalse()
+        assertThat(bySeat.getValue(seat("promoted")).admin).isTrue()
+    }
+
+    @Test
+    fun `without a Directory answer, admin status is the report's role count`() {
+        val bySeat = judgeWithDirectory(
+            listOf(UsageReportRow("a", fullRow), UsageReportRow("b", fullRow + (ADMIN_ROLES to "0"))), listOf("a", "b", "absent"), emptyMap(),
+        )
+        assertThat(bySeat.getValue(seat("a")).admin).isTrue()
+        assertThat(bySeat.getValue(seat("b")).admin).isFalse()
+        assertThat(bySeat.getValue(seat("absent")).admin).isNull()
+    }
+
     @Test
     fun `it asks only for the seven documented Accounts parameters`() {
         assertThat(HygieneEngine.PARAMETERS).hasSize(7).allMatch { it.startsWith("accounts:") }

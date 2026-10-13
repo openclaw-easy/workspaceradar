@@ -136,6 +136,28 @@ class HygieneApiTest : ApiTestBase() {
         assertThat(absent["inReport"].asBoolean()).isFalse()
         assertThat(absent["twoSvEnrolled"].isNull).describedAs("unknown, never compliant").isTrue()
         assertThat(absent["adminRoles"].isNull).isTrue()
+        assertThat(absent["admin"].isNull).describedAs("neither the Directory nor the report said").isTrue()
+        assertThat(admin["admin"].asBoolean()).describedAs("from the report's role count").isTrue()
+    }
+
+    /** Live scan, 2026-10-13: the report left out the role count, and the super admin vanished. */
+    @Test
+    fun `an admin the Directory names is saved and shown as one, even when the report says nothing about them`() {
+        val directoryAdmin = object : GoogleWorkspaceClient by HygieneClient() {
+            override fun listUsers() = FixtureDomain.client.listUsers().map {
+                if (it.primaryEmail.startsWith("bs-dormant-0@")) it.copy(isAdmin = true) else it
+            }
+        }
+        val (tenantId, jobId) = scan("directory-admin", directoryAdmin)
+        val body = view(tenantId, jobId)
+
+        val named = body.seat("bs-dormant-0@")
+        assertThat(named["inReport"].asBoolean()).isFalse()
+        assertThat(named["adminRoles"].isNull).isTrue()
+        assertThat(named["admin"].asBoolean()).isTrue()
+        // One more known admin than the report alone gives (2), and one fewer unknown; 2SV unknown for them.
+        assertThat(tally(body["summary"]["admins"])).isEqualTo(Triple(3, 2, ACTIVE_ACCOUNTS - 5))
+        assertThat(tally(body["summary"]["adminsTwoSvEnrolled"])).isEqualTo(Triple(1, 1, 1))
     }
 
     @Test

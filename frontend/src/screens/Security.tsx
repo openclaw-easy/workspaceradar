@@ -153,7 +153,7 @@ function Ready({ view, summary }: { view: HygieneDto; summary: HygieneSummary })
 
   const rows = view.seats.filter((s) =>
     filter === "admins"
-      ? (s.adminRoles ?? 0) > 0
+      ? s.admin === true
       : filter === "no2sv"
         ? s.twoSvEnrolled === false && !s.suspended && !s.archived
         : true,
@@ -325,7 +325,7 @@ function SeatRow({ seat }: { seat: SeatHygieneDto }) {
           </Typography>
         )}
       </TableCell>
-      <TableCell align="right">{seat.adminRoles ?? "Unknown"}</TableCell>
+      <TableCell align="right">{adminRoles(seat)}</TableCell>
       <TableCell>{yesNo(seat.twoSvEnrolled)}</TableCell>
       <TableCell>{yesNo(seat.twoSvEnforced)}</TableCell>
       <TableCell>{password(seat)}</TableCell>
@@ -345,6 +345,14 @@ function inactiveNote(summary: HygieneSummary): string {
   if (parts.length === 0) return "";
   const total = summary.suspendedCount + summary.archivedCount;
   return ` ${parts.join(" and ")} ${total === 1 ? "account is" : "accounts are"} listed but not counted: they can't sign in.`;
+}
+
+/** The role count when Google reported it; otherwise what the Directory said about the person. */
+function adminRoles(seat: SeatHygieneDto): string | number {
+  if (seat.adminRoles !== null) return seat.adminRoles;
+  if (seat.admin === true) return "Admin";
+  if (seat.admin === false) return 0;
+  return "Unknown";
 }
 
 function yesNo(value: boolean | null, yes = "Yes", no = "No"): string {

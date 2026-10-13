@@ -75,6 +75,8 @@ part, and it goes stale the day you finish.
 - **Replace** a shared mailbox with a Google Group or an alias on another account, then delete it.
 
 Google warns that removing a license from a user can lose their data: when in doubt, archive.
+[Google Workspace license management](/google-workspace-license-management) covers where each of
+these is done in the Admin console, and what automatic licensing changes.
 
 ## When the saving reaches your bill
 

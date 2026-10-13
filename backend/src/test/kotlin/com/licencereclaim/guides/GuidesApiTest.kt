@@ -27,6 +27,7 @@ class GuidesApiTest : ApiTestBase() {
         "/de/google-workspace-preise, de",
         "/unused-google-workspace-licenses, en-GB",
         "/google-workspace-license-management, en-GB",
+        "/de/google-workspace-lizenzmanagement, de",
     )
     fun `each guide is public HTML with its own canonical URL, language, description and Article data`(path: String, lang: String) {
         val html = page(path)
@@ -47,12 +48,19 @@ class GuidesApiTest : ApiTestBase() {
     }
 
     @Test
-    fun `the two pricing guides name each other as language versions`() {
+    fun `the English and German guides name each other as language versions`() {
         listOf("/google-workspace-pricing", "/de/google-workspace-preise").forEach { path ->
             assertThat(page(path)).contains(
                 "<link rel=\"alternate\" hreflang=\"en\" href=\"https://workspaceradar.com/google-workspace-pricing\"/>",
                 "<link rel=\"alternate\" hreflang=\"de\" href=\"https://workspaceradar.com/de/google-workspace-preise\"/>",
                 "<link rel=\"alternate\" hreflang=\"x-default\" href=\"https://workspaceradar.com/google-workspace-pricing\"/>",
+            )
+        }
+        listOf("/google-workspace-license-management", "/de/google-workspace-lizenzmanagement").forEach { path ->
+            assertThat(page(path)).contains(
+                "<link rel=\"alternate\" hreflang=\"en\" href=\"https://workspaceradar.com/google-workspace-license-management\"/>",
+                "<link rel=\"alternate\" hreflang=\"de\" href=\"https://workspaceradar.com/de/google-workspace-lizenzmanagement\"/>",
+                "<link rel=\"alternate\" hreflang=\"x-default\" href=\"https://workspaceradar.com/google-workspace-license-management\"/>",
             )
         }
         assertThat(page("/unused-google-workspace-licenses")).doesNotContain("hreflang")
@@ -93,6 +101,8 @@ class GuidesApiTest : ApiTestBase() {
     fun `the guides link to each other and to the home page, and every page's nav reaches them`() {
         assertThat(page("/google-workspace-pricing")).contains("href=\"/unused-google-workspace-licenses\"", "href=\"/\"")
         assertThat(page("/unused-google-workspace-licenses")).contains("href=\"/google-workspace-pricing\"", "href=\"/google-workspace-license-management\"")
+        assertThat(page("/de/google-workspace-preise")).contains("href=\"/de/google-workspace-lizenzmanagement\"")
+        assertThat(page("/de/google-workspace-lizenzmanagement")).contains("href=\"/de/google-workspace-preise\"")
         assertThat(page("/google-workspace-license-management"))
             .contains("href=\"/unused-google-workspace-licenses\"", "href=\"/google-workspace-pricing\"")
         assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString)

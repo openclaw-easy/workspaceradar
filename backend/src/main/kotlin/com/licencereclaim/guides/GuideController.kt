@@ -47,6 +47,9 @@ class GuideController {
     @GetMapping(LICENSE_MANAGEMENT, produces = [MediaType.TEXT_HTML_VALUE])
     fun licenseManagement() = serve(LICENSE_MANAGEMENT, emptyMap())
 
+    @GetMapping(LICENSE_MANAGEMENT_DE, produces = [MediaType.TEXT_HTML_VALUE])
+    fun licenseManagementDe() = serve(LICENSE_MANAGEMENT_DE, emptyMap())
+
     private fun serve(path: String, params: Map<String, String>): ResponseEntity<String> {
         val guide = guides.getValue(path)
         val body = guide.body { guide.locale.calculator(path, Calculator.parse(params), prices) }
@@ -69,12 +72,14 @@ class GuideController {
         const val PRICING_DE = "/de/google-workspace-preise"
         const val UNUSED = "/unused-google-workspace-licenses"
         const val LICENSE_MANAGEMENT = "/google-workspace-license-management"
-        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT)
+        const val LICENSE_MANAGEMENT_DE = "/de/google-workspace-lizenzmanagement"
+        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE)
         val FILES = listOf(
             "google-workspace-pricing.md",
             "google-workspace-preise.md",
             "unused-google-workspace-licenses.md",
             "google-workspace-license-management.md",
+            "google-workspace-lizenzmanagement.md",
         )
     }
 }

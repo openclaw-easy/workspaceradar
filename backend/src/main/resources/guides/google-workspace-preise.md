@@ -89,6 +89,9 @@ kosten Geld und leisten nichts:
 5. **Den Zeitpunkt nutzen.** Im flexiblen Tarif zählt jede Entfernung ab der nächsten Rechnung. Im
    Jahresvertrag entscheiden Sie vor der Verlängerung und verlängern mit weniger Lizenzen.
 
+Wo das alles in der Admin-Konsole geht, steht im
+[Google Workspace Lizenzmanagement](/de/google-workspace-lizenzmanagement).
+
 {{CTA}}
 
 ## Häufige Fragen

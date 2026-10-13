@@ -23,6 +23,7 @@ Every figure is qualified by the admin's plan: savings on a Flexible plan are re
 - [Google Workspace Preise (Deutsch)](https://workspaceradar.com/de/google-workspace-preise): the same pricing guide in German
 - [How to find unused Google Workspace licenses](https://workspaceradar.com/unused-google-workspace-licenses): why last sign-in isn't enough, how to check activity in the Admin console, and what to do with each idle seat
 - [Google Workspace license management](https://workspaceradar.com/google-workspace-license-management): how licenses work, where to assign and remove them in the Admin console, automatic licensing, and reducing licenses on Flexible and annual plans
+- [Google Workspace Lizenzmanagement (Deutsch)](https://workspaceradar.com/de/google-workspace-lizenzmanagement): the license management guide in German
 - [Support](https://workspaceradar.com/support): common questions and how to reach us
 - [Privacy policy](https://workspaceradar.com/privacy): exactly what is read, kept and for how long
 - [Terms of service](https://workspaceradar.com/terms)

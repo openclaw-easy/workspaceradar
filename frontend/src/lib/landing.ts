@@ -81,4 +81,5 @@ export const GUIDE_LINKS = [
   { href: "/de/google-workspace-preise", label: "Google Workspace Preise (Deutsch)" },
   { href: "/unused-google-workspace-licenses", label: "How to find unused licenses" },
   { href: "/google-workspace-license-management", label: "Google Workspace license management" },
+  { href: "/de/google-workspace-lizenzmanagement", label: "Google Workspace Lizenzmanagement (Deutsch)" },
 ] as const;

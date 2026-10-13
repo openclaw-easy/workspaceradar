@@ -12,6 +12,13 @@ import java.time.LocalDate
 /**
  * Account hygiene for one scan (docs/FEATURES.md, Batch 4 feature 4): one extra Accounts usage
  * report, on the date the dormancy verdicts were measured, for the seven hygiene parameters.
+ *
+ * These are facts about each account's set-up, not about use, so a fully landed report from a day
+ * or two earlier answers them as well as the snapshot's own. When Google flags the snapshot's
+ * Accounts data as only partly landed, the stage steps back to the most recent complete day, up
+ * to [MAX_DAYS_BACK] days, and records that day as the report date the screen shows (live scan,
+ * 2026-10-13: Accounts stayed partial on the snapshot, and the whole Security screen was "could
+ * not check"). A partial report itself is never read: a missing value there is not "no".
  * Like [AiSeatStage] it runs inside its own try/catch in [ScanOrchestrator], so it can never fail
  * a scan, and every outcome is recorded -- "could not check" included.
  */
@@ -22,9 +29,12 @@ class HygieneStage(
 ) {
 
     fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, reportDate: LocalDate, roster: Roster) {
-        val report = client.getUserUsageReport(reportDate, HygieneEngine.PARAMETERS)
-        // An empty report is Google not having the data, not a domain with nothing to report.
-        if (!report.hasData) {
+        // An empty or partial report is Google not having the data, not a domain with nothing to report.
+        val report = (0L..MAX_DAYS_BACK)
+            .asSequence()
+            .map { client.getUserUsageReport(reportDate.minusDays(it), HygieneEngine.PARAMETERS) }
+            .firstOrNull { it.hasData }
+        if (report == null) {
             recordUnavailable(tenant, job, "NO_REPORT_DATA", reportDate)
             return
         }
@@ -35,10 +45,15 @@ class HygieneStage(
             archived = roster.users.filter { it.archived }.mapTo(HashSet()) { seatId(it.id) },
             directoryAdmin = roster.users.mapNotNull { u -> u.isAdmin?.let { seatId(u.id) to it } }.toMap(),
         )
-        repo.save(tenant.id, job.id, HygieneScanRecord(true, null, reportDate), seats)
+        repo.save(tenant.id, job.id, HygieneScanRecord(true, null, report.date), seats)
     }
 
     fun recordUnavailable(tenant: Tenant, job: ScanJob, reason: String, reportDate: LocalDate? = null) {
         repo.save(tenant.id, job.id, HygieneScanRecord(false, reason, reportDate), emptyList())
+    }
+
+    companion object {
+        /** Accounts data lands within about five days; older than that, Google has no more to give. */
+        const val MAX_DAYS_BACK = 5L
     }
 }

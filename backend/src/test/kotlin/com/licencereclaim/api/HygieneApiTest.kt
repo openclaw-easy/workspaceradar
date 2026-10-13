@@ -15,6 +15,7 @@ import com.licencereclaim.hygiene.HygieneEngine.Companion.PASSWORD_STRENGTH
 import com.licencereclaim.hygiene.HygieneEngine.Companion.TWO_SV_ENFORCED
 import com.licencereclaim.hygiene.HygieneEngine.Companion.TWO_SV_ENROLLED
 import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.scan.HygieneStage
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -43,6 +44,8 @@ class HygieneApiTest : ApiTestBase() {
     private inner class HygieneClient(
         private val rows: List<UsageReportRow> = hygieneRows,
         private val throwOnHygiene: Boolean = false,
+        /** Dates whose Accounts data Google flags as only partly landed. */
+        private val partialOn: (LocalDate) -> Boolean = { false },
     ) : GoogleWorkspaceClient by FixtureDomain.client {
         val hygieneRequests = mutableListOf<Pair<LocalDate, List<String>>>()
 
@@ -50,7 +53,7 @@ class HygieneApiTest : ApiTestBase() {
             if (parameters != HygieneEngine.PARAMETERS) return FixtureDomain.client.getUserUsageReport(date, parameters)
             hygieneRequests += date to parameters
             if (throwOnHygiene) throw IllegalStateException("simulated bug in the hygiene stage")
-            return UsageReport(date, rows)
+            return UsageReport(date, rows, incomplete = partialOn(date))
         }
     }
 
@@ -138,6 +141,33 @@ class HygieneApiTest : ApiTestBase() {
         assertThat(absent["adminRoles"].isNull).isTrue()
         assertThat(absent["admin"].isNull).describedAs("neither the Directory nor the report said").isTrue()
         assertThat(admin["admin"].asBoolean()).describedAs("from the report's role count").isTrue()
+    }
+
+    /** Live scan, 2026-10-13: Accounts data stayed partial on the snapshot, and the Security screen read "could not check". */
+    @Test
+    fun `when the snapshot's Accounts data is partial, the latest complete day is read and named`() {
+        val snapshot = FixtureDomain.SNAPSHOT_DATE
+        val client = HygieneClient(partialOn = { it >= snapshot.minusDays(1) })
+        val (tenantId, jobId) = scan("partial-accounts", client)
+        val body = view(tenantId, jobId)
+
+        assertThat(client.hygieneRequests.map { it.first })
+            .containsExactly(snapshot, snapshot.minusDays(1), snapshot.minusDays(2))
+        assertThat(body["state"].asText()).isEqualTo("READY")
+        assertThat(body["reportDate"].asText()).isEqualTo(snapshot.minusDays(2).toString())
+        assertThat(body["seats"]).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+    }
+
+    @Test
+    fun `when no recent day is complete, the screen says it could not check, after a bounded search`() {
+        val client = HygieneClient(partialOn = { true })
+        val (tenantId, jobId) = scan("all-partial-accounts", client)
+        val body = view(tenantId, jobId)
+
+        assertThat(client.hygieneRequests).hasSize(HygieneStage.MAX_DAYS_BACK.toInt() + 1)
+        assertThat(body["state"].asText()).isEqualTo("UNAVAILABLE")
+        assertThat(body["seats"]).isEmpty()
+        assertSavingsUnchanged(tenantId, jobId)
     }
 
     /** Live scan, 2026-10-13: the report left out the role count, and the super admin vanished. */

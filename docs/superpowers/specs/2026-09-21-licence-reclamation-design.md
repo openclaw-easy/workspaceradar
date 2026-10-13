@@ -294,7 +294,7 @@ hardcoded strings.*
 
 | Situation | State |
 |---|---|
-| A signal shows activity within `T` | `ACTIVE` |
+| A signal shows activity within `T` | `ACTIVE` (confidence `DEGRADED` when the newest report was missing or only partly landed: the last activity is then only a lower bound; 2026-10-13) |
 | All sample dates fetched, no signal in `T` | `DORMANT`, confidence `HIGH` |
 | Some sample dates missing or beyond retention | `DORMANT`, confidence `DEGRADED` |
 | An older sample date only partly landed (2026-10-13) | `DORMANT`, confidence `DEGRADED` |

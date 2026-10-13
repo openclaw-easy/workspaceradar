@@ -49,7 +49,7 @@ data class ReportFacts(
     val seats: List<ReportSeat>,
     /** Licences released since the first kept scan, as money saved; null or empty when none. */
     val banked: BankedSavings? = null,
-    /** The first kept COMPLETE scan's day: the "since" of [banked]. */
+    /** The first kept finished scan's day: the "since" of [banked]. */
     val bankedSince: LocalDate? = null,
     /** Licences paid for but assigned to no one (feature 13); null or empty when none declared. */
     val unassigned: com.licencereclaim.savings.UnassignedSeats? = null,

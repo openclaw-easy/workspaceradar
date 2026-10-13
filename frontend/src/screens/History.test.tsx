@@ -36,7 +36,7 @@ function history(overrides: Partial<HistoryDto>): HistoryDto {
       { jobId: "j2", startedAt: "2026-09-21T08:00:00Z", status: "COMPLETE", trigger: "SCHEDULED", thresholdDays: 90 },
       { jobId: "j1", startedAt: "2026-09-14T08:00:00Z", status: "COMPLETE", trigger: "MANUAL", thresholdDays: 90 },
     ],
-    completedScanCount: 2,
+    finishedScanCount: 2,
     latestChange: {
       fromJobId: "j1",
       toJobId: "j2",
@@ -232,13 +232,13 @@ describe("History", () => {
       jsonResponse(
         200,
         history({
-          completedScanCount: 1,
+          finishedScanCount: 1,
           latestChange: null,
           released: { since: "2026-09-14T08:00:00Z", count: 0, monthlyValue: null, unpricedCount: 0, byProvenance: {}, items: [], banked: NO_BANK },
         }),
       ),
     );
-    expect(screen.getByText(/history starts with your second complete scan/i)).toBeVisible();
+    expect(screen.getByText(/history starts with your second finished scan/i)).toBeVisible();
     expect(screen.queryByText(/0 licences/)).toBeNull();
     expect(screen.queryByText(/0\.00/)).toBeNull();
   });
@@ -390,13 +390,13 @@ describe("History", () => {
 
   it("refetches when the scan status moves on", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(jsonResponse(200, history({ completedScanCount: 1, latestChange: null })))
+      .mockResolvedValueOnce(jsonResponse(200, history({ finishedScanCount: 1, latestChange: null })))
       .mockResolvedValueOnce(jsonResponse(200, history({})));
     let rerender!: ReturnType<typeof render>["rerender"];
     await act(async () => {
       rerender = render(<History scanStatus="ROSTER_READY" />).rerender;
     });
-    expect(screen.getByText(/history starts with your second complete scan/i)).toBeVisible();
+    expect(screen.getByText(/history starts with your second finished scan/i)).toBeVisible();
     await act(async () => {
       rerender(<History scanStatus="COMPLETE" />);
     });

@@ -39,7 +39,8 @@ class DigestEnqueuer(
 
     private fun enqueue(tenantId: UUID, job: ScanJob): Boolean {
         if (!props.enabled) return false
-        if (job.trigger != ScanTrigger.SCHEDULED || job.status != ScanStatus.COMPLETE) return false
+        if (job.trigger != ScanTrigger.SCHEDULED) return false
+        if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return false
         val tenant: Tenant = tenants.find(tenantId) ?: return false
         val recipient = tenant.digestRecipient ?: return false
 

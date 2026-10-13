@@ -6,6 +6,7 @@ import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.RetryableGoogleException
+import com.licencereclaim.google.UsageAvailability
 import com.licencereclaim.google.UsageReport
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.signedIn
@@ -48,6 +49,16 @@ class HistoryApiTest : ApiTestBase() {
         }
     }
 
+    /** [base], with Google flagging the snapshot date's usage report as only partly landed. */
+    private fun partialSnapshot(base: GoogleWorkspaceClient) = object : GoogleWorkspaceClient by base {
+        override fun usageAvailability(date: LocalDate, parameters: List<String>) =
+            base.usageAvailability(date, parameters).let {
+                if (date == FixtureDomain.SNAPSHOT_DATE && it != UsageAvailability.NONE) UsageAvailability.PARTIAL else it
+            }
+        override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
+            base.getUserUsageReport(date, parameters).let { if (date == FixtureDomain.SNAPSHOT_DATE) it.copy(incomplete = true) else it }
+    }
+
     private fun history(tenantId: UUID): JsonNode = objectMapper.readTree(
         mockMvc.get("/api/v1/history") { signedIn(tenantId) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString,
@@ -66,7 +77,7 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(second.status).isEqualTo(ScanStatus.COMPLETE)
 
         val body = history(tenant.id)
-        assertThat(body["completedScanCount"].asInt()).isEqualTo(2)
+        assertThat(body["finishedScanCount"].asInt()).isEqualTo(2)
 
         val released = body["released"]
         assertThat(released["count"].asInt()).isEqualTo(2)
@@ -167,7 +178,7 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(failed.status).isEqualTo(ScanStatus.FAILED)
 
         val body = history(tenant.id)
-        assertThat(body["completedScanCount"].asInt()).isEqualTo(1)
+        assertThat(body["finishedScanCount"].asInt()).isEqualTo(1)
         assertThat(body["latestChange"].isNull).isTrue()
         assertThat(body["released"]["count"].asInt()).isZero()
         assertThat(body["released"]["monthlyValue"].isNull).describedAs("no figure, not zero").isTrue()
@@ -198,7 +209,7 @@ class HistoryApiTest : ApiTestBase() {
         val third = scan(tenant.id, afterTwoReleased)
 
         val body = history(tenant.id)
-        assertThat(body["completedScanCount"].asInt()).isEqualTo(3)
+        assertThat(body["finishedScanCount"].asInt()).isEqualTo(3)
         assertThat(body["latestChange"]["fromJobId"].asText()).isEqualTo(second.id.toString())
         assertThat(body["latestChange"]["toJobId"].asText()).isEqualTo(third.id.toString())
         // Nothing changed between the last two scans...
@@ -226,11 +237,52 @@ class HistoryApiTest : ApiTestBase() {
         assertThat(body["neverUsedLicenceCount"].asInt()).isEqualTo(3)
     }
 
+    /**
+     * 2026-10-13: a domain whose Gmail data stayed partial would never have had a history. A
+     * PARTIAL scan is now compared: its releases count (the licence list is complete either way),
+     * and no seat it judged on incomplete evidence makes a dormancy transition.
+     */
+    @Test
+    fun `a partial scan is compared, its releases count, and its incomplete verdicts make no transition`() {
+        seedPrices()
+        val tenant = tenants.create("C-hist-partial", "hist-partial.test")
+        val first = scan(tenant.id, FixtureDomain.client)
+        val second = scan(tenant.id, partialSnapshot(afterTwoReleased))
+        assertThat(second.status).describedAs("guard").isEqualTo(ScanStatus.PARTIAL)
+
+        val body = history(tenant.id)
+        assertThat(body["finishedScanCount"].asInt()).isEqualTo(2)
+        assertThat(body["latestChange"]["fromJobId"].asText()).isEqualTo(first.id.toString())
+        assertThat(body["latestChange"]["toJobId"].asText()).isEqualTo(second.id.toString())
+        assertThat(body["latestChange"]["released"]).hasSize(2)
+        assertThat(body["released"]["monthlyValue"]["minorUnits"].asLong()).isEqualTo(2 * 1380)
+        // Every seat active at the partial scan was judged on incomplete evidence (DEGRADED), and every
+        // idle-looking one is UNKNOWN there: neither side of a transition.
+        assertThat(body["latestChange"]["becameDormant"]).isEmpty()
+        assertThat(body["latestChange"]["returnedToActivity"]).isEmpty()
+    }
+
+    /** A licence with no activity at all on a partly landed report may be activity not yet published. */
+    @Test
+    fun `a partial scan flags no never-used licence, and the next complete one does`() {
+        val tenant = tenants.create("C-hist-never-used-partial", "hist-never-used-partial.test")
+        val first = scan(tenant.id, FixtureDomain.client)
+        jobs.backdateStartedAt(first.id, Instant.now().minus(Duration.ofDays(31)))
+        val partial = scan(tenant.id, partialSnapshot(FixtureDomain.client))
+        assertThat(partial.status).describedAs("guard").isEqualTo(ScanStatus.PARTIAL)
+        assertThat(results.neverUsedSeatIds(tenant.id, partial.id)).isEmpty()
+        assertThat(history(tenant.id)["neverUsedLicenceCount"].asInt()).isZero()
+
+        val complete = scan(tenant.id, FixtureDomain.client)
+        assertThat(results.neverUsedSeatIds(tenant.id, complete.id)).hasSize(3)
+        assertThat(history(tenant.id)["neverUsedLicenceCount"].asInt()).isEqualTo(3)
+    }
+
     @Test
     fun `with one scan there is no change set and nothing released yet`() {
         val (tenantId, jobId) = runFixtureScan("hist-single")
         val body = history(tenantId)
-        assertThat(body["completedScanCount"].asInt()).isEqualTo(1)
+        assertThat(body["finishedScanCount"].asInt()).isEqualTo(1)
         assertThat(body["latestChange"].isNull).isTrue()
         assertThat(body["released"]["count"].asInt()).isZero()
         assertThat(body["scans"].single()["jobId"].asText()).isEqualTo(jobId.toString())

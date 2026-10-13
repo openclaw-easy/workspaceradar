@@ -71,6 +71,8 @@ Rules for the sweep:
 - Delete a `scan_job` whose `started_at` is more than 12 months old.
 - **Always keep the tenant's latest two COMPLETE scans**, whatever their age. That way the
   History comparison and the current dashboard never go blank for a tenant with monitoring off.
+  *(2026-10-13: "finished" scans, COMPLETE or PARTIAL, since History compares both; see
+  FEATURES.md, Batch 4 feature 2.)*
 - FAILED scans could go after 30 days, the same as evidence, since they hold nothing
   History uses. This part is optional.
 

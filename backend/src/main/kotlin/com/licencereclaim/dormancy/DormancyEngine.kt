@@ -56,9 +56,13 @@ class DormancyEngine {
             return verdict(DormancyState.ACTIVE, CREATION_SIGNAL, confidence = Confidence.HIGH)
         }
 
-        // 3. Any signal inside the window means the seat is in use.
+        // 3. Any signal inside the window means the seat is in use. Without the whole newest report
+        // the state is still certain, but the last activity is only a lower bound -- the missing
+        // part may hold a later one -- so the verdict is DEGRADED, and nothing that reads recency
+        // from it (at-risk, history transitions) treats it as exact (live scan, 2026-10-13).
         if (latest != null && !latest.lastActiveAt!!.isBefore(cutoff)) {
-            return verdict(DormancyState.ACTIVE, latest.signalKey, confidence = Confidence.HIGH)
+            val recency = if (snapshotDate in input.completeDates) Confidence.HIGH else Confidence.DEGRADED
+            return verdict(DormancyState.ACTIVE, latest.signalKey, confidence = recency)
         }
 
         // 4. No data at all about this seat is not evidence of dormancy.

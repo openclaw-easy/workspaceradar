@@ -347,11 +347,13 @@ class DigestFlowTest : ApiTestBase() {
     }
 
     @Test
-    fun `a job the orchestrator finishes as PARTIAL or FAILED never queues`() {
+    fun `a FAILED job never queues, and a PARTIAL one queues like a complete one`() {
         val tenantId = tenantWithFirstScan("status")
         val job = scheduledSecondScan(tenantId)
-        assertThat(enqueuer.afterScan(tenantId, job.copy(status = ScanStatus.PARTIAL))).isFalse()
         assertThat(enqueuer.afterScan(tenantId, job.copy(status = ScanStatus.FAILED))).isFalse()
         assertThat(outboxRows(tenantId)).isEmpty()
+        // Since 2026-10-13 History compares PARTIAL scans, with their gaps kept out of the change.
+        assertThat(enqueuer.afterScan(tenantId, job.copy(status = ScanStatus.PARTIAL))).isTrue()
+        assertThat(outboxRows(tenantId)).hasSize(1)
     }
 }

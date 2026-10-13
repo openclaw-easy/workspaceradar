@@ -5,8 +5,10 @@ import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.google.UsageAvailability
 import com.licencereclaim.google.UsageReport
 import com.licencereclaim.google.UsageReportRow
+import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
@@ -56,11 +58,31 @@ class SharedMailboxApiTest : ApiTestBase() {
         }
     }
 
-    private fun scan(tag: String): Pair<UUID, UUID> {
+    private fun scan(tag: String, with: GoogleWorkspaceClient = client): Pair<UUID, UUID> {
         seedPrices()
         val tenant = tenants.create("C-mailbox-$tag", "mailbox-$tag.test")
-        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, with, FixtureDomain.TODAY)
         return tenant.id to job.id
+    }
+
+    /** [client], with Google flagging every usage report as only partly landed. */
+    private val allPartial = object : GoogleWorkspaceClient by client {
+        override fun usageAvailability(date: LocalDate, parameters: List<String>) =
+            client.usageAvailability(date, parameters).let { if (it == UsageAvailability.NONE) it else UsageAvailability.PARTIAL }
+        override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
+            client.getUserUsageReport(date, parameters).copy(incomplete = true)
+    }
+
+    /** 2026-10-13: a zero on a partly landed report may be data not yet published, so it is not
+     *  evidence that the inbox creates nothing. Activity it shows would still count. */
+    @Test
+    fun `on partly landed reports a role inbox is not suggested, because its zeros prove nothing`() {
+        val (tenantId, jobId) = scan("partial", allPartial)
+        assertThat(jobs.find(tenantId, jobId)!!.status).describedAs("guard").isEqualTo(ScanStatus.PARTIAL)
+
+        val m = mailboxes(tenantId, jobId)
+        assertThat(m["state"].asText()).isEqualTo("READY")
+        assertThat(m["candidates"]).isEmpty()
     }
 
     private fun mailboxes(tenantId: UUID, jobId: UUID): JsonNode = objectMapper.readTree(

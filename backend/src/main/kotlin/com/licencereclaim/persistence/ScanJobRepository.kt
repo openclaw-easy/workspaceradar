@@ -175,18 +175,19 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? order by started_at desc limit ?")
             .params(tenantId, limit).query(::map).list()
 
-    /** COMPLETE scans only, oldest first. The history is built from these alone: nothing is
-     *  inferred from a failed or partial scan (docs/FEATURES.md, Batch 4 feature 2). */
-    fun completed(tenantId: UUID): List<ScanJob> =
-        jdbc.sql("$SELECT where tenant_id = ? and status = ? order by started_at asc")
-            .params(tenantId, ScanStatus.COMPLETE.name).query(::map).list()
+    /** Scans that finished with results (COMPLETE or PARTIAL), oldest first: what the history is
+     *  built from (docs/FEATURES.md, Batch 4 feature 2). Nothing is inferred from a failed scan;
+     *  [com.licencereclaim.history.ChangeEngine] keeps a PARTIAL scan's gaps out of its changes. */
+    fun finishedOldestFirst(tenantId: UUID): List<ScanJob> =
+        jdbc.sql("$SELECT where tenant_id = ? and status in (?, ?) order by started_at asc")
+            .params(tenantId, ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name).query(::map).list()
 
     /**
      * Retention (docs/decisions/2026-09-27-scan-history-retention.md): deletes every scan that
      * started before [olderThan], and with it -- `on delete cascade` -- everything it stored.
      * Global, not per tenant. Always kept, however old:
-     *  - each tenant's two most recent COMPLETE scans, so History and the dashboard never go
-     *    blank for a tenant with monitoring off;
+     *  - each tenant's two most recent finished scans (COMPLETE or PARTIAL), so History and the
+     *    dashboard never go blank for a tenant with monitoring off;
      *  - each tenant's newest scan of any outcome, so a failure is still shown as one;
      *  - any scan still in flight.
      * Returns the number of scans deleted.
@@ -197,7 +198,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
                where j.started_at < ?
                  and j.status not in ('QUEUED', 'ROSTER_READY')
                  and j.id not in (select id from (select id, row_number() over (partition by tenant_id order by started_at desc) as rn
-                                                  from scan_job where status = 'COMPLETE') latest_complete
+                                                  from scan_job where status in ('COMPLETE', 'PARTIAL')) latest_finished
                                   where rn <= 2)
                  and j.id not in (select distinct on (tenant_id) id from scan_job order by tenant_id, started_at desc)""",
         ).param(Timestamp.from(olderThan)).update()

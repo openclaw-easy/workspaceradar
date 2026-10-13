@@ -67,8 +67,8 @@ class HistoryController(
         val priced = released.mapNotNull { it.monthlyMinor }
         val bank = banked.calculate(released, tenant.planType, tenant.renewalDate, calendar.today())
         fun money(minor: Long?) = minor?.let { MoneyDto(it, tenant.currency) }
-        val latestCompleted = h.completed.lastOrNull()
-        val neverUsedLicenceCount = latestCompleted?.let { results.neverUsedSeatIds(tenantId, it.id).size } ?: 0
+        val latestFinished = h.finished.lastOrNull()
+        val neverUsedLicenceCount = latestFinished?.let { results.neverUsedSeatIds(tenantId, it.id).size } ?: 0
         return ResponseEntity.ok(
             HistoryDto(
                 monitoringEnabled = tenant.monitoringEnabled,
@@ -76,7 +76,7 @@ class HistoryController(
                 nextScanDueAfter = recent.firstOrNull()?.startedAt
                     ?.takeIf { tenant.monitoringEnabled }?.let(scheduler::nextDueAfter),
                 scans = recent.map { HistoryScanDto(it.id, it.startedAt!!, it.status, it.trigger, it.thresholdDays) },
-                completedScanCount = h.completed.size,
+                finishedScanCount = h.finished.size,
                 latestChange = h.latestChange?.let { c ->
                     ChangeSetDto(
                         fromJobId = c.from.jobId,
@@ -90,7 +90,7 @@ class HistoryController(
                     )
                 },
                 released = ReleasedSummaryDto(
-                    since = h.completed.firstOrNull()?.startedAt,
+                    since = h.finished.firstOrNull()?.startedAt,
                     count = released.size,
                     monthlyValue = priced.takeIf { it.isNotEmpty() }?.let { MoneyDto(it.sum(), tenant.currency) },
                     unpricedCount = released.size - priced.size,

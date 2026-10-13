@@ -159,9 +159,18 @@ price) at more of the Workspace bill.
   changed since the last scan" (newly dormant, returned to activity, released); and **licences
   released since the first scan**, with their monthly value (History screen).
 - **Rule 9:** "released" is only claimed from our own data: a licence on a dormant seat in one
-  completed scan and absent in the next. Nothing is inferred from a failed or partial scan
+  finished scan and absent in the next. Nothing is inferred from a failed scan
   (`history/ChangeEngine.kt`, pure; UNKNOWN is never a transition; a threshold change suppresses
   dormancy transitions but not releases).
+- **Partial scans** (changed 2026-10-13): History compares COMPLETE and PARTIAL scans alike, because
+  a domain whose Gmail data stayed partial for a week would otherwise never have had one. A
+  dormancy transition needs a HIGH-confidence verdict on both sides (a DEGRADED one rests on
+  missing or partly landed reports). A release needs only the licence list, which a usage-report
+  gap does not touch, plus the earlier scan's dormant verdict. Elsewhere, absence of activity is
+  read only from fully landed data: never-used licences need a scan whose every sampled report
+  landed in full, and the shared-mailbox check counts a zero only on a fully landed date.
+  Retention keeps the two newest finished scans, and a scheduled PARTIAL scan can send the change
+  email.
 - **Scheduling** (`scan/MonitoringScheduler.kt`, hourly sweep): rescans when monitoring is on, a
   credential is stored, the tenant has scanned before, nothing is in flight, and the last scan of
   any outcome started more than `monitoring.interval` (7 days) ago. A failed scan counts as last,

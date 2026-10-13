@@ -3,9 +3,10 @@
  * (docs/FEATURES.md, Batch 4 feature 2). Reads `GET /api/v1/history`; the weekly rescan switch
  * writes `PUT /api/v1/tenant/monitoring`.
  *
- * Rule 9 shapes the copy. "Released" is only ever what two of our own COMPLETE scans show: a
+ * Rule 9 shapes the copy. "Released" is only ever what two of our own finished scans show (complete
+ * or partial; a partial scan's gaps never become a change, see the backend's ChangeEngine): a
  * licence on a dormant seat at one scan and gone at the next. We don't know who removed it or
- * why, and the screen says so rather than taking credit. With fewer than two complete scans
+ * why, and the screen says so rather than taking credit. With fewer than two finished scans
  * there is nothing to compare, which is said plainly, never shown as zero.
  *
  * Rule 8: the only control here turns *our* rescans on or off. Nothing touches the Workspace.
@@ -259,10 +260,10 @@ function DigestSwitch({ history }: { history: HistoryDto }) {
 
 function ReleasedCard({ history }: { history: HistoryDto }) {
   const released = history.released;
-  if (history.completedScanCount < 2) {
+  if (history.finishedScanCount < 2) {
     return (
       <Alert severity="info" variant="outlined">
-        History starts with your second complete scan: that is the first time there is anything to compare.
+        History starts with your second finished scan: that is the first time there is anything to compare.
         {history.monitoringEnabled && " The weekly rescan will take care of it."}
       </Alert>
     );
@@ -300,7 +301,7 @@ function ReleasedCard({ history }: { history: HistoryDto }) {
             <Typography component="p">None yet.</Typography>
           )}
           <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
-            A licence counts as released when it was on a dormant seat at one complete scan and gone at the next. We
+            A licence counts as released when it was on a dormant seat at one scan and gone at the next. We
             don't know who removed it or why.
           </Typography>
         </Grid>

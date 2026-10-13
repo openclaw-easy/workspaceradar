@@ -689,23 +689,31 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             .params(tenantId, jobId).query(Int::class.java).single()
 
     /**
-     * Per seat, which of [keys] were read on any sampled date of [jobId] (first set) and which
-     * showed activity on at least one (second set) -- the shared-mailbox check's evidence.
+     * Per seat, which of [keys] were read on a fully landed sampled date of [jobId] (first set) and
+     * which showed activity on at least one date (second set) -- the shared-mailbox check's
+     * evidence. A key read only on a partly landed date is not "read": its zero may be data not
+     * yet published (live scan, 2026-10-13). Its activity, when it shows some, still counts.
      */
     fun signalPresence(tenantId: UUID, jobId: UUID, keys: Collection<String>): Map<UUID, Pair<Set<String>, Set<String>>> {
         if (keys.isEmpty()) return emptyMap()
         val rows = jdbc.sql(
-            """select seat_id, signal_key, bool_or(last_active_at is not null) as active
-               from seat_activity
-               where tenant_id = ? and scan_job_id = ? and signal_key in (${keys.joinToString(",") { "?" }})
-               group by seat_id, signal_key""",
+            """select a.seat_id, a.signal_key, bool_or(a.last_active_at is not null) as active,
+                      bool_or(not (a.report_date = any(coalesce(j.partial_dates, '{}'::date[])))) as read_complete
+               from seat_activity a
+               join scan_job j on j.id = a.scan_job_id and j.tenant_id = a.tenant_id
+               where a.tenant_id = ? and a.scan_job_id = ? and a.signal_key in (${keys.joinToString(",") { "?" }})
+               group by a.seat_id, a.signal_key""",
         ).params(listOf<Any>(tenantId, jobId) + keys)
-            .query { rs, _ -> Triple(rs.getObject("seat_id", UUID::class.java), rs.getString("signal_key"), rs.getBoolean("active")) }
+            .query { rs, _ ->
+                PresenceRow(rs.getObject("seat_id", UUID::class.java), rs.getString("signal_key"), rs.getBoolean("active"), rs.getBoolean("read_complete"))
+            }
             .list()
-        return rows.groupBy { it.first }.mapValues { (_, rs) ->
-            rs.map { it.second }.toSet() to rs.filter { it.third }.map { it.second }.toSet()
+        return rows.groupBy { it.seatId }.mapValues { (_, rs) ->
+            rs.filter { it.readComplete }.map { it.key }.toSet() to rs.filter { it.active }.map { it.key }.toSet()
         }
     }
+
+    private data class PresenceRow(val seatId: UUID, val key: String, val active: Boolean, val readComplete: Boolean)
 
     private fun skuIdsByJob(tenantId: UUID, jobId: UUID): Map<UUID, List<String>> =
         jdbc.sql(
@@ -764,6 +772,15 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                  and ($LAST_LOGIN_AT is null
                       or $LAST_LOGIN_AT < (j.usage_snapshot_date - make_interval(days => dv.threshold_days))))"""
 
+        /**
+         * Over alias j: every date the scan sampled was fetched, and none only partly landed (live
+         * scan, 2026-10-13). Exactly the scans that finish COMPLETE, read from the stored dates so it
+         * holds while the job is still being finished. A job from before the dates were stored
+         * (null) does not qualify: under-claim rather than guess.
+         */
+        private const val EVIDENCE_COMPLETE = """(j.sampled_dates is not null and j.fetched_dates @> j.sampled_dates
+                 and coalesce(cardinality(j.partial_dates), 0) = 0)"""
+
         /** SQL twin of [com.licencereclaim.insight.AtRiskProjector]; agreement is tested in SeatApiTest. */
         const val AT_RISK = """(dv.state = 'ACTIVE' and dv.confidence = 'HIGH'
                  and dv.last_activity_at is not null and j.usage_snapshot_date is not null
@@ -775,10 +792,13 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         const val AT_RISK_BY = """($AT_RISK
                  and (dv.last_activity_at at time zone 'UTC')::date + dv.threshold_days <= ?)"""
 
-        /** The seat half of never-used (AI insights spec §2.3), over alias dv. ACTIVE only: a
+        /** The seat half of never-used (AI insights spec §2.3), over aliases dv and j. ACTIVE only: a
          *  DORMANT seat is already counted as dormant, and would otherwise be counted twice.
-         *  Mail received is not use (2026-10-10 audit), so a passive signal row does not clear it. */
+         *  Mail received is not use (2026-10-10 audit), so a passive signal row does not clear it.
+         *  "No activity at all" is only evidence when every sampled report was fetched and fully
+         *  landed ([EVIDENCE_COMPLETE]): on a partial one it may be activity not yet published. */
         const val NEVER_USED_SEAT = """(dv.state = 'ACTIVE' and not dv.suspended and dv.last_activity_at is null
+                 and $EVIDENCE_COMPLETE
                  and not exists (select 1 from seat_activity a
                                  where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null
                                    and a.signal_key <> 'gmail:num_emails_received'))"""

@@ -73,7 +73,7 @@ class ReportFactsLoader(
             lastLoginMisleadingCount = reading.lastLoginMisleadingCount,
             seats = seats,
             banked = bank,
-            bankedSince = h.completed.firstOrNull()?.startedAt?.atZone(calendar.zone)?.toLocalDate(),
+            bankedSince = h.finished.firstOrNull()?.startedAt?.atZone(calendar.zone)?.toLocalDate(),
             unassigned = licences.unassigned(tenant),
             editionFit = editions.assess(tenant, job.id)?.second,
             sharedMailboxes = mailboxes.find(tenant, job.id),

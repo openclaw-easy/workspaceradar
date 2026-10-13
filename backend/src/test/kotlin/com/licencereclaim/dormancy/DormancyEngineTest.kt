@@ -41,12 +41,26 @@ class DormancyEngineTest {
 
     private val idleSince200 = listOf(ActivitySignal("accounts:last_login_time", snapshot, at(snapshot.minusDays(200))))
 
+    /** Active for certain, but its last activity is a lower bound: the missing part may hold a later one. */
     @Test
-    fun `on a partly landed snapshot, activity it does show still makes the seat active at full confidence`() {
+    fun `on a partly landed snapshot, activity it does show makes the seat active, at degraded confidence`() {
         val verdict = engine.judge(
             input(
                 signals = listOf(ActivitySignal("chat:num_28day_conversations_read", snapshot, at(snapshot.minusDays(27)))),
                 complete = sampled - snapshot,
+            ),
+            snapshot, threshold,
+        )
+        assertThat(verdict.state).isEqualTo(DormancyState.ACTIVE)
+        assertThat(verdict.confidence).isEqualTo(Confidence.DEGRADED)
+    }
+
+    @Test
+    fun `activity on a fully landed snapshot stays full confidence, even when an older date was partial`() {
+        val verdict = engine.judge(
+            input(
+                signals = listOf(ActivitySignal("chat:num_28day_conversations_read", snapshot, at(snapshot.minusDays(27)))),
+                complete = sampled - snapshot.minusDays(60),
             ),
             snapshot, threshold,
         )

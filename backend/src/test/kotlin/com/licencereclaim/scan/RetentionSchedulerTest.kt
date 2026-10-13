@@ -84,7 +84,7 @@ class RetentionSchedulerTest(
     private fun rowsFor(table: String, jobId: UUID): Int =
         jdbc.sql("select count(*) from $table where scan_job_id = ?").param(jobId).query(Int::class.java).single()
 
-    private fun completedIds(tenantId: UUID) = jobs.completed(tenantId).map { it.id }
+    private fun finishedIds(tenantId: UUID) = jobs.finishedOldestFirst(tenantId).map { it.id }
 
     @Test
     fun `pruneExpiredEvidence removes rows past 30 days and leaves newer rows untouched`() {
@@ -129,7 +129,7 @@ class RetentionSchedulerTest(
         assertThat(jobs.find(tenant, old)).isNull()
         assertThat(tables.associateWith { rowsFor(it, old) }.filterValues { it > 0 })
             .describedAs("rows left behind by the pruned scan").isEmpty()
-        assertThat(completedIds(tenant)).containsExactly(middle, newest)
+        assertThat(finishedIds(tenant)).containsExactly(middle, newest)
         assertThat(rowsFor("dormancy_verdict", newest)).isPositive()
     }
 
@@ -143,7 +143,22 @@ class RetentionSchedulerTest(
 
         scheduler.pruneExpiredHistory()
 
-        assertThat(completedIds(tenant)).containsExactly(second, latest)
+        assertThat(finishedIds(tenant)).containsExactly(second, latest)
+    }
+
+    /** Since 2026-10-13 History compares PARTIAL scans too, so they count as the two kept. */
+    @Test
+    fun `the two most recent finished scans are kept even when they are partial`() {
+        val tenant = connectedTenant("keep-partial")
+        val complete = scan(tenant, daysAgo = 500)
+        val partialA = scan(tenant, daysAgo = 450)
+        val partialB = scan(tenant, daysAgo = 400)
+        jdbc.sql("update scan_job set status = 'PARTIAL' where id in (?, ?)").params(partialA, partialB).update()
+
+        scheduler.pruneExpiredHistory()
+
+        assertThat(jobs.find(tenant, complete)).describedAs("older than both kept scans").isNull()
+        assertThat(finishedIds(tenant)).containsExactly(partialA, partialB)
     }
 
     @Test
@@ -161,7 +176,7 @@ class RetentionSchedulerTest(
 
         assertThat(jobs.find(tenant, failed)?.status).isEqualTo(ScanStatus.FAILED)
         assertThat(jobs.find(tenant, inFlight)).isNotNull()
-        assertThat(completedIds(tenant)).containsExactly(a, b)
+        assertThat(finishedIds(tenant)).containsExactly(a, b)
     }
 
     @Test

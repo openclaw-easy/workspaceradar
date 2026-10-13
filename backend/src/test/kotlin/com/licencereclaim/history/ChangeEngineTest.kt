@@ -25,6 +25,7 @@ class ChangeEngineTest {
         costs: Map<Pair<UUID, String>, LineCost> = emptyMap(),
         threshold: Int = 90,
         archived: Set<UUID>? = emptySet(),
+        degraded: Set<UUID> = emptySet(),
     ) = ScanSnapshot(
         jobId = UUID.nameUUIDFromBytes("job-$day".toByteArray()),
         startedAt = Instant.parse("2026-09-01T00:00:00Z").plusSeconds(86_400L * day),
@@ -33,7 +34,31 @@ class ChangeEngineTest {
         skusBySeat = skus,
         costBySeatSku = costs,
         archivedSeats = archived,
+        degradedSeats = degraded,
     )
+
+    // ---- Partial scans (2026-10-13): a degraded verdict is never half of a transition ----
+
+    @Test
+    fun `a seat judged on incomplete evidence on either side makes no dormancy transition`() {
+        val skus = mapOf(a to setOf("s"), b to setOf("s"), c to setOf("s"))
+        val first = snap(0, mapOf(a to ACTIVE, b to ACTIVE, c to DORMANT), skus, degraded = setOf(b))
+        val second = snap(7, mapOf(a to DORMANT, b to DORMANT, c to ACTIVE), skus, degraded = setOf(c))
+
+        val change = engine.compare(first, second)
+
+        assertThat(change.becameDormant).describedAs("b was degraded at the first scan").containsExactly(a)
+        assertThat(change.returnedToActivity).describedAs("c was degraded at the second scan").isEmpty()
+    }
+
+    @Test
+    fun `a release does not depend on confidence, since the licence list is a fact either way`() {
+        val first = snap(0, mapOf(a to DORMANT), mapOf(a to setOf("sku-std")),
+            mapOf((a to "sku-std") to LineCost(1380, PriceProvenance.LIST_PRICE_ESTIMATE)), degraded = setOf(a))
+        val second = snap(7, mapOf(a to ACTIVE), mapOf(a to emptySet()), degraded = setOf(a))
+
+        assertThat(engine.compare(first, second).released.map { it.seatId to it.monthlyMinor }).containsExactly(a to 1380L)
+    }
 
     @Test
     fun `a dormant seat that was archived is not a release -- its licence became an Archived User licence`() {

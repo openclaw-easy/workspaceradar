@@ -5,7 +5,7 @@ import com.licencereclaim.pricing.PriceProvenance
 import java.time.Instant
 import java.util.UUID
 
-/** What one COMPLETE scan found, reduced to what the history compares. */
+/** What one finished scan (COMPLETE or PARTIAL) found, reduced to what the history compares. */
 data class ScanSnapshot(
     val jobId: UUID,
     val startedAt: Instant,
@@ -16,6 +16,8 @@ data class ScanSnapshot(
     val costBySeatSku: Map<Pair<UUID, String>, LineCost>,
     /** Seats archived at this scan; null when the scan did not record who was (no hygiene facts). */
     val archivedSeats: Set<UUID>? = emptySet(),
+    /** Seats whose verdict at this scan was DEGRADED: judged on missing or partly landed reports. */
+    val degradedSeats: Set<UUID> = emptySet(),
 )
 
 data class LineCost(val monthlyMinor: Long?, val provenance: PriceProvenance)
@@ -48,9 +50,16 @@ data class ChangeSet(
 )
 
 /**
- * Pure: compares COMPLETE scans (docs/FEATURES.md, Batch 4 feature 2). Rule 9 applies. Every
- * change is read off two scans we ran ourselves. An UNKNOWN verdict on either side is never a
- * transition, and a seat missing from a scan is not a transition either.
+ * Pure: compares finished scans, COMPLETE or PARTIAL (docs/FEATURES.md, Batch 4 feature 2). Rule 9
+ * applies. Every change is read off two scans we ran ourselves. An UNKNOWN verdict on either side
+ * is never a transition, and a seat missing from a scan is not a transition either.
+ *
+ * PARTIAL scans count since 2026-10-13, when a domain whose Gmail data stayed partial for a week
+ * would otherwise never have had a history. What keeps that honest:
+ *  - a dormancy transition needs a HIGH-confidence verdict on both sides: a DEGRADED one rests on
+ *    missing or partly landed reports, and a change it shows may be the gap, not the person;
+ *  - a release rests on the licence list, which a usage-report gap does not touch, and on the
+ *    earlier scan's dormant verdict, which is what the admin was shown and acted on.
  */
 class ChangeEngine {
 
@@ -62,8 +71,11 @@ class ChangeEngine {
             if (thresholdChanged) {
                 emptyList()
             } else {
-                from.stateBySeat.filter { (seat, state) -> state == fromState && to.stateBySeat[seat] == toState }
-                    .keys.sorted()
+                from.stateBySeat
+                    .filter { (seat, state) -> state == fromState && to.stateBySeat[seat] == toState }
+                    .keys
+                    .filter { it !in from.degradedSeats && it !in to.degradedSeats }
+                    .sorted()
             }
 
         val released = from.skusBySeat
@@ -105,15 +117,15 @@ class ChangeEngine {
     }
 
     /**
-     * Every licence released across consecutive pairs of [completedOldestFirst] that is still
+     * Every licence released across consecutive pairs of [finishedOldestFirst] that is still
      * released as of the newest scan. A licence the seat holds again in a later scan is no
      * longer a saving, and one released twice (released, reassigned, released again) is one
      * saving, counted at its latest release. Fewer than two scans means there is nothing to
      * compare, which is an empty list, not a zero claim.
      */
-    fun releasedSinceFirst(completedOldestFirst: List<ScanSnapshot>): List<ReleasedLicence> {
+    fun releasedSinceFirst(finishedOldestFirst: List<ScanSnapshot>): List<ReleasedLicence> {
         val standing = LinkedHashMap<Pair<UUID, String>, ReleasedLicence>()
-        completedOldestFirst.zipWithNext { a, b ->
+        finishedOldestFirst.zipWithNext { a, b ->
             b.skusBySeat.forEach { (seat, skus) -> skus.forEach { standing.remove(seat to it) } }
             compare(a, b).released.forEach { standing[it.seatId to it.skuId] = it }
         }

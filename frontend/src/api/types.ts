@@ -518,11 +518,12 @@ export interface HistoryDto {
   intervalDays: number;
   nextScanDueAfter: string | null;
   scans: HistoryScanDto[];
-  completedScanCount: number;
+  /** Scans that finished with results, complete or partial: what the history compares. */
+  finishedScanCount: number;
   latestChange: ChangeSetDto | null;
   released: ReleasedSummaryDto;
   /** Seats whose licence has gone unused since it was first seen (AI insights spec §2.3), from
-   *  the latest COMPLETE scan; 0 when there is none yet. */
+   *  the latest finished scan; 0 when there is none yet. */
   neverUsedLicenceCount: number;
   /** Whether the server can send change emails at all; the switch is hidden when it can't. */
   digestAvailable: boolean;

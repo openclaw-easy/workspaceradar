@@ -963,7 +963,7 @@ describe("App", () => {
       "/api/v1/history": () =>
         jsonResponse(200, {
           monitoringEnabled: true, intervalDays: 7, nextScanDueAfter: null, scans: [],
-          completedScanCount: 0, latestChange: null,
+          finishedScanCount: 0, latestChange: null,
           released: { since: null, count: 0, monthlyValue: null, unpricedCount: 0, items: [] },
         }),
       "/api/v1/scans/job-1": () =>
@@ -988,7 +988,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: /^history$/i }));
 
     expect(await screen.findByRole("heading", { name: /what changed/i, level: 1 })).toBeVisible();
-    expect(await screen.findByText(/history starts with your second complete scan/i)).toBeVisible();
+    expect(await screen.findByText(/history starts with your second finished scan/i)).toBeVisible();
     expect(screen.getByRole("button", { name: /^history$/i })).toHaveAttribute("aria-current", "page");
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/v1/history");

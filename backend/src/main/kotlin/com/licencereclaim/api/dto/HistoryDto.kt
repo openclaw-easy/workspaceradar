@@ -45,7 +45,7 @@ data class ChangeSetDto(
 )
 
 data class ReleasedSummaryDto(
-    /** Start of the oldest kept COMPLETE scan: "since" in "released since …". Scans are kept 12
+    /** Start of the oldest kept finished scan: "since" in "released since …". Scans are kept 12
      *  months (RetentionScheduler), so this is not always when the domain connected. Null before any. */
     val since: Instant?,
     val count: Int,
@@ -84,12 +84,13 @@ data class HistoryDto(
     /** When the weekly sweep will next rescan; null when monitoring is off or nothing has run. */
     val nextScanDueAfter: Instant?,
     val scans: List<HistoryScanDto>,
-    val completedScanCount: Int,
-    /** Between the two most recent COMPLETE scans; null with fewer than two. */
+    /** Scans that finished with results, COMPLETE or PARTIAL: what the history compares. */
+    val finishedScanCount: Int,
+    /** Between the two most recent finished scans; null with fewer than two. */
     val latestChange: ChangeSetDto?,
     val released: ReleasedSummaryDto,
     /** Seats whose licence has gone unused since it was first seen (AI insights spec §2.3),
-     *  from the latest COMPLETE scan; 0 when there is none yet. See
+     *  from the latest finished scan; 0 when there is none yet. See
      *  [com.licencereclaim.persistence.ScanResultRepository.neverUsedSeatIds]. */
     val neverUsedLicenceCount: Int = 0,
     /** Whether change emails can be sent at all (`digest.enabled`); the switch is hidden when not. */

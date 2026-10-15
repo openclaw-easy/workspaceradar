@@ -107,7 +107,8 @@ class GuidesApiTest : ApiTestBase() {
 
     @Test
     fun `the guides link to each other and to the home page, and every page's nav reaches them`() {
-        assertThat(page("/google-workspace-pricing")).contains("href=\"/unused-google-workspace-licenses\"", "href=\"/\"")
+        assertThat(page("/google-workspace-pricing"))
+            .contains("href=\"/unused-google-workspace-licenses\"", "href=\"/google-workspace-license-management\"", "href=\"/\"")
         assertThat(page("/unused-google-workspace-licenses")).contains("href=\"/google-workspace-pricing\"", "href=\"/google-workspace-license-management\"")
         assertThat(page("/de/google-workspace-preise")).contains("href=\"/de/google-workspace-lizenzmanagement\"")
         assertThat(page("/de/google-workspace-lizenzmanagement"))
@@ -121,7 +122,12 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(page("/google-workspace-license-management"))
             .contains("href=\"/unused-google-workspace-licenses\"", "href=\"/google-workspace-pricing\"")
         assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString)
-            .contains("href=\"/google-workspace-pricing\"", "href=\"/unused-google-workspace-licenses\"")
+            .contains(
+                "href=\"/google-workspace-pricing\"",
+                "href=\"/unused-google-workspace-licenses\"",
+                "href=\"/google-workspace-license-management\"",
+                "href=\"/microsoft-365-license-optimization\"",
+            )
     }
 
     @Test

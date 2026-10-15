@@ -3,7 +3,7 @@ path: /google-workspace-pricing
 lang: en-GB
 title: Google Workspace pricing in euros: cost per user, plans and calculator
 description: What Google Workspace costs per user in euros: Business Starter, Standard and Plus on the annual and Flexible plans, what each includes, and a calculator for your team.
-updated: 2026-10-13
+updated: 2026-10-15
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
 alternate-x-default: /google-workspace-pricing
@@ -86,6 +86,9 @@ and do nothing:
    don't need its meeting features, the step down saves on every user.
 5. **Time it.** On Flexible, every removal counts from the next bill. On an annual plan, decide
    before the renewal date and renew with fewer licenses.
+
+Where each of these is done in the Admin console is in
+[Google Workspace license management](/google-workspace-license-management).
 
 {{CTA}}
 

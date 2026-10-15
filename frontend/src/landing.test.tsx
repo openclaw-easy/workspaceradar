@@ -77,6 +77,7 @@ describe("the static landing copy in index.html", () => {
       ["/privacy", "Privacy policy"],
       ["/terms", "Terms of service"],
       ["/support", "Support"],
+      ["/dpa", "Data processing agreement"],
       ["/impressum", "Impressum"],
       ["/contact", "Contact"],
     ]);

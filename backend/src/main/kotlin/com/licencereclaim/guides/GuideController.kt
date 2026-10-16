@@ -3,11 +3,13 @@ package com.licencereclaim.guides
 import com.licencereclaim.legal.PublicPage
 import org.springframework.core.io.ClassPathResource
 import org.springframework.http.CacheControl
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.net.URI
 import java.time.Duration
 
 /**
@@ -55,6 +57,11 @@ class GuideController {
 
     @GetMapping(MICROSOFT_365, produces = [MediaType.TEXT_HTML_VALUE])
     fun microsoft365() = serve(MICROSOFT_365, emptyMap())
+
+    /** `/de` has no page of its own; a visitor who trims a German URL to its prefix lands on the German pricing guide. */
+    @GetMapping("/de", "/de/")
+    fun germanIndex(): ResponseEntity<Void> =
+        ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY).location(URI.create(PRICING_DE)).build()
 
     private fun serve(path: String, params: Map<String, String>): ResponseEntity<String> {
         val guide = guides.getValue(path)

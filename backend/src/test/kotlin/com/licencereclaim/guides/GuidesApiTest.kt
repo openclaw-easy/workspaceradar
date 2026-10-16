@@ -130,6 +130,17 @@ class GuidesApiTest : ApiTestBase() {
             )
     }
 
+    /** `/de` and `/de/` were 404s (audit 2026-10-16): a German URL trimmed to its prefix lands on the German pricing guide. */
+    @Test
+    fun `the bare German prefix redirects to the German pricing guide`() {
+        for (path in listOf("/de", "/de/")) {
+            mockMvc.get(path).andExpect {
+                status { isEqualTo(301) }
+                header { string("Location", "/de/google-workspace-preise") }
+            }
+        }
+    }
+
     @Test
     fun `every guide is in the sitemap and in llms txt`() {
         val publicDir = File("../frontend/public")

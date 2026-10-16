@@ -48,6 +48,17 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(ld.has("offers") || ld.has("aggregateRating")).isFalse()
     }
 
+    /** A guide is an article to a social card, with the dates its structured data states. */
+    @Test
+    fun `a guide's share card says article, with its published and modified dates`() {
+        val head = page("/google-workspace-pricing").substringBefore("</head>")
+
+        assertThat(head).contains("<meta property=\"og:type\" content=\"article\"/>")
+        assertThat(head).containsPattern("<meta property=\"article:published_time\" content=\"\\d{4}-\\d{2}-\\d{2}\"/>")
+        assertThat(head).containsPattern("<meta property=\"article:modified_time\" content=\"\\d{4}-\\d{2}-\\d{2}\"/>")
+        assertThat(head).doesNotContain("og:type\" content=\"website")
+    }
+
     @Test
     fun `the English and German guides name each other as language versions`() {
         listOf("/google-workspace-pricing", "/de/google-workspace-preise").forEach { path ->

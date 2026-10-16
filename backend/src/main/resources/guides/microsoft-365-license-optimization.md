@@ -4,6 +4,7 @@ lang: en-GB
 title: Microsoft 365 license optimization: find inactive users and unused licenses
 description: Find Microsoft 365 licenses nobody uses: the Active users report, last sign-in in Entra ID, shared mailboxes, and when removing a license actually lowers the bill.
 updated: 2026-10-13
+published: 2026-10-13
 ---
 
 # Microsoft 365 license optimization

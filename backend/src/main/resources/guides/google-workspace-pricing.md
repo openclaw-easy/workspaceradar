@@ -4,6 +4,7 @@ lang: en-GB
 title: Google Workspace pricing in euros: cost per user, plans and calculator
 description: What Google Workspace costs per user in euros: Business Starter, Standard and Plus on the annual and Flexible plans, what each includes, and a calculator for your team.
 updated: 2026-10-15
+published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
 alternate-x-default: /google-workspace-pricing

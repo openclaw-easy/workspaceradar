@@ -77,6 +77,8 @@ class GuideController {
             lang = guide.locale.lang,
             alternates = guide.alternates,
             head = guide.jsonLd(),
+            published = guide.published,
+            updated = guide.updated,
         )
         return ResponseEntity.ok()
             .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic())

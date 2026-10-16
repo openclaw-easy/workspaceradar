@@ -4,6 +4,7 @@ lang: de
 title: Google Workspace Lizenzmanagement: Lizenzen zuweisen, entfernen und Kosten senken
 description: Wie Google Workspace Lizenzen funktionieren, wo Sie sie in der Admin-Konsole zuweisen und entfernen, was die automatische Lizenzzuweisung bewirkt und wie Sie Lizenzen reduzieren.
 updated: 2026-10-13
+published: 2026-10-13
 alternate-en: /google-workspace-license-management
 alternate-de: /de/google-workspace-lizenzmanagement
 alternate-x-default: /google-workspace-license-management

@@ -4,6 +4,7 @@ lang: de
 title: Google Workspace Preise: Kosten pro Nutzer, Tarife und Rechner
 description: Was Google Workspace pro Nutzer kostet: Business Starter, Standard und Plus im Jahresvertrag und im flexiblen Tarif, was enthalten ist, und ein Kostenrechner für Ihr Team.
 updated: 2026-10-13
+published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
 alternate-x-default: /google-workspace-pricing

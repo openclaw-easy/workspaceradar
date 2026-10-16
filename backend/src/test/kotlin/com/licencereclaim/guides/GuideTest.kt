@@ -15,7 +15,8 @@ class GuideTest {
         |lang: $lang
         |title: A guide
         |description: What it says.
-        |updated: 2026-10-13
+        |updated: 2026-10-15
+        |published: 2026-10-13
         |---
         |
         |# The headline
@@ -70,6 +71,8 @@ class GuideTest {
         assertThatThrownBy { Guide.render("g", source("x").replace("description: What it says.\n", ""), prices) }
             .hasMessageContaining("description")
         assertThatThrownBy { Guide.render("g", source("x", lang = "fr"), prices) }.hasMessageContaining("lang")
+        assertThatThrownBy { Guide.render("g", source("x").replace("published: 2026-10-13\n", ""), prices) }
+            .hasMessageContaining("published")
     }
 
     @Test
@@ -88,7 +91,7 @@ class GuideTest {
 
         assertThat(ld).startsWith("<script type=\"application/ld+json\">").endsWith("</script>")
         assertThat(ld.removePrefix("<script type=\"application/ld+json\">").removeSuffix("</script>")).doesNotContain("</")
-        assertThat(ld).contains("\"@type\":\"Article\"", "\"inLanguage\":\"en-GB\"", "\"dateModified\":\"2026-10-13\"")
+        assertThat(ld).contains("\"@type\":\"Article\"", "\"inLanguage\":\"en-GB\"", "\"dateModified\":\"2026-10-15\"")
     }
 
     @Test

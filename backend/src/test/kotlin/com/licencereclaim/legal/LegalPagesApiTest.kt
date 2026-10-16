@@ -148,4 +148,38 @@ class LegalPagesApiTest : ApiTestBase() {
 
         assertThat(body).contains("§ 5 DDG")
     }
+
+    /**
+     * The name uses the word "Workspace", so every public page says whose product it is not; until
+     * 2026-10-16 only the home page did. The English line is the frontend's own constant, read from
+     * its source, so the two copies cannot drift apart.
+     */
+    @Test
+    fun `every public page ends with the not-affiliated note in its own language, word for word with the app`() {
+        val copy = java.io.File("../frontend/src/lib/copy.ts").readText()
+        val fromApp = Regex("NOT_AFFILIATED_NOTE =\\s*\"([^\"]+)\"").find(copy)!!.groupValues[1]
+        assertThat(PublicPage.NOT_AFFILIATED_EN).isEqualTo(fromApp)
+
+        for (path in listOf("/privacy", "/terms", "/support", "/dpa", "/contact", "/google-workspace-pricing")) {
+            val body = mockMvc.get(path).andReturn().response.contentAsString
+            assertThat(body.substringAfter("</main>")).describedAs(path).contains("<footer>", PublicPage.NOT_AFFILIATED_EN)
+        }
+        for (path in listOf("/impressum", "/de/google-workspace-preise")) {
+            assertThat(mockMvc.get(path).andReturn().response.contentAsString.substringAfter("</main>")).describedAs(path)
+                .contains("<footer>", PublicPage.NOT_AFFILIATED_DE).doesNotContain(PublicPage.NOT_AFFILIATED_EN)
+        }
+    }
+
+    @Test
+    fun `every public page carries a share card with the image's size`() {
+        for (path in listOf("/privacy", "/impressum", "/contact")) {
+            val head = mockMvc.get(path).andReturn().response.contentAsString.substringBefore("</head>")
+            assertThat(head).describedAs(path).contains(
+                "<meta name=\"twitter:card\" content=\"summary_large_image\"/>",
+                "<meta property=\"og:image:width\" content=\"1200\"/>",
+                "<meta property=\"og:image:height\" content=\"630\"/>",
+                "<meta property=\"og:type\" content=\"website\"/>",
+            )
+        }
+    }
 }

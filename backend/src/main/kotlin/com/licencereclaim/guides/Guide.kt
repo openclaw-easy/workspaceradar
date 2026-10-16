@@ -12,6 +12,8 @@ import java.time.LocalDate
  * One guide, rendered once at startup from its markdown file in `resources/guides`.
  *
  * The file starts with a front-matter block (`key: value` lines between `---`), then markdown.
+ * `published` is the day the guide first went live and `updated` the day its text last changed;
+ * both are shown on the page and reported in its structured data and the sitemap.
  * Raw HTML in the markdown is shown as text and javascript:/data: links are dropped, as on the
  * legal pages. Figures are never typed into the prose: placeholders are filled from [GuidePrices],
  * so the guides and the product can't disagree on a price.
@@ -29,6 +31,7 @@ class Guide private constructor(
     val title: String,
     val description: String,
     val updated: LocalDate,
+    val published: LocalDate,
     val alternates: Map<String, String>,
     val headline: String,
     private val html: String,
@@ -70,7 +73,7 @@ class Guide private constructor(
         private val HEADLINE = Regex("^# (.+)$", RegexOption.MULTILINE)
         private val INLINE = Regex("""\{\{(PRICE|SAVING):([a-z]+)(?::([a-z]+))?}}""")
         private val ANY_PLACEHOLDER = Regex("""\{\{[^}]*}}""")
-        private val REQUIRED = listOf("path", "lang", "title", "description", "updated")
+        private val REQUIRED = listOf("path", "lang", "title", "description", "updated", "published")
 
         private val extensions = listOf(TablesExtension.create())
         private val parser = Parser.builder().extensions(extensions).build()
@@ -107,6 +110,7 @@ class Guide private constructor(
                 title = meta.getValue("title"),
                 description = meta.getValue("description"),
                 updated = LocalDate.parse(meta.getValue("updated")),
+                published = LocalDate.parse(meta.getValue("published")),
                 alternates = alternates,
                 headline = headline,
                 html = html,

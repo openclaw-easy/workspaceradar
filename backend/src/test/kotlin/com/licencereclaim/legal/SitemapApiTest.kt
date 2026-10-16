@@ -1,0 +1,45 @@
+package com.licencereclaim.legal
+
+import com.licencereclaim.api.ApiTestBase
+import com.licencereclaim.guides.GuideController
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.get
+
+/**
+ * The sitemap is generated from the pages' own dates (audit 2026-10-16, C8: the hand-kept XML was
+ * wrong on six of fourteen URLs after eleven days, and Google drops `lastmod` for the whole file
+ * once it finds it unreliable).
+ */
+class SitemapApiTest : ApiTestBase() {
+
+    @Autowired private lateinit var guides: GuideController
+
+    private fun sitemap(): String = mockMvc.get("/sitemap.xml").andExpect {
+        status { isOk() }
+        content { contentTypeCompatibleWith(MediaType.APPLICATION_XML) }
+    }.andReturn().response.contentAsString
+
+    @Test
+    fun `lists every public page once, each with the date its source last changed`() {
+        val xml = sitemap()
+        val locs = Regex("<loc>([^<]+)</loc>").findAll(xml).map { it.groupValues[1] }.toList()
+
+        assertThat(locs).doesNotHaveDuplicates().hasSize(14)
+        assertThat(locs).contains("https://workspaceradar.com/", "https://workspaceradar.com/privacy", "https://workspaceradar.com/impressum", "https://workspaceradar.com/contact")
+        GuideController.PATHS.forEach { assertThat(locs).contains("https://workspaceradar.com$it") }
+        assertThat(Regex("<lastmod>([^<]+)</lastmod>").findAll(xml).count()).isEqualTo(14)
+        Regex("<lastmod>([^<]+)</lastmod>").findAll(xml).forEach { assertThat(it.groupValues[1]).matches("""\d{4}-\d{2}-\d{2}""") }
+        assertThat(xml).doesNotContain("changefreq", "priority", "/api/", "/oauth2/", "/digest/")
+    }
+
+    @Test
+    fun `a guide's lastmod is the updated date in its own front matter`() {
+        val xml = sitemap()
+        guides.all.forEach { guide ->
+            assertThat(xml).describedAs(guide.path).contains("<loc>https://workspaceradar.com${guide.path}</loc><lastmod>${guide.updated}</lastmod>")
+        }
+    }
+}

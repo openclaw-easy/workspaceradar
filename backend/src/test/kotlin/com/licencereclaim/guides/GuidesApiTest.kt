@@ -143,9 +143,8 @@ class GuidesApiTest : ApiTestBase() {
 
     @Test
     fun `every guide is in the sitemap and in llms txt`() {
-        val publicDir = File("../frontend/public")
-        val sitemap = File(publicDir, "sitemap.xml").readText()
-        val llms = File(publicDir, "llms.txt").readText()
+        val sitemap = mockMvc.get("/sitemap.xml").andExpect { status { isOk() } }.andReturn().response.contentAsString
+        val llms = File("../frontend/public/llms.txt").readText()
 
         GuideController.PATHS.forEach { path ->
             assertThat(sitemap).contains("<loc>https://workspaceradar.com$path</loc>")

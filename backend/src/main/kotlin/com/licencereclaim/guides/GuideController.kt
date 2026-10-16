@@ -30,6 +30,9 @@ class GuideController {
         guide.path to guide
     }
 
+    /** Every guide, for the pages that list them (the sitemap, llms-full.txt). */
+    val all: Collection<Guide> get() = guides.values
+
     init {
         require(guides.keys == PATHS) { "the guides' paths ${guides.keys} must be exactly the mapped routes $PATHS" }
         guides.values.forEach { guide ->

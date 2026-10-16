@@ -55,7 +55,7 @@ $body</main>
 </body></html>"""
     }
 
-    /** The one public origin, as in frontend/public/sitemap.xml and index.html's canonical link. */
+    /** The one public origin, as in the generated sitemap (SitemapController) and index.html's canonical link. */
     const val SITE = "https://workspaceradar.com"
 
     /** The favicon set every page links (frontend/public), so a legal page's tab shows the mark too. */

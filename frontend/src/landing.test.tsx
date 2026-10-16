@@ -115,13 +115,19 @@ describe("the static landing copy in index.html", () => {
     expect(staticLanding().querySelector("form, input, textarea, select")).toBeNull();
   });
 
-  it("is hidden before first paint once JavaScript runs, so a signed-in admin never sees it flash", () => {
+  it("is hidden before first paint only for a signed-in browser, which the server's marker cookie names", () => {
     const doc = parsed();
     const headScripts = [...doc.head.querySelectorAll("script:not([type])")].map((s) => s.textContent ?? "");
     const headStyles = [...doc.head.querySelectorAll("style")].map((s) => s.textContent ?? "");
 
-    expect(headScripts.some((t) => t.includes('classList.add("js")'))).toBe(true);
-    expect(headStyles.some((t) => /\.js\s+\.static-landing\s*\{\s*display:\s*none/.test(t))).toBe(true);
+    // A signed-out visitor paints this copy at once (React then renders the same text); a signed-in
+    // admin, marked by `wr_app=1` (SecurityHeadersFilter), never sees it flash before the dashboard.
+    const gate = headScripts.find((t) => t.includes('classList.add("app")'));
+    expect(gate).toBeDefined();
+    expect(gate).toContain("wr_app=1");
+    expect(gate).toContain("document.cookie");
+    expect(headScripts.some((t) => t.includes('classList.add("js")'))).toBe(false);
+    expect(headStyles.some((t) => /\.app\s+\.static-landing\s*\{\s*display:\s*none/.test(t))).toBe(true);
   });
 });
 

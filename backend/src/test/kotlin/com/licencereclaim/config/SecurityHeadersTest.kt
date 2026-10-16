@@ -121,4 +121,21 @@ class SecurityHeadersTest : ApiTestBase() {
         assertThat(headersOf("/contact").contentType).contains("charset=UTF-8")
         assertThat(headersOf("/privacy").contentType).contains("charset=UTF-8")
     }
+
+    /**
+     * The start page's static landing is hidden before first paint only for a signed-in browser,
+     * which this one readable cookie names (the session cookie is HttpOnly). It is set or cleared on
+     * every load of `/`, so a session from before the marker existed is marked on its next load.
+     */
+    @Test
+    fun `a signed-in load of the start page sets the app marker, a signed-out one clears it`() {
+        val signedIn = mockMvc.get("/") { signedIn(java.util.UUID.randomUUID()) }.andReturn().response.getHeaders("Set-Cookie")
+        assertThat(signedIn).anySatisfy { assertThat(it).startsWith("wr_app=1;").contains("Path=/", "Secure", "SameSite=Lax").doesNotContain("HttpOnly") }
+
+        val signedOut = headersOf("/").getHeaders("Set-Cookie")
+        assertThat(signedOut).anySatisfy { assertThat(it).startsWith("wr_app=;").contains("Max-Age=0") }
+
+        assertThat(headersOf("/privacy").getHeaders("Set-Cookie")).noneMatch { it.startsWith("wr_app") }
+        assertThat(headersOf("/api/v1/session").getHeaders("Set-Cookie")).noneMatch { it.startsWith("wr_app") }
+    }
 }

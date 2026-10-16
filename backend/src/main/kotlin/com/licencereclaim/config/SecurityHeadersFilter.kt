@@ -32,7 +32,11 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
         // Ignored by browsers over plain http, so harmless in local dev; the session cookie is
         // already `secure`, so this app is only usable over TLS anyway.
         response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        response.setHeader("Content-Security-Policy", if (isSignedOutLandingPage(request)) LANDING_CSP else CSP)
+        val landingGet = request.method == "GET" && request.requestURI in LANDING_PATHS
+        // "Signed in" is the API's own rule (a sign-in past its absolute lifetime counts as out), asked
+        // once: it may invalidate a stale session, and the CSP and the marker below must agree.
+        val signedIn = landingGet && request.isSignedIn()
+        response.setHeader("Content-Security-Policy", if (landingGet && !signedIn) LANDING_CSP else CSP)
         // Seat lists, CSVs and the PDF carry employee emails and org units: never written to a
         // browser or proxy cache, where the next user of a shared machine could find them.
         if (request.requestURI.startsWith("/api/")) response.setHeader("Cache-Control", "no-store")
@@ -42,24 +46,25 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
             response.setHeader("Cache-Control", "no-cache")
             response.setHeader("Vary", "Cookie")
         }
+        // The start page's static landing (frontend/index.html) is hidden before first paint only for
+        // a signed-in browser, which this marker names: the one cookie its inline script may read (the
+        // session cookie is HttpOnly). Set or cleared on every load of `/`, so it is never stale past
+        // one visit, and a session from before the marker existed is marked on its next load. A
+        // signed-out visitor therefore paints the static copy at once instead of a blank page until
+        // the bundle runs (audit 2026-10-16, C7); React then renders the same text.
+        if (landingGet) {
+            val marker = if (signedIn) "$APP_MARKER=1; Path=/; Secure; SameSite=Lax" else "$APP_MARKER=; Max-Age=0; Path=/; Secure; SameSite=Lax"
+            response.addHeader("Set-Cookie", marker)
+        }
         chain.doFilter(request, response)
     }
 
-    /**
-     * The start page as a signed-out visitor loads it: the one document that may load Google
-     * Analytics after consent. Every other response, the signed-in app's own document at `/`
-     * included, keeps the strict policy, so an injection anywhere else can never reach Google's
-     * hosts (googletagmanager.com can serve any container, which would be a CSP bypass).
-     * "Signed in" is the API's own rule, so a sign-in past its absolute lifetime gets this page.
-     */
-    private fun isSignedOutLandingPage(request: HttpServletRequest): Boolean =
-        request.method == "GET" &&
-            request.requestURI in LANDING_PATHS &&
-            !request.isSignedIn()
-
     companion object {
-        /** `document.documentElement.classList.add("js");` in frontend/index.html. */
-        const val INLINE_SCRIPT_HASH = "'sha256-WZRJfWvsnNCPcxzZwvyhovnZGqhZaC+8gPGPRbx6wTk='"
+        /** The readable cookie that tells frontend/index.html's inline script the browser is signed in. */
+        const val APP_MARKER = "wr_app"
+
+        /** The hash of the one inline script in frontend/index.html (the cookie-gated `classList.add("app")`). */
+        const val INLINE_SCRIPT_HASH = "'sha256-/bdrSDsc66pAg+qGNA45SZSRyu19vG1Dir3N+a3SyLA='"
 
         /**
          * Google Analytics, which the start page loads only after the visitor accepts the consent

@@ -115,13 +115,17 @@
       }
     </script>
 
-    <!-- Hide the static fallback below the moment JavaScript is known to run, BEFORE first
-         paint, so a signed-in admin never sees a flash of the Connect copy ahead of their
-         dashboard. Inline and in <head> on purpose: a rule in an external stylesheet would
-         apply only after that file loaded, which is exactly the flash this prevents. -->
-    <script>document.documentElement.classList.add("js");</script>
+    <!-- Hide the static fallback below BEFORE first paint, but only for a signed-in browser, so
+         an admin never sees a flash of the Connect copy ahead of their dashboard. The server
+         names a signed-in browser with the readable `wr_app=1` cookie, set or cleared on every
+         load of `/` (SecurityHeadersFilter). Everyone else, crawlers and first-time visitors
+         included, paints this copy at once instead of a blank page until the bundle runs; React
+         then renders the same text. Inline and in <head> on purpose: a rule in an external
+         stylesheet would apply only after that file loaded, which is exactly the flash this
+         prevents. Changing this script changes its CSP hash (SecurityHeadersFilter.INLINE_SCRIPT_HASH). -->
+    <script>if(/(?:^|; )wr_app=1(?:;|$)/.test(document.cookie))document.documentElement.classList.add("app");</script>
     <style>
-      .js .static-landing { display: none; }
+      .app .static-landing { display: none; }
       /* The static landing's own look, for the rare visitor who has JavaScript off. The app's
          styles are injected by JavaScript (MUI/Emotion), so without this that visitor would get
          bare browser defaults. Crawlers read the text either way; this is for people. Kept

@@ -35,7 +35,9 @@ RUN ./gradlew --no-daemon bootJar -x buildFrontend \
 
 # ---- 3. runtime ----------------------------------------------------------------------------
 FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre
-RUN groupadd --system app && useradd --system --gid app --home /app app
+# uid/gid 999 pinned: the Lightsail host's data/sessions directory (docker-compose.yml) is owned by it,
+# so a base-image change that shifted the next free system id must not silently lock the app out.
+RUN groupadd --system --gid 999 app && useradd --system --uid 999 --gid app --home /app app
 COPY --from=backend /app.jar /app/app.jar
 USER app
 EXPOSE 8080

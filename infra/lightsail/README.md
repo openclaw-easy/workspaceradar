@@ -26,6 +26,8 @@ only for attached disks, so everything with data in it is on `workspaceradar-dat
 - **`/opt/workspaceradar`** (owner `ubuntu`, mode 750):
   - `data/postgres` (the database);
   - `data/caddy-*` (certificate keys);
+  - `data/sessions` (owner uid 999, mode 700): signed-in sessions, written when the app stops and
+    read back, then deleted, when it starts, so a deploy keeps admins signed in;
   - `.env` (secrets, `chmod 600`);
   - `swapfile` (paged-out memory).
 - **`docker/` and `containerd/`**, Docker's `data-root` and containerd's `root`: images, and every

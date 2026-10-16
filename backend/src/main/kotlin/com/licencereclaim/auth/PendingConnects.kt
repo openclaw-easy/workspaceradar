@@ -19,7 +19,10 @@ import java.time.Instant
  * change so a session store that persists on `setAttribute` sees it.
  */
 class PendingConnects : Serializable {
-    private data class Pending(val state: String, val verifier: String, val issuedAt: Instant) : Serializable
+    private data class Pending(val state: String, val verifier: String, val issuedAt: Instant) : Serializable {
+        // Pinned: sessions outlive a deploy (application.yml, server.servlet.session.persistent).
+        companion object { private const val serialVersionUID = 1L }
+    }
 
     private val pending = ArrayList<Pending>()
 

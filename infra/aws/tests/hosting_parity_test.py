@@ -33,6 +33,10 @@ ONLY_LIGHTSAIL = {
     # come from an access key in .env. On ECS the task role provides them.
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
+    # One container replaced by the next on the same disk: sessions written at stop are read back
+    # at start. ECS rolls tasks side by side with no shared disk, so a restored session would need
+    # a shared store; there a deploy still signs admins out, as it always has.
+    "SERVER_SERVLET_SESSION_STOREDIR",
 }
 ONLY_ECS: set = set()
 

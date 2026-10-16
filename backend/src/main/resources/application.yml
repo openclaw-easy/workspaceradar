@@ -58,6 +58,13 @@ server:
         http-only: true
         secure: true
         same-site: lax
+      # A graceful stop writes the live sessions to the store directory, and the next start reads them
+      # back (and deletes the file), so a deploy no longer signs every admin out (2026-10-13). On
+      # Lightsail the directory is data/sessions on the encrypted disk (SERVER_SERVLET_SESSION_STOREDIR in
+      # docker-compose.yml); without it, Spring Boot's temporary directory, which a container loses.
+      # Every session attribute is Serializable with a pinned serialVersionUID (SessionPersistenceTest);
+      # one that will not read back is dropped with a log line, which is a sign-out, nothing worse.
+      persistent: true
 
 # Item 6 of the batch-2 fix wave: DefaultRestClient logs the full request/response body at
 # DEBUG ("Writing [...] as ... with StringHttpMessageConverter" -- the message text embeds the

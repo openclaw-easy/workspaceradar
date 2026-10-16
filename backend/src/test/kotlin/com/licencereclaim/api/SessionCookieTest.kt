@@ -21,6 +21,13 @@ class SessionCookieTest(@Autowired val server: ServerProperties) : PostgresTestB
         assertThat(cookie.secure).isTrue()
     }
 
+    /** Sessions are written to disk on a graceful stop and read back on start, so a deploy keeps
+     *  admins signed in (SessionPersistenceTest runs the mechanism). */
+    @Test
+    fun `sessions persist across a restart`() {
+        assertThat(server.servlet.session.isPersistent).isTrue()
+    }
+
     /**
      * Lax, not Strict. The OAuth `state` lives in this session, and Google returns the admin to
      * `/oauth2/callback` with a top-level navigation that starts on accounts.google.com -- a

@@ -198,7 +198,10 @@ class OAuthController(
     }
 
     /** In the session from a signed-out authorize to its callback: this connect is part of the funnel. */
-    data class FunnelMark(val source: TrafficSource?) : Serializable
+    data class FunnelMark(val source: TrafficSource?) : Serializable {
+        // Pinned: sessions outlive a deploy (application.yml, server.servlet.session.persistent).
+        companion object { private const val serialVersionUID = 1L }
+    }
 
     companion object {
         /** A [PendingConnects]: each started Connect's state and PKCE verifier. */

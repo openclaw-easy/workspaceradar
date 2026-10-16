@@ -85,8 +85,10 @@ time; such a not-yet-signed-in session expires after 10 minutes idle
 **the signed-in admin's email**, which a price override and the change-email switch are
 attributed to, and the sign-in time. The session id is changed at sign-in
 (`changeSessionId`), so a cookie planted before consent is worthless afterwards. Sessions live in
-the application container's memory, never in the database, so a restart or redeploy ends them
-all. A session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), or
+the application container's memory, never in the database. Since 2026-10-13 a graceful stop
+writes them to `data/sessions` on the encrypted disk and the next start reads them back and
+deletes the file (`server.servlet.session.persistent`), so a redeploy no longer signs admins out.
+The file exists only between a stop and the next start, and an expired session is not restored. A session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), or
 after Spring Boot's default 30 minutes without a request (no `server.servlet.session.timeout` is
 set), and no API request creates one. `POST /api/v1/session/logout` discards the server-side
 session and nothing else. Its cookie is `__Host-SESSION`, `HttpOnly`, `Secure` and

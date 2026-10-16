@@ -358,6 +358,14 @@ Later and hard: Workspace vs Microsoft 365 cost (PAA, buero-kaizen ranks in DE);
 
 ## 8. Quick wins (this week, no spend, in order)
 
+*Status 2026-10-16, same day: items 3 to 6 are implemented on `master` (commits 7ed56c9..HEAD,
+plan `docs/superpowers/plans/2026-10-16-seo-geo-audit-fixes.md`), plus the IndexNow deploy ping
+(`infra/lightsail/deploy.sh`), a generated `/sitemap.xml`, `/llms-full.txt`, TechArticle and
+breadcrumb data on the guides, trailing-slash and `/index.html` redirects, Permissions-Policy, the
+"monitoring people" copy fixes and the trimmed titles. Not code, still the owner's: items 1, 2 and 7
+(Bing Webmaster Tools, the two indexing requests, the directory profiles, then `sameAs`). Deferred on
+purpose: the §7 content expansions, which each need a fact checked against Google's pages first.*
+
 1. Bing Webmaster Tools import + sitemap + IndexNow (C1). Owner's Microsoft account needed.
 2. Request indexing for `/support` and `/microsoft-365-license-optimization` before 10:00 (C2).
 3. `spring.web.locale` fixed + `lang="en-GB"` on the homepage (C5); immutable caching on

@@ -19,6 +19,8 @@ SSH_KEY="${SSH_KEY:-$HOME/.ssh/workspaceradar-lightsail}"
 SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking="${SSH_STRICT:-accept-new}")
 SSH=(ssh "${SSH_OPTS[@]}" "ubuntu@$LIGHTSAIL_HOST")
 DIR=/opt/workspaceradar
+# The public site name, for the IndexNow ping after a deploy (the instance is addressed by IP).
+LIGHTSAIL_SITE="${LIGHTSAIL_SITE:-workspaceradar.com}"
 
 if [[ -n "$(git -C "$ROOT" status --porcelain)" && "${ALLOW_DIRTY:-}" != 1 ]]; then
   echo "The working tree has uncommitted changes -- commit them, then deploy again (ALLOW_DIRTY=1 overrides)." >&2
@@ -45,6 +47,22 @@ scp "${SSH_OPTS[@]}" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "ubuntu@$LI
 "${SSH[@]}" "sudo install -d -o 999 -g 999 -m 0700 $DIR/data/sessions"
 
 PREVIOUS="$("${SSH[@]}" "grep -m1 '^APP_IMAGE=' $DIR/.env | cut -d= -f2-" || true)"
+# Tells the search engines that share IndexNow (Bing, Yandex, Naver, Seznam) which public URLs may
+# have changed: every URL in the live sitemap, keyed by frontend/public/indexnow-key.txt, which the
+# site serves at /indexnow-key.txt (audit 2026-10-16, C1: Bing had indexed nothing). Best effort:
+# a failure here is reported and never fails the deploy.
+index_now() {
+  local key urls
+  key="$(tr -d '[:space:]' < "$ROOT/frontend/public/indexnow-key.txt" 2>/dev/null || true)"
+  [[ -n "$key" ]] || { echo "IndexNow: no key file, skipped" >&2; return 0; }
+  urls="$(curl -sSf --max-time 20 "https://$LIGHTSAIL_SITE/sitemap.xml" | grep -o '<loc>[^<]*</loc>' | sed 's/<[^>]*>//g; s/.*/"&"/' | paste -sd, -)" || true
+  [[ -n "$urls" ]] || { echo "IndexNow: could not read the live sitemap, skipped" >&2; return 0; }
+  curl -sS --max-time 20 -o /dev/null -w "IndexNow: HTTP %{http_code}\n" -X POST https://api.indexnow.org/indexnow \
+    -H 'Content-Type: application/json; charset=utf-8' \
+    -d "{\"host\":\"$LIGHTSAIL_SITE\",\"key\":\"$key\",\"keyLocation\":\"https://$LIGHTSAIL_SITE/indexnow-key.txt\",\"urlList\":[$urls]}" \
+    || echo "IndexNow: ping failed, the deploy is unaffected" >&2
+}
+
 start() { # <image>
   "${SSH[@]}" "cd $DIR && sed -i '/^APP_IMAGE=/d' .env && echo 'APP_IMAGE=$1' >> .env && docker compose pull --quiet db caddy && docker compose up -d --remove-orphans"
 }
@@ -74,6 +92,7 @@ if healthy; then
   # Keep the 3 newest app images: the live one and two to roll back to.
   "${SSH[@]}" "docker images workspaceradar --format '{{.Repository}}:{{.Tag}}' | tail -n +4 | xargs -r docker rmi >/dev/null; docker image prune -f >/dev/null"
   echo "Deployed $IMAGE"
+  index_now
   exit 0
 fi
 

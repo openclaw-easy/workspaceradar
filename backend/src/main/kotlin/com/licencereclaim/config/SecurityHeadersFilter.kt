@@ -27,6 +27,8 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
         response.setHeader("X-Content-Type-Options", "nosniff")
         response.setHeader("X-Frame-Options", "DENY")
         response.setHeader("Referrer-Policy", "same-origin")
+        // Camera, microphone and location are never asked for; saying so stops any injected script asking.
+        response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         // Ignored by browsers over plain http, so harmless in local dev; the session cookie is
         // already `secure`, so this app is only usable over TLS anyway.
         response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

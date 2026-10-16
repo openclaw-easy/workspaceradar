@@ -137,7 +137,7 @@ class ContactController(
     private fun notice(title: String, text: String): String = "<h1>${esc(title)}</h1>\n<p>${esc(text)}</p>\n<p><a href=\"/contact\">Back to the form</a></p>\n"
 
     private fun page(status: HttpStatus, body: String): ResponseEntity<String> =
-        ResponseEntity.status(status).contentType(MediaType.TEXT_HTML).body(PublicPage.html("Contact", body, "/contact", DESCRIPTION))
+        ResponseEntity.status(status).contentType(MediaType(MediaType.TEXT_HTML, Charsets.UTF_8)).body(PublicPage.html("Contact", body, "/contact", DESCRIPTION))
 
     private companion object {
         const val DESCRIPTION = "Write to WorkspaceRadar: questions about the Google Workspace licence audit, " +

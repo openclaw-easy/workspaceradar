@@ -1,0 +1,8 @@
+<!doctype html>
+<!-- Test stand-in for the built frontend's index.html, which is not on the test classpath
+     (build.gradle.kts copies frontend/dist only for bootJar/bootRun). Lets `/` resolve to a
+     200 so the headers the start page carries can be asserted. The inline script mirrors the
+     real one; the CSP hash test reads the real ../frontend/index.html, not this file. -->
+<html lang="en-GB"><head><meta charset="UTF-8"><title>test stand-in</title>
+<script>if(/(?:^|; )wr_app=1(?:;|$)/.test(document.cookie))document.documentElement.classList.add("app");</script>
+</head><body><div id="root"><main class="static-landing"><h1>stand-in</h1></main></div></body></html>

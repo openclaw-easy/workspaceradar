@@ -95,4 +95,30 @@ class SecurityHeadersTest : ApiTestBase() {
             .isEqualTo("no-store")
         assertThat(headersOf("/").getHeader("Cache-Control")).isNotEqualTo("no-store")
     }
+
+    /**
+     * Audit 2026-10-16 (C5): Spring's welcome-page view echoed the visitor's Accept-Language as the
+     * start page's Content-Language, so an English page told a German browser `de-DE`. The locale is
+     * fixed to the language the public pages are written in (application.yml, spring.web.locale).
+     */
+    @Test
+    fun `the start page says it is British English whatever language the browser asks for`() {
+        val response = mockMvc.get("/") { header("Accept-Language", "de-DE,de;q=0.9") }.andReturn().response
+        assertThat(response.status).isEqualTo(200)
+        assertThat(response.getHeader("Content-Language")).isEqualTo("en-GB")
+    }
+
+    @Test
+    fun `every response declines the browser features this app never uses`() {
+        for (path in listOf("/api/v1/session", "/privacy", "/")) {
+            assertThat(headersOf(path).getHeader("Permissions-Policy")).describedAs(path).contains("camera=()", "microphone=()", "geolocation=()")
+        }
+    }
+
+    /** `/contact` was the one public page served as bare `text/html`, without its charset. */
+    @Test
+    fun `the contact page names its charset like every other public page`() {
+        assertThat(headersOf("/contact").contentType).contains("charset=UTF-8")
+        assertThat(headersOf("/privacy").contentType).contains("charset=UTF-8")
+    }
 }

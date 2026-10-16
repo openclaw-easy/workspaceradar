@@ -19,6 +19,12 @@ spring:
   # How long the web server drains in-flight requests on shutdown (server.shutdown below).
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  # The public pages are written in British English (the guides say <html lang="en-GB">). Without
+  # this, Spring's welcome-page view echoed the visitor's Accept-Language as the start page's
+  # Content-Language (audit 2026-10-16, C5): an English page said `de-DE` to a German browser.
+  web:
+    locale: en_GB
+    locale-resolver: fixed
 
 # Item 7 of the batch-2 fix wave: no Spring Security is on the classpath, so nothing else sets
 # Secure/HttpOnly/SameSite on the session cookie, and PUT /api/v1/tenant/plan and

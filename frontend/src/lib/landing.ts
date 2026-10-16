@@ -27,11 +27,11 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
   },
   {
     title: "Unused Gemini add-ons",
-    text: "Who holds a paid Gemini licence, and whether they have used Gemini in Workspace apps.",
+    text: "Paid Gemini add-on licences that show no Gemini activity in Workspace apps.",
   },
   {
     title: "Security gaps",
-    text: "Admins without 2-step verification, weak passwords, and mail forwarded to addresses outside your domain.",
+    text: "Admin accounts without 2-step verification, accounts with weak passwords, and mail forwarded to addresses outside your domain.",
   },
   {
     title: "What you've already saved",
@@ -51,11 +51,11 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "How does it know a seat is idle?",
-    a: "From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, checked on several dates across the last 90 days. A recent sign-in alone doesn't count as use.",
+    a: "From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, read on four report dates across the last 90 days. A seat is idle when every sampled date shows no activity; a recent sign-in alone doesn't count as use.",
   },
   {
     q: "Does it read our email or files?",
-    a: "No. It reads counts and dates, such as how many emails someone received on a day, never the content of email, files, calendars or chats.",
+    a: "No. It reads counts and dates per account, for example whether an account showed any Gmail activity on a sampled day, never the content of email, files, calendars or chats.",
   },
   {
     q: "Can we save money on an annual plan?",
@@ -67,7 +67,7 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "What does it cost?",
-    a: "Finding your number is free: connect, run a full scan every 30 days, and see every idle seat and what it costs. WorkspaceRadar Paid adds scans at any time, weekly rescans, history, AI seats and exports, for €5 a month per domain (€15 from 26 licensed users), or €50 and €150 a year. No card is needed to see your number.",
+    a: "WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans, history, AI seats and exports.",
   },
 ];
 

@@ -79,11 +79,11 @@ const GOOGLE_VERIFIED = false;
 
 const SCOPES = [
   "See your users and which org unit they sit in",
-  "See which Workspace apps each user has actually used, and your domain's total storage",
+  "See per-account usage counts for Gmail, Drive and Chat, and your domain's total storage",
   "See which licence each user holds",
   // The audit logs: when people used Gemini (never what they asked it), and who turned on
   // forwarding outside the domain (only the destination's domain is kept).
-  "See whether Gemini add-ons are used, and who turned on mail forwarding outside your domain",
+  "See whether Gemini add-ons are used, and whether any account forwards mail outside your domain",
 ];
 
 /** What each `connect_error` reason from the OAuth callback means to the admin. Nothing was connected in any of them. */
@@ -194,9 +194,10 @@ function Connect({ analytics = true }: Props): ReactNode {
                 Find the Google Workspace licences you pay for and nobody uses
               </Typography>
               <Typography variant="subtitle1" component="p" sx={{ opacity: 0.92, maxWidth: 560, mb: 4 }}>
-                Connect your domain and see, in euros, what idle seats, unassigned licences and an oversized
-                plan cost you. Usually under a minute. We only read: this app cannot remove a licence, and does
-                not offer to.
+                WorkspaceRadar is a read-only app that finds the Google Workspace (formerly G Suite) licences
+                nobody uses and prices each one in euros. Connect your domain and see what idle seats,
+                unassigned licences and an oversized plan cost you, usually under a minute. It cannot remove a
+                licence, and does not offer to.
               </Typography>
               <Button
                 className="connect__action"
@@ -337,6 +338,9 @@ function Connect({ analytics = true }: Props): ReactNode {
                 <Typography variant="body2" component="p" sx={{ color: "text.secondary" }}>
                   We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
                   removing a licence is something you do in the Admin console, never here.
+                </Typography>
+                <Typography variant="body2" component="p" sx={{ color: "text.secondary", mt: 2 }}>
+                  WorkspaceRadar looks at licences, not at people: it reads whether an account shows activity, never what anyone wrote, read or did.
                 </Typography>
               </CardContent>
             </Card>

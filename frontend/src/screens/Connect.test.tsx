@@ -60,7 +60,7 @@ describe("Connect", () => {
     // confirmation step it puts in front of a destructive action.
     render(<Connect />);
 
-    expect(screen.getByText(/this app cannot remove a licence, and does not offer to/i)).toBeVisible();
+    expect(screen.getByText(/It cannot remove a licence, and does not offer to/i)).toBeVisible();
     expect(screen.getByText(/removing a licence is something you do in the Admin console/i)).toBeVisible();
     expect(screen.queryByText(/nothing is removed without you/i)).toBeNull();
   });
@@ -70,7 +70,7 @@ describe("Connect", () => {
     const body = document.body.textContent ?? "";
     expect(body).not.toMatch(/save up to/i);
     // The cost FAQ states the plan prices (information, spec §7.1); no other euro figure may appear.
-    const withoutPlanPrices = body.replace(/for €5 a month per domain \(€15 from 26 licensed users\), or €50 and €150 a year/, "");
+    const withoutPlanPrices = body.replace(/costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year/, "");
     expect(withoutPlanPrices).not.toMatch(/€\s?\d/);
     expect(body).not.toMatch(/\d[\d,]*\.\d\d/);
   });

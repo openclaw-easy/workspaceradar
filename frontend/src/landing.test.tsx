@@ -154,14 +154,37 @@ describe("the page's machine-readable description", () => {
     // The domain and the images exist since 2026-10-05, so they may be named -- and every image
     // named must be a file this site actually serves (frontend/public).
     expect(ld.url).toBe("https://workspaceradar.com/");
-    expect(ld.publisher.logo).toBe("https://workspaceradar.com/icon-512.png");
-    for (const url of [ld.image, ld.publisher.logo]) {
+    // The organisation is one node with an id, which the app, the site and every guide point at
+    // (backend Guide.ORGANIZATION_ID), so an engine merges them into one entity.
+    const org = graph(JSON.parse(raw!)).find((n) => n["@type"] === "Organization")!;
+    expect(org["@id"]).toBe("https://workspaceradar.com/#organization");
+    expect(ld.publisher["@id"]).toBe(org["@id"]);
+    expect(org.logo.url).toBe("https://workspaceradar.com/icon-512.png");
+    // The brand is two dictionary words, which engines split; the alternate spelling is the one they try.
+    expect(org.alternateName).toBe("Workspace Radar");
+    expect(org.email).toBe("contact@workspaceradar.com");
+    expect(org.address.addressLocality).toBe("Erlangen");
+    for (const url of [ld.image, org.logo.url]) {
       expect(existsSync(resolve(__dirname, "../public", new URL(url).pathname.slice(1)))).toBe(true);
     }
     // Still none of these: a fabricated one would be a false claim served to every crawler and
-    // every AI answer engine that reads this page -- the Rule 9 problem, in metadata.
+    // every AI answer engine that reads this page -- the Rule 9 problem, in metadata. sameAs waits
+    // for a real profile (the Marketplace listing); a SearchAction would name a search that doesn't exist.
     expect(ld).not.toHaveProperty("offers");
     expect(ld).not.toHaveProperty("aggregateRating");
+    expect(org).not.toHaveProperty("sameAs");
+    const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
+    expect(site["@id"]).toBe("https://workspaceradar.com/#website");
+    expect(site).not.toHaveProperty("potentialAction");
+    const page = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebPage")!;
+    expect(page.speakable.cssSelector).toEqual(["main.static-landing > h1", "main.static-landing > h1 + p"]);
+    expect(ld.isAccessibleForFree).toBe(true);
+  });
+
+  it("opens with a definition sentence that says what the product is, and names the old product name once", () => {
+    const firstParagraph = staticLanding().querySelector("h1 + p")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+    expect(firstParagraph).toMatch(/^WorkspaceRadar is a read-only app that finds the Google Workspace \(formerly G Suite\) licences/);
+    expect(staticLanding().textContent).toContain("looks at licences, not at people");
   });
 
   it("ships FAQ structured data word-for-word what the page shows, and features that match the page", () => {

@@ -2,9 +2,9 @@
 path: /de/google-workspace-lizenzmanagement
 lang: de
 type: TechArticle
-title: Google Workspace Lizenzmanagement: Lizenzen zuweisen, entfernen und Kosten senken
-description: Wie Google Workspace Lizenzen funktionieren, wo Sie sie in der Admin-Konsole zuweisen und entfernen, was die automatische Lizenzzuweisung bewirkt und wie Sie Lizenzen reduzieren.
-updated: 2026-10-13
+title: Google Workspace Lizenzmanagement: zuweisen und senken
+description: Wie Google Workspace Lizenzen funktionieren, wo Sie sie in der Admin-Konsole zuweisen und entfernen, was automatische Zuweisung bewirkt, und wie Sie reduzieren.
+updated: 2026-10-16
 published: 2026-10-13
 alternate-en: /google-workspace-license-management
 alternate-de: /de/google-workspace-lizenzmanagement
@@ -22,8 +22,9 @@ eine Routine: bezahlte Lizenzen mit zugewiesenen vergleichen, zugewiesene mit ge
 
 ## So funktionieren Google Workspace Lizenzen
 
-- **Eine Lizenz pro Nutzer.** Google schreibt ausdrücklich, dass mehrere Nutzer eine Lizenz nicht
-  gemeinsam verwenden können, auch wenn niemand alle Tools nutzt.
+- **Eine Lizenz pro Nutzer.** Googles Admin-Hilfe ([Funktionsweise der Lizenzierung](https://knowledge.workspace.google.com/admin/billing/how-licensing-works?hl=de))
+  schreibt ausdrücklich, dass mehrere Nutzer eine Lizenz nicht gemeinsam verwenden können, auch wenn
+  niemand alle Tools nutzt.
 - **Eine Lizenz pro Dienst.** Ein Nutzer kann Lizenzen für mehrere Dienste haben, etwa eine
   Workspace-Edition und ein Add-on. Die Lizenz einer Edition deckt die darin enthaltenen Dienste ab.
 - **Mehrere Abos heißt: von Hand zuweisen.** Haben Sie nur einen nutzerbasierten Dienst gekauft,
@@ -73,8 +74,9 @@ Eine Lizenz lässt sich nicht direkt von einer Person auf eine andere übertrage
 beim ersten Nutzer und weisen Sie sie dann dem zweiten zu. Bis eine entzogene Lizenz wieder
 zugewiesen werden kann, können bis zu 24 Stunden vergehen.
 
-Klären Sie vorher, was mit den Daten passiert: Google warnt, dass beim Entfernen der Lizenz die Daten
-eines Nutzers verloren gehen können. Um Mails und Dateien ehemaliger Mitarbeitender zu behalten,
+Klären Sie vorher, was mit den Daten passiert: Google warnt, dass beim
+[Entfernen der Lizenz](https://knowledge.workspace.google.com/admin/billing/assign-remove-and-reassign-licenses?hl=de)
+die Daten eines Nutzers verloren gehen können. Um Mails und Dateien ehemaliger Mitarbeitender zu behalten,
 **archivieren** Sie das Konto. Es wechselt dann auf die günstigere Lizenz für archivierte Nutzer und
 gibt die volle Lizenz frei.
 

@@ -160,6 +160,40 @@ class GuidesApiTest : ApiTestBase() {
         }
     }
 
+    /**
+     * Audit 2026-10-16 (§2): the most-cited claims link their source, the old product name is named
+     * once, the German pricing page says what it is not (it drew "Google Business Profile" queries),
+     * and no guide speaks of what a person did or of their manager (the copy is about accounts).
+     */
+    @Test
+    fun `the pricing guides link Google's price page, name G Suite once, and cite the annual-plan rule`() {
+        val en = page("/google-workspace-pricing")
+        val de = page("/de/google-workspace-preise")
+
+        assertThat(en).contains("https://workspace.google.com/intl/en_ie/pricing.html", "formerly G Suite", "reduce-user-licenses", "Annual/Fixed-Term Plan")
+        assertThat(de).contains("https://workspace.google.com/intl/de/pricing.html", "früher G Suite", "reduce-user-licenses", "Unternehmensprofil")
+        assertThat(page("/unused-google-workspace-licenses")).contains("Sources:", "knowledge.workspace.google.com", "Last sign-in or activity")
+    }
+
+    @Test
+    fun `no guide speaks of what a person did, or of their manager`() {
+        GuideController.PATHS.forEach { path ->
+            assertThat(page(path)).describedAs(path).doesNotContain("person's manager", "Führungskraft", "each person has actually", "jede Person in den letzten")
+        }
+    }
+
+    /** Google shows about 60 characters of a title and 160 of a description; longer ones are cut mid-word. */
+    @Test
+    fun `every guide's title and description fit a search result`() {
+        GuideController.PATHS.forEach { path ->
+            val head = page(path).substringBefore("</head>")
+            val title = Regex("<title>(.*?) — WorkspaceRadar</title>").find(head)!!.groupValues[1]
+            val description = Regex("<meta name=\"description\" content=\"([^\"]+)\"/>").find(head)!!.groupValues[1]
+            assertThat(title.length).describedAs("$path title: $title").isLessThanOrEqualTo(60)
+            assertThat(description.length).describedAs("$path description").isLessThanOrEqualTo(160)
+        }
+    }
+
     @Test
     fun `every guide is in the sitemap and in llms txt`() {
         val sitemap = mockMvc.get("/sitemap.xml").andExpect { status { isOk() } }.andReturn().response.contentAsString

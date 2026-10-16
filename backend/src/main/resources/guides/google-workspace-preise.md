@@ -1,9 +1,9 @@
 ---
 path: /de/google-workspace-preise
 lang: de
-title: Google Workspace Preise: Kosten pro Nutzer, Tarife und Rechner
-description: Was Google Workspace pro Nutzer kostet: Business Starter, Standard und Plus im Jahresvertrag und im flexiblen Tarif, was enthalten ist, und ein Kostenrechner für Ihr Team.
-updated: 2026-10-13
+title: Google Workspace Preise: Kosten pro Nutzer und Rechner
+description: Google Workspace Preise pro Nutzer in Euro, Jahresvertrag und flexibler Tarif, was jede Business-Edition enthält, und ein Kostenrechner für Ihr Team.
+updated: 2026-10-16
 published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
@@ -12,18 +12,24 @@ alternate-x-default: /google-workspace-pricing
 
 # Google Workspace Preise: was es pro Nutzer kostet
 
-Google Workspace Business kostet im Jahresvertrag **{{PRICE:starter:annual}}** (Starter),
+Google Workspace (früher G Suite) kostet in den Business-Editionen im Jahresvertrag **{{PRICE:starter:annual}}** (Starter),
 **{{PRICE:standard:annual}}** (Standard) oder **{{PRICE:plus:annual}}** (Plus) pro Nutzer und
 Monat, zuzüglich Mehrwertsteuer. Im flexiblen Tarif, den Sie jederzeit verkleinern oder kündigen
 können, kosten dieselben Editionen {{PRICE:starter:flexible}}, {{PRICE:standard:flexible}} und
-{{PRICE:plus:flexible}}. Für die Enterprise-Editionen nennt Google keinen öffentlichen Preis. Es
-sind Googles Standard-Listenpreise, Stand {{AS_OF}}.
+{{PRICE:plus:flexible}}. Es sind Googles Standard-Listenpreise, abgelesen von
+[Googles deutscher Preisseite](https://workspace.google.com/intl/de/pricing.html), Stand {{AS_OF}}. Für
+die Enterprise- und Frontline-Editionen nennt Google keinen Preis pro Nutzer.
+
+Diese Seite behandelt Google Workspace, das Abo für Gmail, Drive, Meet und die Office-Apps eines
+Unternehmens. Das kostenlose **Google Unternehmensprofil** (früher Google My Business), also der
+Eintrag in der Google-Suche und in Maps, ist etwas anderes und kostet nichts.
 
 ## Google Workspace Kosten pro Nutzer
 
 {{PRICE_TABLE}}
 
-Alle Preise gelten pro Nutzer und Monat, in Euro, ohne Mehrwertsteuer. Die deutsche und die irische
+Alle Preise gelten pro Nutzer, in Euro, ohne Mehrwertsteuer; die Jahresspalte ist zwölf Monate des
+Jahresvertragspreises. Die [deutsche](https://workspace.google.com/intl/de/pricing.html) und die irische
 Preisseite von Google zeigten am 13. Oktober 2026 dieselben Standardpreise. Google wirbt daneben oft
 mit einem befristeten Einführungsrabatt für die ersten drei Monate; den lässt diese Seite weg, weil
 er endet.
@@ -37,7 +43,9 @@ bekannt, wie viele dieser Lizenzen niemand wirklich nutzt.
 
 ## Jahresvertrag oder flexibler Tarif: was ist günstiger?
 
-Der **Jahresvertrag** ist pro Nutzer rund {{SAVING:standard}} % günstiger. Dafür legen Sie sich
+Der **Jahresvertrag** von Google Workspace (bei Google „Jahrestarif“) ist pro Nutzer rund
+{{SAVING:standard}} % günstiger als der **flexible Tarif**: {{PRICE:standard:annual}} statt
+{{PRICE:standard:flexible}} bei Business Standard. Dafür legen Sie sich
 für ein Jahr auf die Zahl der Lizenzen fest: Lizenzen hinzufügen geht jederzeit, entfernen erst zur
 Verlängerung. Eine Lizenz, die Sie im dritten Monat nicht mehr brauchen, steht im elften Monat noch
 auf der Rechnung.
@@ -112,8 +120,14 @@ Daten trotzdem zu behalten, archivieren Sie das Konto.
 
 **Kann ich im Jahresvertrag Lizenzen reduzieren?**
 Nicht während der Laufzeit. Hinzufügen geht jederzeit, aber die vereinbarte Zahl bleibt bis zur
-Verlängerung auf der Rechnung. Planen Sie die Reduzierung zur Verlängerung, oder stellen Sie das
-Abo bei der Verlängerung auf den flexiblen Tarif um.
+Verlängerung auf der Rechnung
+([Google Admin-Hilfe: Nutzerlizenzen reduzieren](https://knowledge.workspace.google.com/admin/billing/reduce-user-licenses?hl=de)).
+Planen Sie die Reduzierung zur Verlängerung, oder stellen Sie das Abo bei der Verlängerung auf den
+flexiblen Tarif um.
+
+**Nennt Google einen Preis für Enterprise oder Frontline?**
+Nein. Enterprise Standard, Enterprise Plus und Frontline verkauft Google über den Vertrieb und über
+Reseller zu einem Angebotspreis; die Business-Editionen oben enden bei {{MAX_USERS}} Nutzern.
 
 **Warum steht auf meiner Rechnung ein anderer Preis?**
 Käufe über einen Reseller, ältere Verträge und Aktionen weichen vom Listenpreis ab. Diese Seite zeigt

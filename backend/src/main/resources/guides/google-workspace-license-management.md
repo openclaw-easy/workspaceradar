@@ -2,9 +2,9 @@
 path: /google-workspace-license-management
 lang: en-GB
 type: TechArticle
-title: Google Workspace license management: how licenses work and how to keep them lean
-description: How Google Workspace licenses work, where to assign and remove them in the Admin console, what automatic licensing does, and how to reduce licenses on Flexible and annual plans.
-updated: 2026-10-13
+title: Google Workspace license management: assign, remove, reduce
+description: How Google Workspace licenses work, where to assign and remove them in the Admin console, what automatic licensing does, and how to reduce them on each plan.
+updated: 2026-10-16
 published: 2026-10-13
 alternate-en: /google-workspace-license-management
 alternate-de: /de/google-workspace-lizenzmanagement
@@ -22,8 +22,8 @@ with what is assigned, and what is assigned with what is used.
 
 ## How Google Workspace licensing works
 
-- **One license per user.** Google is explicit that several people can't share a single
-  license, even if none of them uses all the tools.
+- **One license per user.** Google's Admin Help ([How licensing works](https://knowledge.workspace.google.com/admin/billing/how-licensing-works))
+  states that several people can't share a single license, even if none of them uses all the tools.
 - **A license per service.** A user can hold licenses for more than one service, such as a
   Workspace edition and an add-on. A Workspace edition's license covers the services included in it.
 - **Several subscriptions mean assigning by hand.** If you buy only one user-based service,
@@ -70,8 +70,8 @@ create a user.
 You can't move a license straight from one person to another. Remove it from the first user, then
 assign it to the second, and allow up to 24 hours before the freed license can be given out again.
 
-Before you remove a license, decide what happens to that person's data: Google warns that removing
-a license can lose it. To keep a leaver's mail and files, **archive** the account instead, which moves
+Before you remove a license, decide what happens to that account's data: Google warns that
+[removing a license can lose it](https://knowledge.workspace.google.com/admin/billing/assign-remove-and-reassign-licenses). To keep a leaver's mail and files, **archive** the account instead, which moves
 it to an Archived User license and frees the full one.
 
 Add-ons follow their own rules: removing one, or deleting a user who holds one, partway through a

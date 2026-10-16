@@ -2,9 +2,9 @@
 path: /microsoft-365-license-optimization
 lang: en-GB
 type: TechArticle
-title: Microsoft 365 license optimization: find inactive users and unused licenses
-description: Find Microsoft 365 licenses nobody uses: the Active users report, last sign-in in Entra ID, shared mailboxes, and when removing a license actually lowers the bill.
-updated: 2026-10-13
+title: Microsoft 365 license optimization: find unused licenses
+description: Find Microsoft 365 licenses nobody uses: the Active users report, last sign-in in Entra ID, shared mailboxes, and when removing a license lowers the bill.
+updated: 2026-10-16
 published: 2026-10-13
 ---
 
@@ -41,7 +41,8 @@ What tells you whether a license is used is **activity per service**, and Micros
 1. **Show real names in reports.** By default, usage reports hide usernames. A Global Administrator
    can change this under **Settings > Org settings > Services > Reports**, by clearing **Conceal user,
    group, and site names in all reports**, if your organisation's privacy practices allow it.
-   The change is logged.
+   The change is logged. In Germany, per-user usage reports are typically subject to works-council
+   co-determination (§ 87 (1) No. 6 BetrVG): agree the purpose and retention before switching this on.
 2. **Open the Active users report.** Go to **Reports > Usage**, select **Microsoft 365 apps**, then the
    **Active users** tab. Choose the 90 or 180 day period and **Export** the table. It has a **Last
    active date** for Exchange, OneDrive, SharePoint, Viva Engage and Teams, which licenses each user
@@ -52,8 +53,8 @@ What tells you whether a license is used is **activity per service**, and Micros
 4. **Compare bought with assigned.** **Billing > Licenses** shows how many licenses each subscription
    has and how many are assigned. The difference is licenses you pay for with nobody on them.
 5. **Mark the candidates.** A license is a candidate when none of its services has been used in the
-   period you chose, and the account is older than that period. Check doubtful cases with the
-   person's manager before acting.
+   period you chose, and the account is older than that period. Confirm doubtful accounts with the
+   team that owns them before acting.
 
 Usage reports usually lag by one to three days. Microsoft defines the last activity date as the most
 recent day a user performed an intentional activity in the app, which is closer to real use than a

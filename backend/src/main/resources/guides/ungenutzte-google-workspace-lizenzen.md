@@ -2,9 +2,9 @@
 path: /de/ungenutzte-google-workspace-lizenzen
 lang: de
 type: TechArticle
-title: Ungenutzte Google Workspace Lizenzen finden (und was sie kosten)
-description: Google Workspace Lizenzen finden, die niemand nutzt: warum die letzte Anmeldung nicht reicht, wie Sie die Aktivität in der Admin-Konsole prüfen und was mit jeder Lizenz zu tun ist.
-updated: 2026-10-13
+title: Ungenutzte Google Workspace Lizenzen finden
+description: Google Workspace Lizenzen finden, die niemand nutzt: warum die letzte Anmeldung nicht reicht, wie Sie Aktivität in der Admin-Konsole prüfen, und was zu tun ist.
+updated: 2026-10-16
 published: 2026-10-13
 alternate-en: /unused-google-workspace-licenses
 alternate-de: /de/ungenutzte-google-workspace-lizenzen
@@ -15,8 +15,8 @@ alternate-x-default: /unused-google-workspace-licenses
 
 Eine ungenutzte Google Workspace Lizenz ist eine, die Sie bezahlen und die keine Arbeit leistet: Sie
 liegt auf einem Konto, das niemand nutzt, auf einem gesperrten Konto oder auf gar keinem Konto. Um sie
-zu finden, prüfen Sie, was jede Person in den letzten 90 Tagen in Gmail, Drive und Chat tatsächlich
-**getan** hat, nicht nur, wann sie sich zuletzt angemeldet hat. Das vergleichen Sie mit der Lizenz,
+zu finden, prüfen Sie, ob jedes Konto in den letzten 90 Tagen überhaupt **Aktivität** in Gmail, Drive
+oder Chat zeigt, nicht nur, wann es sich zuletzt angemeldet hat. Das vergleichen Sie mit der Lizenz,
 die jedes Konto hat, und mit ihrem Preis. Bei {{PRICE:standard:annual}} pro Nutzer und Monat für
 Business Standard summieren sich schon wenige ungenutzte Lizenzen übers Jahr zu echtem Geld.
 
@@ -52,7 +52,8 @@ die Berichte selbst gibt es seit Jahren.
    Nutzers unter **Lizenzen**, oder unter **Abrechnung** die Summen pro Abo).
 4. **Die ungenutzten markieren.** Eine Lizenz ist ein Kandidat, wenn es im gewählten Zeitraum keine
    Aktivität in Gmail, Drive oder Chat gab (90 Tage sind eine übliche Grenze) und das Konto älter als
-   dieser Zeitraum ist. Klären Sie Zweifelsfälle mit der Führungskraft, bevor Sie etwas ändern.
+   dieser Zeitraum ist. Klären Sie Zweifelsfälle mit dem Team, zu dem das Konto gehört (Urlaub,
+   Teilzeit, andere Tools), bevor Sie etwas ändern.
 5. **Den Preis dazunehmen.** Multiplizieren Sie jede ungenutzte Lizenz mit dem Preis ihrer Edition.
    [Google Workspace Preise](/de/google-workspace-preise) zeigt die aktuellen Listenpreise und hat
    einen Kostenrechner.
@@ -130,8 +131,8 @@ Verlängerung auf der Rechnung, Sie können sie aber in der Zwischenzeit jemand 
 
 **Und Gemini-Lizenzen?**
 Seit Januar 2025 ist Gemini in den Business-Editionen enthalten. Manche Organisationen haben noch
-separate Gemini-Add-on-Lizenzen von davor. Die lohnt es sich genauso zu prüfen: Wer hat eine, und hat
-er Gemini in den Workspace-Apps genutzt?
+separate Gemini-Add-on-Lizenzen von davor. Die lohnt es sich genauso zu prüfen: Welche Konten haben
+eine, und zeigen diese Konten Gemini-Aktivität in den Workspace-Apps?
 
 Quellen: die Google Workspace Admin-Hilfe zu
 [Nutzerberichte: App-Nutzung](https://knowledge.workspace.google.com/admin/reports/user-reports-apps-usage?hl=de),

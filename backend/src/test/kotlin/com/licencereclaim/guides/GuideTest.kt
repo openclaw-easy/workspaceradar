@@ -57,6 +57,17 @@ class GuideTest {
         assertThat(body).doesNotContain("{{")
     }
 
+    /** Most invoices are annual, and "cost per user" searches want a yearly figure: the table carries it, computed, never typed. */
+    @Test
+    fun `the price table shows the annual plan per user per year, in the guide's language`() {
+        val en = Guide.render("en", source("{{PRICE_TABLE}}"), prices).body { "" }
+        val de = Guide.render("de", source("{{PRICE_TABLE}}", lang = "de"), prices).body { "" }
+        val standard = prices.of(Edition.STANDARD)
+
+        assertThat(en).contains("per user per year", GuideLocale.EN.money(standard.annualMinor * 12))
+        assertThat(de).contains("pro Nutzer und Jahr", GuideLocale.DE.money(standard.annualMinor * 12))
+    }
+
     @Test
     fun `an unknown or misplaced placeholder stops the app, it never reaches a reader`() {
         assertThatThrownBy { Guide.render("g", source("{{PRICE_LIST}}"), prices) }.hasMessageContaining("PRICE_LIST")

@@ -49,10 +49,12 @@ enum class GuideLocale(val lang: String, private val locale: Locale, private val
             listOf("Edition", "Annual plan", "Flexible plan", "Saving on annual")
         }
         val perUser = if (this@GuideLocale == DE) "pro Nutzer und Monat" else "per user per month"
+        val perYear = if (this@GuideLocale == DE) "pro Nutzer und Jahr" else "per user per year"
         append("<table>\n<thead><tr><th>$edition</th><th>$annual<br/><small>$perUser</small></th>")
-        append("<th>$flexible<br/><small>$perUser</small></th><th>$saving</th></tr></thead>\n<tbody>\n")
+        append("<th>$flexible<br/><small>$perUser</small></th><th>$annual<br/><small>$perYear</small></th><th>$saving</th></tr></thead>\n<tbody>\n")
         prices.editions.forEach {
-            append("<tr><td>${esc(it.name)}</td><td>${money(it.annualMinor)}</td><td>${money(it.flexibleMinor)}</td>")
+            // Most invoices are annual, and "cost per user" searches want the yearly figure: 12 months of the annual rate.
+            append("<tr><td>${esc(it.name)}</td><td>${money(it.annualMinor)}</td><td>${money(it.flexibleMinor)}</td><td>${money(it.annualMinor * 12)}</td>")
             val percent = prices.annualSavingPercent(it.edition)
             append("<td>${if (this@GuideLocale == DE) "$percent %" else "$percent%"}</td></tr>\n")
         }
@@ -61,7 +63,7 @@ enum class GuideLocale(val lang: String, private val locale: Locale, private val
         } else {
             "Enterprise editions" to "no public price (Google: \"contact sales\")"
         }
-        append("<tr><td>${esc(enterprise.first)}</td><td colspan=\"3\">${esc(enterprise.second)}</td></tr>\n")
+        append("<tr><td>${esc(enterprise.first)}</td><td colspan=\"4\">${esc(enterprise.second)}</td></tr>\n")
         append("</tbody>\n</table>\n")
     }
 

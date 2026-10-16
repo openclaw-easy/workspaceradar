@@ -2,9 +2,9 @@
 path: /unused-google-workspace-licenses
 lang: en-GB
 type: TechArticle
-title: How to find unused Google Workspace licenses (and what they cost)
-description: Find the Google Workspace licenses you pay for and nobody uses: why last sign-in isn't enough, how to check activity in the Admin console, and what to do with each idle seat.
-updated: 2026-10-13
+title: How to find unused Google Workspace licenses
+description: Find the Google Workspace licenses you pay for and nobody uses: why last sign-in isn't enough, how to check activity in the Admin console, and what to do next.
+updated: 2026-10-16
 published: 2026-10-13
 alternate-en: /unused-google-workspace-licenses
 alternate-de: /de/ungenutzte-google-workspace-lizenzen
@@ -14,11 +14,23 @@ alternate-x-default: /unused-google-workspace-licenses
 # How to find unused Google Workspace licenses
 
 An unused Google Workspace license is one you pay for that does no work: it sits on an account
-nobody uses, on a suspended account, or on no account at all. To find them, check what each
-person has actually **done** in Gmail, Drive and Chat over the last 90 days, not only when they
+nobody uses, on a suspended account, or on no account at all. To find them, check whether each
+account shows any **activity** in Gmail, Drive and Chat over the last 90 days, not only when it
 last signed in, then compare that with the license each account holds and what it costs. At
 {{PRICE:standard:annual}} per user per month for Business Standard, even a handful of idle seats
 adds up to real money over a year.
+
+## Last sign-in or activity: the difference
+
+**Last-sign-in inactivity** means an account has not authenticated for a period. **Activity-based
+inactivity** means an account shows no Gmail, Drive or Chat usage in Google's per-user usage reports
+for that period. The second is the stricter test, because a session on a phone refreshes a sign-in
+without anyone using the account.
+
+| Signal | What it measures | What it misses | Where in the Admin console |
+|---|---|---|---|
+| Last sign-in | The last authentication, rounded ("2 months ago") | Background sessions that keep a login fresh; the license held and its price | Directory > Users |
+| Apps usage report | Per-user, per-day Gmail, Drive and Chat activity | Activity in Calendar, Meet and third-party apps; arrives one to three days late | Reporting > User reports > Apps usage |
 
 ## Why last sign-in isn't enough
 
@@ -50,7 +62,8 @@ time to time; the reports themselves have been there for years.
    **Billing** section for the totals per subscription).
 4. **Mark the idle seats.** A seat is a candidate when there has been no Gmail, Drive or Chat
    activity for the whole period you choose (90 days is a common line), and the account is older
-   than that period. Check the doubtful ones with the person's manager before acting.
+   than that period. Confirm doubtful accounts with the team that owns them (leave, part-time,
+   external tools) before acting.
 5. **Price them.** Multiply each idle seat by its edition's price. The
    [Google Workspace pricing guide](/google-workspace-pricing) has the current list prices and a
    calculator.
@@ -110,9 +123,10 @@ many accounts to check by hand, or when you need the answer again next quarter.
 ## Questions
 
 **How long should a user be inactive before the license counts as unused?**
-90 days is the usual line: long enough to cover holidays and parental leave in most cases, short
-enough to catch a leaver within a quarter. Whatever the line, check accounts that are new, on leave
-or used only occasionally before you remove anything.
+This guide uses 90 days as the line, the same window WorkspaceRadar scans; Microsoft's guidance for
+inactive accounts suggests 90 to 180 days. 90 days covers holidays and most parental leave, and
+catches a leaver within a quarter. Whatever the line, check accounts that are new, on leave or used
+only occasionally before you remove anything.
 
 **Is a suspended user still charged?**
 Yes. Google charges suspended users the same as active ones. Archive or delete the account to stop
@@ -124,5 +138,11 @@ until renewal, but you can give it to someone else in the meantime.
 
 **What about Gemini licenses?**
 Since January 2025, Gemini is included in the Business editions. Some organisations still hold
-separate Gemini add-on licenses bought before that, and those are worth checking the same way: who
-holds one, and whether they have used Gemini in Workspace apps.
+separate Gemini add-on licenses bought before that, and those are worth checking the same way: which
+accounts hold one, and whether those accounts show any Gemini activity in Workspace apps.
+
+Sources: Google Workspace Admin Help,
+[User reports: Apps usage](https://knowledge.workspace.google.com/admin/reports/user-reports-apps-usage),
+[User reports: Accounts](https://knowledge.workspace.google.com/admin/reports/user-reports-accounts)
+and [View your users' last sign-in](https://knowledge.workspace.google.com/admin/reports/view-your-users-last-sign-in);
+Microsoft Learn, [How to manage inactive user accounts](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-manage-inactive-user-accounts).

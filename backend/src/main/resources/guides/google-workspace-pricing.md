@@ -1,9 +1,9 @@
 ---
 path: /google-workspace-pricing
 lang: en-GB
-title: Google Workspace pricing in euros: cost per user, plans and calculator
-description: What Google Workspace costs per user in euros: Business Starter, Standard and Plus on the annual and Flexible plans, what each includes, and a calculator for your team.
-updated: 2026-10-15
+title: Google Workspace pricing in euros: cost per user
+description: Google Workspace prices per user in euros, annual and Flexible plans, what each Business edition includes, and a cost calculator for your team.
+updated: 2026-10-16
 published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
@@ -15,16 +15,19 @@ alternate-x-default: /google-workspace-pricing
 Google Workspace Business costs **{{PRICE:starter:annual}}** (Starter), **{{PRICE:standard:annual}}**
 (Standard) or **{{PRICE:plus:annual}}** (Plus) per user per month on an annual plan, excluding VAT.
 On the Flexible plan, which you can cancel or shrink at any time, the same editions cost
-{{PRICE:starter:flexible}}, {{PRICE:standard:flexible}} and {{PRICE:plus:flexible}}. Enterprise
-editions have no public price. These are Google's standard list prices as of {{AS_OF}}.
+{{PRICE:starter:flexible}}, {{PRICE:standard:flexible}} and {{PRICE:plus:flexible}}. These are Google's
+standard list prices, read from [Google's Ireland pricing page](https://workspace.google.com/intl/en_ie/pricing.html)
+on {{AS_OF}}. Google Workspace (formerly G Suite) publishes no per-user price for the Enterprise or
+Frontline editions.
 
 ## Google Workspace prices per user
 
 {{PRICE_TABLE}}
 
-All prices are per user per month, in euros, excluding VAT. They are Google's published standard
-prices for Ireland, the page this table is maintained from; Google's German page showed the same
-figures on 13 October 2026. Google often shows a time-limited introductory discount for the first
+Prices are per user, in euros, excluding VAT; the yearly column is twelve months of the annual
+rate. They are Google's published standard prices for Ireland, the
+[page this table is maintained from](https://workspace.google.com/intl/en_ie/pricing.html); Google's
+German page showed the same figures on 13 October 2026. Google often shows a time-limited introductory discount for the first
 three months next to them: this page leaves those out, because they end.
 
 ## Cost calculator
@@ -36,8 +39,10 @@ of those licenses nobody really uses, if you know.
 
 ## Annual or Flexible plan: which is cheaper?
 
-The **annual plan** is about {{SAVING:standard}}% cheaper per user. In return you commit to the number
-of licenses for a year: you can add licenses during the year, but you can't remove them until
+Google Workspace's **annual plan** (Google calls it the Annual/Fixed-Term Plan) is about
+{{SAVING:standard}}% cheaper per user than its **Flexible Plan**: {{PRICE:standard:annual}} against
+{{PRICE:standard:flexible}} for Business Standard. In return you commit to the number of licenses for a
+year: you can add licenses during the year, but you can't remove them until
 the renewal date. A license you stop needing in month three is still on the bill in month eleven.
 
 The **Flexible plan** costs more per user, and you can add or remove licenses at any time. You pay
@@ -109,9 +114,14 @@ Yes, the same as for active users. To stop paying for a former employee's full l
 their data, archive the account instead.
 
 **Can I reduce licenses on an annual plan?**
-Not during the term. You can add licenses at any time, but the number you committed to stays on
-the bill until the renewal date. Plan reductions for renewal, or switch the subscription to
-Flexible when it renews.
+Not during the term. Google's Annual/Fixed-Term Plan lets you add licenses at any time, but the
+number you committed to stays on the bill until the renewal date
+([Google Admin Help: Reduce user licenses](https://knowledge.workspace.google.com/admin/billing/reduce-user-licenses)).
+Plan reductions for renewal, or switch the subscription to the Flexible Plan when it renews.
+
+**Does Google publish a price for Enterprise or Frontline?**
+No. Google sells Enterprise Standard, Enterprise Plus and Frontline through its sales team and
+resellers, at a quoted price; the Business editions above stop at {{MAX_USERS}} users.
 
 **Why does my invoice show a different price?**
 Prices bought through a reseller, older contracts and promotions all differ from the list price.

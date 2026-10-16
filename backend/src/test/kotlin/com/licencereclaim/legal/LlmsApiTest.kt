@@ -49,7 +49,7 @@ class LlmsApiTest : ApiTestBase() {
         val full = text("/llms-full.txt")
 
         guides.all.forEach { guide ->
-            assertThat(full).contains("# ${guide.headline}", "Source: https://workspaceradar.com${guide.path}", "Updated: ${guide.updated}")
+            assertThat(full).contains("# ${guide.headline}", "Source: https://workspaceradar.com${guide.path}", "Published: ${guide.published}", "Updated: ${guide.updated}")
         }
         assertThat(full).contains("Source: https://workspaceradar.com/support")
         val standard = prices.of(Edition.STANDARD).annualMinor

@@ -1,6 +1,7 @@
 ---
 path: /unused-google-workspace-licenses
 lang: en-GB
+type: TechArticle
 title: How to find unused Google Workspace licenses (and what they cost)
 description: Find the Google Workspace licenses you pay for and nobody uses: why last sign-in isn't enough, how to check activity in the Admin console, and what to do with each idle seat.
 updated: 2026-10-13

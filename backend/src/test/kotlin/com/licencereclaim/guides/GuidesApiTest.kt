@@ -41,11 +41,20 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(html.substringAfter("<main>")).contains("<h1>").doesNotContain("{{", "}}")
 
         val json = Regex("<script type=\"application/ld\\+json\">(.*?)</script>").find(head)!!.groupValues[1]
-        val ld = ObjectMapper().readTree(json)
-        assertThat(ld["@type"].asText()).isEqualTo("Article")
-        assertThat(ld["inLanguage"].asText()).isEqualTo(lang)
-        assertThat(ld["mainEntityOfPage"].asText()).isEqualTo("https://workspaceradar.com$path")
-        assertThat(ld.has("offers") || ld.has("aggregateRating")).isFalse()
+        val graph = ObjectMapper().readTree(json)["@graph"].toList()
+        val article = graph.single { it["@type"].asText() in setOf("Article", "TechArticle") }
+        assertThat(article["inLanguage"].asText()).isEqualTo(lang)
+        assertThat(article["datePublished"].asText()).isEqualTo("2026-10-13")
+        assertThat(article["mainEntityOfPage"]["@id"].asText()).isEqualTo("https://workspaceradar.com$path")
+        assertThat(article.has("offers") || article.has("aggregateRating")).isFalse()
+        assertThat(graph.single { it["@type"].asText() == "Organization" }["@id"].asText()).endsWith("#organization")
+        assertThat(graph.count { it["@type"].asText() == "BreadcrumbList" }).isEqualTo(1)
+        // The how-to guides are TechArticles; the two pricing guides are plain Articles.
+        val expectedType = if (path.endsWith("pricing") || path.endsWith("preise")) "Article" else "TechArticle"
+        assertThat(article["@type"].asText()).describedAs(path).isEqualTo(expectedType)
+
+        val main = html.substringAfter("<main>")
+        assertThat(main).contains("class=\"dates\"", if (lang == "de") "Veröffentlicht am" else "Published")
     }
 
     /** A guide is an article to a social card, with the dates its structured data states. */

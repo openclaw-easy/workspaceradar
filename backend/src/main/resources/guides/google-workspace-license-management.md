@@ -1,6 +1,7 @@
 ---
 path: /google-workspace-license-management
 lang: en-GB
+type: TechArticle
 title: Google Workspace license management: how licenses work and how to keep them lean
 description: How Google Workspace licenses work, where to assign and remove them in the Admin console, what automatic licensing does, and how to reduce licenses on Flexible and annual plans.
 updated: 2026-10-13

@@ -13,7 +13,8 @@ import java.time.LocalDate
  *
  * The file starts with a front-matter block (`key: value` lines between `---`), then markdown.
  * `published` is the day the guide first went live and `updated` the day its text last changed;
- * both are shown on the page and reported in its structured data and the sitemap.
+ * both are shown on the page and reported in its structured data and the sitemap. `type` is
+ * `TechArticle` for a how-to guide; the default is `Article`.
  * Raw HTML in the markdown is shown as text and javascript:/data: links are dropped, as on the
  * legal pages. Figures are never typed into the prose: placeholders are filled from [GuidePrices],
  * so the guides and the product can't disagree on a price.
@@ -34,33 +35,84 @@ class Guide private constructor(
     val published: LocalDate,
     val alternates: Map<String, String>,
     val headline: String,
+    /** `Article`, or `TechArticle` for a how-to guide (front matter `type`). */
+    val schemaType: String,
     private val html: String,
 ) {
     val hasCalculator: Boolean get() = CALCULATOR in html
 
-    /** The page body; [calculator] replaces the calculator block, if the guide has one. */
-    fun body(calculator: () -> String): String =
-        if (hasCalculator) html.replace(CALCULATOR, "<div id=\"calculator\">\n${calculator()}</div>\n") else html
+    /** The external pages the guide links, once each, in order: its sources, cited in the structured data. */
+    val citations: List<String> = EXTERNAL_LINK.findAll(html).map { it.groupValues[1] }
+        .filterNot { it.startsWith(PublicPage.SITE) }.distinct().toList()
 
-    /** Article structured data: what the guide is, in which language, and when it last changed. */
+    /**
+     * The page body: the dates line under the headline, and [calculator] in place of the calculator
+     * block, if the guide has one.
+     */
+    fun body(calculator: () -> String): String {
+        val dated = html.replaceFirst("</h1>\n", "</h1>\n<div class=\"dates\">${locale.datesLine(published, updated)}</div>\n")
+        return if (hasCalculator) dated.replace(CALCULATOR, "<div id=\"calculator\">\n${calculator()}</div>\n") else dated
+    }
+
+    /**
+     * Structured data, as one graph: the organisation (once, by id, so every page's copy merges
+     * into one entity), the site, the breadcrumb trail, and the article itself with its dates,
+     * its sources and the passage a reader is pointed at first. No `offers`, no rating: nothing
+     * this page can't evidence (Rule 9). `sameAs` waits until a real profile exists.
+     */
     fun jsonLd(): String {
-        val node = linkedMapOf(
-            "@context" to "https://schema.org",
-            "@type" to "Article",
+        val site = PublicPage.SITE
+        val url = site + path
+        val organization = mapOf("@id" to ORGANIZATION_ID)
+        val article = linkedMapOf<String, Any>(
+            "@type" to schemaType,
+            "@id" to "$url#article",
             "headline" to headline,
             "description" to description,
             "inLanguage" to locale.lang,
+            "datePublished" to published.toString(),
             "dateModified" to updated.toString(),
-            "mainEntityOfPage" to PublicPage.SITE + path,
-            "image" to PublicPage.SITE + "/og-image.jpg",
-            "author" to mapOf("@type" to "Organization", "name" to "WorkspaceRadar", "url" to PublicPage.SITE + "/"),
-            "publisher" to mapOf(
-                "@type" to "Organization",
-                "name" to "WorkspaceRadar",
-                "url" to PublicPage.SITE + "/",
-                "logo" to PublicPage.SITE + "/icon-512.png",
+            "isAccessibleForFree" to true,
+            "mainEntityOfPage" to mapOf(
+                "@type" to "WebPage",
+                "@id" to url,
+                "isPartOf" to mapOf("@id" to WEBSITE_ID),
+                "breadcrumb" to mapOf("@id" to "$url#breadcrumb"),
             ),
+            "image" to mapOf("@type" to "ImageObject", "url" to "$site/og-image.jpg", "width" to 1200, "height" to 630),
+            "author" to organization,
+            "publisher" to organization,
         )
+        if (citations.isNotEmpty()) article["citation"] = citations
+        article["speakable"] = mapOf("@type" to "SpeakableSpecification", "cssSelector" to listOf("main > h1", "main > p:first-of-type"))
+        val graph = listOf(
+            linkedMapOf(
+                "@type" to "Organization",
+                "@id" to ORGANIZATION_ID,
+                "name" to "WorkspaceRadar",
+                "alternateName" to "Workspace Radar",
+                "url" to "$site/",
+                "logo" to mapOf("@type" to "ImageObject", "url" to "$site/icon-512.png", "width" to 512, "height" to 512),
+            ),
+            linkedMapOf(
+                "@type" to "WebSite",
+                "@id" to WEBSITE_ID,
+                "url" to "$site/",
+                "name" to "WorkspaceRadar",
+                "inLanguage" to GuideLocale.entries.map { it.lang },
+                "publisher" to organization,
+            ),
+            linkedMapOf(
+                "@type" to "BreadcrumbList",
+                "@id" to "$url#breadcrumb",
+                "itemListElement" to listOf(
+                    mapOf("@type" to "ListItem", "position" to 1, "name" to "WorkspaceRadar", "item" to "$site/"),
+                    mapOf("@type" to "ListItem", "position" to 2, "name" to headline, "item" to url),
+                ),
+            ),
+            article,
+        )
+        val node = linkedMapOf("@context" to "https://schema.org", "@graph" to graph)
         // "</" would end the script element early, whatever the JSON says.
         val json = JSON.writeValueAsString(node).replace("</", "<\\/")
         return "<script type=\"application/ld+json\">$json</script>"
@@ -74,6 +126,12 @@ class Guide private constructor(
         private val INLINE = Regex("""\{\{(PRICE|SAVING):([a-z]+)(?::([a-z]+))?}}""")
         private val ANY_PLACEHOLDER = Regex("""\{\{[^}]*}}""")
         private val REQUIRED = listOf("path", "lang", "title", "description", "updated", "published")
+        private val SCHEMA_TYPES = setOf("Article", "TechArticle")
+        private val EXTERNAL_LINK = Regex("""<a (?:rel="nofollow" )?href="(https://[^"]+)"""")
+
+        /** The ids every page's structured data shares, so the copies merge into one entity. frontend/index.html uses the same. */
+        const val ORGANIZATION_ID = PublicPage.SITE + "/#organization"
+        const val WEBSITE_ID = PublicPage.SITE + "/#website"
 
         private val extensions = listOf(TablesExtension.create())
         private val parser = Parser.builder().extensions(extensions).build()
@@ -91,6 +149,8 @@ class Guide private constructor(
                 ?: error("guide $name: lang must be one of ${GuideLocale.entries.map { it.lang }}")
             val path = meta.getValue("path")
             require(path.startsWith("/")) { "guide $name: path must start with /" }
+            val schemaType = meta["type"] ?: "Article"
+            require(schemaType in SCHEMA_TYPES) { "guide $name: type must be one of $SCHEMA_TYPES, not '$schemaType'" }
             val alternates = meta.filterKeys { it.startsWith("alternate-") }.mapKeys { it.key.removePrefix("alternate-") }
 
             val markdown = INLINE.replace(text.substring(match.range.last + 1)) { inline(name, it, locale, prices) }
@@ -113,6 +173,7 @@ class Guide private constructor(
                 published = LocalDate.parse(meta.getValue("published")),
                 alternates = alternates,
                 headline = headline,
+                schemaType = schemaType,
                 html = html,
             )
         }

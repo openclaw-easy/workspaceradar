@@ -91,7 +91,49 @@ class GuideTest {
 
         assertThat(ld).startsWith("<script type=\"application/ld+json\">").endsWith("</script>")
         assertThat(ld.removePrefix("<script type=\"application/ld+json\">").removeSuffix("</script>")).doesNotContain("</")
-        assertThat(ld).contains("\"@type\":\"Article\"", "\"inLanguage\":\"en-GB\"", "\"dateModified\":\"2026-10-15\"")
+        assertThat(ld).contains("\"@type\":\"Article\"", "\"inLanguage\":\"en-GB\"", "\"dateModified\":\"2026-10-15\"", "\"datePublished\":\"2026-10-13\"")
+    }
+
+    /** A graph: the organisation once with an id, the site, the trail, and the article pointing at them. */
+    @Test
+    fun `the structured data links the article to one organisation and one site by id, and lists its breadcrumb`() {
+        val ld = Guide.render("g", source("x"), prices).jsonLd()
+
+        assertThat(ld).contains("\"@graph\"", "\"@id\":\"https://workspaceradar.com/#organization\"", "\"alternateName\":\"Workspace Radar\"")
+        assertThat(ld).contains("\"@type\":\"WebSite\"", "\"@type\":\"BreadcrumbList\"", "\"name\":\"The headline\",\"item\":\"https://workspaceradar.com/a-guide\"")
+        assertThat(ld).contains("\"author\":{\"@id\":\"https://workspaceradar.com/#organization\"}", "\"isAccessibleForFree\":true", "\"speakable\"")
+        assertThat(ld).doesNotContain("\"sameAs\"", "\"offers\"")
+    }
+
+    @Test
+    fun `a how-to guide may declare itself a TechArticle, and an unknown type doesn't start`() {
+        val tech = Guide.render("g", source("x").replace("lang: en-GB", "lang: en-GB\ntype: TechArticle"), prices)
+        assertThat(tech.jsonLd()).contains("\"@type\":\"TechArticle\"").doesNotContain("\"@type\":\"Article\"")
+
+        assertThatThrownBy { Guide.render("g", source("x").replace("lang: en-GB", "lang: en-GB\ntype: BlogPosting"), prices) }
+            .hasMessageContaining("type")
+    }
+
+    /** The sources a guide links are cited in its structured data; our own pages are not citations. */
+    @Test
+    fun `external links become citations, in order, once each`() {
+        val body = "See [help](https://knowledge.workspace.google.com/admin/x) and [ours](/support), then [help](https://knowledge.workspace.google.com/admin/x) again and [MS](https://learn.microsoft.com/y)."
+        val guide = Guide.render("g", source(body), prices)
+
+        assertThat(guide.citations).containsExactly("https://knowledge.workspace.google.com/admin/x", "https://learn.microsoft.com/y")
+        assertThat(guide.jsonLd()).contains("\"citation\":[\"https://knowledge.workspace.google.com/admin/x\",\"https://learn.microsoft.com/y\"]")
+        assertThat(Guide.render("g", source("No links."), prices).jsonLd()).doesNotContain("citation")
+    }
+
+    @Test
+    fun `the page shows when it was published and last updated, under the headline, in its language`() {
+        val en = Guide.render("en", source("Body."), prices).body { "" }
+        val de = Guide.render("de", source("Text.", lang = "de"), prices).body { "" }
+        val sameDay = Guide.render("en", source("Body.").replace("updated: 2026-10-15", "updated: 2026-10-13"), prices).body { "" }
+
+        assertThat(en).contains("</h1>\n<div class=\"dates\">Published 13 October 2026 · Updated 15 October 2026</div>")
+        assertThat(de).contains("<div class=\"dates\">Veröffentlicht am 13. Oktober 2026 · Aktualisiert am 15. Oktober 2026</div>")
+        assertThat(sameDay).contains("<div class=\"dates\">Published 13 October 2026</div>").doesNotContain("Updated")
     }
 
     @Test

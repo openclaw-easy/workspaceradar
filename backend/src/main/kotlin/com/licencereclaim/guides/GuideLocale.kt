@@ -30,6 +30,13 @@ enum class GuideLocale(val lang: String, private val locale: Locale, private val
 
     fun date(date: LocalDate): String = date.format(DateTimeFormatter.ofPattern(dateFormat, locale))
 
+    /** "Published 13 October 2026 · Updated 15 October 2026", or just the first part when the two days are the same. */
+    fun datesLine(published: LocalDate, updated: LocalDate): String {
+        val first = if (this == DE) "Veröffentlicht am ${date(published)}" else "Published ${date(published)}"
+        if (updated == published) return first
+        return first + if (this == DE) " · Aktualisiert am ${date(updated)}" else " · Updated ${date(updated)}"
+    }
+
     fun planName(plan: ListPricePlan): String = when (plan) {
         ListPricePlan.ANNUAL -> if (this == DE) "Jahresvertrag" else "Annual plan"
         ListPricePlan.FLEXIBLE -> if (this == DE) "Flexibler Tarif" else "Flexible plan"

@@ -44,6 +44,7 @@ class LlmsController(private val guides: GuideController, private val legal: Leg
             append("# ${guide.headline}\n")
             append("Source: ${PublicPage.SITE}${guide.path}\n")
             append("Language: ${guide.locale.lang}\n")
+            append("Published: ${guide.published}\n")
             append("Updated: ${guide.updated}\n\n")
             // The calculator block is a form, filled per request; an empty one is dropped as text anyway.
             append(HtmlText.plain(guide.body { "" })).append("\n\n")

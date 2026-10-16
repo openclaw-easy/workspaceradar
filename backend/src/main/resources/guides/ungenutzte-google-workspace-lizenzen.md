@@ -1,6 +1,7 @@
 ---
 path: /de/ungenutzte-google-workspace-lizenzen
 lang: de
+type: TechArticle
 title: Ungenutzte Google Workspace Lizenzen finden (und was sie kosten)
 description: Google Workspace Lizenzen finden, die niemand nutzt: warum die letzte Anmeldung nicht reicht, wie Sie die Aktivität in der Admin-Konsole prüfen und was mit jeder Lizenz zu tun ist.
 updated: 2026-10-13

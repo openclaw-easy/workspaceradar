@@ -311,7 +311,7 @@ idempotent and re-fetch the subscription. Off until `BILLING_ENABLED=true` and
 - **Retention** (`V11`): 12 months of scan history, seat pruning, idle tenants paused and later
   disconnected ([decision](decisions/2026-09-27-scan-history-retention.md)).
 - **Public pages:** crawlable landing copy in `frontend/index.html` identical to the Connect
-  screen (`landing.test.tsx`), FAQ and JSON-LD structured data, `llms.txt`, robots and sitemap
+  screen (`landing.test.tsx`), FAQ and JSON-LD structured data, `llms.txt` and `llms-full.txt` (LlmsController), robots and a generated sitemap (SitemapController)
   (`57534c1`, `747bf8f`); legal pages, DPA and Impressum from `docs/legal/`; a contact form at
   `/contact` (off until SES is set up).
 - **Funnel analytics** (2026-10-05/06, `340d7b3`, `2af25be`, `511274a`):

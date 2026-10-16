@@ -50,6 +50,9 @@ class LegalController(private val operator: OperatorDetails) {
     @GetMapping("/impressum", produces = [MediaType.TEXT_HTML_VALUE])
     fun impressum() = serve("/impressum")
 
+    /** A rendered page by its path, for the pages that quote one (llms-full.txt). */
+    fun page(path: String): LegalPage = pages.getValue(path)
+
     private fun serve(path: String): ResponseEntity<String> {
         val page = pages.getValue(path)
         return ResponseEntity.ok()

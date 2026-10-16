@@ -8,7 +8,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.get
-import java.io.File
 
 /** The guides as a crawler and a reader get them: real resources, real prices, real routes. */
 class GuidesApiTest : ApiTestBase() {
@@ -144,7 +143,7 @@ class GuidesApiTest : ApiTestBase() {
     @Test
     fun `every guide is in the sitemap and in llms txt`() {
         val sitemap = mockMvc.get("/sitemap.xml").andExpect { status { isOk() } }.andReturn().response.contentAsString
-        val llms = File("../frontend/public/llms.txt").readText()
+        val llms = mockMvc.get("/llms.txt").andExpect { status { isOk() } }.andReturn().response.contentAsString
 
         GuideController.PATHS.forEach { path ->
             assertThat(sitemap).contains("<loc>https://workspaceradar.com$path</loc>")

@@ -29,7 +29,7 @@ The Processor processes personal data only on the Controller's documented instru
 including with regard to transfers of personal data to a third country or an international
 organisation. These are
 the Terms of Service, this agreement, and the Controller's use of the app's settings (for
-example, turning weekly monitoring on or off). The exception is where Union or Member State law
+example, turning weekly rescans on or off). The exception is where Union or Member State law
 requires otherwise, in which case the Processor informs the Controller first unless the law
 forbids that. If the Processor believes an instruction infringes data protection law, it tells
 the Controller.

@@ -49,10 +49,10 @@ Tell the app your plan type and renewal date in Settings. On an annual or commit
 Google usually won't let you reduce licences before renewal, so the app then shows the saving as
 realisable at renewal.
 
-**Someone marked inactive is actually working.**
+**An account marked inactive belongs to someone who is working.**
 Google's usage reports arrive several days late, and they only cover Gmail, Drive, Chat and
 sign-ins. Someone who works mainly in Calendar, Meet or a third-party app can look inactive.
-Open the person's row to see exactly which activity was checked and when.
+Open the account's row to see exactly which activity was checked and when.
 
 **Some people show "unknown".**
 The app couldn't get a usage report for them, so it doesn't guess. A later scan may fill them

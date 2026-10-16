@@ -12,7 +12,7 @@ Billing (Link, Stripe's checkout service, as merchant of record, the subscriptio
 
 # Privacy Policy
 
-**{{PRODUCT_NAME}}** · Last updated: 13 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 16 October 2026
 
 This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
 domain, what we keep, for how long, and who sees it.
@@ -61,7 +61,7 @@ code makes a changing request to Google.
 | Data | Why we keep it | How long |
 |---|---|---|
 | Your domain's Google customer id and primary domain; the plan type, renewal date and billing currency you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
-| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly monitoring is on, the weekly rescan | Until you disconnect, or 12 months without use (section 5) |
+| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly rescans are on, the weekly rescan | Until you disconnect, or 12 months without use (section 5) |
 | Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | 12 months, except that your two most recent completed scans are always kept. A person's directory details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
@@ -74,7 +74,7 @@ code makes a changing request to Google.
 | Database backups, containing all of the above | To recover from a failure | **7 days**, after which they are overwritten (section 5) |
 | Technical logs: internal record ids, error codes, error types and, for some errors, an error message and the code location where it happened. We do not write email addresses or anyone's data to them on purpose. A failed scan is logged with only the error type and where it happened, and our database is set not to include data values in its error messages | To run and fix the service | **30 days** |
 
-**Weekly monitoring.** Weekly monitoring is on by default. The app rescans your domain once a
+**Weekly rescans.** Weekly rescans are on by default. The app rescans your domain once a
 week so it can show what changed. You can turn it off on the History screen, and then no request
 reaches Google unless you start one. If nobody from your organisation opens the app for 90 days,
 weekly scans pause on their own, and they resume the next time someone opens it.

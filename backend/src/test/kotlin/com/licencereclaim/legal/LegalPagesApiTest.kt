@@ -182,4 +182,24 @@ class LegalPagesApiTest : ApiTestBase() {
             )
         }
     }
+
+    /**
+     * The copy is about licences and accounts, never about watching people (docs/SEO-KEYWORDS.md on
+     * the name "radar"): the weekly rescan is not "monitoring", and a row belongs to an account.
+     */
+    @Test
+    fun `the legal and support pages speak of rescans and accounts, not of monitoring people`() {
+        for (path in listOf("/privacy", "/dpa", "/terms", "/support")) {
+            assertThat(mockMvc.get(path).andReturn().response.contentAsString.substringAfter("<main>")).describedAs(path)
+                .doesNotContainIgnoringCase("monitoring").doesNotContain("person's row", "Someone marked inactive")
+        }
+        assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString).contains("Weekly rescans")
+    }
+
+    /** The Impressum is German; its search-result description was the one English line on the page. */
+    @Test
+    fun `the Impressum's description is German`() {
+        val head = mockMvc.get("/impressum").andReturn().response.contentAsString.substringBefore("</head>")
+        assertThat(head).contains("<meta name=\"description\" content=\"Impressum nach § 5 DDG")
+    }
 }

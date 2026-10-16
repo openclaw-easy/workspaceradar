@@ -106,7 +106,7 @@ class LegalController(private val operator: OperatorDetails) {
             ),
             "/impressum" to Source(
                 "impressum.md",
-                "Impressum (§ 5 DDG): who operates WorkspaceRadar and how to reach them.",
+                "Impressum nach § 5 DDG: wer WorkspaceRadar betreibt, mit Anschrift und Kontakt, und welche Angaben das Gesetz verlangt.",
                 updated = LocalDate.of(2026, 10, 5),
                 lang = "de",
             ),

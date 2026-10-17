@@ -172,7 +172,10 @@ class GuidesApiTest : ApiTestBase() {
 
         assertThat(en).contains("https://workspace.google.com/intl/en_ie/pricing.html", "formerly G Suite", "reduce-user-licenses", "Annual/Fixed-Term Plan")
         assertThat(de).contains("https://workspace.google.com/intl/de/pricing.html", "früher G Suite", "reduce-user-licenses", "Unternehmensprofil")
-        assertThat(page("/unused-google-workspace-licenses")).contains("Sources:", "knowledge.workspace.google.com", "Last sign-in or activity")
+        val unused = page("/unused-google-workspace-licenses")
+        assertThat(unused).contains("Sources:", "knowledge.workspace.google.com", "Last sign-in or activity")
+        // The linked sources are the article's citations in its structured data, on the real page too.
+        assertThat(unused.substringBefore("</head>")).contains("\"citation\":[\"https://knowledge.workspace.google.com/admin/reports/user-reports-apps-usage\"")
     }
 
     @Test

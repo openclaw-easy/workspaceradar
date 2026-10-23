@@ -228,6 +228,8 @@
       .static-landing .legal-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 40px; font-size: 0.875rem; }
       .static-landing .legal-links a { color: #475569; }
       .static-landing .legal-note { font-size: 0.75rem; color: #64748b; margin-top: 12px; }
+      .static-landing .directory-badges { margin-top: 24px; opacity: 0.7; }
+      .static-landing .directory-badges img { display: block; }
     </style>
 
     <!-- IBM Plex is self-hosted (src/styles/fonts.css, files in public/fonts/). It used to load
@@ -385,6 +387,15 @@
         <p class="legal-note">
           WorkspaceRadar is not affiliated with or endorsed by Google. Google Workspace is a trademark of Google LLC.
         </p>
+
+        <!-- Directory badges (a div, not a p: the block-by-block copy check in landing.test.tsx counts p's).
+             The free Findly listing requires its badge on the site; the SVG is self-hosted so the CSP's
+             img-src 'self' holds and visitors make no third-party request. -->
+        <div class="directory-badges">
+          <a href="https://findly.tools/workspaceradar?utm_source=workspaceradar" target="_blank" rel="noopener">
+            <img src="/badges/findly-tools-badge-light.svg" alt="Featured on Findly.tools" width="139" height="44" loading="lazy">
+          </a>
+        </div>
       </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>

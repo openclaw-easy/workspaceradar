@@ -1,5 +1,6 @@
 import { Box, Link, Typography } from "@mui/material";
 import { NOT_AFFILIATED_NOTE } from "../lib/copy";
+import { DIRECTORY_BADGES } from "../lib/landing";
 
 /**
  * The privacy policy, terms, support page, DPA and Impressum, served by the backend (LegalController) from
@@ -33,6 +34,13 @@ function LegalLinks() {
       <Typography variant="caption" component="p" sx={{ color: "text.secondary", mt: 1.5 }}>
         {NOT_AFFILIATED_NOTE}
       </Typography>
+      <Box className="directory-badges" sx={{ mt: 3, opacity: 0.7, display: "flex", gap: 1.5 }}>
+        {DIRECTORY_BADGES.map(({ href, src, alt, width, height }) => (
+          <a key={href} href={href} target="_blank" rel="noopener">
+            <img src={src} alt={alt} width={width} height={height} loading="lazy" style={{ display: "block" }} />
+          </a>
+        ))}
+      </Box>
     </Box>
   );
 }

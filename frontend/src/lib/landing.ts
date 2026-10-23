@@ -85,3 +85,19 @@ export const GUIDE_LINKS = [
   { href: "/de/ungenutzte-google-workspace-lizenzen", label: "Ungenutzte Google Workspace Lizenzen finden (Deutsch)" },
   { href: "/microsoft-365-license-optimization", label: "Microsoft 365 license optimization" },
 ] as const;
+
+/**
+ * Directory listings whose free tier asks for a badge on the site. The image is self-hosted
+ * (frontend/public/badges/) so the CSP's img-src 'self' holds and visitors make no third-party
+ * request; the link is the listing's own (rendered by screens/LegalLinks.tsx). index.html carries the same badge for crawlers and the
+ * directory's verifier; src/landing.test.tsx keeps the two identical.
+ */
+export const DIRECTORY_BADGES = [
+  {
+    href: "https://findly.tools/workspaceradar?utm_source=workspaceradar",
+    src: "/badges/findly-tools-badge-light.svg",
+    alt: "Featured on Findly.tools",
+    width: 139,
+    height: 44,
+  },
+] as const;

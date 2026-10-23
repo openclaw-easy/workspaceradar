@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
-import { FAQ, FINDINGS, GUIDE_LINKS } from "./lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS } from "./lib/landing";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -82,6 +82,26 @@ describe("the static landing copy in index.html", () => {
       ["/contact", "Contact"],
     ]);
     expect(links(staticLanding())).toEqual(links(container));
+  });
+
+  it("carries the directory badges exactly as the Connect screen does (the directory's verifier reads the static page)", () => {
+    const { container } = render(<Connect />);
+    const badges = (root: ParentNode) =>
+      [...root.querySelectorAll(".directory-badges a")].map((a) => [
+        a.getAttribute("href"),
+        a.getAttribute("rel"),
+        a.querySelector("img")?.getAttribute("src"),
+        a.querySelector("img")?.getAttribute("alt"),
+      ]);
+
+    expect(badges(container)).toEqual(
+      DIRECTORY_BADGES.map(({ href, src, alt }) => [href, "noopener", src, alt]),
+    );
+    expect(badges(staticLanding())).toEqual(badges(container));
+    // Self-hosted, so the CSP's img-src 'self' holds; the file must exist where the page says.
+    for (const { src } of DIRECTORY_BADGES) {
+      expect(existsSync(resolve(__dirname, "..", "public", src.replace(/^\//, "")))).toBe(true);
+    }
   });
 
   it("links the guides exactly as the Connect screen does, so crawlers reach them from the home page", () => {

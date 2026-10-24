@@ -199,6 +199,8 @@ describe("the page's machine-readable description", () => {
       "https://github.com/OWNER/workspaceradar-open-data",
       "https://huggingface.co/datasets/OWNER/google-workspace-list-prices-eur",
       "https://doi.org/10.5281/zenodo.23625450",
+      "https://www.kaggle.com/datasets/OWNER/google-workspace-list-prices-in-eur-2026",
+      "https://www.wikidata.org/wiki/Q141841196",
     ]);
     const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
     expect(site["@id"]).toBe("https://workspaceradar.com/#website");

@@ -136,7 +136,7 @@ class Guide private constructor(
         /**
          * The organisation's real third-party profiles, so engines merge them into this entity. Only pages
          * that exist and name WorkspaceRadar (Rule 9): the Findly.tools listing, the open-data repository,
-         * its Hugging Face mirror and its Zenodo record. frontend/index.html carries the same list;
+         * its Hugging Face, Zenodo and Kaggle copies, and the Wikidata item. frontend/index.html carries the same list;
          * landing.test.tsx and GuideTest pin both. Add the SaaSHub, AlternativeTo and Marketplace
          * pages when they are public.
          */
@@ -145,6 +145,8 @@ class Guide private constructor(
             "https://github.com/OWNER/workspaceradar-open-data",
             "https://huggingface.co/datasets/OWNER/google-workspace-list-prices-eur",
             "https://doi.org/10.5281/zenodo.23625450",
+            "https://www.kaggle.com/datasets/OWNER/google-workspace-list-prices-in-eur-2026",
+            "https://www.wikidata.org/wiki/Q141841196",
         )
         const val WEBSITE_ID = PublicPage.SITE + "/#website"
 

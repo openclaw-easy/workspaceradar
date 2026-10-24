@@ -188,11 +188,18 @@ describe("the page's machine-readable description", () => {
       expect(existsSync(resolve(__dirname, "../public", new URL(url).pathname.slice(1)))).toBe(true);
     }
     // Still none of these: a fabricated one would be a false claim served to every crawler and
-    // every AI answer engine that reads this page -- the Rule 9 problem, in metadata. sameAs waits
-    // for a real profile (the Marketplace listing); a SearchAction would name a search that doesn't exist.
+    // every AI answer engine that reads this page -- the Rule 9 problem, in metadata. A SearchAction
+    // would name a search that doesn't exist.
     expect(ld).not.toHaveProperty("offers");
     expect(ld).not.toHaveProperty("aggregateRating");
-    expect(org).not.toHaveProperty("sameAs");
+    // sameAs lists only profiles that exist and name WorkspaceRadar (the guides' graph, Guide.kt
+    // SAME_AS, carries the same list). SaaSHub and AlternativeTo join once their pages are public.
+    expect(org.sameAs).toEqual([
+      "https://findly.tools/workspaceradar",
+      "https://github.com/OWNER/workspaceradar-open-data",
+      "https://huggingface.co/datasets/OWNER/google-workspace-list-prices-eur",
+      "https://doi.org/10.5281/zenodo.23625450",
+    ]);
     const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
     expect(site["@id"]).toBe("https://workspaceradar.com/#website");
     expect(site).not.toHaveProperty("potentialAction");

@@ -92,6 +92,7 @@ class Guide private constructor(
                 "name" to "WorkspaceRadar",
                 "alternateName" to "Workspace Radar",
                 "url" to "$site/",
+                "sameAs" to SAME_AS,
                 "logo" to mapOf("@type" to "ImageObject", "url" to "$site/icon-512.png", "width" to 512, "height" to 512),
             ),
             linkedMapOf(
@@ -131,6 +132,20 @@ class Guide private constructor(
 
         /** The ids every page's structured data shares, so the copies merge into one entity. frontend/index.html uses the same. */
         const val ORGANIZATION_ID = PublicPage.SITE + "/#organization"
+
+        /**
+         * The organisation's real third-party profiles, so engines merge them into this entity. Only pages
+         * that exist and name WorkspaceRadar (Rule 9): the Findly.tools listing, the open-data repository,
+         * its Hugging Face mirror and its Zenodo record. frontend/index.html carries the same list;
+         * landing.test.tsx and GuideTest pin both. Add the SaaSHub, AlternativeTo and Marketplace
+         * pages when they are public.
+         */
+        val SAME_AS = listOf(
+            "https://findly.tools/workspaceradar",
+            "https://github.com/OWNER/workspaceradar-open-data",
+            "https://huggingface.co/datasets/OWNER/google-workspace-list-prices-eur",
+            "https://doi.org/10.5281/zenodo.23625450",
+        )
         const val WEBSITE_ID = PublicPage.SITE + "/#website"
 
         private val extensions = listOf(TablesExtension.create())

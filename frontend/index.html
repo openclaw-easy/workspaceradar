@@ -45,7 +45,8 @@
               "https://huggingface.co/datasets/OWNER/google-workspace-list-prices-eur",
               "https://doi.org/10.5281/zenodo.23625450",
               "https://www.kaggle.com/datasets/OWNER/google-workspace-list-prices-in-eur-2026",
-              "https://www.wikidata.org/wiki/Q141841196"
+              "https://www.wikidata.org/wiki/Q141841196",
+              "https://www.saashub.com/workspaceradar"
             ],
             "logo": {
               "@type": "ImageObject",
@@ -236,7 +237,7 @@
       .static-landing .legal-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 40px; font-size: 0.875rem; }
       .static-landing .legal-links a { color: #475569; }
       .static-landing .legal-note { font-size: 0.75rem; color: #64748b; margin-top: 12px; }
-      .static-landing .directory-badges { margin-top: 24px; opacity: 0.7; }
+      .static-landing .directory-badges { margin-top: 24px; opacity: 0.7; display: flex; flex-wrap: wrap; gap: 12px; }
       .static-landing .directory-badges img { display: block; }
     </style>
 
@@ -397,11 +398,15 @@
         </p>
 
         <!-- Directory badges (a div, not a p: the block-by-block copy check in landing.test.tsx counts p's).
-             The free Findly listing requires its badge on the site; the SVG is self-hosted so the CSP's
+             The free Findly listing requires its badge on the site; SaaSHub's says "Approved", so it went up
+             only once the listing was approved; the SVG is self-hosted so the CSP's
              img-src 'self' holds and visitors make no third-party request. -->
         <div class="directory-badges">
           <a href="https://findly.tools/workspaceradar?utm_source=workspaceradar" target="_blank" rel="noopener">
             <img src="/badges/findly-tools-badge-light.svg" alt="Featured on Findly.tools" width="139" height="44" loading="lazy">
+          </a>
+          <a href="https://www.saashub.com/workspaceradar?utm_source=workspaceradar" target="_blank" rel="noopener">
+            <img src="/badges/saashub-approved-color.png" alt="WorkspaceRadar on SaaSHub" width="132" height="44" loading="lazy">
           </a>
         </div>
       </main>

@@ -193,7 +193,7 @@ describe("the page's machine-readable description", () => {
     expect(ld).not.toHaveProperty("offers");
     expect(ld).not.toHaveProperty("aggregateRating");
     // sameAs lists only profiles that exist and name WorkspaceRadar (the guides' graph, Guide.kt
-    // SAME_AS, carries the same list). SaaSHub and AlternativeTo join once their pages are public.
+    // SAME_AS, carries the same list). AlternativeTo joins once its page is public.
     expect(org.sameAs).toEqual([
       "https://findly.tools/workspaceradar",
       "https://github.com/OWNER/workspaceradar-open-data",
@@ -201,6 +201,7 @@ describe("the page's machine-readable description", () => {
       "https://doi.org/10.5281/zenodo.23625450",
       "https://www.kaggle.com/datasets/OWNER/google-workspace-list-prices-in-eur-2026",
       "https://www.wikidata.org/wiki/Q141841196",
+      "https://www.saashub.com/workspaceradar",
     ]);
     const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
     expect(site["@id"]).toBe("https://workspaceradar.com/#website");

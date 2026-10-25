@@ -286,6 +286,31 @@ class ScanResultRepositoryTest(
             .allSatisfy { assertThat(it.state).isEqualTo(DormancyState.DORMANT) }
     }
 
+    /** The brief's "suspended, still licensed" link: only seats with a licence to release (2026-10-25 audit). */
+    @Test
+    fun `seatRows filter on holding a licence, and holdsLicence agrees per seat`() {
+        val tenant = tenants.create("C-seatrows-licensed", "seatrows-licensed.test")
+        val job = jobs.create(tenant.id, 90)
+        val seatIds = seats.upsertAll(tenant.id, listOf(user("a"), user("b")))
+        results.saveLicences(tenant.id, job.id, seatIds, listOf(LicenceAssignment("a", "prod", "sku-a", "SKU A")))
+        results.saveVerdicts(
+            tenant.id, job.id,
+            listOf(
+                verdict(seatIds.getValue("a"), DormancyState.DORMANT).copy(suspended = true),
+                verdict(seatIds.getValue("b"), DormancyState.DORMANT).copy(suspended = true),
+            ),
+        )
+
+        assertThat(results.seatRowCount(tenant.id, job.id, DormancyState.DORMANT, suspended = true)).isEqualTo(2)
+        assertThat(results.seatRowCount(tenant.id, job.id, DormancyState.DORMANT, suspended = true, licensed = true)).isEqualTo(1)
+        assertThat(results.seatRows(tenant.id, job.id, DormancyState.DORMANT, 10, 0, suspended = true, licensed = true).map { it.seatId })
+            .containsExactly(seatIds.getValue("a"))
+        assertThat(results.seatRows(tenant.id, job.id, DormancyState.DORMANT, 10, 0, licensed = false).map { it.seatId })
+            .containsExactly(seatIds.getValue("b"))
+        assertThat(results.holdsLicence(tenant.id, job.id, seatIds.getValue("a"))).isTrue()
+        assertThat(results.holdsLicence(tenant.id, job.id, seatIds.getValue("b"))).isFalse()
+    }
+
     @Test
     fun `seatRows pagination is stable -- no row repeated or dropped across pages`() {
         val tenant = tenants.create("C-seatrows-page", "seatrows-page.test")

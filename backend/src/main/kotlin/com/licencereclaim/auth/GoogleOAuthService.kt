@@ -40,7 +40,7 @@ data class TokenResponse(
 }
 
 /**
- * The authorization-code flow against Google's OAuth endpoints, scoped to exactly the four
+ * The authorization-code flow against Google's OAuth endpoints, scoped to exactly the
  * *sensitive* scopes in [SCOPES] -- never a Gmail/Drive/Calendar *content* scope, which would
  * move this product into the annual CASA assessment tier ($500-$4,500/yr) without anyone
  * deciding to spend that money. See CLAUDE.md section 3 and [OAuthScopeTest].
@@ -250,7 +250,15 @@ class GoogleOAuthService(
      * this call, and saying otherwise would be a claim we cannot evidence.
      */
     fun revoke(tenantId: UUID): Boolean {
-        val refreshToken = credentials.refreshToken(tenantId) ?: return false
+        val refreshToken = try {
+            credentials.refreshToken(tenantId)
+        } catch (e: Exception) {
+            // A row that no longer decrypts (a retired key dropped from the configuration, a
+            // tampered row) cannot be revoked here; the admin is told to remove the app at
+            // Google. It must not stop the delete the admin asked for (2026-10-25 audit).
+            log.warn("stored grant of tenant {} cannot be read ({}); not revoked at Google", tenantId, e.javaClass.simpleName)
+            null
+        } ?: return false
         return revokeToken(refreshToken)
     }
 
@@ -381,9 +389,10 @@ class GoogleOAuthService(
         val REFRESH_MARGIN: Duration = Duration.ofMinutes(5)
 
         /**
-         * Exactly four *sensitive* OAuth scopes: Admin SDK Directory (read-only), Admin SDK
-         * Reports (read-only), the Enterprise License Manager, and the three standard OIDC
-         * scopes bundled together to identify the consenting admin. No Gmail, Drive or
+         * Only *sensitive* OAuth scopes, never a restricted one: Admin SDK Directory (read-only),
+         * Admin SDK Reports (read-only, audit and usage), the Enterprise License Manager, the
+         * optional Gemini audit scope, and the standard OIDC scopes that identify the consenting
+         * admin ([OAuthScopeTest] pins the exact list). No Gmail, Drive or
          * Calendar *content* scope may be added here without an explicit budget decision --
          * see the class KDoc and CLAUDE.md section 3. [OAuthScopeTest] is the tripwire.
          *

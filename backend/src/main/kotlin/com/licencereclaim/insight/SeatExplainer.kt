@@ -19,6 +19,9 @@ data class SeatExplanationInput(
     val latestByApp: Map<String, Instant?> = emptyMap(),
     /** Mail arrived on a sampled date. Not use (2026-10-10 audit), but it matters before removing. */
     val stillReceivesMail: Boolean = false,
+    /** The seat held at least one licence in this scan. A suspended seat without one has nothing
+     *  to release, and must not be described as still holding a licence (2026-10-25 audit). */
+    val holdsLicence: Boolean = true,
 )
 
 /**
@@ -32,7 +35,8 @@ object SeatExplainer {
 
     fun explain(input: SeatExplanationInput): String {
         val main = when {
-            input.suspended -> "Suspended in Google Workspace, and still holding a licence."
+            input.suspended && input.holdsLicence -> "Suspended in Google Workspace, and still holding a licence."
+            input.suspended -> "Suspended in Google Workspace, with no licence left to release."
             // Covers every UNKNOWN cause: no report for this person, the newest report not fetched,
             // or Google flagging it as only partly landed (live scan, 2026-10-13).
             input.state == DormancyState.UNKNOWN ->

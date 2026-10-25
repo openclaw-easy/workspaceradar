@@ -103,8 +103,9 @@ This file is the **current state**. What happened each day, and why, is in
 - **SEO/GEO, from the audit of 2026-10-16** (`docs/SEO-GEO-AUDIT-2026-10-16.md`): Bing Webmaster
   Tools (import the Search Console property, submit the sitemap; Bing had indexed nothing), request
   indexing for `/support` and `/microsoft-365-license-optimization` in the Search Console UI, and
-  the free directory profiles (AlternativeTo, SaaSHub, Capterra/GetApp, Crunchbase), after which
-  `sameAs` can be filled in. Everything on-site from that audit shipped the same day.
+  the remaining free directory profiles (AlternativeTo is queued; Capterra/GetApp, Crunchbase not
+  started). Findly and SaaSHub are live and in `sameAs` (seven entries, both copies, pinned by
+  `GuideTest` to `frontend/index.html`). Everything on-site from that audit shipped the same day.
 
 - Confirm ICANN's domain verification email, and keep `LR_TOKEN_KEY` from Secrets Manager in a
   password manager, if not done yet.

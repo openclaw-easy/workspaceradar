@@ -85,7 +85,9 @@ class DigestSender(
     companion object {
         const val SWEEP_INTERVAL_MS = 5 * 60 * 1000L
         const val BATCH = 20
-        const val MAX_ATTEMPTS = 5
+        /** With [RETRY_AFTER] doubling after each failure, eight attempts span about two and a
+         *  half days, so a mail outage of hours does not use up a week's digest. */
+        const val MAX_ATTEMPTS = 8
         val MAX_AGE: Duration = Duration.ofDays(7)
         val RETRY_AFTER: Duration = Duration.ofMinutes(30)
         val PRUNE_AFTER: Duration = Duration.ofDays(30)

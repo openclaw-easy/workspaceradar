@@ -216,12 +216,25 @@ class ReclamationCalculator(
     }
 
     companion object {
-        private const val REPORT_WINDOW_DAYS = 30
+        /**
+         * The step between sampled report dates: the span of the shortest rolling signal
+         * ([ActivitySignalMapper]'s 28-day Chat counts). The timestamp signals carry their own
+         * date whatever report they are read from, but a rolling count only vouches for the 28
+         * days ending on its report date, so sampling further apart than that leaves days no
+         * report observes. Thirty-day steps did exactly that (2026-10-25 audit): a seat whose only
+         * use in the window was Chat on the 28th or 29th day before a sample was judged DORMANT.
+         * `SampleDatesTest` pins this to the mapper's spans.
+         */
+        const val SAMPLE_STEP_DAYS = 28
 
-        /** Google retains usage reports for roughly six months. Sampling past this returns empty
-         *  reports, which would degrade every verdict in the domain. The oldest sample sits one
-         *  window inside the limit, so its own 30-day window still reaches the retention edge. */
-        private const val MAX_SAMPLE_OFFSET_DAYS = 150
+        /**
+         * The oldest offset ever requested: six steps, which with its own 28-day span reaches
+         * 195 days back and so covers the longest threshold ([DormancyEngine.MAX_THRESHOLD_DAYS],
+         * 180). Well inside the 450 days Google keeps usage reports (Reports API release notes,
+         * 2014-10); anything older is dropped rather than requested, because an empty report
+         * would read as "no activity" and manufacture dormancy.
+         */
+        private const val MAX_SAMPLE_OFFSET_DAYS = 6 * SAMPLE_STEP_DAYS
 
         /**
          * Stable seat id derived from the tenant and the Google user id, so repeated scans
@@ -238,18 +251,20 @@ class ReclamationCalculator(
             UUID.nameUUIDFromBytes("google-user:$tenantId:$googleUserId".toByteArray())
 
         /**
-         * Sample dates tiling the threshold period, newest first. One extra window beyond the
-         * strict minimum, so a verdict never depends on a seat's activity falling exactly on
-         * the boundary of the oldest report's 30-day window.
+         * Sample dates tiling the threshold period, newest first, [SAMPLE_STEP_DAYS] apart. One
+         * more than the strict minimum, so the oldest report's 28-day span always reaches past
+         * the threshold's cutoff day: every day in the window is then observed by some report's
+         * rolling counts, and a verdict never depends on activity falling exactly on a span
+         * boundary. For the default 90-day threshold that is four dates, the number the start
+         * page and llms.txt state.
          *
-         * Offsets are clamped to [MAX_SAMPLE_OFFSET_DAYS] -- the sequence stays contiguous in
-         * 30-day steps from 0, but any offset that would land outside Google's reporting
-         * retention window is dropped rather than requested.
+         * Offsets are clamped to [MAX_SAMPLE_OFFSET_DAYS] -- the sequence stays contiguous from
+         * 0, but no offset beyond the bound is requested.
          */
         fun sampleDates(snapshot: LocalDate, thresholdDays: Int): List<LocalDate> {
-            val windows = (thresholdDays + REPORT_WINDOW_DAYS - 1) / REPORT_WINDOW_DAYS + 1
+            val windows = thresholdDays / SAMPLE_STEP_DAYS + 1
             return (0 until windows)
-                .map { REPORT_WINDOW_DAYS * it }
+                .map { SAMPLE_STEP_DAYS * it }
                 .filter { it <= MAX_SAMPLE_OFFSET_DAYS }
                 .map { snapshot.minusDays(it.toLong()) }
         }

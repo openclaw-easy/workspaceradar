@@ -109,6 +109,8 @@ function buildSeatsUrl(jobId: string, page: number, size: number, filter: SeatsF
   } else if (filter === "DORMANT_SUSPENDED" || filter === "DORMANT_ENABLED") {
     params.set("state", "DORMANT");
     params.set("suspended", String(filter === "DORMANT_SUSPENDED"));
+    // The brief's "suspended, still licensed" action counts only seats with a licence to release.
+    if (filter === "DORMANT_SUSPENDED") params.set("licensed", "true");
   } else if (filter === "AT_RISK_BEFORE_RENEWAL") {
     params.set("beforeRenewal", "true");
   } else if (filter !== "") {

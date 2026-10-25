@@ -28,7 +28,31 @@ class GoogleCustomerIdResolverTest {
     fun start() {
         server = MockWebServer()
         server.start()
-        resolver = GoogleCustomerIdResolver(RestClient.builder().build(), server.url("").toString().trimEnd('/'))
+        resolver = GoogleCustomerIdResolver(RestClient.builder().build(), server.url("").toString().trimEnd('/'), baseBackoffMs = 1)
+    }
+
+    private val adminBody = """{"id":"user-id-123","primaryEmail":"admin@example.com","customerId":"C01234567","isAdmin":true}"""
+
+    /**
+     * The connect is the product's zero-friction moment: a quota 403 (Admin SDK reports quota
+     * with the same status as a refusal), a 5xx or a dropped connection must be retried like a
+     * scan's reads are, not shown as "not a super administrator" or "failed" (2026-10-25 audit).
+     */
+    @Test
+    fun `a quota 403 and a 5xx are retried, and only a real 403 means not an administrator`() {
+        server.enqueue(
+            MockResponse().setResponseCode(403)
+                .setBody("""{"error":{"code":403,"errors":[{"reason":"userRateLimitExceeded","message":"Rate limit"}]}}"""),
+        )
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(adminBody))
+
+        assertThat(resolver.resolve("token-abc", "admin@example.com")).isEqualTo("C01234567")
+        assertThat(server.requestCount).isEqualTo(3)
+
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"code":403,"errors":[{"reason":"forbidden"}]}}"""))
+        assertThatThrownBy { resolver.resolve("token-abc", "admin@example.com") }.isInstanceOf(NotSuperAdminException::class.java)
+        assertThat(server.requestCount).describedAs("a permission refusal is not retried").isEqualTo(4)
     }
 
     @AfterEach

@@ -27,18 +27,11 @@ import java.util.UUID
  *
  * What is recorded as the "response" is the mapped domain object ([List] of [GoogleUser],
  * [List] of [LicenceAssignment], [UsageReport]) -- our parsed view of what Google returned,
- * not the raw HTTP body. [GoogleWorkspaceClient] has no way to hand back the raw payload,
- * and this task cannot change that interface (Task 13 owns the HTTP client). For most
- * disputes this is enough -- the recorded object is a lossless re-encoding of the fields the
- * product actually used -- but it is not literally "what Google said": a field the mapper
- * dropped, or a transformation the mapper got wrong, would not show up here. Task 13 has since
- * committed to exposing the raw response body via an optional recorder callback on its HTTP
- * client, so this decorator's mapped-object recording is an interim state, not the final one.
- *
- * The `http_status` value recorded is currently a hardcoded `200` for every call, for the same
- * root-cause reason: [GoogleWorkspaceClient] never surfaces Google's real HTTP status. Treat
- * that column as a placeholder, not a meaningful signal, until Task 13's raw-recorder work
- * lands and this decorator can record the actual status.
+ * not the raw HTTP body, and the `http_status` is a hardcoded `200`, because
+ * [GoogleWorkspaceClient] surfaces neither. Live scans do not use this decorator: the
+ * orchestrator wires [HttpGoogleWorkspaceClient]'s [RawResponseRecorder], which stores the
+ * literal body and status of every response. This decorator serves the fixture-driven tests
+ * and any client that is not the HTTP one.
  */
 class RecordingGoogleWorkspaceClient(
     private val delegate: GoogleWorkspaceClient,

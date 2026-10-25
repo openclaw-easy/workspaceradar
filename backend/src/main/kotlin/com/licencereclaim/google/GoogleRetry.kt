@@ -1,5 +1,6 @@
 package com.licencereclaim.google
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import kotlin.random.Random
 
@@ -101,3 +102,20 @@ class GooglePermissionDeniedException(message: String) : PermanentGoogleExceptio
  * every token-endpoint failure was before this type existed.
  */
 class GoogleCredentialRejectedException(message: String) : IllegalStateException(message)
+
+/** The `error.errors[].reason` values Google uses for a quota limit reported as a 403. */
+internal val RATE_LIMIT_REASONS = setOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded")
+
+/**
+ * Whether a 403 body is Google's quota limit rather than a permission refusal: Admin SDK reports
+ * both with the same status, and only the body tells them apart. Shared by every Google call
+ * that must retry the one and refuse on the other.
+ */
+internal fun isGoogleRateLimit(json: ObjectMapper, body: String): Boolean {
+    val errors = try {
+        json.readTree(body)?.get("error")?.get("errors")
+    } catch (e: Exception) {
+        null
+    } ?: return false
+    return errors.isArray && errors.any { e -> e["reason"]?.takeIf { !it.isNull }?.asText() in RATE_LIMIT_REASONS }
+}

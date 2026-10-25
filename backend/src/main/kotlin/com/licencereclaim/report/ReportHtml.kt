@@ -258,8 +258,7 @@ $body
         val worth = f.monthlySavingMinor?.let { " would save ${amount(Money(it, cur))} $cur a month" } ?: " may be cheaper"
         val whenText = when (f.realisation) {
             com.licencereclaim.history.BankedRealisation.NOW -> ""
-            com.licencereclaim.history.BankedRealisation.AT_RENEWAL ->
-                " at your renewal" + (facts.summary.renewalDate?.let { " on ${it.format(longDate)}" } ?: "")
+            com.licencereclaim.history.BankedRealisation.AT_RENEWAL -> " at your renewal" + onRenewalDate(facts)
             com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN -> " (on an annual plan, from renewal)"
         }
         val check = if (f.caveats.any { it.name == "NO_MEET_RECORDING" }) " Check first that nobody records Meet calls or runs meetings of more than 100 people."
@@ -290,9 +289,19 @@ $body
         val monthly = u.monthlyMinor ?: return "$head; we could not price them."
         val worth = "worth ${amount(Money(monthly, cur))} $cur a month"
         return when (u.realisation) {
-            UnassignedRealisation.AT_RENEWAL ->
-                "$head, $worth to drop at your renewal" + (facts.summary.renewalDate?.let { " on ${it.format(longDate)}" } ?: "") + "."
+            UnassignedRealisation.AT_RENEWAL -> "$head, $worth to drop at your renewal" + onRenewalDate(facts) + "."
             else -> "$head, $worth if you're on an annual plan."
+        }
+    }
+
+    /** " on {date}" for a renewal still ahead; a date already passed is called out, as the
+     *  savings table's row does ([SavingsLabels.atRenewal]), never printed as upcoming. */
+    private fun onRenewalDate(facts: ReportFacts): String {
+        val date = facts.summary.renewalDate ?: return ""
+        return if (date.isBefore(facts.generatedOn)) {
+            " (the date you gave, ${date.format(longDate)}, has passed — add the next one in Settings)"
+        } else {
+            " on ${date.format(longDate)}"
         }
     }
 

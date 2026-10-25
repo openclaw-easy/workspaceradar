@@ -66,6 +66,9 @@ class SeatController(
         // `suspended` splits a state into suspended/enabled accounts; `beforeRenewal` narrows
         // at-risk seats to those projected dormant by the tenant's renewal date.
         @RequestParam(required = false) suspended: Boolean?,
+        // `licensed` narrows to seats holding a licence in this scan (or none): the brief's
+        // "suspended, still licensed" action counts only suspended seats with one to release.
+        @RequestParam(required = false) licensed: Boolean?,
         @RequestParam(defaultValue = "false") beforeRenewal: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
@@ -85,13 +88,13 @@ class SeatController(
         val total = if (matchesNothing) 0 else results.seatRowCount(
             tenantId, job.id, state,
             lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
-            suspended = suspended, atRiskBy = atRiskBy,
+            suspended = suspended, atRiskBy = atRiskBy, licensed = licensed,
         )
         val rows = if (matchesNothing) emptyList() else results.seatRows(
             tenantId, job.id, state,
             limit = pageSize, offset = pageNumber * pageSize,
             lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
-            suspended = suspended, atRiskBy = atRiskBy,
+            suspended = suspended, atRiskBy = atRiskBy, licensed = licensed,
         )
         val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }
 
@@ -271,6 +274,7 @@ class SeatController(
                 verdict.state, verdict.confidence, verdict.suspended, verdict.lastActivityAt,
                 verdict.determiningSignal,
                 lastLoginMisleading = results.isLastLoginMisleading(tenantId, resolvedJobId, id),
+                holdsLicence = results.holdsLicence(tenantId, resolvedJobId, id),
                 latestByApp = latestByApp,
                 stillReceivesMail = rows.any { it.signalKey in ActivitySignalMapper.PASSIVE_SIGNAL_KEYS && it.lastActiveAt != null },
             ),

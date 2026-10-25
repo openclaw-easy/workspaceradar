@@ -26,9 +26,10 @@ class BusinessCalendar(
     fun today(): LocalDate = LocalDate.now(clock.withZone(zone))
 
     /**
-     * Today in Google's report calendar, which is UTC: the date a scan samples usage reports
-     * back from and bounds its activity windows with. A Berlin date would be a day ahead between
-     * midnight and 02:00, asking Google for a day that has not happened in its calendar yet.
+     * Today as a UTC date: the date a scan samples usage reports back from and bounds its
+     * activity windows with. Google's usage-report days are Pacific-time days, which end later
+     * than UTC ones, so a UTC date is never ahead of Google's calendar (a Berlin date would be,
+     * between midnight and 02:00); the resolver then walks back to the freshest landed date.
      */
     fun reportDay(): LocalDate = LocalDate.now(clock.withZone(ZoneOffset.UTC))
 

@@ -58,8 +58,8 @@ data class BriefText(val headline: String, val actions: List<BriefActionText>)
 /** Who produced a [BriefText] (spec §3.2); drives the footer copy. */
 enum class WrittenBy { AI, TEMPLATE }
 
-/** Turns [BriefFacts] into words. Implemented by [TemplateBriefWriter], and by the AI path
- *  (later task) whose output must still pass [BriefValidator]. */
+/** Turns [BriefFacts] into words. Implemented by [TemplateBriefWriter], and by
+ *  [BedrockBriefWriter], whose output must still pass [BriefValidator]. */
 fun interface BriefWriter { fun write(facts: BriefFacts): BriefText }
 
 /** Why [BriefValidator] rejected a model-written [BriefText]; any rejection falls back to the template. */

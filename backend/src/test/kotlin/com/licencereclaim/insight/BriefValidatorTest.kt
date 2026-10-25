@@ -90,14 +90,23 @@ class BriefValidatorTest {
         assertThat(BriefValidator.validate(factsWithRenewal(), text)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
     }
 
-    @Test fun `the same date part is accepted on an AT_RISK_BEFORE_RENEWAL action and in the headline`() {
-        val onTheAction = textWithRenewal(
-            headline = "Things to act on",
-            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
-            a2 = "2 admins have no 2-step verification.",
-            a3 = "15 seats are likely to go unused by the renewal on the 15th.",
-        )
-        assertThat(BriefValidator.validate(factsWithRenewal(), onTheAction)).isNull()
+    @Test fun `the renewal date, written as a date, is accepted on an AT_RISK_BEFORE_RENEWAL action and in the headline`() {
+        listOf(
+            "3 seats are likely to go unused by the renewal on the 15th.",
+            "3 seats are likely to go unused by 15 October 2026.",
+            "3 seats are likely to go unused by October 15, 2026.",
+            "3 seats are likely to go unused by 2026-10-15.",
+            "3 seats are likely to go unused by the 15th of October.",
+            "3 seats are likely to go unused before the October 2026 renewal.",
+        ).forEach { a3 ->
+            val onTheAction = textWithRenewal(
+                headline = "Things to act on",
+                a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+                a2 = "2 admins have no 2-step verification.",
+                a3 = a3,
+            )
+            assertThat(BriefValidator.validate(factsWithRenewal(), onTheAction)).describedAs(a3).isNull()
+        }
 
         val inTheHeadline = textWithRenewal(
             headline = "Renews on the 15th",
@@ -106,6 +115,34 @@ class BriefValidatorTest {
             a3 = "3 seats are likely to go unused by the renewal.",
         )
         assertThat(BriefValidator.validate(factsWithRenewal(), inTheHeadline)).isNull()
+    }
+
+    /** The 2026-10-25 audit: a bare day or month number is not a date mention, so a hallucinated
+     *  count that happens to equal one is still caught -- on the date-aware kinds and on a money
+     *  kind once savings are gated to renewal, where the date used to excuse any such number. */
+    @Test fun `a bare number equal to a renewal date part does not excuse a wrong count`() {
+        val onAtRisk = textWithRenewal(
+            headline = "Things to act on",
+            a1 = "7 inactive seats cost 1,200.00 EUR a month.",
+            a2 = "2 admins have no 2-step verification.",
+            a3 = "15 seats are likely to go unused by the renewal on the 15th.",
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(), onAtRisk)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+
+        val onMoney = textWithRenewal(
+            headline = "Things to act on",
+            a1 = "15 inactive seats cost 1,200.00 EUR a month, releasable at your renewal on 15 October 2026.",
+            a2 = "2 admins have no 2-step verification.",
+            a3 = "3 seats are likely to go unused by the renewal.",
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(atRenewalOnly = true), onMoney)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+
+        val faithful = onMoney.copy(
+            actions = onMoney.actions.map {
+                if (it.id == "a1") it.copy(body = "7 inactive seats cost 1,200.00 EUR a month, releasable at your renewal on 15 October 2026.") else it
+            },
+        )
+        assertThat(BriefValidator.validate(factsWithRenewal(atRenewalOnly = true), faithful)).isNull()
     }
 
     @Test fun `a renewal date part is accepted on a DECLARE_PLAN action, and not on PRICE_MISSING`() {

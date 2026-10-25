@@ -56,9 +56,25 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("mutating Google call").isEmpty()
     }
 
+    /**
+     * The guard above recognises one code shape: a RestClient verb and a Google host literal in
+     * the same file. A verb chosen at runtime (`method(HttpMethod.DELETE)`) or a second HTTP
+     * client would not be that shape, so neither may appear in main at all; every HTTP call in
+     * this product goes through RestClient's named verbs (2026-10-25 audit).
+     */
+    @Test
+    fun `no source chooses an HTTP verb at runtime or uses a second HTTP client`() {
+        val forbidden = listOf("HttpMethod", ".method(", "java.net.http", "HttpURLConnection", "okhttp3", "org.apache.http")
+        val offenders = mainSources.filter { file ->
+            val text = file.readText()
+            forbidden.any { it in text }
+        }
+        assertThat(offenders).describedAs("runtime HTTP verb or second HTTP client").isEmpty()
+    }
+
     @Test
     fun `no source mentions a restricted content scope`() {
-        val restricted = listOf("auth/gmail.", "auth/drive", "auth/calendar")
+        val restricted = listOf("auth/gmail.", "auth/drive", "auth/calendar", "mail.google.com")
         val offenders = mainSources.filter { file -> restricted.any { it in file.readText() } }
         assertThat(offenders).describedAs("restricted OAuth scope").isEmpty()
     }

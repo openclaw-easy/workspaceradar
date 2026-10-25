@@ -21,11 +21,14 @@ import org.springframework.web.filter.OncePerRequestFilter
 class LandingViewFilter(private val analytics: FunnelAnalytics) : OncePerRequestFilter() {
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
-        if (isLandingView(request)) {
+        val landing = isLandingView(request)
+        chain.doFilter(request, response)
+        // Counted after the page was served: an error answer is not a view (a 304 is -- the
+        // browser shows the page it holds).
+        if (landing && response.status < 400) {
             val source = TrafficSource.of(request.getHeader("Referer"), request.getParameter("utm_source"), request.serverName)
             analytics.record(FunnelEvent.LANDING_VIEW, source, null)
         }
-        chain.doFilter(request, response)
     }
 
     private fun isLandingView(request: HttpServletRequest): Boolean =

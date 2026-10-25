@@ -13,6 +13,7 @@ import com.licencereclaim.api.dto.CommitmentRequestDto
 import com.licencereclaim.api.dto.UnassignedLineDto
 import com.licencereclaim.api.dto.UnassignedSeatsDto
 import com.licencereclaim.api.dto.toDto
+import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.scan.DomainLicenceService
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
@@ -51,6 +52,7 @@ class TenantSettingsController(
     private val prices: SkuPriceRepository,
     private val digest: DigestProperties,
     private val licences: DomainLicenceService,
+    private val calendar: BusinessCalendar,
 ) {
 
     @PutMapping("/api/v1/tenant/plan")
@@ -60,7 +62,7 @@ class TenantSettingsController(
         // A date Postgres cannot store used to fail the insert as a 500. A past date is allowed:
         // the renewal plan tells the admin it has passed.
         body.renewalDate?.let { date ->
-            val latest = LocalDate.now().plusYears(MAX_RENEWAL_YEARS_AHEAD)
+            val latest = calendar.today().plusYears(MAX_RENEWAL_YEARS_AHEAD)
             if (date.isBefore(EARLIEST_RENEWAL_DATE) || date.isAfter(latest)) {
                 throw BadRequestException("renewalDate must be between $EARLIEST_RENEWAL_DATE and $latest, not $date")
             }

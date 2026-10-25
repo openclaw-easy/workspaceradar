@@ -41,7 +41,9 @@ class DigestOutboxRepository(private val jdbc: JdbcClient, private val mapper: O
      * Claims up to [limit] rows that are due, in one statement: each claimed row's `attempts` is
      * raised and `last_attempt_at` stamped before it is returned, and `skip locked` keeps two
      * instances from claiming the same row. Due means: unsent, fewer than [maxAttempts] tries,
-     * queued within [maxAge], and not tried within [retryAfter].
+     * queued within [maxAge], and not tried within the current wait -- [retryAfter] after the
+     * first failure, doubled after each later one, so the attempts spread across days rather
+     * than being spent in the first hours of a mail outage (2026-10-25 audit).
      */
     fun claimDue(limit: Int, maxAttempts: Int, maxAge: Duration, retryAfter: Duration): List<DigestOutboxRow> =
         jdbc.sql(
@@ -50,7 +52,8 @@ class DigestOutboxRepository(private val jdbc: JdbcClient, private val mapper: O
                  select id from digest_outbox
                  where sent_at is null and attempts < ?
                    and created_at > now() - make_interval(secs => ?)
-                   and (last_attempt_at is null or last_attempt_at < now() - make_interval(secs => ?))
+                   and (last_attempt_at is null
+                        or last_attempt_at < now() - make_interval(secs => ? * power(2, greatest(attempts - 1, 0))))
                  order by created_at
                  limit ?
                  for update skip locked)

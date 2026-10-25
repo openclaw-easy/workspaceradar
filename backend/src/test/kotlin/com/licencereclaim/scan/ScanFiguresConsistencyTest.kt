@@ -214,6 +214,9 @@ class ScanFiguresConsistencyTest(
             .isInstanceOf(JobNoLongerInFlightException::class.java)
         assertThatThrownBy { editions.save(tenant.id, job.id, EditionScanRecord(false, null, null, null, "X", null)) }
             .isInstanceOf(JobNoLongerInFlightException::class.java)
+        // Stage 1's licence save too (2026-10-25 audit: it was the one save without the lock).
+        assertThatThrownBy { results.saveLicences(tenant.id, job.id, emptyMap(), emptyList()) }
+            .isInstanceOf(JobNoLongerInFlightException::class.java)
 
         listOf("ai_scan", "hygiene_scan", "forwarding_scan", "edition_scan").forEach {
             assertThat(count(it, job.id)).describedAs(it).isZero()

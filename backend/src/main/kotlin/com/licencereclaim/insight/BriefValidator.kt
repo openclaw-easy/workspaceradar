@@ -50,11 +50,15 @@ object BriefValidator {
         BriefActionKind.SUSPENDED_STILL_LICENSED, BriefActionKind.DORMANT_ENABLED,
         BriefActionKind.UNUSED_AI_ADDONS, BriefActionKind.NEVER_USED_LICENCES,
     )
-    /** Kinds whose copy is expected to talk about the renewal date itself, so the date's
-     *  day/month/year may double as a written-out number for that action. Never
+    /** Kinds whose copy is expected to talk about the renewal date itself, so a written-out
+     *  form of that date is allowed in their text (see [dateMentions]). Never
      *  ADMINS_WITHOUT_2SV, PRICE_MISSING or SCAN_INCOMPLETE -- a hallucinated count there must
      *  never be excused just because it happens to equal a date part. */
     private val DATE_AWARE_KINDS = setOf(BriefActionKind.AT_RISK_BEFORE_RENEWAL, BriefActionKind.DECLARE_PLAN)
+    private val MONTH_NAMES = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
     /** Kinds checked for a false "now" promise, only when savings are realisable at renewal
      *  only: the money kinds, plus AT_RISK_BEFORE_RENEWAL, whose projected cost is likewise
      *  only releasable at renewal. On a flexible plan none of them is checked. The headline is
@@ -76,14 +80,16 @@ object BriefValidator {
 
         // The headline may talk about any action's figures, plus the renewal date, whatever kind
         // of action put the date on the brief.
-        val allowedAll = facts.actions.flatMap { figureValues(it) }.toSet() + dateParts(facts)
+        val allowedAll = facts.actions.flatMap { figureValues(it) }.toSet()
         val moneyAll = facts.actions.flatMap { moneyValues(it) }.toSet()
-        figures(text.headline, allowedAll, moneyAll, facts.currency)?.let { return it }
+        val dateMentions = dateMentions(facts)
+        figures(dateMentions.replace(text.headline, " "), allowedAll, moneyAll, facts.currency)?.let { return it }
         if (facts.realisableAtRenewalOnly && NOW.containsMatchIn(text.headline)) return RejectReason.PROMISES_NOW
         for (a in text.actions) {
             val action = known.getValue(a.id)
             val written = a.title + ". " + a.body
-            figures(written, allowedFor(facts, action), moneyValues(action), facts.currency)?.let { return it }
+            val checked = if (dateRelevant(facts, action)) dateMentions.replace(written, " ") else written
+            figures(checked, figureValues(action), moneyValues(action), facts.currency)?.let { return it }
             if (!saysUnpriced(written, action)) return RejectReason.UNPRICED_NOT_SAID
             if (facts.realisableAtRenewalOnly && action.kind in NOW_CHECKED_KINDS && NOW.containsMatchIn(a.title + " " + a.body)) {
                 return RejectReason.PROMISES_NOW
@@ -138,19 +144,39 @@ object BriefValidator {
         if (it.unit == FigureUnit.MONEY_MONTHLY) BigDecimal.valueOf(it.value, 2) else BigDecimal.valueOf(it.value)
     }.toSet() + listOfNotNull(action.unpricedSeats.takeIf { it > 0 }?.let { BigDecimal.valueOf(it.toLong()) })
 
-    private fun dateParts(facts: BriefFacts): Set<BigDecimal> = listOfNotNull(facts.renewalDate).flatMap {
-        listOf(it.dayOfMonth, it.monthValue, it.year).map { n -> BigDecimal.valueOf(n.toLong()) }
-    }.toSet()
-
-    /** A single action's allowed numbers: its own figures, plus the renewal date only for the
-     *  kinds where that date is relevant to what the copy says (see [DATE_AWARE_KINDS]) -- and,
-     *  for a money kind, only once savings are gated to renewal, since only then does the date
-     *  belong in that action's story. */
-    private fun allowedFor(facts: BriefFacts, action: BriefAction): Set<BigDecimal> {
-        val dateRelevant = action.kind in DATE_AWARE_KINDS ||
-            (action.kind in MONEY_KINDS && facts.realisableAtRenewalOnly)
-        return figureValues(action) + if (dateRelevant) dateParts(facts) else emptySet()
+    /**
+     * The renewal date as a model would write it -- `2026-10-15`, `15 October 2026`,
+     * `October 15, 2026`, `15th October`, `October 2026`, `the 15th`, or the bare year -- so
+     * those mentions can be blanked before the digits are checked. Only a recognisable date
+     * form is excused: a bare day or month number is not, because "3 seats" on an action whose
+     * count is 5 is a hallucination even when the renewal is on the 3rd (2026-10-25 audit;
+     * the parts used to be whitelisted as numbers). Matches nothing when there is no date.
+     */
+    private fun dateMentions(facts: BriefFacts): Regex {
+        val date = facts.renewalDate ?: return Regex("(?!)")
+        val day = date.dayOfMonth
+        val ordinal = "$day(?:st|nd|rd|th)?"
+        val month = MONTH_NAMES[date.monthValue - 1]
+        val year = date.year
+        val forms = listOf(
+            "$year-%02d-%02d".format(date.monthValue, day),
+            "$ordinal(?: of)? $month,? $year",
+            "$month $ordinal,? $year",
+            "$ordinal(?: of)? $month",
+            "$month $ordinal",
+            "$month,? $year",
+            "the $day(?:st|nd|rd|th)",
+            "$day(?:st|nd|rd|th)",
+            "$year",
+        )
+        return Regex("\\b(?:" + forms.joinToString("|") + ")\\b", RegexOption.IGNORE_CASE)
     }
+
+    /** Whether the renewal date belongs in this action's text: the kinds that talk about the
+     *  date itself (see [DATE_AWARE_KINDS]) and, once savings are gated to renewal, the money
+     *  kinds, since only then does the date belong in their story. */
+    private fun dateRelevant(facts: BriefFacts, action: BriefAction): Boolean =
+        action.kind in DATE_AWARE_KINDS || (action.kind in MONEY_KINDS && facts.realisableAtRenewalOnly)
 
     /** A token matches if any reasonable reading of its separators gives an allowed value. */
     private infix fun String.matchesAny(allowed: Set<BigDecimal>): Boolean {

@@ -15,7 +15,8 @@ import java.time.format.DateTimeFormatter
  * gets -- success or failure, and once per page on a paginated call. This is separate from
  * the domain objects [GoogleWorkspaceClient] hands back: if the parser below is wrong, the
  * raw body is still there to show it, rather than corroborating the parser's own mistake
- * (Rule 9, "evidence before claims"). A later task wires this to [com.licencereclaim.persistence.EvidenceRepository].
+ * (Rule 9, "evidence before claims"). [com.licencereclaim.scan.ScanOrchestrator] wires it to
+ * [com.licencereclaim.persistence.EvidenceRepository] for every live scan.
  */
 fun interface RawResponseRecorder {
     fun record(api: String, endpoint: String, requestParamsJson: String, rawBody: String, httpStatus: Int)
@@ -503,14 +504,7 @@ class HttpGoogleWorkspaceClient(
         return message.contains("not yet available", ignoreCase = true)
     }
 
-    private fun isRateLimit(body: String): Boolean {
-        val errors = try {
-            json.readTree(body)?.get("error")?.get("errors")
-        } catch (e: Exception) {
-            null
-        } ?: return false
-        return errors.isArray && errors.any { it["reason"].textOrNull() in RATE_LIMIT_REASONS }
-    }
+    private fun isRateLimit(body: String): Boolean = isGoogleRateLimit(json, body)
 
     /**
      * A connection reset, read timeout or other socket-level failure surfaces from
@@ -712,7 +706,7 @@ class HttpGoogleWorkspaceClient(
         private val PER_USER_UNAVAILABLE = setOf("HTTP_404", "HTTP_400")
         /** Far beyond any real domain (5M users at 500 a page); only a runaway listing reaches it. */
         const val DEFAULT_MAX_PAGES = 10_000
-        private val RATE_LIMIT_REASONS = setOf("userRateLimitExceeded", "rateLimitExceeded", "quotaExceeded")
+
         /** A Google error reason or status is a bare identifier; anything else is not echoed. */
         private val ERROR_REASON = Regex("[A-Za-z_]{1,64}")
 

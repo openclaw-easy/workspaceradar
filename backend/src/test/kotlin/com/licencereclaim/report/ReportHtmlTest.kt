@@ -163,6 +163,16 @@ class ReportHtmlTest {
         assertThat(t).contains("Paid but unassigned: 4 seats you pay for are assigned to no one, worth 54.40 EUR a month to drop at your renewal on 31 March 2027.")
     }
 
+    /** Both feature lines print the renewal date; a date already passed is called out, as the savings row does. */
+    @Test
+    fun `the edition and unassigned lines call out a renewal date that has passed`() {
+        val passed = summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2026, 1, 31))
+        val t = text(render(facts(passed, unassigned = unassigned(), editionFit = editionFit())))
+        assertThat(t).doesNotContain("at your renewal on 31 January 2026")
+        assertThat(t).contains("to drop at your renewal (the date you gave, 31 January 2026, has passed")
+        assertThat(t).contains("a month at your renewal (the date you gave, 31 January 2026, has passed")
+    }
+
     @Test
     fun `on a flexible plan unassigned seats are said to cost nothing`() {
         val t = text(render(facts(unassigned = unassigned(UnassignedRealisation.NOT_BILLED, monthly = null))))

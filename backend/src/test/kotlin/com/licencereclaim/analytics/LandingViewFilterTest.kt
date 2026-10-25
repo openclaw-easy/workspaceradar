@@ -39,6 +39,22 @@ class LandingViewFilterTest {
     private fun run(request: MockHttpServletRequest): MockFilterChain =
         MockFilterChain().also { filter.doFilter(request, MockHttpServletResponse(), it) }
 
+    /** A page that was not served is not a view: the count follows the answer, not the request. */
+    @Test
+    fun `an error answer is not a landing view, a not-modified one is`() {
+        val failing = MockFilterChain(object : jakarta.servlet.http.HttpServlet() {
+            override fun service(req: jakarta.servlet.http.HttpServletRequest, res: jakarta.servlet.http.HttpServletResponse) { res.status = 500 }
+        })
+        filter.doFilter(browserGet(), MockHttpServletResponse(), failing)
+        assertThat(analytics.events).isEmpty()
+
+        val cached = MockFilterChain(object : jakarta.servlet.http.HttpServlet() {
+            override fun service(req: jakarta.servlet.http.HttpServletRequest, res: jakarta.servlet.http.HttpServletResponse) { res.status = 304 }
+        })
+        filter.doFilter(browserGet(), MockHttpServletResponse(), cached)
+        assertThat(analytics.events).hasSize(1)
+    }
+
     @Test
     fun `a signed-out browser opening the landing page is one landing view, with its source`() {
         val chain = run(browserGet { addHeader("Referer", "https://www.google.com/") })

@@ -99,9 +99,9 @@ data class ScanJob(
 @Repository
 class ScanJobRepository(private val jdbc: JdbcClient) {
 
-    /** An admin's scan, started unconditionally (`force` and a different threshold are both
-     *  meant to start their own). It still takes the per-tenant lock, so the monitoring sweep's
-     *  check-then-insert in [createIfIdle] can never interleave with it. */
+    /** A scan row, created unconditionally: no in-flight check, so production callers go through
+     *  [createIfIdle] (one scan per tenant at a time); this is for fixtures and tests. It still
+     *  takes the per-tenant lock, so [createIfIdle]'s check-then-insert can never interleave with it. */
     @Transactional
     fun create(tenantId: UUID, thresholdDays: Int): ScanJob {
         lockTenant(tenantId)
@@ -275,7 +275,10 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
      * can legitimately be finishing from -- so a job the reaper already moved to `FAILED`
      * cannot be overwritten by a late-arriving `markFinished` call.
      */
-    fun markFinished(tenantId: UUID, jobId: UUID, status: ScanStatus, snapshotDate: LocalDate?) {
+    /** True when this call finished the job; false when it had already left the in-flight
+     *  statuses (reaped, or failed by the shutdown hook), a lost race the caller must not
+     *  announce as a finished scan. */
+    fun markFinished(tenantId: UUID, jobId: UUID, status: ScanStatus, snapshotDate: LocalDate?): Boolean {
         val updated = jdbc.sql(
             """update scan_job set status = ?, usage_snapshot_date = ?, finished_at = now()
                where id = ? and tenant_id = ? and status in (?, ?)""",
@@ -283,6 +286,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             status.name, snapshotDate, jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name,
         ).update()
         requireTransitionOrIgnore(tenantId, jobId, updated)
+        return updated == 1
     }
 
     /**

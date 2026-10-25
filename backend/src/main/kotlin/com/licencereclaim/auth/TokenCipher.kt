@@ -43,7 +43,7 @@ class TokenCipher(
             init(Cipher.ENCRYPT_MODE, keys.getValue(currentKeyId), GCMParameterSpec(TAG_BITS, iv))
             updateAAD(associatedData(tenantId))
         }
-        return byteArrayOf(FORMAT_VERSION, currentKeyId.toByte()) + iv + cipher.doFinal(plaintext.toByteArray())
+        return byteArrayOf(FORMAT_VERSION, currentKeyId.toByte()) + iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
     }
 
     fun decrypt(stored: ByteArray, tenantId: UUID): String {
@@ -56,7 +56,7 @@ class TokenCipher(
             updateAAD(associatedData(tenantId))
         }
         val body = HEADER_BYTES + IV_BYTES
-        return String(cipher.doFinal(stored, body, stored.size - body))
+        return String(cipher.doFinal(stored, body, stored.size - body), Charsets.UTF_8)
     }
 
     private fun associatedData(tenantId: UUID): ByteArray =

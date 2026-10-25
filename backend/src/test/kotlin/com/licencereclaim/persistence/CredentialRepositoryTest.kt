@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.PostgresTestBase
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -67,6 +68,28 @@ class CredentialRepositoryTest(
         }
         assertThat(appender.list.map { it.formattedMessage + it.throwableProxy?.message.orEmpty() })
             .noneMatch { it.contains(token) }
+    }
+
+    /**
+     * A row written under a key the configuration no longer holds (a retired key dropped too
+     * early) cannot be decrypted. Reconnecting is the only path that re-encrypts it, so it must
+     * still succeed -- displacing the unreadable grant without revoking it -- rather than fail
+     * every connect attempt forever (2026-10-25 audit).
+     */
+    @Test
+    fun `a reconnect replaces a grant that no longer decrypts`() {
+        val tenant = tenants.create("C-unreadable", "unreadable.test")
+        credentials.save(tenant.id, "admin@unreadable.test", token, listOf("scope-a"))
+        val underUnknownKey = com.licencereclaim.auth.TokenCipher("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", currentKeyId = 9)
+            .encrypt(token, tenant.id)
+        jdbc.sql("update oauth_credential set refresh_token_encrypted = ? where tenant_id = ?")
+            .params(underUnknownKey, tenant.id).update()
+        assertThatThrownBy { credentials.refreshToken(tenant.id) }.isInstanceOf(IllegalStateException::class.java)
+
+        val displaced = credentials.replace(tenant.id, "admin@unreadable.test", "1//fresh-token", listOf("scope-a"))
+
+        assertThat(displaced).describedAs("nothing readable to revoke").isNull()
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//fresh-token")
     }
 
     @Test

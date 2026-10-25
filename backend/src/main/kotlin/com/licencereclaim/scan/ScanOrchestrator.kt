@@ -141,14 +141,14 @@ class ScanOrchestrator(
     }
 
     /**
-     * The real entry point [com.licencereclaim.api.ScanController] calls: builds the
-     * [HttpGoogleWorkspaceClient] itself, here, rather than taking a pre-built one, because
-     * the job id its [RawResponseRecorder] needs to write real evidence does not exist until
-     * [jobs.create] has run -- [ScanController] has no job id to give it. See the class KDoc
-     * for why that recorder is wired here instead of the client being handed a no-op default
-     * (the bug this method exists to fix: it used to be built one layer up, in the controller,
-     * with no recorder at all, so `scan_evidence` held only [RecordingGoogleWorkspaceClient]'s
-     * parsed view -- and a hardcoded `200` -- of a live domain).
+     * Starts a scan unconditionally (no in-flight check: production callers go through
+     * [startIfIdle], which refuses a second concurrent scan for the tenant; this is for tests
+     * and fixtures). Builds the [HttpGoogleWorkspaceClient] itself, here, rather than taking a
+     * pre-built one, because the job id its [RawResponseRecorder] needs to write real evidence
+     * does not exist until [jobs.create] has run. See the class KDoc for why that recorder is
+     * wired here instead of the client being handed a no-op default (it used to be built one
+     * layer up, with no recorder at all, so `scan_evidence` held only
+     * [RecordingGoogleWorkspaceClient]'s parsed view -- and a hardcoded `200` -- of a live domain).
      */
     fun start(
         tenantId: UUID,
@@ -457,7 +457,12 @@ class ScanOrchestrator(
             // with the tenant read again there, so every figure is priced and labelled in one
             // currency (audit 2026-10-10, finding 3).
             recompute.repriceFinishing(tenant.id, job.id, today)
-            jobs.markFinished(tenant.id, job.id, status, result.snapshotDate)
+            if (!jobs.markFinished(tenant.id, job.id, status, result.snapshotDate)) {
+                // Reaped or failed by the shutdown hook after the last stage saved: its results are
+                // already cleared, and a FAILED job must not send a digest or count as a first scan.
+                log.warn("scan {} for tenant {} was failed while finishing; its results were discarded", job.id, tenant.id)
+                return
+            }
             // After the scan is final, and outside its failure handling: the enqueuer swallows
             // its own errors, so a digest can never fail or change a finished scan.
             runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { digest.afterScan(tenant.id, it) }
@@ -498,41 +503,28 @@ class ScanOrchestrator(
     private fun describe(e: Throwable): String = "${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull()}"
 
     /**
-     * The single path that puts a job into FAILED. Two independent guarantees live here
-     * (finding 2 and finding 3):
+     * The single path that puts a job into FAILED: [ScanFailureWriter] marks and clears its
+     * stage-2 rows in one transaction, marking first, so a job the system calls FAILED never has
+     * a complete result set sitting behind it (the case: `markFinished` throwing after
+     * [DormancyStage.run] already committed), and the guarded mark cannot decline after the
+     * clear has run. A failure to record a failure must not be silent, but it is logged at error
+     * level rather than escaping [runPipeline] -- a background thread whose uncaught exceptions
+     * nobody is watching -- so the job is at worst stranded until the reaper, never silently.
      *
-     * 1. [ScanResultRepository.deleteResults] runs before [ScanJobRepository.markFailed], so a
-     *    job the system calls FAILED never has a complete stage-2 result set sitting behind
-     *    it. [DormancyStage.run]'s own transaction already rolls back a mid-save failure, but
-     *    it cannot help the case this exists for: `markFinished` throwing (a `require` check,
-     *    a connection blip) *after* [DormancyStage.run] already committed successfully --
-     *    without this delete, that job would be FAILED with a fully correct, fully persisted
-     *    result set behind it.
-     * 2. Both steps are individually guarded. A failure to record a failure must not be
-     *    silent, but it also must not stop the other step from being attempted: if the delete
-     *    throws, `markFailed` is still tried; if `markFailed` itself throws, that is logged at
-     *    error level rather than escaping [runPipeline] -- which, on the [start] path, is a
-     *    background thread whose default uncaught-exception handling nobody is watching, and
-     *    would otherwise leave the job stranded at QUEUED or ROSTER_READY forever while a
-     *    caller polls it.
-     */
-    /**
-     * Marks this job FAILED and clears its stage-2 rows through [ScanFailureWriter], which does
-     * both in one transaction, marking first. The previous delete-then-mark ordering here had
-     * the same race as the reaper's (README known gap 2): the guarded UPDATE could decline
-     * after the delete had already run, leaving a job that reports success with no evidence
-     * behind it. See [ScanFailureWriter]'s KDoc.
+     * The funnel step is recorded only when this call is the one that failed the job: a job the
+     * reaper already failed was counted by it, and a job already finished was not a failure.
      */
     private fun failJob(tenant: Tenant, job: ScanJob, errorCode: String, detail: String?) {
-        try {
+        val failedHere = try {
             failures.failAndClear(tenant.id, job.id, errorCode, detail)
         } catch (e: Exception) {
             log.error(
                 "failed to mark scan {} tenant {} as FAILED ({}) -- job may be stranded: {}",
                 job.id, tenant.id, errorCode, describe(e),
             )
+            false
         }
-        recordFirstScan(tenant, job, errorCode)
+        if (failedHere) recordFirstScan(tenant, job, errorCode)
     }
 
     /**

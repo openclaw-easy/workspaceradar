@@ -117,6 +117,23 @@ class GuideTest {
         assertThat(ld).doesNotContain("\"offers\"")
     }
 
+    /**
+     * The start page (frontend/index.html) carries the same Organization node, by the same id;
+     * two different `sameAs` lists would describe one entity two ways. The frontend copy is the
+     * one a person edits when a listing goes live, so this reads it and pins the backend's to it.
+     */
+    @Test
+    fun `the organisation's sameAs list is the one frontend index html carries`() {
+        val html = java.io.File("../frontend/index.html").readText()
+        val block = Regex("\"sameAs\":\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)
+            ?: error("frontend/index.html has no sameAs list")
+        val frontend = Regex("\"(https://[^\"]+)\"").findAll(block).map { it.groupValues[1] }.toList()
+
+        assertThat(frontend).isNotEmpty().doesNotHaveDuplicates()
+        assertThat(Guide.SAME_AS).containsExactlyElementsOf(frontend)
+        assertThat(Guide.render("g", source("x"), prices).jsonLd()).contains("\"sameAs\":" + com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Guide.SAME_AS))
+    }
+
     @Test
     fun `a how-to guide may declare itself a TechArticle, and an unknown type doesn't start`() {
         val tech = Guide.render("g", source("x").replace("lang: en-GB", "lang: en-GB\ntype: TechArticle"), prices)

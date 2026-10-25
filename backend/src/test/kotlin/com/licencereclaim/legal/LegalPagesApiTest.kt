@@ -10,7 +10,7 @@ import org.springframework.test.web.servlet.get
 import org.junit.jupiter.api.Test
 
 /**
- * The four public pages the Marketplace listing and Google's OAuth verification link to. They
+ * The public legal pages the Marketplace listing and Google's OAuth verification link to. They
  * are served from the real `docs/legal/` files copied into the jar, so these tests also prove
  * the build copies them.
  */

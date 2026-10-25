@@ -13,6 +13,10 @@ object StripeSignature {
             Webhook.Signature.verifyHeader(payload, header, secret, TOLERANCE_SECONDS)
         } catch (e: SignatureVerificationException) {
             false
+        } catch (e: RuntimeException) {
+            // Stripe's parser throws NumberFormatException on a malformed `t=` rather than its own
+            // exception; a header nobody could have signed is a bad signature, not a server error.
+            false
         }
     }
 }

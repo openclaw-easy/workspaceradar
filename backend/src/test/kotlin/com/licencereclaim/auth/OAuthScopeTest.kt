@@ -28,7 +28,8 @@ class OAuthScopeTest {
     @Test
     fun `no scope is a Gmail, Drive or Calendar content scope`() {
         assertThat(GoogleOAuthService.SCOPES).noneMatch {
-            it.contains("auth/gmail.") || it.contains("auth/drive") || it.contains("auth/calendar")
+            it.contains("auth/gmail.") || it.contains("auth/drive") || it.contains("auth/calendar") ||
+                it.contains("mail.google.com")
         }
     }
 }

@@ -63,7 +63,7 @@ class ContactController(
         if (!limiter.tryAcquire(request.remoteAddr ?: "unknown")) {
             return page(
                 HttpStatus.TOO_MANY_REQUESTS,
-                notice("Too many messages", "We've received several messages from you in a short time. Please try again in an hour."),
+                notice("Too many messages", "We've received several messages from you recently. Please try again later."),
             )
         }
 

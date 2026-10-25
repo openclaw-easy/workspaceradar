@@ -20,10 +20,21 @@ class BriefFactsBuilderTest {
     private val eur = Currency.EUR
     private fun line(minor: Long?, prov: PriceProvenance = PriceProvenance.LIST_PRICE_ESTIMATE) =
         PricedLicence(UUID.randomUUID(), "sku", minor?.let { Money(it, eur) }, if (minor == null) PriceProvenance.UNPRICED else prov)
-    private fun dormant(suspended: Boolean, minor: Long?) = SeatSavings(
+    private fun dormant(suspended: Boolean, minor: Long?, licences: List<PricedLicence> = listOf(line(minor))) = SeatSavings(
         DormancyVerdict(UUID.randomUUID(), DormancyState.DORMANT, null, 200, 90, null, Confidence.HIGH, suspended),
-        listOf(line(minor)),
+        licences,
     )
+
+    /** A suspended ex-employee whose licence was already removed has nothing to release: not
+     *  "still holding a licence", in words or in the count (2026-10-25 audit). */
+    @Test fun `a suspended seat with no licence is not counted as still licensed`() {
+        val facts = BriefFactsBuilder.build(inputs(seatSavings = listOf(dormant(true, 1_000), dormant(true, null, licences = emptyList()))))
+        val action = facts.actions.single { it.kind == BriefActionKind.SUSPENDED_STILL_LICENSED }
+        assertThat(action.figures.first().value).isEqualTo(1L)
+
+        val none = BriefFactsBuilder.build(inputs(seatSavings = listOf(dormant(true, null, licences = emptyList()))))
+        assertThat(none.actions.map { it.kind }).doesNotContain(BriefActionKind.SUSPENDED_STILL_LICENSED)
+    }
     private fun inputs(
         seatSavings: List<SeatSavings> = emptyList(), plan: PlanType = PlanType.FLEXIBLE,
         admins: Int = 0, partial: Boolean = false, unpriced: Int = 0,

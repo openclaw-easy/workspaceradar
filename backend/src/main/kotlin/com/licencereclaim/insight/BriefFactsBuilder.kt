@@ -23,8 +23,12 @@ object BriefFactsBuilder {
     fun build(inputs: BriefInputs): BriefFacts {
         val c = inputs.currency
         val dormant = inputs.seatSavings.filter { it.verdict.state == DormancyState.DORMANT }
+        // A suspended seat whose licence was already removed has nothing to release: the verdict
+        // is licence-blind, the action is not (2026-10-25 audit). The seat-list filter behind
+        // SEATS_DORMANT_SUSPENDED applies the same licence condition.
+        val suspendedStillLicensed = dormant.filter { it.verdict.suspended && it.licences.isNotEmpty() }
         val candidates = listOfNotNull(
-            moneyAction(BriefActionKind.SUSPENDED_STILL_LICENSED, dormant.filter { it.verdict.suspended }.map { it.licences }, c, false, BriefLink("seats", SEATS_DORMANT_SUSPENDED)),
+            moneyAction(BriefActionKind.SUSPENDED_STILL_LICENSED, suspendedStillLicensed.map { it.licences }, c, false, BriefLink("seats", SEATS_DORMANT_SUSPENDED)),
             moneyAction(BriefActionKind.DORMANT_ENABLED, dormant.filter { !it.verdict.suspended }.map { it.licences }, c, false, BriefLink("seats", SEATS_DORMANT_ENABLED)),
             aiAction(inputs, c),
             moneyAction(BriefActionKind.NEVER_USED_LICENCES, inputs.neverUsed, c, false, BriefLink("seats", "NEVER_USED")),

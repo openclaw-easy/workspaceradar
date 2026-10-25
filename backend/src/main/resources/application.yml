@@ -6,6 +6,13 @@ spring:
     url: ${DB_URL}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
+    hikari:
+      # Postgres does day arithmetic on a timestamptz ("- interval '30 days'", date - interval) in
+      # the session's time zone, which the JDBC driver sets to the JVM's. Pinned to UTC so the
+      # scan's date rules mean the same on a developer's machine across a DST change as they do
+      # in the container (2026-10-25 audit: the never-used grace period was an hour off on the
+      # day DST ended).
+      connection-init-sql: set time zone 'UTC'
   flyway:
     enabled: true
     locations: classpath:db/migration

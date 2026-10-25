@@ -651,4 +651,15 @@ class GoogleOAuthServiceTest {
         assertThat(service().revoke(tenantId)).isFalse()
         assertThat(server.requestCount).isZero()
     }
+
+    /** A stored token that no longer decrypts cannot be revoked here; the disconnect must still
+     *  delete the data the admin asked to erase (2026-10-25 audit). */
+    @Test
+    fun `revoke of a token that cannot be read reports false rather than throwing`() {
+        val tenantId = UUID.randomUUID()
+        whenever(credentials.refreshToken(tenantId)).thenThrow(IllegalStateException("stored value was written under key 9, which is not configured"))
+
+        assertThat(service().revoke(tenantId)).isFalse()
+        assertThat(server.requestCount).isZero()
+    }
 }

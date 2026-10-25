@@ -74,7 +74,7 @@ fun SeatRow.toDto(currency: Currency, atRisk: AtRiskDto?) = SeatDto(
     unpricedSkuCount = unpricedSkuCount,
     lastLoginMisleading = lastLoginMisleading,
     why = SeatExplainer.explain(
-        SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading),
+        SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading, holdsLicence = skuIds.isNotEmpty()),
     ),
     atRisk = atRisk,
     neverUsed = neverUsed,

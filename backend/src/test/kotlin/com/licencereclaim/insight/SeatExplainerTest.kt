@@ -17,7 +17,15 @@ class SeatExplainerTest {
         lastLoginMisleading: Boolean = false,
         latestByApp: Map<String, Instant?> = emptyMap(),
         stillReceivesMail: Boolean = false,
-    ) = SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading, latestByApp, stillReceivesMail)
+        holdsLicence: Boolean = true,
+    ) = SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading, latestByApp, stillReceivesMail, holdsLicence)
+
+    /** The verdict is licence-blind; the sentence must not claim a licence the seat no longer holds (2026-10-25 audit). */
+    @Test fun `a suspended seat is said to hold a licence only when it does`() {
+        assertThat(SeatExplainer.explain(input(suspended = true))).isEqualTo("Suspended in Google Workspace, and still holding a licence.")
+        assertThat(SeatExplainer.explain(input(suspended = true, holdsLicence = false)))
+            .isEqualTo("Suspended in Google Workspace, with no licence left to release.")
+    }
 
     @Test fun `an idle seat that still receives mail warns before the licence is removed`() {
         assertThat(SeatExplainer.explain(input(stillReceivesMail = true))).isEqualTo(

@@ -5,6 +5,55 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-25: full backend audit, 14 fixes
+
+Seven parallel reviewers read every backend package in full (scan pipeline, savings/insight/report,
+Google client and auth, persistence and migrations, API and security config, billing/digest/contact,
+public pages/analytics); every finding below was verified against the code before it was fixed.
+Nothing high-severity was found: tenant isolation, CSRF, session handling, the OAuth flow, token
+encryption, Stripe signature/idempotency, money arithmetic and the no-double-counting of savings all
+held. What was wrong, in order of weight:
+
+- **Chat-only use could be judged dormant.** Sample dates stepped 30 days apart while the only Chat
+  signals are 28-day rolling counts, so two days in every step were observed by no report. Steps are
+  now 28 days (`ReclamationCalculator.SAMPLE_STEP_DAYS`, pinned to the mapper's spans), still four
+  dates for the 90-day threshold the start page states; the oldest offset is 168 days (Google keeps
+  usage reports for 450 days). `SampleDatesTest` now proves every day of every allowed threshold is
+  inside some sampled report's span.
+- **"Suspended, still holding a licence" counted suspended seats with no licence.** The verdict is
+  licence-blind; the brief action, the seat-list link behind it (new `licensed` filter, in both
+  copies of the seat URL builder) and the per-seat "why" now require a licence.
+- **The brief validator excused a wrong count that equalled a renewal date part** (day, month or
+  year were whitelisted as numbers). Written-out date forms are blanked instead; a bare number is
+  checked like any other.
+- **A stored token that no longer decrypts blocked both disconnect and reconnect.** `revoke` and
+  `CredentialRepository.replace` now treat it as "not revocable" and carry on.
+- **The customer-id read at connect had no retry**, and showed a quota 403 as "not a super
+  administrator". It now retries like a scan's reads; only a non-quota 403 is a refusal.
+- `saveLicences` was the one stage save without the in-flight lock; a reaped job could still get
+  licence rows. The finishing tail (digest, billing listener, funnel) no longer runs after a declined
+  `markFinished`, and the funnel's failure step only when this path failed the job.
+- Time zone: the never-used grace period subtracted `interval '30 days'` from a `timestamptz`, which
+  Postgres does in the session zone -- an hour off on the day DST changes (the test failed on
+  master today, 25 October). It is 720 hours now, the last-login comparison is taken in UTC like the
+  at-risk one, and Hikari pins every session to UTC.
+- Smaller: the PDF's edition and unassigned lines printed a passed renewal date as upcoming; a
+  malformed `Stripe-Signature` timestamp was a 500 (now 400); digest retries double their wait (8
+  attempts over ~2.5 days instead of 5 in two hours); landing views are counted after the response
+  and not for errors; the renewal-date bound uses the business calendar; the sitemap's home
+  `lastmod` was stale (now 2026-10-25); `ArchitectureTest` also forbids runtime HTTP verbs, second
+  HTTP clients and `mail.google.com`; `GuideTest` pins the backend `sameAs` list to the one in
+  `frontend/index.html`; the contact form's 429 no longer promises "an hour"; stale KDocs (seven
+  scopes not four, the raw recorder is wired, Google+ is gone, the report calendar is Pacific).
+
+Left open, by decision: a 401 mid-scan is not retried with a fresh access token (design change);
+`tenant.primary_domain` is the first admin's `hd`, not the customer's primary domain (needs a
+`customers.get` read); the scan rate-limit check runs outside the job lock (bounded by one scan at a
+time); the Stripe re-fetch runs inside the webhook transaction (documented); a DORMANT verdict at
+DEGRADED confidence is priced (documented design, PARTIAL status shown).
+
+---
+
 ## 2026-10-10 (night): billing built and deployed dark
 
 Built in 15 tasks from `docs/superpowers/plans/2026-10-10-billing.md`, each reviewed, then a

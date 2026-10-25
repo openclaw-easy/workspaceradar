@@ -117,10 +117,14 @@ class ScanRepositoriesTest(
         assertThat(rosterReady.seatCount).isEqualTo(2)
         assertThat(rosterReady.committedMonthlyMinor).isEqualTo(3450)
         assertThat(rosterReady.unpricedSeatCount).isEqualTo(0)
-        jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16))
+        assertThat(jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, LocalDate.of(2026, 9, 16))).isTrue()
         val done = jobs.find(tenant.id, job.id)!!
         assertThat(done.status).isEqualTo(ScanStatus.COMPLETE)
         assertThat(done.usageSnapshotDate).isEqualTo(LocalDate.of(2026, 9, 16))
+        // A job already out of the in-flight statuses is not finished again: the caller must not
+        // announce it (2026-10-25 audit: the digest and funnel step followed a declined mark).
+        assertThat(jobs.markFinished(tenant.id, job.id, ScanStatus.PARTIAL, LocalDate.of(2026, 9, 17))).isFalse()
+        assertThat(jobs.find(tenant.id, job.id)!!.status).isEqualTo(ScanStatus.COMPLETE)
         // The roster figures persist past ROSTER_READY -- stage 2 finishing the job does not
         // clear them.
         assertThat(done.seatCount).isEqualTo(2)

@@ -32,7 +32,7 @@ internal object OAuthScopes {
      * untouched. Refusing the whole connection over it would gate the core number behind an
      * optional feature (CLAUDE.md Rule 4).
      */
-    val OPTIONAL: Set<String> get() = setOf(GEMINI_AUDIT)
+    val OPTIONAL: Set<String> = setOf(GEMINI_AUDIT)
 
     /**
      * Google's token response names `email` and `profile` by their long forms, so a granted

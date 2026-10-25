@@ -45,6 +45,9 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         seatIdByUser: Map<String, UUID>,
         assignments: List<LicenceAssignment>,
     ) {
+        // Like every other stage save: nothing is written behind a job the reaper has already
+        // failed (2026-10-25 audit; this was the one save without the lock).
+        jdbc.lockJobInFlight(tenantId, jobId)
         jdbc.sql("delete from seat_licence where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
         val batchArgs = assignments.map { assignment ->
@@ -546,8 +549,9 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         neverUsedOnly: Boolean = false,
         suspended: Boolean? = null,
         atRiskBy: LocalDate? = null,
+        licensed: Boolean? = null,
     ): List<SeatRow> {
-        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy)
+        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy, licensed)
         val params = listOf(tenantId, jobId) + filter.params + listOf(limit, offset)
         // Filtered on never-used, every row already passed [NEVER_USED]: not evaluated a second time.
         val neverUsedColumn = if (neverUsedOnly) "true" else "coalesce($NEVER_USED, false)"
@@ -616,8 +620,9 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         neverUsedOnly: Boolean = false,
         suspended: Boolean? = null,
         atRiskBy: LocalDate? = null,
+        licensed: Boolean? = null,
     ): Int {
-        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy)
+        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy, licensed)
         val params = arrayOf(tenantId, jobId, *filter.params.toTypedArray())
         return jdbc.sql(
             """select count(*)
@@ -631,17 +636,21 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     /**
      * The seat-list filters as one `and ...` clause plus its bind parameters, in order, so
      * [seatRows] and [seatRowCount] can never filter differently. [suspended] narrows to
-     * `dv.suspended = ?` (the brief's suspended/enabled split of DORMANT); [atRiskBy] narrows
-     * to at-risk seats projected dormant on or before that date ([AT_RISK_BY], the SQL twin of
-     * [com.licencereclaim.insight.AtRisk.beforeRenewal]).
+     * `dv.suspended = ?` (the brief's suspended/enabled split of DORMANT); [licensed] to seats
+     * holding at least one licence in this scan, or none ([HOLDS_LICENCE]: the brief's
+     * "suspended, still licensed" action counts only those with something to release);
+     * [atRiskBy] narrows to at-risk seats projected dormant on or before that date
+     * ([AT_RISK_BY], the SQL twin of [com.licencereclaim.insight.AtRisk.beforeRenewal]).
      */
     private class SeatFilter(
         state: DormancyState?, lastLoginMisleadingOnly: Boolean, atRiskOnly: Boolean, neverUsedOnly: Boolean,
-        suspended: Boolean?, atRiskBy: LocalDate?,
+        suspended: Boolean?, atRiskBy: LocalDate?, licensed: Boolean? = null,
     ) {
         val where: String = buildString {
             if (state != null) append(" and dv.state = ?")
             if (suspended != null) append(" and dv.suspended = ?")
+            if (licensed == true) append(" and $HOLDS_LICENCE")
+            if (licensed == false) append(" and not $HOLDS_LICENCE")
             if (lastLoginMisleadingOnly) append(" and $LAST_LOGIN_MISLEADING")
             if (atRiskOnly) append(" and $AT_RISK")
             if (atRiskBy != null) append(" and $AT_RISK_BY")
@@ -649,6 +658,14 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         }
         val params: List<Any> = listOfNotNull(state?.name, suspended, atRiskBy)
     }
+
+    /** Whether [seatId] held at least one licence in [jobId] -- the same [HOLDS_LICENCE] predicate
+     *  the seat list's `licensed` filter uses, so a seat's "why" and the list cannot disagree. */
+    fun holdsLicence(tenantId: UUID, jobId: UUID, seatId: UUID): Boolean =
+        jdbc.sql(
+            """select exists (select 1 from seat_licence sl
+                              where sl.tenant_id = ? and sl.scan_job_id = ? and sl.seat_id = ?)""",
+        ).params(tenantId, jobId, seatId).query(Boolean::class.java).single()
 
     /** Whether one seat is one [lastLoginMisleadingCount] counts for [jobId] -- the same shared
      *  [LAST_LOGIN_MISLEADING] predicate the seat list uses, so the evidence panel's "why" and
@@ -766,11 +783,17 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         private const val LAST_LOGIN_AT =
             "(case when dv.last_login_captured then dv.last_login_time else s.last_login_time end)"
 
+        /** The last-login day is taken in UTC, as [AT_RISK] takes the activity day, so the
+         *  comparison with the snapshot date does not depend on the session time zone. */
         const val LAST_LOGIN_MISLEADING = """(dv.state = 'ACTIVE'
                  and dv.last_activity_at is not null
                  and j.usage_snapshot_date is not null
                  and ($LAST_LOGIN_AT is null
-                      or $LAST_LOGIN_AT < (j.usage_snapshot_date - make_interval(days => dv.threshold_days))))"""
+                      or ($LAST_LOGIN_AT at time zone 'UTC')::date < j.usage_snapshot_date - dv.threshold_days))"""
+
+        /** Over aliases dv: the seat holds at least one licence in this scan. */
+        const val HOLDS_LICENCE = """exists (select 1 from seat_licence sl
+                             where sl.tenant_id = dv.tenant_id and sl.scan_job_id = dv.scan_job_id and sl.seat_id = dv.seat_id)"""
 
         /**
          * Over alias j: every date the scan sampled was fetched, and none only partly landed (live
@@ -804,10 +827,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                                    and a.signal_key <> 'gmail:num_emails_received'))"""
 
         /** The licence half, over aliases sl (seat_licence), dv and j: the (seat, SKU) pair was
-         *  first seen at least 30 days before this scan started. */
+         *  first seen at least 30 days (exactly 720 hours: a day interval on a timestamptz would
+         *  be stretched or shrunk by a DST change in the session time zone) before this scan started. */
         const val NEVER_USED_LICENCE = """((select min(j2.started_at) from seat_licence sl2 join scan_job j2 on j2.id = sl2.scan_job_id
                   where sl2.tenant_id = dv.tenant_id and sl2.seat_id = sl.seat_id and sl2.sku_id = sl.sku_id)
-                 <= j.started_at - interval '30 days')"""
+                 <= j.started_at - interval '720 hours')"""
 
         /** A seat holding at least one never-used licence, over aliases dv, j: the seat-list
          *  flag and filter. Built from the same two halves as [neverUsedSeatSkus]. */

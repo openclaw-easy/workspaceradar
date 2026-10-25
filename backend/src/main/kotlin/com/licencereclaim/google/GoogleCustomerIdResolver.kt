@@ -2,6 +2,7 @@ package com.licencereclaim.google
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.stereotype.Component
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
 
 /**
@@ -24,6 +25,8 @@ import org.springframework.web.client.RestClient
 class GoogleCustomerIdResolver(
     private val restClient: RestClient,
     private val adminBaseUrl: String = "https://admin.googleapis.com",
+    /** Only tests shrink this; the retry shape is [GoogleRetry]'s. */
+    private val baseBackoffMs: Long = GoogleRetry.DEFAULT_BASE_BACKOFF_MS,
 ) {
     private val json = ObjectMapper()
 
@@ -32,19 +35,14 @@ class GoogleCustomerIdResolver(
      * -- there is no fallback value. A tenant provisioned under the wrong id (or a domain
      * standing in for one) would look fine right up until its first real Directory/Licensing
      * call, which is worse than a failed connect.
+     *
+     * This is the connect moment the product is built around, so a transient answer -- 429, a
+     * 5xx, a quota 403, a dropped connection -- is retried as a scan's reads are, rather than
+     * failing the connect and revoking the fresh grant (2026-10-25 audit). Only a 403 that is
+     * not a quota limit means "not an administrator".
      */
     fun resolve(accessToken: String, adminEmail: String): String {
-        // A URI template variable, not a pre-encoded string concatenated in -- RestClient's
-        // uri(String, Any...) percent-encodes each expanded variable exactly once. Building
-        // the '@' encoding by hand and splicing it into the template string would double-encode
-        // it ("%40" -> "%2540"), because .uri(String) treats its argument as a template and
-        // encodes it again regardless of what it already contains.
-        val (status, responseBody) = restClient.get()
-            .uri("$adminBaseUrl/admin/directory/v1/users/{email}", adminEmail)
-            .header("Authorization", "Bearer $accessToken")
-            .exchange { _, response ->
-                response.statusCode.value() to response.body.readBytes().toString(Charsets.UTF_8)
-            } ?: (0 to "")
+        val (status, responseBody) = GoogleRetry.withBackoff(baseBackoffMs = baseBackoffMs) { read(accessToken, adminEmail) }
         // A Workspace user who is not an administrator is refused this read of their own
         // record with 403 (the scope is an admin scope). That is the same answer as the
         // `isAdmin` check below, and the admin deserves the same clear message.
@@ -66,6 +64,29 @@ class GoogleCustomerIdResolver(
         // disconnect it. A missing field is treated as "not a super admin", never as a yes.
         if (node["isAdmin"]?.asBoolean() != true) throw NotSuperAdminException()
         return customerId
+    }
+
+    private fun read(accessToken: String, adminEmail: String): Pair<Int, String> {
+        // A URI template variable, not a pre-encoded string concatenated in -- RestClient's
+        // uri(String, Any...) percent-encodes each expanded variable exactly once. Building
+        // the '@' encoding by hand and splicing it into the template string would double-encode
+        // it ("%40" -> "%2540"), because .uri(String) treats its argument as a template and
+        // encodes it again regardless of what it already contains.
+        val (status, body) = try {
+            restClient.get()
+                .uri("$adminBaseUrl/admin/directory/v1/users/{email}", adminEmail)
+                .header("Authorization", "Bearer $accessToken")
+                .exchange { _, response ->
+                    response.statusCode.value() to response.body.readBytes().toString(Charsets.UTF_8)
+                } ?: (0 to "")
+        } catch (e: ResourceAccessException) {
+            // Deliberately no message detail: a transport exception can carry the request.
+            throw RetryableGoogleException("Google Directory read failed at the transport level", e)
+        }
+        if (status == 429 || status >= 500 || (status == 403 && isGoogleRateLimit(json, body))) {
+            throw RetryableGoogleException("Google Directory API returned HTTP $status while resolving the customer id")
+        }
+        return status to body
     }
 }
 

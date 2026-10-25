@@ -73,6 +73,10 @@ class StripeWebhookTest : BillingTestBase() {
         deliver(payload, signature(payload, key = "whsec_wrong")).andExpect { status { isBadRequest() } }
         deliver(payload, null).andExpect { status { isBadRequest() } }
         deliver(payload, signature(payload, at = Instant.now().minus(Duration.ofMinutes(6)))).andExpect { status { isBadRequest() } }
+        // A header nobody could have signed (Stripe's parser throws on the timestamp) is a bad
+        // signature too, not a 500 that Stripe would retry and that would page the operator.
+        deliver(payload, "t=abc,v1=00").andExpect { status { isBadRequest() } }
+        deliver(payload, "t=,v1=00").andExpect { status { isBadRequest() } }
         assertThat(recordedEvents()).isZero()
         assertThat(stripe.subscriptionFetches).isEmpty()
     }

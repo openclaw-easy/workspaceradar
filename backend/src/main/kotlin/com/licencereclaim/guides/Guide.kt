@@ -58,7 +58,7 @@ class Guide private constructor(
      * Structured data, as one graph: the organisation (once, by id, so every page's copy merges
      * into one entity), the site, the breadcrumb trail, and the article itself with its dates,
      * its sources and the passage a reader is pointed at first. No `offers`, no rating: nothing
-     * this page can't evidence (Rule 9). `sameAs` waits until a real profile exists.
+     * this page can't evidence (Rule 9). `sameAs` lists only profiles that exist ([SAME_AS]).
      */
     fun jsonLd(): String {
         val site = PublicPage.SITE

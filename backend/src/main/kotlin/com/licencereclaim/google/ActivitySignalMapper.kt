@@ -108,8 +108,8 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
         /**
          * Verified 2026-09-22 against Google's user-usage parameter reference.
          *
-         * The user usage report has exactly six application types: Accounts, Chat, Classroom,
-         * Drive/Docs, Gmail and Google+. Calendar and Meet are NOT among them -- those prefixes
+         * The user usage report's application types are Accounts, Chat, Classroom, Drive/Docs
+         * and Gmail. Calendar and Meet are NOT among them -- those prefixes
          * exist only on the CUSTOMER usage report, so a `calendar:` parameter here is rejected
          * and would fail the whole request. Classroom is valid but not used.
          *

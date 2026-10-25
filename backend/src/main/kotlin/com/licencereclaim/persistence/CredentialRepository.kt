@@ -1,6 +1,7 @@
 package com.licencereclaim.persistence
 
 import com.licencereclaim.auth.TokenCipher
+import org.slf4j.LoggerFactory
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -12,6 +13,7 @@ import java.util.UUID
  */
 @Repository
 class CredentialRepository(private val jdbc: JdbcClient, private val cipher: TokenCipher) {
+    private val log = LoggerFactory.getLogger(CredentialRepository::class.java)
 
     fun save(tenantId: UUID, adminEmail: String, refreshToken: String, scopes: List<String>) {
         jdbc.sql(
@@ -43,7 +45,17 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
     fun replace(tenantId: UUID, adminEmail: String, refreshToken: String, scopes: List<String>): DisplacedGrant? {
         jdbc.sql("select id from tenant where id = ? for update").param(tenantId).query { _, _ -> Unit }.list()
         val previousAdmin = adminEmail(tenantId)
-        val previousToken = previousAdmin?.let { refreshToken(tenantId) }
+        // A previous grant that no longer decrypts (a retired key dropped from the configuration)
+        // is displaced without being revocable: the reconnect must still succeed, since it is the
+        // only path that re-encrypts the row (2026-10-25 audit).
+        val previousToken = previousAdmin?.let {
+            try {
+                refreshToken(tenantId)
+            } catch (e: Exception) {
+                log.warn("previous grant of tenant {} cannot be read ({}); replaced without revocation", tenantId, e.javaClass.simpleName)
+                null
+            }
+        }
         save(tenantId, adminEmail, refreshToken, scopes)
         return if (previousAdmin != null && previousToken != null) DisplacedGrant(previousAdmin, previousToken) else null
     }

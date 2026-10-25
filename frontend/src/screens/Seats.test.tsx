@@ -423,7 +423,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
   });
 
   it.each([
-    ["DORMANT_SUSPENDED", "Dormant, suspended", { state: "DORMANT", suspended: "true" }],
+    ["DORMANT_SUSPENDED", "Dormant, suspended", { state: "DORMANT", suspended: "true", licensed: "true" }],
     ["DORMANT_ENABLED", "Dormant, not suspended", { state: "DORMANT", suspended: "false" }],
     ["AT_RISK_BEFORE_RENEWAL", "Likely unused by renewal", { beforeRenewal: "true" }],
   ] as const)("the brief's %s filter (%s) fetches exactly its own seats", async (filter, label, expected) => {

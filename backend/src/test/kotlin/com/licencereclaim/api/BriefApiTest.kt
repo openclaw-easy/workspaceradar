@@ -101,7 +101,7 @@ class BriefApiTest : ApiTestBase() {
 
     /** The frontend's `buildSeatsUrl`, for each filter a brief action can link to. */
     private val seatsQuery = mapOf(
-        "DORMANT_SUSPENDED" to "&state=DORMANT&suspended=true",
+        "DORMANT_SUSPENDED" to "&state=DORMANT&suspended=true&licensed=true",
         "DORMANT_ENABLED" to "&state=DORMANT&suspended=false",
         "AT_RISK_BEFORE_RENEWAL" to "&beforeRenewal=true",
         "NEVER_USED" to "&neverUsed=true",

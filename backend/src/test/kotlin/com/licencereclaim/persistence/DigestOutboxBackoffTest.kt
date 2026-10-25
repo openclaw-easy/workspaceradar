@@ -25,7 +25,7 @@ class DigestOutboxBackoffTest(
     private fun claim() = outbox.claimDue(10, maxAttempts = 8, maxAge = Duration.ofDays(7), retryAfter = retryAfter)
 
     private fun lastAttemptMinutesAgo(id: UUID, minutes: Long) =
-        jdbc.sql("update digest_outbox set last_attempt_at = now() - make_interval(mins => ?) where id = ?").params(minutes, id).update()
+        jdbc.sql("update digest_outbox set last_attempt_at = now() - (? * interval '1 minute') where id = ?").params(minutes, id).update()
 
     @Test
     fun `the wait between attempts doubles after each failure`() {

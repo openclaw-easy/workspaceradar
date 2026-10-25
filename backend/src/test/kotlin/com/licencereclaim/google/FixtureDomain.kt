@@ -3,6 +3,7 @@ package com.licencereclaim.google
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.pricing.SkuPrice
+import com.licencereclaim.scan.ReclamationCalculator
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -60,8 +61,12 @@ object FixtureDomain {
         // Frontline Starter deliberately has no price, to exercise UNPRICED.
     )
 
-    val sampleDates: List<LocalDate> =
-        listOf(SNAPSHOT_DATE, SNAPSHOT_DATE.minusDays(30), SNAPSHOT_DATE.minusDays(60), SNAPSHOT_DATE.minusDays(90))
+    /** The dates a real scan at this threshold samples, so the fixture's reports land where the
+     *  product looks (one per [ReclamationCalculator.SAMPLE_STEP_DAYS], four for 90 days). */
+    val sampleDates: List<LocalDate> = ReclamationCalculator.sampleDates(SNAPSHOT_DATE, THRESHOLD_DAYS)
+
+    /** One sampling step, so a signal meant to land on the oldest sampled date keeps doing so. */
+    private const val STEP = ReclamationCalculator.SAMPLE_STEP_DAYS.toLong()
 
     private fun at(daysBeforeSnapshot: Long): Instant =
         SNAPSHOT_DATE.minusDays(daysBeforeSnapshot).atStartOfDay(ZoneOffset.UTC).toInstant()
@@ -94,10 +99,10 @@ object FixtureDomain {
         repeat(5) { add(Seat("bs-suspended-$it", SKU_STANDARD, suspended = true)) }
         repeat(4) { add(Seat("bs-unknown-$it", SKU_STANDARD, inReports = false)) }
         repeat(3) {
-            add(Seat("bs-gmail-active-$it", SKU_STANDARD, nonAccountsSignal = NonAccountsSignal(daysAgo = 30L * it)))
+            add(Seat("bs-gmail-active-$it", SKU_STANDARD, nonAccountsSignal = NonAccountsSignal(daysAgo = STEP * it)))
         }
         repeat(1) {
-            add(Seat("bs-count-active-$it", SKU_STANDARD, nonAccountsSignal = NonAccountsSignal(daysAgo = 90, isCount = true)))
+            add(Seat("bs-count-active-$it", SKU_STANDARD, nonAccountsSignal = NonAccountsSignal(daysAgo = STEP * 3, isCount = true)))
         }
         repeat(70) { add(Seat("bp-active-$it", SKU_PLUS, lastActiveDaysAgo = 5)) }
         repeat(10) { add(Seat("bp-dormant-$it", SKU_PLUS)) }

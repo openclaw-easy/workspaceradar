@@ -37,12 +37,17 @@ class GoogleCustomerIdResolver(
      * call, which is worse than a failed connect.
      *
      * This is the connect moment the product is built around, so a transient answer -- 429, a
-     * 5xx, a quota 403, a dropped connection -- is retried as a scan's reads are, rather than
-     * failing the connect and revoking the fresh grant (2026-10-25 audit). Only a 403 that is
-     * not a quota limit means "not an administrator".
+     * 5xx, a quota 403, a dropped connection -- is retried as a scan's reads are, [MAX_ATTEMPTS]
+     * times, rather than failing the connect and revoking the fresh grant (2026-10-25 audit).
+     * Only a 403 that is not a quota limit means "not an administrator".
      */
     fun resolve(accessToken: String, adminEmail: String): String {
-        val (status, responseBody) = GoogleRetry.withBackoff(baseBackoffMs = baseBackoffMs) { read(accessToken, adminEmail) }
+        val (status, responseBody) = try {
+            GoogleRetry.withBackoff(maxAttempts = MAX_ATTEMPTS, baseBackoffMs = baseBackoffMs) { read(accessToken, adminEmail) }
+        } catch (e: RetryableGoogleException) {
+            // Every attempt failed the same way: the admin gets the clear message, not a retry detail.
+            throw IllegalStateException(e.message, e)
+        }
         // A Workspace user who is not an administrator is refused this read of their own
         // record with 403 (the scope is an admin scope). That is the same answer as the
         // `isAdmin` check below, and the admin deserves the same clear message.
@@ -87,6 +92,16 @@ class GoogleCustomerIdResolver(
             throw RetryableGoogleException("Google Directory API returned HTTP $status while resolving the customer id")
         }
         return status to body
+    }
+
+    companion object {
+        /**
+         * Fewer than the scan's [GoogleRetry.DEFAULT_MAX_ATTEMPTS]: this read happens inside the
+         * OAuth callback, with the admin waiting on the page. Three attempts ride out one quota
+         * refusal or a blip (about seven seconds at most); a Google outage fails the connect
+         * clearly, and the admin tries again.
+         */
+        const val MAX_ATTEMPTS = 3
     }
 }
 

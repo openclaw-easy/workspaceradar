@@ -61,7 +61,7 @@ class BriefApiTest : ApiTestBase() {
         }
         val degraded = FakeGoogleWorkspaceClient(
             FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
-            usageByDate = usageByDate, availableDates = FixtureDomain.sampleDates.toSet() - FixtureDomain.SNAPSHOT_DATE.minusDays(60),
+            usageByDate = usageByDate, availableDates = FixtureDomain.sampleDates.toSet() - FixtureDomain.sampleDates[2],
         )
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, degraded, FixtureDomain.TODAY)
         assertThat(job.status).describedAs("guard").isEqualTo(ScanStatus.PARTIAL)

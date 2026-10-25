@@ -99,7 +99,7 @@ class DormancyStageTest(
         val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
             FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
         }
-        val available = FixtureDomain.sampleDates.toSet() - FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val available = FixtureDomain.sampleDates.toSet() - FixtureDomain.sampleDates[2]
         val degraded = FakeGoogleWorkspaceClient(
             FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
             usageByDate = usageByDate,

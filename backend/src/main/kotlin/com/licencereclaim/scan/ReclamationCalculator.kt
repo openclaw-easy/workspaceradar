@@ -234,7 +234,7 @@ class ReclamationCalculator(
          * 2014-10); anything older is dropped rather than requested, because an empty report
          * would read as "no activity" and manufacture dormancy.
          */
-        private const val MAX_SAMPLE_OFFSET_DAYS = 6 * SAMPLE_STEP_DAYS
+        internal const val MAX_SAMPLE_OFFSET_DAYS = 6 * SAMPLE_STEP_DAYS
 
         /**
          * Stable seat id derived from the tenant and the Google user id, so repeated scans

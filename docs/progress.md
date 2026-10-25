@@ -29,7 +29,9 @@ held. What was wrong, in order of weight:
 - **A stored token that no longer decrypts blocked both disconnect and reconnect.** `revoke` and
   `CredentialRepository.replace` now treat it as "not revocable" and carry on.
 - **The customer-id read at connect had no retry**, and showed a quota 403 as "not a super
-  administrator". It now retries like a scan's reads; only a non-quota 403 is a refusal.
+  administrator". It now retries like a scan's reads, capped at three attempts because the admin
+  is waiting in the OAuth callback (`GoogleCustomerIdResolver.MAX_ATTEMPTS`); only a non-quota 403
+  is a refusal.
 - `saveLicences` was the one stage save without the in-flight lock; a reaped job could still get
   licence rows. The finishing tail (digest, billing listener, funnel) no longer runs after a declined
   `markFinished`, and the funnel's failure step only when this path failed the job.
@@ -51,6 +53,24 @@ Left open, by decision: a 401 mid-scan is not retried with a fresh access token 
 `customers.get` read); the scan rate-limit check runs outside the job lock (bounded by one scan at a
 time); the Stripe re-fetch runs inside the webhook transaction (documented); a DORMANT verdict at
 DEGRADED confidence is priced (documented design, PARTIAL status shown).
+
+**Shipped the same evening** (`be9166a`, then the follow-up): deployed by hand with
+`infra/lightsail/deploy.sh` (CI could not run: the GitHub Actions budget is spent again), healthy
+on the first try, IndexNow pinged. Smoke-tested live: start page and its "four report dates"
+copy, sitemap home `lastmod` 2026-10-25, legal and guide pages, the browser 404 page, the seat
+endpoints answer 401 without a session, a clean start log (pool up with the UTC init SQL, 23
+migrations validated), and the database's own zone is UTC. The Stripe webhook answers 404 on the
+live instance because billing is still unconfigured there, so the 400-on-malformed-signature fix
+is covered by its tests only. The first full test run after the fixes hung for 90 minutes: the new
+retry ate the response `GoogleOAuthServiceTest` had queued for the revoke call, and MockWebServer
+waits forever on an empty queue. The test queues one 500 per attempt now, and
+`junit-platform.properties` gives every test a five-minute default timeout so a blocked test fails
+instead of stalling the suite. The run after that showed what the hang had hidden: 59 failures, all
+from the fixture domain serving its usage reports at the old 30-day dates, so every fixture scan came
+back PARTIAL with different figures. `FixtureDomain.sampleDates` is now what `ReclamationCalculator`
+samples, the only-evidence signals land on those dates, and the tests name the third sample date
+instead of "60 days ago". The 916.90 EUR figure and every expectation held once the dates matched:
+the change in sampling moved no verdict in the fixture.
 
 ---
 

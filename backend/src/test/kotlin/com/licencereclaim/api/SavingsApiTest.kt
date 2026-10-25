@@ -130,7 +130,7 @@ class SavingsApiTest : ApiTestBase() {
         val usageByDate = FixtureDomain.sampleDates.associateWith { date ->
             FixtureDomain.client.getUserUsageReport(date, fullParameters).rows
         }
-        val missingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val missingDate = FixtureDomain.sampleDates[2]
         val available = FixtureDomain.sampleDates.toSet() - missingDate
         val degraded = FakeGoogleWorkspaceClient(
             FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),

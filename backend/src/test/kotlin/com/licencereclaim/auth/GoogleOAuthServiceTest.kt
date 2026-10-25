@@ -57,7 +57,8 @@ class GoogleOAuthServiceTest {
     ) = GoogleOAuthService(
         restClient = RestClient.builder().build(),
         credentials = credentials,
-        customerIdResolver = GoogleCustomerIdResolver(RestClient.builder().build(), adminBaseUrl),
+        // No real backoff: the Directory read retries a 5xx, and a sleep per attempt only slows the test.
+        customerIdResolver = GoogleCustomerIdResolver(RestClient.builder().build(), adminBaseUrl, baseBackoffMs = 1),
         clientId = "client-id-123",
         clientSecret = "super-secret-value",
         redirectUri = "https://app.example.com/oauth2/callback",
@@ -137,12 +138,18 @@ class GoogleOAuthServiceTest {
     @Test
     fun `exchange fails clearly rather than falling back to the domain when the Directory lookup fails`() {
         server.enqueue(MockResponse().setResponseCode(200).setBody(tokenResponseBody()))
-        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"backend error"}"""))
+        // One 500 per attempt (2026-10-25 audit: the read now retries a 5xx). Fewer, and a retry
+        // would eat the revoke's response below, and the revoke itself would then wait on an
+        // empty queue forever.
+        repeat(GoogleCustomerIdResolver.MAX_ATTEMPTS) {
+            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"backend error"}"""))
+        }
         server.enqueue(MockResponse().setResponseCode(200)) // the revoke of the refused grant
 
         assertThatThrownBy { service().exchange("auth-code-xyz", "verifier-123") }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("500")
+        assertThat(server.requestCount).isEqualTo(2 + GoogleCustomerIdResolver.MAX_ATTEMPTS)
     }
 
     /** A Workspace user without admin rights is refused the Directory read of their own record. */

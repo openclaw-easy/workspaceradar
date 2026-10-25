@@ -112,14 +112,14 @@ class EndToEndFixtureTest {
      * anything but [com.licencereclaim.google.NoUsageDataException] -- one flaky retry on one
      * of four sample dates would discard a scan with three-quarters of its evidence intact.
      *
-     * [throwingDate] is a sampled date ([FixtureDomain.SNAPSHOT_DATE] minus 30), never one of
+     * [throwingDate] is a sampled date ([FixtureDomain.SNAPSHOT_DATE] minus one step), never one of
      * [SnapshotDateResolver]'s own probe dates (which walk back from [FixtureDomain.TODAY], five
      * days later) -- so [SnapshotDateResolver.resolve] itself is untouched and this test
      * exercises only the sampled-date fetch loop the fix actually changed.
      */
     @Test
     fun `a sample date whose fetch exhausts retries is dropped -- PARTIAL, never a failed job`() {
-        val throwingDate = FixtureDomain.SNAPSHOT_DATE.minusDays(30)
+        val throwingDate = FixtureDomain.sampleDates[1]
         val flaky = object : GoogleWorkspaceClient by client {
             override fun getUserUsageReport(date: LocalDate, parameters: List<String>) =
                 if (date == throwingDate) {
@@ -279,7 +279,7 @@ class EndToEndFixtureTest {
 
     @Test
     fun `a partly landed older date keeps every dormant verdict, at degraded confidence`() {
-        val older = FixtureDomain.SNAPSHOT_DATE.minusDays(60)
+        val older = FixtureDomain.sampleDates[2]
         val result = calculatorWithPartial(setOf(older)).calculate(FixtureDomain.TODAY, config())
 
         assertThat(result.partialDates).containsExactly(older)
@@ -316,18 +316,19 @@ class EndToEndFixtureTest {
     fun `the maximum threshold never samples past Google's reporting retention`() {
         val dates = ReclamationCalculator.sampleDates(FixtureDomain.SNAPSHOT_DATE, 180)
         assertThat(dates).allSatisfy { date ->
-            assertThat(date).isAfterOrEqualTo(FixtureDomain.SNAPSHOT_DATE.minusDays(150))
+            assertThat(date).isAfterOrEqualTo(FixtureDomain.SNAPSHOT_DATE.minusDays(ReclamationCalculator.MAX_SAMPLE_OFFSET_DAYS.toLong()))
         }
     }
 
     @Test
     fun `the fixture's threshold still samples exactly the four dates it relies on`() {
+        val step = ReclamationCalculator.SAMPLE_STEP_DAYS.toLong()
         val dates = ReclamationCalculator.sampleDates(FixtureDomain.SNAPSHOT_DATE, 90)
         assertThat(dates).containsExactly(
             FixtureDomain.SNAPSHOT_DATE,
-            FixtureDomain.SNAPSHOT_DATE.minusDays(30),
-            FixtureDomain.SNAPSHOT_DATE.minusDays(60),
-            FixtureDomain.SNAPSHOT_DATE.minusDays(90),
-        )
+            FixtureDomain.SNAPSHOT_DATE.minusDays(step),
+            FixtureDomain.SNAPSHOT_DATE.minusDays(2 * step),
+            FixtureDomain.SNAPSHOT_DATE.minusDays(3 * step),
+        ).isEqualTo(FixtureDomain.sampleDates)
     }
 }

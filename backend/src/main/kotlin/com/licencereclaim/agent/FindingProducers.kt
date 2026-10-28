@@ -1,0 +1,117 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.dormancy.DormancyVerdict
+import com.licencereclaim.hygiene.SeatHygiene
+import com.licencereclaim.money.Currency
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.pricing.PricedLicence
+import java.util.UUID
+
+/** An AI add-on seat with no Gemini activity in Workspace apps, with its declared cost if any. */
+data class UnusedAiAddon(val seatId: UUID, val skuId: String, val monthlyMinor: Long?, val provenance: PriceProvenance)
+data class SharedMailboxSeat(val seatId: UUID, val monthlyMinor: Long?, val provenance: PriceProvenance)
+data class EditionOversized(val current: String, val target: String, val seats: Int, val monthlyMinor: Long?, val provenance: PriceProvenance?)
+data class UnassignedSummary(val seats: Int, val monthlyMinor: Long?, val provenance: PriceProvenance?)
+
+/**
+ * Everything the producers read for one finished scan. All of it is stored scan output
+ * ([FindingInputsLoader] loads it); nothing here is read from Google at production time.
+ */
+data class FindingInputs(
+    val currency: Currency,
+    val verdicts: List<DormancyVerdict>,
+    val savingsLines: List<PricedLicence>,
+    val neverUsedSeatSkus: Map<UUID, Set<String>>,
+    val atRiskBeforeRenewalSeatIds: Set<UUID>,
+    val unusedAiAddons: List<UnusedAiAddon>,
+    val hygiene: List<SeatHygiene>,
+    val hygieneFetched: Boolean,
+    /** Seat → outside destination domain, for seats that forward mail out of the domain. */
+    val forwardingBySeat: Map<UUID, String>,
+    val sharedMailboxSeats: List<SharedMailboxSeat>,
+    val editionOversized: EditionOversized?,
+    val unassigned: UnassignedSummary?,
+    val currentSeatIds: Set<UUID>,
+    /** Seats the previous finished scan judged; null on a tenant's first finished scan. */
+    val previousSeatIds: Set<UUID>?,
+    /** For USER_GONE: what the departed seat's licences cost in the previous scan. */
+    val releasedLicenceValueBySeat: Map<UUID, Long?>,
+)
+
+/** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
+object FindingProducers {
+
+    fun produce(i: FindingInputs): List<FindingCandidate> = buildList {
+        val linesBySeat = i.savingsLines.groupBy { it.seatId }
+        for (v in i.verdicts) {
+            if (v.state != DormancyState.DORMANT) continue
+            val lines = linesBySeat[v.seatId].orEmpty()
+            if (v.suspended && lines.isEmpty()) continue
+            val kind = if (v.suspended) FindingKind.SUSPENDED_STILL_LICENSED else FindingKind.DORMANT_SEAT
+            add(seatMoney(kind, v.seatId, null, lines, i.currency, v.confidence, mapOf("daysInactive" to v.daysInactive, "determiningSignal" to v.determiningSignal)))
+        }
+        for ((seat, skus) in i.neverUsedSeatSkus) {
+            val conf = i.verdicts.firstOrNull { it.seatId == seat }?.confidence ?: Confidence.DEGRADED
+            for (sku in skus.sorted()) {
+                add(seatMoney(FindingKind.NEVER_USED_LICENCE, seat, sku, linesBySeat[seat].orEmpty().filter { it.skuId == sku }, i.currency, conf))
+            }
+        }
+        for (seat in i.atRiskBeforeRenewalSeatIds.sorted()) {
+            val conf = i.verdicts.firstOrNull { it.seatId == seat }?.confidence ?: Confidence.DEGRADED
+            add(seatMoney(FindingKind.AT_RISK_BEFORE_RENEWAL, seat, null, linesBySeat[seat].orEmpty(), i.currency, conf, mapOf("projection" to true)))
+        }
+        for (ai in i.unusedAiAddons.sortedWith(compareBy({ it.seatId }, { it.skuId }))) {
+            add(FindingCandidate(FindingKind.UNUSED_AI_ADDON, SubjectType.SEAT, ai.seatId, ai.skuId, ai.monthlyMinor, ai.monthlyMinor?.let { i.currency }, ai.monthlyMinor?.let { ai.provenance }, Confidence.HIGH))
+        }
+        for (m in i.sharedMailboxSeats.sortedBy { it.seatId }) {
+            add(FindingCandidate(FindingKind.SHARED_MAILBOX_ON_PAID_SEAT, SubjectType.SEAT, m.seatId, null, m.monthlyMinor, m.monthlyMinor?.let { i.currency }, m.monthlyMinor?.let { m.provenance }, Confidence.HIGH))
+        }
+        i.editionOversized?.let { e ->
+            add(FindingCandidate(FindingKind.EDITION_OVERSIZED, SubjectType.DOMAIN, null, null, e.monthlyMinor, e.monthlyMinor?.let { i.currency }, e.monthlyMinor?.let { e.provenance }, Confidence.HIGH,
+                mapOf("current" to e.current, "target" to e.target, "seats" to e.seats)))
+        }
+        i.unassigned?.takeIf { it.seats > 0 }?.let { u ->
+            add(FindingCandidate(FindingKind.UNASSIGNED_SEAT, SubjectType.DOMAIN, null, null, u.monthlyMinor, u.monthlyMinor?.let { i.currency }, u.monthlyMinor?.let { u.provenance }, Confidence.HIGH, mapOf("seats" to u.seats)))
+        }
+        for ((seat, domain) in i.forwardingBySeat.toSortedMap()) {
+            add(FindingCandidate(FindingKind.MAIL_FORWARDED_OUTSIDE, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH, mapOf("destinationDomain" to domain)))
+        }
+        if (i.hygieneFetched) {
+            for (h in i.hygiene.sortedBy { it.seatId }) {
+                if (h.suspended || h.archived || !h.inReport) continue
+                if (h.twoSvEnrolled == false) add(FindingCandidate(FindingKind.NO_2SV, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("enforced" to h.twoSvEnforced)))
+                if (h.admin == true) add(FindingCandidate(FindingKind.ADMIN_ROLE, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("adminRoles" to h.adminRoles)))
+                if ((h.authorizedApps ?: 0) > 0) add(FindingCandidate(FindingKind.THIRD_PARTY_APP, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("authorizedApps" to h.authorizedApps)))
+            }
+        }
+        i.previousSeatIds?.let { previous ->
+            for (seat in (i.currentSeatIds - previous).sorted()) {
+                add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
+            }
+            for (seat in (previous - i.currentSeatIds).sorted()) {
+                val value = i.releasedLicenceValueBySeat[seat]
+                add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, value, value?.let { i.currency }, value?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, Confidence.HIGH))
+            }
+        }
+    }
+
+    /** Sums the priced lines; the provenance is LIST_PRICE_ESTIMATE if any line is, else ADMIN_DECLARED. */
+    private fun seatMoney(
+        kind: FindingKind, seat: UUID, sku: String?, lines: List<PricedLicence>, currency: Currency, confidence: Confidence,
+        extra: Map<String, Any?> = emptyMap(),
+    ): FindingCandidate {
+        val priced = lines.filter { it.monthlyAmount != null }
+        val total = priced.sumOf { it.monthlyAmount!!.minorUnits }.takeIf { priced.isNotEmpty() }
+        val provenance = when {
+            total == null -> null
+            priced.any { it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE } -> PriceProvenance.LIST_PRICE_ESTIMATE
+            else -> PriceProvenance.ADMIN_DECLARED
+        }
+        return FindingCandidate(
+            kind, SubjectType.SEAT, seat, sku, total, total?.let { currency }, provenance, confidence,
+            extra + mapOf("skuIds" to lines.map { it.skuId }.sorted(), "unpricedSkuCount" to lines.count { it.monthlyAmount == null }),
+        )
+    }
+}

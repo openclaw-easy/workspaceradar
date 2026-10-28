@@ -1,0 +1,162 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.dormancy.DormancyVerdict
+import com.licencereclaim.money.Currency
+import com.licencereclaim.money.Money
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.pricing.PricedLicence
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+class FindingProducersTest {
+    private val a = UUID.randomUUID()
+    private val b = UUID.randomUUID()
+    private val c = UUID.randomUUID()
+    private val t0 = Instant.parse("2026-06-01T00:00:00Z")
+
+    private fun verdict(seat: UUID, state: DormancyState, suspended: Boolean = false, confidence: Confidence = Confidence.HIGH, days: Int? = 120) =
+        DormancyVerdict(seat, state, t0, days, 90, "accounts:last_login_time", confidence, suspended)
+
+    private fun inputs(
+        verdicts: List<DormancyVerdict>,
+        lines: List<PricedLicence> = emptyList(),
+        previousSeatIds: Set<UUID>? = null,
+    ) = FindingInputs(
+        currency = Currency.EUR,
+        verdicts = verdicts,
+        savingsLines = lines,
+        neverUsedSeatSkus = emptyMap(),
+        atRiskBeforeRenewalSeatIds = emptySet(),
+        unusedAiAddons = emptyList(),
+        hygiene = emptyList(),
+        hygieneFetched = false,
+        forwardingBySeat = emptyMap(),
+        sharedMailboxSeats = emptyList(),
+        editionOversized = null,
+        unassigned = null,
+        currentSeatIds = verdicts.map { it.seatId }.toSet(),
+        previousSeatIds = previousSeatIds,
+        releasedLicenceValueBySeat = emptyMap(),
+    )
+
+    @Test
+    fun `a dormant enabled seat is one DORMANT_SEAT finding with its priced licences summed`() {
+        val lines = listOf(
+            PricedLicence(a, "sku1", Money(1380, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE),
+            PricedLicence(a, "sku2", Money(500, Currency.EUR), PriceProvenance.ADMIN_DECLARED),
+        )
+        val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT)), lines))
+        val f = found.single { it.kind == FindingKind.DORMANT_SEAT }
+        assertThat(f.subjectId).isEqualTo(a)
+        assertThat(f.skuId).isNull()
+        assertThat(f.monthlyMinor).isEqualTo(1880L)
+        assertThat(f.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
+        assertThat(f.details["daysInactive"]).isEqualTo(120)
+        assertThat(f.details["skuIds"]).isEqualTo(listOf("sku1", "sku2"))
+        assertThat(f.key).isEqualTo("DORMANT_SEAT|$a|")
+    }
+
+    @Test
+    fun `a suspended dormant seat with a licence is SUSPENDED_STILL_LICENSED, never DORMANT_SEAT`() {
+        val lines = listOf(PricedLicence(a, "sku1", Money(1380, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE))
+        val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT, suspended = true)), lines))
+        assertThat(found.map { it.kind }).containsExactly(FindingKind.SUSPENDED_STILL_LICENSED)
+    }
+
+    @Test
+    fun `a suspended seat without a licence produces nothing`() {
+        val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT, suspended = true))))
+        assertThat(found).isEmpty()
+    }
+
+    @Test
+    fun `an unpriced dormant seat is kept with no figure`() {
+        val lines = listOf(PricedLicence(a, "fl", null, PriceProvenance.UNPRICED))
+        val f = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT)), lines)).single()
+        assertThat(f.monthlyMinor).isNull()
+        assertThat(f.currency).isNull()
+        assertThat(f.details["unpricedSkuCount"]).isEqualTo(1)
+    }
+
+    @Test
+    fun `UNKNOWN and ACTIVE verdicts produce no money finding`() {
+        val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.UNKNOWN, days = null), verdict(b, DormancyState.ACTIVE, days = 3))))
+        assertThat(found.filter { it.kind.money }).isEmpty()
+    }
+
+    @Test
+    fun `a degraded dormant verdict carries DEGRADED confidence`() {
+        val lines = listOf(PricedLicence(a, "sku1", Money(1380, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE))
+        val f = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT, confidence = Confidence.DEGRADED)), lines)).single()
+        assertThat(f.confidence).isEqualTo(Confidence.DEGRADED)
+    }
+
+    @Test
+    fun `NEW_USER and USER_GONE come from the seat sets, and never on a first scan`() {
+        val first = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = null))
+        assertThat(first.map { it.kind }).doesNotContain(FindingKind.NEW_USER, FindingKind.USER_GONE)
+
+        val second = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1), verdict(b, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c))
+                .copy(releasedLicenceValueBySeat = mapOf(c to 1380L)),
+        )
+        val newUser = second.single { it.kind == FindingKind.NEW_USER }
+        assertThat(newUser.subjectId).isEqualTo(b)
+        val gone = second.single { it.kind == FindingKind.USER_GONE }
+        assertThat(gone.subjectId).isEqualTo(c)
+        assertThat(gone.monthlyMinor).isEqualTo(1380L)
+    }
+
+    @Test
+    fun `hygiene facts become NO_2SV, ADMIN_ROLE and THIRD_PARTY_APP only when the report was fetched`() {
+        val hygiene = listOf(
+            com.licencereclaim.hygiene.SeatHygiene(a, true, twoSvEnrolled = false, twoSvEnforced = false, adminRoles = 0, authorizedApps = 2, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, admin = true),
+            com.licencereclaim.hygiene.SeatHygiene(b, true, twoSvEnrolled = null, twoSvEnforced = null, adminRoles = null, authorizedApps = 0, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, suspended = true, admin = false),
+        )
+        val base = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1), verdict(b, DormancyState.ACTIVE, days = 1)))
+        assertThat(FindingProducers.produce(base.copy(hygiene = hygiene, hygieneFetched = false)).filter { it.kind in setOf(FindingKind.NO_2SV, FindingKind.ADMIN_ROLE, FindingKind.THIRD_PARTY_APP) }).isEmpty()
+        val found = FindingProducers.produce(base.copy(hygiene = hygiene, hygieneFetched = true))
+        assertThat(found.filter { it.kind == FindingKind.NO_2SV }.map { it.subjectId }).containsExactly(a)
+        assertThat(found.filter { it.kind == FindingKind.ADMIN_ROLE }.map { it.subjectId }).containsExactly(a)
+        assertThat(found.single { it.kind == FindingKind.THIRD_PARTY_APP }.details["authorizedApps"]).isEqualTo(2)
+        // A null 2SV fact is unknown, never a finding; a suspended seat is never tallied.
+        assertThat(found.filter { it.subjectId == b }).isEmpty()
+    }
+
+    @Test
+    fun `domain-level findings have no subject and a stable key`() {
+        val base = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)))
+        val found = FindingProducers.produce(
+            base.copy(
+                editionOversized = EditionOversized(current = "BUSINESS_PLUS", target = "BUSINESS_STANDARD", seats = 10, monthlyMinor = 7400, provenance = PriceProvenance.LIST_PRICE_ESTIMATE),
+                unassigned = UnassignedSummary(seats = 3, monthlyMinor = 4140, provenance = PriceProvenance.LIST_PRICE_ESTIMATE),
+            ),
+        )
+        val edition = found.single { it.kind == FindingKind.EDITION_OVERSIZED }
+        assertThat(edition.subjectType).isEqualTo(SubjectType.DOMAIN)
+        assertThat(edition.key).isEqualTo("EDITION_OVERSIZED|domain|")
+        assertThat(edition.monthlyMinor).isEqualTo(7400L)
+        assertThat(found.single { it.kind == FindingKind.UNASSIGNED_SEAT }.details["seats"]).isEqualTo(3)
+    }
+
+    @Test
+    fun `every candidate key is unique`() {
+        val lines = listOf(PricedLicence(a, "sku1", Money(1380, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE))
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.DORMANT)), lines).copy(
+                neverUsedSeatSkus = mapOf(a to setOf("sku1")),
+                atRiskBeforeRenewalSeatIds = setOf(a),
+                forwardingBySeat = mapOf(a to "gmail.com"),
+                sharedMailboxSeats = listOf(SharedMailboxSeat(a, 1380, PriceProvenance.LIST_PRICE_ESTIMATE)),
+            ),
+        )
+        assertThat(found.map { it.key }).doesNotHaveDuplicates()
+        assertThat(found.single { it.kind == FindingKind.NEVER_USED_LICENCE }.skuId).isEqualTo("sku1")
+        assertThat(found.single { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }.details["destinationDomain"]).isEqualTo("gmail.com")
+    }
+}

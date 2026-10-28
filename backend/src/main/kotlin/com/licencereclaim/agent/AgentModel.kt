@@ -1,0 +1,142 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.money.Currency
+import com.licencereclaim.pricing.PriceProvenance
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+enum class FindingKind {
+    DORMANT_SEAT, SUSPENDED_STILL_LICENSED, NEVER_USED_LICENCE, AT_RISK_BEFORE_RENEWAL, UNUSED_AI_ADDON,
+    UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED, MAIL_FORWARDED_OUTSIDE,
+    NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE;
+
+    /** Kinds that carry money and belong in the briefing's "number" and "propose" parts. */
+    val money: Boolean get() = this in MONEY_KINDS
+
+    companion object {
+        val MONEY_KINDS = setOf(DORMANT_SEAT, SUSPENDED_STILL_LICENSED, NEVER_USED_LICENCE, UNUSED_AI_ADDON, UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED)
+    }
+}
+
+enum class SubjectType { SEAT, DOMAIN }
+enum class AdminState { OPEN, SNOOZED, IGNORED }
+
+/** Stable identity of a situation across scans (spec §2.1). */
+object FindingKey {
+    fun of(kind: FindingKind, subjectId: UUID?, skuId: String?): String =
+        listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "").joinToString("|")
+}
+
+/** What a producer found on one scan, before it is matched to stored findings. */
+data class FindingCandidate(
+    val kind: FindingKind,
+    val subjectType: SubjectType,
+    val subjectId: UUID?,
+    val skuId: String?,
+    val monthlyMinor: Long?,
+    val currency: Currency?,
+    val provenance: PriceProvenance?,
+    val confidence: Confidence,
+    val details: Map<String, Any?> = emptyMap(),
+) {
+    val key: String get() = FindingKey.of(kind, subjectId, skuId)
+    init {
+        require((monthlyMinor == null) == (currency == null)) { "money needs a currency" }
+        require((subjectType == SubjectType.SEAT) == (subjectId != null)) { "a SEAT finding names a seat; a DOMAIN one does not" }
+    }
+}
+
+data class Finding(
+    val id: UUID,
+    val tenantId: UUID,
+    val kind: FindingKind,
+    val subjectType: SubjectType,
+    val subjectId: UUID?,
+    val skuId: String?,
+    val key: String,
+    val monthlyMinor: Long?,
+    val currency: Currency?,
+    val provenance: PriceProvenance?,
+    val confidence: Confidence,
+    val details: Map<String, Any?>,
+    val firstSeenAt: Instant,
+    val lastSeenAt: Instant,
+    val firstScanJobId: UUID,
+    val lastScanJobId: UUID,
+    val resolvedAt: Instant?,
+    val resolvedByScanJobId: UUID?,
+    val adminState: AdminState,
+    val snoozedUntil: LocalDate?,
+    val ignoreReason: String?,
+) {
+    val open: Boolean get() = resolvedAt == null
+}
+
+enum class ProposalKind { RELEASE_LICENCE, SUSPEND_USER, UNSUSPEND_USER, REASSIGN_LICENCE, REVIEW }
+enum class ProposalState { PROPOSED, APPROVED, EXECUTED, FAILED, SKIPPED_CHANGED, DECLINED, EXPIRED }
+enum class Realisable { NOW, AT_RENEWAL, UNKNOWN_PLAN, NONE }
+enum class DecisionChannel { APP, EMAIL_REPLY, SIGNED_LINK }
+enum class CreatedVia { RULES, ADMIN }
+
+object ProposalKey {
+    fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?): String =
+        listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "").joinToString("|")
+}
+
+data class ProposalCandidate(
+    val kind: ProposalKind,
+    val subjectType: SubjectType,
+    val subjectId: UUID?,
+    val skuId: String?,
+    val findingIds: List<UUID>,
+    val monthlyMinor: Long?,
+    val currency: Currency?,
+    val provenance: PriceProvenance?,
+    val realisable: Realisable,
+    val explanation: String,
+    val reviewUrl: String? = null,
+) {
+    val key: String get() = ProposalKey.of(kind, subjectId, skuId)
+}
+
+data class Proposal(
+    val id: UUID,
+    val tenantId: UUID,
+    val kind: ProposalKind,
+    val subjectType: SubjectType,
+    val subjectId: UUID?,
+    val skuId: String?,
+    val key: String,
+    val findingIds: List<UUID>,
+    val monthlyMinor: Long?,
+    val currency: Currency?,
+    val provenance: PriceProvenance?,
+    val realisable: Realisable,
+    val explanation: String,
+    val reviewUrl: String?,
+    val state: ProposalState,
+    val createdVia: CreatedVia,
+    val createdAt: Instant,
+    val expiresAt: Instant,
+    val decidedAt: Instant?,
+    val decidedBy: String?,
+    val decidedVia: DecisionChannel?,
+    val declineReason: String?,
+    val snoozedUntil: LocalDate?,
+    val doneDeclaredAt: Instant?,
+)
+
+enum class RoutineKind { WEEKLY_BRIEFING, RENEWAL_COUNTDOWN, CHANGES, MONTHLY_SAVINGS_STATEMENT }
+enum class PreferenceKind { IGNORE_SEAT, IGNORE_OU, IGNORE_KIND }
+
+data class Preference(
+    val id: UUID,
+    val tenantId: UUID,
+    val kind: PreferenceKind,
+    val value: String,
+    val reason: String?,
+    val createdAt: Instant,
+    val createdBy: String?,
+)

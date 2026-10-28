@@ -67,7 +67,7 @@ import { analyticsAllowedHere, connectSourceQuery } from "../lib/analytics";
 const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <InsightsRoundedIcon />, text: "Idle seats judged by real Workspace activity, not last sign-in" },
   { icon: <SellRoundedIcon />, text: "Every saving priced by the licence it actually holds, and honest about your plan" },
-  { icon: <ShieldRoundedIcon />, text: "Read-only: this app makes no call that could change your Workspace" },
+  { icon: <ShieldRoundedIcon />, text: "Today the app only reads: it makes no call that could change your Workspace. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged." },
 ];
 
 /**
@@ -227,7 +227,7 @@ function Connect({ analytics = true }: Props): ReactNode {
                 >
                   Google's review of WorkspaceRadar is still in progress, so Google will first show a
                   "Google hasn't verified this app" screen. To continue, choose Advanced, then Go to
-                  WorkspaceRadar. The app only reads: it makes no call that could change your Workspace.
+                  WorkspaceRadar. The app only reads, and acts only on your approval once approved actions arrive: it makes no call that could change your Workspace.
                 </Typography>
               )}
             </Grid>
@@ -330,12 +330,12 @@ function Connect({ analytics = true }: Props): ReactNode {
                   <Typography variant="body2" component="p">
                     One of these will look broader on Google's own screen. Google offers no read-only
                     permission for licences, so it will ask you to let us view <em>and manage</em> them. We
-                    only ever read them: this app makes no call that could change a licence, and its build
-                    fails if one is ever added.
+                    only read them today: this app makes no call that could change a licence, and its build
+                    fails if one is ever added. When approved actions arrive, nothing will change without your approval of that specific change.
                   </Typography>
                 </Alert>
                 <Typography variant="body2" component="p" sx={{ color: "text.secondary" }}>
-                  We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
+                  We never ask for the contents of Gmail, Drive or Calendar. We read, and we never change anything without your approval —
                   removing a licence is something you do in the Admin console, never here.
                 </Typography>
                 <Typography variant="body2" component="p" sx={{ color: "text.secondary", mt: 2 }}>

@@ -12,13 +12,13 @@
     <title>Unused Google Workspace licenses, priced in euros — WorkspaceRadar</title>
     <meta
       name="description"
-      content="Find the Google Workspace licenses you pay for and nobody uses: idle seats judged by Reports API activity, not last sign-in, priced in euros. Read-only."
+      content="Find Google Workspace licenses nobody uses: idle seats by Reports API activity, not last sign-in, in euros. Reads only, today; acts only on your approval."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Find the Google Workspace licences you pay for and nobody uses" />
     <meta
       property="og:description"
-      content="Idle seats, unassigned licences, an oversized plan and shared mailboxes on paid seats, judged by real Workspace activity and priced per licence. Read-only by design."
+      content="Idle seats, unassigned licences, an oversized plan and shared mailboxes on paid seats, judged by real Workspace activity and priced per licence. Reads only, today; acts only on your approval."
     />
     <meta property="og:url" content="https://workspaceradar.com/" />
     <meta property="og:site_name" content="WorkspaceRadar" />
@@ -55,7 +55,7 @@
               "height": 512
             },
             "image": "https://workspaceradar.com/og-image.jpg",
-            "description": "WorkspaceRadar finds the Google Workspace (formerly G Suite) licences an organisation pays for and nobody uses, judged by Admin SDK Reports API activity rather than last sign-in, and prices each one in euros. Read-only: it never removes or changes a licence.",
+            "description": "WorkspaceRadar finds the Google Workspace (formerly G Suite) licences an organisation pays for and nobody uses, judged by Admin SDK Reports API activity rather than last sign-in, and prices each one in euros. Reads only, today; acts only on your approval.",
             "email": "contact@workspaceradar.com",
             "founder": {
               "@type": "Person",
@@ -134,7 +134,7 @@
               "en-GB",
               "de"
             ],
-            "description": "Finds Google Workspace (formerly G Suite) licences you pay for and nobody uses: idle seats judged by Admin SDK Reports API activity rather than last sign-in, paid but unassigned licences, a Business edition bigger than the domain needs, and shared role mailboxes on paid seats, each priced per licence. Also flags admins without 2-step verification and mail forwarded outside the domain. Read-only: it cannot remove a licence.",
+            "description": "Finds Google Workspace (formerly G Suite) licences you pay for and nobody uses: idle seats judged by Admin SDK Reports API activity rather than last sign-in, paid but unassigned licences, a Business edition bigger than the domain needs, and shared role mailboxes on paid seats, each priced per licence. Also flags admins without 2-step verification and mail forwarded outside the domain. Reads only, today; acts only on your approval.",
             "featureList": [
               "Idle seats: Licences held by people who haven't used Gmail, Drive or Chat for months, including suspended accounts that still hold one.",
               "Paid but unassigned licences: Seats on your invoice that sit on no one. Enter the number you pay for, and see what the empty ones cost.",
@@ -161,7 +161,7 @@
                 "name": "Does WorkspaceRadar remove licences?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. It only reads. Removing or reassigning a licence is something you do yourself in the Google Admin console, never here."
+                  "text": "Not by itself. Today it only reads; releasing a licence is something you do in the Admin console. When approved actions arrive, every release will need your explicit approval first."
                 }
               },
               {
@@ -278,12 +278,12 @@
         </p>
 
         <a class="connect__action" href="/oauth2/authorize">Connect Google Workspace</a>
-        <p>Google's review of WorkspaceRadar is still in progress, so Google will first show a "Google hasn't verified this app" screen. To continue, choose Advanced, then Go to WorkspaceRadar. The app only reads: it makes no call that could change your Workspace.</p>
+        <p>Google's review of WorkspaceRadar is still in progress, so Google will first show a "Google hasn't verified this app" screen. To continue, choose Advanced, then Go to WorkspaceRadar. The app only reads, and acts only on your approval once approved actions arrive: it makes no call that could change your Workspace.</p>
 
         <ul>
           <li>Idle seats judged by real Workspace activity, not last sign-in</li>
           <li>Every saving priced by the licence it actually holds, and honest about your plan</li>
-          <li>Read-only: this app makes no call that could change your Workspace</li>
+          <li>Today the app only reads: it makes no call that could change your Workspace. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged.</li>
         </ul>
 
         <h2>What it finds</h2>
@@ -340,12 +340,12 @@
         <p>
           One of these will look broader on Google's own screen. Google offers no read-only
           permission for licences, so it will ask you to let us view <em>and manage</em> them. We
-          only ever read them: this app makes no call that could change a licence, and its build
-          fails if one is ever added.
+          only read them today: this app makes no call that could change a licence, and its build
+          fails if one is ever added. When approved actions arrive, nothing will change without your approval of that specific change.
         </p>
 
         <p>
-          We never ask for the contents of Gmail, Drive or Calendar. We read; we don't delete —
+          We never ask for the contents of Gmail, Drive or Calendar. We read, and we never change anything without your approval —
           removing a licence is something you do in the Admin console, never here.
         </p>
 
@@ -356,7 +356,7 @@
         <h2>Questions</h2>
 
         <h3>Does WorkspaceRadar remove licences?</h3>
-        <p>No. It only reads. Removing or reassigning a licence is something you do yourself in the Google Admin console, never here.</p>
+        <p>Not by itself. Today it only reads; releasing a licence is something you do in the Admin console. When approved actions arrive, every release will need your explicit approval first.</p>
 
         <h3>How does it know a seat is idle?</h3>
         <p>From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, read on four report dates across the last 90 days. A seat is idle when every sampled date shows no activity; a recent sign-in alone doesn't count as use.</p>

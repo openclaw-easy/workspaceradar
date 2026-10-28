@@ -100,6 +100,15 @@ describe("Connect -- the licence permission disclosure", () => {
     expect(note.textContent).toMatch(/only reads/i);
   });
 
+  it("says what is true today and what approval will mean, never a flat read-only promise", () => {
+    render(<Connect />);
+    const text = document.body.textContent ?? "";
+    expect(text).toMatch(/Today the app only reads: it makes no call that could change your Workspace\. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged\./);
+    expect(text).toMatch(/Not by itself\. Today it only reads; releasing a licence is something you do in the Admin console\./);
+    expect(text).toMatch(/We read, and we never change anything without your approval/);
+    expect(text).not.toMatch(/we don't delete/i);
+  });
+
   describe("when the OAuth callback sends the admin back with a reason", () => {
     afterEach(() => window.history.replaceState(null, "", "/"));
 

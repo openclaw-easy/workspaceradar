@@ -47,7 +47,7 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
 export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "Does WorkspaceRadar remove licences?",
-    a: "No. It only reads. Removing or reassigning a licence is something you do yourself in the Google Admin console, never here.",
+    a: "Not by itself. Today it only reads; releasing a licence is something you do in the Admin console. When approved actions arrive, every release will need your explicit approval first.",
   },
   {
     q: "How does it know a seat is idle?",

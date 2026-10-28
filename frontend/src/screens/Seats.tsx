@@ -23,6 +23,7 @@
  * focus-restore contract, handing focus back to that row.
  */
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { fetchJson } from "../api/client";
 import type { Currency, DormancyState, ScanStatus, SeatPageDto } from "../api/types";
 import EvidenceDrawer from "./EvidenceDrawer";
@@ -36,10 +37,6 @@ export interface SeatsProps {
   /** The tenant's own currency (`SessionDto.currency`) -- see `SeatTable`'s doc comment for why
    *  this is threaded all the way down rather than assumed. */
   sessionCurrency: Currency;
-  /** Which filter the list opens on. `App` passes `"MISSED_BY_LAST_LOGIN"` when the admin
-   *  follows the dashboard's divergence sentence, so that sentence opens onto exactly the seats
-   *  it counted instead of an unfiltered list they would have to search. Defaults to all. */
-  initialFilter?: SeatsFilterValue;
   /**
    * The scan's status, from `App`'s one poller. The seat list joins each seat's verdict, so
    * until the scan finishes it is empty -- and this screen used to fetch once and keep saying
@@ -132,14 +129,23 @@ function noticeFor(error: SeatsError): string {
   }
 }
 
-function Seats({ jobId, sessionCurrency, initialFilter = "", scanStatus = null }: SeatsProps) {
+/**
+ * The filter lives in the address (`/people?filter=DORMANT_ENABLED`), so a dashboard link, a
+ * reload and the back button all land on the same list. An unknown value is "All".
+ */
+function filterFromParam(raw: string | null): SeatsFilterValue {
+  return FILTER_OPTIONS.some((option) => option.value === raw) ? (raw as SeatsFilterValue) : "";
+}
+
+function Seats({ jobId, sessionCurrency, scanStatus = null }: SeatsProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const stateFilter = filterFromParam(searchParams.get("filter"));
   // The page we ask for. Rendering (the "Page X of Y" text, the Previous/Next disabled state)
   // trusts `data.page` -- the server's own echo of the page it actually returned, after its own
   // clamping (`SeatController.normalizedPage`) -- rather than this local request value, so the
   // two can never silently drift the way `useScanPoll` avoids trusting anything but its own last
   // fetched `ScanStatusDto`.
   const [requestedPage, setRequestedPage] = useState(0);
-  const [stateFilter, setStateFilter] = useState<SeatsFilterValue>(initialFilter);
   // What was loaded, and for which request. `data` is only the page for the CURRENT request:
   // while another filter's or page's rows are still in flight, the old ones are not shown under
   // the new heading (audit B25) -- the loading state is, as on first load.
@@ -178,7 +184,15 @@ function Seats({ jobId, sessionCurrency, initialFilter = "", scanStatus = null }
   }, [jobId, requestedPage, stateFilter, requestKey, scanStatus]);
 
   function handleStateFilterChange(next: SeatsFilterValue) {
-    setStateFilter(next);
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        if (next === "") params.delete("filter");
+        else params.set("filter", next);
+        return params;
+      },
+      { replace: true },
+    );
     setRequestedPage(0);
   }
 

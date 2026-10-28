@@ -280,6 +280,10 @@ export interface SessionDto {
   currency: Currency;
   planType: PlanType;
   renewalDate: string | null;
+  /** Whether the agent (Home, Activity, briefings) is switched on for this deployment. */
+  agentEnabled: boolean;
+  /** The agent's persona name; null while it is switched off. */
+  agentName: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -766,4 +770,272 @@ export interface PaymentRequiredDto {
   reason: "PAID_FEATURE" | "FREE_SCAN_USED";
   nextFreeScanAt?: string | null;
   latestJobId?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// AgentDto.kt -- everything under /api/v1/agent
+// ---------------------------------------------------------------------------
+
+/** agent/AgentModel.kt: `enum class FindingKind`. */
+export type FindingKind =
+  | "DORMANT_SEAT"
+  | "SUSPENDED_STILL_LICENSED"
+  | "NEVER_USED_LICENCE"
+  | "AT_RISK_BEFORE_RENEWAL"
+  | "UNUSED_AI_ADDON"
+  | "UNASSIGNED_SEAT"
+  | "SHARED_MAILBOX_ON_PAID_SEAT"
+  | "EDITION_OVERSIZED"
+  | "MAIL_FORWARDED_OUTSIDE"
+  | "NO_2SV"
+  | "ADMIN_ROLE"
+  | "THIRD_PARTY_APP"
+  | "NEW_USER"
+  | "USER_GONE";
+
+/** agent/AgentModel.kt: `enum class SubjectType { SEAT, DOMAIN }` */
+export type SubjectType = "SEAT" | "DOMAIN";
+
+/** agent/AgentModel.kt: `enum class AdminState { OPEN, SNOOZED, IGNORED }` */
+export type AdminState = "OPEN" | "SNOOZED" | "IGNORED";
+
+/** agent/AgentModel.kt: `enum class ProposalKind` */
+export type ProposalKind = "RELEASE_LICENCE" | "SUSPEND_USER" | "UNSUSPEND_USER" | "REASSIGN_LICENCE" | "REVIEW";
+
+/** agent/AgentModel.kt: `enum class ProposalState` */
+export type ProposalState =
+  | "PROPOSED"
+  | "APPROVED"
+  | "EXECUTED"
+  | "FAILED"
+  | "SKIPPED_CHANGED"
+  | "DECLINED"
+  | "EXPIRED";
+
+/** agent/AgentModel.kt: `enum class Realisable { NOW, AT_RENEWAL, UNKNOWN_PLAN, NONE }` */
+export type Realisable = "NOW" | "AT_RENEWAL" | "UNKNOWN_PLAN" | "NONE";
+
+/** agent/AgentModel.kt: `enum class CreatedVia { RULES, ADMIN }` */
+export type CreatedVia = "RULES" | "ADMIN";
+
+/** agent/AgentModel.kt: `enum class RoutineKind` */
+export type RoutineKind = "WEEKLY_BRIEFING" | "RENEWAL_COUNTDOWN" | "CHANGES" | "MONTHLY_SAVINGS_STATEMENT";
+
+/** agent/AgentModel.kt: `enum class PreferenceKind { IGNORE_SEAT, IGNORE_OU, IGNORE_KIND }` */
+export type PreferenceKind = "IGNORE_SEAT" | "IGNORE_OU" | "IGNORE_KIND";
+
+/** insight/BriefModel.kt: `enum class WrittenBy { AI, TEMPLATE }` */
+export type WrittenBy = "AI" | "TEMPLATE";
+
+/** api/dto/AgentDto.kt: `enum class ProposalDecision` */
+export type ProposalDecision = "DECLINE" | "SNOOZE" | "DONE" | "APPROVE";
+
+/** Home: what the agent would say about the scan it speaks from, plus what is waiting on the admin. */
+export interface HomeDto {
+  enabled: boolean;
+  actionsEnabled: boolean;
+  agentName: string;
+  namesInEmail: boolean;
+  /** The finished scan Home speaks from; null before the first one. */
+  jobId: string | null;
+  scanStatus: ScanStatus | null;
+  scanOn: string | null;
+  scanAgeDays: number | null;
+  /** Older than the weekly briefing will speak from: Home suggests a rescan. */
+  stale: boolean;
+  /** Null when there is no finished scan, or it has no savings figure to speak from. */
+  lead: LeadDto | null;
+  number: NumberDto | null;
+  /** The top proposals, as the email lists them; `/proposals` pages the rest. */
+  proposals: ProposalDto[];
+  /** Every open proposal, not only the ones in `proposals`. */
+  proposalCount: number;
+  releaseCount: number;
+  /** The sum of the open release proposals' figures; null when none carries one. */
+  releaseMonthlyMinor: number | null;
+  currency: Currency;
+  changes: ChangeLineDto[];
+  watch: WatchLineDto[];
+  /** Unresolved findings the admin has not snoozed or ignored, by kind. */
+  findingCounts: Partial<Record<FindingKind, number>>;
+  routines: RoutineDto[];
+  sampleSentAt: string | null;
+}
+
+export interface LeadDto {
+  headline: string;
+  text: string;
+  writtenBy: WrittenBy;
+}
+
+/** The dashboard's idle figure, as the briefing states it. */
+export interface NumberDto {
+  count: number;
+  monthlyMinor: number | null;
+  currency: Currency;
+  unpricedCount: number;
+  estimated: boolean;
+  ignoredCount: number;
+  realisableNowMinor: number | null;
+  realisableAtRenewalMinor: number | null;
+  planType: PlanType;
+  renewalDate: string | null;
+  thresholdDays: number;
+}
+
+export interface ProposalDto {
+  id: string;
+  kind: ProposalKind;
+  subjectType: SubjectType;
+  seatId: string | null;
+  /** Always present in the app for a seat; `namesInEmail` governs email only. */
+  primaryEmail: string | null;
+  skuId: string | null;
+  skuName: string | null;
+  monthlyMinor: number | null;
+  currency: Currency | null;
+  provenance: PriceProvenance | null;
+  realisable: Realisable;
+  explanation: string;
+  reviewUrl: string | null;
+  state: ProposalState;
+  createdVia: CreatedVia;
+  createdAt: string;
+  expiresAt: string;
+  daysInactive: number | null;
+  findingIds: string[];
+  snoozedUntil: string | null;
+  decidedAt: string | null;
+  declineReason: string | null;
+}
+
+/** One line of "what changed". */
+export type ChangeLineKind =
+  | "BECAME_DORMANT"
+  | "RETURNED_TO_ACTIVITY"
+  | "RELEASED"
+  | "NEW_USERS"
+  | "USERS_GONE"
+  | "NEW_ADMIN_ROLES"
+  | "NEW_OUTSIDE_FORWARDING";
+
+export interface ChangeLineDto {
+  kind: ChangeLineKind;
+  count: number;
+  monthlyMinor: number | null;
+  currency: Currency | null;
+}
+
+export interface WatchLineDto {
+  kind: FindingKind;
+  count: number;
+  monthlyMinor: number | null;
+  currency: Currency | null;
+  daysToRenewal: number | null;
+}
+
+export interface FindingDto {
+  id: string;
+  kind: FindingKind;
+  subjectType: SubjectType;
+  seatId: string | null;
+  primaryEmail: string | null;
+  skuId: string | null;
+  monthlyMinor: number | null;
+  currency: Currency | null;
+  provenance: PriceProvenance | null;
+  confidence: Confidence;
+  details: Record<string, unknown>;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  firstScanJobId: string;
+  lastScanJobId: string;
+  resolvedAt: string | null;
+  adminState: AdminState;
+  snoozedUntil: string | null;
+  ignoreReason: string | null;
+}
+
+export interface RoutineDto {
+  kind: RoutineKind;
+  enabled: boolean;
+  recipient: string | null;
+  lastRunAt: string | null;
+  available: boolean;
+  /** `NO_RENEWAL_DATE`, `RENEWAL_DATE_PASSED` or `PAID_FEATURE`; null when available. */
+  unavailableReason: string | null;
+  nextRunAt: string | null;
+  /** On with a period due now: the first email goes within the next sweep (15 minutes). */
+  firstSendSoon: boolean;
+}
+
+/** An email the agent queued. `renderedText` only from `GET /activity/{id}`. */
+export interface MessageDto {
+  id: string;
+  routineKind: RoutineKind;
+  recipient: string;
+  subject: string;
+  scanJobId: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  lastError: string | null;
+  sample: boolean;
+  writtenBy: WrittenBy;
+  proposalIds: string[];
+  renderedText: string | null;
+}
+
+export interface PreferenceDto {
+  id: string;
+  kind: PreferenceKind;
+  value: string;
+  /** What `value` stands for: a seat's address for `IGNORE_SEAT`; the value itself otherwise. */
+  label: string;
+  reason: string | null;
+  createdAt: string;
+  createdBy: string | null;
+}
+
+export interface AgentSettingsDto {
+  timeZone: string;
+  namesInEmail: boolean;
+  agentName: string;
+  actionsEnabled: boolean;
+}
+
+// ---- request bodies ----
+
+export interface CreateProposalRequestDto {
+  seatId: string;
+  kind: ProposalKind;
+  skuId?: string | null;
+}
+
+export interface DecisionRequestDto {
+  decision: ProposalDecision;
+  reason?: string | null;
+  snoozeDays?: number | null;
+  /** With DECLINE: never propose anything on this seat again (an `IGNORE_SEAT` preference). */
+  never?: boolean | null;
+}
+
+export interface FindingStateRequestDto {
+  state: AdminState;
+  until?: string | null;
+  reason?: string | null;
+}
+
+export interface RoutineUpdateRequestDto {
+  enabled: boolean;
+}
+
+export interface PreferenceRequestDto {
+  kind: PreferenceKind;
+  value: string;
+  reason?: string | null;
+}
+
+export interface AgentSettingsUpdateDto {
+  timeZone?: string | null;
+  namesInEmail?: boolean | null;
 }

@@ -2,7 +2,8 @@
  * Google Analytics may only ever load into a page that began signed out. Its own file because
  * it pretends to be workspaceradar.com, where the consent banner exists.
  */
-import { render, screen } from "./test/render";
+import { screen } from "./test/render";
+import { renderAt } from "./test/router";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -39,7 +40,7 @@ describe("App and Google Analytics", () => {
   it("a page that loads signed out offers the consent banner", async () => {
     mockFetchByUrl({ "/api/v1/session": () => jsonResponse(401, { error: "unauthenticated" }) });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     expect(await screen.findByRole("region", { name: "Cookie consent" })).toBeInTheDocument();
   });
@@ -60,7 +61,7 @@ describe("App and Google Analytics", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
     const user = userEvent.setup();
-    render(<App />);
+    renderAt("/", <App />);
 
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
 

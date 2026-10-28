@@ -52,6 +52,9 @@ class SessionApiTest : ApiTestBase() {
                 jsonPath("$.primaryDomain") { value("session.test") }
                 jsonPath("$.currency") { value("EUR") }
                 jsonPath("$.planType") { value("UNKNOWN") }
+                // The agent is off unless the deployment turns it on.
+                jsonPath("$.agentEnabled") { value(false) }
+                jsonPath("$.agentName") { value(null) }
             }
     }
 

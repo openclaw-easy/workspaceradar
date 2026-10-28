@@ -1,19 +1,16 @@
 /**
- * Root component. A small state machine on the session response -- no router library, per the
- * Task 22 brief: unauthenticated -> Connect; authenticated -> a two-screen switch between
- * Dashboard and Seats. Task 21 flagged the session routing as unwired; Task 22 closed that. Task
- * 23's ruling closes a second gap the same review flagged: `Seats` was built with no way to
- * reach it, so this file now also owns a minimal `view` switch -- two buttons, local state, no
- * router library, per the same "no router" constraint the session switch already follows. Task
- * 25 (Settings) extends this same switch rather than introducing a second mechanism.
+ * Root component. Two layers. The session response decides which world the visitor is in:
+ * unauthenticated -> Connect (at whatever path they arrived on); authenticated -> the shell, whose
+ * screens are routes (`/home`, `/people`, `/people/ai`, `/activity`, `/security`, `/settings`),
+ * so every screen has an address that survives a reload, a bookmark and an email link.
  *
- * Job creation moves here from `Dashboard` (Task 23's ruling). Both screens the nav can reach
- * need to look at the *same* scan, and `Dashboard` previously created its own job in local state
- * with no way for a sibling screen to see the id. `Dashboard`'s own self-creating fallback
- * (`jobId?: string`, and a POST of its own when the prop is absent) is untouched -- it still
- * exists for any caller that renders `Dashboard` on its own, tested directly in
- * `Dashboard.test.tsx`. Here, `App` always has a real `jobId` by the time it renders the nav, so
- * it passes it down as a prop and neither screen's own creation path ever fires.
+ * Legacy addresses keep working. `?view=history` (the old change email's link) is mapped once to
+ * its route and the parameter dropped; `/p/:id` (a proposal link) lands on Home with the proposal
+ * selected; anything unknown is Home. The seats filter is the `?filter=` query of `/people`.
+ *
+ * Job creation lives here (Task 23's ruling). Every screen the nav can reach needs to look at the
+ * *same* scan, so `App` creates it once and passes the id down; `Dashboard`'s own self-creating
+ * fallback still exists for any caller that renders it on its own.
  *
  * Two things Settings can change reach back up here. A saved plan replaces the session `App`
  * loaded at sign-in, so no screen -- Settings itself, on its next visit -- seeds from the old
@@ -27,6 +24,7 @@
  * does not: nothing the status endpoint returns depends on the plan.
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
 import { BillingProvider } from "./hooks/BillingProvider";
@@ -36,7 +34,6 @@ import { scanLimitNotice, PRODUCT_NAME } from "./lib/copy";
 import Connect from "./screens/Connect";
 import LegalLinks from "./screens/LegalLinks";
 import { DisconnectedNotice } from "./screens/DisconnectSection";
-import type { SeatsFilterValue } from "./screens/Seats";
 
 // The signed-in screens load on demand. A visitor arriving from the Marketplace or a search
 // result only needs Connect, and until the bundle arrives they see nothing at all (the static
@@ -81,23 +78,43 @@ type SessionState =
   | { kind: "authenticated"; session: SessionDto }
   | { kind: "disconnected"; primaryDomain: string; revokedAtGoogle: boolean };
 
-type View = "dashboard" | "seats" | "ai" | "history" | "security" | "settings";
-
-const VIEWS: readonly View[] = ["dashboard", "seats", "ai", "history", "security", "settings"];
+/** Where the old `?view=` values lead. History became Activity, with its tab kept in the address. */
+const LEGACY_VIEW_ROUTES: Record<string, string> = {
+  dashboard: "/home",
+  seats: "/people",
+  ai: "/people/ai",
+  history: "/activity?tab=history",
+  security: "/security",
+  settings: "/settings",
+};
 
 /**
- * The view a link asked for with `?view=`, e.g. the change email's "See what changed", which
- * opens History. Read once, then removed from the address bar, so a later reload does not keep
- * jumping back to it.
+ * The legacy `?view=` link, e.g. the old change email's "See what changed". Mapped once and
+ * dropped from the address, so a later reload does not keep jumping back to it. A value it does
+ * not know is dropped and the page stays where it is.
  */
-function initialView(): View {
-  const params = new URLSearchParams(window.location.search);
+function LegacyViewRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
   const requested = params.get("view");
-  if (requested === null) return "dashboard";
+  if (requested === null) return null;
   params.delete("view");
-  const query = params.toString();
-  window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
-  return (VIEWS as readonly string[]).includes(requested) ? (requested as View) : "dashboard";
+  const target = LEGACY_VIEW_ROUTES[requested];
+  if (target === undefined) {
+    const rest = params.toString();
+    return <Navigate to={`${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`} replace />;
+  }
+  const [path, ownQuery = ""] = target.split("?");
+  const merged = new URLSearchParams(ownQuery);
+  params.forEach((value, key) => merged.set(key, value));
+  const query = merged.toString();
+  return <Navigate to={`${path}${query ? `?${query}` : ""}${location.hash}`} replace />;
+}
+
+/** `/p/:id`, the link a proposal is sent with: Home, with that proposal selected. */
+function ProposalRedirect() {
+  const { id = "" } = useParams();
+  return <Navigate to={`/home?proposal=${encodeURIComponent(id)}`} replace />;
 }
 
 function App() {
@@ -109,13 +126,10 @@ function App() {
   // Bumped to ask for the scan again: after Settings reprices it, or when the dashboard's "Start
   // a new scan" leads back to the same job (one still running), whose poll had already stopped.
   const [scanRefresh, setScanRefresh] = useState(0);
-  const [view, setView] = useState<View>(initialView);
-  // The filter the Seats view opens on. Only the dashboard's divergence sentence sets it to
-  // anything but "All"; the nav's own Seats button resets it, so arriving at Seats the ordinary
-  // way never silently inherits a filter from an earlier click.
-  const [seatsFilter, setSeatsFilter] = useState<SeatsFilterValue>("");
+  const navigate = useNavigate();
+  const location = useLocation();
   // A locked card's Upgrade, and the free-scan notice, open Settings, where the plan is chosen.
-  const openPlan = useCallback(() => setView("settings"), []);
+  const openPlan = useCallback(() => navigate("/settings"), [navigate]);
 
   // Settings gates its CSV export on the scan's own state: `ExportController` throws a 409 on a
   // FAILED job, so an always-live link navigates the browser straight to a raw JSON error body
@@ -251,26 +265,29 @@ function App() {
     void fetchJson<void>("/api/v1/session/logout", { method: "POST" }).then(() => {
       setJobId(null);
       setJobCreationFailure(null);
-      setView("dashboard");
+      navigate("/home");
       setState({ kind: "unauthenticated" });
     });
   };
 
-  const navItems: Array<{ view: View; label: string; icon: ReactNode; onClick: () => void }> = [
-    { view: "dashboard", label: "Dashboard", icon: <DashboardRoundedIcon />, onClick: () => setView("dashboard") },
+  const navItems: Array<{
+    to: string;
+    label: string;
+    icon: ReactNode;
+    end?: boolean;
+  }> = [
+    { to: "/home", label: "Home", icon: <DashboardRoundedIcon /> },
+    // `end`: /people/ai is its own item, and must not light up People as well.
     {
-      view: "seats",
-      label: "Seats",
+      to: "/people",
+      label: "People",
       icon: <PeopleAltRoundedIcon />,
-      onClick: () => {
-        setSeatsFilter("");
-        setView("seats");
-      },
+      end: true,
     },
-    { view: "ai", label: "AI seats", icon: <AutoAwesomeRoundedIcon />, onClick: () => setView("ai") },
-    { view: "history", label: "History", icon: <HistoryRoundedIcon />, onClick: () => setView("history") },
-    { view: "security", label: "Security", icon: <ShieldRoundedIcon />, onClick: () => setView("security") },
-    { view: "settings", label: "Settings", icon: <SettingsRoundedIcon />, onClick: () => setView("settings") },
+    { to: "/people/ai", label: "AI seats", icon: <AutoAwesomeRoundedIcon /> },
+    { to: "/activity", label: "Activity", icon: <HistoryRoundedIcon /> },
+    { to: "/security", label: "Security", icon: <ShieldRoundedIcon /> },
+    { to: "/settings", label: "Settings", icon: <SettingsRoundedIcon /> },
   ];
 
   return (
@@ -305,42 +322,44 @@ function App() {
               </Box>
             </Stack>
 
-            {/* Buttons with aria-current, not MUI Tabs: these switch the page, so they are
-                navigation, and aria-current="page" is how navigation announces where you are.
-                Tabs would announce "tab, selected" -- the semantics of a widget, not a site. */}
+            {/* Links with aria-current, not MUI Tabs: these switch the page, so they are
+                navigation, and aria-current="page" is how navigation announces where you are
+                (NavLink sets it). Tabs would announce "tab, selected" -- the semantics of a
+                widget, not a site. */}
             <Box component="nav" aria-label="Main" sx={{ display: "flex", gap: { xs: 0, sm: 0.5 }, flexGrow: 1 }}>
-              {navItems.map((item) => {
-                const current = view === item.view;
-                return (
-                  <Button
-                    key={item.view}
-                    type="button"
-                    onClick={item.onClick}
-                    aria-current={current ? "page" : undefined}
-                    startIcon={item.icon}
-                    sx={{
-                      color: current ? "primary.main" : "text.secondary",
-                      // Six items must fit beside the logo at every width without the bar
-                      // scrolling sideways: icons only on a phone, labels only up to a small
-                      // laptop, both from `lg`. The label is always the button's accessible name.
-                      minWidth: 0,
-                      px: { xs: 1, sm: 1.25, lg: 2 },
-                      whiteSpace: "nowrap",
-                      bgcolor: current ? "brand.soft" : "transparent",
-                      "& .MuiButton-startIcon": {
-                        display: { xs: "inherit", sm: "none", lg: "inherit" },
-                        ml: { xs: 0, lg: -0.5 },
-                        mr: { xs: 0, lg: 1 },
-                      },
-                      "&:hover": { bgcolor: "brand.soft" },
-                    }}
-                  >
-                    <Box component="span" sx={labelVisibility}>
-                      {item.label}
-                    </Box>
-                  </Button>
-                );
-              })}
+              {navItems.map((item) => (
+                <Button
+                  key={item.to}
+                  component={NavLink}
+                  to={item.to}
+                  end={item.end}
+                  startIcon={item.icon}
+                  sx={{
+                    color: "text.secondary",
+                    // Six items must fit beside the logo at every width without the bar
+                    // scrolling sideways: icons only on a phone, labels only up to a small
+                    // laptop, both from `lg`. The label is always the link's accessible name.
+                    minWidth: 0,
+                    px: { xs: 1, sm: 1.25, lg: 2 },
+                    whiteSpace: "nowrap",
+                    bgcolor: "transparent",
+                    "&.active": {
+                      color: "primary.main",
+                      bgcolor: "brand.soft",
+                    },
+                    "& .MuiButton-startIcon": {
+                      display: { xs: "inherit", sm: "none", lg: "inherit" },
+                      ml: { xs: 0, lg: -0.5 },
+                      mr: { xs: 0, lg: 1 },
+                    },
+                    "&:hover": { bgcolor: "brand.soft" },
+                  }}
+                >
+                  <Box component="span" sx={labelVisibility}>
+                    {item.label}
+                  </Box>
+                </Button>
+              ))}
             </Box>
 
             <Chip
@@ -361,62 +380,89 @@ function App() {
       <Box id="app-main" tabIndex={-1} sx={{ outline: "none" }}>
         <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
           <Suspense fallback={<LinearProgress aria-label="Loading" />}>
-            {view === "dashboard" && (
-              <Dashboard
-                jobId={jobId}
-                poll={scanPoll}
-                onScanStarted={(startedJobId) => {
-                  setJobId(startedJobId);
-                  setScanRefresh((n) => n + 1);
-                }}
-                sessionCurrency={state.session.currency}
-                onDeclarePlan={() => setView("settings")}
-                onOpenHistory={() => setView("history")}
-                onShowMissedSeats={() => {
-                  setSeatsFilter("MISSED_BY_LAST_LOGIN");
-                  setView("seats");
-                }}
-                onOpenLink={(target, seatsFilter) => {
-                  if (target === "seats") {
-                    // The brief's `link.seatsFilter` is a bare `string | null` on the wire (it is
-                    // not typed against `SeatsFilterValue` server-side), so the cast is still
-                    // needed even though `SeatsFilterValue` covers every value the brief sends
-                    // ("DORMANT_SUSPENDED", "DORMANT_ENABLED", "AT_RISK_BEFORE_RENEWAL",
-                    // "NEVER_USED"), each listing exactly the seats its action counts.
-                    setSeatsFilter((seatsFilter ?? "") as SeatsFilterValue);
-                    setView("seats");
-                  } else if (target === "ai" || target === "security" || target === "settings") {
-                    setView(target);
+            {/* Instead of the routes, not beside them: both would redirect in the same commit. */}
+            {new URLSearchParams(location.search).has("view") ? (
+              <LegacyViewRedirect />
+            ) : (
+              <Routes>
+                <Route path="/" element={<Navigate to="/home" replace />} />
+                {/* Task 13 swaps this for Home. */}
+                <Route
+                  path="/home"
+                  element={
+                    <Dashboard
+                      jobId={jobId}
+                      poll={scanPoll}
+                      onScanStarted={(startedJobId) => {
+                        setJobId(startedJobId);
+                        setScanRefresh((n) => n + 1);
+                      }}
+                      sessionCurrency={state.session.currency}
+                      onDeclarePlan={() => navigate("/settings")}
+                      onOpenHistory={() => navigate("/activity?tab=history")}
+                      onShowMissedSeats={() => navigate("/people?filter=MISSED_BY_LAST_LOGIN")}
+                      onOpenLink={(target, seatsFilter) => {
+                        if (target === "seats") {
+                          // The brief's `link.seatsFilter` is a bare `string | null` on the wire:
+                          // "DORMANT_SUSPENDED", "DORMANT_ENABLED", "AT_RISK_BEFORE_RENEWAL" or
+                          // "NEVER_USED", each listing exactly the seats its action counts.
+                          navigate(seatsFilter ? `/people?filter=${encodeURIComponent(seatsFilter)}` : "/people");
+                        } else if (target === "ai") {
+                          navigate("/people/ai");
+                        } else if (target === "security" || target === "settings") {
+                          navigate(`/${target}`);
+                        }
+                      }}
+                    />
                   }
-                }}
-              />
-            )}
-            {view === "seats" && (
-              <Seats
-                jobId={jobId}
-                sessionCurrency={state.session.currency}
-                initialFilter={seatsFilter}
-                scanStatus={scanPoll.data?.status ?? null}
-              />
-            )}
-            {view === "ai" && <AiSeats jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
-            {view === "history" && <History scanStatus={scanPoll.data?.status ?? null} />}
-            {view === "security" && <Security jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
-            {view === "settings" && (
-              <Settings
-                session={state.session}
-                jobId={jobId}
-                scanStatus={scanPoll.data?.status ?? null}
-                // The session is fetched once, at sign-in. A saved plan replaces it here so that
-                // Settings, remounted on the next visit, never seeds its form from the old plan.
-                onSessionChange={(session) => setState({ kind: "authenticated", session })}
-                onRepriced={() => setScanRefresh((n) => n + 1)}
-                onDisconnected={({ revokedAtGoogle }) => {
-                  // Dropping the job stops the poller: there is no tenant left for it to ask about.
-                  setJobId(null);
-                  setState({ kind: "disconnected", primaryDomain: state.session.primaryDomain, revokedAtGoogle });
-                }}
-              />
+                />
+                <Route
+                  path="/people"
+                  element={
+                    <Seats
+                      jobId={jobId}
+                      sessionCurrency={state.session.currency}
+                      scanStatus={scanPoll.data?.status ?? null}
+                    />
+                  }
+                />
+                <Route
+                  path="/people/ai"
+                  element={<AiSeats jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
+                />
+                {/* Task 14 swaps this for Activity; `?tab=history` is read there. */}
+                <Route path="/activity" element={<History scanStatus={scanPoll.data?.status ?? null} />} />
+                <Route
+                  path="/security"
+                  element={<Security jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <Settings
+                      session={state.session}
+                      jobId={jobId}
+                      scanStatus={scanPoll.data?.status ?? null}
+                      // The session is fetched once, at sign-in. A saved plan replaces it here so
+                      // that Settings, remounted on the next visit, never seeds its form from the
+                      // old plan.
+                      onSessionChange={(session) => setState({ kind: "authenticated", session })}
+                      onRepriced={() => setScanRefresh((n) => n + 1)}
+                      onDisconnected={({ revokedAtGoogle }) => {
+                        // Dropping the job stops the poller: there is no tenant left for it to ask about.
+                        setJobId(null);
+                        setState({
+                          kind: "disconnected",
+                          primaryDomain: state.session.primaryDomain,
+                          revokedAtGoogle,
+                        });
+                      }}
+                    />
+                  }
+                />
+                <Route path="/p/:id" element={<ProposalRedirect />} />
+                <Route path="*" element={<Navigate to="/home" replace />} />
+              </Routes>
             )}
           </Suspense>
         </Container>

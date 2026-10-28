@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.api.dto.SessionDto
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.TenantRepository
@@ -15,7 +16,11 @@ import org.springframework.web.bind.annotation.RestController
  *  `POST /api/v1/session/logout` ends the session and nothing else (audit B14). */
 @RestController
 @RequestMapping("/api/v1")
-class SessionController(private val tenants: TenantRepository, private val credentials: CredentialRepository) {
+class SessionController(
+    private val tenants: TenantRepository,
+    private val credentials: CredentialRepository,
+    private val agent: AgentProperties,
+) {
 
     @GetMapping("/session")
     fun session(http: HttpServletRequest): ResponseEntity<SessionDto> {
@@ -29,6 +34,8 @@ class SessionController(private val tenants: TenantRepository, private val crede
             currency = tenant.currency,
             planType = tenant.planType,
             renewalDate = tenant.renewalDate,
+            agentEnabled = agent.enabled,
+            agentName = agent.agentName.takeIf { agent.enabled },
         )
         return ResponseEntity.ok(dto)
     }

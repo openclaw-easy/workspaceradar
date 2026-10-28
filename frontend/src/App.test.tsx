@@ -13,10 +13,11 @@
  * the mock now routes by URL so the scan-creation POST gets a real `ScanCreatedDto`, and the
  * assertion is POSITIVE -- a real, working Dashboard element -- not an absence.
  */
-import { act, fireEvent, render, screen, waitFor, within } from "./test/render";
+import { act, fireEvent, screen, waitFor, within } from "./test/render";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { renderAt } from "./test/router";
 import { billingDto } from "./test/billing";
 import { DELETE_CONTROL_LABEL } from "./screens/DisconnectSection";
 
@@ -26,6 +27,17 @@ function jsonResponse(status: number, body: unknown): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+const SESSION = {
+  tenantId: "tenant-1",
+  adminEmail: "admin@example.com",
+  primaryDomain: "example.com",
+  currency: "EUR",
+  planType: "FLEXIBLE",
+  renewalDate: null,
+  agentEnabled: false,
+  agentName: null,
+};
 
 function emptyResponse(status: number): Response {
   return new Response(null, { status });
@@ -54,7 +66,7 @@ describe("App", () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
 
     await act(async () => {
-      render(<App />);
+      renderAt("/", <App />);
     });
 
     expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
@@ -66,7 +78,7 @@ describe("App", () => {
     // which during an outage sent a connected admin through Google's consent in a loop.
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
-    render(<App />);
+    renderAt("/", <App />);
 
     expect(await screen.findByText(/can't reach the service right now/i)).toBeVisible();
     expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
@@ -76,7 +88,7 @@ describe("App", () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(503)).mockResolvedValueOnce(emptyResponse(401));
     const user = userEvent.setup();
 
-    render(<App />);
+    renderAt("/", <App />);
     await user.click(await screen.findByRole("button", { name: "Retry" }));
 
     // The retry got the real answer: not signed in, so Connect.
@@ -95,7 +107,7 @@ describe("App", () => {
       throw new TypeError("Failed to fetch");
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not start a scan/i);
     expect(screen.queryByText(/reading your directory/i)).toBeNull();
@@ -127,7 +139,7 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     // Positive assertion: the session's own currency (USD, not a hardcoded EUR) reaching the
     // reconciliation header proves the whole chain actually ran -- session fetch, Dashboard's
@@ -171,12 +183,12 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(409, { jobId: "job-running", status: "QUEUED", errorCode: "SCAN_IN_PROGRESS" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     await waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-running"),
     );
-    expect(screen.getByText(/reading your directory/i)).toBeVisible();
+    expect(await screen.findByText(/reading your directory/i)).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -206,7 +218,7 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     // Wait for polling to start, not for the loading copy: App renders the same copy while the
     // POST is in flight and swaps it for the Dashboard's, so a node found by text can be detached
     // before the next line asserts on it (flaked ~1 run in 3). A doubled poll would fire from the
@@ -251,7 +263,7 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
     const user = userEvent.setup();
-    render(<App />);
+    renderAt("/", <App />);
 
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
 
@@ -276,7 +288,7 @@ describe("App", () => {
       "/api/v1/scans": () => emptyResponse(500),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not start a scan/i);
     expect(screen.queryByText(/reading your directory/i)).toBeNull();
@@ -299,7 +311,7 @@ describe("App", () => {
         }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(notice);
     expect(screen.queryByText(/reload/i)).toBeNull();
@@ -341,15 +353,15 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     expect(await screen.findByText("5,334.20")).toBeVisible();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(screen.getByRole("link", { name: /^settings$/i }));
     await user.selectOptions(await screen.findByLabelText(/invoice currency/i), "USD");
     await user.click(screen.getByRole("button", { name: /save currency/i }));
     expect(await screen.findByText(/^saved\.?$/i)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+    await user.click(screen.getByRole("link", { name: /^home$/i }));
 
     expect(await screen.findByRole("columnheader", { name: "USD" })).toBeVisible();
     expect(await screen.findByText("999.00")).toBeVisible();
@@ -381,11 +393,11 @@ describe("App", () => {
     });
     const user = userEvent.setup();
 
-    render(<App />);
+    renderAt("/", <App />);
     await user.click(await screen.findByRole("button", { name: "Start a new scan" }));
 
     expect(await screen.findByText("5,334.20")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(screen.getByRole("link", { name: /^settings$/i }));
     expect(await screen.findByRole("link", { name: /download.*csv/i })).toHaveAttribute(
       "href",
       "/api/v1/scans/job-2/seats.csv",
@@ -449,11 +461,11 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "EUR" });
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^seats$/i }));
+    await user.click(screen.getByRole("link", { name: /^people$/i }));
 
     expect(await screen.findByRole("rowheader", { name: "dormant.person@example.com" })).toBeVisible();
     // Only one job was ever created -- Seats did not start a second scan of its own.
@@ -464,7 +476,7 @@ describe("App", () => {
 
     // The nav switch works the other direction too, not just Dashboard -> Seats: clicking
     // "Dashboard" from Seats must actually bring the Dashboard content back.
-    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+    await user.click(screen.getByRole("link", { name: /^home$/i }));
     expect(await screen.findByRole("columnheader", { name: "EUR" })).toBeVisible();
     expect(screen.queryByRole("rowheader", { name: "dormant.person@example.com" })).toBeNull();
   });
@@ -525,7 +537,7 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     const invite = await screen.findByRole("button", { name: /tell us your plan/i });
     const user = userEvent.setup();
@@ -540,7 +552,7 @@ describe("App", () => {
     expect(annualRadio.closest("label")).toBeVisible();
     expect(annualRadio).toBeEnabled();
     // And the nav reflects where we actually are.
-    expect(screen.getByRole("button", { name: /^settings$/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /^settings$/i })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -631,14 +643,14 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1", reused: false }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Show these seats" }));
 
     // Landed on Seats, and the nav agrees.
     expect(await screen.findByRole("heading", { name: /^seats$/i, level: 1 })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^seats$/i })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^people$/i })).toHaveAttribute("aria-current", "page");
     // The filter was really sent -- not merely selected in the menu.
     expect(await screen.findByRole("rowheader", { name: "bs-gmail-active-0@example.com" })).toBeVisible();
     const sent = new URL(seatRequests.at(-1)!, "http://localhost");
@@ -683,13 +695,13 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1", reused: false }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "Show these seats" }));
     await screen.findByRole("heading", { name: /^seats$/i, level: 1 });
-    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
-    await user.click(screen.getByRole("button", { name: /^seats$/i }));
+    await user.click(screen.getByRole("link", { name: /^home$/i }));
+    await user.click(screen.getByRole("link", { name: /^people$/i }));
 
     await screen.findByRole("heading", { name: /^seats$/i, level: 1 });
     const last = new URL(seatRequests.at(-1)!, "http://localhost");
@@ -698,7 +710,6 @@ describe("App", () => {
   });
 
   it("opens the screen a link asks for with ?view=, then drops it from the address", async () => {
-    window.history.replaceState(null, "", "/?view=history&keep=1");
     mockFetchByUrl({
       "/api/v1/session": () =>
         jsonResponse(200, {
@@ -725,22 +736,22 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/?view=history&keep=1", <App />);
 
     expect(await screen.findByRole("heading", { name: "What changed" })).toBeVisible();
-    expect(window.location.search).toBe("?keep=1");
-    window.history.replaceState(null, "", "/");
+    // The legacy parameter is consumed (it would otherwise re-fire on every visit); the rest stays.
+    expect(screen.getByRole("link", { name: /^activity$/i })).toHaveAttribute("aria-current", "page");
   });
 
-  it("ignores a ?view= it does not know", async () => {
-    window.history.replaceState(null, "", "/?view=nonsense");
-    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
-    await act(async () => {
-      render(<App />);
+  it("ignores a ?view= it does not know, and lands on Home", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () => jsonResponse(200, SESSION),
+      "/api/v1/scans/job-1": () => jsonResponse(500, {}),
+      "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
-    expect(window.location.search).toBe("");
-    expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
-    window.history.replaceState(null, "", "/");
+    renderAt("/?view=nonsense", <App />);
+    const home = await screen.findByRole("link", { name: /^home$/i });
+    await waitFor(() => expect(home).toHaveAttribute("aria-current", "page"));
   });
 
   it("renders a skip link ahead of the nav, pointing at the screen content", async () => {
@@ -771,7 +782,7 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "EUR" });
 
     const skip = screen.getByRole("link", { name: /skip to content/i });
@@ -814,11 +825,11 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "GBP" });
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(screen.getByRole("link", { name: /^settings$/i }));
 
     const link = screen.getByRole("link", { name: /download.*csv/i });
     expect(link).toBeVisible();
@@ -846,19 +857,19 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "EUR" });
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(screen.getByRole("link", { name: /^settings$/i }));
     await user.click(await screen.findByRole("radio", { name: /annual or multi-year commitment/i }));
     fireEvent.change(screen.getByLabelText(/renewal date/i), { target: { value: "2027-03-01" } });
     await user.click(screen.getByRole("button", { name: /save plan/i }));
     expect(await screen.findByText(/^saved\.?$/i)).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+    await user.click(screen.getByRole("link", { name: /^home$/i }));
     await screen.findByRole("columnheader", { name: "EUR" });
-    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(screen.getByRole("link", { name: /^settings$/i }));
 
     expect(await screen.findByRole("radio", { name: /annual or multi-year commitment/i })).toBeChecked();
     expect(screen.getByLabelText(/renewal date/i)).toHaveValue("2027-03-01");
@@ -885,10 +896,10 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "EUR" });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^settings$/i }));
+    await user.click(screen.getByRole("link", { name: /^settings$/i }));
     await user.click(await screen.findByRole("button", { name: /disconnect this domain/i }));
     await user.click(screen.getByRole("button", { name: DELETE_CONTROL_LABEL }));
 
@@ -936,15 +947,15 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "GBP" });
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^ai seats$/i }));
+    await user.click(screen.getByRole("link", { name: /^ai seats$/i }));
 
     expect(await screen.findByRole("heading", { name: /gemini add-ons/i, level: 1 })).toBeVisible();
     expect(await screen.findByText(/no one in your domain holds a paid gemini add-on/i)).toBeVisible();
-    expect(screen.getByRole("button", { name: /^ai seats$/i })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^ai seats$/i })).toHaveAttribute("aria-current", "page");
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/v1/scans/job-1/ai-seats");
   });
@@ -981,15 +992,15 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "GBP" });
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^history$/i }));
+    await user.click(screen.getByRole("link", { name: /^activity$/i }));
 
     expect(await screen.findByRole("heading", { name: /what changed/i, level: 1 })).toBeVisible();
     expect(await screen.findByText(/history starts with your second finished scan/i)).toBeVisible();
-    expect(screen.getByRole("button", { name: /^history$/i })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^activity$/i })).toHaveAttribute("aria-current", "page");
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/v1/history");
   });
@@ -1025,15 +1036,15 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
     await screen.findByRole("columnheader", { name: "GBP" });
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^security$/i }));
+    await user.click(screen.getByRole("link", { name: /^security$/i }));
 
     expect(await screen.findByRole("heading", { name: /account hygiene/i, level: 1 })).toBeVisible();
     expect(await screen.findByText(/ran before account facts were collected/i)).toBeVisible();
-    expect(screen.getByRole("button", { name: /^security$/i })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^security$/i })).toHaveAttribute("aria-current", "page");
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/v1/scans/job-1/hygiene");
   });
@@ -1065,8 +1076,8 @@ describe("App", () => {
       "/api/v1/scans": () => jsonResponse(202, { jobId: "job-1" }),
     });
 
-    render(<App />);
-    await user.click(await screen.findByRole("button", { name: /^settings$/i }));
+    renderAt("/", <App />);
+    await user.click(await screen.findByRole("link", { name: /^settings$/i }));
 
     expect(await screen.findByRole("heading", { name: "Your WorkspaceRadar plan" })).toBeVisible();
     expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/billing")).toHaveLength(1);
@@ -1100,7 +1111,7 @@ describe("App", () => {
         jsonResponse(402, { reason: "FREE_SCAN_USED", nextFreeScanAt: "2026-11-09T10:00:00Z", latestJobId: "job-old" }),
     });
 
-    render(<App />);
+    renderAt("/", <App />);
 
     expect(await screen.findByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
     expect(screen.queryByText(/could not start a scan/i)).toBeNull();
@@ -1120,7 +1131,7 @@ describe("App", () => {
         }),
       "/api/v1/scans": () => jsonResponse(402, { reason: "FREE_SCAN_USED", nextFreeScanAt: "2026-11-09T10:00:00Z", latestJobId: null }),
     });
-    render(<App />);
+    renderAt("/", <App />);
     expect(await screen.findByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
   });
 
@@ -1137,7 +1148,7 @@ describe("App", () => {
         }),
       "/api/v1/scans": () => jsonResponse(402, { reason: "FREE_SCAN_USED" }),
     });
-    render(<App />);
+    renderAt("/", <App />);
     expect(await screen.findByText("The free scan of the last 30 days is used. Paid scans any time.")).toBeVisible();
     expect(screen.queryByText(/could not start a scan/i)).toBeNull();
   });

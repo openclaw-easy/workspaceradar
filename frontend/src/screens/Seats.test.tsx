@@ -9,7 +9,9 @@
  * covers the drawer's content and focus-trap behaviour in isolation; this only proves the two
  * are actually connected end to end.
  */
-import { act, render, screen } from "../test/render";
+import { act, screen } from "../test/render";
+import { MemoryRouter } from "react-router";
+import { renderAt } from "../test/router";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Seats from "./Seats";
@@ -76,7 +78,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({})));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
 
     expect(await screen.findByRole("rowheader", { name: "a.person@example.com" })).toBeVisible();
@@ -92,7 +94,7 @@ describe("Seats", () => {
       .mockImplementationOnce(() => new Promise<Response>(() => {})); // the new filter's page never lands
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -117,7 +119,7 @@ describe("Seats", () => {
     });
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -143,7 +145,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ totalCount: 7 })));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     expect(await screen.findByText("7 seats")).toBeVisible();
 
@@ -164,7 +166,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 0, size: 50, totalCount: 1 })));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -177,7 +179,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 0, size: 1, totalCount: 3 })));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -190,7 +192,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ page: 2, size: 1, totalCount: 3 })));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -203,7 +205,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ page: 1, size: 1, totalCount: 3 })));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -222,7 +224,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({ page: 0, size: 1, totalCount: 3 })));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -241,7 +243,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(500));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
@@ -257,7 +259,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/session expired/i);
@@ -267,7 +269,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(404));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/can't find that scan/i);
@@ -277,7 +279,7 @@ describe("Seats", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { errorCode: "NO_USAGE_DATA" }));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/didn't finish/i);
@@ -308,7 +310,7 @@ describe("Seats", () => {
 
     const user = userEvent.setup();
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
 
     const row = await screen.findByRole("rowheader", { name: "a.person@example.com" });
@@ -347,7 +349,7 @@ describe("Seats -- the last-login drill-down", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({})));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" initialFilter="MISSED_BY_LAST_LOGIN" />);
+      renderAt("/people?filter=MISSED_BY_LAST_LOGIN", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
 
     const url = urlOf(0);
@@ -364,7 +366,7 @@ describe("Seats -- the last-login drill-down", () => {
     const user = userEvent.setup();
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     expect(urlOf(0).searchParams.has("lastLoginMisleading")).toBe(false);
 
@@ -381,7 +383,7 @@ describe("Seats -- the last-login drill-down", () => {
     const user = userEvent.setup();
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" initialFilter="MISSED_BY_LAST_LOGIN" />);
+      renderAt("/people?filter=MISSED_BY_LAST_LOGIN", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await user.selectOptions(screen.getByLabelText("Show"), "DORMANT");
 
@@ -411,7 +413,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     const user = userEvent.setup();
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -430,7 +432,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     vi.mocked(fetch).mockImplementation(async () => jsonResponse(200, seatPage({})));
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" initialFilter={filter} />);
+      renderAt(`/people?filter=${filter}`, <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -445,7 +447,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     const user = userEvent.setup();
 
     await act(async () => {
-      render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
@@ -462,11 +464,15 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
       .mockResolvedValueOnce(jsonResponse(200, seatPage({ status: "ROSTER_READY", seats: [], totalCount: 0 })))
       .mockResolvedValueOnce(jsonResponse(200, seatPage({})));
 
-    const { rerender } = render(<Seats jobId="job-1" sessionCurrency="EUR" scanStatus="ROSTER_READY" />);
+    const { rerender } = renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" scanStatus="ROSTER_READY" />);
     expect(await screen.findByText(/still checking which seats have been used/i)).toBeVisible();
     expect(screen.queryByText(/no seats on this page/i)).toBeNull();
 
-    rerender(<Seats jobId="job-1" sessionCurrency="EUR" scanStatus="COMPLETE" />);
+    rerender(
+      <MemoryRouter initialEntries={["/people"]}>
+        <Seats jobId="job-1" sessionCurrency="EUR" scanStatus="COMPLETE" />
+      </MemoryRouter>,
+    );
 
     expect(await screen.findByText("a.person@example.com")).toBeVisible();
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -474,7 +480,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
 
   it("offers to reconnect when the session has expired", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(401));
-    render(<Seats jobId="job-1" sessionCurrency="EUR" />);
+    renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
     expect(await screen.findByRole("link", { name: /reconnect google workspace/i })).toHaveAttribute(
       "href",
       "/oauth2/authorize",

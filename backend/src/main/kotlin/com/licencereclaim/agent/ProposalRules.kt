@@ -106,27 +106,34 @@ object ProposalRules {
             Line(sku, minor, prov)
         }
 
-    private fun realisable(c: ProposalContext, minor: Long?): Realisable = when {
+    private fun realisable(c: ProposalContext, minor: Long?): Realisable = realisable(c.planType, minor)
+
+    /** When a release of a licence worth [minor] a month saves it, on [planType]. */
+    fun realisable(planType: PlanType, minor: Long?): Realisable = when {
         minor == null -> Realisable.NONE
-        c.planType == PlanType.FLEXIBLE -> Realisable.NOW
-        c.planType == PlanType.ANNUAL_COMMITMENT -> Realisable.AT_RENEWAL
+        planType == PlanType.FLEXIBLE -> Realisable.NOW
+        planType == PlanType.ANNUAL_COMMITMENT -> Realisable.AT_RENEWAL
         else -> Realisable.UNKNOWN_PLAN
     }
 }
 
 /** The template sentences (spec §2.2: never the model's). Pronoun-free; names no person. */
 object ProposalText {
-    fun release(f: Finding, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String {
-        val days = f.details["daysInactive"]?.toString()
+    fun release(f: Finding, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String =
+        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate)
+
+    /** The release sentence from its facts alone; [minor] null when the licence has no price. */
+    fun release(suspended: Boolean, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?): String {
         val why = when {
-            f.kind == FindingKind.SUSPENDED_STILL_LICENSED -> "This account is suspended and still holds a $skuName licence."
+            suspended -> "This account is suspended and still holds a $skuName licence."
             days != null -> "No activity for ${plural(days)}. This seat holds a $skuName licence."
             else -> "No recorded activity. This seat holds a $skuName licence."
         }
         val effect = when {
-            c.planType == PlanType.FLEXIBLE -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month from the next billing cycle."
-            c.planType == PlanType.ANNUAL_COMMITMENT -> {
-                val when_ = c.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: ""
+            minor == null -> "No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one."
+            planType == PlanType.FLEXIBLE -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month from the next billing cycle."
+            planType == PlanType.ANNUAL_COMMITMENT -> {
+                val when_ = renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: ""
                 "Releasing it frees the seat for the next hire now and saves ${MoneyText.grouped(minor)} $currency a month at renewal$when_."
             }
             else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan."
@@ -136,8 +143,9 @@ object ProposalText {
 
     private fun plural(days: String) = if (days == "1") "1 day" else "$days days"
 
-    fun suspend(f: Finding): String {
-        val days = f.details["daysInactive"]?.toString()
+    fun suspend(f: Finding): String = suspend(f.details["daysInactive"]?.toString())
+
+    fun suspend(days: String?): String {
         return (days?.let { "No activity for ${plural(it)}. " } ?: "No recorded activity. ") +
             "Suspending the account is the safe first step: nothing is deleted, sign-in is blocked, and the licence stays until you release it."
     }

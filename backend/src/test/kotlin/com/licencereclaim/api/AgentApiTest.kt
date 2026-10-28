@@ -1,0 +1,598 @@
+package com.licencereclaim.api
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.licencereclaim.agent.AgentProperties
+import com.licencereclaim.agent.AgentTestBase
+import com.licencereclaim.agent.BriefingComposer
+import com.licencereclaim.agent.BriefingTemplate
+import com.licencereclaim.agent.ProposalCandidate
+import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.Realisable
+import com.licencereclaim.agent.RoutineKind
+import com.licencereclaim.agent.RoutineSwitch
+import com.licencereclaim.agent.SubjectType
+import com.licencereclaim.agent.SwitchResult
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.billing.Entitlement
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.persistence.AgentRoutineRepository
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.signedIn
+import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.startsWith
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.MockHttpServletRequestDsl
+import org.springframework.test.web.servlet.delete
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.UUID
+
+/** Everything under `/api/v1/agent` with the agent on (agent spec §5), through the real request pipeline. */
+class AgentApiTest : AgentTestBase() {
+    @Autowired lateinit var proposalRepo: ProposalRepository
+    @Autowired lateinit var credentials: CredentialRepository
+    @Autowired lateinit var routineRepo: AgentRoutineRepository
+    @Autowired lateinit var composer: BriefingComposer
+    @Autowired lateinit var props: AgentProperties
+
+    private val base = "/api/v1/agent"
+
+    /** The fixture scan, with the connected admin's credential saved first so the sample briefing is queued. */
+    private fun scanned(tag: String, adminEmail: String = "Admin@api-$tag.test"): Pair<UUID, UUID> {
+        seedPrices()
+        val tenant = tenants.create("C-agent-api-$tag", "api-$tag.test")
+        credentials.save(tenant.id, adminEmail, "refresh-$tag", listOf("scope"))
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        return tenant.id to job.id
+    }
+
+    private fun json(body: String): JsonNode = objectMapper.readTree(body)
+
+    private fun MockHttpServletRequestDsl.admin(tenantId: UUID, email: String? = "admin@agent.test") {
+        signedIn(tenantId)
+        if (email != null) sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, email)
+    }
+
+    private fun getJson(tenantId: UUID, path: String): JsonNode =
+        json(mockMvc.get(path) { admin(tenantId) }.andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+    private fun allProposals(tenantId: UUID, state: String = "PROPOSED"): List<JsonNode> {
+        val out = mutableListOf<JsonNode>()
+        var page = 0
+        while (true) {
+            val rows = getJson(tenantId, "$base/proposals?state=$state&size=50&page=$page").toList()
+            if (rows.isEmpty()) return out
+            out += rows
+            page++
+        }
+    }
+
+    private fun decide(tenantId: UUID, id: Any, body: String) = mockMvc.post("$base/proposals/$id/decision") {
+        admin(tenantId)
+        contentType = MediaType.APPLICATION_JSON
+        content = body
+    }
+
+    private fun propose(tenantId: UUID, body: String) = mockMvc.post("$base/proposals") {
+        admin(tenantId)
+        contentType = MediaType.APPLICATION_JSON
+        content = body
+    }
+
+    private fun releaseOf(tenantId: UUID, seatId: UUID): JsonNode =
+        allProposals(tenantId).single { it["seatId"].asText() == seatId.toString() && it["kind"].asText() == "RELEASE_LICENCE" }
+
+    // ---- Home ----
+
+    @Test
+    fun `home carries the 58 release proposals' figures, the top 5 of them and the template's headline`() {
+        val (tenantId, jobId) = scanned("home")
+        val home = getJson(tenantId, "$base/home")
+
+        assertThat(home["enabled"].asBoolean()).isTrue()
+        assertThat(home["agentName"].asText()).isEqualTo("Radar")
+        assertThat(home["actionsEnabled"].asBoolean()).isFalse()
+        assertThat(home["jobId"].asText()).isEqualTo(jobId.toString())
+        assertThat(home["scanStatus"].asText()).isIn("COMPLETE", "PARTIAL")
+        assertThat(home["stale"].asBoolean()).isFalse()
+        assertThat(home["scanAgeDays"].asLong()).isZero()
+        assertThat(home["releaseCount"].asInt()).isEqualTo(58)
+        assertThat(home["releaseMonthlyMinor"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+        assertThat(home["currency"].asText()).isEqualTo("EUR")
+        assertThat(home["proposals"].size()).isEqualTo(5)
+        assertThat(home["proposals"].map { it["primaryEmail"].asText() }).allSatisfy { assertThat(it).endsWith("@fixture.example") }
+        assertThat(home["proposalCount"].asInt()).isEqualTo(allProposals(tenantId).size)
+        assertThat(home["number"]["monthlyMinor"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+        assertThat(home["number"]["count"].asInt()).isEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS)
+        assertThat(home["findingCounts"]["DORMANT_SEAT"].asInt()).isEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS - 5)
+        assertThat(home["routines"].map { it["kind"].asText() }).containsExactlyInAnyOrder(*RoutineKind.entries.map { it.name }.toTypedArray())
+        assertThat(home["sampleSentAt"].isNull).isFalse()
+
+        val tenant = tenants.find(tenantId)!!
+        val facts = composer.factsFor(tenant, jobs.find(tenantId, jobId)!!, sample = false)!!
+        val template = BriefingTemplate.write(facts)
+        assertThat(home["lead"]["headline"].asText()).isEqualTo(template.headline)
+            .contains("916.90 EUR a month on 60 seats nobody has used in 90 days")
+        assertThat(home["lead"]["text"].asText()).startsWith("You're paying 916.90 EUR a month")
+        assertThat(home["lead"]["writtenBy"].asText()).isEqualTo("TEMPLATE")
+        // The top 5 are the email's top 5, biggest figure first.
+        assertThat(home["proposals"].map { UUID.fromString(it["id"].asText()) }).isEqualTo(facts.proposals.map { it.id })
+
+        mockMvc.get("$base/home?jobId=$jobId") { admin(tenantId) }.andExpect { status { isOk() } }
+        mockMvc.get("$base/home?jobId=${UUID.randomUUID()}") { admin(tenantId) }.andExpect { status { isNotFound() } }
+        mockMvc.get("$base/home").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `home before any scan says nothing yet and shows the routines`() {
+        val tenant = tenants.create("C-agent-api-empty", "api-empty.test")
+        mockMvc.get("$base/home") { admin(tenant.id) }.andExpect {
+            status { isOk() }
+            jsonPath("$.jobId") { value(null) }
+            jsonPath("$.lead") { value(null) }
+            jsonPath("$.proposals.length()") { value(0) }
+            jsonPath("$.routines.length()") { value(4) }
+            jsonPath("$.stale") { value(false) }
+        }
+    }
+
+    @Test
+    fun `home flags a scan older than 14 days as stale`() {
+        val (tenantId, jobId) = scanned("home-stale")
+        jobs.backdateStartedAt(jobId, Instant.now().minus(Duration.ofDays(20)))
+        mockMvc.get("$base/home") { admin(tenantId) }.andExpect {
+            status { isOk() }
+            jsonPath("$.stale") { value(true) }
+            jsonPath("$.scanAgeDays") { value(20) }
+        }
+    }
+
+    @Test
+    fun `home after a second scan lists what changed`() {
+        val (tenantId, _) = scanned("home-changes")
+        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
+        val home = getJson(tenantId, "$base/home")
+        val gone = home["changes"].single { it["kind"].asText() == "USERS_GONE" }
+        assertThat(gone["count"].asInt()).isEqualTo(1)
+        assertThat(gone["monthlyMinor"].isNull).isTrue()
+        assertThat(home["changes"].map { it["kind"].asText() }).allSatisfy { assertThat(it).isIn(com.licencereclaim.api.dto.ChangeLineDto.KINDS) }
+        assertThat(home["changes"].map { it["count"].asInt() }).allSatisfy { assertThat(it).isPositive() }
+        assertThat(home["watch"].map { it["count"].asInt() }).allSatisfy { assertThat(it).isPositive() }
+    }
+
+    // ---- proposals ----
+
+    @Test
+    fun `decline shrinks the list by one, and a second decline is ALREADY_DECIDED`() {
+        val (tenantId, _) = scanned("decline")
+        val before = allProposals(tenantId)
+        val id = before.first()["id"].asText()
+        decide(tenantId, id, """{"decision":"DECLINE","reason":"still needed"}""").andExpect { status { isNoContent() } }
+        assertThat(allProposals(tenantId)).hasSize(before.size - 1)
+        decide(tenantId, id, """{"decision":"DECLINE"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("ALREADY_DECIDED") }
+        }
+        val declined = allProposals(tenantId, "DECLINED").single()
+        assertThat(declined["declineReason"].asText()).isEqualTo("still needed")
+        assertThat(declined["state"].asText()).isEqualTo("DECLINED")
+        decide(tenantId, before[1]["id"].asText(), """{"decision":"DECLINE","reason":"${"x".repeat(201)}"}""").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `another tenant's proposal is not found`() {
+        val (tenantId, _) = scanned("iso")
+        val other = tenants.create("C-agent-api-iso-other", "api-iso-other.test").id
+        val target = allProposals(tenantId).first()
+        val id = UUID.fromString(target["id"].asText())
+        val before = proposalRepo.find(tenantId, id)
+        for (d in listOf("DECLINE", "SNOOZE", "DONE", "APPROVE")) {
+            decide(other, id, """{"decision":"$d"}""").andExpect { status { isNotFound() } }
+        }
+        assertThat(proposalRepo.find(tenantId, id)).isEqualTo(before)
+        mockMvc.post("$base/proposals/$id/decision") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"decision":"DECLINE"}"""
+        }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `approve is ACTIONS_UNAVAILABLE in step 1, done is only for a review, snooze hides it`() {
+        val (tenantId, _) = scanned("approve")
+        val release = allProposals(tenantId).first { it["kind"].asText() == "RELEASE_LICENCE" }
+        decide(tenantId, release["id"].asText(), """{"decision":"APPROVE"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("ACTIONS_UNAVAILABLE") }
+        }
+        decide(tenantId, release["id"].asText(), """{"decision":"DONE"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("NOT_A_REVIEW") }
+        }
+        assertThat(proposalRepo.find(tenantId, UUID.fromString(release["id"].asText()))!!.state).isEqualTo(com.licencereclaim.agent.ProposalState.PROPOSED)
+
+        decide(tenantId, release["id"].asText(), """{"decision":"SNOOZE","snoozeDays":91}""").andExpect { status { isBadRequest() } }
+        decide(tenantId, release["id"].asText(), """{"decision":"SNOOZE","snoozeDays":0}""").andExpect { status { isBadRequest() } }
+        val count = allProposals(tenantId).size
+        decide(tenantId, release["id"].asText(), """{"decision":"SNOOZE","snoozeDays":30}""").andExpect { status { isNoContent() } }
+        assertThat(allProposals(tenantId)).hasSize(count - 1)
+        val snoozed = proposalRepo.find(tenantId, UUID.fromString(release["id"].asText()))!!
+        val today = LocalDate.now(tenants.find(tenantId)!!.timeZone)
+        assertThat(snoozed.snoozedUntil).isEqualTo(today.plusDays(30))
+        assertThat(snoozed.expiresAt).describedAs("does not expire while snoozed").isAfter(today.plusDays(30).atStartOfDay(ZoneOffset.UTC).toInstant())
+        decide(tenantId, allProposals(tenantId).first()["id"].asText(), """{"decision":"SNOOZE"}""").andExpect { status { isNoContent() } }
+        assertThat(allProposals(tenantId)).hasSize(count - 2)
+
+        // A REVIEW the admin did in the console.
+        val seat = seatIdByEmailPrefix(tenantId, "bs-active-0@")
+        val now = Instant.now()
+        val reviewId = proposalRepo.insertAll(
+            tenantId,
+            listOf(ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seat, null, emptyList(), null, null, null, Realisable.NONE, "check", "https://admin.google.com/ac/users")),
+            now, now.plus(Duration.ofDays(14)),
+        ).single()
+        decide(tenantId, reviewId, """{"decision":"APPROVE"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("NOT_APPROVABLE") }
+        }
+        decide(tenantId, reviewId, """{"decision":"DONE"}""").andExpect { status { isNoContent() } }
+        assertThat(proposalRepo.find(tenantId, reviewId)!!.doneDeclaredAt).isNotNull()
+        decide(tenantId, reviewId, """{"decision":"DONE"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("ALREADY_DECIDED") }
+        }
+        decide(tenantId, UUID.randomUUID(), """{"decision":"DECLINE"}""").andExpect { status { isNotFound() } }
+        decide(tenantId, reviewId, """{"decision":"MAYBE"}""").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `creating a proposal - NOT_ELIGIBLE, ALREADY_PROPOSED, and after a decline it is the admin's`() {
+        val (tenantId, _) = scanned("create", adminEmail = "bs-dormant-7@fixture.example")
+        val active = seatIdByEmailPrefix(tenantId, "bs-active-0@")
+        val dormant = seatIdByEmailPrefix(tenantId, "bs-dormant-0@")
+        val suspended = seatIdByEmailPrefix(tenantId, "bs-suspended-0@")
+        val connectedAdmin = seatIdByEmailPrefix(tenantId, "bs-dormant-7@")
+        val standard = "1010020027"
+
+        fun notEligible(body: String) = propose(tenantId, body).andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("NOT_ELIGIBLE") }
+        }
+        notEligible("""{"seatId":"$active","kind":"RELEASE_LICENCE","skuId":"$standard"}""")
+        notEligible("""{"seatId":"$active","kind":"SUSPEND_USER"}""")
+        notEligible("""{"seatId":"$dormant","kind":"RELEASE_LICENCE","skuId":"1010020020"}""")
+        notEligible("""{"seatId":"$suspended","kind":"SUSPEND_USER"}""")
+        notEligible("""{"seatId":"$connectedAdmin","kind":"SUSPEND_USER"}""")
+        propose(tenantId, """{"seatId":"$dormant","kind":"RELEASE_LICENCE"}""").andExpect { status { isBadRequest() } }
+        propose(tenantId, """{"seatId":"$dormant","kind":"REVIEW"}""").andExpect { status { isBadRequest() } }
+        propose(tenantId, """{"seatId":"${UUID.randomUUID()}","kind":"SUSPEND_USER"}""").andExpect { status { isNotFound() } }
+
+        val body = """{"seatId":"$dormant","kind":"RELEASE_LICENCE","skuId":"$standard"}"""
+        propose(tenantId, body).andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("ALREADY_PROPOSED") }
+        }
+        decide(tenantId, releaseOf(tenantId, dormant)["id"].asText(), """{"decision":"DECLINE"}""").andExpect { status { isNoContent() } }
+        propose(tenantId, body).andExpect {
+            status { isCreated() }
+            jsonPath("$.createdVia") { value("ADMIN") }
+            jsonPath("$.kind") { value("RELEASE_LICENCE") }
+            jsonPath("$.seatId") { value(dormant.toString()) }
+            jsonPath("$.primaryEmail") { value(startsWith("bs-dormant-0@")) }
+            jsonPath("$.monthlyMinor") { value(1380) }
+            jsonPath("$.currency") { value("EUR") }
+            jsonPath("$.provenance") { value("LIST_PRICE_ESTIMATE") }
+            jsonPath("$.realisable") { value("UNKNOWN_PLAN") }
+            jsonPath("$.skuName") { value(org.hamcrest.Matchers.notNullValue()) }
+            jsonPath("$.daysInactive") { value(org.hamcrest.Matchers.greaterThan(90)) }
+            jsonPath("$.explanation") { value(startsWith("Proposed by you. No activity for ")) }
+        }
+        assertThat(releaseOf(tenantId, dormant)["createdVia"].asText()).isEqualTo("ADMIN")
+        propose(tenantId, body).andExpect { status { isConflict() }; jsonPath("$.reason") { value("ALREADY_PROPOSED") } }
+
+        // Another tenant's seat does not exist here.
+        val other = tenants.create("C-agent-api-create-o", "api-create-o.test").id
+        mockMvc.post("$base/proposals") {
+            admin(other)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }.andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `no proposal can be made before a finished scan, and never on a domain review ignores its kind`() {
+        val tenant = tenants.create("C-agent-api-noscan", "api-noscan.test")
+        val seat = seatWithNoScanHistory(tenant.id)
+        propose(tenant.id, """{"seatId":"$seat","kind":"SUSPEND_USER"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("NO_SCAN") }
+        }
+        val now = Instant.now()
+        val review = ProposalCandidate(
+            ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, emptyList(), null, null, null, Realisable.NONE, "2SV",
+            "https://admin.google.com/ac/security/2sv", com.licencereclaim.agent.FindingKind.NO_2SV,
+        )
+        val id = proposalRepo.insertAll(tenant.id, listOf(review), now, now.plus(Duration.ofDays(14))).single()
+        decide(tenant.id, id, """{"decision":"DECLINE","never":true}""").andExpect { status { isNoContent() } }
+        mockMvc.get("$base/preferences") { admin(tenant.id) }.andExpect {
+            status { isOk() }
+            jsonPath("$[0].kind") { value("IGNORE_KIND") }
+            jsonPath("$[0].value") { value("NO_2SV") }
+            jsonPath("$[0].label") { value("NO_2SV") }
+        }
+    }
+
+    @Test
+    fun `an admin seat is not eligible`() {
+        val (tenantId, jobId) = scanned("create-admin")
+        val dormant = seatIdByEmailPrefix(tenantId, "bs-dormant-3@")
+        // The fixture's hygiene report has the seat; it now holds an admin role.
+        assertThat(jdbc.sql("update seat_hygiene set admin_roles = 1 where tenant_id = ? and scan_job_id = ? and seat_id = ?")
+            .params(tenantId, jobId, dormant).update()).isEqualTo(1)
+        decide(tenantId, allProposals(tenantId).single { it["seatId"].asText() == dormant.toString() && it["kind"].asText() == "SUSPEND_USER" }["id"].asText(), """{"decision":"DECLINE"}""")
+        propose(tenantId, """{"seatId":"$dormant","kind":"SUSPEND_USER"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("NOT_ELIGIBLE") }
+        }
+    }
+
+    @Test
+    fun `decline with never teaches the agent, so the next scan proposes nothing on that seat`() {
+        val (tenantId, _) = scanned("never")
+        val learned = seatIdByEmailPrefix(tenantId, "bs-dormant-1@")
+        val control = seatIdByEmailPrefix(tenantId, "bs-dormant-2@")
+        decide(tenantId, releaseOf(tenantId, learned)["id"].asText(), """{"decision":"DECLINE","reason":"keeps the archive","never":true}""")
+            .andExpect { status { isNoContent() } }
+        decide(tenantId, releaseOf(tenantId, control)["id"].asText(), """{"decision":"DECLINE"}""").andExpect { status { isNoContent() } }
+        // The seat's other open proposal (the suspension) goes with it; the control seat's stays.
+        assertThat(allProposals(tenantId).filter { it["seatId"].asText() == learned.toString() }).isEmpty()
+        assertThat(allProposals(tenantId).filter { it["seatId"].asText() == control.toString() }.map { it["kind"].asText() }).containsExactly("SUSPEND_USER")
+
+        val prefs = getJson(tenantId, "$base/preferences")
+        val pref = prefs.single()
+        assertThat(pref["kind"].asText()).isEqualTo("IGNORE_SEAT")
+        assertThat(pref["value"].asText()).isEqualTo(learned.toString())
+        assertThat(pref["label"].asText()).startsWith("bs-dormant-1@")
+        assertThat(pref["reason"].asText()).isEqualTo("keeps the archive")
+
+        // Past the decline cool-down, so only the preference can keep the seat out.
+        jdbc.sql("update agent_proposal set decided_at = decided_at - interval '100 days' where tenant_id = ? and state = 'DECLINED'").param(tenantId).update()
+        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val open = allProposals(tenantId)
+        assertThat(open.filter { it["seatId"].asText() == learned.toString() }).isEmpty()
+        assertThat(open.filter { it["seatId"].asText() == control.toString() }.map { it["kind"].asText() }).contains("RELEASE_LICENCE")
+    }
+
+    // ---- findings ----
+
+    @Test
+    fun `findings page by kind and seat, with the address, and their state can be set`() {
+        val (tenantId, _) = scanned("findings")
+        val dormant = getJson(tenantId, "$base/findings?kind=DORMANT_SEAT&size=200")
+        assertThat(dormant.size()).isEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS - 5)
+        assertThat(dormant.map { it["primaryEmail"].asText() }).allSatisfy { assertThat(it).endsWith("@fixture.example") }
+        assertThat(getJson(tenantId, "$base/findings?kind=DORMANT_SEAT&size=10&page=1").size()).isEqualTo(10)
+        val seat = seatIdByEmailPrefix(tenantId, "bs-dormant-0@")
+        val forSeat = getJson(tenantId, "$base/findings?seatId=$seat")
+        assertThat(forSeat.map { it["seatId"].asText() }.toSet()).containsExactly(seat.toString())
+        val id = forSeat.first { it["kind"].asText() == "DORMANT_SEAT" }["id"].asText()
+
+        fun putState(body: String, as_: UUID = tenantId) = mockMvc.put("$base/findings/$id/state") {
+            admin(as_)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+        putState("""{"state":"SNOOZED"}""").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.error") { value("SNOOZE_NEEDS_DATE") }
+        }
+        putState("""{"state":"SNOOZED","until":"2000-01-01"}""").andExpect { status { isBadRequest() } }
+        val other = tenants.create("C-agent-api-findings-o", "api-findings-o.test").id
+        putState("""{"state":"IGNORED","reason":"x"}""", other).andExpect { status { isNotFound() } }
+        val until = LocalDate.now().plusDays(10)
+        putState("""{"state":"SNOOZED","until":"$until"}""").andExpect { status { isNoContent() } }
+        mockMvc.get("$base/findings?seatId=$seat&kind=DORMANT_SEAT") { admin(tenantId) }.andExpect {
+            status { isOk() }
+            jsonPath("$[0].adminState") { value("SNOOZED") }
+            jsonPath("$[0].snoozedUntil") { value(until.toString()) }
+            jsonPath("$[0].monthlyMinor") { value(1380) }
+        }
+        putState("""{"state":"IGNORED","reason":"shared inbox"}""").andExpect { status { isNoContent() } }
+        putState("""{"state":"OPEN"}""").andExpect { status { isNoContent() } }
+        mockMvc.put("$base/findings/${UUID.randomUUID()}/state") {
+            admin(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"state":"OPEN"}"""
+        }.andExpect { status { isNotFound() } }
+    }
+
+    // ---- routines ----
+
+    @Test
+    fun `switching the weekly briefing on needs the signed-in admin's address, and GET shows it on`() {
+        val (tenantId, _) = scanned("routine")
+        fun put(kind: String, body: String, email: String?) = mockMvc.put("$base/routines/$kind") {
+            admin(tenantId, email)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+        put("WEEKLY_BRIEFING", """{"enabled":true}""", null).andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("SIGN_IN_AGAIN") }
+        }
+        put("WEEKLY_BRIEFING", """{"enabled":true}""", "Finance.Admin@API-routine.test").andExpect {
+            status { isOk() }
+            jsonPath("$.enabled") { value(true) }
+            jsonPath("$.recipient") { value("finance.admin@api-routine.test") }
+        }
+        val weekly = getJson(tenantId, "$base/routines").single { it["kind"].asText() == "WEEKLY_BRIEFING" }
+        assertThat(weekly["enabled"].asBoolean()).isTrue()
+        assertThat(weekly["recipient"].asText()).isEqualTo("finance.admin@api-routine.test")
+        assertThat(weekly["available"].asBoolean()).isTrue()
+        assertThat(weekly["nextRunAt"].isNull).isFalse()
+
+        put("WEEKLY_BRIEFING", """{"enabled":false}""", null).andExpect {
+            status { isOk() }
+            jsonPath("$.enabled") { value(false) }
+        }
+        assertThat(routineRepo.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.recipient).describedAs("kept for later").isEqualTo("finance.admin@api-routine.test")
+        put("CHANGES", """{"enabled":false}""", null).andExpect { status { isOk() }; jsonPath("$.enabled") { value(false) } }
+        put("NOT_A_ROUTINE", """{"enabled":true}""", "a@b.test").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `the renewal countdown needs a renewal date`() {
+        val (tenantId, _) = scanned("renewal")
+        val countdown = getJson(tenantId, "$base/routines").single { it["kind"].asText() == "RENEWAL_COUNTDOWN" }
+        assertThat(countdown["available"].asBoolean()).isFalse()
+        assertThat(countdown["unavailableReason"].asText()).isEqualTo("NO_RENEWAL_DATE")
+        mockMvc.put("$base/routines/RENEWAL_COUNTDOWN") {
+            admin(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"enabled":true}"""
+        }.andExpect { status { isConflict() }; jsonPath("$.reason") { value("NO_RENEWAL_DATE") } }
+
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now().plusDays(200))
+        mockMvc.put("$base/routines/RENEWAL_COUNTDOWN") {
+            admin(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"enabled":true}"""
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.enabled") { value(true) }
+            jsonPath("$.firstSendSoon") { value(false) }
+        }
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now().minusDays(2))
+        assertThat(getJson(tenantId, "$base/routines").single { it["kind"].asText() == "RENEWAL_COUNTDOWN" }["unavailableReason"].asText())
+            .isEqualTo("RENEWAL_DATE_PASSED")
+    }
+
+    /** Sunday 1 November 2026: 08:00 and Wednesday 28 October 12:00 in Berlin (CET). */
+    private fun switchAt(instant: String) =
+        RoutineSwitch(props, routineRepo, jobs, Entitlement.EVERYONE, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC))
+
+    @Test
+    fun `switching on within 24 hours of the next period skips the catch-up, earlier it sends one soon`() {
+        val (tenantId, _) = scanned("catch-up")
+        val tenant = tenants.find(tenantId)!!
+
+        val sunday = switchAt("2026-11-01T07:00:00Z").set(tenant, RoutineKind.WEEKLY_BRIEFING, true, "Admin@x.test") as SwitchResult.Done
+        assertThat(routineRepo.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.lastPeriod).isEqualTo("2026-W44")
+        assertThat(routineRepo.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.lastRunAt).isNull()
+        assertThat(sunday.status.firstSendSoon).isFalse()
+        assertThat(sunday.status.nextRunAt).isEqualTo(Instant.parse("2026-11-02T06:00:00Z"))
+        assertThat(sunday.status.recipient).isEqualTo("admin@x.test")
+
+        val (other, _) = scanned("catch-up-wed")
+        val wednesday = switchAt("2026-10-28T11:00:00Z").set(tenants.find(other)!!, RoutineKind.WEEKLY_BRIEFING, true, "admin@y.test") as SwitchResult.Done
+        assertThat(routineRepo.find(other, RoutineKind.WEEKLY_BRIEFING)!!.lastPeriod).isNull()
+        assertThat(wednesday.status.firstSendSoon).isTrue()
+        assertThat(wednesday.status.nextRunAt).isEqualTo(Instant.parse("2026-10-28T11:00:00Z").plusMillis(props.sweepIntervalMs))
+
+        val unpaid = RoutineSwitch(props, routineRepo, jobs, { false }, Clock.systemUTC())
+        assertThat(unpaid.statuses(tenant).map { it.unavailableReason }.toSet()).containsExactly("PAID_FEATURE")
+        assertThat(unpaid.set(tenant, RoutineKind.CHANGES, true, "a@x.test")).isEqualTo(SwitchResult.Refused("PAID_FEATURE"))
+    }
+
+    // ---- activity ----
+
+    @Test
+    fun `activity lists the sample briefing without its body, and one message with it`() {
+        val (tenantId, _) = scanned("activity")
+        val list = getJson(tenantId, "$base/activity")
+        val sample = list.single()
+        assertThat(sample["sample"].asBoolean()).isTrue()
+        assertThat(sample["routineKind"].asText()).isEqualTo("WEEKLY_BRIEFING")
+        assertThat(sample["recipient"].asText()).isEqualTo("admin@api-activity.test")
+        assertThat(sample["renderedText"].isNull).isTrue()
+        assertThat(sample["subject"].asText()).startsWith("A first look at api-activity.test: ")
+        mockMvc.get("$base/activity/${sample["id"].asText()}") { admin(tenantId) }.andExpect {
+            status { isOk() }
+            jsonPath("$.renderedText") { value(org.hamcrest.Matchers.containsString("916.90 EUR")) }
+            jsonPath("$.writtenBy") { value("TEMPLATE") }
+        }
+        val other = tenants.create("C-agent-api-activity-o", "api-activity-o.test").id
+        mockMvc.get("$base/activity/${sample["id"].asText()}") { admin(other) }.andExpect { status { isNotFound() } }
+        assertThat(getJson(other, "$base/activity").size()).isZero()
+        assertThat(getJson(tenantId, "$base/activity?page=1").size()).isZero()
+    }
+
+    // ---- preferences ----
+
+    @Test
+    fun `preferences are added once, listed and deleted`() {
+        val (tenantId, _) = scanned("prefs")
+        val seat = seatIdByEmailPrefix(tenantId, "bs-dormant-4@")
+        fun add(body: String) = mockMvc.post("$base/preferences") {
+            admin(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+        val created = json(
+            add("""{"kind":"IGNORE_SEAT","value":"$seat","reason":"board member"}""")
+                .andExpect { status { isCreated() } }.andReturn().response.contentAsString,
+        )
+        assertThat(created["label"].asText()).startsWith("bs-dormant-4@")
+        assertThat(created["createdBy"].asText()).isEqualTo("admin@agent.test")
+        // The seat's open release and suspension are withdrawn with it.
+        assertThat(allProposals(tenantId).filter { it["seatId"].asText() == seat.toString() }).isEmpty()
+        add("""{"kind":"IGNORE_SEAT","value":"$seat"}""").andExpect { status { isConflict() }; jsonPath("$.reason") { value("ALREADY_SET") } }
+        add("""{"kind":"IGNORE_SEAT","value":"${UUID.randomUUID()}"}""").andExpect { status { isBadRequest() } }
+        add("""{"kind":"IGNORE_SEAT","value":"not-a-uuid"}""").andExpect { status { isBadRequest() } }
+        add("""{"kind":"IGNORE_KIND","value":"NOT_A_KIND"}""").andExpect { status { isBadRequest() } }
+        add("""{"kind":"IGNORE_OU","value":"no-slash"}""").andExpect { status { isBadRequest() } }
+        add("""{"kind":"IGNORE_KIND","value":"THIRD_PARTY_APP"}""").andExpect { status { isCreated() }; jsonPath("$.label") { value("THIRD_PARTY_APP") } }
+        add("""{"kind":"IGNORE_OU","value":"/Contractors"}""").andExpect { status { isCreated() } }
+        add("""{"kind":"IGNORE_OU","value":"/x","reason":"${"r".repeat(201)}"}""").andExpect { status { isBadRequest() } }
+        assertThat(getJson(tenantId, "$base/preferences").size()).isEqualTo(3)
+
+        val id = created["id"].asText()
+        val other = tenants.create("C-agent-api-prefs-o", "api-prefs-o.test").id
+        mockMvc.delete("$base/preferences/$id") { admin(other) }.andExpect { status { isNotFound() } }
+        mockMvc.delete("$base/preferences/$id") { admin(tenantId) }.andExpect { status { isNoContent() } }
+        mockMvc.delete("$base/preferences/$id") { admin(tenantId) }.andExpect { status { isNotFound() } }
+        assertThat(getJson(tenantId, "$base/preferences").size()).isEqualTo(2)
+    }
+
+    // ---- settings ----
+
+    @Test
+    fun `settings - an unknown zone is 400, a known one and names in email stick`() {
+        val tenant = tenants.create("C-agent-api-settings", "api-settings.test")
+        fun put(body: String) = mockMvc.put("$base/settings") {
+            admin(tenant.id)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+        mockMvc.get("$base/settings") { admin(tenant.id) }.andExpect {
+            status { isOk() }
+            jsonPath("$.timeZone") { value("Europe/Berlin") }
+            jsonPath("$.namesInEmail") { value(false) }
+            jsonPath("$.agentName") { value("Radar") }
+            jsonPath("$.actionsEnabled") { value(false) }
+        }
+        put("""{"timeZone":"Mars/Olympus"}""").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.error") { value("UNKNOWN_TIME_ZONE") }
+        }
+        put("""{"timeZone":"+02:00"}""").andExpect { status { isBadRequest() }; jsonPath("$.error") { value("UNKNOWN_TIME_ZONE") } }
+        put("""{"namesInEmail":true}""").andExpect { status { isOk() }; jsonPath("$.namesInEmail") { value(true) } }
+        put("""{"timeZone":"America/New_York"}""").andExpect { status { isOk() }; jsonPath("$.timeZone") { value("America/New_York") } }
+        mockMvc.get("$base/settings") { admin(tenant.id) }.andExpect {
+            status { isOk() }
+            jsonPath("$.namesInEmail") { value(true) }
+            jsonPath("$.timeZone") { value("America/New_York") }
+        }
+        assertThat(tenants.find(tenant.id)!!.namesInEmail).isTrue()
+        mockMvc.get("$base/settings").andExpect { status { isUnauthorized() } }
+    }
+}

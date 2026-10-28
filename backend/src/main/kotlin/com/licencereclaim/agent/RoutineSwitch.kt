@@ -1,0 +1,99 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.billing.Entitlement
+import com.licencereclaim.persistence.AgentRoutineRepository
+import com.licencereclaim.persistence.Routine
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.Tenant
+import org.springframework.stereotype.Component
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
+
+/** A routine as Settings and Home show it: absent rows filled with the default (off). */
+data class RoutineStatus(
+    val kind: RoutineKind,
+    val enabled: Boolean,
+    val recipient: String?,
+    val lastRunAt: Instant?,
+    val available: Boolean,
+    val unavailableReason: String?,
+    /** When the next email is expected; null when it follows a scan (CHANGES) or none is scheduled. */
+    val nextRunAt: Instant?,
+    /** On, with a period due now: the next sweep sends it, within [AgentProperties.sweepIntervalMs]. */
+    val firstSendSoon: Boolean,
+)
+
+sealed interface SwitchResult {
+    data class Done(val status: RoutineStatus) : SwitchResult
+    data class Refused(val reason: String) : SwitchResult
+}
+
+/**
+ * Switches routines on and off for the app (spec §2.4) and says when each will next send. Switching
+ * on just before the next period skips the current one's catch-up ([RoutineClock.periodToSkipOnEnable]);
+ * otherwise the next sweep sends it at once, which the status reports as [RoutineStatus.firstSendSoon].
+ */
+@Component
+class RoutineSwitch(
+    private val props: AgentProperties,
+    private val routines: AgentRoutineRepository,
+    private val jobs: ScanJobRepository,
+    private val entitlement: Entitlement = Entitlement.EVERYONE,
+    private val clock: Clock = Clock.systemUTC(),
+) {
+    fun statuses(tenant: Tenant): List<RoutineStatus> {
+        val stored = routines.list(tenant.id).associateBy { it.kind }
+        val hasScan = jobs.latestFinished(tenant.id) != null
+        val now = clock.instant()
+        return RoutineKind.entries.map { status(tenant, it, stored[it], hasScan, now) }
+    }
+
+    /** [sessionEmail] is who is signed in: an enabled routine is addressed to them, lower-cased. */
+    fun set(tenant: Tenant, kind: RoutineKind, enabled: Boolean, sessionEmail: String?): SwitchResult {
+        val now = clock.instant()
+        if (enabled) {
+            unavailableReason(tenant, kind, now)?.let { return SwitchResult.Refused(it) }
+            val recipient = sessionEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return SwitchResult.Refused(SIGN_IN_AGAIN)
+            routines.set(tenant.id, kind, true, recipient, recipient, now)
+            val stored = routines.find(tenant.id, kind)
+            RoutineClock.periodToSkipOnEnable(kind, LocalDateTime.ofInstant(now, tenant.timeZone), stored?.lastPeriod, tenant.renewalDate)
+                ?.let { routines.skipPeriod(tenant.id, kind, it) }
+        } else {
+            // Off keeps the stored recipient, so switching back on later reads the same address.
+            routines.find(tenant.id, kind)?.let { routines.set(tenant.id, kind, false, it.recipient, sessionEmail?.trim()?.lowercase(), now) }
+        }
+        return SwitchResult.Done(status(tenant, kind, routines.find(tenant.id, kind), jobs.latestFinished(tenant.id) != null, now))
+    }
+
+    private fun status(tenant: Tenant, kind: RoutineKind, routine: Routine?, hasScan: Boolean, now: Instant): RoutineStatus {
+        val reason = unavailableReason(tenant, kind, now)
+        val on = routine?.enabled == true
+        val local = LocalDateTime.ofInstant(now, tenant.timeZone)
+        val due = on && RoutineClock.isDue(kind, local, routine?.lastPeriod, tenant.renewalDate)
+        val soon = due && hasScan
+        val next = when {
+            !on -> null
+            soon -> now.plus(Duration.ofMillis(props.sweepIntervalMs))
+            due -> null // waiting for the first finished scan
+            else -> RoutineClock.nextPeriodAfter(kind, local, routine?.lastPeriod, tenant.renewalDate)?.atZone(tenant.timeZone)?.toInstant()
+        }
+        return RoutineStatus(kind, on, routine?.recipient, routine?.lastRunAt, reason == null, reason, next, soon)
+    }
+
+    private fun unavailableReason(tenant: Tenant, kind: RoutineKind, now: Instant): String? = when {
+        !entitlement.isPaid(tenant) -> PAID_FEATURE
+        kind != RoutineKind.RENEWAL_COUNTDOWN -> null
+        tenant.renewalDate == null -> NO_RENEWAL_DATE
+        tenant.renewalDate.isBefore(now.atZone(tenant.timeZone).toLocalDate()) -> RENEWAL_DATE_PASSED
+        else -> null
+    }
+
+    companion object {
+        const val SIGN_IN_AGAIN = "SIGN_IN_AGAIN"
+        const val NO_RENEWAL_DATE = "NO_RENEWAL_DATE"
+        const val RENEWAL_DATE_PASSED = "RENEWAL_DATE_PASSED"
+        const val PAID_FEATURE = "PAID_FEATURE"
+    }
+}

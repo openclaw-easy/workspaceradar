@@ -25,17 +25,20 @@ class ProposalRepository(private val jdbc: JdbcClient) {
 
     /** Inserts each candidate unless its key is already open; returns the ids actually inserted. */
     @Transactional
-    fun insertAll(tenantId: UUID, candidates: List<ProposalCandidate>, now: Instant, expiresAt: Instant): List<UUID> =
+    fun insertAll(
+        tenantId: UUID, candidates: List<ProposalCandidate>, now: Instant, expiresAt: Instant, createdVia: CreatedVia = CreatedVia.RULES,
+    ): List<UUID> =
         candidates.mapNotNull { c ->
             jdbc.sql(
                 """insert into agent_proposal (id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor,
-                                               currency, provenance, realisable, explanation, review_url, created_at, expires_at)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                               currency, provenance, realisable, explanation, review_url, created_at, expires_at, created_via)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    on conflict (tenant_id, proposal_key) where state in ('PROPOSED', 'APPROVED') do nothing
                    returning id""",
             ).params(
                 UUID.randomUUID(), tenantId, c.kind.name, c.subjectType.name, c.subjectId, c.skuId, c.key, c.findingIds.toTypedArray(), c.monthlyMinor,
                 c.currency?.name, c.provenance?.name, c.realisable.name, c.explanation, c.reviewUrl, Timestamp.from(now), Timestamp.from(expiresAt),
+                createdVia.name,
             ).query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
         }
 
@@ -45,6 +48,27 @@ class ProposalRepository(private val jdbc: JdbcClient) {
             """$SELECT where tenant_id = ? and state = 'PROPOSED' and expires_at > ? and (snoozed_until is null or snoozed_until <= ?)
                order by monthly_minor desc nulls last, created_at, id""",
         ).params(tenantId, Timestamp.from(now), today).query { rs, _ -> map(rs) }.list()
+
+    /**
+     * One page of the tenant's proposals in [state], for the app. PROPOSED means what [open] means
+     * (actionable now: not expired, not snoozed), in the same order; any other state is newest
+     * decision first. [page] is zero-based.
+     */
+    fun page(tenantId: UUID, state: ProposalState, now: Instant, today: LocalDate, page: Int, size: Int): List<Proposal> =
+        if (state == ProposalState.PROPOSED) {
+            jdbc.sql(
+                """$SELECT where tenant_id = ? and state = 'PROPOSED' and expires_at > ? and (snoozed_until is null or snoozed_until <= ?)
+                   order by monthly_minor desc nulls last, created_at, id limit ? offset ?""",
+            ).params(tenantId, Timestamp.from(now), today, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
+        } else {
+            jdbc.sql("$SELECT where tenant_id = ? and state = ? order by coalesce(decided_at, created_at) desc, id limit ? offset ?")
+                .params(tenantId, state.name, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
+        }
+
+    /** PROPOSED and APPROVED rows about [seatId], whatever their expiry or snooze. */
+    fun openForSeat(tenantId: UUID, seatId: UUID): List<Proposal> =
+        jdbc.sql("$SELECT where tenant_id = ? and subject_id = ? and state in ('PROPOSED', 'APPROVED') order by created_at, id")
+            .params(tenantId, seatId).query { rs, _ -> map(rs) }.list()
 
     fun openKeys(tenantId: UUID): Set<String> =
         jdbc.sql("select proposal_key from agent_proposal where tenant_id = ? and state in ('PROPOSED', 'APPROVED')").param(tenantId)
@@ -62,26 +86,34 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         else jdbc.sql("$SELECT where tenant_id = ? and id = any(?) order by created_at, id").params(tenantId, ids.toTypedArray()).query { rs, _ -> map(rs) }.list()
 
     /** Records a decision on a PROPOSED row; false when it is not this tenant's or was already decided. */
-    fun decide(tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?): Boolean {
+    fun decide(
+        tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?, now: Instant,
+    ): Boolean {
         require(state == ProposalState.APPROVED || state == ProposalState.DECLINED) { "a decision is APPROVED or DECLINED, not $state" }
         return jdbc.sql(
-            """update agent_proposal set state = ?, decided_at = now(), decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = ?
+            """update agent_proposal set state = ?, decided_at = ?, decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = ?
                where tenant_id = ? and id = ? and state = 'PROPOSED'""",
-        ).params(state.name, by, via.name, reason?.take(200), until, tenantId, id).update() > 0
+        ).params(state.name, Timestamp.from(now), by, via.name, reason?.take(200), until, tenantId, id).update() > 0
     }
 
-    /** Hides a PROPOSED row until [until]; the state stays PROPOSED. */
-    fun snooze(tenantId: UUID, id: UUID, until: LocalDate): Boolean =
-        jdbc.sql("update agent_proposal set snoozed_until = ? where tenant_id = ? and id = ? and state = 'PROPOSED'").params(until, tenantId, id).update() > 0
+    /**
+     * Hides a PROPOSED row until [until]; the state stays PROPOSED. The expiry moves to at least
+     * [expiresAt] (the caller passes the wake-up day plus the usual lifetime): a snooze longer
+     * than the row's remaining life would otherwise let it expire while hidden, and the next scan
+     * would propose it again at once, ending the snooze early.
+     */
+    fun snooze(tenantId: UUID, id: UUID, until: LocalDate, expiresAt: Instant): Boolean =
+        jdbc.sql("update agent_proposal set snoozed_until = ?, expires_at = greatest(expires_at, ?) where tenant_id = ? and id = ? and state = 'PROPOSED'")
+            .params(until, Timestamp.from(expiresAt), tenantId, id).update() > 0
 
     fun expire(tenantId: UUID, now: Instant): Int =
         jdbc.sql("update agent_proposal set state = 'EXPIRED' where tenant_id = ? and state = 'PROPOSED' and expires_at <= ?")
             .params(tenantId, Timestamp.from(now)).update()
 
     /** A REVIEW proposal is done when the admin says so; nothing else can be declared done. */
-    fun markDone(tenantId: UUID, id: UUID): Boolean =
-        jdbc.sql("update agent_proposal set state = 'EXECUTED', done_declared_at = now() where tenant_id = ? and id = ? and kind = 'REVIEW' and state = 'PROPOSED'")
-            .params(tenantId, id).update() > 0
+    fun markDone(tenantId: UUID, id: UUID, now: Instant): Boolean =
+        jdbc.sql("update agent_proposal set state = 'EXECUTED', done_declared_at = ? where tenant_id = ? and id = ? and kind = 'REVIEW' and state = 'PROPOSED'")
+            .params(Timestamp.from(now), tenantId, id).update() > 0
 
     /** Open proposals built on a finding that has since resolved no longer describe the world: they are skipped, not executed. */
     fun skipWhoseFindingResolved(tenantId: UUID, resolvedFindingIds: List<UUID>, now: Instant): Int =

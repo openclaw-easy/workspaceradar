@@ -86,4 +86,30 @@ class RoutineClockTest {
         assertThat(RoutineClock.nextOpens(RoutineKind.CHANGES, monday.atTime(9, 0))).isNull()
         assertThat(RoutineClock.nextOpens(renewal, monday.atTime(9, 0))).isNull()
     }
+
+    @Test
+    fun `switching on skips the catch-up only when the next period opens within a day`() {
+        val sunday = LocalDateTime.of(2026, 11, 1, 8, 0)
+        assertThat(RoutineClock.periodToSkipOnEnable(RoutineKind.WEEKLY_BRIEFING, sunday, null, null)).isEqualTo("2026-W44")
+        assertThat(RoutineClock.periodToSkipOnEnable(RoutineKind.WEEKLY_BRIEFING, sunday, "2026-W44", null)).describedAs("already done").isNull()
+        assertThat(RoutineClock.periodToSkipOnEnable(RoutineKind.WEEKLY_BRIEFING, LocalDateTime.of(2026, 10, 31, 9, 0), null, null)).describedAs("46 hours before").isNull()
+        // Monday 06:00: this week's period has not opened yet, so there is nothing to skip; it goes at 07:00.
+        assertThat(RoutineClock.periodToSkipOnEnable(RoutineKind.WEEKLY_BRIEFING, LocalDateTime.of(2026, 11, 2, 6, 0), "2026-W44", null)).isNull()
+        assertThat(RoutineClock.periodToSkipOnEnable(RoutineKind.MONTHLY_SAVINGS_STATEMENT, LocalDateTime.of(2026, 10, 31, 12, 0), null, null)).isEqualTo("2026-10")
+        assertThat(RoutineClock.periodToSkipOnEnable(RoutineKind.RENEWAL_COUNTDOWN, sunday, null, LocalDate.of(2026, 12, 1))).describedAs("no fixed calendar").isNull()
+        assertThat(RoutineClock.periodToSkipOnEnable(RoutineKind.CHANGES, sunday, null, null)).isNull()
+    }
+
+    @Test
+    fun `the next period after now, by routine`() {
+        val wednesday = LocalDateTime.of(2026, 10, 28, 12, 0)
+        assertThat(RoutineClock.nextPeriodAfter(RoutineKind.WEEKLY_BRIEFING, wednesday, "2026-W44", null)).isEqualTo(LocalDateTime.of(2026, 11, 2, 7, 0))
+        assertThat(RoutineClock.nextPeriodAfter(RoutineKind.MONTHLY_SAVINGS_STATEMENT, wednesday, "2026-10", null)).isEqualTo(LocalDateTime.of(2026, 11, 1, 7, 0))
+        assertThat(RoutineClock.nextPeriodAfter(RoutineKind.CHANGES, wednesday, null, null)).isNull()
+        val renewal = LocalDate.of(2027, 1, 16) // 80 days out: the 90-day notice is current
+        assertThat(RoutineClock.nextPeriodAfter(RoutineKind.RENEWAL_COUNTDOWN, wednesday, "R90|$renewal", renewal)).isEqualTo(LocalDateTime.of(2026, 12, 17, 7, 0))
+        assertThat(RoutineClock.nextPeriodAfter(RoutineKind.RENEWAL_COUNTDOWN, wednesday, null, LocalDate.of(2027, 6, 1))).isEqualTo(LocalDateTime.of(2027, 3, 3, 7, 0))
+        assertThat(RoutineClock.nextPeriodAfter(RoutineKind.RENEWAL_COUNTDOWN, wednesday, null, LocalDate.of(2026, 10, 1))).describedAs("renewal passed").isNull()
+        assertThat(RoutineClock.nextPeriodAfter(RoutineKind.RENEWAL_COUNTDOWN, wednesday, null, null)).isNull()
+    }
 }

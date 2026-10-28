@@ -181,4 +181,15 @@ class ProposalRulesTest {
         val adminNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = emptyMap()).copy(firstScanJobId = job)
         assertThat(ProposalRules.propose(ctx(listOf(adminNew), thisScanJobId = job, firstScan = true))).isEmpty()
     }
+
+    @Test
+    fun `the release sentence for an unpriced licence names no figure`() {
+        val text = ProposalText.release(false, "120", "Business Standard", null, Currency.EUR, PlanType.FLEXIBLE, null)
+        assertThat(text).isEqualTo("No activity for 120 days. This seat holds a Business Standard licence. No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one.")
+        assertThat(ProposalText.release(true, null, "Business Standard", 1380, Currency.EUR, PlanType.FLEXIBLE, null))
+            .startsWith("This account is suspended and still holds a Business Standard licence. Releasing it saves 13.80 EUR")
+        assertThat(ProposalText.suspend(null)).startsWith("No recorded activity. Suspending")
+        assertThat(ProposalRules.realisable(PlanType.ANNUAL_COMMITMENT, 1)).isEqualTo(Realisable.AT_RENEWAL)
+        assertThat(ProposalRules.realisable(PlanType.FLEXIBLE, null)).isEqualTo(Realisable.NONE)
+    }
 }

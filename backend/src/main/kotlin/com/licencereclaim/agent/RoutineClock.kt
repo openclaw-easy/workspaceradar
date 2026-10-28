@@ -59,4 +59,35 @@ object RoutineClock {
         }
         return !local.isBefore(opensAt)
     }
+
+    /** How close the next period must be for switching a routine on to skip the catch-up. */
+    const val CATCH_UP_SKIP_HOURS = 24L
+
+    /**
+     * The period to record as done when [kind] is switched on at [local], or null to let the next
+     * sweep send the catch-up for the current period at once. Skipped only when a catch-up is due
+     * now and the next period opens within [CATCH_UP_SKIP_HOURS]: otherwise the admin would get
+     * one email now and another within the day.
+     */
+    fun periodToSkipOnEnable(kind: RoutineKind, local: LocalDateTime, lastPeriod: String?, renewalDate: LocalDate?): String? {
+        if (!isDue(kind, local, lastPeriod, renewalDate)) return null
+        val next = nextOpens(kind, local) ?: return null
+        if (ChronoUnit.MINUTES.between(local, next) > CATCH_UP_SKIP_HOURS * 60) return null
+        return periodKey(kind, local, renewalDate)
+    }
+
+    /**
+     * When [kind] next opens a period that has not been sent ([lastPeriod]), strictly after
+     * [local]; null when it has none (CHANGES, which follows scans, or a renewal date that has
+     * passed). A period already due is not reported here: the caller says "soon" for that.
+     */
+    fun nextPeriodAfter(kind: RoutineKind, local: LocalDateTime, lastPeriod: String?, renewalDate: LocalDate?): LocalDateTime? = when (kind) {
+        RoutineKind.WEEKLY_BRIEFING, RoutineKind.MONTHLY_SAVINGS_STATEMENT -> nextOpens(kind, local)
+        RoutineKind.CHANGES -> null
+        RoutineKind.RENEWAL_COUNTDOWN -> renewalDate?.let { date ->
+            RENEWAL_THRESHOLDS.map { date.minusDays(it).atTime(SEND_FROM) }
+                .filter { it.isAfter(local) && periodKey(kind, it, date) != lastPeriod }
+                .minOrNull()
+        }
+    }
 }

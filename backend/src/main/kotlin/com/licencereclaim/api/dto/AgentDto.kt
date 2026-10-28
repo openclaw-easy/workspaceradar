@@ -1,0 +1,198 @@
+package com.licencereclaim.api.dto
+
+import com.licencereclaim.agent.AdminState
+import com.licencereclaim.agent.CreatedVia
+import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.PreferenceKind
+import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.ProposalState
+import com.licencereclaim.agent.Realisable
+import com.licencereclaim.agent.RoutineKind
+import com.licencereclaim.agent.SubjectType
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.insight.WrittenBy
+import com.licencereclaim.money.Currency
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.PlanType
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/*
+ * The agent API (everything under `/api/v1/agent`, agent spec §5). Money is `monthlyMinor` + `currency`, as on
+ * the finding and proposal rows; the frontend formats it. Every figure here is read from a stored
+ * row (a finding, a proposal, the scan's savings summary); nothing is computed for display only.
+ */
+
+/** Home: what the agent would say about the scan it speaks from, plus what is waiting on the admin. */
+data class HomeDto(
+    val enabled: Boolean,
+    val actionsEnabled: Boolean,
+    val agentName: String,
+    val namesInEmail: Boolean,
+    /** The finished scan Home speaks from; null before the first one. */
+    val jobId: UUID?,
+    val scanStatus: ScanStatus?,
+    val scanOn: LocalDate?,
+    val scanAgeDays: Long?,
+    /** Older than the weekly briefing will speak from: Home suggests a rescan. */
+    val stale: Boolean,
+    /** Null when there is no finished scan, or it has no savings figure to speak from. */
+    val lead: LeadDto?,
+    val number: NumberDto?,
+    /** The top [com.licencereclaim.agent.BriefingFactsBuilder.MAX_PROPOSALS], as the email lists them; `/proposals` pages the rest. */
+    val proposals: List<ProposalDto>,
+    /** Every open proposal, not only the ones in [proposals]. */
+    val proposalCount: Int,
+    val releaseCount: Int,
+    /** The sum of the open release proposals' figures; null when none carries one. */
+    val releaseMonthlyMinor: Long?,
+    val currency: Currency,
+    val changes: List<ChangeLineDto>,
+    val watch: List<WatchLineDto>,
+    /** Unresolved findings the admin has not snoozed or ignored, by kind. */
+    val findingCounts: Map<FindingKind, Int>,
+    val routines: List<RoutineDto>,
+    val sampleSentAt: Instant?,
+)
+
+data class LeadDto(val headline: String, val text: String, val writtenBy: WrittenBy)
+
+/** The dashboard's idle figure, as the briefing states it. */
+data class NumberDto(
+    val count: Int,
+    val monthlyMinor: Long?,
+    val currency: Currency,
+    val unpricedCount: Int,
+    val estimated: Boolean,
+    val ignoredCount: Int,
+    val realisableNowMinor: Long?,
+    val realisableAtRenewalMinor: Long?,
+    val planType: PlanType,
+    val renewalDate: LocalDate?,
+    val thresholdDays: Int,
+)
+
+data class ProposalDto(
+    val id: UUID,
+    val kind: ProposalKind,
+    val subjectType: SubjectType,
+    val seatId: UUID?,
+    /** Always present in the app for a seat; `namesInEmail` governs email only. */
+    val primaryEmail: String?,
+    val skuId: String?,
+    val skuName: String?,
+    val monthlyMinor: Long?,
+    val currency: Currency?,
+    val provenance: PriceProvenance?,
+    val realisable: Realisable,
+    val explanation: String,
+    val reviewUrl: String?,
+    val state: ProposalState,
+    val createdVia: CreatedVia,
+    val createdAt: Instant,
+    val expiresAt: Instant,
+    val daysInactive: Int?,
+    val findingIds: List<UUID>,
+    val snoozedUntil: LocalDate?,
+    val decidedAt: Instant?,
+    val declineReason: String?,
+)
+
+/** One line of "what changed". [kind] is one of [KINDS]. */
+data class ChangeLineDto(val kind: String, val count: Int, val monthlyMinor: Long?, val currency: Currency?) {
+    companion object {
+        val KINDS = listOf(
+            "BECAME_DORMANT", "RETURNED_TO_ACTIVITY", "RELEASED", "NEW_USERS", "USERS_GONE", "NEW_ADMIN_ROLES", "NEW_OUTSIDE_FORWARDING",
+        )
+    }
+}
+
+data class WatchLineDto(val kind: FindingKind, val count: Int, val monthlyMinor: Long?, val currency: Currency?, val daysToRenewal: Long?)
+
+data class FindingDto(
+    val id: UUID,
+    val kind: FindingKind,
+    val subjectType: SubjectType,
+    val seatId: UUID?,
+    val primaryEmail: String?,
+    val skuId: String?,
+    val monthlyMinor: Long?,
+    val currency: Currency?,
+    val provenance: PriceProvenance?,
+    val confidence: Confidence,
+    val details: Map<String, Any?>,
+    val firstSeenAt: Instant,
+    val lastSeenAt: Instant,
+    val firstScanJobId: UUID,
+    val lastScanJobId: UUID,
+    val resolvedAt: Instant?,
+    val adminState: AdminState,
+    val snoozedUntil: LocalDate?,
+    val ignoreReason: String?,
+)
+
+data class RoutineDto(
+    val kind: RoutineKind,
+    val enabled: Boolean,
+    val recipient: String?,
+    val lastRunAt: Instant?,
+    val available: Boolean,
+    /** `NO_RENEWAL_DATE`, `RENEWAL_DATE_PASSED` or `PAID_FEATURE`; null when [available]. */
+    val unavailableReason: String?,
+    val nextRunAt: Instant?,
+    /** On with a period due now: the first email goes within the next sweep (15 minutes). */
+    val firstSendSoon: Boolean,
+)
+
+/** An email the agent queued. [renderedText] only from `GET /activity/{id}`. */
+data class MessageDto(
+    val id: UUID,
+    val routineKind: RoutineKind,
+    val recipient: String,
+    val subject: String,
+    val scanJobId: UUID?,
+    val createdAt: Instant,
+    val sentAt: Instant?,
+    val lastError: String?,
+    val sample: Boolean,
+    val writtenBy: WrittenBy,
+    val proposalIds: List<UUID>,
+    val renderedText: String?,
+)
+
+data class PreferenceDto(
+    val id: UUID,
+    val kind: PreferenceKind,
+    val value: String,
+    /** What [value] stands for: a seat's address for `IGNORE_SEAT`; the value itself otherwise. */
+    val label: String,
+    val reason: String?,
+    val createdAt: Instant,
+    val createdBy: String?,
+)
+
+data class AgentSettingsDto(val timeZone: String, val namesInEmail: Boolean, val agentName: String, val actionsEnabled: Boolean)
+
+// ---- request bodies ----
+
+data class CreateProposalRequestDto(val seatId: UUID, val kind: ProposalKind, val skuId: String? = null)
+
+enum class ProposalDecision { DECLINE, SNOOZE, DONE, APPROVE }
+
+data class DecisionRequestDto(
+    val decision: ProposalDecision,
+    val reason: String? = null,
+    val snoozeDays: Int? = null,
+    /** With DECLINE: never propose anything on this seat again (an `IGNORE_SEAT` preference). */
+    val never: Boolean? = null,
+)
+
+data class FindingStateRequestDto(val state: AdminState, val until: LocalDate? = null, val reason: String? = null)
+
+data class RoutineUpdateRequestDto(val enabled: Boolean)
+
+data class PreferenceRequestDto(val kind: PreferenceKind, val value: String, val reason: String? = null)
+
+data class AgentSettingsUpdateDto(val timeZone: String? = null, val namesInEmail: Boolean? = null)

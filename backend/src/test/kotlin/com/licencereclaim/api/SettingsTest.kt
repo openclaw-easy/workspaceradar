@@ -807,6 +807,8 @@ class SettingsTest(
             "TenantSettingsController" to setOf("/api/v1/tenant/prices/{skuId}"),
             // Feature 13 (2026-10-05): withdraws a seat count the admin declared to us. Our own setting.
             "TenantSettingsController" to setOf("/api/v1/tenant/commitments/{skuId}"),
+            // Agent step 1: forgets a preference the admin gave the agent. Our own setting.
+            "AgentController" to setOf("/api/v1/agent/preferences/{id}"),
         )
     }
 
@@ -817,7 +819,7 @@ class SettingsTest(
      *  change digest's switch was removed with the digest, 2026-10-28). Like the first two they
      *  write only this app's settings, never the Workspace. */
     @Test
-    fun `exactly five PUT handler methods exist, all settings writes on TenantSettingsController`() {
+    fun `exactly eight PUT handler methods exist, all writes of this app's own settings`() {
         val putHandlers = handlerMapping.handlerMethods.entries
             .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
             .map { (info, handler) -> handler.beanType.simpleName to info.patternValues.single() }
@@ -828,6 +830,11 @@ class SettingsTest(
             "TenantSettingsController" to "/api/v1/tenant/currency",
             // Feature 13 (2026-10-05): the seats the admin's invoice says they pay for. Our own setting.
             "TenantSettingsController" to "/api/v1/tenant/commitments/{skuId}",
+            // Agent step 1: a finding's snooze or ignore, a routine's switch, the agent's settings.
+            // All the agent's own state; nothing reaches the Workspace.
+            "AgentController" to "/api/v1/agent/findings/{id}/state",
+            "AgentController" to "/api/v1/agent/routines/{kind}",
+            "AgentController" to "/api/v1/agent/settings",
         )
     }
 }

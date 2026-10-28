@@ -49,6 +49,16 @@ class AgentRoutineRepository(private val jdbc: JdbcClient) {
             .params(period, Timestamp.from(at), tenantId, kind.name).update()
     }
 
+    /**
+     * Records [period] as done without a run: switching a routine on just before its next period
+     * skips the catch-up, so the admin is not sent one now and another within the day.
+     * `last_run_at` stays: nothing was sent.
+     */
+    fun skipPeriod(tenantId: UUID, kind: RoutineKind, period: String) {
+        jdbc.sql("update agent_routine set last_period = ? where tenant_id = ? and kind = ?")
+            .params(period, tenantId, kind.name).update()
+    }
+
     /** Disables every enabled routine of this tenant addressed to [recipient], ignoring case; returns how many. */
     fun disableAllFor(tenantId: UUID, recipient: String): Int =
         jdbc.sql("update agent_routine set enabled = false where tenant_id = ? and lower(recipient) = lower(?) and enabled")

@@ -12,7 +12,7 @@ class BedrockBriefingWriter(private val model: BriefModelClient) : BriefingWrite
     private val schemaJson = mapper.writeValueAsString(BriefingPrompt.TOOL_SCHEMA)
 
     override fun write(facts: BriefingFacts): BriefingText {
-        val reply = model.reply(BriefingPrompt.SYSTEM, BriefingPrompt.userMessage(facts), BriefingPrompt.TOOL_NAME, schemaJson)
+        val reply = model.reply(BriefingPrompt.SYSTEM, BriefingPrompt.userMessage(facts), BriefingPrompt.TOOL_NAME, BriefingPrompt.TOOL_DESCRIPTION, schemaJson)
         if (reply.stopReason != "tool_use" || reply.toolInputJson == null) throw BriefWriteException("no tool call: ${reply.stopReason}")
         return try {
             mapper.readValue<BriefingText>(reply.toolInputJson)

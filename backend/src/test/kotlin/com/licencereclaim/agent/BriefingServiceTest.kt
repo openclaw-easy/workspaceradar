@@ -60,7 +60,7 @@ class BriefingServiceTest(
         val first = service(goodAi).textFor(t, j, facts)
         val second = service(goodAi).textFor(t, j, facts)
         assertThat(first.writtenBy).isEqualTo(WrittenBy.AI)
-        assertThat(first.promptVersion).isEqualTo("briefing-v1")
+        assertThat(first.promptVersion).isEqualTo("briefing-v2")
         assertThat(second.text.headline).isEqualTo("AI headline")
         assertThat(calls.get()).isEqualTo(1)
     }
@@ -99,5 +99,27 @@ class BriefingServiceTest(
         val (t3, j3) = scanned("off")
         assertThat(service(goodAi, enabled = false).textFor(t3, j3, facts).writtenBy).isEqualTo(WrittenBy.TEMPLATE)
         assertThat(calls.get()).isZero()
+    }
+
+    @Test fun `a stored AI row is served as the template when AI is off, and the row is left intact`() {
+        val (t, j) = scanned("aioff")
+        service(goodAi).textFor(t, j, facts)
+        val served = service(goodAi, enabled = false).textFor(t, j, facts)
+        assertThat(served.writtenBy).isEqualTo(WrittenBy.TEMPLATE)
+        assertThat(served.text).isEqualTo(BriefingTemplate.write(facts))
+        assertThat(repo.find(t.id, j.id)!!.writtenBy).isEqualTo(WrittenBy.AI)
+        assertThat(service(goodAi).textFor(t, j, facts).text.headline).isEqualTo("AI headline")
+        assertThat(calls.get()).isEqualTo(1)
+    }
+
+    @Test fun `a template save that loses to a stored AI row for the same hash serves the AI row`() {
+        val (t, j) = scanned("race")
+        val ai = service(goodAi).textFor(t, j, facts)
+        // A stale call that found no row (so it carries on to a template save) must not undo the AI text.
+        val stale = ai.copy(text = BriefingTemplate.write(facts), writtenBy = WrittenBy.TEMPLATE, model = null, promptVersion = null)
+        assertThat(repo.save(t.id, stale)).isFalse()
+        val stored = repo.find(t.id, j.id)!!
+        assertThat(stored.writtenBy).isEqualTo(WrittenBy.AI)
+        assertThat(stored.text.headline).isEqualTo("AI headline")
     }
 }

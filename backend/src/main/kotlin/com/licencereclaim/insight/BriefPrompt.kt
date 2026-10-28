@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.SerializationFeature
 object BriefPrompt {
     const val VERSION = "brief-v3"
     const val TOOL_NAME = "write_brief"
+    const val TOOL_DESCRIPTION = "Return a headline and one title and body per action id."
 
     // ISO dates ("2027-03-01"), not arrays: the model copies what it sees.
     private val mapper = ObjectMapper().findAndRegisterModules()

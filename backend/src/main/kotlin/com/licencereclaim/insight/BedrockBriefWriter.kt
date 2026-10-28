@@ -11,8 +11,8 @@ import com.fasterxml.jackson.module.kotlin.readValue
 /** The model's reply, reduced to what the brief needs. Keeps the SDK out of everything else. */
 data class ModelReply(val stopReason: String?, val toolInputJson: String?)
 
-/** One forced tool call. [toolSchemaJson] is the JSON of the tool's `properties`; every top-level key is required. */
-fun interface BriefModelClient { fun reply(system: String, user: String, toolName: String, toolSchemaJson: String): ModelReply }
+/** One forced tool call. [toolDescription] says what the tool returns; [toolSchemaJson] is the JSON of the tool's `properties`; every top-level key is required. */
+fun interface BriefModelClient { fun reply(system: String, user: String, toolName: String, toolDescription: String, toolSchemaJson: String): ModelReply }
 
 class BriefWriteException(message: String) : RuntimeException(message)
 
@@ -22,7 +22,7 @@ class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter, Aut
     private val schemaJson = mapper.writeValueAsString(BriefPrompt.TOOL_SCHEMA)
 
     override fun write(facts: BriefFacts): BriefText {
-        val reply = model.reply(BriefPrompt.SYSTEM, BriefPrompt.userMessage(facts), BriefPrompt.TOOL_NAME, schemaJson)
+        val reply = model.reply(BriefPrompt.SYSTEM, BriefPrompt.userMessage(facts), BriefPrompt.TOOL_NAME, BriefPrompt.TOOL_DESCRIPTION, schemaJson)
         if (reply.stopReason != "tool_use" || reply.toolInputJson == null) throw BriefWriteException("no tool call: ${reply.stopReason}")
         return try {
             mapper.readValue<BriefText>(reply.toolInputJson)
@@ -39,14 +39,14 @@ class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter, Aut
 class AnthropicBriefModelClient(private val client: AnthropicClient, private val model: String) : BriefModelClient, AutoCloseable {
     private val mapper = ObjectMapper()
 
-    override fun reply(system: String, user: String, toolName: String, toolSchemaJson: String): ModelReply {
+    override fun reply(system: String, user: String, toolName: String, toolDescription: String, toolSchemaJson: String): ModelReply {
         val schema: Map<String, Any> = mapper.readValue(toolSchemaJson)
         val properties = Tool.InputSchema.Properties.builder().apply {
             schema.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
         }.build()
         val tool = Tool.builder()
             .name(toolName)
-            .description("Return the written result for the facts, in the shape of this schema.")
+            .description(toolDescription)
             .inputSchema(
                 Tool.InputSchema.builder().properties(properties).required(schema.keys.toList())
                     .putAdditionalProperty("additionalProperties", JsonValue.from(false)).build(),

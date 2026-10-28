@@ -87,7 +87,7 @@ class AnthropicBriefModelClientTest {
         ))
         val client = bedrockClient(backend(), Duration.ofSeconds(5))
         AnthropicBriefModelClient(client, "anthropic.claude-opus-5").use {
-            assertThat(it.reply("s", "u", BriefPrompt.TOOL_NAME, ObjectMapper().writeValueAsString(BriefPrompt.TOOL_SCHEMA))).isEqualTo(ModelReply("refusal", null))
+            assertThat(it.reply("s", "u", BriefPrompt.TOOL_NAME, BriefPrompt.TOOL_DESCRIPTION, ObjectMapper().writeValueAsString(BriefPrompt.TOOL_SCHEMA))).isEqualTo(ModelReply("refusal", null))
         }
     }
 

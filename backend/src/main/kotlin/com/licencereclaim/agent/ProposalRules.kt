@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.MoneyText
+import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsLabels
 import java.time.LocalDate
@@ -47,21 +48,17 @@ object ProposalRules {
         fun eligibleSeat(f: Finding) =
             f.subjectId != null && f.confidence == Confidence.HIGH && f.subjectId !in c.adminSeats &&
                 f.subjectId != c.connectedAdminSeat && f.subjectId !in c.ignoredSeats && f.subjectId !in c.activeSeats
-        fun fresh(cand: ProposalCandidate) = cand.key !in c.openProposalKeys && cand.key !in c.recentlyDeclinedKeys
+        fun fresh(cand: ProposalCandidate) = cand.key !in c.openProposalKeys && cand.key !in c.recentlyDeclinedKeys && out.none { it.key == cand.key }
 
         for (f in open.filter { it.kind == FindingKind.DORMANT_SEAT || it.kind == FindingKind.SUSPENDED_STILL_LICENSED }) {
             if (!eligibleSeat(f)) continue
             val seat = f.subjectId!!
-            @Suppress("UNCHECKED_CAST")
-            val skus = (f.details["skuIds"] as? List<String>).orEmpty()
-            val single = skus.size == 1
-            for (sku in skus) {
-                if (f.monthlyMinor == null && single) break  // unpriced: listed, never released (spec §4.2)
-                val minor = if (single) f.monthlyMinor else null
+            val currency = f.currency
+            if (currency != null) for (line in releasableLines(f)) {
                 val cand = ProposalCandidate(
-                    ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, sku, listOf(f.id),
-                    minor, minor?.let { f.currency }, minor?.let { f.provenance }, realisable(c, minor),
-                    ProposalText.release(f, sku, c.skuNames[sku] ?: sku, minor, f.currency, c),
+                    ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, line.skuId, listOf(f.id),
+                    line.monthlyMinor, currency, line.provenance, realisable(c, line.monthlyMinor),
+                    ProposalText.release(f, c.skuNames[line.skuId] ?: line.skuId, line.monthlyMinor, currency, c),
                 )
                 if (fresh(cand)) out += cand
             }
@@ -74,26 +71,38 @@ object ProposalRules {
         val no2sv = open.filter { it.kind == FindingKind.NO_2SV && it.details["enforced"] == false }
         if (no2sv.isNotEmpty()) {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, no2sv.map { it.id }, null, null, null, Realisable.NONE,
-                ProposalText.twoSv(no2sv.size), CONSOLE_2SV)
+                ProposalText.twoSv(no2sv.size), CONSOLE_2SV, FindingKind.NO_2SV)
             if (fresh(cand)) out += cand
         }
         if (!c.firstScan) {
             for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.firstScanJobId == c.thisScanJobId }) {
-                val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(), CONSOLE_ROLES)
+                val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
                 if (fresh(cand)) out += cand
             }
         }
         for (f in open.filter { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }) {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE,
-                ProposalText.forwarding(f.details["destinationDomain"]?.toString() ?: "an outside domain"), CONSOLE_USERS)
+                ProposalText.forwarding(f.details["destinationDomain"]?.toString() ?: "an outside domain"), CONSOLE_USERS, FindingKind.MAIL_FORWARDED_OUTSIDE)
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.USER_GONE }) {
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(), CONSOLE_USERS)
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(), CONSOLE_USERS, FindingKind.USER_GONE)
             if (fresh(cand)) out += cand
         }
         return out
     }
+
+    private class Line(val skuId: String, val monthlyMinor: Long, val provenance: PriceProvenance?)
+
+    /** The seat's licence lines that carry a figure; a line without one is listed, never proposed. */
+    private fun releasableLines(f: Finding): List<Line> =
+        (f.details["lines"] as? List<*>).orEmpty().mapNotNull { raw ->
+            val m = raw as? Map<*, *> ?: return@mapNotNull null
+            val sku = m["skuId"] as? String ?: return@mapNotNull null
+            val minor = (m["monthlyMinor"] as? Number)?.toLong() ?: return@mapNotNull null
+            val prov = (m["provenance"] as? String)?.let { name -> PriceProvenance.entries.firstOrNull { it.name == name } }
+            Line(sku, minor, prov)
+        }
 
     private fun realisable(c: ProposalContext, minor: Long?): Realisable = when {
         minor == null -> Realisable.NONE
@@ -105,15 +114,14 @@ object ProposalRules {
 
 /** The template sentences (spec §2.2: never the model's). Pronoun-free; names no person. */
 object ProposalText {
-    fun release(f: Finding, skuId: String, skuName: String, minor: Long?, currency: Currency?, c: ProposalContext): String {
+    fun release(f: Finding, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String {
         val days = f.details["daysInactive"]?.toString()
         val why = when {
             f.kind == FindingKind.SUSPENDED_STILL_LICENSED -> "This account is suspended and still holds a $skuName licence."
-            days != null -> "No activity for $days days. This seat holds a $skuName licence."
+            days != null -> "No activity for ${plural(days)}. This seat holds a $skuName licence."
             else -> "No recorded activity. This seat holds a $skuName licence."
         }
         val effect = when {
-            minor == null || currency == null -> "We could not price this licence; enter its price in Settings to see the saving."
             c.planType == PlanType.FLEXIBLE -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month from the next billing cycle."
             c.planType == PlanType.ANNUAL_COMMITMENT -> {
                 val when_ = c.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: ""
@@ -124,9 +132,11 @@ object ProposalText {
         return "$why $effect"
     }
 
+    private fun plural(days: String) = if (days == "1") "1 day" else "$days days"
+
     fun suspend(f: Finding): String {
         val days = f.details["daysInactive"]?.toString()
-        return (days?.let { "No activity for $it days. " } ?: "No recorded activity. ") +
+        return (days?.let { "No activity for ${plural(it)}. " } ?: "No recorded activity. ") +
             "Suspending the account is the safe first step: nothing is deleted, sign-in is blocked, and the licence stays until you release it."
     }
 

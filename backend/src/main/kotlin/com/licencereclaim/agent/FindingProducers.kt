@@ -124,7 +124,11 @@ object FindingProducers {
         }
         return FindingCandidate(
             kind, SubjectType.SEAT, seat, sku, total, total?.let { currency }, provenance, confidence,
-            extra + mapOf("skuIds" to lines.map { it.skuId }.sorted(), "unpricedSkuCount" to lines.count { it.monthlyAmount == null }),
+            extra + mapOf("skuIds" to lines.map { it.skuId }.sorted(),
+                "lines" to lines.sortedBy { it.skuId }.map { l ->
+                    mapOf("skuId" to l.skuId, "monthlyMinor" to l.monthlyAmount?.minorUnits, "provenance" to l.monthlyAmount?.let { l.provenance.name })
+                },
+                "unpricedSkuCount" to lines.count { it.monthlyAmount == null }),
         )
     }
 }

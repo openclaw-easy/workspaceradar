@@ -15,7 +15,9 @@ class ProposalRulesTest {
     private val seat = UUID.randomUUID()
     private val t0 = Instant.parse("2026-10-01T00:00:00Z")
 
-    private fun finding(kind: FindingKind, seatId: UUID? = seat, minor: Long? = 1380, confidence: Confidence = Confidence.HIGH, state: AdminState = AdminState.OPEN, details: Map<String, Any?> = mapOf("daysInactive" to 120, "skuIds" to listOf("1010020027"))) =
+    private fun line(sku: String, minor: Long?, provenance: String?) = mapOf("skuId" to sku, "monthlyMinor" to minor, "provenance" to provenance)
+
+    private fun finding(kind: FindingKind, seatId: UUID? = seat, minor: Long? = 1380, confidence: Confidence = Confidence.HIGH, state: AdminState = AdminState.OPEN, details: Map<String, Any?> = mapOf("daysInactive" to 120, "skuIds" to listOf("1010020027"), "lines" to listOf(line("1010020027", 1380, "LIST_PRICE_ESTIMATE")))) =
         Finding(UUID.randomUUID(), tenant, kind, if (seatId == null) SubjectType.DOMAIN else SubjectType.SEAT, seatId, null, FindingKey.of(kind, seatId, null),
             minor, minor?.let { Currency.EUR }, minor?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, confidence, details, t0, t0, UUID.randomUUID(), UUID.randomUUID(), null, null, state, null, null)
 
@@ -40,21 +42,41 @@ class ProposalRulesTest {
 
     @Test
     fun `an unpriced seat is never proposed for release but may be suspended`() {
-        val out = ProposalRules.propose(ctx(listOf(finding(FindingKind.DORMANT_SEAT, minor = null))))
+        val out = ProposalRules.propose(ctx(listOf(finding(FindingKind.DORMANT_SEAT, minor = null, details = mapOf("daysInactive" to 120, "skuIds" to listOf("1010020027"), "lines" to listOf(line("1010020027", null, null)))))))
         assertThat(out.map { it.kind }).containsExactly(ProposalKind.SUSPEND_USER)
     }
 
+    private val dormant get() = finding(FindingKind.DORMANT_SEAT)
+
     @Test
-    fun `admins, the connected admin, ignored and snoozed seats, and seats with an open or recently declined proposal are skipped`() {
-        val f = finding(FindingKind.DORMANT_SEAT)
-        assertThat(ProposalRules.propose(ctx(listOf(f), adminSeats = setOf(seat)))).isEmpty()
-        assertThat(ProposalRules.propose(ctx(listOf(f), connectedAdminSeat = seat))).isEmpty()
-        assertThat(ProposalRules.propose(ctx(listOf(f), ignoredSeats = setOf(seat)))).isEmpty()
-        assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.DORMANT_SEAT, state = AdminState.SNOOZED))))).isEmpty()
-        assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.DORMANT_SEAT, state = AdminState.IGNORED))))).isEmpty()
+    fun `an admin seat is skipped`() = assertThat(ProposalRules.propose(ctx(listOf(dormant), adminSeats = setOf(seat)))).isEmpty()
+
+    @Test
+    fun `the connected admin is skipped`() = assertThat(ProposalRules.propose(ctx(listOf(dormant), connectedAdminSeat = seat))).isEmpty()
+
+    @Test
+    fun `an ignored seat is skipped`() = assertThat(ProposalRules.propose(ctx(listOf(dormant), ignoredSeats = setOf(seat)))).isEmpty()
+
+    @Test
+    fun `an ignored kind is skipped`() {
+        val c = ctx(listOf(dormant)).copy(ignoredKinds = setOf(FindingKind.DORMANT_SEAT))
+        assertThat(ProposalRules.propose(c)).isEmpty()
+    }
+
+    @Test
+    fun `an active seat is skipped`() = assertThat(ProposalRules.propose(ctx(listOf(dormant), activeSeats = setOf(seat)))).isEmpty()
+
+    @Test
+    fun `a snoozed finding is skipped`() = assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.DORMANT_SEAT, state = AdminState.SNOOZED))))).isEmpty()
+
+    @Test
+    fun `an ignored finding is skipped`() = assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.DORMANT_SEAT, state = AdminState.IGNORED))))).isEmpty()
+
+    @Test
+    fun `an open or recently declined release leaves only the suspend`() {
         val releaseKey = ProposalKey.of(ProposalKind.RELEASE_LICENCE, seat, "1010020027")
-        assertThat(ProposalRules.propose(ctx(listOf(f), openKeys = setOf(releaseKey))).map { it.kind }).containsExactly(ProposalKind.SUSPEND_USER)
-        assertThat(ProposalRules.propose(ctx(listOf(f), declined = setOf(releaseKey))).map { it.kind }).containsExactly(ProposalKind.SUSPEND_USER)
+        assertThat(ProposalRules.propose(ctx(listOf(dormant), openKeys = setOf(releaseKey))).map { it.kind }).containsExactly(ProposalKind.SUSPEND_USER)
+        assertThat(ProposalRules.propose(ctx(listOf(dormant), declined = setOf(releaseKey))).map { it.kind }).containsExactly(ProposalKind.SUSPEND_USER)
     }
 
     @Test
@@ -76,12 +98,60 @@ class ProposalRulesTest {
     }
 
     @Test
-    fun `one release per licence on a multi-licence seat`() {
-        val f = finding(FindingKind.DORMANT_SEAT, details = mapOf("daysInactive" to 100, "skuIds" to listOf("1010020027", "1010020020")))
+    fun `each licence on a multi-licence seat is released at its own figure and provenance`() {
+        val f = finding(FindingKind.DORMANT_SEAT, minor = 3580, details = mapOf("daysInactive" to 100, "skuIds" to listOf("1010020020", "1010020027"),
+            "lines" to listOf(line("1010020027", 1380, "LIST_PRICE_ESTIMATE"), line("1010020020", 2200, "ADMIN_DECLARED"))))
         val out = ProposalRules.propose(ctx(listOf(f), skuNames = mapOf("1010020027" to "Business Standard", "1010020020" to "Business Plus")))
-        assertThat(out.filter { it.kind == ProposalKind.RELEASE_LICENCE }.map { it.skuId }).containsExactlyInAnyOrder("1010020027", "1010020020")
-        // The seat's figure is not known per licence here: each release carries no figure rather than the seat's whole sum.
-        assertThat(out.filter { it.kind == ProposalKind.RELEASE_LICENCE }.map { it.monthlyMinor }).containsOnlyNulls()
+        val releases = out.filter { it.kind == ProposalKind.RELEASE_LICENCE }.associateBy { it.skuId }
+        assertThat(releases.keys).containsExactlyInAnyOrder("1010020027", "1010020020")
+        assertThat(releases.getValue("1010020027").monthlyMinor).isEqualTo(1380L)
+        assertThat(releases.getValue("1010020027").provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
+        assertThat(releases.getValue("1010020020").monthlyMinor).isEqualTo(2200L)
+        assertThat(releases.getValue("1010020020").provenance).isEqualTo(PriceProvenance.ADMIN_DECLARED)
+        assertThat(releases.getValue("1010020020").explanation).contains("22.00 EUR").contains("Business Plus")
+    }
+
+    @Test
+    fun `a priced licence beside an unpriced one is released alone`() {
+        val f = finding(FindingKind.DORMANT_SEAT, details = mapOf("daysInactive" to 100, "skuIds" to listOf("a", "b"), "lines" to listOf(line("a", 1380, "LIST_PRICE_ESTIMATE"), line("b", null, null))))
+        assertThat(ProposalRules.propose(ctx(listOf(f))).filter { it.kind == ProposalKind.RELEASE_LICENCE }.map { it.skuId }).containsExactly("a")
+    }
+
+    @Test
+    fun `days are pluralised`() {
+        val one = finding(FindingKind.DORMANT_SEAT, details = mapOf("daysInactive" to 1, "lines" to listOf(line("1010020027", 1380, "LIST_PRICE_ESTIMATE"))))
+        assertThat(ProposalRules.propose(ctx(listOf(one))).map { it.explanation }).allMatch { it.contains("1 day.") && !it.contains("1 days") }
+    }
+
+    @Test
+    fun `a seat with a REVIEW of two kinds gets two proposals with different keys`() {
+        val job = UUID.randomUUID()
+        val s = UUID.randomUUID()
+        val admin = finding(FindingKind.ADMIN_ROLE, seatId = s, minor = null, details = emptyMap()).copy(firstScanJobId = job)
+        val fwd = finding(FindingKind.MAIL_FORWARDED_OUTSIDE, seatId = s, minor = null, details = mapOf("destinationDomain" to "gmail.com"))
+        val out = ProposalRules.propose(ctx(listOf(admin, fwd), thisScanJobId = job))
+        assertThat(out).hasSize(2)
+        assertThat(out.map { it.key }.toSet()).hasSize(2)
+    }
+
+    @Test
+    fun `a declined domain 2SV review does not block a later seat review`() {
+        val declined = "REVIEW|domain||NO_2SV"
+        assertThat(ProposalKey.of(ProposalKind.REVIEW, null, null, FindingKind.NO_2SV)).isEqualTo(declined)
+        val gone = finding(FindingKind.USER_GONE, seatId = UUID.randomUUID(), minor = null, details = emptyMap())
+        assertThat(ProposalRules.propose(ctx(listOf(gone), declined = setOf(declined)))).hasSize(1)
+    }
+
+    @Test
+    fun `no 2SV review when it is enforced for the domain`() {
+        val f = finding(FindingKind.NO_2SV, seatId = UUID.randomUUID(), minor = null, details = mapOf("enforced" to true))
+        assertThat(ProposalRules.propose(ctx(listOf(f)))).isEmpty()
+    }
+
+    @Test
+    fun `an admin seat that is suspended and still licensed gets nothing`() {
+        val f = finding(FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(ProposalRules.propose(ctx(listOf(f), adminSeats = setOf(seat)))).isEmpty()
     }
 
     @Test

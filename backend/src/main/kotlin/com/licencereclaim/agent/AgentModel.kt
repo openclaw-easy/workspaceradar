@@ -88,8 +88,8 @@ enum class DecisionChannel { APP, EMAIL_REPLY, SIGNED_LINK }
 enum class CreatedVia { RULES, ADMIN }
 
 object ProposalKey {
-    fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?): String =
-        listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "").joinToString("|")
+    fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?, about: FindingKind? = null): String =
+        listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "", about?.name ?: "").joinToString("|")
 }
 
 data class ProposalCandidate(
@@ -104,8 +104,10 @@ data class ProposalCandidate(
     val realisable: Realisable,
     val explanation: String,
     val reviewUrl: String? = null,
+    /** For REVIEW: the kind of finding the review is about, so two reviews of one seat do not share a key. */
+    val about: FindingKind? = null,
 ) {
-    val key: String get() = ProposalKey.of(kind, subjectId, skuId)
+    val key: String get() = ProposalKey.of(kind, subjectId, skuId, about)
 }
 
 data class Proposal(

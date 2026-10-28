@@ -57,6 +57,10 @@ class FindingProducersTest {
         assertThat(f.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
         assertThat(f.details["daysInactive"]).isEqualTo(120)
         assertThat(f.details["skuIds"]).isEqualTo(listOf("sku1", "sku2"))
+        assertThat(f.details["lines"]).isEqualTo(listOf(
+            mapOf("skuId" to "sku1", "monthlyMinor" to 1380L, "provenance" to "LIST_PRICE_ESTIMATE"),
+            mapOf("skuId" to "sku2", "monthlyMinor" to 500L, "provenance" to "ADMIN_DECLARED"),
+        ))
         assertThat(f.key).isEqualTo("DORMANT_SEAT|$a|")
     }
 

@@ -1,0 +1,124 @@
+package com.licencereclaim.persistence
+
+import com.licencereclaim.agent.CreatedVia
+import com.licencereclaim.agent.DecisionChannel
+import com.licencereclaim.agent.Proposal
+import com.licencereclaim.agent.ProposalCandidate
+import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.ProposalState
+import com.licencereclaim.agent.Realisable
+import com.licencereclaim.agent.SubjectType
+import com.licencereclaim.money.Currency
+import com.licencereclaim.pricing.PriceProvenance
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
+import java.sql.ResultSet
+import java.sql.Timestamp
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/** `agent_proposal` (spec §2.2). One PROPOSED/APPROVED row per key; a decision is made once, from PROPOSED only. */
+@Repository
+class ProposalRepository(private val jdbc: JdbcClient) {
+
+    /** Inserts each candidate unless its key is already open; returns the ids actually inserted. */
+    @Transactional
+    fun insertAll(tenantId: UUID, candidates: List<ProposalCandidate>, now: Instant, expiresAt: Instant): List<UUID> =
+        candidates.mapNotNull { c ->
+            jdbc.sql(
+                """insert into agent_proposal (id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor,
+                                               currency, provenance, realisable, explanation, review_url, created_at, expires_at)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   on conflict (tenant_id, proposal_key) where state in ('PROPOSED', 'APPROVED') do nothing
+                   returning id""",
+            ).params(
+                UUID.randomUUID(), tenantId, c.kind.name, c.subjectType.name, c.subjectId, c.skuId, c.key, c.findingIds.toTypedArray(), c.monthlyMinor,
+                c.currency?.name, c.provenance?.name, c.realisable.name, c.explanation, c.reviewUrl, Timestamp.from(now), Timestamp.from(expiresAt),
+            ).query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
+        }
+
+    /** PROPOSED, not expired, not snoozed past [today]; biggest figure first. */
+    fun open(tenantId: UUID, today: LocalDate): List<Proposal> =
+        jdbc.sql(
+            """$SELECT where tenant_id = ? and state = 'PROPOSED' and expires_at > now() and (snoozed_until is null or snoozed_until <= ?)
+               order by monthly_minor desc nulls last, created_at, id""",
+        ).params(tenantId, today).query { rs, _ -> map(rs) }.list()
+
+    fun openKeys(tenantId: UUID): Set<String> =
+        jdbc.sql("select proposal_key from agent_proposal where tenant_id = ? and state in ('PROPOSED', 'APPROVED')").param(tenantId)
+            .query { rs, _ -> rs.getString("proposal_key") }.list().toSet()
+
+    fun declinedKeysSince(tenantId: UUID, since: Instant): Set<String> =
+        jdbc.sql("select proposal_key from agent_proposal where tenant_id = ? and state = 'DECLINED' and decided_at >= ?").params(tenantId, Timestamp.from(since))
+            .query { rs, _ -> rs.getString("proposal_key") }.list().toSet()
+
+    fun find(tenantId: UUID, id: UUID): Proposal? =
+        jdbc.sql("$SELECT where tenant_id = ? and id = ?").params(tenantId, id).query { rs, _ -> map(rs) }.optional().orElse(null)
+
+    fun byIds(tenantId: UUID, ids: List<UUID>): List<Proposal> =
+        if (ids.isEmpty()) emptyList()
+        else jdbc.sql("$SELECT where tenant_id = ? and id = any(?) order by created_at, id").params(tenantId, ids.toTypedArray()).query { rs, _ -> map(rs) }.list()
+
+    /** Records a decision on a PROPOSED row; false when it is not this tenant's or was already decided. */
+    fun decide(tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?): Boolean =
+        jdbc.sql(
+            """update agent_proposal set state = ?, decided_at = now(), decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = ?
+               where tenant_id = ? and id = ? and state = 'PROPOSED'""",
+        ).params(state.name, by, via.name, reason?.take(200), until, tenantId, id).update() > 0
+
+    /** Hides a PROPOSED row until [until]; the state stays PROPOSED. */
+    fun snooze(tenantId: UUID, id: UUID, until: LocalDate): Boolean =
+        jdbc.sql("update agent_proposal set snoozed_until = ? where tenant_id = ? and id = ? and state = 'PROPOSED'").params(until, tenantId, id).update() > 0
+
+    fun expire(tenantId: UUID, now: Instant): Int =
+        jdbc.sql("update agent_proposal set state = 'EXPIRED' where tenant_id = ? and state = 'PROPOSED' and expires_at <= ?")
+            .params(tenantId, Timestamp.from(now)).update()
+
+    /** A REVIEW proposal is done when the admin says so; nothing else can be declared done. */
+    fun markDone(tenantId: UUID, id: UUID): Boolean =
+        jdbc.sql("update agent_proposal set state = 'EXECUTED', done_declared_at = now() where tenant_id = ? and id = ? and kind = 'REVIEW' and state = 'PROPOSED'")
+            .params(tenantId, id).update() > 0
+
+    /** Open proposals built on a finding that has since resolved no longer describe the world: they are skipped, not executed. */
+    fun skipWhoseFindingResolved(tenantId: UUID, resolvedFindingIds: List<UUID>, now: Instant): Int =
+        if (resolvedFindingIds.isEmpty()) 0
+        else jdbc.sql(
+            """update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ?
+               where tenant_id = ? and state in ('PROPOSED', 'APPROVED') and finding_ids && ?""",
+        ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray()).update()
+
+    private fun map(rs: ResultSet): Proposal = Proposal(
+        id = rs.getObject("id", UUID::class.java),
+        tenantId = rs.getObject("tenant_id", UUID::class.java),
+        kind = ProposalKind.valueOf(rs.getString("kind")),
+        subjectType = SubjectType.valueOf(rs.getString("subject_type")),
+        subjectId = rs.getObject("subject_id", UUID::class.java),
+        skuId = rs.getString("sku_id"),
+        key = rs.getString("proposal_key"),
+        findingIds = (rs.getArray("finding_ids").array as Array<*>).map { it as UUID },
+        monthlyMinor = rs.getLong("monthly_minor").let { if (rs.wasNull()) null else it },
+        currency = rs.getString("currency")?.let { Currency.valueOf(it.trim()) },
+        provenance = rs.getString("provenance")?.let { PriceProvenance.valueOf(it) },
+        realisable = Realisable.valueOf(rs.getString("realisable")),
+        explanation = rs.getString("explanation"),
+        reviewUrl = rs.getString("review_url"),
+        state = ProposalState.valueOf(rs.getString("state")),
+        createdVia = CreatedVia.valueOf(rs.getString("created_via")),
+        createdAt = rs.getTimestamp("created_at").toInstant(),
+        expiresAt = rs.getTimestamp("expires_at").toInstant(),
+        decidedAt = rs.getTimestamp("decided_at")?.toInstant(),
+        decidedBy = rs.getString("decided_by"),
+        decidedVia = rs.getString("decided_via")?.let { DecisionChannel.valueOf(it) },
+        declineReason = rs.getString("decline_reason"),
+        snoozedUntil = rs.getDate("snoozed_until")?.toLocalDate(),
+        doneDeclaredAt = rs.getTimestamp("done_declared_at")?.toInstant(),
+    )
+
+    private companion object {
+        const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,
+                              realisable, explanation, review_url, state, created_via, created_at, expires_at, decided_at, decided_by, decided_via,
+                              decline_reason, snoozed_until, done_declared_at from agent_proposal"""
+    }
+}

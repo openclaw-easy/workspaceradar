@@ -89,7 +89,7 @@ create table agent_preference (
 );
 create index agent_preference_tenant_idx on agent_preference (tenant_id);
 
--- A routine per tenant (§2.4). Absent row = default (on for WEEKLY_BRIEFING and CHANGES only once a recipient exists).
+-- A routine per tenant (§2.4). Absent row = off; a routine starts when the admin switches it on (ruling 16).
 create table agent_routine (
     tenant_id     uuid        not null references tenant(id) on delete cascade,
     kind          text        not null,

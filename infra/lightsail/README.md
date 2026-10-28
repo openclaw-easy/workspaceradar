@@ -130,9 +130,9 @@ Each deploy means about a minute of 502s while the app starts.
   2. Put its keys in `.env` as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`. The compose file
      passes them through.
   3. Then set `CONTACT_ENABLED=true` and `CONTACT_FORWARD_TO`, and run `docker compose up -d app`.
-     For the agent, follow `README.md`, "Deploying the agent": the compose file does not pass
-     `AGENT_*` (or `AI_ENABLED`) through yet, and `AGENT_LINK_KEY` goes into Secrets Manager with
-     `put-secret.sh` before `.env`.
+     For the agent, follow `README.md`, "Deploying the agent": the compose file passes `AGENT_*`,
+     `AI_ENABLED` and `AI_MODEL` through from `.env` (all off by default), and `AGENT_LINK_KEY` goes
+     into Secrets Manager with `put-secret.sh` before `sync-agent-key.sh` copies it into `.env`.
   4. Verify the domain in SES first (`infra/aws/README.md`, "Contact form", step 1).
 
   **Not set up yet.**

@@ -26,8 +26,9 @@ This file is the **current state**. What happened each day, and why, is in
 - **Deploy:** push a `v*` tag, or *Actions → Deploy → Run workflow* on `master`; both deploy to
   Lightsail over SSH. By hand: `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh`.
   Migrations after V13 must be expand-only (`README.md`, "Database migrations and rolling deploys").
-- **Agent step 1: built 2026-10-28, ships dark** (`AGENT_ENABLED=false` by default; off, the app
-  behaves as before). Spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`, plan
+- **Agent step 1: built 2026-10-28, ships dark** (`AGENT_ENABLED=false` by default; off, no agent
+  feature runs; the navigation is renamed (Home, People, Activity) and the change-digest email no
+  longer exists). Spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`, plan
   `docs/superpowers/plans/2026-10-28-agent-step1.md`, feature 19 in [`FEATURES.md`](FEATURES.md),
   rulings in `docs/decisions/2026-10-28-agent-step1-rulings.md`. Findings, proposals (approve is
   refused until step 2), routines, the weekly and sample briefing by email (SES), Home, Activity,
@@ -119,11 +120,16 @@ This file is the **current state**. What happened each day, and why, is in
      briefing's model input has no names (`BriefingPrivacyTest`); ZDR is a hard precondition for
      step 4 (conversation), where names reach a prompt.
    - **The `AGENT_*` variables:** `AGENT_ENABLED`, `AGENT_FROM`, `AGENT_NAME`, `AGENT_LINK_KEY`
-     (via `put-secret.sh`), `APP_BASE_URL` (already set); the compose file must pass them through
-     first (README, "Deploying the agent").
+     (`put-secret.sh`, then `sync-agent-key.sh`), `APP_BASE_URL` (already set); the compose file
+     passes them through from `.env` (README, "Deploying the agent").
    - **Legal:** the privacy policy and terms describe the agent's emails and records since
      2026-10-28; the DPA does not list them yet. A lawyer's review covers them with the rest.
    - Then step 2 (approved actions) waits for the first completed live scan (§1 item 1).
+7. **Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`.**
+   V25 drops only `digest_outbox`; the two columns stay one release because the previous image's
+   `TenantRepository` still selects them and `deploy.sh`'s automatic rollback starts that image
+   against the new schema. Once a release without them is live, a new `-- contract-migration:`
+   drops both.
 
 ## 2. Needs the owner (nothing here is code)
 
@@ -172,8 +178,10 @@ the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-sid
 **Agent step 1, known and accepted (2026-10-28)**
 - The `Message-ID` is stored on every `agent_message` but not yet sent as a header; step 3
   (reply matching) adds it.
-- The monthly savings statement and the renewal countdown reuse the weekly briefing's body; their
-  own bodies are step 2 polish.
+- The monthly savings statement and the renewal countdown are not offered in step 1: the API lists
+  and switches only `WEEKLY_BRIEFING` and `CHANGES` (`AgentController.SUPPORTED_ROUTINES`), since
+  both would send the weekly briefing's body under another name. The scheduler's code for them
+  stays; their own bodies are step 2.
 - Routines stay off until the admin switches one on (ruling #16); auto-enabling the weekly
   briefing on upgrade to Paid is step 2.
 - Names in email default to off. German (`LANGUAGE`) and quiet hours are not built.
@@ -186,6 +194,11 @@ the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-sid
   (`docker compose down -v` in the repo root, then start again).
 - Background briefing generation (Bedrock) shares the scan executor; a dedicated single thread
   may be worth it once AI wording is on.
+- **Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`**
+  (§1 item 7). Kept by V25 so `deploy.sh`'s rollback to the previous image still works.
+- "New admin role" and "started forwarding" are judged against the previous finished scan only:
+  after a scan that could not read the hygiene report or the forwarding log, the next one claims
+  nothing as new (it has nothing to compare with), even where an older scan could have answered.
 
 **Behaviour to watch once Bedrock is live, not fix now**
 - AI wording like "no one" or "two-factor" is rejected as a number word, and the brief falls

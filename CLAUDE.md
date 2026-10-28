@@ -27,8 +27,9 @@
 > product is reshaped around an agent ([agent spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md)):
 > findings, proposals (created, not yet executable), routines, the weekly briefing email (Amazon
 > SES; Bedrock may reword it), Home, Activity and the agent's Settings, and sessions in Postgres.
-> `AGENT_ENABLED=false` by default, so live behaves as before until the owner's list in
-> [docs/STATUS.md](docs/STATUS.md) §1 is done. The change digest email was deleted the same day;
+> `AGENT_ENABLED=false` by default: off, no agent feature runs; the navigation is renamed (Home,
+> People, Activity) and the change-digest email no longer exists. It stays off until the owner's
+> list in [docs/STATUS.md](docs/STATUS.md) §1 is done. The change digest email was deleted the same day;
 > the agent's `CHANGES` routine replaces it. Step 2 (approved actions, `AGENT_ACTIONS_ENABLED`),
 > step 3 (email replies) and step 4 (conversation) are not built: **today no code makes a Google
 > write.** Rulings: [docs/decisions/2026-10-28-agent-step1-rulings.md](docs/decisions/2026-10-28-agent-step1-rulings.md).

@@ -5,6 +5,7 @@
 # the instance's .env (sync-billing.sh, sync-analytics.sh, sync-google-client.sh).
 #
 #   read -rs V && printf '%s' "$V" | ./infra/lightsail/put-secret.sh STRIPE_SECRET_KEY; unset V
+#   head -c 32 /dev/urandom | base64 | ./infra/lightsail/put-secret.sh AGENT_LINK_KEY   # then sync-agent-key.sh
 set -euo pipefail
 
 name="${1:?usage: put-secret.sh NAME < value}"

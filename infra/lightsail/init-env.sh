@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-time: writes /opt/workspaceradar/.env on the instance (chmod 600). Secrets never touch the
-# terminal or a local file: LR_TOKEN_KEY and the Google client come from the Secrets Manager secret
+# terminal or a local file: LR_TOKEN_KEY, the Google client and AGENT_LINK_KEY (empty until the agent
+# is set up) come from the Secrets Manager secret
 # `licence-reclamation/app` (kept as the off-instance copy of the key), and the database password is
 # generated on the instance itself.
 #
@@ -24,7 +25,7 @@ aws secretsmanager get-secret-value --region eu-west-1 --secret-id licence-recla
 | python3 -c '
 import json, sys
 s = json.load(sys.stdin)
-for k in ("LR_TOKEN_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
+for k in ("LR_TOKEN_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "AGENT_LINK_KEY"):
     print(k + "=" + (s.get(k) or str()))
 ' \
 | "${SSH[@]}" "umask 077 && cat > /opt/workspaceradar/.env.tmp && cat >> /opt/workspaceradar/.env.tmp <<EOF

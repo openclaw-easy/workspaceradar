@@ -51,7 +51,8 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_REDIRECT_URI: https://${DOMAIN_NAME}/oauth2/callback
-      AWS_REGION: eu-west-1
+      # eu-west-1 is the only region the app accepts for SES and Bedrock (MailConfig, AiConfig).
+      AWS_REGION: ${AWS_REGION:-eu-west-1}
       CONTACT_ENABLED: ${CONTACT_ENABLED:-false}
       CONTACT_FROM: contact@${DOMAIN_NAME}
       CONTACT_FORWARD_TO: ${CONTACT_FORWARD_TO:-}
@@ -69,6 +70,17 @@ services:
       BILLING_PREVIEW_CUSTOMER_IDS: ${BILLING_PREVIEW_CUSTOMER_IDS:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # AI wording (AI insights, the agent's briefing). Off: the template text, no AWS call.
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_MODEL: ${AI_MODEL:-anthropic.claude-opus-5}
+      # The agent (README.md, "Deploying the agent"). Off unless AGENT_ENABLED=true, and then startup
+      # refuses an incomplete set. AGENT_LINK_KEY comes from Secrets Manager (put-secret.sh) first.
+      # AGENT_ACTIONS_ENABLED stays false: step 2 (the Google writes) is not built.
+      AGENT_ENABLED: ${AGENT_ENABLED:-false}
+      AGENT_ACTIONS_ENABLED: ${AGENT_ACTIONS_ENABLED:-false}
+      AGENT_FROM: ${AGENT_FROM:-}
+      AGENT_NAME: ${AGENT_NAME:-}
+      AGENT_LINK_KEY: ${AGENT_LINK_KEY:-}
       # A Lightsail instance has no IAM role: SES (and Bedrock, if AI is ever on) need a scoped
       # access key here. Empty while email and AI are off. On ECS the task role replaces these.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}

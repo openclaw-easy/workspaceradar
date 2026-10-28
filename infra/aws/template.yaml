@@ -336,6 +336,16 @@ Resources:
             - { Name: APP_BASE_URL, Value: !Sub "https://${DomainName}" }
             - { Name: BILLING_ENABLED, Value: !Ref BillingEnabled }
             - { Name: BILLING_CHARGES_FROM, Value: !Ref BillingChargesFrom }
+            # AI and the agent, off (README.md, "Turning on AI insights or the agent later"). The
+            # link key moves to Secrets once AGENT_LINK_KEY exists in the app secret: a Secrets
+            # entry naming a JSON key the secret lacks stops the task from starting.
+            - { Name: AI_ENABLED, Value: "false" }
+            - { Name: AI_MODEL, Value: anthropic.claude-opus-5 }
+            - { Name: AGENT_ENABLED, Value: "false" }
+            - { Name: AGENT_ACTIONS_ENABLED, Value: "false" }
+            - { Name: AGENT_FROM, Value: "" }
+            - { Name: AGENT_NAME, Value: "" }
+            - { Name: AGENT_LINK_KEY, Value: "" }
           Secrets:
             - { Name: DB_USER, ValueFrom: !Sub "${DatabaseSecret}:username::" }
             - { Name: DB_PASSWORD, ValueFrom: !Sub "${DatabaseSecret}:password::" }

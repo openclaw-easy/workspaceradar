@@ -194,7 +194,8 @@ refuses to start on a changed checksum.
 ### Deploying the agent
 
 Agent step 1 ([spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md) §11) ships dark.
-Off, the app behaves as it did before the agent. To switch it on (*owner* steps are never done by
+Off, no agent feature runs; the navigation is renamed (Home, People, Activity) and the change-digest
+email no longer exists. To switch it on (*owner* steps are never done by
 Claude):
 
 1. *Owner:* choose the agent's name.
@@ -207,15 +208,15 @@ Claude):
    `AWS_SECRET_ACCESS_KEY` (the compose file passes them through); on ECS, the task role.
 4. The link key, into Secrets Manager first and never printed:
    `head -c 32 /dev/urandom | base64 | ./infra/lightsail/put-secret.sh AGENT_LINK_KEY`, then into
-   the instance's `.env`. There is no sync script for it yet, and `check-secret-sync.sh` does not
-   compare it yet (add it to that script's `KEYS` in the same change).
-5. The compose file (`infra/lightsail/docker-compose.yml`) does **not** pass the agent's settings
-   through yet. Add them in the change that turns it on, defaulting off:
-   `AGENT_ENABLED: ${AGENT_ENABLED:-false}`, `AGENT_FROM: radar@${DOMAIN_NAME}` (or the chosen
-   sender), `AGENT_NAME`, `AGENT_LINK_KEY`, and `AI_ENABLED: ${AI_ENABLED:-false}` if the wording
-   should come from Bedrock. `APP_BASE_URL` and `AWS_REGION=eu-west-1` are already set there.
-   On ECS, the same names in `template.yaml` (`infra/aws/README.md`, "Turning on AI insights or the
-   agent later"); the hosting parity test keeps the two in step.
+   the instance's `.env` with `LIGHTSAIL_HOST=… ./infra/lightsail/sync-agent-key.sh`, then
+   `./infra/lightsail/check-secret-sync.sh` (it compares this key too).
+5. In the instance's `.env`: `AGENT_FROM=` the verified sender (e.g. `radar@workspaceradar.com`)
+   and `AGENT_NAME=` the chosen name. The compose file (`infra/lightsail/docker-compose.yml`)
+   passes `AGENT_ENABLED`, `AGENT_ACTIONS_ENABLED`, `AGENT_FROM`, `AGENT_NAME`, `AGENT_LINK_KEY`,
+   `AI_ENABLED`, `AI_MODEL`, `AWS_REGION` and the AWS keys through from `.env`, each defaulting
+   off or empty; `APP_BASE_URL` is already set there. On ECS, the same names are in
+   `template.yaml` (`infra/aws/README.md`, "Turning on AI insights or the agent later"); the
+   hosting parity test keeps the two in step.
 6. Optional: `AI_ENABLED=true` after "Deploying AI insights" (zero data retention first). Without
    it the briefing is the template, which is complete on its own; the model never receives a
    name or an email address (`BriefingPrivacyTest`).

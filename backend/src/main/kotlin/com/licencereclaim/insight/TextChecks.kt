@@ -1,0 +1,108 @@
+package com.licencereclaim.insight
+
+import com.licencereclaim.money.Currency
+import java.math.BigDecimal
+import java.time.LocalDate
+
+/**
+ * The text checks shared by every validator that compares model-written words with the facts
+ * they were given (the brief's and the agent briefing's). Pure. One definition, so the two
+ * cannot drift on what counts as a number, a currency or a promise of an immediate saving.
+ */
+object TextChecks {
+    val NUMBER = Regex("\\d+(?:[.,\\u00A0 ]\\d+)*")
+    val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+    /** Any wording that puts a saving before the renewal: "now", "right away", "on your next bill" ... */
+    val NOW = Regex(
+        "\\b(now|today|tonight|tomorrow|this (week|month)|next (week|month)|immediate(ly)?|instant(ly)?|" +
+            "right away|straight ?away|at once|asap|next (invoice|bill|billing (cycle|period)))\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A per-year period. Every money figure in the facts is monthly, so none may be put beside one. */
+    val PER_YEAR = Regex(
+        "\\b(a|per|each|every) (year|yr)\\b|/ ?(year|yr)\\b|\\b(annually|yearly|per annum)\\b|" +
+            "\\bannual(ised|ized)? (saving|cost|spend|total|amount)s?\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A currency symbol, ISO code or name. Only the tenant's own may appear: we never convert. */
+    const val MARKER =
+        "(?:€|\\$|£|¥|₹|\\b(?:EUR|USD|GBP|CHF|JPY|AUD|CAD|NZD|SEK|NOK|DKK|PLN|CZK|HUF|INR|CNY|euros?|dollars?|pounds?)\\b)"
+    val CURRENCY = Regex(MARKER, RegexOption.IGNORE_CASE)
+    val MARKER_BEFORE = Regex("$MARKER[ \\u00A0]?$", RegexOption.IGNORE_CASE)
+    val MARKER_AFTER = Regex("^[ \\u00A0]?$MARKER", RegexOption.IGNORE_CASE)
+    /** A sentence end: the punctuation must be followed by a space, so "1,200.00" is not split. */
+    val SENTENCE_END = Regex("(?<=[.!?;])\\s+")
+    /** Phrases whose digits are not figures. */
+    val IGNORED = Regex("2-step|2sv|two-step", RegexOption.IGNORE_CASE)
+    /** A figure written as a word can't be checked against the facts, so any number word is
+     *  rejected outright (after [IGNORED] is stripped, so "two-step verification" still passes).
+     *  A rejection only means the template is used instead. */
+    val NUMBER_WORD = Regex(
+        "\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|" +
+            "sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|" +
+            "hundreds?|thousands?|millions?|dozens?|half|double|twice|triple|percent)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    val MONTH_NAMES = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
+
+    fun hasEmail(s: String) = EMAIL.containsMatchIn(s)
+
+    /** Phrases whose digits are not figures ("2-step") are blanked first. */
+    fun stripIgnored(s: String) = IGNORED.replace(s, " ")
+
+    fun hasNumberWord(s: String) = NUMBER_WORD.containsMatchIn(stripIgnored(s))
+
+    fun promisesNow(s: String) = NOW.containsMatchIn(s)
+
+    fun saysPerYear(s: String) = PER_YEAR.containsMatchIn(s)
+
+    /** Whether [s] names any currency but [own]. */
+    fun foreignCurrency(s: String, own: Currency) = CURRENCY.findAll(s).any { currencyOf(it.value) != own }
+
+    fun currencyOf(marker: String): Currency? = when (marker.lowercase()) {
+        "\u20ac", "eur", "euro", "euros" -> Currency.EUR
+        "$", "usd", "dollar", "dollars" -> Currency.USD
+        "\u00a3", "gbp", "pound", "pounds" -> Currency.GBP
+        else -> null
+    }
+
+    /**
+     * [date] as a model would write it (`2026-10-15`, `15 October 2026`, `October 15, 2026`,
+     * `15th October`, `October 2026`, `the 15th`, or the bare year), so those mentions can be
+     * blanked before the digits are checked. Only a recognisable date form is excused: a bare
+     * day or month number is not, because "3 seats" beside a count of 5 is a hallucination even
+     * when the date falls on the 3rd. Matches nothing when there is no date.
+     */
+    fun dateMentions(date: LocalDate?): Regex {
+        if (date == null) return Regex("(?!)")
+        val day = date.dayOfMonth
+        val ordinal = "$day(?:st|nd|rd|th)?"
+        val month = MONTH_NAMES[date.monthValue - 1]
+        val year = date.year
+        val forms = listOf(
+            "$year-%02d-%02d".format(date.monthValue, day),
+            "$ordinal(?: of)? $month,? $year",
+            "$month $ordinal,? $year",
+            "$ordinal(?: of)? $month",
+            "$month $ordinal",
+            "$month,? $year",
+            "the $day(?:st|nd|rd|th)",
+            "$day(?:st|nd|rd|th)",
+            "$year",
+        )
+        return Regex("\\b(?:" + forms.joinToString("|") + ")\\b", RegexOption.IGNORE_CASE)
+    }
+
+    /** A token matches if any reasonable reading of its separators gives an allowed value. */
+    infix fun String.matchesAny(allowed: Set<BigDecimal>): Boolean {
+        val compact = replace(" ", "").replace("\u00A0", "")
+        val readings = listOfNotNull(
+            compact.replace(",", "").toBigDecimalOrNull(),                  // 1,200.00
+            compact.replace(".", "").replace(",", ".").toBigDecimalOrNull(), // 1.200,00
+        )
+        return readings.any { r -> allowed.any { it.compareTo(r) == 0 } }
+    }
+}

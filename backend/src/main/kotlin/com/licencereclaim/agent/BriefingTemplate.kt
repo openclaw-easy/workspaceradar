@@ -1,0 +1,122 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.mail.OutgoingEmail
+import com.licencereclaim.money.MoneyText
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.savings.SavingsLabels
+import java.util.UUID
+
+data class BriefingText(val headline: String, val leads: Map<BriefingPart, String>)
+
+/** The briefing without a model: always correct, used when AI is off, fails or is rejected (spec §3.1). */
+object BriefingTemplate {
+    const val CLEAN_HEADLINE = "Nothing needs your attention"
+
+    fun write(f: BriefingFacts): BriefingText {
+        val parts = f.parts()
+        if (parts.isEmpty()) return BriefingText(CLEAN_HEADLINE, emptyMap())
+        val headline = when {
+            !f.idle.empty && f.idle.monthlyMinor != null ->
+                "${money(f.idle.monthlyMinor, f)} a month on ${seats(f.idle.count)} nobody has used in ${f.thresholdDays} days"
+            !f.idle.empty -> "${seats(f.idle.count)} nobody has used in ${f.thresholdDays} days"
+            f.proposals.isNotEmpty() -> "${f.proposals.size} ${if (f.proposals.size == 1) "thing" else "things"} to decide"
+            else -> "What changed on ${f.primaryDomain}"
+        }
+        return BriefingText(headline, parts.associateWith { lead(it, f) })
+    }
+
+    fun lead(part: BriefingPart, f: BriefingFacts): String = when (part) {
+        BriefingPart.NUMBER -> {
+            val ignored = if (f.idleIgnored > 0) ", ${f.idleIgnored} of them you've asked me to ignore" else ""
+            val base = "You're paying " + (f.idle.monthlyMinor?.let { "${money(it, f)} a month" } ?: "for ${seats(f.idle.count)}") +
+                (if (f.idle.monthlyMinor != null) " for ${seats(f.idle.count)}" else "") + " with no activity in ${f.thresholdDays} days$ignored."
+            val unpriced = if (f.idle.unpricedCount > 0) " ${f.idle.unpricedCount} of them ${if (f.idle.unpricedCount == 1) "holds" else "hold"} a licence we could not price." else ""
+            "$base$unpriced ${qualifier(f)}"
+        }
+        BriefingPart.CHANGES -> {
+            val c = f.changes
+            val bits = listOfNotNull(
+                c.becameDormant.count.takeIf { it > 0 }?.let { "${seats(it)} became inactive" },
+                c.returnedToActivity.takeIf { it > 0 }?.let { "${seats(it)} returned to activity" },
+                c.released.count.takeIf { it > 0 }?.let { "${licences(it)} released" },
+                c.newUsers.takeIf { it > 0 }?.let { "$it new ${if (it == 1) "user" else "users"}" },
+                c.usersGone.takeIf { it > 0 }?.let { "$it ${if (it == 1) "user" else "users"} gone" },
+                c.newAdminRoles.takeIf { it > 0 }?.let { "$it new admin ${if (it == 1) "role" else "roles"}" },
+                c.newOutsideForwarding.takeIf { it > 0 }?.let { "$it ${if (it == 1) "account" else "accounts"} started forwarding mail outside the domain" },
+            )
+            "Since " + (f.previousScanOn?.let { "the scan on ${it.format(SavingsLabels.longDate)}" } ?: "last time") + ": " + bits.joinToString(", ") + "."
+        }
+        BriefingPart.PROPOSE -> "${f.proposals.size} ${if (f.proposals.size == 1) "proposal" else "proposals"} for you to decide. Nothing happens until you approve it."
+        BriefingPart.WATCH -> {
+            val w = f.watch
+            val bits = listOfNotNull(
+                w.atRiskBeforeRenewal.count.takeIf { it > 0 }?.let { "${seats(it)} likely unused by renewal" },
+                w.neverUsedInGrace.takeIf { it > 0 }?.let { "${licences(it)} never used" },
+                w.withoutTwoSv.takeIf { it > 0 }?.let { "$it ${if (it == 1) "account" else "accounts"} without 2-step verification" },
+                w.adminRoles.takeIf { it > 0 }?.let { "$it admin ${if (it == 1) "role" else "roles"}" },
+            )
+            "Worth watching: " + bits.joinToString(", ") + (w.daysToRenewal?.let { ". Renewal in $it days" } ?: "") + "."
+        }
+    }
+
+    /** The dashboard's realisability wording, from the same labels (CLAUDE.md Risk 1). */
+    fun qualifier(f: BriefingFacts): String = when (f.planType) {
+        PlanType.FLEXIBLE -> "On the Flexible plan that saving starts the cycle after the licences are released."
+        PlanType.ANNUAL_COMMITMENT -> "On an annual plan the saving applies at renewal" + (f.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: "") + "; releasing earlier frees the seats for new hires."
+        PlanType.UNKNOWN -> "If you're on the Flexible plan the saving starts next cycle; on an annual plan, at renewal. Declare your plan in Settings to see which."
+    }
+
+    private fun money(minor: Long, f: BriefingFacts) = "${MoneyText.grouped(minor)} ${f.currency}"
+    private fun seats(n: Int) = "$n ${if (n == 1) "seat" else "seats"}"
+    private fun licences(n: Int) = "$n ${if (n == 1) "licence" else "licences"}"
+}
+
+/** The briefing as an email. Pure. */
+object BriefingEmail {
+    data class Links(val home: String, val proposal: (UUID) -> String, val unsubscribe: String, val settings: String)
+
+    fun render(f: BriefingFacts, text: BriefingText, labels: Map<UUID, String>, links: Links, agentName: String, recipient: String): OutgoingEmail {
+        val lines = mutableListOf<Pair<String, String?>>() // paragraph text, optional link
+        lines += text.headline to null
+        for (part in f.parts()) {
+            lines += (text.leads[part] ?: BriefingTemplate.lead(part, f)) to null
+            if (part == BriefingPart.PROPOSE) {
+                for (p in f.proposals) {
+                    val label = labels[p.id]?.let { "$it: " } ?: ""
+                    val figure = p.monthlyMinor?.let { " (${MoneyText.grouped(it)} ${f.currency} a month${if (p.realisable == Realisable.AT_RENEWAL) ", at renewal" else ""})" } ?: ""
+                    lines += "• $label${p.description}$figure" to links.proposal(p.id)
+                }
+            }
+        }
+        if (f.figureEstimated) lines += "The figures are estimated, in whole or in part, from Google's published list price. ${SavingsLabels.listPriceNote(f.planType)}" to null
+        val why = if (f.sample) {
+            "This is the one sample briefing $agentName sends after a first scan of ${f.primaryDomain}. To get it every week, switch it on in Settings."
+        } else {
+            "You're getting this because the weekly briefing is on for ${f.primaryDomain}."
+        }
+        val promise = "$agentName changes nothing without your approval, and every change is logged."
+        val body = buildString {
+            lines.forEach { (t, l) -> append(t).append("\n"); if (l != null) append("  Review in the app: $l\n"); append("\n") }
+            append("Open the app: ${links.home}\n\n$why\n$promise\nSettings: ${links.settings}\nStop these emails: ${links.unsubscribe}\n")
+        }
+        val html = buildString {
+            append("<!DOCTYPE html><html lang=\"en-GB\"><body style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1a1a1a;line-height:1.5\">")
+            lines.forEachIndexed { i, (t, l) ->
+                if (i == 0) append("<h2 style=\"font-size:18px\">${esc(t)}</h2>")
+                else append("<p>${esc(t)}${if (l != null) " <a href=\"${esc(l)}\">Review in the app</a>" else ""}</p>")
+            }
+            append("<p><a href=\"${esc(links.home)}\">Open the app</a></p><hr style=\"border:0;border-top:1px solid #ddd\"/>")
+            append("<p style=\"font-size:12px;color:#666\">${esc(why)}<br/>${esc(promise)}<br/><a href=\"${esc(links.settings)}\" style=\"color:#666\">Settings</a> · <a href=\"${esc(links.unsubscribe)}\" style=\"color:#666\">Stop these emails</a></p></body></html>")
+        }
+        return OutgoingEmail(
+            to = recipient,
+            subject = subject(f, text.headline),
+            text = body, html = html,
+            headers = mapOf("List-Unsubscribe" to "<${links.unsubscribe}>", "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click"),
+        )
+    }
+
+    fun subject(f: BriefingFacts, headline: String) = (if (f.sample) "A first look at " else "Your weekly briefing for ") + f.primaryDomain + ": " + headline
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}

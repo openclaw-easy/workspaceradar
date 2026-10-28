@@ -1,0 +1,62 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.insight.RejectReason
+import com.licencereclaim.insight.TextChecks
+import com.licencereclaim.insight.TextChecks.matchesAny
+import java.math.BigDecimal
+
+/**
+ * Checks model-written briefing text against its facts (spec §3.1, §7). Any rejection means the
+ * template goes out. Pure. Amounts are compared in major units, built from the facts' integer
+ * amounts with [BigDecimal.valueOf] and a scale of two, never through floating point.
+ */
+object BriefingValidator {
+    const val HEADLINE_MAX = 120
+    const val LEAD_MAX = 320
+
+    fun validate(f: BriefingFacts, t: BriefingText): RejectReason? {
+        val parts = f.parts().toSet()
+        if (t.leads.keys != parts) return if (t.leads.keys.any { it !in parts }) RejectReason.UNKNOWN_ID else RejectReason.MISSING_ID
+        if (t.headline.length > HEADLINE_MAX || t.leads.values.any { it.length > LEAD_MAX }) return RejectReason.TOO_LONG
+        val all = listOf(t.headline) + t.leads.values
+        if (all.any { TextChecks.hasEmail(it) }) return RejectReason.EMAIL
+        if (all.any { TextChecks.hasNumberWord(it) }) return RejectReason.UNKNOWN_NUMBER
+        if (all.any { TextChecks.foreignCurrency(it, f.currency) }) return RejectReason.WRONG_CURRENCY
+        val allowed = allowedNumbers(f)
+        // The dates the briefing may speak of: the renewal, and the scans it compares.
+        // One pass, so a full date is blanked whole before a bare year inside it can be taken alone.
+        val dates = Regex(listOf(f.renewalDate, f.scanOn, f.previousScanOn).joinToString("|") { TextChecks.dateMentions(it).pattern }, RegexOption.IGNORE_CASE)
+        for (s in all) {
+            val checked = dates.replace(s, " ")
+            if (!TextChecks.NUMBER.findAll(TextChecks.stripIgnored(checked)).all { it.value matchesAny allowed }) return RejectReason.UNKNOWN_NUMBER
+            if (TextChecks.saysPerYear(s)) return RejectReason.NOT_MONTHLY
+            if (f.realisableAtRenewalOnly && TextChecks.promisesNow(s)) return RejectReason.PROMISES_NOW
+        }
+        if (f.idle.unpricedCount > 0) {
+            val lead = t.leads[BriefingPart.NUMBER] ?: return RejectReason.UNPRICED_NOT_SAID
+            val unpriced = setOf(BigDecimal.valueOf(f.idle.unpricedCount.toLong()))
+            val checked = dates.replace(lead, " ")
+            if (TextChecks.NUMBER.findAll(TextChecks.stripIgnored(checked)).none { it.value matchesAny unpriced }) return RejectReason.UNPRICED_NOT_SAID
+        }
+        return null
+    }
+
+    /** Every count, amount, day count and threshold the facts hold: nothing else may be written as a figure. */
+    private fun allowedNumbers(f: BriefingFacts): Set<BigDecimal> {
+        val counts = mutableListOf<Long>()
+        val amounts = mutableListOf<Long?>()
+        fun add(a: BriefingAmount) { counts += a.count.toLong(); counts += a.unpricedCount.toLong(); amounts += a.monthlyMinor }
+        add(f.idle)
+        add(f.changes.becameDormant); add(f.changes.released); add(f.watch.atRiskBeforeRenewal)
+        counts += listOf(
+            f.idleIgnored, f.thresholdDays, f.proposals.size, f.changes.returnedToActivity, f.changes.newUsers,
+            f.changes.usersGone, f.changes.newAdminRoles, f.changes.newOutsideForwarding,
+            f.watch.neverUsedInGrace, f.watch.withoutTwoSv, f.watch.adminRoles,
+        ).map { it.toLong() }
+        f.watch.daysToRenewal?.let { counts += it }
+        f.proposals.forEach { p -> amounts += p.monthlyMinor; p.daysInactive?.let { counts += it.toLong() } }
+        amounts += f.realisableNowMinor
+        amounts += f.realisableAtRenewalMinor
+        return counts.map { BigDecimal.valueOf(it) }.toSet() + amounts.filterNotNull().map { BigDecimal.valueOf(it, 2) }
+    }
+}

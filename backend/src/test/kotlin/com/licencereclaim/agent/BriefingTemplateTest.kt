@@ -1,0 +1,86 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.savings.PlanType
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+
+class BriefingTemplateTest {
+    private val renewal = LocalDate.of(2027, 3, 1)
+
+    private fun cases() = listOf(
+        "empty" to BriefingFixtures.empty(),
+        "unpriced only" to BriefingFixtures.unpricedOnly(),
+        "ignored" to BriefingFixtures.withIgnored(3),
+    ) + PlanType.entries.flatMap { plan ->
+        listOf(
+            "priced $plan with renewal" to BriefingFixtures.priced(plan, renewal),
+            "priced $plan without renewal" to BriefingFixtures.priced(plan, null),
+            "everything $plan with renewal" to BriefingFixtures.everything(plan, renewal),
+            "everything $plan without renewal" to BriefingFixtures.everything(plan, null),
+        )
+    }
+
+    @Test
+    fun `the template's own words always pass the validator`() {
+        for ((name, facts) in cases()) {
+            assertThat(BriefingValidator.validate(facts, BriefingTemplate.write(facts))).describedAs(name).isNull()
+        }
+    }
+
+    @Test
+    fun `a clean tenant gets the clean headline and no parts`() {
+        val text = BriefingTemplate.write(BriefingFixtures.empty())
+        assertThat(text.headline).isEqualTo(BriefingTemplate.CLEAN_HEADLINE)
+        assertThat(text.leads).isEmpty()
+    }
+
+    @Test
+    fun `the headline is the priced idle figure`() {
+        assertThat(BriefingTemplate.write(BriefingFixtures.priced()).headline)
+            .isEqualTo("916.90 EUR a month on 60 seats nobody has used in 90 days")
+    }
+
+    @Test
+    fun `an unpriced tenant is told how many seats could not be priced`() {
+        val lead = BriefingTemplate.write(BriefingFixtures.unpricedOnly()).leads.getValue(BriefingPart.NUMBER)
+        assertThat(lead).contains("You're paying for 3 seats").contains("3 of them hold a licence we could not price.")
+    }
+
+    @Test
+    fun `ignored seats are named in the number lead, singular and plural`() {
+        fun lead(n: Int) = BriefingTemplate.write(BriefingFixtures.withIgnored(n)).leads.getValue(BriefingPart.NUMBER)
+        assertThat(lead(3)).contains("with no activity in 90 days, 3 of them you've asked me to ignore.")
+        assertThat(lead(1)).contains("1 of them you've asked me to ignore")
+        assertThat(lead(0)).doesNotContain("ignore")
+    }
+
+    @Test
+    fun `the annual qualifier gives the renewal date and promises nothing now`() {
+        val q = BriefingTemplate.qualifier(BriefingFixtures.priced(PlanType.ANNUAL_COMMITMENT, renewal))
+        assertThat(q).contains("1 March 2027")
+        assertThat(com.licencereclaim.insight.TextChecks.promisesNow(q)).isFalse()
+        assertThat(BriefingTemplate.qualifier(BriefingFixtures.priced(PlanType.ANNUAL_COMMITMENT, null))).doesNotContain(" on 1 ")
+    }
+
+    @Test
+    fun `an unknown plan is told to declare it`() {
+        assertThat(BriefingTemplate.qualifier(BriefingFixtures.priced(PlanType.UNKNOWN))).contains("Declare your plan in Settings")
+    }
+
+    @Test
+    fun `no user-visible wording uses a double hyphen`() {
+        for ((name, facts) in cases()) {
+            val t = BriefingTemplate.write(facts)
+            assertThat((listOf(t.headline) + t.leads.values).joinToString(" ")).describedAs(name).doesNotContain("--")
+        }
+    }
+
+    @Test
+    fun `the changes lead dates the comparison and the watch lead counts down`() {
+        val t = BriefingTemplate.write(BriefingFixtures.everything())
+        assertThat(t.leads.getValue(BriefingPart.CHANGES)).startsWith("Since the scan on 14 October 2026: 2 seats became inactive")
+        assertThat(t.leads.getValue(BriefingPart.WATCH)).endsWith("Renewal in 40 days.")
+        assertThat(t.leads.getValue(BriefingPart.PROPOSE)).isEqualTo("2 proposals for you to decide. Nothing happens until you approve it.")
+    }
+}

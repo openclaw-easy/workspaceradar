@@ -13,7 +13,6 @@ import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsSummary
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -116,27 +115,30 @@ class BriefingFactsBuilderTest {
 
     @Test
     fun `an empty tenant has no parts`() {
-        val facts = BriefingFactsBuilder.build(inputs(summary = summary(null), renewal = null))
+        val facts = BriefingFactsBuilder.build(inputs(summary = summary(null).copy(dormantSeatCount = 0, unpricedDormantSeatCount = 0), renewal = null))
         assertThat(facts.parts()).isEmpty()
         assertThat(facts.idle).isEqualTo(BriefingAmount.NONE)
         assertThat(facts.figureEstimated).isFalse()
     }
 
     @Test
-    fun `only open findings count, and only the idle pair is summed`() {
+    fun `watch counts only open findings`() {
         val facts = BriefingFactsBuilder.build(inputs(findings = listOf(
-            finding(FindingKind.DORMANT_SEAT, 1000),
-            finding(FindingKind.DORMANT_SEAT, 5000, state = AdminState.IGNORED),
             finding(FindingKind.NEVER_USED_LICENCE, 700),
+            finding(FindingKind.NEVER_USED_LICENCE, 700, state = AdminState.IGNORED),
+            finding(FindingKind.NO_2SV, state = AdminState.SNOOZED),
         )))
-        assertThat(facts.idle).isEqualTo(BriefingAmount(1, 1000, 0, true))
         assertThat(facts.watch.neverUsedInGrace).isEqualTo(1)
+        assertThat(facts.watch.withoutTwoSv).isEqualTo(0)
     }
 
     @Test
     fun `proposals are priced first, then oldest, and capped at five`() {
         val priced = (1..6).map { proposal(ProposalKind.RELEASE_LICENCE, 100L * it, createdAt = t0.plusSeconds(it.toLong())) }
         val unpriced = proposal(ProposalKind.SUSPEND_USER, null)
+        val tieOld = proposal(ProposalKind.RELEASE_LICENCE, 50, createdAt = t0.minusSeconds(10))
+        val tieNew = proposal(ProposalKind.RELEASE_LICENCE, 50, createdAt = t0.plusSeconds(10))
+        assertThat(BriefingFactsBuilder.build(inputs(proposals = listOf(tieNew, tieOld))).proposals.map { it.id }).containsExactly(tieOld.id, tieNew.id)
         val facts = BriefingFactsBuilder.build(inputs(proposals = priced + unpriced))
         assertThat(facts.proposals).hasSize(5)
         assertThat(facts.proposals.map { it.monthlyMinor }).containsExactly(600L, 500L, 400L, 300L, 200L)
@@ -150,23 +152,59 @@ class BriefingFactsBuilderTest {
         val release = facts.proposals.first { it.kind == ProposalKind.RELEASE_LICENCE }
         assertThat(release.daysInactive).isEqualTo(94)
         assertThat(release.skuName).isEqualTo("Business Standard")
-        assertThat(release.description).isEqualTo("Release a Business Standard on a seat with no activity for 94 days")
+        assertThat(release.description).isEqualTo("Release a Business Standard licence on a seat with no activity for 94 days")
         facts.proposals.forEach { assertThat(it.description).doesNotContain("@").doesNotContain("--") }
         assertThat(BriefingFactsBuilder.describe(ProposalKind.REVIEW, null, null)).isEqualTo("Review in the Admin console")
     }
 
     @Test
-    fun `allowed numbers hold the figures the text may quote`() {
-        val allowed = full().allowedNumbers()
-        assertThat(allowed).contains(BigDecimal("13.80"), BigDecimal(2), BigDecimal(1), BigDecimal(40), BigDecimal(94), BigDecimal(60))
+    fun `a threshold change hides the dormancy transitions but keeps releases and the previous scan`() {
+        val facts = full(change(thresholdChanged = true))
+        assertThat(facts.previousScanOn).isEqualTo(LocalDate.of(2026, 10, 14))
+        assertThat(facts.changes.becameDormant.empty).isTrue()
+        assertThat(facts.changes.returnedToActivity).isEqualTo(0)
+        assertThat(facts.changes.released).isEqualTo(BriefingAmount(1, 1500, 0, false))
     }
 
     @Test
-    fun `a threshold change hides the dormancy transitions and the previous scan`() {
-        val facts = full(change(thresholdChanged = true))
-        assertThat(facts.previousScanOn).isNull()
-        assertThat(facts.changes.becameDormant).isEqualTo(BriefingAmount.NONE)
-        assertThat(facts.changes.released).isEqualTo(BriefingAmount.NONE)
+    fun `idle follows the savings summary, and ignored idle findings are counted apart`() {
+        val ignored = finding(FindingKind.DORMANT_SEAT, 900, state = AdminState.IGNORED)
+        val snoozed = finding(FindingKind.SUSPENDED_STILL_LICENSED, 400, state = AdminState.SNOOZED)
+        val open = finding(FindingKind.DORMANT_SEAT, 1380)
+        val noise = finding(FindingKind.NEVER_USED_LICENCE, 700, state = AdminState.IGNORED)
+        val facts = BriefingFactsBuilder.build(inputs(findings = listOf(ignored, snoozed, open, noise)))
+        assertThat(facts.idleIgnored).isEqualTo(2)
+        assertThat(facts.idle).isEqualTo(BriefingAmount(2, 1380, 1, true))
+    }
+
+    @Test
+    fun `idle falls back to the renewal figure when nothing is realisable now`() {
+        val s = summary(null).copy(realisableAtRenewal = Money(2000, Currency.EUR), dormantSeatCount = 3, unpricedDormantSeatCount = 0)
+        assertThat(BriefingFactsBuilder.build(inputs(summary = s)).idle).isEqualTo(BriefingAmount(3, 2000, 0, false))
+    }
+
+    @Test
+    fun `a seat with several unpriced lines counts once`() {
+        val c = change().let {
+            it.copy(to = it.to.copy(costBySeatSku = mapOf(
+                (seatA to "std") to LineCost(null, PriceProvenance.UNPRICED),
+                (seatA to "addon") to LineCost(null, PriceProvenance.UNPRICED),
+            )))
+        }
+        assertThat(full(c).changes.becameDormant).isEqualTo(BriefingAmount(1, null, 1, false))
+    }
+
+    @Test
+    fun `renewal today is a countdown of zero`() {
+        assertThat(BriefingFactsBuilder.build(inputs(renewal = today)).watch.daysToRenewal).isEqualTo(0L)
+    }
+
+    @Test
+    fun `an unknown sku name is not leaked as a raw id`() {
+        val p = proposal(ProposalKind.RELEASE_LICENCE, 100, sku = "1010020027")
+        val facts = BriefingFactsBuilder.build(inputs(proposals = listOf(p)))
+        assertThat(facts.proposals.single().skuName).isNull()
+        assertThat(facts.proposals.single().description).isEqualTo("Release a licence")
     }
 
     @Test

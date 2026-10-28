@@ -63,7 +63,10 @@ data class BriefingFacts(
     val scanOn: LocalDate,
     val previousScanOn: LocalDate?,
     val thresholdDays: Int,
+    /** The dashboard's idle figure, read from the savings summary so the two can never disagree. */
     val idle: BriefingAmount,
+    /** Idle findings the admin snoozed or ignored: part of [idle] (the dashboard counts them), not of what we nag about. */
+    val idleIgnored: Int,
     val realisableNowMinor: Long?,
     val realisableAtRenewalMinor: Long?,
     val figureEstimated: Boolean,
@@ -79,18 +82,6 @@ data class BriefingFacts(
         if (!changes.empty) add(BriefingPart.CHANGES)
         if (proposals.isNotEmpty()) add(BriefingPart.PROPOSE)
         if (!watch.empty) add(BriefingPart.WATCH)
-    }
-
-    /** Every number the text may contain: counts, days, money in major units, the threshold. */
-    fun allowedNumbers(): Set<Decimal> = buildSet {
-        fun money(minor: Long?) = minor?.let { add(decimalOf(it, 2)) }
-        fun count(n: Int?) = n?.let { add(decimalOf(it.toLong())) }
-        count(idle.count); money(idle.monthlyMinor); count(idle.unpricedCount); money(realisableNowMinor); money(realisableAtRenewalMinor)
-        count(thresholdDays)
-        with(changes) { count(becameDormant.count); money(becameDormant.monthlyMinor); count(returnedToActivity); count(released.count); money(released.monthlyMinor); count(newUsers); count(usersGone); count(newAdminRoles); count(newOutsideForwarding) }
-        proposals.forEach { money(it.monthlyMinor); count(it.daysInactive) }
-        count(proposals.size)
-        with(watch) { count(atRiskBeforeRenewal.count); money(atRiskBeforeRenewal.monthlyMinor); count(neverUsedInGrace); count(withoutTwoSv); count(adminRoles); daysToRenewal?.let { add(decimalOf(it)) } }
     }
 }
 
@@ -118,16 +109,20 @@ object BriefingFactsBuilder {
 
     fun build(i: BriefingInputs): BriefingFacts {
         val open = i.openFindings.filter { it.adminState == AdminState.OPEN }
-        val idleFindings = open.filter { it.kind in FindingKind.IDLE_KINDS }
+        val idleIgnored = i.openFindings.count { it.kind in FindingKind.IDLE_KINDS && it.adminState != AdminState.OPEN }
         val listPrice = i.summary.byProvenance[PriceProvenance.LIST_PRICE_ESTIMATE]
-        val change = i.latestChange?.takeIf { !it.thresholdChanged }
-        val dormantLines = change?.let { c -> c.to.costBySeatSku.filterKeys { (seat, _) -> seat in c.becameDormant.toSet() }.values }.orEmpty()
+        val change = i.latestChange
+        // A changed threshold makes the two scans' verdicts incomparable: no dormancy transitions. Releases still stand.
+        val transitions = change?.takeIf { !it.thresholdChanged }
+        val dormantSeats = transitions?.becameDormant?.toSet().orEmpty()
+        val dormantLines = transitions?.to?.costBySeatSku.orEmpty().filterKeys { (seat, _) -> seat in dormantSeats }
+        val unpricedDormantSeats = dormantLines.filterValues { it.monthlyMinor == null }.keys.map { it.first }.toSet().size
         val proposals = i.openProposals
             .sortedWith(compareByDescending<Proposal> { it.monthlyMinor ?: -1L }.thenBy { it.createdAt })
             .take(MAX_PROPOSALS)
             .map { p ->
                 val days = (i.openFindings.firstOrNull { it.id in p.findingIds }?.details?.get("daysInactive") as? Number)?.toInt()
-                val sku = p.skuId?.let { i.skuNames[it] ?: it }
+                val sku = p.skuId?.let { i.skuNames[it] }
                 BriefingProposal(p.id, p.kind, sku, p.monthlyMinor, p.realisable, days, describe(p.kind, sku, days))
             }
         return BriefingFacts(
@@ -138,22 +133,28 @@ object BriefingFactsBuilder {
             scanOn = i.scanStartedAt.atZone(i.zone).toLocalDate(),
             previousScanOn = change?.from?.startedAt?.atZone(i.zone)?.toLocalDate(),
             thresholdDays = i.thresholdDays,
-            idle = amount(idleFindings),
+            idle = BriefingAmount(
+                count = i.summary.dormantSeatCount,
+                monthlyMinor = (i.summary.realisableNow ?: i.summary.realisableAtRenewal)?.minorUnits,
+                unpricedCount = i.summary.unpricedDormantSeatCount,
+                estimated = (listPrice?.minorUnits ?: 0) > 0,
+            ),
+            idleIgnored = idleIgnored,
             realisableNowMinor = i.summary.realisableNow?.minorUnits,
             realisableAtRenewalMinor = i.summary.realisableAtRenewal?.minorUnits,
             figureEstimated = listPrice != null && listPrice.minorUnits > 0,
             changes = BriefingChanges(
                 becameDormant = BriefingAmount(
-                    change?.becameDormant?.size ?: 0,
-                    dormantLines.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
-                    dormantLines.count { it.monthlyMinor == null },
-                    dormantLines.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
+                    dormantSeats.size,
+                    dormantLines.values.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
+                    unpricedDormantSeats,
+                    dormantLines.values.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 ),
-                returnedToActivity = change?.returnedToActivity?.size ?: 0,
+                returnedToActivity = transitions?.returnedToActivity?.size ?: 0,
                 released = BriefingAmount(
                     change?.released?.size ?: 0,
                     change?.released?.mapNotNull { it.monthlyMinor }?.takeIf { it.isNotEmpty() }?.sum(),
-                    change?.released?.count { it.monthlyMinor == null } ?: 0,
+                    change?.released?.filter { it.monthlyMinor == null }?.map { it.seatId }?.toSet()?.size ?: 0,
                     change?.released?.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE } ?: false,
                 ),
                 newUsers = i.createdThisScan.count { it.kind == FindingKind.NEW_USER },
@@ -182,10 +183,10 @@ object BriefingFactsBuilder {
 
     /** "1 Business Standard seat, no activity for 94 days": never an address. */
     fun describe(kind: ProposalKind, skuName: String?, days: Int?): String = when (kind) {
-        ProposalKind.RELEASE_LICENCE -> "Release a ${skuName ?: "licence"}" + (days?.let { " on a seat with no activity for $it days" } ?: "")
+        ProposalKind.RELEASE_LICENCE -> "Release a ${skuName?.let { "$it licence" } ?: "licence"}" + (days?.let { " on a seat with no activity for $it days" } ?: "")
         ProposalKind.SUSPEND_USER -> "Suspend an account" + (days?.let { " with no activity for $it days" } ?: "")
         ProposalKind.UNSUSPEND_USER -> "Unsuspend an account"
-        ProposalKind.REASSIGN_LICENCE -> "Re-assign a ${skuName ?: "licence"}"
+        ProposalKind.REASSIGN_LICENCE -> "Re-assign a ${skuName?.let { "$it licence" } ?: "licence"}"
         ProposalKind.REVIEW -> "Review in the Admin console"
     }
 }

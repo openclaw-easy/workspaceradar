@@ -11,16 +11,18 @@ import com.fasterxml.jackson.module.kotlin.readValue
 /** The model's reply, reduced to what the brief needs. Keeps the SDK out of everything else. */
 data class ModelReply(val stopReason: String?, val toolInputJson: String?)
 
-fun interface BriefModelClient { fun complete(system: String, user: String): ModelReply }
+/** One forced tool call. [toolSchemaJson] is the JSON of the tool's `properties`; every top-level key is required. */
+fun interface BriefModelClient { fun reply(system: String, user: String, toolName: String, toolSchemaJson: String): ModelReply }
 
 class BriefWriteException(message: String) : RuntimeException(message)
 
 /** Writes the brief's wording with Claude on Bedrock. Anything unexpected throws; BriefService falls back. */
 class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter, AutoCloseable {
     private val mapper = ObjectMapper().findAndRegisterModules()
+    private val schemaJson = mapper.writeValueAsString(BriefPrompt.TOOL_SCHEMA)
 
     override fun write(facts: BriefFacts): BriefText {
-        val reply = model.complete(BriefPrompt.SYSTEM, BriefPrompt.userMessage(facts))
+        val reply = model.reply(BriefPrompt.SYSTEM, BriefPrompt.userMessage(facts), BriefPrompt.TOOL_NAME, schemaJson)
         if (reply.stopReason != "tool_use" || reply.toolInputJson == null) throw BriefWriteException("no tool call: ${reply.stopReason}")
         return try {
             mapper.readValue<BriefText>(reply.toolInputJson)
@@ -37,15 +39,16 @@ class BedrockBriefWriter(private val model: BriefModelClient) : BriefWriter, Aut
 class AnthropicBriefModelClient(private val client: AnthropicClient, private val model: String) : BriefModelClient, AutoCloseable {
     private val mapper = ObjectMapper()
 
-    override fun complete(system: String, user: String): ModelReply {
+    override fun reply(system: String, user: String, toolName: String, toolSchemaJson: String): ModelReply {
+        val schema: Map<String, Any> = mapper.readValue(toolSchemaJson)
         val properties = Tool.InputSchema.Properties.builder().apply {
-            BriefPrompt.TOOL_SCHEMA.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
+            schema.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
         }.build()
         val tool = Tool.builder()
-            .name(BriefPrompt.TOOL_NAME)
-            .description("Return the dashboard brief: a headline and one title and body per action id.")
+            .name(toolName)
+            .description("Return the written result for the facts, in the shape of this schema.")
             .inputSchema(
-                Tool.InputSchema.builder().properties(properties).required(listOf("headline", "actions"))
+                Tool.InputSchema.builder().properties(properties).required(schema.keys.toList())
                     .putAdditionalProperty("additionalProperties", JsonValue.from(false)).build(),
             )
             .build()
@@ -54,7 +57,7 @@ class AnthropicBriefModelClient(private val client: AnthropicClient, private val
             .maxTokens(2000L)
             .system(system)
             .addTool(tool)
-            .toolChoice(ToolChoiceTool.builder().name(BriefPrompt.TOOL_NAME).build())
+            .toolChoice(ToolChoiceTool.builder().name(toolName).build())
             .addUserMessage(user)
             .build()
         val message = client.messages().create(params)

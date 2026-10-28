@@ -87,7 +87,7 @@ class AnthropicBriefModelClientTest {
         ))
         val client = bedrockClient(backend(), Duration.ofSeconds(5))
         AnthropicBriefModelClient(client, "anthropic.claude-opus-5").use {
-            assertThat(it.complete("s", "u")).isEqualTo(ModelReply("refusal", null))
+            assertThat(it.reply("s", "u", BriefPrompt.TOOL_NAME, ObjectMapper().writeValueAsString(BriefPrompt.TOOL_SCHEMA))).isEqualTo(ModelReply("refusal", null))
         }
     }
 
@@ -126,7 +126,7 @@ class AnthropicBriefModelClientTest {
                 .withUserConfiguration(AiConfig::class.java)
                 .withBean(AiProperties::class.java, { props(Duration.ofSeconds(1)) })
                 .withPropertyValues(*settings)
-                .run { ctx -> assertThat(ctx).hasNotFailed().doesNotHaveBean(BriefWriter::class.java) }
+                .run { ctx -> assertThat(ctx).hasNotFailed().doesNotHaveBean(BriefWriter::class.java).doesNotHaveBean(com.licencereclaim.agent.BriefingWriter::class.java) }
         }
     }
 
@@ -139,6 +139,7 @@ class AnthropicBriefModelClientTest {
             .run { ctx ->
                 assertThat(ctx).hasNotFailed().hasSingleBean(BriefWriter::class.java)
                 assertThat(ctx.getBean(BriefWriter::class.java)).isInstanceOf(BedrockBriefWriter::class.java)
+                assertThat(ctx.getBean(com.licencereclaim.agent.BriefingWriter::class.java)).isInstanceOf(BedrockBriefingWriter::class.java)
             }
         assertThat(built).isEqualTo(1)
     }

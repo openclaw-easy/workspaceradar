@@ -4,6 +4,7 @@ import com.anthropic.backends.Backend
 import com.anthropic.bedrock.backends.BedrockMantleBackend
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.licencereclaim.agent.BriefingWriter
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
@@ -72,11 +73,14 @@ internal fun bedrockClient(backend: Backend, timeout: Duration): AnthropicClient
 
 /** The guards run before [backend] is ever built, so a wrong region never reaches AWS. A
  *  `global.` inference profile may route the request outside the EU (spec §3.1). */
-internal fun bedrockBriefWriter(props: AiProperties, env: Map<String, String>, backend: () -> Backend): BriefWriter {
+internal fun bedrockModelClient(props: AiProperties, env: Map<String, String>, backend: () -> Backend): AnthropicBriefModelClient {
     requireEuWest1(env)
     require(!props.model.startsWith("global.")) { "ai.model must not be a global. cross-region id (found ${props.model})" }
-    return BedrockBriefWriter(AnthropicBriefModelClient(bedrockClient(backend(), props.timeout), props.model))
+    return AnthropicBriefModelClient(bedrockClient(backend(), props.timeout), props.model)
 }
+
+internal fun bedrockBriefWriter(props: AiProperties, env: Map<String, String>, backend: () -> Backend): BriefWriter =
+    BedrockBriefWriter(bedrockModelClient(props, env, backend))
 
 /** Not proxied: its one bean method calls no other, and a CGLIB subclass would hide the Kotlin
  *  defaults below from Spring. */
@@ -94,5 +98,14 @@ class AiConfig(
      *  shutdown (inferred `close()`). */
     @Bean
     @ConditionalOnProperty(name = ["ai.enabled"], havingValue = "true")
-    fun briefWriter(props: AiProperties): BriefWriter = bedrockBriefWriter(props, env(), backend)
+    fun briefModelClient(props: AiProperties): AnthropicBriefModelClient = bedrockModelClient(props, env(), backend)
+
+    /** The writers share [briefModelClient], which Spring closes; they do not own it, so no destroy method. */
+    @Bean(destroyMethod = "")
+    @ConditionalOnProperty(name = ["ai.enabled"], havingValue = "true")
+    fun briefWriter(client: AnthropicBriefModelClient): BriefWriter = BedrockBriefWriter(client)
+
+    @Bean(destroyMethod = "")
+    @ConditionalOnProperty(name = ["ai.enabled"], havingValue = "true")
+    fun briefingWriter(client: AnthropicBriefModelClient): BriefingWriter = BedrockBriefingWriter(client)
 }

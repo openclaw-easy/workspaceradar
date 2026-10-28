@@ -13,19 +13,19 @@ class BedrockBriefWriterTest {
 
     @Test fun `a forced tool call is parsed into brief text`() {
         val json = """{"headline":"One security gap","actions":[{"id":"a1","title":"Protect admins","body":"2 admins lack 2-step verification."}]}"""
-        val text = BedrockBriefWriter { _, _ -> ModelReply("tool_use", json) }.write(facts)
+        val text = BedrockBriefWriter { _, _, _, _ -> ModelReply("tool_use", json) }.write(facts)
         assertThat(text.headline).isEqualTo("One security gap")
         assertThat(text.actions.single().id).isEqualTo("a1")
     }
 
     @Test fun `no tool call, a refusal, a cut-off answer or malformed input throws, so the service falls back`() {
         listOf(ModelReply("end_turn", null), ModelReply("refusal", null), ModelReply("max_tokens", "{"), ModelReply("tool_use", """{"headline":1}"""))
-            .forEach { reply -> assertThatThrownBy { BedrockBriefWriter { _, _ -> reply }.write(facts) }.describedAs(reply.toString()) }
+            .forEach { reply -> assertThatThrownBy { BedrockBriefWriter { _, _, _, _ -> reply }.write(facts) }.describedAs(reply.toString()) }
     }
 
     @Test fun `the user message is the facts as JSON and names the tool`() {
         var seenUser = ""
-        runCatching { BedrockBriefWriter { _, user -> seenUser = user; ModelReply("end_turn", null) }.write(facts) }
+        runCatching { BedrockBriefWriter { _, user, _, _ -> seenUser = user; ModelReply("end_turn", null) }.write(facts) }
         assertThat(seenUser).contains("\"ADMINS_WITHOUT_2SV\"").contains("\"display\":\"2\"")
         assertThat(BriefPrompt.SYSTEM).contains(BriefPrompt.TOOL_NAME)
     }
@@ -33,11 +33,11 @@ class BedrockBriefWriterTest {
     @Test fun `closing the writer closes a closeable model client, so Spring releases the HTTP client at shutdown`() {
         var closed = false
         val model = object : BriefModelClient, AutoCloseable {
-            override fun complete(system: String, user: String) = ModelReply("end_turn", null)
+            override fun reply(system: String, user: String, toolName: String, toolSchemaJson: String) = ModelReply("end_turn", null)
             override fun close() { closed = true }
         }
         BedrockBriefWriter(model).close()
         assertThat(closed).isTrue()
-        BedrockBriefWriter { _, _ -> ModelReply("end_turn", null) }.close() // not closeable: a no-op
+        BedrockBriefWriter { _, _, _, _ -> ModelReply("end_turn", null) }.close() // not closeable: a no-op
     }
 }

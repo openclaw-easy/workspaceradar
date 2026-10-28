@@ -196,7 +196,7 @@ class ArchitectureTest {
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
         val PURE_AGENT_FILES = setOf(
             "FindingProducers.kt", "ProposalRules.kt", "AgentModel.kt", "BriefingFacts.kt",
-            "BriefingTemplate.kt", "BriefingValidator.kt",
+            "BriefingTemplate.kt", "BriefingValidator.kt", "BriefingWriter.kt",
         )
         val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
         val PURE_INSIGHT_FILES = setOf(

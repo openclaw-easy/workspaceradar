@@ -104,6 +104,7 @@ class AgentApiTest : AgentTestBase() {
 
         assertThat(home["enabled"].asBoolean()).isTrue()
         assertThat(home["agentName"].asText()).isEqualTo("Radar")
+        assertThat(home["timeZone"].asText()).describedAs("the tenant's zone, for Home's routine times").isEqualTo("Europe/Berlin")
         assertThat(home["actionsEnabled"].asBoolean()).isFalse()
         assertThat(home["jobId"].asText()).isEqualTo(jobId.toString())
         assertThat(home["scanStatus"].asText()).isIn("COMPLETE", "PARTIAL")
@@ -194,6 +195,8 @@ class AgentApiTest : AgentTestBase() {
         val declined = allProposals(tenantId, "DECLINED").single()
         assertThat(declined["declineReason"].asText()).isEqualTo("still needed")
         assertThat(declined["state"].asText()).isEqualTo("DECLINED")
+        assertThat(declined["decidedBy"].asText()).describedAs("Activity says who decided").isEqualTo("admin@agent.test")
+        assertThat(before.first()["decidedBy"].isNull).isTrue()
         decide(tenantId, before[1]["id"].asText(), """{"decision":"DECLINE","reason":"${"x".repeat(201)}"}""").andExpect { status { isBadRequest() } }
         jdbc.sql("update agent_proposal set expires_at = now() - interval '1 minute' where id = ?").param(UUID.fromString(before[1]["id"].asText())).update()
         decide(tenantId, before[1]["id"].asText(), """{"decision":"DECLINE"}""").andExpect {
@@ -595,14 +598,24 @@ class AgentApiTest : AgentTestBase() {
         add("""{"kind":"IGNORE_KIND","value":"THIRD_PARTY_APP"}""").andExpect { status { isCreated() }; jsonPath("$.label") { value("THIRD_PARTY_APP") } }
         add("""{"kind":"IGNORE_OU","value":"/Contractors"}""").andExpect { status { isCreated() } }
         add("""{"kind":"IGNORE_OU","value":"/x","reason":"${"r".repeat(201)}"}""").andExpect { status { isBadRequest() } }
-        assertThat(getJson(tenantId, "$base/preferences").size()).isEqualTo(3)
+        // Settings' add form takes the address the admin knows; the rule is still kept by seat id.
+        val byAddress = jdbc.sql("select id, primary_email from seat where tenant_id = ? and primary_email like 'bs-dormant-5@%'")
+            .param(tenantId).query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }.single()
+        val viaEmail = json(
+            add("""{"kind":"IGNORE_SEAT","value":"  ${byAddress.second.uppercase()} "}""")
+                .andExpect { status { isCreated() } }.andReturn().response.contentAsString,
+        )
+        assertThat(viaEmail["value"].asText()).isEqualTo(byAddress.first.toString())
+        assertThat(viaEmail["label"].asText()).isEqualTo(byAddress.second)
+        add("""{"kind":"IGNORE_SEAT","value":"nobody@api-prefs.test"}""").andExpect { status { isBadRequest() }; jsonPath("$.error") { value("UNKNOWN_SEAT") } }
+        assertThat(getJson(tenantId, "$base/preferences").size()).isEqualTo(4)
 
         val id = created["id"].asText()
         val other = tenants.create("C-agent-api-prefs-o", "api-prefs-o.test").id
         mockMvc.delete("$base/preferences/$id") { admin(other) }.andExpect { status { isNotFound() } }
         mockMvc.delete("$base/preferences/$id") { admin(tenantId) }.andExpect { status { isNoContent() } }
         mockMvc.delete("$base/preferences/$id") { admin(tenantId) }.andExpect { status { isNotFound() } }
-        assertThat(getJson(tenantId, "$base/preferences").size()).isEqualTo(2)
+        assertThat(getJson(tenantId, "$base/preferences").size()).isEqualTo(3)
     }
 
     // ---- settings ----
@@ -632,6 +645,10 @@ class AgentApiTest : AgentTestBase() {
         mockMvc.get("$base/settings") { admin(tenant.id) }.andExpect {
             status { isOk() }
             jsonPath("$.namesInEmail") { value(true) }
+            jsonPath("$.timeZone") { value("America/New_York") }
+        }
+        mockMvc.get("$base/home") { admin(tenant.id) }.andExpect {
+            status { isOk() }
             jsonPath("$.timeZone") { value("America/New_York") }
         }
         assertThat(tenants.find(tenant.id)!!.namesInEmail).isTrue()

@@ -9,9 +9,18 @@ import {
   findingHref,
   findingCountLabel,
   findingLabel,
+  messageStatus,
   nextRunText,
   planRealisable,
+  preferenceKindText,
+  preferenceValueText,
+  proposalCreateErrorText,
+  proposalStateText,
   proposalTitle,
+  ROUTINE_ORDER,
+  routineLabel,
+  routineUnavailableText,
+  routineWhat,
   watchHref,
   watchLabel,
 } from "./agent";
@@ -165,9 +174,87 @@ describe("figureText", () => {
 });
 
 describe("nextRunText", () => {
-  it("says the first briefing goes soon, or when the next one goes", () => {
+  it("says the first email goes soon, or when the next one goes", () => {
     expect(nextRunText({ firstSendSoon: true, nextRunAt: "2026-11-02T07:00:00Z" })).toBe("First briefing within 15 minutes");
-    expect(nextRunText({ firstSendSoon: false, nextRunAt: "2026-11-02T07:00:00Z" })).toMatch(/^Next: \w+day \d\d:\d\d$/);
+    expect(nextRunText({ kind: "CHANGES", firstSendSoon: true, nextRunAt: null })).toBe("First email within 15 minutes");
+    expect(nextRunText({ firstSendSoon: false, nextRunAt: "2026-11-02T07:00:00Z" })).toMatch(/^Next: Monday 2 November at \d\d:\d\d/);
     expect(nextRunText({ firstSendSoon: false, nextRunAt: null })).toBeNull();
+  });
+
+  it("states the time in the tenant's zone, and names the zone", () => {
+    const at = { firstSendSoon: false, nextRunAt: "2026-11-02T06:00:00Z" };
+    expect(nextRunText(at, "Europe/Berlin")).toBe("Next: Monday 2 November at 07:00 CET");
+    expect(nextRunText(at, "America/New_York")).toMatch(/^Next: Monday 2 November at 01:00 /);
+  });
+
+  it("falls back to the browser's zone for a zone it does not know, rather than throwing", () => {
+    expect(nextRunText({ firstSendSoon: false, nextRunAt: "2026-11-02T06:00:00Z" }, "Mars/Olympus")).toMatch(/^Next: Monday 2 November at /);
+  });
+});
+
+describe("routines in words", () => {
+  it("names and explains every routine, in the order Settings lists them", () => {
+    expect(ROUTINE_ORDER).toEqual(["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN", "MONTHLY_SAVINGS_STATEMENT"]);
+    for (const kind of ROUTINE_ORDER) {
+      expect(routineLabel(kind)).toMatch(/^[A-Z]/);
+      expect(routineWhat(kind)).toMatch(/\.$/);
+    }
+    expect(routineLabel("RENEWAL_COUNTDOWN")).toBe("Renewal countdown");
+  });
+
+  it("says why a routine is unavailable, in words the admin can act on", () => {
+    expect(routineUnavailableText("NO_RENEWAL_DATE")).toMatch(/renewal date/);
+    expect(routineUnavailableText("RENEWAL_DATE_PASSED")).toMatch(/has passed/);
+    expect(routineUnavailableText("PAID_FEATURE")).toMatch(/WorkspaceRadar Paid/);
+    expect(routineUnavailableText("SOMETHING_NEW")).toBe("Not available right now.");
+  });
+});
+
+describe("messageStatus", () => {
+  const m = { sentAt: null, lastError: null };
+  it("reads a sent, a queued and a failed email in plain words", () => {
+    expect(messageStatus({ ...m, sentAt: "2026-10-26T06:00:00Z" })).toMatchObject({ label: "Sent", tone: "success" });
+    expect(messageStatus(m)).toMatchObject({ label: "Queued", tone: "default" });
+    expect(messageStatus({ ...m, lastError: "RECIPIENT_CHANGED" })).toMatchObject({
+      label: "Not sent",
+      tone: "warning",
+      detail: "The routine was switched off, or its recipient changed, before it went out.",
+    });
+    expect(messageStatus({ ...m, lastError: "MailSendFailed: 503" }).detail).toBe(
+      "The mail service didn't accept it. We retry for a few days before giving up.",
+    );
+    expect(messageStatus({ ...m, lastError: "IllegalStateException" }).detail).toBe(
+      "Something went wrong on our side. We retry for a few days before giving up.",
+    );
+  });
+});
+
+describe("proposals and preferences in words", () => {
+  it("says what became of a proposal", () => {
+    expect(proposalStateText("DECLINED")).toBe("Declined");
+    expect(proposalStateText("EXPIRED")).toBe("Expired without an answer");
+    expect(proposalStateText("SKIPPED_CHANGED")).toBe("Skipped: the seat changed first");
+    expect(proposalStateText("EXECUTED")).toBe("Done");
+  });
+
+  it("explains why the admin's own proposal was not made", () => {
+    expect(proposalCreateErrorText("NOT_ELIGIBLE")).toBe(
+      "Nothing proposed: this seat was active in the last scan, holds an admin role, or isn't idle.",
+    );
+    expect(proposalCreateErrorText("ALREADY_PROPOSED")).toBe("Already proposed. It's on Home.");
+    expect(proposalCreateErrorText("NO_SCAN")).toBe("Run a scan first.");
+    expect(proposalCreateErrorText(undefined)).toBe("That didn't save. Try again in a minute.");
+  });
+
+  it("states each rule and what it is about", () => {
+    expect(preferenceKindText("IGNORE_SEAT")).toBe("Never propose for this seat");
+    expect(preferenceKindText("IGNORE_OU")).toBe("Never propose in this org unit");
+    expect(preferenceKindText("IGNORE_KIND")).toBe("Ignore this kind of finding");
+    expect(preferenceValueText({ kind: "IGNORE_KIND", value: "THIRD_PARTY_APP", label: "THIRD_PARTY_APP" })).toBe(
+      "Third-party apps authorised",
+    );
+    expect(preferenceValueText({ kind: "IGNORE_SEAT", value: "seat-1", label: "alex@example.com" })).toBe("alex@example.com");
+    expect(preferenceValueText({ kind: "IGNORE_OU", value: "/Board", label: "/Board" })).toBe("/Board");
+    expect(preferenceValueText({ kind: "IGNORE_KIND", value: "RETIRED_KIND", label: "RETIRED_KIND" })).toBe("RETIRED_KIND");
   });
 });

@@ -53,6 +53,11 @@ import type { ReactNode } from "react";
 export interface HistoryProps {
   /** Refetch when the current scan's status moves on, so a scan that just finished shows up. */
   scanStatus?: string | null;
+  /**
+   * Rendered as Activity's History tab: the page around it already has the landmark and the
+   * heading, so only the content is drawn. Alone (the agent off), History is its own page.
+   */
+  embedded?: boolean;
 }
 
 type Load =
@@ -62,7 +67,7 @@ type Load =
   | { kind: "locked" }
   | { kind: "error" };
 
-function History({ scanStatus }: HistoryProps) {
+function History({ scanStatus, embedded = false }: HistoryProps) {
   const { billing, refresh } = useBilling();
   const locked = isLocked(billing);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -114,6 +119,8 @@ function History({ scanStatus }: HistoryProps) {
   } else {
     content = <HistoryView history={load.value} />;
   }
+
+  if (embedded) return <Box>{content}</Box>;
 
   return (
     <Box component="main">

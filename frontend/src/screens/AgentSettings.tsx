@@ -1,0 +1,652 @@
+/**
+ * The agent's part of Settings (agent spec §5.3): what it emails and when, whether its emails name
+ * people (§3.7), the zone its times are in, and every rule the admin has given it. Mounted by
+ * `Settings` only when the session says the agent is on; a 404 here means the server has it off,
+ * and nothing renders.
+ *
+ * Every switch says what it does before it is pressed and what happens next once it is: a routine
+ * switched on states when its first email goes and to whom, in the tenant's zone with the zone
+ * named. A save the server refused puts the control back where the server still has it, and says
+ * why in words the admin can act on.
+ *
+ * Billing: switching a routine on is paid, switching one off never is (`AgentController.setRoutine`).
+ * So a free domain sees the paid plan's button where an off routine's switch would be, and keeps
+ * the switch of any routine that is already on.
+ *
+ * Nothing here touches the Workspace (Rule 8): every write is a fact about how the agent behaves.
+ */
+import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  createFilterOptions,
+  Button,
+  FormControlLabel,
+  IconButton,
+  Skeleton,
+  Snackbar,
+  Stack,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FetchResult, fetchJson } from "../api/client";
+import type {
+  AgentSettingsDto,
+  AgentSettingsUpdateDto,
+  FindingKind,
+  PreferenceDto,
+  PreferenceKind,
+  PreferenceRequestDto,
+  RoutineDto,
+} from "../api/types";
+import { formatLongDate } from "../format/date";
+import { useBilling } from "../hooks/useBilling";
+import {
+  FINDING_ORDER,
+  findingLabel,
+  nextRunText,
+  preferenceKindText,
+  preferenceValueText,
+  ROUTINE_ORDER,
+  routineLabel,
+  routineUnavailableText,
+  routineWhat,
+} from "../lib/agent";
+import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
+import { PaidButton } from "./PaidFeature";
+import { visuallyHidden } from "../styles/visuallyHidden";
+import { type SaveState, saveStateOf } from "../lib/saveState";
+import { Hint, SaveNotice, SettingsCard } from "./SettingsParts";
+
+export interface AgentSettingsProps {
+  /** Where a routine switched on will send: the signed-in admin, as `RoutineSwitch` records it. */
+  adminEmail: string | null;
+}
+
+type Loaded = { settings: AgentSettingsDto; routines: RoutineDto[]; prefs: PreferenceDto[] };
+type Load = { kind: "loading" } | { kind: "off" } | { kind: "error" } | { kind: "ok"; value: Loaded };
+
+const API = "/api/v1/agent";
+const JSON_HEADERS = { "Content-Type": "application/json" };
+const MAX_REASON = 200;
+const UNSAVED = "That didn't save. Try again in a minute.";
+
+/** When the browser cannot list its zones: the ones most of our admins are in. */
+const FALLBACK_TIME_ZONES = [
+  "Europe/Berlin",
+  "Europe/London",
+  "Europe/Dublin",
+  "Europe/Paris",
+  "America/New_York",
+  "America/Los_Angeles",
+];
+
+function timeZones(current: string): string[] {
+  let zones: string[];
+  try {
+    zones = Intl.supportedValuesOf("timeZone");
+  } catch {
+    zones = FALLBACK_TIME_ZONES;
+  }
+  return zones.includes(current) ? zones : [current, ...zones];
+}
+
+/** A zone is found by its id or by its words: "New_York" and "new york" both find America/New_York. */
+const filterZones = createFilterOptions<string>({ stringify: (z) => `${z} ${z.replace(/_/g, " ")}` });
+
+const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export default function AgentSettings({ adminEmail }: AgentSettingsProps) {
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetchJson<AgentSettingsDto>(`${API}/settings`),
+      fetchJson<RoutineDto[]>(`${API}/routines`),
+      fetchJson<PreferenceDto[]>(`${API}/preferences`),
+    ]).then(([settings, routines, prefs]) => {
+      if (cancelled) return;
+      if (settings.kind === "notFound") setLoad({ kind: "off" });
+      else if (settings.kind === "ok" && routines.kind === "ok" && prefs.kind === "ok" && settings.value && routines.value && prefs.value) {
+        setLoad({ kind: "ok", value: { settings: settings.value, routines: routines.value, prefs: prefs.value } });
+      } else setLoad({ kind: "error" });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
+  if (load.kind === "off") return null;
+  if (load.kind === "loading") return <Skeleton variant="rounded" height={220} aria-label="Loading your agent's settings" />;
+  if (load.kind === "error") {
+    return (
+      <Alert
+        severity="error"
+        variant="outlined"
+        action={
+          <Button
+            color="inherit"
+            size="small"
+            onClick={() => {
+              setLoad({ kind: "loading" });
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </Button>
+        }
+      >
+        Your agent's settings didn't load.
+      </Alert>
+    );
+  }
+  return <Loaded initial={load.value} adminEmail={adminEmail} />;
+}
+
+function Loaded({ initial, adminEmail }: { initial: Loaded; adminEmail: string | null }) {
+  const [routines, setRoutines] = useState(initial.routines);
+  const [timeZone, setTimeZone] = useState(initial.settings.timeZone);
+
+  // A new zone moves every scheduled time: ask for the routines again, as the server now states them.
+  async function zoneSaved(zone: string) {
+    setTimeZone(zone);
+    const result = await fetchJson<RoutineDto[]>(`${API}/routines`);
+    if (result.kind === "ok") setRoutines(result.value);
+  }
+
+  return (
+    <>
+      <Routines
+        routines={routines}
+        timeZone={timeZone}
+        adminEmail={adminEmail}
+        onChange={(r) => setRoutines((all) => all.map((x) => (x.kind === r.kind ? r : x)))}
+      />
+      <NamesInEmail initial={initial.settings.namesInEmail} />
+      <TimeZone initial={timeZone} onSaved={(zone) => void zoneSaved(zone)} />
+      <Preferences initial={initial.prefs} />
+    </>
+  );
+}
+
+// ---- Routines ----
+
+function Routines({
+  routines,
+  timeZone,
+  adminEmail,
+  onChange,
+}: {
+  routines: RoutineDto[];
+  timeZone: string;
+  adminEmail: string | null;
+  onChange: (r: RoutineDto) => void;
+}) {
+  const sorted = [...routines].sort((a, b) => ROUTINE_ORDER.indexOf(a.kind) - ROUTINE_ORDER.indexOf(b.kind));
+  return (
+    <SettingsCard id="agent-routines-heading" title="What your agent emails you">
+      <Hint>
+        {adminEmail ? `Every routine emails ${adminEmail}, the address you signed in with. ` : ""}An email reports and
+        proposes; nothing in your domain changes until you approve it in the app.
+      </Hint>
+      <Stack spacing={2}>
+        {sorted.map((r) => (
+          <RoutineRow key={r.kind} routine={r} timeZone={timeZone} onChange={onChange} />
+        ))}
+      </Stack>
+    </SettingsCard>
+  );
+}
+
+/** What a routine is doing now, in one sentence. */
+function routineStatus(r: RoutineDto, timeZone: string): string {
+  if (r.enabled) {
+    const when =
+      nextRunText(r, timeZone) ??
+      (r.kind === "CHANGES"
+        ? "Sent after the next rescan that finds a change"
+        : r.kind === "RENEWAL_COUNTDOWN"
+          ? "Sent 90, 30 and 7 days before your renewal"
+          : "Scheduled");
+    return `On. ${when}${r.recipient ? `, to ${r.recipient}` : ""}.`;
+  }
+  if (!r.available && r.unavailableReason !== "PAID_FEATURE") return routineUnavailableText(r.unavailableReason);
+  return "Off. No email is sent.";
+}
+
+function RoutineRow({ routine, timeZone, onChange }: { routine: RoutineDto; timeZone: string; onChange: (r: RoutineDto) => void }) {
+  const { billing, refresh } = useBilling();
+  const locked = isLocked(billing);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<{ text: string; paid: boolean } | null>(null);
+  const label = routineLabel(routine.kind);
+  const unavailable = !routine.available && routine.unavailableReason !== "PAID_FEATURE";
+
+  async function toggle(enabled: boolean) {
+    setSaving(true);
+    setFailure(null);
+    const result = await fetchJson<RoutineDto>(`${API}/routines/${routine.kind}`, {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ enabled }),
+    });
+    setSaving(false);
+    if (result.kind === "ok" && result.value) {
+      onChange(result.value);
+      return;
+    }
+    if (result.kind === "error" && result.status === 402) {
+      void refresh();
+      setFailure({ text: `${label} is part of ${PAID_PLAN_NAME}.`, paid: true });
+    } else if (result.kind === "unauthenticated") {
+      setFailure({ text: "Your session has ended, so nothing was saved. Reload the page to sign in again.", paid: false });
+    } else {
+      setFailure({ text: result.kind === "error" && result.reason ? routineUnavailableText(result.reason) : UNSAVED, paid: false });
+    }
+  }
+
+  return (
+    <Box role="group" aria-label={label}>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}>
+        <Box>
+          {locked && !routine.enabled ? (
+            <Typography component="p" sx={{ fontWeight: 600 }}>
+              {label}
+            </Typography>
+          ) : (
+            <FormControlLabel
+              sx={{ m: 0 }}
+              control={
+                <Switch
+                  checked={routine.enabled}
+                  disabled={saving || (unavailable && !routine.enabled)}
+                  onChange={(e) => void toggle(e.target.checked)}
+                  slotProps={{ input: { role: "switch" } }}
+                />
+              }
+              label={<Typography sx={{ fontWeight: 600 }}>{label}</Typography>}
+            />
+          )}
+          <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
+            {routineWhat(routine.kind)}
+          </Typography>
+          <Typography component="p" variant="body2" aria-live="polite" sx={{ fontWeight: routine.enabled ? 500 : 400 }}>
+            {routineStatus(routine, timeZone)}
+          </Typography>
+        </Box>
+        {locked && !routine.enabled && <PaidButton label="Turn on" variant="outlined" size="small" />}
+      </Stack>
+      {failure && (
+        <Alert severity={failure.paid ? "info" : "error"} variant="outlined" role="alert" sx={{ mt: 1 }}>
+          {failure.text}
+        </Alert>
+      )}
+    </Box>
+  );
+}
+
+// ---- Names in email ----
+
+const NAMES_OFF = "Emails describe seats without naming anyone; every button opens the app, where you see the name before you decide.";
+const NAMES_ON = "Emails name the seat on each proposal line, so you can decide from your inbox.";
+
+async function putSettings(body: AgentSettingsUpdateDto): Promise<FetchResult<AgentSettingsDto>> {
+  return fetchJson<AgentSettingsDto>(`${API}/settings`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(body) });
+}
+
+function NamesInEmail({ initial }: { initial: boolean }) {
+  const [on, setOn] = useState(initial);
+  const [state, setState] = useState<SaveState>("idle");
+
+  async function toggle(next: boolean) {
+    setOn(next);
+    setState("saving");
+    const result = await putSettings({ namesInEmail: next });
+    setState(saveStateOf(result));
+    if (result.kind === "ok") setOn(result.value.namesInEmail);
+    else setOn(!next);
+  }
+
+  return (
+    <SettingsCard id="agent-names-heading" title="Names in emails">
+      <Hint>Anyone your emails are forwarded to can read them, so by default they name no one. Who switched this, and when, is recorded.</Hint>
+      <FormControlLabel
+        sx={{ m: 0 }}
+        control={
+          <Switch
+            checked={on}
+            disabled={state === "saving"}
+            onChange={(e) => void toggle(e.target.checked)}
+            slotProps={{ input: { role: "switch", "aria-describedby": "agent-names-help" } }}
+          />
+        }
+        label="Name people in emails"
+      />
+      <Typography id="agent-names-help" component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.5, mb: 1.5, maxWidth: "70ch" }}>
+        {on ? NAMES_ON : NAMES_OFF}
+      </Typography>
+      <SaveNotice state={state} />
+    </SettingsCard>
+  );
+}
+
+// ---- Time zone ----
+
+function TimeZone({ initial, onSaved }: { initial: string; onSaved: (zone: string) => void }) {
+  const [zone, setZone] = useState(initial);
+  const [state, setState] = useState<SaveState>("idle");
+  const [unknown, setUnknown] = useState(false);
+  const options = useMemo(() => timeZones(initial), [initial]);
+
+  async function save(next: string) {
+    const previous = zone;
+    setZone(next);
+    setUnknown(false);
+    setState("saving");
+    const result = await putSettings({ timeZone: next });
+    if (result.kind === "ok") {
+      setState("saved");
+      setZone(result.value.timeZone);
+      onSaved(result.value.timeZone);
+      return;
+    }
+    setZone(previous);
+    if (result.kind === "error" && result.error === "UNKNOWN_TIME_ZONE") {
+      setUnknown(true);
+      setState("idle");
+    } else setState(saveStateOf(result));
+  }
+
+  return (
+    <SettingsCard id="agent-zone-heading" title="Time zone">
+      <Hint>
+        Briefings go out at 07:00 in this zone, and every time your agent states is in it. Google doesn't tell us your
+        zone, so set it here; it saves as soon as you pick one.
+      </Hint>
+      <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
+        <Autocomplete
+          options={options}
+          value={zone}
+          disableClearable
+          getOptionLabel={(z) => z.replace(/_/g, " ")}
+          filterOptions={filterZones}
+          onChange={(_, next) => {
+            if (next && next !== zone) void save(next);
+          }}
+          renderInput={(params) => <TextField {...params} label="Time zone" />}
+        />
+        {unknown && (
+          <Alert severity="error" variant="outlined">
+            That isn't a time zone we know. Pick one from the list.
+          </Alert>
+        )}
+        <SaveNotice state={state} />
+      </Stack>
+    </SettingsCard>
+  );
+}
+
+// ---- What I've been told ----
+
+const KIND_CHOICES: Array<{ value: PreferenceKind; label: string }> = [
+  { value: "IGNORE_SEAT", label: "Never propose for a seat" },
+  { value: "IGNORE_OU", label: "Never propose in an org unit" },
+  { value: "IGNORE_KIND", label: "Ignore a kind of finding" },
+];
+
+function addErrorText(result: FetchResult<PreferenceDto>): string {
+  if (result.kind === "unauthenticated") return "Your session has ended, so nothing was saved. Reload the page to sign in again.";
+  if (result.kind !== "error") return UNSAVED;
+  switch (result.error ?? result.reason) {
+    case "UNKNOWN_SEAT":
+      return "No seat with that address in your last scan.";
+    case "UNKNOWN_ORG_UNIT":
+      return "An org unit path starts with a slash, like /Contractors.";
+    case "UNKNOWN_KIND":
+      return "Choose a kind of finding from the list.";
+    case "REASON_TOO_LONG":
+      return "Keep the reason under 200 characters.";
+    case "ALREADY_SET":
+      return "That rule is already there.";
+    default:
+      return UNSAVED;
+  }
+}
+
+function takenBackText(p: PreferenceDto): string {
+  const about = preferenceValueText(p);
+  return p.kind === "IGNORE_KIND"
+    ? `Rule taken back. I'll report ${about.charAt(0).toLowerCase()}${about.slice(1)} again.`
+    : `Rule taken back. I may propose for ${about} again.`;
+}
+
+async function postPreference(body: PreferenceRequestDto): Promise<FetchResult<PreferenceDto>> {
+  return fetchJson<PreferenceDto>(`${API}/preferences`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+}
+
+function Preferences({ initial }: { initial: PreferenceDto[] }) {
+  const [prefs, setPrefs] = useState(initial);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; undo: PreferenceDto | null } | null>(null);
+
+  async function takeBack(p: PreferenceDto) {
+    setBusyId(p.id);
+    const result = await fetchJson<void>(`${API}/preferences/${encodeURIComponent(p.id)}`, { method: "DELETE" });
+    setBusyId(null);
+    // Gone already (404) is what the admin asked for.
+    if (result.kind === "ok" || result.kind === "notFound") {
+      setPrefs((all) => all.filter((x) => x.id !== p.id));
+      setNotice({ text: takenBackText(p), undo: p });
+    } else setNotice({ text: UNSAVED, undo: null });
+  }
+
+  async function undo(p: PreferenceDto) {
+    setNotice(null);
+    const result = await postPreference({ kind: p.kind, value: p.value, reason: p.reason });
+    if (result.kind === "ok") setPrefs((all) => [...all, result.value]);
+    else if (result.kind === "error" && result.reason === "ALREADY_SET") return;
+    else setNotice({ text: "The rule couldn't be put back. Add it again below.", undo: null });
+  }
+
+  return (
+    <SettingsCard id="agent-prefs-heading" title="What I've been told">
+      <Hint>
+        Rules you gave me, when you declined a proposal for good or added one here. I follow them on every scan; take one
+        back and I may propose again.
+      </Hint>
+      {prefs.length === 0 ? (
+        <Typography component="p" sx={{ color: "text.secondary", mb: 2.5 }}>
+          Nothing yet. Decline a proposal and tick "never", or add a rule below.
+        </Typography>
+      ) : (
+        <TableContainer sx={{ mb: 2.5 }}>
+          <Table size="small" aria-label="What I've been told">
+            <TableHead>
+              <TableRow>
+                <TableCell component="th" scope="col">Rule</TableCell>
+                <TableCell component="th" scope="col">About</TableCell>
+                <TableCell component="th" scope="col">Why</TableCell>
+                <TableCell component="th" scope="col">Added</TableCell>
+                <TableCell component="th" scope="col" align="right">
+                  <Box component="span" sx={visuallyHidden}>
+                    Take back
+                  </Box>
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {prefs.map((p) => {
+                const kind = preferenceKindText(p.kind);
+                const about = preferenceValueText(p);
+                return (
+                  <TableRow key={p.id}>
+                    <TableCell>{kind}</TableCell>
+                    <TableCell sx={{ overflowWrap: "anywhere" }}>{about}</TableCell>
+                    <TableCell sx={{ color: p.reason ? "text.primary" : "text.secondary" }}>{p.reason ?? "No reason given"}</TableCell>
+                    <TableCell sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
+                      {formatLongDate(p.createdAt.slice(0, 10))}
+                      {p.createdBy && (
+                        <Typography component="span" variant="caption" sx={{ display: "block" }}>
+                          by {p.createdBy}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell align="right">
+                      <Tooltip title="Take this rule back">
+                        <span>
+                          <IconButton
+                            aria-label={`Stop following: ${kind}, ${about}`}
+                            size="small"
+                            disabled={busyId === p.id}
+                            onClick={() => void takeBack(p)}
+                          >
+                            <UndoRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      <AddRule onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
+      <Snackbar
+        open={notice !== null}
+        autoHideDuration={8000}
+        onClose={(_, why) => {
+          if (why !== "clickaway") setNotice(null);
+        }}
+        message={notice?.text}
+        action={
+          notice?.undo ? (
+            <Button color="inherit" size="small" onClick={() => void undo(notice.undo!)}>
+              Undo
+            </Button>
+          ) : undefined
+        }
+      />
+    </SettingsCard>
+  );
+}
+
+function AddRule({ onAdded }: { onAdded: (p: PreferenceDto) => void }) {
+  const [kind, setKind] = useState<PreferenceKind>("IGNORE_SEAT");
+  const [value, setValue] = useState("");
+  const [findingKind, setFindingKind] = useState<FindingKind | "">("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const v = kind === "IGNORE_KIND" ? findingKind : value.trim();
+    if (!v) {
+      setError(
+        kind === "IGNORE_SEAT"
+          ? "Enter the seat's email address."
+          : kind === "IGNORE_OU"
+            ? "Enter the org unit path, like /Contractors."
+            : "Choose a kind of finding.",
+      );
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await postPreference({ kind, value: v, reason: reason.trim() || null });
+    setSaving(false);
+    if (result.kind === "ok") {
+      onAdded(result.value);
+      setValue("");
+      setFindingKind("");
+      setReason("");
+    } else setError(addErrorText(result));
+  }
+
+  return (
+    <Box component="form" aria-label="Add a rule" onSubmit={submit} noValidate>
+      <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
+        Add a rule
+      </Typography>
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ alignItems: { md: "flex-start" } }}>
+        <TextField
+          select
+          id="agent-rule-kind"
+          label="Rule"
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value as PreferenceKind);
+            setError(null);
+          }}
+          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+          sx={{ minWidth: 240 }}
+        >
+          {KIND_CHOICES.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </TextField>
+        {kind === "IGNORE_KIND" ? (
+          <TextField
+            select
+            id="agent-rule-finding"
+            label="Kind of finding"
+            value={findingKind}
+            onChange={(e) => setFindingKind(e.target.value as FindingKind | "")}
+            slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+            sx={{ minWidth: 240 }}
+          >
+            <option value="">Choose…</option>
+            {FINDING_ORDER.map((k) => (
+              <option key={k} value={k}>
+                {sentenceCase(findingLabel(k))}
+              </option>
+            ))}
+          </TextField>
+        ) : (
+          <TextField
+            id="agent-rule-value"
+            label={kind === "IGNORE_SEAT" ? "Seat's email address" : "Org unit path"}
+            placeholder={kind === "IGNORE_SEAT" ? "name@yourdomain.com" : "/Contractors"}
+            type={kind === "IGNORE_SEAT" ? "email" : "text"}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            slotProps={{ inputLabel: { shrink: true } }}
+            sx={{ minWidth: 240 }}
+          />
+        )}
+        <TextField
+          id="agent-rule-reason"
+          label="Why (optional)"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          slotProps={{ htmlInput: { maxLength: MAX_REASON }, inputLabel: { shrink: true } }}
+          sx={{ flexGrow: 1 }}
+        />
+        <Button type="submit" variant="outlined" disabled={saving} sx={{ alignSelf: { xs: "flex-start", md: "center" } }}>
+          Add rule
+        </Button>
+      </Stack>
+      {error && (
+        <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
+          {error}
+        </Alert>
+      )}
+    </Box>
+  );
+}

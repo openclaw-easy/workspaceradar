@@ -24,6 +24,7 @@ export function proposalDto(over: Partial<ProposalDto> = {}): ProposalDto {
     findingIds: ["f1"],
     snoozedUntil: null,
     decidedAt: null,
+    decidedBy: null,
     declineReason: null,
     ...over,
   };
@@ -49,6 +50,7 @@ export function homeDto(over: Partial<HomeDto> = {}): HomeDto {
     actionsEnabled: false,
     agentName: "Radar",
     namesInEmail: false,
+    timeZone: "Europe/Berlin",
     jobId: "job-1",
     scanStatus: "COMPLETE",
     scanOn: "2026-10-26",

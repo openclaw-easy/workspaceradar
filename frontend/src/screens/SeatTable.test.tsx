@@ -11,9 +11,12 @@
  * `EvidenceDrawer`, and both click and keyboard (Enter/Space) activation are covered, since a
  * row is reachable but not a native `<button>`.
  */
-import { render, screen } from "../test/render";
+import { render, screen, waitFor, within } from "../test/render";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jsonResponse } from "../test/billing";
+import { proposalDto } from "../test/agent";
+import { renderAt } from "../test/router";
 import SeatTable from "./SeatTable";
 import { atRenewalQualifier, degradedEvidenceNote } from "../lib/copy";
 import { ESTIMATE_SOURCE } from "../lib/copy";
@@ -429,5 +432,93 @@ describe("SeatTable -- why, at-risk and never-used (Task 11)", () => {
 
     expect(screen.queryByText(/at risk by/)).toBeNull();
     expect(screen.queryByText(/never used/)).toBeNull();
+  });
+});
+
+describe("SeatTable's Propose menu", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const twoSkus = () =>
+    seatPage({
+      skuNames: { "1010020020": "Business Standard", "1010470001": "Gemini Business" },
+      seats: [seat({ skuIds: ["1010020020", "1010470001"] })],
+    });
+
+  async function openMenu() {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Propose for a.person@example.com" }));
+    return { user, menu: await screen.findByRole("menu") };
+  }
+
+  it("is not there when the agent is off", () => {
+    render(<SeatTable page={twoSkus()} currency="EUR" />);
+    expect(screen.queryByRole("button", { name: /^Propose/ })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Propose" })).toBeNull();
+  });
+
+  it("offers a release per licence the seat holds, and a suspension", async () => {
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    expect(screen.getByRole("columnheader", { name: "Propose" })).toBeInTheDocument();
+    const { menu } = await openMenu();
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Release Business Standard",
+      "Release Gemini Business",
+      "Suspend account",
+    ]);
+  });
+
+  it("posts the release it was asked for, and says where the proposal is", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(201, proposalDto({ id: "p9" })));
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    const { user, menu } = await openMenu();
+    await user.click(within(menu).getByRole("menuitem", { name: "Release Gemini Business" }));
+    expect(await screen.findByText("Proposed. It's on Home.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Home" })).toHaveAttribute("href", "/home?proposal=p9");
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/v1/agent/proposals");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ seatId: "seat-1", kind: "RELEASE_LICENCE", skuId: "1010470001" });
+  });
+
+  it("posts a suspension without a licence", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(201, proposalDto({ id: "p9", kind: "SUSPEND_USER" })));
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    const { user, menu } = await openMenu();
+    await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
+    await screen.findByText("Proposed. It's on Home.");
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ seatId: "seat-1", kind: "SUSPEND_USER" });
+  });
+
+  it.each([
+    ["NOT_ELIGIBLE", "Nothing proposed: this seat was active in the last scan, holds an admin role, or isn't idle."],
+    ["ALREADY_PROPOSED", "Already proposed. It's on Home."],
+    ["NO_SCAN", "Run a scan first."],
+  ])("says a %s refusal in plain words", async (reason, text) => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason }));
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    const { user, menu } = await openMenu();
+    await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+
+  it("opening the menu does not open the seat's evidence", async () => {
+    const onSelectSeat = vi.fn();
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "NOT_ELIGIBLE" }));
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled onSelectSeat={onSelectSeat} />);
+    const { user, menu } = await openMenu();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(menu).not.toBeInTheDocument());
+    screen.getByRole("button", { name: "Propose for a.person@example.com" }).focus();
+    await user.keyboard("{Enter}");
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Suspend account" }));
+    await screen.findByText(/Nothing proposed/);
+    expect(onSelectSeat).not.toHaveBeenCalled();
+  });
+
+  it("offers only a suspension for a seat with no licence", async () => {
+    renderAt("/people", <SeatTable page={seatPage({ seats: [seat({ skuIds: [] })] })} currency="EUR" agentEnabled />);
+    const { menu } = await openMenu();
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Suspend account"]);
   });
 });

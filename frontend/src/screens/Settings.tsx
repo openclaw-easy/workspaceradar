@@ -62,7 +62,7 @@
  * values up through `onSessionChange`, so every screen `App` renders afterwards, this one
  * included, starts from what the server actually holds.
  */
-import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { type FetchResult, fetchJson } from "../api/client";
 import type {
   Currency,
@@ -80,15 +80,15 @@ import { ESTIMATE_SOURCE } from "../lib/copy";
 import { PaidButton } from "./PaidFeature";
 import DisconnectSection, { type DisconnectOutcome } from "./DisconnectSection";
 import SkuPriceList from "./SkuPriceList";
+import AgentSettings from "./AgentSettings";
+import { type SaveState, saveStateOf } from "../lib/saveState";
+import { Hint, SaveNotice, SettingsCard } from "./SettingsParts";
 import PlanSection from "./PlanSection";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   FormControl,
   FormControlLabel,
   FormLabel,
@@ -145,16 +145,6 @@ const PLAN_OPTIONS: Array<{ value: PlanType; label: string; detail: string }> = 
 
 const CURRENCY_OPTIONS: Currency[] = ["EUR", "USD", "GBP"];
 
-type SaveState = "idle" | "saving" | "saved" | "error" | "signedOut" | "scanRunning" | "unknownSku";
-
-/** A write's outcome as the admin should read it. An expired session is not "try again": retrying never works. */
-function saveStateOf(result: { kind: string; errorCode?: string | null }): SaveState {
-  if (result.kind === "ok") return "saved";
-  if (result.kind === "unauthenticated") return "signedOut";
-  if (result.kind === "scanFailed" && result.errorCode === "SCAN_IN_PROGRESS") return "scanRunning";
-  return "error";
-}
-
 /**
  * A price override's outcome. The server's 400s carry a message but no code; this form sends the
  * declared currency and rejects a negative or over-maximum price before sending, so the one 400
@@ -168,70 +158,6 @@ function priceSaveStateOf(result: FetchResult<null>): SaveState {
 
 function exportUrl(jobId: string): string {
   return `/api/v1/scans/${jobId}/seats.csv`;
-}
-
-function SaveNotice({ state }: { state: SaveState }) {
-  if (state === "saved") {
-    return (
-      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", color: "success.main" }}>
-        <CheckCircleRoundedIcon fontSize="small" aria-hidden />
-        <Typography component="p" variant="body2" sx={{ fontWeight: 500 }}>
-          Saved.
-        </Typography>
-      </Stack>
-    );
-  }
-  if (state === "error") {
-    return (
-      <Alert severity="error" variant="outlined">
-        We couldn't save that. Try again.
-      </Alert>
-    );
-  }
-  if (state === "unknownSku") {
-    return (
-      <Alert severity="error" variant="outlined">
-        That SKU id isn't one of your domain's licences. Copy it from your seat list or CSV export.
-      </Alert>
-    );
-  }
-  if (state === "signedOut") {
-    return (
-      <Alert severity="warning" variant="outlined">
-        Your session has ended, so nothing was saved. Reload the page to sign in again.
-      </Alert>
-    );
-  }
-  if (state === "scanRunning") {
-    return (
-      <Alert severity="info" variant="outlined">
-        A scan is running. Change this once it has finished.
-      </Alert>
-    );
-  }
-  return null;
-}
-
-/** One settings area: a titled card. `aria-labelledby` ties the section to its heading. */
-function SettingsCard({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <Card component="section" aria-labelledby={id}>
-      <CardContent sx={{ p: { xs: 2.5, md: 3.5 }, "&:last-child": { pb: { xs: 2.5, md: 3.5 } } }}>
-        <Typography id={id} variant="h3" component="h2" sx={{ mb: 1 }}>
-          {title}
-        </Typography>
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Hint({ children }: { children: ReactNode }) {
-  return (
-    <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2.5, maxWidth: "70ch" }}>
-      {children}
-    </Typography>
-  );
 }
 
 function Settings({ session, jobId, scanStatus = null, onSessionChange, onDisconnected, onRepriced }: SettingsProps) {
@@ -548,6 +474,8 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
             </Stack>
           </Stack>
         </SettingsCard>
+
+        {session.agentEnabled && <AgentSettings adminEmail={session.adminEmail} />}
 
         <SettingsCard id="settings-export-heading" title="Export">
           <Hint>

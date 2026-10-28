@@ -135,6 +135,7 @@ class AgentController(
                 actionsEnabled = props.actionsEnabled,
                 agentName = props.agentName,
                 namesInEmail = tenant.namesInEmail,
+                timeZone = tenant.timeZone.id,
                 jobId = job?.id,
                 scanStatus = job?.status,
                 scanOn = scanOn,
@@ -360,7 +361,10 @@ class AgentController(
         if (reason != null && reason.length > MAX_REASON) return badRequest("REASON_TOO_LONG")
         val seatId = when (body.kind) {
             PreferenceKind.IGNORE_SEAT -> {
-                val id = runCatching { UUID.fromString(value) }.getOrNull() ?: return badRequest("UNKNOWN_SEAT")
+                // A seat id, or the address the admin knows it by (Settings' add form); kept by id either way.
+                val id = runCatching { UUID.fromString(value) }.getOrNull()
+                    ?: seats.emails(tenant.id).entries.firstOrNull { it.value.equals(value, ignoreCase = true) }?.key
+                    ?: return badRequest("UNKNOWN_SEAT")
                 seats.find(tenant.id, id)?.id ?: return badRequest("UNKNOWN_SEAT")
             }
             PreferenceKind.IGNORE_KIND -> {
@@ -428,7 +432,7 @@ class AgentController(
                     monthlyMinor = p.monthlyMinor, currency = p.currency, provenance = p.provenance, realisable = p.realisable,
                     explanation = p.explanation, reviewUrl = p.reviewUrl, state = p.state, createdVia = p.createdVia,
                     createdAt = p.createdAt, expiresAt = p.expiresAt, daysInactive = days, findingIds = p.findingIds,
-                    snoozedUntil = p.snoozedUntil, decidedAt = p.decidedAt, declineReason = p.declineReason,
+                    snoozedUntil = p.snoozedUntil, decidedAt = p.decidedAt, decidedBy = p.decidedBy, declineReason = p.declineReason,
                 )
             }
         }

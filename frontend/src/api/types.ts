@@ -836,6 +836,8 @@ export interface HomeDto {
   actionsEnabled: boolean;
   agentName: string;
   namesInEmail: boolean;
+  /** The tenant's IANA zone (`Europe/Berlin`): routine times on Home are shown in it. */
+  timeZone: string;
   /** The finished scan Home speaks from; null before the first one. */
   jobId: string | null;
   scanStatus: ScanStatus | null;
@@ -908,6 +910,8 @@ export interface ProposalDto {
   findingIds: string[];
   snoozedUntil: string | null;
   decidedAt: string | null;
+  /** Who answered: the signed-in admin's address, as recorded; null while open or when no one did (expired). */
+  decidedBy: string | null;
   declineReason: string | null;
 }
 
@@ -1055,6 +1059,7 @@ export interface RoutineUpdateRequestDto {
   enabled: boolean;
 }
 
+/** `value`: for `IGNORE_SEAT`, the seat's id or its primary address; a finding kind's name; an org unit path. */
 export interface PreferenceRequestDto {
   kind: PreferenceKind;
   value: string;

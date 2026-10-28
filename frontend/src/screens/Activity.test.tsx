@@ -1,0 +1,250 @@
+/**
+ * Activity: what the agent did. Its emails, each readable as it was sent; every proposal, open
+ * ones first; and the scan history. With the agent off it is the History page it always was.
+ */
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MessageDto, ProposalState, SessionDto } from "../api/types";
+import { proposalDto } from "../test/agent";
+import { jsonResponse, WithBilling } from "../test/billing";
+import { renderAt } from "../test/router";
+import { screen, waitFor, within } from "../test/render";
+import Activity from "./Activity";
+
+function session(over: Partial<SessionDto> = {}): SessionDto {
+  return {
+    tenantId: "t1",
+    adminEmail: "admin@example.com",
+    primaryDomain: "example.com",
+    currency: "EUR",
+    planType: "FLEXIBLE",
+    renewalDate: null,
+    agentEnabled: true,
+    agentName: "Radar",
+    ...over,
+  };
+}
+
+function message(over: Partial<MessageDto> = {}): MessageDto {
+  return {
+    id: "m1",
+    routineKind: "WEEKLY_BRIEFING",
+    recipient: "admin@example.com",
+    subject: "Four seats are idle on example.com",
+    scanJobId: "job-1",
+    createdAt: "2026-10-26T06:00:00Z",
+    sentAt: "2026-10-26T06:05:00Z",
+    lastError: null,
+    sample: false,
+    writtenBy: "TEMPLATE",
+    proposalIds: [],
+    renderedText: null,
+    ...over,
+  };
+}
+
+type Routes = Record<string, () => Response>;
+
+function serve(routes: Routes) {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    const hit = routes[url];
+    if (hit) return hit();
+    if (url.startsWith("/api/v1/agent/proposals?state=")) return jsonResponse(200, []);
+    if (url === "/api/v1/agent/settings") return jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false });
+    if (url === "/api/v1/history") return new Response(null, { status: 500 });
+    return new Response(null, { status: 404 });
+  });
+}
+
+const proposalsFor = (state: ProposalState) => `/api/v1/agent/proposals?state=${state}&page=0&size=${state === "PROPOSED" ? 200 : 50}`;
+
+function renderActivity(path = "/activity", over: Partial<SessionDto> = {}) {
+  return renderAt(
+    path,
+    <WithBilling billing={null}>
+      <Activity session={session(over)} scanStatus="COMPLETE" />
+    </WithBilling>,
+  );
+}
+
+describe("Activity", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("with the agent off is the History page, with no tabs", async () => {
+    serve({});
+    renderActivity("/activity", { agentEnabled: false });
+    expect(await screen.findByRole("heading", { level: 1, name: "What changed" })).toBeVisible();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(await screen.findByText("We couldn't load your scan history. Reload to try again.")).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).startsWith("/api/v1/agent"))).toBe(false);
+  });
+
+  it("opens on the emails tab, and lists each email in plain words", async () => {
+    serve({
+      "/api/v1/agent/activity?page=0&size=50": () =>
+        jsonResponse(200, [
+          message(),
+          message({ id: "m2", routineKind: "CHANGES", subject: "What changed on example.com", sentAt: null, lastError: "RECIPIENT_CHANGED" }),
+          message({ id: "m3", subject: "Your first briefing", sentAt: null, sample: true }),
+        ]),
+    });
+    renderActivity();
+    expect(screen.getByRole("heading", { level: 1, name: "What your agent did" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Emails" })).toHaveAttribute("aria-selected", "true");
+    const table = await screen.findByRole("table", { name: "Emails your agent sent" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("Weekly briefing")).toBeVisible();
+    expect(within(rows[0]).getByText("Four seats are idle on example.com")).toBeVisible();
+    expect(within(rows[0]).getByText("Sent")).toBeVisible();
+    expect(within(rows[1]).getByText("Change emails")).toBeVisible();
+    expect(within(rows[1]).getByText("Not sent")).toBeVisible();
+    expect(within(rows[1]).getByText("The routine was switched off, or its recipient changed, before it went out.")).toBeVisible();
+    expect(within(rows[2]).getByText("Queued")).toBeVisible();
+    expect(within(rows[2]).getByText("Sample")).toBeVisible();
+  });
+
+  it("Read opens the email as it was sent", async () => {
+    const text = "Four seats are idle.\n\nYou're paying 54.00 EUR a month for 4 seats with no activity in 90 days.";
+    serve({
+      "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, [message()]),
+      "/api/v1/agent/activity/m1": () => jsonResponse(200, message({ renderedText: text, writtenBy: "AI" })),
+    });
+    renderActivity("/activity?tab=messages");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Read: Four seats are idle on example.com" }));
+    const dialog = await screen.findByRole("dialog", { name: "Four seats are idle on example.com" });
+    const body = await within(dialog).findByTestId("message-text");
+    expect(body.textContent).toBe(text);
+    expect(body.tagName).toBe("PRE");
+    expect(within(dialog).getByText("The words are AI's; every figure is counted from your scan.")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says when an email could not be opened", async () => {
+    serve({
+      "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, [message()]),
+      "/api/v1/agent/activity/m1": () => new Response(null, { status: 500 }),
+    });
+    renderActivity();
+    await userEvent.click(await screen.findByRole("button", { name: /^Read/ }));
+    expect(await screen.findByText("This email didn't load. Close and try again.")).toBeVisible();
+  });
+
+  it("offers a retry when the emails did not load", async () => {
+    serve({ "/api/v1/agent/activity?page=0&size=50": () => new Response(null, { status: 500 }) });
+    renderActivity();
+    expect(await screen.findByText("Emails didn't load.")).toBeVisible();
+    serve({ "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, [message()]) });
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("table", { name: "Emails your agent sent" })).toBeVisible();
+  });
+
+  it("says there are no emails yet, and where routines are switched on", async () => {
+    serve({ "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, []) });
+    renderActivity();
+    expect(await screen.findByText(/No emails yet\./)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+  });
+
+  it("loads more emails when there are more than one page", async () => {
+    const page0 = Array.from({ length: 50 }, (_, i) => message({ id: `m${i}`, subject: `Email ${i}` }));
+    serve({
+      "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, page0),
+      "/api/v1/agent/activity?page=1&size=50": () => jsonResponse(200, [message({ id: "m50", subject: "Email 50" })]),
+    });
+    renderActivity();
+    await userEvent.click(await screen.findByRole("button", { name: "Show older emails" }));
+    expect(await screen.findByText("Email 50")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Show older emails" })).toBeNull();
+  });
+
+  it("the proposals tab shows open proposals first, then decided ones with who, when and why", async () => {
+    const declined = proposalDto({
+      id: "p2",
+      state: "DECLINED",
+      primaryEmail: "kept@example.com",
+      decidedAt: "2026-10-20T09:00:00Z",
+      decidedBy: "admin@example.com",
+      declineReason: "on parental leave",
+    });
+    const expired = proposalDto({ id: "p3", kind: "SUSPEND_USER", skuName: null, state: "EXPIRED", primaryEmail: "old@example.com", expiresAt: "2026-10-22T07:00:00Z" });
+    serve({
+      [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),
+      [proposalsFor("DECLINED")]: () => jsonResponse(200, [declined]),
+      [proposalsFor("EXPIRED")]: () => jsonResponse(200, [expired]),
+    });
+    renderActivity("/activity?tab=proposals");
+    expect(screen.getByRole("tab", { name: "Proposals" })).toHaveAttribute("aria-selected", "true");
+    const open = await screen.findByRole("heading", { name: "Release the Business Standard licence" });
+    const decided = await screen.findByRole("table", { name: "Decided proposals" });
+    expect(open.compareDocumentPosition(decided) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rows = within(decided).getAllByRole("row").slice(1);
+    // Most recent first: expired on the 22nd, declined on the 20th.
+    expect(within(rows[0]).getByText("Expired without an answer")).toBeVisible();
+    expect(within(rows[0]).getByText("No one answered")).toBeVisible();
+    expect(within(rows[1]).getByText("Declined")).toBeVisible();
+    expect(within(rows[1]).getByText("admin@example.com")).toBeVisible();
+    expect(within(rows[1]).getByText("on parental leave")).toBeVisible();
+    expect(within(rows[1]).getByText("kept@example.com")).toBeVisible();
+  });
+
+  it("an answer on the proposals tab is confirmed and the list asked for again", async () => {
+    serve({
+      [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),
+      "/api/v1/agent/proposals/p1/decision": () => new Response(null, { status: 204 }),
+    });
+    renderActivity("/activity?tab=proposals");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Snooze 7 days" }));
+    expect(await screen.findByText("Snoozed for 7 days.")).toBeVisible();
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === proposalsFor("PROPOSED"))).toHaveLength(2));
+  });
+
+  it("says when there is nothing proposed yet", async () => {
+    serve({});
+    renderActivity("/activity?tab=proposals");
+    expect(await screen.findByText(/Nothing proposed yet\./)).toBeVisible();
+  });
+
+  it("offers a retry when proposals did not load", async () => {
+    serve({ [proposalsFor("PROPOSED")]: () => new Response(null, { status: 500 }) });
+    renderActivity("/activity?tab=proposals");
+    expect(await screen.findByText("Proposals didn't load.")).toBeVisible();
+    serve({});
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/Nothing proposed yet\./)).toBeVisible();
+  });
+
+  it("the history tab is the History screen", async () => {
+    serve({});
+    renderActivity("/activity?tab=history");
+    expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("We couldn't load your scan history. Reload to try again.")).toBeVisible();
+    // One page heading: History draws only its content inside the tab.
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("switching tabs shows that tab's content", async () => {
+    serve({
+      "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, []),
+      [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),
+    });
+    renderActivity();
+    const user = userEvent.setup();
+    await screen.findByText(/No emails yet\./);
+    await user.click(screen.getByRole("tab", { name: "Proposals" }));
+    expect(await screen.findByRole("heading", { name: "Release the Business Standard licence" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Proposals" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("an unknown tab reads as the emails tab", async () => {
+    serve({ "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, []) });
+    renderActivity("/activity?tab=nonsense");
+    expect(screen.getByRole("tab", { name: "Emails" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText(/No emails yet\./)).toBeVisible();
+  });
+});
+

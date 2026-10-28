@@ -124,7 +124,7 @@ describe("AgentPanel", () => {
   it("links to the rest when there are more proposals than Home shows", async () => {
     serve(homeDto({ proposalCount: 9 }));
     renderPanel();
-    expect(await screen.findByRole("link", { name: "See all 9" })).toHaveAttribute("href", "/people");
+    expect(await screen.findByRole("link", { name: "See all 9" })).toHaveAttribute("href", "/activity?tab=proposals");
   });
 
   it("says so when there is nothing to propose", async () => {
@@ -267,10 +267,22 @@ describe("AgentPanel", () => {
         jsonResponse(200, routineDto({ enabled: false })),
       );
       renderPanel();
-      expect(await screen.findByText(/^Next: \w+day \d\d:\d\d, to admin@example.com$/)).toBeVisible();
+      // 07:00 UTC is 08:00 in Berlin, the tenant's zone, whatever zone the browser is in.
+      expect(await screen.findByText("Next: Monday 2 November at 08:00 CET, to admin@example.com")).toBeVisible();
       await userEvent.click(screen.getByRole("switch", { name: "Weekly briefing" }));
       await waitFor(() => expect(screen.getByRole("switch", { name: "Weekly briefing" })).not.toBeChecked());
       expect(screen.queryByText(/^Next:/)).toBeNull();
+    });
+
+    it("states the next run in the tenant's own zone, not the browser's", async () => {
+      serve(
+        homeDto({
+          timeZone: "America/New_York",
+          routines: [routineDto({ enabled: true, recipient: "admin@example.com", nextRunAt: "2026-11-02T12:00:00Z" })],
+        }),
+      );
+      renderPanel();
+      expect(await screen.findByText(/^Next: Monday 2 November at 07:00 (EST|GMT-5), to admin@example.com$/)).toBeVisible();
     });
 
     it("is part of the paid plan on a free domain", async () => {

@@ -32,7 +32,6 @@ import { fetchJson } from "../api/client";
 import type {
   ChangeLineDto,
   Currency,
-  FindingKind,
   HomeDto,
   ProposalDecision,
   ProposalDto,
@@ -47,6 +46,8 @@ import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
 import {
   changeHref,
   changeLabel,
+  DECIDED_TEXT,
+  FINDING_ORDER,
   figureText,
   findingCountLabel,
   findingHref,
@@ -67,31 +68,6 @@ export interface AgentPanelProps {
 }
 
 type View = { kind: "ok"; home: HomeDto } | { kind: "off" } | { kind: "error" };
-
-/** The order finding chips appear in: money first, then hygiene, then the roster's movements. */
-const FINDING_ORDER: FindingKind[] = [
-  "DORMANT_SEAT",
-  "SUSPENDED_STILL_LICENSED",
-  "NEVER_USED_LICENCE",
-  "AT_RISK_BEFORE_RENEWAL",
-  "UNUSED_AI_ADDON",
-  "UNASSIGNED_SEAT",
-  "SHARED_MAILBOX_ON_PAID_SEAT",
-  "EDITION_OVERSIZED",
-  "MAIL_FORWARDED_OUTSIDE",
-  "NO_2SV",
-  "ADMIN_ROLE",
-  "THIRD_PARTY_APP",
-  "NEW_USER",
-  "USER_GONE",
-];
-
-const DECIDED_TEXT: Record<ProposalDecision, string> = {
-  APPROVE: "Approved.",
-  DECLINE: "Declined. I'll keep that in mind.",
-  SNOOZE: "Snoozed for 7 days.",
-  DONE: "Marked as done. The next scan will check it.",
-};
 
 /** The page size `/proposals` allows at most: enough to find one proposal by its link. */
 const LOOKUP_SIZE = 200;
@@ -165,7 +141,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null }: Age
       <Proposals home={home} jobId={jobId} decided={decided} openProposalId={openProposalId} onDecided={onDecided} />
       <Lines home={home} />
       <FindingChips counts={home.findingCounts} />
-      <BriefingSwitch routine={home.routines.find((r) => r.kind === "WEEKLY_BRIEFING") ?? null} />
+      <BriefingSwitch routine={home.routines.find((r) => r.kind === "WEEKLY_BRIEFING") ?? null} timeZone={home.timeZone} />
     </Box>
   );
 }
@@ -299,7 +275,7 @@ function Proposals({
           What I propose
         </Typography>
         {home.proposalCount > shown.length + (extra ? 1 : 0) && (
-          <Link component={RouterLink} to="/people" variant="body2">
+          <Link component={RouterLink} to="/activity?tab=proposals" variant="body2">
             See all {home.proposalCount}
           </Link>
         )}
@@ -422,8 +398,11 @@ function switchFailureText(status: number, reason: string | undefined): string {
   return "That didn't save. Try again in a minute.";
 }
 
-/** The weekly briefing, on or off, inline. Switching on is paid; switching off never is. */
-function BriefingSwitch({ routine: initial }: { routine: RoutineDto | null }) {
+/**
+ * The weekly briefing, on or off, inline. Switching on is paid; switching off never is. Its next
+ * run is stated in the tenant's zone, which is when the email actually goes.
+ */
+function BriefingSwitch({ routine: initial, timeZone }: { routine: RoutineDto | null; timeZone: string }) {
   const { billing, refresh } = useBilling();
   const locked = isLocked(billing);
   const [routine, setRoutine] = useState(initial);
@@ -448,7 +427,7 @@ function BriefingSwitch({ routine: initial }: { routine: RoutineDto | null }) {
     setFailure(result.kind === "error" ? switchFailureText(result.status, result.reason) : switchFailureText(0, undefined));
   }
 
-  const when = routine.enabled ? nextRunText(routine) : null;
+  const when = routine.enabled ? nextRunText(routine, timeZone) : null;
   const to = routine.recipient ? `, to ${routine.recipient}` : "";
   const unavailable = !routine.available && routine.unavailableReason !== "PAID_FEATURE";
 

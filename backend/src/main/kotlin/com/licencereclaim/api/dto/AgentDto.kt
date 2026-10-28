@@ -32,6 +32,8 @@ data class HomeDto(
     val actionsEnabled: Boolean,
     val agentName: String,
     val namesInEmail: Boolean,
+    /** The tenant's IANA zone (`Europe/Berlin`): routine times on Home are shown in it. */
+    val timeZone: String,
     /** The finished scan Home speaks from; null before the first one. */
     val jobId: UUID?,
     val scanStatus: ScanStatus?,
@@ -100,6 +102,8 @@ data class ProposalDto(
     val findingIds: List<UUID>,
     val snoozedUntil: LocalDate?,
     val decidedAt: Instant?,
+    /** Who answered: the signed-in admin's address, as recorded; null while open or when no one did (expired). */
+    val decidedBy: String?,
     val declineReason: String?,
 )
 
@@ -195,6 +199,7 @@ data class FindingStateRequestDto(val state: AdminState, val until: LocalDate? =
 
 data class RoutineUpdateRequestDto(val enabled: Boolean)
 
+/** [value]: for `IGNORE_SEAT`, the seat's id or its primary address; a finding kind's name; an org unit path. */
 data class PreferenceRequestDto(val kind: PreferenceKind, val value: String, val reason: String? = null)
 
 data class AgentSettingsUpdateDto(val timeZone: String? = null, val namesInEmail: Boolean? = null)

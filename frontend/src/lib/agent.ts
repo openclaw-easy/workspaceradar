@@ -8,10 +8,51 @@
  * are stated as facts ("without 2-step verification"), not as alarms: they are worth a look, not
  * an incident. Every string here reaches the screen, so every dash is a real one.
  */
-import type { ChangeLineKind, FindingKind, PlanType, ProposalDto, ProposalKind, Realisable, RoutineDto } from "../api/types";
+import type {
+  ChangeLineKind,
+  FindingKind,
+  MessageDto,
+  PlanType,
+  PreferenceDto,
+  PreferenceKind,
+  ProposalDecision,
+  ProposalDto,
+  ProposalKind,
+  ProposalState,
+  Realisable,
+  RoutineDto,
+  RoutineKind,
+} from "../api/types";
 import { formatMoney } from "../format/money";
+import { PAID_PLAN_NAME } from "./billing";
 import { LOCALE } from "./locale";
 import type { SeatsFilterValue } from "../screens/Seats";
+
+/** The order finding chips appear in: money first, then hygiene, then the roster's movements. */
+export const FINDING_ORDER: FindingKind[] = [
+  "DORMANT_SEAT",
+  "SUSPENDED_STILL_LICENSED",
+  "NEVER_USED_LICENCE",
+  "AT_RISK_BEFORE_RENEWAL",
+  "UNUSED_AI_ADDON",
+  "UNASSIGNED_SEAT",
+  "SHARED_MAILBOX_ON_PAID_SEAT",
+  "EDITION_OVERSIZED",
+  "MAIL_FORWARDED_OUTSIDE",
+  "NO_2SV",
+  "ADMIN_ROLE",
+  "THIRD_PARTY_APP",
+  "NEW_USER",
+  "USER_GONE",
+];
+
+/** What the admin is told once the server took their answer. */
+export const DECIDED_TEXT: Record<ProposalDecision, string> = {
+  APPROVE: "Approved.",
+  DECLINE: "Declined. I'll keep that in mind.",
+  SNOOZE: "Snoozed for 7 days.",
+  DONE: "Marked as done. The next scan will check it.",
+};
 
 /** The tooltip on a disabled Approve, and the words for the server's `ACTIONS_UNAVAILABLE`. */
 export const APPROVALS_LATER = "Approvals arrive in the next release";
@@ -202,11 +243,139 @@ export function figureText(p: Pick<ProposalDto, "monthlyMinor" | "currency" | "r
   return `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency} a month${when}${estimate}`;
 }
 
-const nextRunFormatter = new Intl.DateTimeFormat(LOCALE, { weekday: "long", hour: "2-digit", minute: "2-digit", hour12: false });
+const RUN_FORMAT: Intl.DateTimeFormatOptions = {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZoneName: "short",
+};
 
-/** When a switched-on briefing goes next, in the browser's own time: "Next: Monday 07:00". */
-export function nextRunText(r: Pick<RoutineDto, "firstSendSoon" | "nextRunAt">): string | null {
-  if (r.firstSendSoon) return "First briefing within 15 minutes";
+/** A routine's time, in `timeZone` when it is one the browser knows, else in the browser's own. */
+function formatRunAt(at: string, timeZone: string | undefined): string {
+  try {
+    return new Intl.DateTimeFormat(LOCALE, { ...RUN_FORMAT, timeZone }).format(new Date(at));
+  } catch {
+    return new Intl.DateTimeFormat(LOCALE, RUN_FORMAT).format(new Date(at));
+  }
+}
+
+/**
+ * When a switched-on routine emails next, in the tenant's zone (`HomeDto.timeZone`), with the
+ * zone named: "Next: Monday 2 November at 07:00 CET". The admin may be elsewhere, so the zone is
+ * part of the answer. A change email follows a scan and has no time: null.
+ */
+export function nextRunText(
+  r: Pick<RoutineDto, "firstSendSoon" | "nextRunAt"> & { kind?: RoutineKind },
+  timeZone?: string,
+): string | null {
+  if (r.firstSendSoon) return r.kind === undefined || r.kind === "WEEKLY_BRIEFING" ? "First briefing within 15 minutes" : "First email within 15 minutes";
   if (r.nextRunAt === null) return null;
-  return `Next: ${nextRunFormatter.format(new Date(r.nextRunAt))}`;
+  return `Next: ${formatRunAt(r.nextRunAt, timeZone)}`;
+}
+
+/** The order Settings lists the routines in: the weekly one first, the occasional ones after. */
+export const ROUTINE_ORDER: RoutineKind[] = ["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN", "MONTHLY_SAVINGS_STATEMENT"];
+
+const ROUTINE: Record<RoutineKind, { label: string; what: string }> = {
+  WEEKLY_BRIEFING: { label: "Weekly briefing", what: "Monday at 07:00: the number, what changed and what I propose." },
+  CHANGES: {
+    label: "Change emails",
+    what: "After a weekly rescan that finds something new or sees something resolved; skipped within 2 days of a briefing.",
+  },
+  RENEWAL_COUNTDOWN: { label: "Renewal countdown", what: "90, 30 and 7 days before your renewal: what to release before it." },
+  MONTHLY_SAVINGS_STATEMENT: { label: "Monthly savings statement", what: "On the 1st at 07:00: the savings banked so far." },
+};
+
+export function routineLabel(kind: RoutineKind): string {
+  return ROUTINE[kind].label;
+}
+
+/** What a routine sends, and when. */
+export function routineWhat(kind: RoutineKind): string {
+  return ROUTINE[kind].what;
+}
+
+/** `RoutineDto.unavailableReason`, or a refusal to switch on, in words the admin can act on. */
+export function routineUnavailableText(reason: string | null | undefined): string {
+  switch (reason) {
+    case "NO_RENEWAL_DATE":
+      return "Needs your renewal date: declare it under Your Workspace plan.";
+    case "RENEWAL_DATE_PASSED":
+      return "Your declared renewal date has passed: update it under Your Workspace plan.";
+    case "PAID_FEATURE":
+      return `Part of ${PAID_PLAN_NAME}.`;
+    case "SIGN_IN_AGAIN":
+      return "Sign in again to turn this on: we need to know where to send it.";
+    default:
+      return "Not available right now.";
+  }
+}
+
+const RETRYING = "We retry for a few days before giving up.";
+
+/** An email's delivery, in plain words: whether it went, and if not, why. */
+export function messageStatus(m: Pick<MessageDto, "sentAt" | "lastError">): {
+  label: string;
+  tone: "success" | "warning" | "default";
+  detail: string | null;
+} {
+  if (m.sentAt !== null) return { label: "Sent", tone: "success", detail: null };
+  if (m.lastError === null) return { label: "Queued", tone: "default", detail: "Waiting to be sent." };
+  const detail =
+    m.lastError === "RECIPIENT_CHANGED"
+      ? "The routine was switched off, or its recipient changed, before it went out."
+      : m.lastError.startsWith("MailSendFailed")
+        ? `The mail service didn't accept it. ${RETRYING}`
+        : `Something went wrong on our side. ${RETRYING}`;
+  return { label: "Not sent", tone: "warning", detail };
+}
+
+const PROPOSAL_STATE: Record<ProposalState, string> = {
+  PROPOSED: "Open",
+  APPROVED: "Approved",
+  EXECUTED: "Done",
+  FAILED: "Failed",
+  SKIPPED_CHANGED: "Skipped: the seat changed first",
+  DECLINED: "Declined",
+  EXPIRED: "Expired without an answer",
+};
+
+/** What became of a proposal. */
+export function proposalStateText(state: ProposalState): string {
+  return PROPOSAL_STATE[state];
+}
+
+/** Why `POST /proposals` (the People table's Propose menu) made nothing, in plain words. */
+export function proposalCreateErrorText(reason: string | null | undefined): string {
+  switch (reason) {
+    case "NOT_ELIGIBLE":
+      return "Nothing proposed: this seat was active in the last scan, holds an admin role, or isn't idle.";
+    case "ALREADY_PROPOSED":
+      return "Already proposed. It's on Home.";
+    case "NO_SCAN":
+      return "Run a scan first.";
+    default:
+      return "That didn't save. Try again in a minute.";
+  }
+}
+
+const PREFERENCE_KIND: Record<PreferenceKind, string> = {
+  IGNORE_SEAT: "Never propose for this seat",
+  IGNORE_OU: "Never propose in this org unit",
+  IGNORE_KIND: "Ignore this kind of finding",
+};
+
+/** A preference's rule, as the admin would say it. */
+export function preferenceKindText(kind: PreferenceKind): string {
+  return PREFERENCE_KIND[kind];
+}
+
+/** What a preference is about: the seat's address, the org unit, or the finding kind in words. */
+export function preferenceValueText(p: Pick<PreferenceDto, "kind" | "value" | "label">): string {
+  if (p.kind !== "IGNORE_KIND") return p.label;
+  const words = (FINDING_LABEL as Partial<Record<string, string>>)[p.value];
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : p.label;
 }

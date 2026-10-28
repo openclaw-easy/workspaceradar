@@ -52,11 +52,23 @@
  * identifiable. `onSelectSeat` (Task 24) is the click/Enter/Space activation hook `EvidenceDrawer`
  * opens from -- optional, so any caller/test that only exercises the ledger view, with no drawer
  * wiring at all, keeps working unchanged.
+ *
+ * With the agent on (`agentEnabled`), each row ends in a Propose menu (agent spec §5.3): a release
+ * of each licence the seat holds, or a suspension. Choosing one posts a proposal for the admin to
+ * decide on Home, judged by the agent's own rules; nothing executes from the table (Rule 8). The
+ * menu's clicks and keys stop at its cell, so opening it never opens the seat's evidence drawer.
  */
+import MoreVertRoundedIcon from "@mui/icons-material/MoreVertRounded";
 import {
   Box,
+  Button,
   Card,
   Chip,
+  IconButton,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Snackbar,
   Stack,
   Table,
   TableBody,
@@ -64,10 +76,16 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
-import type { Currency, DormancyState, SeatDto, SeatPageDto } from "../api/types";
+import { useState } from "react";
+import { Link as RouterLink } from "react-router";
+import { fetchJson } from "../api/client";
+import type { CreateProposalRequestDto, Currency, DormancyState, ProposalDto, SeatDto, SeatPageDto } from "../api/types";
+import { proposalCreateErrorText } from "../lib/agent";
+import { visuallyHidden } from "../styles/visuallyHidden";
 import { formatRelativeDays, formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoneyOrDash } from "../format/money";
 import {
@@ -86,7 +104,75 @@ export interface SeatTableProps {
    *  Task 24's evidence drawer. Optional so callers/tests that only exercise the ledger view
    *  (no drawer wiring at all) keep working unchanged. */
   onSelectSeat?: (seatId: string) => void;
+  /** The agent is on: each row gets a Propose menu. Off (the default), the table is the ledger alone. */
+  agentEnabled?: boolean;
 }
+
+/** What a proposal from the menu came to: made (with its id, for Home's link), or why not. */
+type Proposed = { ok: true; id: string } | { ok: false; text: string };
+
+/**
+ * One row's Propose menu. A release per licence the seat holds, then a suspension; the server
+ * judges each by the agent's rules and answers 409 with why when it makes nothing.
+ */
+function ProposeMenu({
+  seat,
+  skuNames,
+  onProposed,
+}: {
+  seat: SeatDto;
+  skuNames?: Record<string, string>;
+  onProposed: (outcome: Proposed) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  const menuId = `propose-menu-${seat.seatId}`;
+
+  async function propose(body: CreateProposalRequestDto) {
+    setAnchor(null);
+    setBusy(true);
+    const result = await fetchJson<ProposalDto>("/api/v1/agent/proposals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    setBusy(false);
+    if (result.kind === "ok" && result.value) onProposed({ ok: true, id: result.value.id });
+    else onProposed({ ok: false, text: proposalCreateErrorText(result.kind === "error" ? result.reason : undefined) });
+  }
+
+  return (
+    <>
+      <Tooltip title="Propose…">
+        <span>
+          <IconButton
+            size="small"
+            aria-label={`Propose for ${seat.primaryEmail}`}
+            aria-haspopup="menu"
+            aria-controls={anchor ? menuId : undefined}
+            aria-expanded={anchor ? "true" : undefined}
+            disabled={busy}
+            onClick={(e) => setAnchor(e.currentTarget)}
+          >
+            <MoreVertRoundedIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+      <Menu id={menuId} anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
+        <ListSubheader sx={{ lineHeight: 2.5 }}>Propose (you decide on Home)</ListSubheader>
+        {seat.skuIds.map((skuId) => (
+          <MenuItem key={skuId} onClick={() => void propose({ seatId: seat.seatId, kind: "RELEASE_LICENCE", skuId })}>
+            Release {licenceName(skuId, skuNames)}
+          </MenuItem>
+        ))}
+        <MenuItem onClick={() => void propose({ seatId: seat.seatId, kind: "SUSPEND_USER" })}>Suspend account</MenuItem>
+      </Menu>
+    </>
+  );
+}
+
+/** Stops a click or key in the Propose cell (its menu's too, which bubble here through the portal) reaching the row. */
+const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 /**
  * How each dormancy state is shown. UNKNOWN reads as incomplete, not bad: a muted, default-colour
@@ -117,10 +203,13 @@ function SeatRow({
   seat,
   skuNames,
   onSelectSeat,
+  onProposed,
 }: {
   seat: SeatDto;
   skuNames?: Record<string, string>;
   onSelectSeat?: (seatId: string) => void;
+  /** Set when the agent is on: the row ends in a Propose menu. */
+  onProposed?: (outcome: Proposed) => void;
 }) {
   const unpriced = seat.unpricedSkuCount > 0;
   const chip = STATE_CHIP[seat.state];
@@ -245,11 +334,17 @@ function SeatRow({
           </Typography>
         )}
       </TableCell>
+      {onProposed && (
+        <TableCell align="right" onClick={stop} onKeyDown={stop} sx={{ cursor: "default" }}>
+          <ProposeMenu seat={seat} skuNames={skuNames} onProposed={onProposed} />
+        </TableCell>
+      )}
     </TableRow>
   );
 }
 
-function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
+function SeatTable({ page, currency, onSelectSeat, agentEnabled = false }: SeatTableProps) {
+  const [proposed, setProposed] = useState<Proposed | null>(null);
   return (
     <Card>
       {/*
@@ -317,15 +412,45 @@ function SeatTable({ page, currency, onSelectSeat }: SeatTableProps) {
                     </Typography>
                   )}
                 </TableCell>
+                {agentEnabled && (
+                  <TableCell component="th" scope="col" align="right">
+                    <Box component="span" sx={visuallyHidden}>
+                      Propose
+                    </Box>
+                  </TableCell>
+                )}
               </TableRow>
             </TableHead>
             <TableBody>
               {page.seats.map((seat) => (
-                <SeatRow key={seat.seatId} seat={seat} skuNames={page.skuNames} onSelectSeat={onSelectSeat} />
+                <SeatRow
+                  key={seat.seatId}
+                  seat={seat}
+                  skuNames={page.skuNames}
+                  onSelectSeat={onSelectSeat}
+                  onProposed={agentEnabled ? setProposed : undefined}
+                />
               ))}
             </TableBody>
           </Table>
         </TableContainer>
+      )}
+      {agentEnabled && (
+        <Snackbar
+          open={proposed !== null}
+          autoHideDuration={8000}
+          onClose={(_, why) => {
+            if (why !== "clickaway") setProposed(null);
+          }}
+          message={proposed?.ok ? "Proposed. It's on Home." : proposed?.text}
+          action={
+            proposed?.ok ? (
+              <Button color="inherit" size="small" component={RouterLink} to={`/home?proposal=${encodeURIComponent(proposed.id)}`}>
+                Open Home
+              </Button>
+            ) : undefined
+          }
+        />
       )}
     </Card>
   );

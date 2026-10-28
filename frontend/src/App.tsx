@@ -44,7 +44,7 @@ import Logo from "./screens/Logo";
 const Seats = lazy(() => import("./screens/Seats"));
 const Settings = lazy(() => import("./screens/Settings"));
 const AiSeats = lazy(() => import("./screens/AiSeats"));
-const History = lazy(() => import("./screens/History"));
+const Activity = lazy(() => import("./screens/Activity"));
 const Security = lazy(() => import("./screens/Security"));
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
@@ -464,6 +464,7 @@ function App() {
                       jobId={jobId}
                       sessionCurrency={state.session.currency}
                       scanStatus={scanPoll.data?.status ?? null}
+                      agentEnabled={state.session.agentEnabled}
                     />
                   }
                 />
@@ -471,8 +472,11 @@ function App() {
                   path="/people/ai"
                   element={<AiSeats jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
                 />
-                {/* Task 14 swaps this for Activity; `?tab=history` is read there. */}
-                <Route path="/activity" element={<History scanStatus={scanPoll.data?.status ?? null} />} />
+                {/* The agent's emails, proposals and the scan history; `?tab=` picks one. History alone with the agent off. */}
+                <Route
+                  path="/activity"
+                  element={<Activity session={state.session} scanStatus={scanPoll.data?.status ?? null} />}
+                />
                 <Route
                   path="/security"
                   element={<Security jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}

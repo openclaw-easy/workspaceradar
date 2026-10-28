@@ -540,6 +540,27 @@ describe("Settings", () => {
     expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
   });
 
+  it("shows the agent's settings when the agent is on, and asks nothing of it when it is off", async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/v1/agent/settings") {
+        return new Response(JSON.stringify({ timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false }), { status: 200 });
+      }
+      if (url === "/api/v1/agent/routines" || url === "/api/v1/agent/preferences") return new Response("[]", { status: 200 });
+      return emptyResponse(204);
+    });
+    const { unmount } = render(<Settings session={session({ agentEnabled: false })} jobId="job-1" />);
+    expect(screen.queryByRole("heading", { name: "What your agent emails you" })).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).startsWith("/api/v1/agent"))).toBe(false);
+    unmount();
+
+    render(<Settings session={session({ agentEnabled: true, agentName: "Radar" })} jobId="job-1" />);
+    expect(await screen.findByRole("heading", { name: "What your agent emails you" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Names in emails" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Time zone" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "What I've been told" })).toBeVisible();
+  });
+
   it("locks the seat CSV for a free domain", () => {
     render(
       <WithBilling billing={billingDto()}>

@@ -44,6 +44,8 @@ export interface SeatsProps {
    * refetches, as AiSeats, Security and History already do.
    */
   scanStatus?: ScanStatus | null;
+  /** The agent is on (`SessionDto.agentEnabled`): each seat row gets a Propose menu. */
+  agentEnabled?: boolean;
 }
 
 const PAGE_SIZE = 50;
@@ -137,7 +139,7 @@ function filterFromParam(raw: string | null): SeatsFilterValue {
   return FILTER_OPTIONS.some((option) => option.value === raw) ? (raw as SeatsFilterValue) : "";
 }
 
-function Seats({ jobId, sessionCurrency, scanStatus = null }: SeatsProps) {
+function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false }: SeatsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const stateFilter = filterFromParam(searchParams.get("filter"));
   // The page we ask for. Rendering (the "Page X of Y" text, the Previous/Next disabled state)
@@ -306,7 +308,7 @@ function Seats({ jobId, sessionCurrency, scanStatus = null }: SeatsProps) {
 
       {!error && data !== null && !stillScanning && (
         <>
-          <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} />
+          <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} agentEnabled={agentEnabled} />
 
           {selectedSeatId !== null && (
             <EvidenceDrawer seatId={selectedSeatId} jobId={jobId} onClose={() => setSelectedSeatId(null)} />

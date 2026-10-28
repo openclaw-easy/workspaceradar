@@ -83,6 +83,16 @@ describe("History", () => {
     vi.unstubAllGlobals();
   });
 
+  it("inside Activity's tab draws only its content: the page around it has the landmark and the heading", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, history({})));
+    await act(async () => {
+      render(<History embedded />);
+    });
+    expect(screen.queryByRole("main")).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "Monitoring" })).toBeVisible();
+  });
+
   it("shows licences released since the first scan, with their value and the unpriced count", async () => {
     await renderWith(jsonResponse(200, history({})));
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/history");

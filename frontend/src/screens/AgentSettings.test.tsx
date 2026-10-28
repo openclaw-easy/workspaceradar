@@ -1,0 +1,393 @@
+/**
+ * AgentSettings: how the admin steers the agent. Every switch says what it does before it is
+ * pressed and what happens next after; every save is sent as the body the server expects, and a
+ * refusal is said in words, with the switch left where the server has it.
+ */
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentSettingsDto, PreferenceDto, RoutineDto } from "../api/types";
+import { routineDto } from "../test/agent";
+import { billingDto, jsonResponse, WithBilling } from "../test/billing";
+import { render, screen, waitFor, within } from "../test/render";
+import AgentSettings from "./AgentSettings";
+
+type Handler = (init?: RequestInit) => Response | Promise<Response>;
+
+const SETTINGS: AgentSettingsDto = { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false };
+
+const ROUTINES: RoutineDto[] = [
+  routineDto({ kind: "WEEKLY_BRIEFING" }),
+  routineDto({ kind: "CHANGES" }),
+  routineDto({ kind: "RENEWAL_COUNTDOWN", available: false, unavailableReason: "NO_RENEWAL_DATE" }),
+  routineDto({ kind: "MONTHLY_SAVINGS_STATEMENT" }),
+];
+
+function pref(over: Partial<PreferenceDto> = {}): PreferenceDto {
+  return {
+    id: "pref-1",
+    kind: "IGNORE_SEAT",
+    value: "seat-1",
+    label: "board@example.com",
+    reason: "board member",
+    createdAt: "2026-10-20T09:00:00Z",
+    createdBy: "admin@example.com",
+    ...over,
+  };
+}
+
+/** Serves the three reads, and whatever a test adds by "METHOD path". */
+function serve(
+  over: Partial<{ settings: AgentSettingsDto | Response; routines: RoutineDto[]; prefs: PreferenceDto[] }> = {},
+  writes: Record<string, Handler> = {},
+) {
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const write = writes[`${method} ${url}`];
+    if (write) return write(init);
+    if (method === "GET" && url === "/api/v1/agent/settings") {
+      const s = over.settings ?? SETTINGS;
+      return s instanceof Response ? s.clone() : jsonResponse(200, s);
+    }
+    if (method === "GET" && url === "/api/v1/agent/routines") return jsonResponse(200, over.routines ?? ROUTINES);
+    if (method === "GET" && url === "/api/v1/agent/preferences") return jsonResponse(200, over.prefs ?? []);
+    return new Response(null, { status: 500 });
+  });
+}
+
+function renderSettings(opts: { locked?: boolean; refresh?: () => Promise<null> } = {}) {
+  return render(
+    <WithBilling billing={opts.locked ? billingDto() : null} refresh={opts.refresh}>
+      <AgentSettings adminEmail="admin@example.com" />
+    </WithBilling>,
+  );
+}
+
+const calls = (method: string, url: string) =>
+  vi.mocked(fetch).mock.calls.filter(([u, init]) => String(u) === url && (init?.method ?? "GET") === method);
+const bodyOf = (method: string, url: string, n = 0) => JSON.parse(String(calls(method, url)[n][1]?.body));
+
+const routineGroup = (name: string) => screen.getByRole("group", { name });
+
+describe("AgentSettings", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  describe("Routines", () => {
+    it("lists every routine with a switch and what it sends, and says why one is unavailable", async () => {
+      serve();
+      renderSettings();
+      expect(await screen.findByRole("heading", { name: "What your agent emails you" })).toBeVisible();
+      const weekly = routineGroup("Weekly briefing");
+      expect(within(weekly).getByRole("switch", { name: "Weekly briefing" })).not.toBeChecked();
+      expect(within(weekly).getByText(/Monday at 07:00/)).toBeVisible();
+      const countdown = routineGroup("Renewal countdown");
+      expect(within(countdown).getByRole("switch", { name: "Renewal countdown" })).toBeDisabled();
+      expect(within(countdown).getByText("Needs your renewal date: declare it under Your Workspace plan.")).toBeVisible();
+      // The admin is told where the emails go before switching anything on.
+      expect(screen.getByText(/admin@example\.com/)).toBeVisible();
+    });
+
+    it("on a free domain offers the paid plan instead of a switch, but a routine already on can still be switched off", async () => {
+      serve({ routines: [routineDto({ kind: "WEEKLY_BRIEFING" }), routineDto({ kind: "CHANGES", enabled: true, recipient: "admin@example.com" })] });
+      renderSettings({ locked: true });
+      const weekly = await screen.findByRole("group", { name: "Weekly briefing" });
+      expect(within(weekly).getByRole("button", { name: "Turn on, part of WorkspaceRadar Paid" })).toBeVisible();
+      expect(within(weekly).queryByRole("switch")).toBeNull();
+      expect(within(routineGroup("Change emails")).getByRole("switch", { name: "Change emails" })).toBeChecked();
+    });
+
+    it("switching one on says when the first email goes, and to whom", async () => {
+      serve(
+        {},
+        {
+          "PUT /api/v1/agent/routines/WEEKLY_BRIEFING": () =>
+            jsonResponse(200, routineDto({ enabled: true, recipient: "admin@example.com", firstSendSoon: true, nextRunAt: "2026-10-28T18:15:00Z" })),
+        },
+      );
+      renderSettings();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("switch", { name: "Weekly briefing" }));
+      const weekly = routineGroup("Weekly briefing");
+      expect(await within(weekly).findByText("On. First briefing within 15 minutes, to admin@example.com.")).toBeVisible();
+      expect(within(weekly).getByRole("switch", { name: "Weekly briefing" })).toBeChecked();
+      expect(bodyOf("PUT", "/api/v1/agent/routines/WEEKLY_BRIEFING")).toEqual({ enabled: true });
+    });
+
+    it("states the next run in the tenant's zone", async () => {
+      serve(
+        { settings: { ...SETTINGS, timeZone: "America/New_York" } },
+        {
+          "PUT /api/v1/agent/routines/MONTHLY_SAVINGS_STATEMENT": () =>
+            jsonResponse(
+              200,
+              routineDto({ kind: "MONTHLY_SAVINGS_STATEMENT", enabled: true, recipient: "admin@example.com", nextRunAt: "2026-12-01T12:00:00Z" }),
+            ),
+        },
+      );
+      renderSettings();
+      await userEvent.click(await screen.findByRole("switch", { name: "Monthly savings statement" }));
+      expect(
+        await within(routineGroup("Monthly savings statement")).findByText(
+          /^On\. Next: Tuesday 1 December at 07:00 (EST|GMT-5), to admin@example\.com\.$/,
+        ),
+      ).toBeVisible();
+    });
+
+    it("says a change email has no fixed time: it follows a rescan", async () => {
+      serve({ routines: [routineDto({ kind: "CHANGES", enabled: true, recipient: "admin@example.com" })] });
+      renderSettings();
+      expect(
+        await within(await screen.findByRole("group", { name: "Change emails" })).findByText(
+          "On. Sent after the next rescan that finds a change, to admin@example.com.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("a 402 on switching on says it is paid, catches billing up, and leaves the switch off", async () => {
+      const refresh = vi.fn(async () => null);
+      serve({}, { "PUT /api/v1/agent/routines/WEEKLY_BRIEFING": () => jsonResponse(402, { reason: "PAID_FEATURE" }) });
+      renderSettings({ refresh });
+      await userEvent.click(await screen.findByRole("switch", { name: "Weekly briefing" }));
+      expect(await screen.findByText("Weekly briefing is part of WorkspaceRadar Paid.")).toBeVisible();
+      expect(refresh).toHaveBeenCalled();
+      expect(screen.getByRole("switch", { name: "Weekly briefing" })).not.toBeChecked();
+    });
+
+    it("a refusal is said in words the admin can act on", async () => {
+      serve({}, { "PUT /api/v1/agent/routines/CHANGES": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }) });
+      renderSettings();
+      await userEvent.click(await screen.findByRole("switch", { name: "Change emails" }));
+      expect(await screen.findByText("Sign in again to turn this on: we need to know where to send it.")).toBeVisible();
+    });
+
+    it("switching one off says it is off", async () => {
+      serve(
+        { routines: [routineDto({ enabled: true, recipient: "admin@example.com", nextRunAt: "2026-11-02T06:00:00Z" })] },
+        { "PUT /api/v1/agent/routines/WEEKLY_BRIEFING": () => jsonResponse(200, routineDto({ enabled: false })) },
+      );
+      renderSettings();
+      const user = userEvent.setup();
+      expect(await screen.findByText("On. Next: Monday 2 November at 07:00 CET, to admin@example.com.")).toBeVisible();
+      await user.click(screen.getByRole("switch", { name: "Weekly briefing" }));
+      expect(await screen.findByText("Off. No email is sent.")).toBeVisible();
+      expect(bodyOf("PUT", "/api/v1/agent/routines/WEEKLY_BRIEFING")).toEqual({ enabled: false });
+    });
+  });
+
+  describe("Email", () => {
+    it("explains both modes and saves the switch", async () => {
+      serve({}, { "PUT /api/v1/agent/settings": () => jsonResponse(200, { ...SETTINGS, namesInEmail: true }) });
+      renderSettings();
+      const user = userEvent.setup();
+      const names = await screen.findByRole("switch", { name: "Name people in emails" });
+      expect(names).not.toBeChecked();
+      expect(
+        screen.getByText(
+          "Emails describe seats without naming anyone; every button opens the app, where you see the name before you decide.",
+        ),
+      ).toBeVisible();
+      await user.click(names);
+      expect(await screen.findByText("Emails name the seat on each proposal line, so you can decide from your inbox.")).toBeVisible();
+      expect(bodyOf("PUT", "/api/v1/agent/settings")).toEqual({ namesInEmail: true });
+      expect(within(screen.getByRole("region", { name: "Names in emails" })).getByText("Saved.")).toBeVisible();
+    });
+
+    it("puts the switch back when the save fails", async () => {
+      serve({}, { "PUT /api/v1/agent/settings": () => new Response(null, { status: 500 }) });
+      renderSettings();
+      await userEvent.click(await screen.findByRole("switch", { name: "Name people in emails" }));
+      expect(await screen.findByText("We couldn't save that. Try again.")).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Name people in emails" })).not.toBeChecked();
+    });
+  });
+
+  describe("Time zone", () => {
+    it("saves the zone as soon as one is picked, and restates the routines' times in it", async () => {
+      serve(
+        { routines: [routineDto({ enabled: true, recipient: "admin@example.com", nextRunAt: "2026-11-02T06:00:00Z" })] },
+        { "PUT /api/v1/agent/settings": () => jsonResponse(200, { ...SETTINGS, timeZone: "America/New_York" }) },
+      );
+      renderSettings();
+      const user = userEvent.setup();
+      const input = await screen.findByRole("combobox", { name: "Time zone" });
+      expect(input).toHaveValue("Europe/Berlin");
+      await user.clear(input);
+      await user.type(input, "New_York");
+      await user.click(await screen.findByRole("option", { name: "America/New York" }));
+      expect(await within(screen.getByRole("region", { name: "Time zone" })).findByText("Saved.")).toBeVisible();
+      expect(bodyOf("PUT", "/api/v1/agent/settings")).toEqual({ timeZone: "America/New_York" });
+      expect(calls("GET", "/api/v1/agent/routines").length).toBe(2);
+    });
+
+    it("offers six common zones when the browser cannot list them all", async () => {
+      vi.spyOn(Intl, "supportedValuesOf").mockImplementation(() => {
+        throw new RangeError("not supported");
+      });
+      serve();
+      renderSettings();
+      await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+      expect(within(await screen.findByRole("listbox")).getAllByRole("option")).toHaveLength(6);
+      vi.mocked(Intl.supportedValuesOf).mockRestore();
+    });
+
+    it("says a zone the server does not know was not saved", async () => {
+      serve({}, { "PUT /api/v1/agent/settings": () => jsonResponse(400, { error: "UNKNOWN_TIME_ZONE" }) });
+      renderSettings();
+      const user = userEvent.setup();
+      const input = await screen.findByRole("combobox", { name: "Time zone" });
+      await user.clear(input);
+      await user.type(input, "Dublin");
+      await user.click(await screen.findByRole("option", { name: "Europe/Dublin" }));
+      expect(await screen.findByText("That isn't a time zone we know. Pick one from the list.")).toBeVisible();
+    });
+  });
+
+  describe("What I've been told", () => {
+    it("lists every rule in words, with what it is about and why", async () => {
+      serve({
+        prefs: [
+          pref(),
+          pref({ id: "pref-2", kind: "IGNORE_KIND", value: "THIRD_PARTY_APP", label: "THIRD_PARTY_APP", reason: null }),
+          pref({ id: "pref-3", kind: "IGNORE_OU", value: "/Board", label: "/Board", reason: null }),
+        ],
+      });
+      renderSettings();
+      const table = await screen.findByRole("table", { name: "What I've been told" });
+      const rows = within(table).getAllByRole("row").slice(1);
+      expect(rows).toHaveLength(3);
+      expect(within(rows[0]).getByText("Never propose for this seat")).toBeVisible();
+      expect(within(rows[0]).getByText("board@example.com")).toBeVisible();
+      expect(within(rows[0]).getByText("board member")).toBeVisible();
+      expect(within(rows[1]).getByText("Third-party apps authorised")).toBeVisible();
+      expect(within(rows[2]).getByText("Never propose in this org unit")).toBeVisible();
+    });
+
+    it("says so when there is nothing yet", async () => {
+      serve();
+      renderSettings();
+      expect(await screen.findByText(/Nothing yet\./)).toBeVisible();
+    });
+
+    it("takes a rule back, and Undo puts it back as it was", async () => {
+      serve(
+        { prefs: [pref()] },
+        {
+          "DELETE /api/v1/agent/preferences/pref-1": () => new Response(null, { status: 204 }),
+          "POST /api/v1/agent/preferences": () => jsonResponse(201, pref({ id: "pref-9" })),
+        },
+      );
+      renderSettings();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Stop following: Never propose for this seat, board@example.com" }));
+      expect(await screen.findByText("Rule taken back. I may propose for board@example.com again.")).toBeVisible();
+      expect(screen.queryByRole("table", { name: "What I've been told" })).toBeNull();
+      expect(calls("DELETE", "/api/v1/agent/preferences/pref-1")).toHaveLength(1);
+
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      const table = await screen.findByRole("table", { name: "What I've been told" });
+      expect(within(table).getByText("board@example.com")).toBeVisible();
+      expect(bodyOf("POST", "/api/v1/agent/preferences")).toEqual({ kind: "IGNORE_SEAT", value: "seat-1", reason: "board member" });
+    });
+
+    it("says when taking a rule back failed, and keeps the row", async () => {
+      serve({ prefs: [pref()] }, { "DELETE /api/v1/agent/preferences/pref-1": () => new Response(null, { status: 500 }) });
+      renderSettings();
+      await userEvent.click(await screen.findByRole("button", { name: /^Stop following/ }));
+      expect(await screen.findByText("That didn't save. Try again in a minute.")).toBeVisible();
+      expect(screen.getByRole("table", { name: "What I've been told" })).toBeVisible();
+    });
+
+    it("adds a seat rule by the address the admin knows", async () => {
+      serve(
+        {},
+        { "POST /api/v1/agent/preferences": () => jsonResponse(201, pref({ id: "pref-5", label: "cfo@example.com", reason: "keeps it" })) },
+      );
+      renderSettings();
+      const user = userEvent.setup();
+      const form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.type(within(form).getByLabelText("Seat's email address"), "cfo@example.com");
+      await user.type(within(form).getByLabelText("Why (optional)"), "keeps it");
+      await user.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await screen.findByRole("table", { name: "What I've been told" })).toBeVisible();
+      expect(screen.getByText("cfo@example.com")).toBeVisible();
+      expect(bodyOf("POST", "/api/v1/agent/preferences")).toEqual({ kind: "IGNORE_SEAT", value: "cfo@example.com", reason: "keeps it" });
+      expect(within(form).getByLabelText("Seat's email address")).toHaveValue("");
+    });
+
+    it("adds a finding-kind rule from a list, and an org unit by path", async () => {
+      serve(
+        {},
+        {
+          "POST /api/v1/agent/preferences": (init) => {
+            const body = JSON.parse(String(init?.body));
+            return jsonResponse(201, pref({ id: `p-${body.kind}`, kind: body.kind, value: body.value, label: body.value, reason: null }));
+          },
+        },
+      );
+      renderSettings();
+      const user = userEvent.setup();
+      const form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_KIND");
+      await user.selectOptions(within(form).getByLabelText("Kind of finding"), "NO_2SV");
+      await user.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await within(await screen.findByRole("table", { name: "What I've been told" })).findByText("Without 2-step verification")).toBeVisible();
+      expect(bodyOf("POST", "/api/v1/agent/preferences")).toEqual({ kind: "IGNORE_KIND", value: "NO_2SV", reason: null });
+
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_OU");
+      await user.type(within(form).getByLabelText("Org unit path"), "/Contractors");
+      await user.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await screen.findByText("/Contractors")).toBeVisible();
+      expect(bodyOf("POST", "/api/v1/agent/preferences", 1)).toEqual({ kind: "IGNORE_OU", value: "/Contractors", reason: null });
+    });
+
+    it("says why a rule was not added", async () => {
+      let answer = jsonResponse(400, { error: "UNKNOWN_SEAT" });
+      serve({}, { "POST /api/v1/agent/preferences": () => answer.clone() });
+      renderSettings();
+      const user = userEvent.setup();
+      const form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.type(within(form).getByLabelText("Seat's email address"), "nobody@example.com");
+      await user.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await screen.findByText("No seat with that address in your last scan.")).toBeVisible();
+
+      answer = jsonResponse(409, { reason: "ALREADY_SET" });
+      await user.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await screen.findByText("That rule is already there.")).toBeVisible();
+
+      answer = jsonResponse(400, { error: "UNKNOWN_ORG_UNIT" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_OU");
+      await user.type(within(form).getByLabelText("Org unit path"), "Contractors");
+      await user.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await screen.findByText("An org unit path starts with a slash, like /Contractors.")).toBeVisible();
+    });
+
+    it("asks for a value before sending", async () => {
+      serve();
+      renderSettings();
+      const form = await screen.findByRole("form", { name: "Add a rule" });
+      await userEvent.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await screen.findByText("Enter the seat's email address.")).toBeVisible();
+      expect(calls("POST", "/api/v1/agent/preferences")).toHaveLength(0);
+    });
+  });
+
+  describe("loading", () => {
+    it("renders nothing when the agent is off on the server", async () => {
+      serve({ settings: new Response(null, { status: 404 }) });
+      const { container } = renderSettings();
+      await waitFor(() => expect(calls("GET", "/api/v1/agent/settings")).toHaveLength(1));
+      await waitFor(() => expect(screen.queryByLabelText("Loading your agent's settings")).toBeNull());
+      expect(container).toBeEmptyDOMElement();
+    });
+
+    it("offers a retry when the settings did not load", async () => {
+      serve({ settings: new Response(null, { status: 500 }) });
+      renderSettings();
+      expect(await screen.findByText("Your agent's settings didn't load.")).toBeVisible();
+      serve();
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("switch", { name: "Weekly briefing" })).toBeInTheDocument();
+    });
+  });
+});

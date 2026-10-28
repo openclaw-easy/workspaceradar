@@ -185,12 +185,14 @@ class ArchitectureTest {
         val pure = mainSources.filter { it.path.replace('\\', '/').contains("/agent/") && it.name in PURE_AGENT_FILES }
         val offenders = pure.filter { f ->
             val text = f.readText()
-            "org.springframework" in text || "com.anthropic" in text || ".now(" in text || "Clock" in text
+            "org.springframework" in text || "com.anthropic" in text || ".now(" in text || CLOCK_TYPE.containsMatchIn(text)
         }
         assertThat(offenders).describedAs("framework, model SDK or ambient clock in pure agent code").isEmpty()
     }
 
     private companion object {
+        /** The clock type itself, not a name that merely contains it (`RoutineClock` is a pure class). */
+        val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
         val PURE_AGENT_FILES = setOf(
             "FindingProducers.kt", "ProposalRules.kt", "AgentModel.kt", "BriefingFacts.kt",
             "BriefingTemplate.kt", "BriefingValidator.kt", "RoutineClock.kt",

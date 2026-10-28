@@ -43,7 +43,8 @@ class AgentMailRepositoriesTest : PostgresTestBase() {
         routines.set(b.id, RoutineKind.WEEKLY_BRIEFING, true, "y@b.test", "y@b.test", now)
         routines.set(b.id, RoutineKind.CHANGES, true, "y@b.test", "y@b.test", now)
         assertThat(routines.enabledOfKind(RoutineKind.WEEKLY_BRIEFING).map { it.tenantId }).containsExactlyInAnyOrder(a.id, b.id)
-        assertThat(routines.enabledOfKind(RoutineKind.WEEKLY_BRIEFING).map { it.tenantId }).isSortedAccordingTo(Comparator.naturalOrder())
+        // Postgres orders uuids as unsigned bytes, i.e. by their lowercase hex text; compare the same way.
+        assertThat(routines.enabledOfKind(RoutineKind.WEEKLY_BRIEFING).map { it.tenantId.toString() }).isSorted()
         assertThat(routines.enabledOfKind(RoutineKind.RENEWAL_COUNTDOWN)).isEmpty()
 
         routines.set(a.id, RoutineKind.WEEKLY_BRIEFING, false, "x@a.test", "x@a.test", now.plusSeconds(10))
@@ -116,6 +117,8 @@ class AgentMailRepositoriesTest : PostgresTestBase() {
     fun `claimDue skips sent, exhausted, skipped and too-old rows`() {
         val t = tenant("skip")
         val sent = enqueue(t, "p1")!!; val skipped = enqueue(t, "p2")!!; val old = enqueue(t, "p3")!!; val live = enqueue(t, "p4")!!
+        val exhausted = enqueue(t, "p5")!!
+        jdbc.sql("update agent_message set attempts = 8 where id = ?").param(exhausted).update()
         messages.markSent(sent, "prov-1")
         messages.markSkipped(skipped, "recipient opted out")
         jdbc.sql("update agent_message set created_at = now() - interval '8 days' where id = ?").param(old).update()

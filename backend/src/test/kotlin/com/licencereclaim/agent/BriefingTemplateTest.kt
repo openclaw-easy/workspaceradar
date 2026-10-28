@@ -12,6 +12,15 @@ class BriefingTemplateTest {
         "empty" to BriefingFixtures.empty(),
         "unpriced only" to BriefingFixtures.unpricedOnly(),
         "ignored" to BriefingFixtures.withIgnored(3),
+        "all ignored" to BriefingFixtures.priced().copy(idleIgnored = 60),
+        "changes only" to BriefingFixtures.changesOnly(),
+        "watch only" to BriefingFixtures.watchOnly(),
+        "propose only" to BriefingFixtures.proposeOnly(),
+        "digit domain" to BriefingFixtures.domain("acme24.com"),
+        "number-word domain" to BriefingFixtures.domain("ten.example"),
+        "changes only, digit domain" to BriefingFixtures.changesOnly().copy(primaryDomain = "acme24.com"),
+        "one day threshold" to BriefingFixtures.priced().copy(thresholdDays = 1),
+        "renewal in one day" to BriefingFixtures.everything().copy(watch = BriefingFixtures.everything().watch.copy(daysToRenewal = 1)),
     ) + PlanType.entries.flatMap { plan ->
         listOf(
             "priced $plan with renewal" to BriefingFixtures.priced(plan, renewal),
@@ -26,6 +35,29 @@ class BriefingTemplateTest {
         for ((name, facts) in cases()) {
             assertThat(BriefingValidator.validate(facts, BriefingTemplate.write(facts))).describedAs(name).isNull()
         }
+    }
+
+    @Test
+    fun `plurals read right for one day and ninety`() {
+        val one = BriefingTemplate.write(BriefingFixtures.priced().copy(thresholdDays = 1))
+        assertThat(one.headline).endsWith("nobody has used in 1 day")
+        assertThat(one.leads.getValue(BriefingPart.NUMBER)).contains("no activity in 1 day.")
+        val f = BriefingFixtures.everything()
+        assertThat(BriefingTemplate.write(f.copy(watch = f.watch.copy(daysToRenewal = 1))).leads.getValue(BriefingPart.WATCH)).endsWith("Renewal in 1 day.")
+        assertThat(BriefingTemplate.write(f.copy(watch = f.watch.copy(daysToRenewal = 90))).leads.getValue(BriefingPart.WATCH)).endsWith("Renewal in 90 days.")
+    }
+
+    @Test
+    fun `when every idle seat is one the admin ignored the headline does not nag but the lead keeps the figure`() {
+        val allIgnored = BriefingFixtures.priced().copy(idleIgnored = 60)
+        assertThat(BriefingTemplate.write(allIgnored).headline).isEqualTo(BriefingTemplate.CLEAN_HEADLINE)
+        assertThat(BriefingTemplate.write(allIgnored).leads.getValue(BriefingPart.NUMBER))
+            .contains("916.90 EUR a month for 60 seats").contains("60 of them you've asked me to ignore")
+        val withProposal = allIgnored.copy(proposals = listOf(BriefingFixtures.proposal()))
+        assertThat(BriefingTemplate.write(withProposal).headline).isEqualTo("1 thing to decide")
+        val withChanges = allIgnored.copy(changes = BriefingFixtures.everything().changes)
+        assertThat(BriefingTemplate.write(withChanges).headline).isEqualTo("What changed on example.test")
+        assertThat(BriefingTemplate.write(BriefingFixtures.withIgnored(3)).headline).startsWith("916.90 EUR a month")
     }
 
     @Test

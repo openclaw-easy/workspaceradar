@@ -18,31 +18,36 @@ object BriefingValidator {
         val parts = f.parts().toSet()
         if (t.leads.keys != parts) return if (t.leads.keys.any { it !in parts }) RejectReason.UNKNOWN_ID else RejectReason.MISSING_ID
         if (t.headline.length > HEADLINE_MAX || t.leads.values.any { it.length > LEAD_MAX }) return RejectReason.TOO_LONG
-        val all = listOf(t.headline) + t.leads.values
-        if (all.any { TextChecks.hasEmail(it) }) return RejectReason.EMAIL
+        val raw = listOf(t.headline) + t.leads.values
+        if (raw.any { TextChecks.hasEmail(it) }) return RejectReason.EMAIL
+        // The domain is the admin's own name for their account, not a figure: "acme24.com" or "ten.example" must pass.
+        val domain = Regex(Regex.escape(f.primaryDomain), RegexOption.IGNORE_CASE)
+        val all = raw.map { domain.replace(it, " ") }
         if (all.any { TextChecks.hasNumberWord(it) }) return RejectReason.UNKNOWN_NUMBER
         if (all.any { TextChecks.foreignCurrency(it, f.currency) }) return RejectReason.WRONG_CURRENCY
-        val allowed = allowedNumbers(f)
+        val (counts, amounts) = allowedNumbers(f)
+        val allowed = counts + amounts
         // The dates the briefing may speak of: the renewal, and the scans it compares.
         // One pass, so a full date is blanked whole before a bare year inside it can be taken alone.
         val dates = Regex(listOf(f.renewalDate, f.scanOn, f.previousScanOn).joinToString("|") { TextChecks.dateMentions(it).pattern }, RegexOption.IGNORE_CASE)
         for (s in all) {
             val checked = dates.replace(s, " ")
             if (!TextChecks.NUMBER.findAll(TextChecks.stripIgnored(checked)).all { it.value matchesAny allowed }) return RejectReason.UNKNOWN_NUMBER
+            if (!besideCurrencyAreAmounts(TextChecks.stripIgnored(checked), amounts)) return RejectReason.UNKNOWN_NUMBER
             if (TextChecks.saysPerYear(s)) return RejectReason.NOT_MONTHLY
             if (f.realisableAtRenewalOnly && TextChecks.promisesNow(s)) return RejectReason.PROMISES_NOW
         }
         if (f.idle.unpricedCount > 0) {
             val lead = t.leads[BriefingPart.NUMBER] ?: return RejectReason.UNPRICED_NOT_SAID
             val unpriced = setOf(BigDecimal.valueOf(f.idle.unpricedCount.toLong()))
-            val checked = dates.replace(lead, " ")
+            val checked = dates.replace(domain.replace(lead, " "), " ")
             if (TextChecks.NUMBER.findAll(TextChecks.stripIgnored(checked)).none { it.value matchesAny unpriced }) return RejectReason.UNPRICED_NOT_SAID
         }
         return null
     }
 
     /** Every count, amount, day count and threshold the facts hold: nothing else may be written as a figure. */
-    private fun allowedNumbers(f: BriefingFacts): Set<BigDecimal> {
+    private fun allowedNumbers(f: BriefingFacts): Pair<Set<BigDecimal>, Set<BigDecimal>> {
         val counts = mutableListOf<Long>()
         val amounts = mutableListOf<Long?>()
         fun add(a: BriefingAmount) { counts += a.count.toLong(); counts += a.unpricedCount.toLong(); amounts += a.monthlyMinor }
@@ -57,6 +62,18 @@ object BriefingValidator {
         f.proposals.forEach { p -> amounts += p.monthlyMinor; p.daysInactive?.let { counts += it.toLong() } }
         amounts += f.realisableNowMinor
         amounts += f.realisableAtRenewalMinor
-        return counts.map { BigDecimal.valueOf(it) }.toSet() + amounts.filterNotNull().map { BigDecimal.valueOf(it, 2) }
+        return counts.map { BigDecimal.valueOf(it) }.toSet() to amounts.filterNotNull().map { BigDecimal.valueOf(it, 2) }.toSet()
+    }
+
+    /** A number written beside a currency marker is an amount: a count such as the threshold may not pass as "90 EUR". */
+    private fun besideCurrencyAreAmounts(s: String, amounts: Set<BigDecimal>): Boolean {
+        for (sentence in s.split(TextChecks.SENTENCE_END)) {
+            for (n in TextChecks.NUMBER.findAll(sentence)) {
+                val beside = TextChecks.MARKER_BEFORE.containsMatchIn(sentence.substring(0, n.range.first)) ||
+                    TextChecks.MARKER_AFTER.containsMatchIn(sentence.substring(n.range.last + 1))
+                if (beside && !(n.value matchesAny amounts)) return false
+            }
+        }
+        return true
     }
 }

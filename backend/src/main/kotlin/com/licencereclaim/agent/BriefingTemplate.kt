@@ -15,12 +15,16 @@ object BriefingTemplate {
     fun write(f: BriefingFacts): BriefingText {
         val parts = f.parts()
         if (parts.isEmpty()) return BriefingText(CLEAN_HEADLINE, emptyMap())
+        // Seats the admin has already asked me to ignore are not news: the headline moves on, the lead still gives the figure.
+        val nag = !f.idle.empty && f.idle.count != f.idleIgnored
         val headline = when {
-            !f.idle.empty && f.idle.monthlyMinor != null ->
-                "${money(f.idle.monthlyMinor, f)} a month on ${seats(f.idle.count)} nobody has used in ${f.thresholdDays} days"
-            !f.idle.empty -> "${seats(f.idle.count)} nobody has used in ${f.thresholdDays} days"
+            nag && f.idle.monthlyMinor != null ->
+                "${money(f.idle.monthlyMinor, f)} a month on ${seats(f.idle.count)} nobody has used in ${days(f.thresholdDays.toLong())}"
+            nag -> "${seats(f.idle.count)} nobody has used in ${days(f.thresholdDays.toLong())}"
             f.proposals.isNotEmpty() -> "${f.proposals.size} ${if (f.proposals.size == 1) "thing" else "things"} to decide"
-            else -> "What changed on ${f.primaryDomain}"
+            !f.changes.empty -> "What changed on ${f.primaryDomain}"
+            !f.watch.empty -> "Worth keeping an eye on"
+            else -> CLEAN_HEADLINE
         }
         return BriefingText(headline, parts.associateWith { lead(it, f) })
     }
@@ -29,7 +33,7 @@ object BriefingTemplate {
         BriefingPart.NUMBER -> {
             val ignored = if (f.idleIgnored > 0) ", ${f.idleIgnored} of them you've asked me to ignore" else ""
             val base = "You're paying " + (f.idle.monthlyMinor?.let { "${money(it, f)} a month" } ?: "for ${seats(f.idle.count)}") +
-                (if (f.idle.monthlyMinor != null) " for ${seats(f.idle.count)}" else "") + " with no activity in ${f.thresholdDays} days$ignored."
+                (if (f.idle.monthlyMinor != null) " for ${seats(f.idle.count)}" else "") + " with no activity in ${days(f.thresholdDays.toLong())}$ignored."
             val unpriced = if (f.idle.unpricedCount > 0) " ${f.idle.unpricedCount} of them ${if (f.idle.unpricedCount == 1) "holds" else "hold"} a licence we could not price." else ""
             "$base$unpriced ${qualifier(f)}"
         }
@@ -55,7 +59,7 @@ object BriefingTemplate {
                 w.withoutTwoSv.takeIf { it > 0 }?.let { "$it ${if (it == 1) "account" else "accounts"} without 2-step verification" },
                 w.adminRoles.takeIf { it > 0 }?.let { "$it admin ${if (it == 1) "role" else "roles"}" },
             )
-            "Worth watching: " + bits.joinToString(", ") + (w.daysToRenewal?.let { ". Renewal in $it days" } ?: "") + "."
+            "Worth watching: " + bits.joinToString(", ") + (w.daysToRenewal?.let { ". Renewal in ${days(it)}" } ?: "") + "."
         }
     }
 
@@ -67,6 +71,7 @@ object BriefingTemplate {
     }
 
     private fun money(minor: Long, f: BriefingFacts) = "${MoneyText.grouped(minor)} ${f.currency}"
+    private fun days(n: Long) = "$n ${if (n == 1L) "day" else "days"}"
     private fun seats(n: Int) = "$n ${if (n == 1) "seat" else "seats"}"
     private fun licences(n: Int) = "$n ${if (n == 1) "licence" else "licences"}"
 }
@@ -83,21 +88,28 @@ object BriefingEmail {
             if (part == BriefingPart.PROPOSE) {
                 for (p in f.proposals) {
                     val label = labels[p.id]?.let { "$it: " } ?: ""
-                    val figure = p.monthlyMinor?.let { " (${MoneyText.grouped(it)} ${f.currency} a month${if (p.realisable == Realisable.AT_RENEWAL) ", at renewal" else ""})" } ?: ""
+                    val figure = p.monthlyMinor?.let {
+                        val timing = when (p.realisable) {
+                            Realisable.AT_RENEWAL -> ", at renewal"
+                            Realisable.UNKNOWN_PLAN -> ", if you're on the Flexible plan"
+                            else -> ""
+                        }
+                        " (${MoneyText.grouped(it)} ${f.currency} a month$timing)"
+                    } ?: ""
                     lines += "• $label${p.description}$figure" to links.proposal(p.id)
                 }
             }
         }
-        if (f.figureEstimated) lines += "The figures are estimated, in whole or in part, from Google's published list price. ${SavingsLabels.listPriceNote(f.planType)}" to null
+        if (f.figureEstimated) lines += SavingsLabels.listPriceNote(f.planType) to null
         val why = if (f.sample) {
-            "This is the one sample briefing $agentName sends after a first scan of ${f.primaryDomain}. To get it every week, switch it on in Settings."
+            "This is the one sample briefing I send after a first scan of ${f.primaryDomain}. To get it every week, switch it on in Settings."
         } else {
             "You're getting this because the weekly briefing is on for ${f.primaryDomain}."
         }
-        val promise = "$agentName changes nothing without your approval, and every change is logged."
+        val promise = "I change nothing without your approval, and I log every change."
         val body = buildString {
             lines.forEach { (t, l) -> append(t).append("\n"); if (l != null) append("  Review in the app: $l\n"); append("\n") }
-            append("Open the app: ${links.home}\n\n$why\n$promise\nSettings: ${links.settings}\nStop these emails: ${links.unsubscribe}\n")
+            append("Open the app: ${links.home}\n\n\u2014 $agentName\n\n$why\n$promise\nSettings: ${links.settings}\nStop these emails: ${links.unsubscribe}\n")
         }
         val html = buildString {
             append("<!DOCTYPE html><html lang=\"en-GB\"><body style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1a1a1a;line-height:1.5\">")
@@ -105,7 +117,7 @@ object BriefingEmail {
                 if (i == 0) append("<h2 style=\"font-size:18px\">${esc(t)}</h2>")
                 else append("<p>${esc(t)}${if (l != null) " <a href=\"${esc(l)}\">Review in the app</a>" else ""}</p>")
             }
-            append("<p><a href=\"${esc(links.home)}\">Open the app</a></p><hr style=\"border:0;border-top:1px solid #ddd\"/>")
+            append("<p><a href=\"${esc(links.home)}\">Open the app</a></p><p>\u2014 ${esc(agentName)}</p><hr style=\"border:0;border-top:1px solid #ddd\"/>")
             append("<p style=\"font-size:12px;color:#666\">${esc(why)}<br/>${esc(promise)}<br/><a href=\"${esc(links.settings)}\" style=\"color:#666\">Settings</a> · <a href=\"${esc(links.unsubscribe)}\" style=\"color:#666\">Stop these emails</a></p></body></html>")
         }
         return OutgoingEmail(

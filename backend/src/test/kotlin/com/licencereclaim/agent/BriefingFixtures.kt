@@ -35,6 +35,11 @@ object BriefingFixtures {
         BriefingFactsBuilder.describe(ProposalKind.RELEASE_LICENCE, "Business Standard", 94),
     )
 
+    fun changesOnly() = empty().copy(changes = everything().changes)
+    fun watchOnly() = empty().copy(watch = everything().watch)
+    fun proposeOnly() = empty().copy(proposals = listOf(proposal()))
+    fun domain(d: String) = priced().copy(primaryDomain = d)
+
     /** Every part present, with unpriced seats, an ignored one, and a renewal ahead. */
     fun everything(plan: PlanType = PlanType.ANNUAL_COMMITMENT, renewalDate: LocalDate? = renewal) = priced(plan, renewalDate).copy(
         idle = BriefingAmount(60, 91690, 2, true), idleIgnored = 1,

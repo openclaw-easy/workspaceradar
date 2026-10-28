@@ -5,7 +5,6 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.savings.PlanType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 
 class BriefingValidatorTest {
     private val annual = BriefingFixtures.priced()
@@ -23,6 +22,38 @@ class BriefingValidatorTest {
     @Test fun `accepts a known number and a known amount`() {
         assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.")).isNull()
         assertThat(withLead(annual, "60 seats cost 916,90 EUR a month.")).isNull()
+    }
+
+    @Test fun `a count beside a currency is not money`() {
+        assertThat(withLead(annual, "90 EUR a month on 60 seats.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(withLead(annual, "EUR 90 a month on 60 seats.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(withLead(annual, "916.90 EUR a month on 60 seats.")).isNull()
+    }
+
+    @Test fun `a domain with digits or a number word does not trip the checks`() {
+        for (d in listOf("acme24.com", "ten.example")) {
+            val f = BriefingFixtures.domain(d)
+            assertThat(withLead(f, "60 seats at $d cost 916.90 EUR a month.", "What changed on $d")).describedAs(d).isNull()
+        }
+        assertThat(withLead(annual, "7 seats at example.test.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+    }
+
+    @Test fun `now in a headline is rejected on annual only`() {
+        assertThat(withLead(annual, "60 seats are idle.", "Save 916.90 EUR a month now")).isEqualTo(RejectReason.PROMISES_NOW)
+        assertThat(withLead(flexible, "60 seats are idle.", "Save 916.90 EUR a month now")).isNull()
+    }
+
+    @Test fun `a bare day that matches the scan date is not excused`() {
+        assertThat(withLead(annual, "14 seats are idle.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(withLead(annual, "21 seats are idle.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+    }
+
+    @Test fun `the worst-case template lead fits`() {
+        val e = BriefingFixtures.everything()
+        val f = e.copy(proposals = List(5) { BriefingFixtures.proposal().copy(id = java.util.UUID.randomUUID()) }, idleIgnored = 12)
+        val t = BriefingTemplate.write(f)
+        assertThat(t.leads.values.maxOf { it.length }).isLessThanOrEqualTo(BriefingValidator.LEAD_MAX)
+        assertThat(BriefingValidator.validate(f, t)).isNull()
     }
 
     @Test fun `rejects an email`() = assertThat(withLead(annual, "Ask bob@example.test about 60 seats.")).isEqualTo(RejectReason.EMAIL)
@@ -87,6 +118,5 @@ class BriefingValidatorTest {
     @Test fun `a date alone does not excuse a count on a tenant with no renewal`() {
         val f = BriefingFixtures.priced(renewalDate = null)
         assertThat(withLead(f, "Renewal is on 1 March 2027.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
-        assertThat(LocalDate.of(2027, 3, 1)).isNotNull()
     }
 }

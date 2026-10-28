@@ -52,7 +52,7 @@ class BriefingEmailTest {
         val mail = render(BriefingFixtures.everything())
         assertThat(mail.headers).containsEntry("List-Unsubscribe", "<https://app.test/unsub/abc>")
             .containsEntry("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
-        assertThat(mail.text).contains("Stop these emails: https://app.test/unsub/abc").contains("Radar changes nothing without your approval")
+        assertThat(mail.text).contains("Stop these emails: https://app.test/unsub/abc").contains("I change nothing without your approval, and I log every change.").contains("\u2014 Radar")
         assertThat(mail.text).doesNotContain("--")
         assertThat(mail.html).doesNotContain("--")
     }
@@ -60,13 +60,30 @@ class BriefingEmailTest {
     @Test
     fun `the sample says why it came and how to get more`() {
         val mail = render(BriefingFixtures.priced().copy(sample = true))
-        assertThat(mail.text).contains("the one sample briefing Radar sends").contains("switch it on in Settings")
+        assertThat(mail.text).contains("This is the one sample briefing I send after a first scan of example.test. To get it every week, switch it on in Settings.").contains("switch it on in Settings")
     }
 
     @Test
-    fun `the estimate note appears only when a list price fed a figure`() {
-        assertThat(render(BriefingFixtures.priced()).text).contains("estimated, in whole or in part, from Google's published list price")
+    fun `the estimate note appears once, only when a list price fed a figure`() {
+        val note = com.licencereclaim.savings.SavingsLabels.listPriceNote(com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT)
+        assertThat(render(BriefingFixtures.priced()).text.split(note)).hasSize(2)
+        assertThat(render(BriefingFixtures.priced()).text.lowercase().split("list price")).hasSize(2)
         assertThat(render(BriefingFixtures.empty()).text).doesNotContain("list price")
+    }
+
+    @Test
+    fun `the figure says when it is realised`() {
+        fun line(r: Realisable) = render(BriefingFixtures.priced().copy(proposals = listOf(BriefingFixtures.proposal(realisable = r)))).text
+        assertThat(line(Realisable.NOW)).contains("(13.80 EUR a month)")
+        assertThat(line(Realisable.AT_RENEWAL)).contains("(13.80 EUR a month, at renewal)")
+        assertThat(line(Realisable.UNKNOWN_PLAN)).contains("(13.80 EUR a month, if you're on the Flexible plan)")
+    }
+
+    @Test
+    fun `a label is escaped in the html`() {
+        val f = BriefingFixtures.proposeOnly()
+        val mail = render(f, mapOf(f.proposals.first().id to "<b>Seat</b>"))
+        assertThat(mail.html).contains("&lt;b&gt;Seat&lt;/b&gt;").doesNotContain("<b>Seat")
     }
 
     @Test

@@ -851,8 +851,10 @@ export interface HomeDto {
   /** Every open proposal, not only the ones in `proposals`. */
   proposalCount: number;
   releaseCount: number;
-  /** The sum of the open release proposals' figures; null when none carries one. */
+  /** The sum of the open release proposals' figures (in `currency` only); null when none carries one. */
   releaseMonthlyMinor: number | null;
+  /** True when any line in `releaseMonthlyMinor` is a list-price estimate rather than a price the admin declared. */
+  releaseEstimated: boolean;
   currency: Currency;
   changes: ChangeLineDto[];
   watch: WatchLineDto[];
@@ -909,7 +911,7 @@ export interface ProposalDto {
   declineReason: string | null;
 }
 
-/** One line of "what changed". */
+/** One line of "what changed": `ChangeLineDto.KINDS`. */
 export type ChangeLineKind =
   | "BECAME_DORMANT"
   | "RETURNED_TO_ACTIVITY"
@@ -919,18 +921,22 @@ export type ChangeLineKind =
   | "NEW_ADMIN_ROLES"
   | "NEW_OUTSIDE_FORWARDING";
 
+/** `estimated`: the figure rests on at least one list-price estimate. */
 export interface ChangeLineDto {
   kind: ChangeLineKind;
   count: number;
   monthlyMinor: number | null;
   currency: Currency | null;
+  estimated: boolean;
 }
 
+/** `estimated`: the figure rests on at least one list-price estimate. */
 export interface WatchLineDto {
   kind: FindingKind;
   count: number;
   monthlyMinor: number | null;
   currency: Currency | null;
+  estimated: boolean;
   daysToRenewal: number | null;
 }
 
@@ -1015,9 +1021,29 @@ export interface DecisionRequestDto {
   decision: ProposalDecision;
   reason?: string | null;
   snoozeDays?: number | null;
-  /** With DECLINE: never propose anything on this seat again (an `IGNORE_SEAT` preference). */
+  /** With DECLINE: for a release or suspension, never propose on this seat again (an `IGNORE_SEAT` preference); for a review, its findings are ignored. */
   never?: boolean | null;
 }
+
+/**
+ * Why `POST /proposals/{id}/decision` refused (409 `{reason}`, `ProposalDecisionService`), or
+ * why it rejected the body (400 `{error}`, `AgentController.decide`).
+ */
+export type DecisionRefusal =
+  | "ALREADY_DECIDED"
+  | "EXPIRED"
+  | "ACTIONS_UNAVAILABLE"
+  | "NOT_A_REVIEW"
+  | "NOT_APPROVABLE"
+  | "REASON_TOO_LONG"
+  | "SNOOZE_DAYS_OUT_OF_RANGE";
+
+/**
+ * Why `PUT /routines/{kind}` refused to switch a routine on (409 `{reason}`, `RoutineSwitch`). A
+ * free tenant switching on gets a 402 `PAID_FEATURE` instead; switching off is never refused for
+ * billing. Success is 200 with the `RoutineDto` as it now stands.
+ */
+export type RoutineRefusal = "SIGN_IN_AGAIN" | "NO_RENEWAL_DATE" | "RENEWAL_DATE_PASSED" | "PAID_FEATURE";
 
 export interface FindingStateRequestDto {
   state: AdminState;

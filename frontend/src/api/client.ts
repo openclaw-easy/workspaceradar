@@ -17,6 +17,9 @@
  *     seconds, or null when it sent none it could be read from (`ScanController`'s rate limit)
  *   - 402 -> `{ kind: "error", status: 402, payment }`: billing's reason (a paid feature, or a used
  *     free scan naming the scan to show); `payment` is undefined when the body can't be read
+ *   - 400 -> `{ kind: "error", status: 400, error }`: the validation code a handler names in its
+ *     `{ error }` body (the agent API's `REASON_TOO_LONG`, `SNOOZE_DAYS_OUT_OF_RANGE`, ...), so a
+ *     screen can say what was wrong; `error` is absent when the body carries none
  *   - anything else, OR a 2xx/409 whose body is not valid JSON -> `{ kind: "error", status }`
  *   - no response at all (offline, DNS failure, a CORS refusal) -> `{ kind: "error", status: 0 }`
  *
@@ -48,8 +51,10 @@ export type FetchResult<T> =
       status: number;
       retryAfterSeconds?: number | null;
       payment?: PaymentRequiredDto;
-      /** Billing's 409 reason (`ALREADY_PAID`, `NO_SCAN_YET`, `SUBSCRIPTION_NEEDS_ATTENTION`). */
+      /** A 409's `reason`: billing's (`ALREADY_PAID`, `NO_SCAN_YET`, `SUBSCRIPTION_NEEDS_ATTENTION`) or the agent's (`ALREADY_DECIDED`, `EXPIRED`, ...). */
       reason?: string;
+      /** A 400's validation code, from its `{ error }` body. */
+      error?: string;
     };
 
 interface ConflictBody {
@@ -84,6 +89,12 @@ export async function fetchJson<T>(input: string, init?: RequestInit): Promise<F
   if (response.status === 402) {
     const body = await readJsonBody<PaymentRequiredDto>(response);
     return { kind: "error", status: 402, payment: body.ok && body.value ? body.value : undefined };
+  }
+
+  if (response.status === 400) {
+    const body = await readJsonBody<{ error?: unknown }>(response);
+    const error = body.ok ? body.value?.error : undefined;
+    return typeof error === "string" ? { kind: "error", status: 400, error } : { kind: "error", status: 400 };
   }
 
   if (response.ok) {

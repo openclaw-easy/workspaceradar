@@ -49,6 +49,25 @@ describe("fetchJson", () => {
     expect(result).toEqual({ kind: "notFound" });
   });
 
+  it("maps a 400 to an error carrying the body's validation code", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: "REASON_TOO_LONG" }));
+
+    const result = await fetchJson("/api/v1/agent/proposals/p1/decision", { method: "POST" });
+
+    expect(result).toEqual({ kind: "error", status: 400, error: "REASON_TOO_LONG" });
+  });
+
+  it("maps a 400 without a readable code to a bare error", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(textResponse(400, "<html>Bad Request</html>"));
+    expect(await fetchJson("/x")).toEqual({ kind: "error", status: 400 });
+
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: 42 }));
+    expect(await fetchJson("/x")).toEqual({ kind: "error", status: 400 });
+
+    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(400));
+    expect(await fetchJson("/x")).toEqual({ kind: "error", status: 400 });
+  });
+
   it("maps 409 to a scanFailed result carrying the errorCode from the body", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       jsonResponse(409, { jobId: "abc", status: "FAILED", errorCode: "QUOTA_EXCEEDED" }),

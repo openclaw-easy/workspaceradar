@@ -1,0 +1,88 @@
+/** Agent test support: DTOs with sensible defaults. */
+import type { HomeDto, ProposalDto, RoutineDto } from "../api/types";
+
+export function proposalDto(over: Partial<ProposalDto> = {}): ProposalDto {
+  return {
+    id: "p1",
+    kind: "RELEASE_LICENCE",
+    subjectType: "SEAT",
+    seatId: "seat-1",
+    primaryEmail: "alex@example.com",
+    skuId: "1010020027",
+    skuName: "Business Standard",
+    monthlyMinor: 1440,
+    currency: "EUR",
+    provenance: "ADMIN_DECLARED",
+    realisable: "NOW",
+    explanation: "No activity for 94 days. Releasing the licence stops the charge; the account and its data stay.",
+    reviewUrl: null,
+    state: "PROPOSED",
+    createdVia: "RULES",
+    createdAt: "2026-10-26T07:00:00Z",
+    expiresAt: "2026-11-09T07:00:00Z",
+    daysInactive: 94,
+    findingIds: ["f1"],
+    snoozedUntil: null,
+    decidedAt: null,
+    declineReason: null,
+    ...over,
+  };
+}
+
+export function routineDto(over: Partial<RoutineDto> = {}): RoutineDto {
+  return {
+    kind: "WEEKLY_BRIEFING",
+    enabled: false,
+    recipient: null,
+    lastRunAt: null,
+    available: true,
+    unavailableReason: null,
+    nextRunAt: null,
+    firstSendSoon: false,
+    ...over,
+  };
+}
+
+export function homeDto(over: Partial<HomeDto> = {}): HomeDto {
+  return {
+    enabled: true,
+    actionsEnabled: false,
+    agentName: "Radar",
+    namesInEmail: false,
+    jobId: "job-1",
+    scanStatus: "COMPLETE",
+    scanOn: "2026-10-26",
+    scanAgeDays: 2,
+    stale: false,
+    lead: {
+      headline: "Four seats are idle",
+      text: "You're paying 54.00 EUR a month for 4 seats with no activity in 90 days.",
+      writtenBy: "TEMPLATE",
+    },
+    number: {
+      count: 4,
+      monthlyMinor: 5400,
+      currency: "EUR",
+      unpricedCount: 0,
+      estimated: false,
+      ignoredCount: 0,
+      realisableNowMinor: 5400,
+      realisableAtRenewalMinor: null,
+      planType: "FLEXIBLE",
+      renewalDate: null,
+      thresholdDays: 90,
+    },
+    proposals: [proposalDto()],
+    proposalCount: 1,
+    releaseCount: 1,
+    releaseMonthlyMinor: 1440,
+    releaseEstimated: false,
+    currency: "EUR",
+    changes: [],
+    watch: [],
+    findingCounts: {},
+    routines: [routineDto()],
+    sampleSentAt: null,
+    ...over,
+  };
+}

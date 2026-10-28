@@ -123,6 +123,59 @@ describe("routes", () => {
     expect(activeLink()).toHaveAccessibleName("Home");
   });
 
+  describe("a proposal link opened signed out", () => {
+    afterEach(() => sessionStorage.clear());
+
+    it("keeps the proposal for after the sign-in", async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 401 }));
+      renderAt("/p/abc%20d", <App />);
+      await waitFor(() => expect(sessionStorage.getItem("wr.pendingProposal")).toBe("abc d"));
+    });
+
+    it("keeps nothing for any other path", async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 401 }));
+      renderAt("/people", <App />);
+      await waitFor(() => expect(fetch).toHaveBeenCalled());
+      expect(sessionStorage.getItem("wr.pendingProposal")).toBeNull();
+    });
+
+    it("opens Home on it once signed in, and only once", async () => {
+      sessionStorage.setItem("wr.pendingProposal", "abc");
+      signedIn();
+      renderAt(
+        "/home",
+        <>
+          <App />
+          <Where />
+        </>,
+      );
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/home?proposal=abc"));
+      expect(sessionStorage.getItem("wr.pendingProposal")).toBeNull();
+    });
+
+    it("still lands without storage", async () => {
+      const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      try {
+        vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 401 }));
+        const { unmount } = renderAt("/p/abc", <App />);
+        await waitFor(() => expect(setItem).toHaveBeenCalled());
+        unmount();
+        signedIn();
+        renderAt("/home", <><App /><Where /></>);
+        await waitFor(() => expect(activeLink()).toHaveAccessibleName("Home"));
+        expect(screen.getByTestId("where")).toHaveTextContent(/^\/home$/);
+      } finally {
+        getItem.mockRestore();
+        setItem.mockRestore();
+      }
+    });
+  });
+
   it("maps /?view=history to Activity", async () => {
     signedIn();
     renderAt(

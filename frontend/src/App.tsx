@@ -23,7 +23,7 @@
  * save through `onRepriced`, which asks the poll for the scan again (`scanRefresh`). A plan save
  * does not: nothing the status endpoint returns depends on the plan.
  */
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
@@ -39,7 +39,7 @@ import { DisconnectedNotice } from "./screens/DisconnectSection";
 // result only needs Connect, and until the bundle arrives they see nothing at all (the static
 // fallback is hidden before first paint to avoid a flash) -- so the tables, drawer and forms
 // behind sign-in must not ride along in the first download.
-const Dashboard = lazy(() => import("./screens/Dashboard"));
+const Home = lazy(() => import("./screens/Home"));
 import Logo from "./screens/Logo";
 const Seats = lazy(() => import("./screens/Seats"));
 const Settings = lazy(() => import("./screens/Settings"));
@@ -111,6 +111,33 @@ function LegacyViewRedirect() {
   return <Navigate to={`${path}${query ? `?${query}` : ""}${location.hash}`} replace />;
 }
 
+/**
+ * A proposal link opened signed out: its id waits here, across the round trip through Google's
+ * consent, and Home opens on it once signed in. `sessionStorage` can be unavailable (a private
+ * window, blocked site data); the link then simply lands on Home.
+ */
+const PENDING_PROPOSAL_KEY = "wr.pendingProposal";
+
+function stashProposal(pathname: string) {
+  const match = /^\/p\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return;
+  try {
+    sessionStorage.setItem(PENDING_PROPOSAL_KEY, decodeURIComponent(match[1]));
+  } catch {
+    // Storage unavailable: nothing to restore later, which is the same as no link.
+  }
+}
+
+function takeStashedProposal(): string | null {
+  try {
+    const id = sessionStorage.getItem(PENDING_PROPOSAL_KEY);
+    sessionStorage.removeItem(PENDING_PROPOSAL_KEY);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 /** `/p/:id`, the link a proposal is sent with: Home, with that proposal selected. */
 function ProposalRedirect() {
   const { id = "" } = useParams();
@@ -128,6 +155,8 @@ function App() {
   const [scanRefresh, setScanRefresh] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
+  // Where this page load arrived: a signed-out proposal link is read from it.
+  const arrivalPath = useRef(location.pathname);
   // A locked card's Upgrade, and the free-scan notice, open Settings, where the plan is chosen.
   const openPlan = useCallback(() => navigate("/settings"), [navigate]);
 
@@ -160,7 +189,8 @@ function App() {
         setState({ kind: "unavailable" });
       } else {
         // Not signed in. Zero-friction onboarding (CLAUDE.md rule 4): the screen that offers
-        // to connect.
+        // to connect. A proposal link is kept for after the sign-in.
+        stashProposal(arrivalPath.current);
         setState({ kind: "unauthenticated" });
       }
     });
@@ -169,6 +199,17 @@ function App() {
       cancelled = true;
     };
   }, [sessionAttempt]);
+
+  // Once signed in: the proposal link that was opened signed out, once. A link opened signed in
+  // is `/p/:id` itself, which redirects on its own; its stash, if any, is dropped either way.
+  useEffect(() => {
+    if (state.kind !== "authenticated") return;
+    const id = takeStashedProposal();
+    if (id !== null && !location.pathname.startsWith("/p/")) {
+      navigate(`/home?proposal=${encodeURIComponent(id)}`, { replace: true });
+    }
+    // Read once per sign-in: the location is not a reason to look again.
+  }, [state.kind]);
 
   useEffect(() => {
     if (state.kind !== "authenticated") return;
@@ -386,11 +427,11 @@ function App() {
             ) : (
               <Routes>
                 <Route path="/" element={<Navigate to="/home" replace />} />
-                {/* Task 13 swaps this for Home. */}
                 <Route
                   path="/home"
                   element={
-                    <Dashboard
+                    <Home
+                      session={state.session}
                       jobId={jobId}
                       poll={scanPoll}
                       onScanStarted={(startedJobId) => {

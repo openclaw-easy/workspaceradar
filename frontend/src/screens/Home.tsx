@@ -1,0 +1,33 @@
+/**
+ * Home (agent spec §5.2). While the agent is off it is the dashboard, unchanged. While it is on,
+ * the page is headed with the agent's name and opens with what the agent found and proposes
+ * (`AgentPanel`), above the savings figure it speaks from; the action brief card goes, since the
+ * agent's lead says the same thing in the briefing's words.
+ *
+ * `?proposal=<id>` (from `/p/:id`, an email's link) is handed to the panel, which brings that
+ * card into view.
+ */
+import { useSearchParams } from "react-router";
+import type { SessionDto } from "../api/types";
+import AgentPanel from "./AgentPanel";
+import Dashboard, { type DashboardProps } from "./Dashboard";
+
+export interface HomeProps extends DashboardProps {
+  session: SessionDto;
+}
+
+export default function Home({ session, ...dashboard }: HomeProps) {
+  const [searchParams] = useSearchParams();
+  if (!session.agentEnabled) return <Dashboard {...dashboard} />;
+
+  const openProposalId = searchParams.get("proposal");
+  return (
+    <Dashboard
+      {...dashboard}
+      heading={session.agentName ?? "Your agent"}
+      overline={session.agentName ? "Your agent" : "Home"}
+      showBrief={false}
+      agent={({ jobId, status }) => <AgentPanel jobId={jobId} status={status} openProposalId={openProposalId} />}
+    />
+  );
+}

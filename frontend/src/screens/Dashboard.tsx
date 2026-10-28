@@ -38,7 +38,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { fetchJson, startScan, type StartScanOutcome } from "../api/client";
-import type { Currency, SavingsDto } from "../api/types";
+import type { Currency, SavingsDto, ScanStatus } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { type UseScanPollResult, useScanPoll } from "../hooks/useScanPoll";
@@ -84,6 +84,18 @@ export interface DashboardProps {
    * Dashboard follows the new job with a poll of its own.
    */
   onScanStarted?: (jobId: string) => void;
+  /**
+   * Rendered above the savings figure once the scan has a result to show: Home's agent panel. A
+   * function is given the job and status this screen is actually showing, which can differ from
+   * the caller's when Dashboard polls or restarts a scan on its own.
+   */
+  agent?: ReactNode | ((scan: { jobId: string | null; status: ScanStatus | null }) => ReactNode);
+  /** The page heading, in every state; Home passes the agent's name. */
+  heading?: string;
+  /** The small line above the heading. */
+  overline?: string;
+  /** The action brief card; Home hides it when the agent's lead takes its place. */
+  showBrief?: boolean;
 }
 
 type CreationFailure = Exclude<StartScanOutcome, { kind: "started" }>;
@@ -98,7 +110,12 @@ function Dashboard({
   onOpenHistory,
   poll: pollProp,
   onScanStarted,
+  agent,
+  heading = "Licence savings",
+  overline = "Dashboard",
+  showBrief = true,
 }: DashboardProps) {
+  const frame = { heading, overline };
   const [ownJobId, setOwnJobId] = useState<string | null>(null);
   const [creationFailure, setCreationFailure] = useState<CreationFailure | null>(null);
   // A scan this screen started itself from a failure state, when no caller took it over.
@@ -180,7 +197,7 @@ function Dashboard({
 
   if (creationFailure) {
     return (
-      <DashboardFrame>
+      <DashboardFrame {...frame}>
         <Alert severity="error" variant="outlined">
           {creationFailure.kind === "rateLimited"
             ? scanLimitNotice("daily", creationFailure.retryAfterSeconds)
@@ -198,7 +215,7 @@ function Dashboard({
   // branch unreachable in exactly the case it exists for.
   if (poll.error === "timeout") {
     return (
-      <DashboardFrame>
+      <DashboardFrame {...frame}>
         <Alert severity="error" variant="outlined" action={newScanAction}>
           This scan isn't responding.
         </Alert>
@@ -209,7 +226,7 @@ function Dashboard({
 
   if (poll.error === "unauthenticated" || savingsError === "unauthenticated") {
     return (
-      <DashboardFrame>
+      <DashboardFrame {...frame}>
         <Alert
           severity="warning"
           variant="outlined"
@@ -232,7 +249,7 @@ function Dashboard({
   // still telling the truth until the deadline fires.
   if (poll.error === "notFound") {
     return (
-      <DashboardFrame>
+      <DashboardFrame {...frame}>
         <Alert severity="error" variant="outlined">
           We can't find that scan any more. Reload the page to start a new one.
         </Alert>
@@ -242,7 +259,7 @@ function Dashboard({
 
   if (jobId === null || status === null || status === "QUEUED") {
     return (
-      <DashboardFrame>
+      <DashboardFrame {...frame}>
         <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
           <Typography component="p">Reading your directory…</Typography>
           <LinearProgress aria-hidden />
@@ -262,7 +279,7 @@ function Dashboard({
         newScanAction
       ) : undefined;
     return (
-      <DashboardFrame>
+      <DashboardFrame {...frame}>
         <Alert severity="error" variant="outlined" action={action}>
           {failureCopy(errorCode)}
         </Alert>
@@ -273,7 +290,7 @@ function Dashboard({
 
   if (savingsError === "error") {
     return (
-      <DashboardFrame>
+      <DashboardFrame {...frame}>
         <Alert severity="error" variant="outlined">
           The scan finished, but we couldn't load its figures. Reload to try again.
         </Alert>
@@ -282,7 +299,9 @@ function Dashboard({
   }
 
   return (
-    <DashboardFrame>
+    <DashboardFrame {...frame}>
+      {/* Home: the agent's lead and proposals, then the figure they speak from. */}
+      {typeof agent === "function" ? agent({ jobId, status }) : agent}
       {/* The figure first (CLAUDE.md §4): what the admin came for, then what to do about it. */}
       {savings !== null && (
         <SavingsHero
@@ -311,7 +330,7 @@ function Dashboard({
           {nextFreeScanText(billing.nextFreeScanAt)}
         </Alert>
       )}
-      {jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && (
+      {showBrief && jobId !== null && (status === "COMPLETE" || status === "PARTIAL") && (
         <BriefCard jobId={jobId} onOpenLink={onOpenLink} />
       )}
       {/* What earlier scans' advice has already saved: tenant-wide, so independent of this job. */}
@@ -357,15 +376,15 @@ function Dashboard({
  * Every dashboard state shares the same page heading, so the admin always knows where they are
  * -- including in the loading and error states, which used to render a bare sentence.
  */
-function DashboardFrame({ children }: { children: ReactNode }) {
+function DashboardFrame({ heading, overline, children }: { heading: string; overline: string; children: ReactNode }) {
   return (
     <Box component="main">
       <Box sx={{ mb: { xs: 2.5, md: 3.5 } }}>
         <Typography variant="overline" component="p" sx={{ color: "primary.main" }}>
-          Dashboard
+          {overline}
         </Typography>
         <Typography variant="h2" component="h1">
-          Licence savings
+          {heading}
         </Typography>
       </Box>
       {/* The 30 days' notice reaches every admin, in every state of the dashboard. */}

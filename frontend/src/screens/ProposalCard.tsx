@@ -94,7 +94,7 @@ export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locke
   const approve = !actionsEnabled ? (
     // A disabled button fires no pointer events, so the tooltip sits on a focusable wrapper.
     <Tooltip title={APPROVALS_LATER} describeChild>
-      <span tabIndex={0}>
+      <span tabIndex={0} aria-label="Approve">
         <Button variant="contained" size="small" disabled>
           Approve
         </Button>
@@ -206,12 +206,14 @@ export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locke
           <FormControlLabel
             sx={{ mt: 0.5 }}
             control={<Checkbox size="small" checked={never} onChange={(e) => setNever(e.target.checked)} />}
+            // Says what it does: on a release or suspension it is an IGNORE_SEAT preference (nothing
+            // is proposed for that seat again); on a review its findings are ignored.
             label={
               isReview
-                ? "Stop flagging this"
+                ? "Don't raise this again"
                 : p.primaryEmail
-                  ? `Never propose this for ${p.primaryEmail} again`
-                  : "Never propose this again"
+                  ? `Stop proposing anything for ${p.primaryEmail}`
+                  : "Stop proposing anything for this seat"
             }
           />
           <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>

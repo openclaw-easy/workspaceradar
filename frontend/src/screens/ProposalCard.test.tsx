@@ -97,9 +97,28 @@ describe("ProposalCard", () => {
   it("can decline for good", async () => {
     renderCard();
     await userEvent.click(screen.getByRole("button", { name: "Not this one" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: /never propose this for alex@example.com again/i }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Stop proposing anything for alex@example.com" }));
     await userEvent.click(screen.getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(decisionCall().body).toEqual({ decision: "DECLINE", never: true }));
+  });
+
+  it("says a review's never means not raising it again", async () => {
+    renderCard({ kind: "REVIEW", subjectType: "DOMAIN", seatId: null, primaryEmail: null, monthlyMinor: null, currency: null, realisable: "NONE" });
+    await userEvent.click(screen.getByRole("button", { name: "Not this one" }));
+    expect(screen.getByRole("checkbox", { name: "Don't raise this again" })).toBeInTheDocument();
+  });
+
+  it("names the seat in general terms when its address is unknown", async () => {
+    renderCard({ primaryEmail: null });
+    await userEvent.click(screen.getByRole("button", { name: "Not this one" }));
+    expect(screen.getByRole("checkbox", { name: "Stop proposing anything for this seat" })).toBeInTheDocument();
+  });
+
+  it("shows the reason Approve is off to a keyboard user", async () => {
+    renderCard({}, { actionsEnabled: false });
+    await userEvent.tab();
+    expect(document.activeElement).toHaveAttribute("aria-label", "Approve");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Approvals arrive in the next release");
   });
 
   it("cancels a decline without posting", async () => {

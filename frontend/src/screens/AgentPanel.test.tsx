@@ -146,9 +146,22 @@ describe("AgentPanel", () => {
     renderPanel();
     const link = await screen.findByRole("link", { name: /3 seats became inactive/ });
     expect(link).toHaveAttribute("href", "/people?filter=DORMANT");
-    expect(link).toHaveTextContent("3 seats became inactive — 43.20 EUR a month (estimate)");
+    expect(link).toHaveTextContent("3 seats became inactive, costing 43.20 EUR a month (estimate)");
     expect(screen.getByText("1 new user")).toBeVisible();
     expect(screen.queryByRole("link", { name: "1 new user" })).toBeNull();
+  });
+
+  it("says a released licence's figure is a saving", async () => {
+    serve(homeDto({ changes: [{ kind: "RELEASED", count: 2, monthlyMinor: 2880, currency: "EUR", estimated: false }] }));
+    renderPanel();
+    expect(await screen.findByText("2 licences released, saving 28.80 EUR a month")).toBeVisible();
+  });
+
+  it("notes the idle seats the figure could not price", async () => {
+    const number = homeDto().number!;
+    serve(homeDto({ number: { ...number, unpricedCount: 1 } }));
+    renderPanel();
+    expect(await screen.findByText("4 idle seats · 54.00 EUR a month (1 unpriced)")).toBeVisible();
   });
 
   it("shows the watch list with its countdown", async () => {
@@ -163,7 +176,7 @@ describe("AgentPanel", () => {
     renderPanel();
     expect(await screen.findByRole("heading", { name: "Worth watching" })).toBeVisible();
     expect(screen.getByRole("link", { name: /2 seats likely unused by renewal/ })).toHaveTextContent(
-      "2 seats likely unused by renewal — 28.80 EUR a month, renewal in 30 days",
+      "2 seats likely unused by renewal, costing 28.80 EUR a month, renewal in 30 days",
     );
     expect(screen.getByRole("link", { name: "1 account without 2-step verification" })).toHaveAttribute("href", "/security");
   });
@@ -200,6 +213,8 @@ describe("AgentPanel", () => {
     await userEvent.click(within(first).getByRole("button", { name: "Snooze 7 days" }));
     expect(await screen.findByText("Snoozed for 7 days.")).toBeVisible();
     expect(screen.getAllByRole("article")).toHaveLength(1);
+    // The answered card is gone; focus lands on what happened, not on the page body.
+    expect(document.activeElement).toHaveTextContent("Snoozed for 7 days.");
     await waitFor(() => expect(calls("/api/v1/agent/home")).toHaveLength(2));
   });
 
@@ -311,6 +326,45 @@ describe("AgentPanel", () => {
       renderPanel();
       await userEvent.click(await screen.findByRole("switch", { name: "Weekly briefing" }));
       expect(await screen.findByText("Sign in again to turn this on: we need to know where to send it.")).toBeVisible();
+    });
+
+    it.each([
+      ["NO_RENEWAL_DATE", "Add your renewal date in Settings to get the countdown.", true],
+      ["RENEWAL_DATE_PASSED", "Your renewal date has passed. Update it in Settings.", true],
+      ["PAID_FEATURE", "The weekly briefing is part of WorkspaceRadar Paid.", false],
+    ])("says why the switch is off-limits (%s) and what to do", async (reason, text, settings) => {
+      serve(homeDto({ routines: [routineDto({ available: false, unavailableReason: reason })] }));
+      renderPanel();
+      expect(await screen.findByRole("switch", { name: "Weekly briefing" })).toBeDisabled();
+      expect(screen.getByText(text)).toBeVisible();
+      if (settings) expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/settings");
+      else expect(screen.queryByRole("link", { name: "Open Settings" })).toBeNull();
+    });
+
+    it("says something even for a reason it doesn't know", async () => {
+      serve(homeDto({ routines: [routineDto({ available: false, unavailableReason: "SOMETHING_NEW" })] }));
+      renderPanel();
+      expect(await screen.findByText("Not available right now.")).toBeVisible();
+    });
+
+    it("lets a briefing that is on be switched off, whatever makes it unavailable", async () => {
+      serve(homeDto({ routines: [routineDto({ enabled: true, available: false, unavailableReason: "PAID_FEATURE" })] }));
+      renderPanel();
+      expect(await screen.findByRole("switch", { name: "Weekly briefing" })).toBeEnabled();
+    });
+
+    it.each([
+      ["SIGN_IN_AGAIN", "Sign in again to turn this on: we need to know where to send it.", false],
+      ["NO_RENEWAL_DATE", "Add your renewal date in Settings to get the countdown.", true],
+      ["RENEWAL_DATE_PASSED", "Your renewal date has passed. Update it in Settings.", true],
+      ["PAID_FEATURE", "The weekly briefing is part of WorkspaceRadar Paid.", false],
+    ])("explains a %s refusal", async (reason, text, settings) => {
+      serve(homeDto(), () => jsonResponse(409, { reason }));
+      renderPanel();
+      await userEvent.click(await screen.findByRole("switch", { name: "Weekly briefing" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(text);
+      if (settings) expect(within(alert).getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/settings");
     });
 
     it("says when the switch didn't save", async () => {

@@ -209,6 +209,7 @@ function App() {
       navigate(`/home?proposal=${encodeURIComponent(id)}`, { replace: true });
     }
     // Read once per sign-in: the location is not a reason to look again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.kind]);
 
   useEffect(() => {

@@ -13,50 +13,17 @@
  * the dashboard is what it always was.
  */
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  Chip,
-  FormControlLabel,
-  Link,
-  Skeleton,
-  Stack,
-  Switch,
-  Typography,
-} from "@mui/material";
+import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
-import type {
-  ChangeLineDto,
-  Currency,
-  HomeDto,
-  ProposalDecision,
-  ProposalDto,
-  RoutineDto,
-  ScanStatus,
-  WatchLineDto,
-} from "../api/types";
+import type { HomeDto, ProposalDecision, ProposalDto, ScanStatus } from "../api/types";
 import { formatLongDate } from "../format/date";
-import { formatMoney } from "../format/money";
 import { useBilling } from "../hooks/useBilling";
-import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
-import {
-  changeHref,
-  changeLabel,
-  DECIDED_TEXT,
-  FINDING_ORDER,
-  figureText,
-  findingCountLabel,
-  findingHref,
-  nextRunText,
-  planRealisable,
-  watchHref,
-  watchLabel,
-} from "../lib/agent";
-import { PaidButton } from "./PaidFeature";
+import { isLocked } from "../lib/billing";
+import { DECIDED_TEXT, figureText, planRealisable } from "../lib/agent";
+import { AgentLines, FindingChips } from "./AgentLines";
+import BriefingSwitch from "./BriefingSwitch";
 import ProposalCard from "./ProposalCard";
 
 export interface AgentPanelProps {
@@ -71,8 +38,6 @@ type View = { kind: "ok"; home: HomeDto } | { kind: "off" } | { kind: "error" };
 
 /** The page size `/proposals` allows at most: enough to find one proposal by its link. */
 const LOOKUP_SIZE = 200;
-
-const amount = (minor: number, currency: Currency) => `${formatMoney({ minorUnits: minor, currency })} ${currency} a month`;
 
 export default function AgentPanel({ jobId, status, openProposalId = null }: AgentPanelProps) {
   const ready = jobId !== null && (status === "COMPLETE" || status === "PARTIAL");
@@ -139,7 +104,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null }: Age
     <Box component="section" aria-label={`What ${home.agentName} found`} sx={{ mb: 3 }}>
       <Lead home={home} />
       <Proposals home={home} jobId={jobId} decided={decided} openProposalId={openProposalId} onDecided={onDecided} />
-      <Lines home={home} />
+      <AgentLines home={home} />
       <FindingChips counts={home.findingCounts} />
       <BriefingSwitch routine={home.routines.find((r) => r.kind === "WEEKLY_BRIEFING") ?? null} timeZone={home.timeZone} />
     </Box>
@@ -159,7 +124,9 @@ function Lead({ home }: { home: HomeDto }) {
         })
       : null;
   const seats = n ? `${n.count} idle ${n.count === 1 ? "seat" : "seats"}` : null;
-  const chip = [seats, figure].filter(Boolean).join(" · ");
+  // Seats the figure leaves out because no price is known for their licence: said, never hidden.
+  const unpriced = n && n.unpricedCount > 0 ? ` (${n.unpricedCount} unpriced)` : "";
+  const chip = [seats, figure].filter(Boolean).join(" · ") + (seats ? unpriced : "");
   if (!home.lead && !chip && !home.scanOn && !home.stale) return null;
 
   return (
@@ -225,6 +192,12 @@ function Proposals({
   const onHome = openProposalId !== null && home.proposals.some((p) => p.id === openProposalId);
   const [linked, setLinked] = useState<{ id: string; state: LinkedProposal } | null>(null);
   const focusedFor = useRef<string | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+
+  // The card that had focus is gone once answered: focus moves to what happened, not to <body>.
+  useEffect(() => {
+    if (decided.ids.length > 0) statusRef.current?.focus();
+  }, [decided.ids.length]);
 
   // A proposal not among Home's top ones: look it up among every open proposal, once.
   useEffect(() => {
@@ -239,6 +212,7 @@ function Proposals({
       cancelled = true;
     };
     // `onHome` is read once per id: a later refresh that drops the card must not trigger a lookup.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openProposalId]);
 
   const linkedState = linked && linked.id === openProposalId ? linked.state : { kind: "idle" as const };
@@ -291,7 +265,7 @@ function Proposals({
         </Typography>
       )}
       {decided.last && (
-        <Alert severity="success" variant="outlined" role="status" sx={{ mt: 1.5 }}>
+        <Alert ref={statusRef} tabIndex={-1} severity="success" variant="outlined" role="status" sx={{ mt: 1.5, outline: "none" }}>
           {DECIDED_TEXT[decided.last]}
         </Alert>
       )}
@@ -317,153 +291,5 @@ function Proposals({
         )}
       </Stack>
     </Box>
-  );
-}
-
-function lineFigure(l: ChangeLineDto | WatchLineDto): string {
-  if (l.monthlyMinor === null || l.currency === null) return "";
-  return ` — ${amount(l.monthlyMinor, l.currency)}${l.estimated ? " (estimate)" : ""}`;
-}
-
-function LineList({ id, title, items }: { id: string; title: string; items: Array<{ key: string; text: string; href: string | null }> }) {
-  if (items.length === 0) return null;
-  return (
-    <Box component="section" aria-labelledby={id} sx={{ mb: 2.5 }}>
-      <Typography id={id} variant="h4" component="h2" sx={{ mb: 0.75 }}>
-        {title}
-      </Typography>
-      <Box component="ul" sx={{ m: 0, pl: 2.5, "& li": { mb: 0.5 } }}>
-        {items.map((item) => (
-          <Typography key={item.key} component="li" variant="body2">
-            {item.href ? (
-              <Link component={RouterLink} to={item.href}>
-                {item.text}
-              </Link>
-            ) : (
-              item.text
-            )}
-          </Typography>
-        ))}
-      </Box>
-    </Box>
-  );
-}
-
-function Lines({ home }: { home: HomeDto }) {
-  const changes = home.changes.map((c) => ({ key: c.kind, text: changeLabel(c.kind, c.count) + lineFigure(c), href: changeHref(c.kind) }));
-  const watch = home.watch.map((w) => ({
-    key: w.kind,
-    text:
-      watchLabel(w.kind, w.count) +
-      lineFigure(w) +
-      (w.daysToRenewal !== null ? `${w.monthlyMinor !== null ? "," : " —"} renewal in ${w.daysToRenewal} ${w.daysToRenewal === 1 ? "day" : "days"}` : ""),
-    href: watchHref(w.kind),
-  }));
-  if (changes.length === 0 && watch.length === 0) return null;
-  return (
-    <Box sx={{ display: "grid", gap: { md: 3 }, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
-      <LineList id="agent-changes-heading" title="What changed" items={changes} />
-      <LineList id="agent-watch-heading" title="Worth watching" items={watch} />
-    </Box>
-  );
-}
-
-function FindingChips({ counts }: { counts: HomeDto["findingCounts"] }) {
-  const kinds = FINDING_ORDER.filter((k) => (counts[k] ?? 0) > 0);
-  if (kinds.length === 0) return null;
-  return (
-    <Box component="section" aria-labelledby="agent-findings-heading" sx={{ mb: 2.5 }}>
-      <Typography id="agent-findings-heading" variant="h4" component="h2" sx={{ mb: 0.75 }}>
-        Open findings
-      </Typography>
-      <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap" }}>
-        {kinds.map((k) => {
-          const label = findingCountLabel(k, counts[k]!);
-          const href = findingHref(k);
-          return href ? (
-            <Chip key={k} size="small" variant="outlined" clickable component={RouterLink} to={href} label={label} />
-          ) : (
-            <Chip key={k} size="small" variant="outlined" label={label} />
-          );
-        })}
-      </Stack>
-    </Box>
-  );
-}
-
-/** Why switching the briefing failed, in words the admin can act on. */
-function switchFailureText(status: number, reason: string | undefined): string {
-  if (status === 402) return `The weekly briefing is part of ${PAID_PLAN_NAME}.`;
-  if (reason === "SIGN_IN_AGAIN") return "Sign in again to turn this on: we need to know where to send it.";
-  return "That didn't save. Try again in a minute.";
-}
-
-/**
- * The weekly briefing, on or off, inline. Switching on is paid; switching off never is. Its next
- * run is stated in the tenant's zone, which is when the email actually goes.
- */
-function BriefingSwitch({ routine: initial, timeZone }: { routine: RoutineDto | null; timeZone: string }) {
-  const { billing, refresh } = useBilling();
-  const locked = isLocked(billing);
-  const [routine, setRoutine] = useState(initial);
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  if (!routine) return null;
-
-  async function toggle(enabled: boolean) {
-    setSaving(true);
-    setFailure(null);
-    const result = await fetchJson<RoutineDto>(`/api/v1/agent/routines/${routine!.kind}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
-    });
-    setSaving(false);
-    if (result.kind === "ok" && result.value) {
-      setRoutine(result.value);
-      return;
-    }
-    if (result.kind === "error" && result.status === 402) void refresh();
-    setFailure(result.kind === "error" ? switchFailureText(result.status, result.reason) : switchFailureText(0, undefined));
-  }
-
-  const when = routine.enabled ? nextRunText(routine, timeZone) : null;
-  const to = routine.recipient ? `, to ${routine.recipient}` : "";
-  const unavailable = !routine.available && routine.unavailableReason !== "PAID_FEATURE";
-
-  return (
-    <Card variant="outlined" component="section" aria-label="Weekly briefing" sx={{ p: { xs: 1.5, md: 2 }, mb: 1 }}>
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}>
-        <Box>
-          {locked && !routine.enabled ? (
-            <Typography component="p" sx={{ fontWeight: 600 }}>
-              Weekly briefing
-            </Typography>
-          ) : (
-            <FormControlLabel
-              sx={{ m: 0 }}
-              control={
-                <Switch
-                  checked={routine.enabled}
-                  disabled={saving || (unavailable && !routine.enabled)}
-                  onChange={(e) => void toggle(e.target.checked)}
-                  slotProps={{ input: { role: "switch" } }}
-                />
-              }
-              label={<Typography sx={{ fontWeight: 600 }}>Weekly briefing</Typography>}
-            />
-          )}
-          <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
-            {when ? `${when}${to}` : "One email a week: the number, what changed and what I propose."}
-          </Typography>
-        </Box>
-        {locked && !routine.enabled && <PaidButton label="Turn on" variant="outlined" size="small" />}
-      </Stack>
-      {failure && (
-        <Alert severity={failure.startsWith("The weekly") ? "info" : "error"} variant="outlined" sx={{ mt: 1 }} role="alert">
-          {failure}
-        </Alert>
-      )}
-    </Card>
   );
 }

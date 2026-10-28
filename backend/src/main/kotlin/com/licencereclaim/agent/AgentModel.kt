@@ -12,11 +12,17 @@ enum class FindingKind {
     UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED, MAIL_FORWARDED_OUTSIDE,
     NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE;
 
-    /** Kinds that carry money and belong in the briefing's "number" and "propose" parts. */
-    val money: Boolean get() = this in MONEY_KINDS
+    /**
+     * Kinds whose findings carry a monthly figure. The figures are NOT additive across kinds (a seat
+     * can be DORMANT_SEAT and NEVER_USED_LICENCE at once); the only set anyone sums is [IDLE_KINDS].
+     */
+    val carriesFigure: Boolean get() = this in FIGURE_KINDS
 
     companion object {
-        val MONEY_KINDS = setOf(DORMANT_SEAT, SUSPENDED_STILL_LICENSED, NEVER_USED_LICENCE, UNUSED_AI_ADDON, UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED)
+        val FIGURE_KINDS = setOf(DORMANT_SEAT, SUSPENDED_STILL_LICENSED, NEVER_USED_LICENCE, UNUSED_AI_ADDON, UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED)
+
+        /** The additive pair: DORMANT_SEAT + SUSPENDED_STILL_LICENSED equals the dashboard's idle figure. */
+        val IDLE_KINDS = setOf(DORMANT_SEAT, SUSPENDED_STILL_LICENSED)
     }
 }
 
@@ -44,6 +50,7 @@ data class FindingCandidate(
     val key: String get() = FindingKey.of(kind, subjectId, skuId)
     init {
         require((monthlyMinor == null) == (currency == null)) { "money needs a currency" }
+        require((monthlyMinor == null) == (provenance == null)) { "a figure needs a provenance, and only a figure" }
         require((subjectType == SubjectType.SEAT) == (subjectId != null)) { "a SEAT finding names a seat; a DOMAIN one does not" }
     }
 }

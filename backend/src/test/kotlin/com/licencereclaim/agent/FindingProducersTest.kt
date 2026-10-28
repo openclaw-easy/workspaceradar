@@ -10,7 +10,6 @@ import com.licencereclaim.pricing.PricedLicence
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Instant
-import java.time.LocalDate
 import java.util.UUID
 
 class FindingProducersTest {
@@ -86,7 +85,7 @@ class FindingProducersTest {
     @Test
     fun `UNKNOWN and ACTIVE verdicts produce no money finding`() {
         val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.UNKNOWN, days = null), verdict(b, DormancyState.ACTIVE, days = 3))))
-        assertThat(found.filter { it.kind.money }).isEmpty()
+        assertThat(found.filter { it.kind.carriesFigure }).isEmpty()
     }
 
     @Test
@@ -103,20 +102,37 @@ class FindingProducersTest {
 
         val second = FindingProducers.produce(
             inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1), verdict(b, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c))
-                .copy(releasedLicenceValueBySeat = mapOf(c to 1380L)),
+                .copy(releasedLicenceValueBySeat = mapOf(c to SeatCost(1380, PriceProvenance.LIST_PRICE_ESTIMATE))),
         )
         val newUser = second.single { it.kind == FindingKind.NEW_USER }
         assertThat(newUser.subjectId).isEqualTo(b)
         val gone = second.single { it.kind == FindingKind.USER_GONE }
         assertThat(gone.subjectId).isEqualTo(c)
         assertThat(gone.monthlyMinor).isEqualTo(1380L)
+        assertThat(gone.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
+    }
+
+    @Test
+    fun `USER_GONE with no previous figure has no figure, currency or provenance`() {
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c))
+                .copy(releasedLicenceValueBySeat = mapOf(c to SeatCost(null, null))),
+        )
+        val gone = found.single { it.kind == FindingKind.USER_GONE }
+        assertThat(gone.monthlyMinor).isNull()
+        assertThat(gone.currency).isNull()
+        assertThat(gone.provenance).isNull()
     }
 
     @Test
     fun `hygiene facts become NO_2SV, ADMIN_ROLE and THIRD_PARTY_APP only when the report was fetched`() {
+        val archivedSeat = UUID.randomUUID()
+        val notInReportSeat = UUID.randomUUID()
         val hygiene = listOf(
             com.licencereclaim.hygiene.SeatHygiene(a, true, twoSvEnrolled = false, twoSvEnforced = false, adminRoles = 0, authorizedApps = 2, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, admin = true),
-            com.licencereclaim.hygiene.SeatHygiene(b, true, twoSvEnrolled = null, twoSvEnforced = null, adminRoles = null, authorizedApps = 0, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, suspended = true, admin = false),
+            com.licencereclaim.hygiene.SeatHygiene(b, true, twoSvEnrolled = false, twoSvEnforced = false, adminRoles = 1, authorizedApps = 1, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, suspended = true, admin = true),
+            com.licencereclaim.hygiene.SeatHygiene(archivedSeat, true, twoSvEnrolled = false, twoSvEnforced = false, adminRoles = 1, authorizedApps = 1, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, archived = true, admin = true),
+            com.licencereclaim.hygiene.SeatHygiene(notInReportSeat, false, twoSvEnrolled = false, twoSvEnforced = false, adminRoles = 1, authorizedApps = 1, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, admin = true),
         )
         val base = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1), verdict(b, DormancyState.ACTIVE, days = 1)))
         assertThat(FindingProducers.produce(base.copy(hygiene = hygiene, hygieneFetched = false)).filter { it.kind in setOf(FindingKind.NO_2SV, FindingKind.ADMIN_ROLE, FindingKind.THIRD_PARTY_APP) }).isEmpty()
@@ -124,8 +140,8 @@ class FindingProducersTest {
         assertThat(found.filter { it.kind == FindingKind.NO_2SV }.map { it.subjectId }).containsExactly(a)
         assertThat(found.filter { it.kind == FindingKind.ADMIN_ROLE }.map { it.subjectId }).containsExactly(a)
         assertThat(found.single { it.kind == FindingKind.THIRD_PARTY_APP }.details["authorizedApps"]).isEqualTo(2)
-        // A null 2SV fact is unknown, never a finding; a suspended seat is never tallied.
-        assertThat(found.filter { it.subjectId == b }).isEmpty()
+        // Suspended, archived and not-in-report seats would otherwise be findings; they are never tallied.
+        assertThat(found.filter { it.subjectId in setOf(b, archivedSeat, notInReportSeat) }).isEmpty()
     }
 
     @Test

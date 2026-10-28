@@ -12,8 +12,20 @@ import java.util.UUID
 /** An AI add-on seat with no Gemini activity in Workspace apps, with its declared cost if any. */
 data class UnusedAiAddon(val seatId: UUID, val skuId: String, val monthlyMinor: Long?, val provenance: PriceProvenance)
 data class SharedMailboxSeat(val seatId: UUID, val monthlyMinor: Long?, val provenance: PriceProvenance)
-data class EditionOversized(val current: String, val target: String, val seats: Int, val monthlyMinor: Long?, val provenance: PriceProvenance?)
-data class UnassignedSummary(val seats: Int, val monthlyMinor: Long?, val provenance: PriceProvenance?)
+data class EditionOversized(val current: String, val target: String, val seats: Int, val monthlyMinor: Long?, val provenance: PriceProvenance?) {
+    init { require((monthlyMinor == null) == (provenance == null)) { "a figure needs a provenance, and only a figure" } }
+}
+data class UnassignedSummary(val seats: Int, val monthlyMinor: Long?, val provenance: PriceProvenance?) {
+    init { require((monthlyMinor == null) == (provenance == null)) { "a figure needs a provenance, and only a figure" } }
+}
+
+/**
+ * A departed seat's licence cost as the previous finished scan priced it. The provenance is that
+ * scan's; the currency is the tenant's, because every kept scan is repriced on a currency change.
+ */
+data class SeatCost(val monthlyMinor: Long?, val provenance: PriceProvenance?) {
+    init { require((monthlyMinor == null) == (provenance == null)) { "a figure needs a provenance, and only a figure" } }
+}
 
 /**
  * Everything the producers read for one finished scan. All of it is stored scan output
@@ -37,7 +49,7 @@ data class FindingInputs(
     /** Seats the previous finished scan judged; null on a tenant's first finished scan. */
     val previousSeatIds: Set<UUID>?,
     /** For USER_GONE: what the departed seat's licences cost in the previous scan. */
-    val releasedLicenceValueBySeat: Map<UUID, Long?>,
+    val releasedLicenceValueBySeat: Map<UUID, SeatCost>,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -45,6 +57,7 @@ object FindingProducers {
 
     fun produce(i: FindingInputs): List<FindingCandidate> = buildList {
         val linesBySeat = i.savingsLines.groupBy { it.seatId }
+        val verdictBySeat = i.verdicts.associateBy { it.seatId }
         for (v in i.verdicts) {
             if (v.state != DormancyState.DORMANT) continue
             val lines = linesBySeat[v.seatId].orEmpty()
@@ -52,14 +65,14 @@ object FindingProducers {
             val kind = if (v.suspended) FindingKind.SUSPENDED_STILL_LICENSED else FindingKind.DORMANT_SEAT
             add(seatMoney(kind, v.seatId, null, lines, i.currency, v.confidence, mapOf("daysInactive" to v.daysInactive, "determiningSignal" to v.determiningSignal)))
         }
-        for ((seat, skus) in i.neverUsedSeatSkus) {
-            val conf = i.verdicts.firstOrNull { it.seatId == seat }?.confidence ?: Confidence.DEGRADED
+        for ((seat, skus) in i.neverUsedSeatSkus.toSortedMap()) {
+            val conf = verdictBySeat[seat]?.confidence ?: Confidence.DEGRADED
             for (sku in skus.sorted()) {
                 add(seatMoney(FindingKind.NEVER_USED_LICENCE, seat, sku, linesBySeat[seat].orEmpty().filter { it.skuId == sku }, i.currency, conf))
             }
         }
         for (seat in i.atRiskBeforeRenewalSeatIds.sorted()) {
-            val conf = i.verdicts.firstOrNull { it.seatId == seat }?.confidence ?: Confidence.DEGRADED
+            val conf = verdictBySeat[seat]?.confidence ?: Confidence.DEGRADED
             add(seatMoney(FindingKind.AT_RISK_BEFORE_RENEWAL, seat, null, linesBySeat[seat].orEmpty(), i.currency, conf, mapOf("projection" to true)))
         }
         for (ai in i.unusedAiAddons.sortedWith(compareBy({ it.seatId }, { it.skuId }))) {
@@ -91,8 +104,8 @@ object FindingProducers {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
             }
             for (seat in (previous - i.currentSeatIds).sorted()) {
-                val value = i.releasedLicenceValueBySeat[seat]
-                add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, value, value?.let { i.currency }, value?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, Confidence.HIGH))
+                val cost = i.releasedLicenceValueBySeat[seat]
+                add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, cost?.monthlyMinor, cost?.monthlyMinor?.let { i.currency }, cost?.provenance, Confidence.HIGH))
             }
         }
     }

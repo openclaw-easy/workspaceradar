@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 data class ReconcileResult(val created: List<UUID>, val resolved: List<UUID>)
@@ -28,7 +29,7 @@ class FindingRepository(private val jdbc: JdbcClient, private val mapper: Object
      * Matches [candidates] to the tenant's unresolved findings by key, in one transaction:
      * a known key is touched (figure, confidence, details, last seen, last scan); a new key is
      * inserted; an unresolved key absent from the candidates is resolved by [jobId] -- unless it
-     * is in [keepOpenKeys], which the caller fills with the keys of seats this scan judged with
+     * is in [keepOpenKeys] (such a key is also not touched, even if a candidate carries it), which the caller fills with the keys of seats this scan judged with
      * DEGRADED confidence (Review Focus 2): a gap in Google's reports is not a resolution.
      */
     @Transactional
@@ -36,6 +37,7 @@ class FindingRepository(private val jdbc: JdbcClient, private val mapper: Object
         val existing = openKeys(tenantId)
         val created = mutableListOf<UUID>()
         for (c in candidates.distinctBy { it.key }) {
+            if (c.key in keepOpenKeys) continue
             val id = existing[c.key]
             if (id == null) {
                 val newId = UUID.randomUUID()
@@ -82,15 +84,15 @@ class FindingRepository(private val jdbc: JdbcClient, private val mapper: Object
         jdbc.sql("$SELECT where tenant_id = ? and resolved_by_scan_job_id = ? order by kind, id").params(tenantId, jobId).query { rs, _ -> map(rs) }.list()
 
     /** OPEN → clears snooze and reason; SNOOZED needs [until]; IGNORED keeps [reason]. False when the row is not this tenant's. */
-    fun setAdminState(tenantId: UUID, id: UUID, state: AdminState, until: java.time.LocalDate?, reason: String?): Boolean {
+    fun setAdminState(tenantId: UUID, id: UUID, state: AdminState, until: LocalDate?, reason: String?): Boolean {
         require(state != AdminState.SNOOZED || until != null) { "a snooze needs a date" }
-        return jdbc.sql("update agent_finding set admin_state = ?, snoozed_until = ?, ignore_reason = ? where tenant_id = ? and id = ?")
+        return jdbc.sql("update agent_finding set admin_state = ?, snoozed_until = ?, ignore_reason = ? where tenant_id = ? and id = ? and resolved_at is null")
             .params(state.name, if (state == AdminState.SNOOZED) until else null, if (state == AdminState.IGNORED) reason?.take(200) else null, tenantId, id).update() > 0
     }
 
     /** Snoozes whose date has passed go back to OPEN; called by the scan hook. */
-    fun wakeSnoozed(tenantId: UUID, today: java.time.LocalDate): Int =
-        jdbc.sql("update agent_finding set admin_state = 'OPEN', snoozed_until = null where tenant_id = ? and admin_state = 'SNOOZED' and snoozed_until <= ?")
+    fun wakeSnoozed(tenantId: UUID, today: LocalDate): Int =
+        jdbc.sql("update agent_finding set admin_state = 'OPEN', snoozed_until = null where tenant_id = ? and admin_state = 'SNOOZED' and snoozed_until <= ? and resolved_at is null")
             .params(tenantId, today).update()
 
     fun countsByKind(tenantId: UUID): Map<FindingKind, Int> =

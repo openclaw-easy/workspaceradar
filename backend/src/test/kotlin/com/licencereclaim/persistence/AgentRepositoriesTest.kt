@@ -97,11 +97,11 @@ class AgentRepositoriesTest : PostgresTestBase() {
         assertThat(ids).hasSize(1)
         assertThat(proposals.insertAll(t.id, listOf(cand), now, now.plusSeconds(14 * 86400))).describedAs("same key while open").isEmpty()
         assertThat(proposals.openKeys(t.id)).containsExactly(cand.key)
-        assertThat(proposals.open(t.id, LocalDate.of(2026, 10, 28)).single().explanation).isEqualTo("why")
+        assertThat(proposals.open(t.id, now, LocalDate.of(2026, 10, 28)).single().explanation).isEqualTo("why")
         assertThat(proposals.decide(t.id, ids.single(), ProposalState.DECLINED, "admin@prop.test", DecisionChannel.APP, "keep it", null)).isTrue()
         assertThat(proposals.decide(t.id, ids.single(), ProposalState.DECLINED, "admin@prop.test", DecisionChannel.APP, null, null)).describedAs("already decided").isFalse()
         assertThat(proposals.declinedKeysSince(t.id, now.minusSeconds(1))).containsExactly(cand.key)
-        assertThat(proposals.open(t.id, LocalDate.of(2026, 10, 28))).isEmpty()
+        assertThat(proposals.open(t.id, now, LocalDate.of(2026, 10, 28))).isEmpty()
         val again = proposals.insertAll(t.id, listOf(cand), now, now.minusSeconds(1))
         assertThat(proposals.expire(t.id, now)).isEqualTo(1)
         assertThat(proposals.find(t.id, again.single())!!.state).isEqualTo(ProposalState.EXPIRED)
@@ -113,8 +113,8 @@ class AgentRepositoriesTest : PostgresTestBase() {
         val cand = ProposalCandidate(ProposalKind.SUSPEND_USER, SubjectType.SEAT, seat, null, emptyList(), null, null, null, Realisable.NONE, "why")
         val id = proposals.insertAll(t.id, listOf(cand), now, now.plusSeconds(14 * 86400)).single()
         assertThat(proposals.snooze(t.id, id, LocalDate.of(2026, 11, 5))).isTrue()
-        assertThat(proposals.open(t.id, LocalDate.of(2026, 11, 4))).isEmpty()
-        assertThat(proposals.open(t.id, LocalDate.of(2026, 11, 5))).hasSize(1)
+        assertThat(proposals.open(t.id, now, LocalDate.of(2026, 11, 4))).isEmpty()
+        assertThat(proposals.open(t.id, now, LocalDate.of(2026, 11, 5))).hasSize(1)
     }
 
     @Test
@@ -178,7 +178,7 @@ class AgentRepositoriesTest : PostgresTestBase() {
         assertThat(proposals.byIds(t.id, ids)).hasSize(2)
         assertThat(proposals.byIds(other.id, ids)).isEmpty()
         assertThat(proposals.byIds(t.id, emptyList())).isEmpty()
-        val reviewId = proposals.open(t.id, LocalDate.of(2026, 10, 28)).single { it.kind == ProposalKind.REVIEW }.id
+        val reviewId = proposals.open(t.id, now, LocalDate.of(2026, 10, 28)).single { it.kind == ProposalKind.REVIEW }.id
         val releaseId = ids.single { it != reviewId }
         assertThat(proposals.markDone(t.id, releaseId)).describedAs("not a REVIEW").isFalse()
         assertThat(proposals.markDone(other.id, reviewId)).describedAs("another tenant").isFalse()
@@ -186,5 +186,58 @@ class AgentRepositoriesTest : PostgresTestBase() {
         val p = proposals.find(t.id, reviewId)!!
         assertThat(p.state).isEqualTo(ProposalState.EXECUTED); assertThat(p.doneDeclaredAt).isNotNull()
         assertThat(proposals.markDone(t.id, reviewId)).describedAs("already done").isFalse()
+    }
+
+    @Test
+    fun `a degraded candidate for a kept key leaves the row as it was`() {
+        val (t, seat) = tenantWithSeat("deg")
+        findings.reconcile(t.id, job(t), now, listOf(dormant(seat)), emptySet())
+        val degraded = dormant(seat, 5000).copy(confidence = Confidence.DEGRADED)
+        findings.reconcile(t.id, job(t), now.plusSeconds(60), listOf(degraded), setOf(degraded.key))
+        val f = findings.open(t.id).single()
+        assertThat(f.confidence).isEqualTo(Confidence.HIGH)
+        assertThat(f.monthlyMinor).isEqualTo(1380L)
+        assertThat(f.lastSeenAt).isEqualTo(now)
+    }
+
+    @Test
+    fun `mutations aimed at another tenant change nothing`() {
+        val (a, seatA) = tenantWithSeat("mut-a")
+        val (b, seatB) = tenantWithSeat("mut-b")
+        val later = now.plusSeconds(30 * 86400)
+        findings.reconcile(a.id, job(a), now, listOf(dormant(seatA)), emptySet())
+        findings.reconcile(b.id, job(b), now, listOf(dormant(seatB)), emptySet())
+        val fa = findings.open(a.id).single()
+        findings.setAdminState(a.id, fa.id, AdminState.SNOOZED, LocalDate.of(2026, 11, 5), null)
+        val reviewA = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seatA, null, listOf(fa.id), null, null, null, Realisable.NONE, "why")
+        val pa = proposals.insertAll(a.id, listOf(reviewA), now, now.plusSeconds(14 * 86400)).single()
+        val reviewB = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seatB, null, emptyList(), null, null, null, Realisable.NONE, "why")
+        proposals.insertAll(b.id, listOf(reviewB), now, now.plusSeconds(14 * 86400))
+        val findingBefore = findings.find(a.id, fa.id)
+        val proposalBefore = proposals.find(a.id, pa)
+
+        // B's scan sees nothing: B's own finding resolves, A's must not.
+        assertThat(findings.reconcile(b.id, job(b), later, emptyList(), emptySet()).resolved).hasSize(1)
+        assertThat(proposals.decide(b.id, pa, ProposalState.DECLINED, "x", DecisionChannel.APP, null, null)).isFalse()
+        assertThat(proposals.snooze(b.id, pa, LocalDate.of(2027, 1, 1))).isFalse()
+        assertThat(proposals.expire(b.id, later.plusSeconds(86400))).isEqualTo(1) // B's own only
+        assertThat(findings.setAdminState(b.id, fa.id, AdminState.IGNORED, null, "x")).isFalse()
+        assertThat(findings.wakeSnoozed(b.id, LocalDate.of(2027, 1, 1))).isEqualTo(0)
+        assertThat(proposals.skipWhoseFindingResolved(b.id, listOf(fa.id), later)).isEqualTo(0)
+        assertThat(proposals.markDone(b.id, pa)).isFalse()
+
+        assertThat(findings.find(a.id, fa.id)).isEqualTo(findingBefore)
+        assertThat(proposals.find(a.id, pa)).isEqualTo(proposalBefore)
+    }
+
+    @Test
+    fun `decide accepts only APPROVED or DECLINED`() {
+        val (t, seat) = tenantWithSeat("dec")
+        val cand = ProposalCandidate(ProposalKind.SUSPEND_USER, SubjectType.SEAT, seat, null, emptyList(), null, null, null, Realisable.NONE, "why")
+        val id = proposals.insertAll(t.id, listOf(cand), now, now.plusSeconds(86400)).single()
+        org.junit.jupiter.api.assertThrows<IllegalArgumentException> {
+            proposals.decide(t.id, id, ProposalState.EXECUTED, "a", DecisionChannel.APP, null, null)
+        }
+        assertThat(proposals.find(t.id, id)!!.state).isEqualTo(ProposalState.PROPOSED)
     }
 }

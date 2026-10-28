@@ -39,12 +39,12 @@ class ProposalRepository(private val jdbc: JdbcClient) {
             ).query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
         }
 
-    /** PROPOSED, not expired, not snoozed past [today]; biggest figure first. */
-    fun open(tenantId: UUID, today: LocalDate): List<Proposal> =
+    /** PROPOSED, not expired at [now], not snoozed past [today]; biggest figure first. */
+    fun open(tenantId: UUID, now: Instant, today: LocalDate): List<Proposal> =
         jdbc.sql(
-            """$SELECT where tenant_id = ? and state = 'PROPOSED' and expires_at > now() and (snoozed_until is null or snoozed_until <= ?)
+            """$SELECT where tenant_id = ? and state = 'PROPOSED' and expires_at > ? and (snoozed_until is null or snoozed_until <= ?)
                order by monthly_minor desc nulls last, created_at, id""",
-        ).params(tenantId, today).query { rs, _ -> map(rs) }.list()
+        ).params(tenantId, Timestamp.from(now), today).query { rs, _ -> map(rs) }.list()
 
     fun openKeys(tenantId: UUID): Set<String> =
         jdbc.sql("select proposal_key from agent_proposal where tenant_id = ? and state in ('PROPOSED', 'APPROVED')").param(tenantId)
@@ -62,11 +62,13 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         else jdbc.sql("$SELECT where tenant_id = ? and id = any(?) order by created_at, id").params(tenantId, ids.toTypedArray()).query { rs, _ -> map(rs) }.list()
 
     /** Records a decision on a PROPOSED row; false when it is not this tenant's or was already decided. */
-    fun decide(tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?): Boolean =
-        jdbc.sql(
+    fun decide(tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?): Boolean {
+        require(state == ProposalState.APPROVED || state == ProposalState.DECLINED) { "a decision is APPROVED or DECLINED, not $state" }
+        return jdbc.sql(
             """update agent_proposal set state = ?, decided_at = now(), decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = ?
                where tenant_id = ? and id = ? and state = 'PROPOSED'""",
         ).params(state.name, by, via.name, reason?.take(200), until, tenantId, id).update() > 0
+    }
 
     /** Hides a PROPOSED row until [until]; the state stays PROPOSED. */
     fun snooze(tenantId: UUID, id: UUID, until: LocalDate): Boolean =

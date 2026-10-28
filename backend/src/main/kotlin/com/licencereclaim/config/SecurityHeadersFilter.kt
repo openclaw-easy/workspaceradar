@@ -3,6 +3,7 @@ package com.licencereclaim.config
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import com.licencereclaim.api.SpaRoutesController
 import com.licencereclaim.api.isSignedIn
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
@@ -32,7 +33,11 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
         // Ignored by browsers over plain http, so harmless in local dev; the session cookie is
         // already `secure`, so this app is only usable over TLS anyway.
         response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        val landingGet = request.method == "GET" && request.requestURI in LANDING_PATHS
+        // The app's client routes ([SpaRoutesController]) serve the same index.html as `/`, so they get
+        // its headers: a signed-out visitor there sees Connect, which may offer Analytics like `/` does.
+        val appPath = SpaRoutesController.isAppPath(request.requestURI)
+        val document = request.requestURI in LANDING_PATHS || appPath
+        val landingGet = request.method == "GET" && document
         // "Signed in" is the API's own rule (a sign-in past its absolute lifetime counts as out), asked
         // once: it may invalidate a stale session, and the CSP and the marker below must agree.
         val signedIn = landingGet && request.isSignedIn()
@@ -42,10 +47,13 @@ class SecurityHeadersFilter : OncePerRequestFilter() {
         if (request.requestURI.startsWith("/api/")) response.setHeader("Cache-Control", "no-store")
         // The page at `/` gets a different policy signed in and signed out, so a browser must never
         // reuse one for the other: it revalidates every time (a 304 carries the current headers).
-        if (request.requestURI in LANDING_PATHS) {
+        if (document) {
             response.setHeader("Cache-Control", "no-cache")
             response.setHeader("Vary", "Cookie")
         }
+        // The start page is public; the app's own routes are not pages for search. The document is
+        // shared, so a robots meta in it would hide `/` too: the header says it per path.
+        if (appPath) response.setHeader("X-Robots-Tag", "noindex, nofollow")
         // The start page's static landing (frontend/index.html) is hidden before first paint only for
         // a signed-in browser, which this marker names: the one cookie its inline script may read (the
         // session cookie is HttpOnly). Set or cleared on every load of `/`, so it is never stale past

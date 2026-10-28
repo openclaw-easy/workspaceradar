@@ -151,10 +151,23 @@ describe("AgentPanel", () => {
     expect(screen.queryByRole("link", { name: "1 new user" })).toBeNull();
   });
 
-  it("says a released licence's figure is a saving", async () => {
-    serve(homeDto({ changes: [{ kind: "RELEASED", count: 2, monthlyMinor: 2880, currency: "EUR", estimated: false }] }));
+  it.each([
+    ["FLEXIBLE", "2 licences released, saving 28.80 EUR a month"],
+    ["ANNUAL_COMMITMENT", "2 licences released, worth 28.80 EUR a month, saved at renewal"],
+    ["UNKNOWN", "2 licences released, worth 28.80 EUR a month, saved next cycle if you're on the Flexible plan"],
+  ] as const)("says when a released licence's saving lands on a %s plan", async (planType, text) => {
+    const number = { ...homeDto().number!, planType };
+    serve(homeDto({ number, changes: [{ kind: "RELEASED", count: 2, monthlyMinor: 2880, currency: "EUR", estimated: false }] }));
     renderPanel();
-    expect(await screen.findByText("2 licences released, saving 28.80 EUR a month")).toBeVisible();
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+
+  it("reads a released saving conditionally when there is no plan to qualify it by", async () => {
+    serve(homeDto({ number: null, changes: [{ kind: "RELEASED", count: 1, monthlyMinor: 1440, currency: "EUR", estimated: true }] }));
+    renderPanel();
+    expect(
+      await screen.findByText("1 licence released, worth 14.40 EUR a month (estimate), saved next cycle if you're on the Flexible plan"),
+    ).toBeVisible();
   });
 
   it("notes the idle seats the figure could not price", async () => {

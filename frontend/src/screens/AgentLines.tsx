@@ -6,18 +6,30 @@
  */
 import { Box, Chip, Link, Stack, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router";
-import type { ChangeLineDto, HomeDto, WatchLineDto } from "../api/types";
+import type { ChangeLineDto, HomeDto, PlanType, WatchLineDto } from "../api/types";
 import { formatMoney } from "../format/money";
 import { changeHref, changeLabel, FINDING_ORDER, findingCountLabel, findingHref, watchHref, watchLabel } from "../lib/agent";
 
 type Item = { key: string; text: string; href: string | null };
 
-/** ", costing 43.20 EUR a month (estimate)"; a released licence's figure is what it saves. */
-function lineFigure(l: ChangeLineDto | WatchLineDto): string {
+/**
+ * ", costing 43.20 EUR a month (estimate)". A cost needs no qualifier; a released licence's
+ * figure is a saving, and says when the plan lets it land (CLAUDE.md §6 risk 1), as `figureText`
+ * does: at once on Flexible, at renewal on an annual commitment, conditionally on an unknown plan.
+ */
+function lineFigure(l: ChangeLineDto | WatchLineDto, plan: PlanType): string {
   if (l.monthlyMinor === null || l.currency === null) return "";
-  const verb = l.kind === "RELEASED" ? "saving" : "costing";
   const money = `${formatMoney({ minorUnits: l.monthlyMinor, currency: l.currency })} ${l.currency} a month`;
-  return `, ${verb} ${money}${l.estimated ? " (estimate)" : ""}`;
+  const estimate = l.estimated ? " (estimate)" : "";
+  if (l.kind !== "RELEASED") return `, costing ${money}${estimate}`;
+  switch (plan) {
+    case "FLEXIBLE":
+      return `, saving ${money}${estimate}`;
+    case "ANNUAL_COMMITMENT":
+      return `, worth ${money}${estimate}, saved at renewal`;
+    case "UNKNOWN":
+      return `, worth ${money}${estimate}, saved next cycle if you're on the Flexible plan`;
+  }
 }
 
 function LineList({ id, title, items }: { id: string; title: string; items: Item[] }) {
@@ -45,12 +57,14 @@ function LineList({ id, title, items }: { id: string; title: string; items: Item
 }
 
 export function AgentLines({ home }: { home: HomeDto }) {
-  const changes = home.changes.map((c) => ({ key: c.kind, text: changeLabel(c.kind, c.count) + lineFigure(c), href: changeHref(c.kind) }));
+  // No number to read the plan from: the conditional wording, which never overstates.
+  const plan: PlanType = home.number?.planType ?? "UNKNOWN";
+  const changes = home.changes.map((c) => ({ key: c.kind, text: changeLabel(c.kind, c.count) + lineFigure(c, plan), href: changeHref(c.kind) }));
   const watch = home.watch.map((w) => ({
     key: w.kind,
     text:
       watchLabel(w.kind, w.count) +
-      lineFigure(w) +
+      lineFigure(w, plan) +
       (w.daysToRenewal !== null ? `, renewal in ${w.daysToRenewal} ${w.daysToRenewal === 1 ? "day" : "days"}` : ""),
     href: watchHref(w.kind),
   }));

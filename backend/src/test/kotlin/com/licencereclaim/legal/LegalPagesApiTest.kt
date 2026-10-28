@@ -196,6 +196,27 @@ class LegalPagesApiTest : ApiTestBase() {
         assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString).contains("Weekly rescans")
     }
 
+    /**
+     * Agent step 1 (2026-10-28): the served pages say what the agent keeps and sends, in the words
+     * DATA-INVENTORY §2-§4 backs. Whitespace is normalised: the renderer keeps the file's line breaks.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        /privacy | Every proposal is decided by you
+        /privacy | Names in email are off unless you switch them on
+        /privacy | The sign-in session that keeps you signed in is stored in our database
+        /privacy | Today the app only reads
+        /terms   | weekly rescans with the agent
+        /terms   | weekly briefing by email
+        /terms   | Today it only reads""",
+    )
+    fun `the privacy policy and terms describe the agent's records and emails`(path: String, sentence: String) {
+        val text = mockMvc.get(path).andReturn().response.contentAsString.substringAfter("<main>").replace(Regex("\\s+"), " ")
+        assertThat(text).describedAs(path).contains(sentence).doesNotContain("change email")
+    }
+
     /** The Impressum is German; its search-result description was the one English line on the page. */
     @Test
     fun `the Impressum's description is German`() {

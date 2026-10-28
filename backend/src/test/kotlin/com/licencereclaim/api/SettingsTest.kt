@@ -779,7 +779,8 @@ class SettingsTest(
     // ---- Rule 8, made mechanical ----
 
     /**
-     * "We read; we do not delete" (CLAUDE.md rule 8), asserted against the live handler
+     * Rule 8 (CLAUDE.md: nothing changes without the admin's explicit approval; today no Google
+     * write exists), asserted for these settings against the live handler
      * mapping rather than a source grep -- this covers anything Spring actually routes, not
      * just what a text search happens to find.
      *

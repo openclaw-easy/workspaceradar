@@ -33,7 +33,9 @@ import java.time.LocalDate
  * `PUT /api/v1/tenant/plan`, `PUT /api/v1/tenant/currency` and `PUT /api/v1/tenant/prices/{skuId}` (Task 18), plus the
  * monitoring switch and, since audit B20, `DELETE /api/v1/tenant/prices/{skuId}`. Each writes a
  * fact the admin declared about themselves (their plan, a price they actually pay), never a
- * Google-side mutation (CLAUDE.md rule 8, "we read; we do not delete" -- `SettingsTest` pins the
+ * Google-side mutation (CLAUDE.md rule 8: we change nothing without the admin's explicit approval
+ * of that specific change, and every change is traceable to the approval and to Google's response;
+ * today no Google write exists, and step 2 adds the allow-listed write package -- `SettingsTest` pins the
  * exact PUT and DELETE mappings, so a new one is a deliberate edit).
  *
  * [updatePlan] and [updatePrice] both rebuild stored figures: [SavingsController] reads which

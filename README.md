@@ -404,7 +404,7 @@ Items marked closed are kept for the decisions they record, and so their numbers
      is shown as absent (null), not zero, when nothing could be priced (`RosterStage`).
    - **A tenant that has not declared its plan is priced at the annual rate.** If it is on
      Flexible, that understates its cost and saving — the safe direction — and the dashboard,
-     PDF report and change email say so (`SavingsLabels.listPriceNote` / `listPriceNote` in
+     the PDF report and the weekly briefing say so (`SavingsLabels.listPriceNote` / `listPriceNote` in
      `lib/copy.ts`). A Flexible tenant on a SKU with no Flexible row is unpriced, never shown
      the annual figure as its own. The admin's per-SKU override (Settings → `ADMIN_DECLARED`)
      takes precedence over either plan's rate.

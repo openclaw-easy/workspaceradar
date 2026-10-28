@@ -293,7 +293,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      * Deliberately scoped to stage 2's tables and the optional stages' -- `seat_licence` and
      * `scan_job`'s roster figures are stage 1's, and a stage-1-complete, stage-2-failed job
      * legitimately keeps them: the committed-spend figure they represent was correctly computed,
-     * and Rule 8's "we read; we do not delete" governs Google licences, not our own stale result
+     * and Rule 8 (no change without the admin's approval) governs the customer's Google licences, not our own stale result
      * rows. `scan_evidence` stays too: it is the record of what Google answered, failure or not.
      * Every optional stage's rows go (audit 2026-10-10, finding 5): forwarding and edition rows
      * used to survive a FAILED job.

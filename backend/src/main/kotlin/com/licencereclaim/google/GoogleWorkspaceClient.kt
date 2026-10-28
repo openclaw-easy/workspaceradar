@@ -4,9 +4,11 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * Every Google call the product makes. Read-only by construction: no method on this
- * interface mutates anything, which is how the "we read; we do not delete" rule is
- * enforced at the type level rather than by convention.
+ * Every Google read the product makes. Read-only by construction: no method on this
+ * interface mutates anything. Rule 8 (CLAUDE.md): we change nothing without the admin's explicit
+ * approval of that specific change, and every change is traceable to the approval and to Google's
+ * response. Today no Google write exists; step 2 adds the allow-listed write package
+ * (`google/write/`, agent spec §4.6), never this interface.
  */
 interface GoogleWorkspaceClient {
     fun listUsers(): List<GoogleUser>

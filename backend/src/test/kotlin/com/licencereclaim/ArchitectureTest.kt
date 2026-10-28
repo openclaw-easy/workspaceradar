@@ -6,8 +6,11 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 /**
- * "We read; we do not delete." The interface declares no mutating method, but the HTTP client
- * could still reach a mutating endpoint by URL. This fails the build if one appears.
+ * Rule 8 (CLAUDE.md): we change nothing without the admin's explicit approval of that specific
+ * change, and every change is traceable to the approval and to Google's response. Today no Google
+ * write exists; step 2 adds the allow-listed write package (`google/write/`, agent spec §4.6). The
+ * read interface declares no mutating method, but the HTTP client could still reach a mutating
+ * endpoint by URL. This fails the build if one appears.
  */
 class ArchitectureTest {
 

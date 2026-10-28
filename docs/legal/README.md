@@ -64,7 +64,9 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
 
 Owner's decisions: operator Max Mustermann, sole trader, home address in Erlangen; contact, privacy
 and support email `contact@workspaceradar.com`; no phone number (the contact form is the § 5 DDG
-second channel, below); AI summaries and change emails **off** at launch; German law, courts of
+second channel, below); AI summaries **off** at launch (`AI_ENABLED`); the agent built 2026-10-28 and
+**off** behind `AGENT_ENABLED` (its emails, and so its use of SES, start only when it is switched on);
+the change email no longer exists (deleted 2026-10-28, replaced by the agent's routines); German law, courts of
 Erlangen. The rest are defaults the owner allowed:
 
 | Item | Filled with |

@@ -177,7 +177,7 @@ your browser's local storage (`wr-analytics-consent`), which is strictly necessa
 
 The app sets **one cookie**, `__Host-SESSION`, which keeps you signed in. It is strictly
 necessary and contains only a random identifier. The sign-in it refers to ends when you sign
-out, after 30 minutes without activity, or 12 hours after you signed in, whichever comes first;
+out, or 12 hours after you signed in, whichever comes first;
 your browser deletes the cookie itself when you close it. There are no advertising cookies. Only
 if you accept Google Analytics on the start page are its two cookies, `_ga` and `_ga_<id>`, set
 (section 6); without that consent there are no analytics or third-party cookies.

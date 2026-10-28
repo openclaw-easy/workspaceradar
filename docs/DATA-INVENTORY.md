@@ -95,9 +95,10 @@ decisions are attributed to, and the sign-in time. The session id is changed at 
 V26) sessions live **in Postgres** (Spring Session JDBC, the `spring_session` tables in §2), on
 the encrypted disk with everything else, so a deploy or restart signs nobody out. Before that they
 were in the container's memory, written to `data/sessions` across a graceful stop; that file is no
-longer used. A session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), or
-after 30 minutes without a request (Spring Boot's default `server.servlet.session.timeout`, which
-the OAuth callback applies at sign-in), and no API request creates one. Spring Session deletes
+longer used. A session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`);
+its idle timeout is also 12 hours (`server.servlet.session.timeout: 12h`, which the OAuth callback
+applies at sign-in; since 2026-10-28, before that Spring Boot's default 30 minutes), so in practice
+it ends by age. No API request creates one. Spring Session deletes
 expired session rows itself (a cleanup job every minute by default). `POST /api/v1/session/logout` discards the server-side
 session and nothing else. Its cookie is `__Host-SESSION`, `HttpOnly`, `Secure` and
 `SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
@@ -172,7 +173,7 @@ operator's own address. They carry metric values only. The health check requests
 | `tenant_sku_price_override` in a currency the tenant no longer uses | Deleted when the admin changes the billing currency | `SavingsRecomputeService.changeCurrency` |
 | **Database backups** (any of the above) | **Up to 7 days after it was deleted from the live database** | Lightsail automatic daily snapshots of the instance and the encrypted disk; Lightsail keeps the last 7 |
 | Application logs | **30 days** | systemd journal, `MaxRetentionSec=30day` (`infra/lightsail/user-data.sh`) |
-| Sessions (`spring_session*`) | **12 hours at most**; 30 minutes idle (10 minutes before sign-in completes); a restart no longer ends them. Expired rows are deleted by Spring Session's cleanup | `SessionSupport.kt`; Spring Boot default; `OAuthController.PRE_AUTH_SESSION_TIMEOUT_SECONDS`; `V26__spring_session.sql` |
+| Sessions (`spring_session*`) | **12 hours at most**, idle or not (10 minutes idle before sign-in completes); a restart no longer ends them. Expired rows are deleted by Spring Session's cleanup | `SessionSupport.kt`; `server.servlet.session.timeout` in `application.yml`; `OAuthController.PRE_AUTH_SESSION_TIMEOUT_SECONDS`; `V26__spring_session.sql` |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
 first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades

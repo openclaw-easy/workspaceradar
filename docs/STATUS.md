@@ -179,7 +179,9 @@ the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-sid
 - Names in email default to off. German (`LANGUAGE`) and quiet hours are not built.
 - The "read-only" wording in the FAQ, JSON-LD, meta descriptions, `llms.txt`, the guides and the
   legal pages says "today the app only reads". **Revisit every such claim when step 2 ships a
-  Google write.**
+  Google write**, including `docs/legal/data-processing-agreement.md` ("Read-only Google
+  permissions") and `docs/legal/support.md` ("Removing a licence is always something you do
+  yourself").
 - A local dev database migrated before the V26→V25 rename (Task 10) needs a reset
   (`docker compose down -v` in the repo root, then start again).
 - Background briefing generation (Bedrock) shares the scan executor; a dedicated single thread

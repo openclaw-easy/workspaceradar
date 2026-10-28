@@ -1,6 +1,8 @@
 package com.licencereclaim.mail
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -103,5 +105,12 @@ class SesMailSenderTest {
         val request = argumentCaptor<SendEmailRequest>().also { verify(client).sendEmail(it.capture()) }.firstValue
         assertThat(request.fromEmailAddress()).isEqualTo("changes@app.test")
         assertThat(request.replyToAddresses()).isEmpty()
+    }
+
+    @Test
+    fun `sending email refuses to start outside eu-west-1`() {
+        assertThatCode { requireEuWest1ForMail(mapOf("AWS_REGION" to "eu-west-1")) }.doesNotThrowAnyException()
+        assertThatThrownBy { requireEuWest1ForMail(mapOf("AWS_REGION" to "us-east-1")) }.hasMessageContaining("eu-west-1")
+        assertThatThrownBy { requireEuWest1ForMail(emptyMap()) }.hasMessageContaining("eu-west-1")
     }
 }

@@ -186,7 +186,6 @@ class SettingsTest(
 
         for (body in listOf("{}", """{"enabled":null}""")) {
             put("/api/v1/tenant/monitoring", body).andExpect { status { isBadRequest() } }
-            put("/api/v1/tenant/digest", body).andExpect { status { isBadRequest() } }
         }
         assertThat(tenants.find(tenantId)!!.monitoringEnabled).isTrue()
     }
@@ -814,11 +813,11 @@ class SettingsTest(
     /** Guards the other half of "no destructive endpoint": the settings writes on
      *  [TenantSettingsController] are the only `@PutMapping`s, named here by path so a new one
      *  is a deliberate edit. The third (monitoring, 2026-09-25) switches our own weekly rescan
-     *  on or off; the fourth (digest, 2026-09-28) switches our own change emails; the fifth
-     *  (currency, 2026-09-30) declares the tenant's billing currency. Like the first two they
+     *  on or off; the fourth (currency, 2026-09-30) declares the tenant's billing currency (the
+     *  change digest's switch was removed with the digest, 2026-10-28). Like the first two they
      *  write only this app's settings, never the Workspace. */
     @Test
-    fun `exactly six PUT handler methods exist, all settings writes on TenantSettingsController`() {
+    fun `exactly five PUT handler methods exist, all settings writes on TenantSettingsController`() {
         val putHandlers = handlerMapping.handlerMethods.entries
             .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
             .map { (info, handler) -> handler.beanType.simpleName to info.patternValues.single() }
@@ -826,7 +825,6 @@ class SettingsTest(
             "TenantSettingsController" to "/api/v1/tenant/plan",
             "TenantSettingsController" to "/api/v1/tenant/prices/{skuId}",
             "TenantSettingsController" to "/api/v1/tenant/monitoring",
-            "TenantSettingsController" to "/api/v1/tenant/digest",
             "TenantSettingsController" to "/api/v1/tenant/currency",
             // Feature 13 (2026-10-05): the seats the admin's invoice says they pay for. Our own setting.
             "TenantSettingsController" to "/api/v1/tenant/commitments/{skuId}",

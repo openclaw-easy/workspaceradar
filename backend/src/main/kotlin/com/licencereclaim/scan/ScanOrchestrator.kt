@@ -6,7 +6,6 @@ import com.licencereclaim.billing.ScanBillingListener
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.config.AsyncConfig
 import com.licencereclaim.config.BusinessCalendar
-import com.licencereclaim.digest.DigestEnqueuer
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.google.GoogleCredentialRejectedException
 import com.licencereclaim.google.GooglePermissionDeniedException
@@ -94,7 +93,6 @@ class ScanOrchestrator(
     private val forwarding: ForwardingStage,
     private val edition: EditionStage,
     private val recompute: SavingsRecomputeService,
-    private val digest: DigestEnqueuer,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
      *  on ECS. */
@@ -461,13 +459,10 @@ class ScanOrchestrator(
             recompute.repriceFinishing(tenant.id, job.id, today)
             if (!jobs.markFinished(tenant.id, job.id, status, result.snapshotDate)) {
                 // Reaped or failed by the shutdown hook after the last stage saved: its results are
-                // already cleared, and a FAILED job must not send a digest or count as a first scan.
+                // already cleared, and a FAILED job must not reach the agent or count as a first scan.
                 log.warn("scan {} for tenant {} was failed while finishing; its results were discarded", job.id, tenant.id)
                 return
             }
-            // After the scan is final, and outside its failure handling: the enqueuer swallows
-            // its own errors, so a digest can never fail or change a finished scan.
-            runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { digest.afterScan(tenant.id, it) }
             // Never throws and never alters the scan: the hook swallows its own errors.
             runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { finishedListener.scanFinished(tenant.id, it) }
             // Never fails or changes a finished scan: the listener swallows its own errors.
@@ -487,7 +482,7 @@ class ScanOrchestrator(
             // Neither the message nor the stack trace is stored or logged (pre-launch audit
             // 2026-10-02): a Postgres error repeats the values it was writing -- emails, Google
             // user ids -- and so can a Google error wrapped on the way up. The type, and where
-            // it was thrown, is what diagnosis needs; the same rule as DigestSender's.
+            // it was thrown, is what diagnosis needs; the same rule as AgentMessageSender's.
             // A refused grant is the one failure only the admin can fix, and monitoring must not
             // retry it within hours (D3), so it gets its own code wherever in the chain it sits.
             // So is a permission lost after connect (a 401/403 on a core read, 2026-10-10 audit),

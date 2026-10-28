@@ -80,7 +80,11 @@ object BriefingTemplate {
 object BriefingEmail {
     data class Links(val home: String, val proposal: (UUID) -> String, val unsubscribe: String, val settings: String)
 
-    fun render(f: BriefingFacts, text: BriefingText, labels: Map<UUID, String>, links: Links, agentName: String, recipient: String): OutgoingEmail {
+    /** [routine] picks the subject and the "why you're getting this" line; the body is the briefing's either way. */
+    fun render(
+        f: BriefingFacts, text: BriefingText, labels: Map<UUID, String>, links: Links, agentName: String, recipient: String,
+        routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING,
+    ): OutgoingEmail {
         val lines = mutableListOf<Pair<String, String?>>() // paragraph text, optional link
         lines += text.headline to null
         for (part in f.parts()) {
@@ -104,7 +108,12 @@ object BriefingEmail {
         val why = if (f.sample) {
             "This is the one sample briefing I send after a first scan of ${f.primaryDomain}. To get it every week, switch it on in Settings."
         } else {
-            "You're getting this because the weekly briefing is on for ${f.primaryDomain}."
+            "You're getting this because " + when (routine) {
+                RoutineKind.WEEKLY_BRIEFING -> "the weekly briefing"
+                RoutineKind.CHANGES -> "change emails"
+                RoutineKind.MONTHLY_SAVINGS_STATEMENT -> "the monthly savings statement"
+                RoutineKind.RENEWAL_COUNTDOWN -> "the renewal countdown"
+            } + " ${if (routine == RoutineKind.CHANGES) "are" else "is"} on for ${f.primaryDomain}."
         }
         val promise = "I change nothing without your approval, and I log every change."
         val body = buildString {
@@ -122,13 +131,23 @@ object BriefingEmail {
         }
         return OutgoingEmail(
             to = recipient,
-            subject = subject(f, text.headline),
+            subject = subject(f, text.headline, routine),
             text = body, html = html,
             headers = mapOf("List-Unsubscribe" to "<${links.unsubscribe}>", "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click"),
         )
     }
 
-    fun subject(f: BriefingFacts, headline: String) = (if (f.sample) "A first look at " else "Your weekly briefing for ") + f.primaryDomain + ": " + headline
+    fun subject(f: BriefingFacts, headline: String, routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING): String {
+        val prefix = when {
+            f.sample -> "A first look at ${f.primaryDomain}"
+            routine == RoutineKind.CHANGES -> "What changed on ${f.primaryDomain}"
+            routine == RoutineKind.MONTHLY_SAVINGS_STATEMENT -> "Your monthly savings statement for ${f.primaryDomain}"
+            routine == RoutineKind.RENEWAL_COUNTDOWN -> "Your renewal countdown for ${f.primaryDomain}"
+            else -> "Your weekly briefing for ${f.primaryDomain}"
+        }
+        // The template's changes-only headline is the CHANGES prefix itself: say it once.
+        return if (headline == prefix) prefix else "$prefix: $headline"
+    }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }

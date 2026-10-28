@@ -6,6 +6,10 @@ import ch.qos.logback.core.read.ListAppender
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.auth.GoogleOAuthService
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.agent.BriefingFixtures
+import com.licencereclaim.agent.RoutineKind
+import com.licencereclaim.insight.WrittenBy
+import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.EvidenceRepository
@@ -265,4 +269,96 @@ class RetentionSchedulerTest(
 
     private fun seatCount(tenantId: UUID) =
         jdbc.sql("select count(*) from seat where tenant_id = ?").param(tenantId).query(Int::class.java).single()
+
+    // ---- the agent's records (agent spec §8) ----
+
+    @Autowired lateinit var messages: AgentMessageRepository
+
+    private fun message(tenantId: UUID, period: String, daysAgo: Long): UUID {
+        val id = messages.enqueue(
+            tenantId, RoutineKind.WEEKLY_BRIEFING, period, null, "admin@retention.test", "<$period@app.test>", "Subject",
+            BriefingFixtures.priced(), "plain body", "<p>html</p>", WrittenBy.TEMPLATE, emptyList(), false,
+        )!!
+        jdbc.sql("update agent_message set created_at = ? where id = ?").params(Timestamp.from(now.minus(Duration.ofDays(daysAgo))), id).update()
+        return id
+    }
+
+    private fun body(id: UUID): String? =
+        jdbc.sql("select rendered_text from agent_message where id = ?").param(id).query(String::class.java).optional().orElse(null)
+
+    @Test
+    fun `pruneAgentMessageBodies blanks bodies past 30 days and keeps the rows`() {
+        val tenantId = connectedTenant("agent-bodies")
+        val old = message(tenantId, "old", 31)
+        val fresh = message(tenantId, "fresh", 29)
+        scheduler.pruneAgentMessageBodies()
+        assertThat(body(old)).isEqualTo("")
+        assertThat(body(fresh)).isEqualTo("plain body")
+    }
+
+    @Test
+    fun `pruneAgentMessages deletes messages past a year`() {
+        val tenantId = connectedTenant("agent-messages")
+        val old = message(tenantId, "old", 366)
+        val kept = message(tenantId, "kept", 364)
+        scheduler.pruneAgentMessages()
+        assertThat(body(old)).isNull()
+        assertThat(body(kept)).isNotNull()
+    }
+
+    private fun finding(tenantId: UUID, resolvedDaysAgo: Long?): UUID {
+        val id = UUID.randomUUID()
+        val job = UUID.randomUUID()
+        jdbc.sql(
+            """insert into agent_finding (id, tenant_id, kind, subject_type, finding_key, confidence, first_seen_at, last_seen_at,
+                                          first_scan_job_id, last_scan_job_id, resolved_at)
+               values (?, ?, 'NO_2SV', 'DOMAIN', ?, 'HIGH', ?, ?, ?, ?, ?)""",
+        ).params(
+            id, tenantId, "NO_2SV|domain|$id", Timestamp.from(now.minus(Duration.ofDays(800))), Timestamp.from(now.minus(Duration.ofDays(800))),
+            job, job, resolvedDaysAgo?.let { Timestamp.from(now.minus(Duration.ofDays(it))) },
+        ).update()
+        return id
+    }
+
+    private fun exists(table: String, id: UUID) =
+        jdbc.sql("select count(*) from $table where id = ?").param(id).query(Int::class.java).single() == 1
+
+    @Test
+    fun `pruneResolvedFindings deletes findings resolved over a year ago, never an open one`() {
+        val tenantId = connectedTenant("agent-findings")
+        val old = finding(tenantId, resolvedDaysAgo = 366)
+        val recent = finding(tenantId, resolvedDaysAgo = 364)
+        val open = finding(tenantId, resolvedDaysAgo = null)
+        scheduler.pruneResolvedFindings()
+        assertThat(exists("agent_finding", old)).isFalse()
+        assertThat(exists("agent_finding", recent)).isTrue()
+        assertThat(exists("agent_finding", open)).isTrue()
+    }
+
+    private fun proposal(tenantId: UUID, state: String, decidedDaysAgo: Long?, expiredDaysAgo: Long = 1): UUID {
+        val id = UUID.randomUUID()
+        jdbc.sql(
+            """insert into agent_proposal (id, tenant_id, kind, subject_type, proposal_key, realisable, explanation, state, created_at, expires_at, decided_at)
+               values (?, ?, 'REVIEW', 'DOMAIN', ?, 'NONE', 'x', ?, ?, ?, ?)""",
+        ).params(
+            id, tenantId, "REVIEW|domain||$id", state, Timestamp.from(now.minus(Duration.ofDays(800))),
+            Timestamp.from(now.minus(Duration.ofDays(expiredDaysAgo))), decidedDaysAgo?.let { Timestamp.from(now.minus(Duration.ofDays(it))) },
+        ).update()
+        return id
+    }
+
+    @Test
+    fun `pruneDecidedProposals deletes proposals decided over a year ago, never an open or approved one`() {
+        val tenantId = connectedTenant("agent-proposals")
+        val declined = proposal(tenantId, "DECLINED", decidedDaysAgo = 366)
+        val skipped = proposal(tenantId, "SKIPPED_CHANGED", decidedDaysAgo = 366)
+        val expired = proposal(tenantId, "EXPIRED", decidedDaysAgo = null, expiredDaysAgo = 366)
+        val recent = proposal(tenantId, "EXECUTED", decidedDaysAgo = 364)
+        val recentlyExpired = proposal(tenantId, "EXPIRED", decidedDaysAgo = null, expiredDaysAgo = 364)
+        val open = proposal(tenantId, "PROPOSED", decidedDaysAgo = null, expiredDaysAgo = 400)
+        val approved = proposal(tenantId, "APPROVED", decidedDaysAgo = 400)
+        scheduler.pruneDecidedProposals()
+        assertThat(listOf(declined, skipped, expired).map { exists("agent_proposal", it) }).containsOnly(false)
+        assertThat(listOf(recent, recentlyExpired, open, approved).map { exists("agent_proposal", it) }).containsOnly(true)
+    }
 }

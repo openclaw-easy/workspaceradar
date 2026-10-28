@@ -57,7 +57,7 @@ class MonitoringScheduler(
     @Value("\${monitoring.max-per-sweep:10}") private val maxPerSweep: Int,
     /** Monitoring pauses for a tenant no admin has opened for this long (retention decision). */
     @Value("\${monitoring.idle-pause:P90D}") private val idlePause: Duration,
-    /** Weekly rescans are paid (billing spec §4.3); the change digest stops with them. */
+    /** Weekly rescans are paid (billing spec §4.3); the agent's CHANGES emails stop with them. */
     private val entitlement: Entitlement = Entitlement.EVERYONE,
     /** The scan's date is Google's report day, as for an admin's scan, not the JVM's default zone. */
     private val calendar: BusinessCalendar = BusinessCalendar(),

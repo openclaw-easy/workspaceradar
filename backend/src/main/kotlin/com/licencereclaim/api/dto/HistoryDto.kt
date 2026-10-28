@@ -93,19 +93,10 @@ data class HistoryDto(
      *  from the latest finished scan; 0 when there is none yet. See
      *  [com.licencereclaim.persistence.ScanResultRepository.neverUsedSeatIds]. */
     val neverUsedLicenceCount: Int = 0,
-    /** Whether change emails can be sent at all (`digest.enabled`); the switch is hidden when not. */
-    val digestAvailable: Boolean = false,
-    /** Where change emails go; null when they are off. */
-    val digestRecipient: String? = null,
 )
 
 /** `PUT /api/v1/tenant/monitoring`. A one-property class is ambiguous to Jackson (it could be a
  *  bare `true`), so it is declared a properties creator: the body is `{"enabled": false}`. */
 data class MonitoringUpdateRequestDto @JsonCreator(mode = JsonCreator.Mode.PROPERTIES) constructor(
-    @param:JsonProperty("enabled") val enabled: Boolean,
-)
-
-/** `PUT /api/v1/tenant/digest`: `{"enabled": true}` sends change emails to the signed-in admin. */
-data class DigestUpdateRequestDto @JsonCreator(mode = JsonCreator.Mode.PROPERTIES) constructor(
     @param:JsonProperty("enabled") val enabled: Boolean,
 )

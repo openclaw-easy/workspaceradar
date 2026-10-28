@@ -1,10 +1,11 @@
 package com.licencereclaim.agent
 
-import com.licencereclaim.digest.UnsubscribeTokens
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.util.Base64
 import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 class AgentTokensTest {
 
@@ -48,9 +49,13 @@ class AgentTokensTest {
     }
 
     @Test
-    fun `a digest token does not verify as an agent token, nor the other way round`() {
-        val digest = UnsubscribeTokens(keyB64)
-        assertThat(tokens.verify(digest.issue(tenant, "a@example.test"), tenant, "a@example.test")).isFalse()
-        assertThat(digest.verify(tokens.issue(tenant, "a@example.test"), tenant, "a@example.test")).isFalse()
+    fun `a token signed for another purpose with the same key does not verify`() {
+        // The shape the change digest's links had, and step 3's approval links will share the key.
+        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(Base64.getDecoder().decode(keyB64), "HmacSHA256")) }
+            .doFinal("unsubscribe|$tenant|a@example.test".toByteArray())
+        val enc = Base64.getUrlEncoder().withoutPadding()
+        val other = "${enc.encodeToString(tenant.toString().toByteArray())}.${enc.encodeToString(mac)}"
+        assertThat(tokens.tenantOf(other)).isEqualTo(tenant)
+        assertThat(tokens.verify(other, tenant, "a@example.test")).isFalse()
     }
 }

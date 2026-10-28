@@ -1,6 +1,5 @@
 package com.licencereclaim.agent
 
-import com.licencereclaim.api.ApiTestBase
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.persistence.FindingRepository
@@ -11,10 +10,8 @@ import com.licencereclaim.pricing.PriceProvenance
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.test.context.TestPropertySource
 
-@TestPropertySource(properties = ["agent.enabled=true", "agent.from=radar@test.example", "agent.app-base-url=https://app.test", "agent.link-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "agent.name=Radar"])
-class AgentScanHookTest : ApiTestBase() {
+class AgentScanHookTest : AgentTestBase() {
     @Autowired lateinit var findings: FindingRepository
     @Autowired lateinit var proposals: ProposalRepository
 

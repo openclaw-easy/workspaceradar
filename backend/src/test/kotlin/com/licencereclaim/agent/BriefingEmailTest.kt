@@ -21,6 +21,19 @@ class BriefingEmailTest {
     }
 
     @Test
+    fun `each routine names itself in the subject and in why the email came`() {
+        fun mail(f: BriefingFacts, r: RoutineKind) = BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), links, "Radar", "admin@example.test", r)
+        val changes = mail(BriefingFixtures.priced(), RoutineKind.CHANGES)
+        assertThat(changes.subject).isEqualTo("What changed on example.test: 916.90 EUR a month on 60 seats nobody has used in 90 days")
+        assertThat(changes.text).contains("You're getting this because change emails are on for example.test.")
+        // The changes-only headline is the prefix itself: said once.
+        assertThat(mail(BriefingFixtures.changesOnly(), RoutineKind.CHANGES).subject).isEqualTo("What changed on example.test")
+        assertThat(mail(BriefingFixtures.priced(), RoutineKind.MONTHLY_SAVINGS_STATEMENT).subject).startsWith("Your monthly savings statement for example.test: ")
+        assertThat(mail(BriefingFixtures.priced(), RoutineKind.RENEWAL_COUNTDOWN).text).contains("because the renewal countdown is on for example.test.")
+        assertThat(mail(BriefingFixtures.priced(), RoutineKind.WEEKLY_BRIEFING).text).contains("because the weekly briefing is on for example.test.")
+    }
+
+    @Test
     fun `each proposal line carries its link and the next step`() {
         val f = BriefingFixtures.everything()
         val mail = render(f)

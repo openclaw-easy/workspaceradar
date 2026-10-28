@@ -1,0 +1,322 @@
+package com.licencereclaim.agent
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.licencereclaim.billing.Entitlement
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.persistence.AgentMessageRepository
+import com.licencereclaim.persistence.AgentRoutineRepository
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.ScanJob
+import com.licencereclaim.persistence.ScanTrigger
+import com.licencereclaim.scan.ScanOrchestrator.StartOutcome
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * The agent's routines end to end with `agent.enabled=true`: real scans of the fixture domain,
+ * the real scan hook, composer, outbox and sender. Only SES is replaced, by [RecordingMailSender].
+ */
+class RoutineFlowTest : AgentTestBase() {
+    @Autowired lateinit var credentials: CredentialRepository
+    @Autowired lateinit var routines: AgentRoutineRepository
+    @Autowired lateinit var messages: AgentMessageRepository
+    @Autowired lateinit var scheduler: RoutineScheduler
+    @Autowired lateinit var sender: AgentMessageSender
+    @Autowired lateinit var changes: ChangesRoutine
+    @Autowired lateinit var composer: BriefingComposer
+    @Autowired lateinit var props: AgentProperties
+    @Autowired lateinit var sampleBriefing: SampleBriefing
+
+    private val tokens = AgentTokens(AGENT_TEST_KEY)
+
+    /** 07:00 in Berlin (CET) on Monday 2 November 2026. */
+    private val mondayAt0700InBerlin = Instant.parse("2026-11-02T06:00:00Z")
+
+    /** A tenant whose admin connected (mixed case, as Google may return it), before any scan. */
+    private fun connected(tag: String): UUID {
+        seedPrices()
+        val tenant = tenants.create("C-routine-$tag", "routine-$tag.test")
+        credentials.save(tenant.id, "Admin@routine-$tag.test", "refresh-$tag", listOf("scope"))
+        return tenant.id
+    }
+
+    private fun admin(tenantId: UUID) = "admin@${tenants.find(tenantId)!!.primaryDomain}"
+
+    private fun scan(tenantId: UUID, client: GoogleWorkspaceClient = FixtureDomain.client): ScanJob =
+        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+
+    private fun switchOn(tenantId: UUID, kind: RoutineKind) =
+        routines.set(tenantId, kind, true, admin(tenantId), admin(tenantId), Instant.now())
+
+    private fun rows(tenantId: UUID, kind: RoutineKind? = null): List<Map<String, Any?>> =
+        jdbc.sql("select * from agent_message where tenant_id = ? order by created_at").param(tenantId).query().listOfRows()
+            .filter { kind == null || it["routine_kind"] == kind.name }
+
+    @Test
+    fun `the sample briefing is sent once`() {
+        val tenantId = connected("sample")
+        scan(tenantId)
+
+        val row = rows(tenantId).single()
+        assertThat(row["sample"]).isEqualTo(true)
+        assertThat(row["routine_kind"]).isEqualTo("WEEKLY_BRIEFING")
+        assertThat(row["recipient"]).isEqualTo("admin@routine-sample.test")
+        assertThat(tenants.find(tenantId)!!.sampleBriefingSentAt).isNotNull()
+
+        assertThat(sender.sendDue()).isEqualTo(1)
+        val email = mail.sent.single()
+        assertThat(email.to).isEqualTo("admin@routine-sample.test")
+        assertThat(email.subject).startsWith("A first look at routine-sample.test: ")
+        assertThat(email.from).isEqualTo("Radar <radar@app.test>")
+        val link = email.headers["List-Unsubscribe"]!!.removeSurrounding("<", ">")
+        assertThat(link).startsWith("https://app.test/agent/unsubscribe?t=")
+        assertThat(email.text).contains(link)
+        val token = URLDecoder.decode(link.substringAfter("t="), StandardCharsets.UTF_8)
+        assertThat(tokens.verify(token, tenantId, "admin@routine-sample.test")).isTrue()
+        assertThat(email.headers["List-Unsubscribe-Post"]).isEqualTo("List-Unsubscribe=One-Click")
+
+        scan(tenantId)
+        assertThat(rows(tenantId)).hasSize(1)
+        assertThat(sender.sendDue()).isZero()
+    }
+
+    @Test
+    fun `the sample names no seat`() {
+        val tenantId = connected("sample-names")
+        // Even with names allowed: nobody asked for the sample.
+        tenants.setNamesInEmail(tenantId, true, "admin@routine-sample-names.test")
+        scan(tenantId)
+        sender.sendDue()
+        val email = mail.sent.single()
+        assertThat(email.text).contains("/p/")
+        assertThat(email.text).doesNotContain("@fixture.example")
+        assertThat(email.html).doesNotContain("@fixture.example")
+    }
+
+    @Test
+    fun `no sample for a tenant with a routine already on, nor for a scheduled scan, nor without a connected admin`() {
+        val routineOn = connected("sample-routine")
+        switchOn(routineOn, RoutineKind.CHANGES)
+        scan(routineOn)
+        assertThat(rows(routineOn)).isEmpty()
+
+        val noAdmin = tenants.create("C-routine-noadmin", "routine-noadmin.test").id
+        seedPrices()
+        scan(noAdmin)
+        assertThat(rows(noAdmin)).isEmpty()
+        assertThat(tenants.find(noAdmin)!!.sampleBriefingSentAt).isNull()
+
+        val scheduled = connected("sample-scheduled")
+        val job = scan(scheduled)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(scheduled).update()
+        jdbc.sql("update tenant set sample_briefing_sent_at = null where id = ?").param(scheduled).update()
+        sampleBriefing.scanReconciled(tenants.find(scheduled)!!, job.copy(trigger = ScanTrigger.SCHEDULED), AfterScanResult(emptyList(), emptyList(), emptyList()))
+        assertThat(rows(scheduled)).isEmpty()
+    }
+
+    @Test
+    fun `a second sweep in the same week queues nothing`() {
+        val tenantId = connected("week")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.minusSeconds(60))).describedAs("06:59 in Berlin").isZero()
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofHours(1)))).isZero()
+        // Even with the routine's own record of the run lost, the period's message is unique.
+        jdbc.sql("update agent_routine set last_period = null where tenant_id = ?").param(tenantId).update()
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofHours(2)))).isZero()
+        assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING)).hasSize(1)
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.lastPeriod).isEqualTo("2026-W45")
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))).isEqualTo(1)
+        assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING).map { it["period_key"] }).containsExactly("2026-W45", "2026-W46")
+    }
+
+    @Test
+    fun `the weekly briefing follows the tenant's own time zone`() {
+        val tenantId = connected("zone")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        tenants.setTimeZone(tenantId, java.time.ZoneId.of("America/New_York"))
+        scan(tenantId)
+        // 07:00 in Berlin is 01:00 in New York: not yet.
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isZero()
+        assertThat(scheduler.runDue(Instant.parse("2026-11-02T12:00:00Z"))).isEqualTo(1)
+    }
+
+    @Test
+    fun `the weekly briefing carries the fixture's number`() {
+        val tenantId = connected("number")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        scheduler.runDue(mondayAt0700InBerlin)
+        assertThat(sender.sendDue()).isEqualTo(1)
+
+        val email = mail.sent.single()
+        assertThat(email.subject).startsWith("Your weekly briefing for routine-number.test: ")
+            .contains("916.90 EUR a month on 60 seats nobody has used in 90 days")
+        val proposalLines = email.text.lines().filter { "https://app.test/p/" in it }
+        assertThat(proposalLines).hasSizeBetween(1, BriefingFactsBuilder.MAX_PROPOSALS)
+        assertThat(email.text).doesNotContain("@fixture.example")
+        assertThat(email.html).doesNotContain("@fixture.example")
+
+        tenants.setNamesInEmail(tenantId, true, admin(tenantId))
+        scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))
+        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(mail.sent.last().text).contains("@fixture.example")
+    }
+
+    @Test
+    fun `a free tenant gets no routine`() {
+        val tenantId = connected("free")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        val unpaid = RoutineScheduler(props, routines, tenants, jobs, composer, Entitlement { false })
+        assertThat(unpaid.runDue(mondayAt0700InBerlin)).isZero()
+        assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING)).isEmpty()
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.lastPeriod).isNull()
+    }
+
+    @Test
+    fun `no routine runs before the tenant's first finished scan`() {
+        val tenantId = connected("unscanned")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isZero()
+        assertThat(rows(tenantId)).isEmpty()
+    }
+
+    @Test
+    fun `the changes routine sends after a scheduled scan that found something`() {
+        val tenantId = connected("changes")
+        scan(tenantId)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
+        switchOn(tenantId, RoutineKind.CHANGES)
+
+        // The real path: the monitoring sweep's entry point, on its own executor.
+        val started = orchestrator.startIfIdle(
+            tenantId, FixtureDomain.THRESHOLD_DAYS, ScanTrigger.SCHEDULED, { FixtureDomain.clientWithout("bs-dormant-0") }, FixtureDomain.TODAY,
+        )
+        val jobId = (started as StartOutcome.Started).job.id
+        awaitTerminal(tenantId, jobId)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (rows(tenantId, RoutineKind.CHANGES).isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
+
+        val row = rows(tenantId, RoutineKind.CHANGES).single()
+        assertThat(row["period_key"]).isEqualTo(jobId.toString())
+        assertThat(row["scan_job_id"]).isEqualTo(jobId)
+        assertThat(row["subject"] as String).startsWith("What changed on routine-changes.test")
+        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(mail.sent.single().text).contains("You're getting this because change emails are on for routine-changes.test.")
+    }
+
+    @Test
+    fun `the changes routine stays quiet for nothing new, a manual scan, a routine off, or just after a weekly briefing`() {
+        val tenantId = connected("changes-quiet")
+        val job = scan(tenantId)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
+        val tenant = tenants.find(tenantId)!!
+        val scheduled = job.copy(trigger = ScanTrigger.SCHEDULED)
+        val something = AfterScanResult(listOf(UUID.randomUUID()), emptyList(), emptyList())
+
+        changes.scanReconciled(tenant, scheduled, something)
+        assertThat(rows(tenantId)).describedAs("routine not on").isEmpty()
+
+        switchOn(tenantId, RoutineKind.CHANGES)
+        changes.scanReconciled(tenant, scheduled, AfterScanResult(emptyList(), emptyList(), listOf(UUID.randomUUID())))
+        changes.scanReconciled(tenant, job, something)
+        assertThat(rows(tenantId)).describedAs("nothing created or resolved; a manual scan").isEmpty()
+
+        val weekly = composer.compose(tenant, job, RoutineKind.WEEKLY_BRIEFING, "2026-W45", admin(tenantId), sample = false)!!
+        messages.markSent(weekly, "ses-weekly")
+        changes.scanReconciled(tenant, scheduled, something)
+        assertThat(rows(tenantId, RoutineKind.CHANGES)).describedAs("a weekly briefing went out within 2 days").isEmpty()
+
+        jdbc.sql("update agent_message set sent_at = now() - interval '3 days' where id = ?").param(weekly).update()
+        changes.scanReconciled(tenant, scheduled, something)
+        assertThat(rows(tenantId, RoutineKind.CHANGES)).hasSize(1)
+    }
+
+    @Test
+    fun `send re-checks consent`() {
+        val tenantId = connected("consent")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        scheduler.runDue(mondayAt0700InBerlin)
+        routines.set(tenantId, RoutineKind.WEEKLY_BRIEFING, false, admin(tenantId), admin(tenantId), Instant.now())
+
+        assertThat(sender.sendDue()).isZero()
+        assertThat(mail.sent).isEmpty()
+        val row = rows(tenantId, RoutineKind.WEEKLY_BRIEFING).single()
+        assertThat(row["last_error"]).isEqualTo("RECIPIENT_CHANGED")
+        assertThat(row["sent_at"]).isNull()
+
+        // On again, but for someone else: the queued message was for the first address.
+        routines.set(tenantId, RoutineKind.WEEKLY_BRIEFING, true, "finance@routine-consent.test", "finance@routine-consent.test", Instant.now())
+        scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))
+        jdbc.sql("update agent_routine set recipient = ? where tenant_id = ?").params(admin(tenantId), tenantId).update()
+        assertThat(sender.sendDue()).isZero()
+        assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING).map { it["last_error"] }).containsOnly("RECIPIENT_CHANGED")
+    }
+
+    @Test
+    fun `a failed send is retried with back-off, not at once`() {
+        val tenantId = connected("retry")
+        scan(tenantId)
+        mail.failures += RecordingMailSender.throttled()
+
+        assertThat(sender.sendDue()).isZero()
+        assertThat(sender.sendDue()).isZero()
+        val row = rows(tenantId).single()
+        assertThat(row["attempts"]).isEqualTo(1)
+        assertThat(row["last_error"]).isEqualTo("MailSendFailed: SES Throttling (HTTP 400)")
+
+        jdbc.sql("update agent_message set last_attempt_at = now() - interval '31 minutes' where tenant_id = ?").param(tenantId).update()
+        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(mail.sent).hasSize(1)
+        assertThat(rows(tenantId).single()["attempts"]).isEqualTo(2)
+    }
+
+    @Test
+    fun `a message older than a week is never sent`() {
+        val tenantId = connected("stale")
+        scan(tenantId)
+        jdbc.sql("update agent_message set created_at = now() - interval '8 days' where tenant_id = ?").param(tenantId).update()
+        assertThat(sender.sendDue()).isZero()
+        assertThat(mail.sent).isEmpty()
+    }
+
+    /** DATA-INVENTORY gap 6: a failure whose message carries the address must not put it in the logs or in last_error. */
+    @Test
+    fun `an unexpected failure that names the recipient keeps the address out of the logs and the outbox`() {
+        val tenantId = connected("leaky")
+        scan(tenantId)
+        mail.failures += IllegalStateException("could not deliver to admin@routine-leaky.test", RuntimeException("admin@routine-leaky.test"))
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+        val originalLevel = root.level
+        root.level = Level.TRACE
+        root.addAppender(appender)
+        try {
+            assertThat(sender.sendDue()).isZero()
+        } finally {
+            root.detachAppender(appender)
+            root.level = originalLevel
+        }
+        assertThat(rows(tenantId).single()["last_error"]).isEqualTo("IllegalStateException")
+        val logged = appender.list.joinToString("\n") { event ->
+            event.formattedMessage + generateSequence(event.throwableProxy) { it.cause }.joinToString { it.message.orEmpty() }
+        }
+        assertThat(logged).contains("IllegalStateException").doesNotContain("admin@routine-leaky.test")
+    }
+}

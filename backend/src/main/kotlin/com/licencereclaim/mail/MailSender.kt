@@ -1,8 +1,9 @@
 package com.licencereclaim.mail
 
 import com.licencereclaim.contact.ContactProperties
-import com.licencereclaim.digest.DigestProperties
+import com.licencereclaim.agent.AgentProperties
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import software.amazon.awssdk.awscore.exception.AwsServiceException
@@ -82,20 +83,21 @@ class SesMailSender(private val client: SesV2Client, private val defaultFrom: St
  */
 internal fun requireEuWest1ForMail(env: Map<String, String>) {
     require(env["AWS_REGION"] == "eu-west-1") {
-        "sending email (digest.enabled or contact.enabled) requires AWS_REGION=eu-west-1 (found ${env["AWS_REGION"]}); refusing to send data elsewhere"
+        "sending email (agent.enabled or contact.enabled) requires AWS_REGION=eu-west-1 (found ${env["AWS_REGION"]}); refusing to send data elsewhere"
     }
 }
 
 @Configuration
 class MailConfig {
-    /** Only exists when something sends email: the change digest or the contact form. Each one's
-     *  settings are checked only if it is on. Credentials come from the standard AWS chain (the
-     *  task role on ECS; on Lightsail, an access key passed as AWS_ACCESS_KEY_ID /
-     *  AWS_SECRET_ACCESS_KEY in .env). Spring closes it at shutdown. */
+    /** Only exists when something sends email: the agent or the contact form. Each one's settings
+     *  are checked only if it is on (the agent's by [AgentProperties] itself, at startup).
+     *  Credentials come from the standard AWS chain (the task role on ECS; on Lightsail, an access
+     *  key passed as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY in .env). Spring closes it at
+     *  shutdown. A test supplies its own [MailSender] and this one is not built. */
     @Bean
-    @ConditionalOnExpression("\${digest.enabled:false} or \${contact.enabled:false}")
-    fun mailSender(digest: DigestProperties, contact: ContactProperties): MailSender {
-        if (digest.enabled) digest.requireComplete()
+    @ConditionalOnExpression("\${agent.enabled:false} or \${contact.enabled:false}")
+    @ConditionalOnMissingBean(MailSender::class)
+    fun mailSender(agent: AgentProperties, contact: ContactProperties): MailSender {
         if (contact.enabled) contact.requireComplete()
         requireEuWest1ForMail(System.getenv())
         val client = SesV2Client.builder()
@@ -103,6 +105,6 @@ class MailConfig {
             // The JDK-based client: see build.gradle.kts for why no Apache or Netty client is on the classpath.
             .httpClientBuilder(UrlConnectionHttpClient.builder())
             .build()
-        return SesMailSender(client, if (digest.enabled) digest.from else contact.from)
+        return SesMailSender(client, if (agent.enabled) agent.from else contact.from)
     }
 }

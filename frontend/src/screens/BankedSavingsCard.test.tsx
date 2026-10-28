@@ -35,7 +35,7 @@ function released(banked: Partial<BankedSavingsDto> = {}, over: Partial<Released
 function history(r: ReleasedSummaryDto): HistoryDto {
   return {
     monitoringEnabled: true, intervalDays: 7, nextScanDueAfter: null, scans: [], finishedScanCount: 2,
-    latestChange: null, released: r, neverUsedLicenceCount: 0, digestAvailable: false, digestRecipient: null,
+    latestChange: null, released: r, neverUsedLicenceCount: 0,
   };
 }
 

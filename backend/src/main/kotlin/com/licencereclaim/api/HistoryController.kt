@@ -10,7 +10,6 @@ import com.licencereclaim.api.dto.ReleasedSummaryDto
 import com.licencereclaim.api.dto.SeatRefDto
 import com.licencereclaim.billing.PaidFeature
 import com.licencereclaim.config.BusinessCalendar
-import com.licencereclaim.digest.DigestProperties
 import com.licencereclaim.history.BankedSavingsCalculator
 import com.licencereclaim.history.ReleasedLicence
 import com.licencereclaim.persistence.ScanJobRepository
@@ -37,7 +36,6 @@ class HistoryController(
     private val history: HistoryService,
     private val scheduler: MonitoringScheduler,
     private val results: ScanResultRepository,
-    private val digest: DigestProperties,
     private val banked: BankedSavingsCalculator,
     private val calendar: BusinessCalendar,
 ) {
@@ -107,8 +105,6 @@ class HistoryController(
                     ),
                 ),
                 neverUsedLicenceCount = neverUsedLicenceCount,
-                digestAvailable = digest.enabled,
-                digestRecipient = tenant.digestRecipient.takeIf { digest.enabled },
             ),
         )
     }

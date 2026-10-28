@@ -1,0 +1,93 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.mail.MailSendFailed
+import com.licencereclaim.mail.MailSender
+import com.licencereclaim.mail.OutgoingEmail
+import com.licencereclaim.persistence.AgentMessageRepository
+import com.licencereclaim.persistence.AgentRoutineRepository
+import com.licencereclaim.persistence.QueuedMessage
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import java.time.Duration
+
+/**
+ * Drains `agent_message` (spec §2.4, §3.3). Delivery is at-least-once: a crash between SES
+ * accepting a message and [AgentMessageRepository.markSent] can send it twice, which is accepted.
+ *
+ * Consent is checked again at send time, not only when queued: a routine switched off, or now
+ * addressed to someone else, stops a message already waiting. The sample needs no routine; it is
+ * once-only and carries its own unsubscribe link.
+ */
+@Component
+class AgentMessageSender(
+    private val props: AgentProperties,
+    private val messages: AgentMessageRepository,
+    private val routines: AgentRoutineRepository,
+    private val composer: BriefingComposer,
+    private val mailSender: ObjectProvider<MailSender>,
+) {
+    private val log = LoggerFactory.getLogger(AgentMessageSender::class.java)
+
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    fun sweep() {
+        runCatching { sendDue() }
+            .onFailure { log.error("agent send sweep failed: {} at {}", it.javaClass.simpleName, it.stackTrace.firstOrNull()) }
+    }
+
+    /** Sends every due message; returns how many were sent. */
+    fun sendDue(): Int {
+        if (!props.enabled) return 0
+        val sender = mailSender.ifAvailable ?: return 0
+        return messages.claimDue(BATCH, MAX_ATTEMPTS, MAX_AGE, RETRY_AFTER).count { sendOne(sender, it) }
+    }
+
+    private fun sendOne(sender: MailSender, row: QueuedMessage): Boolean = try {
+        if (!row.sample && !stillWanted(row)) {
+            messages.markSkipped(row.id, "RECIPIENT_CHANGED")
+            false
+        } else {
+            val email = OutgoingEmail(
+                to = row.recipient,
+                subject = row.subject,
+                text = row.renderedText,
+                html = row.renderedHtml,
+                headers = mapOf(
+                    "List-Unsubscribe" to "<${composer.unsubscribeUrl(row.tenantId, row.recipient)}>",
+                    "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click",
+                ),
+                from = from(),
+            )
+            messages.markSent(row.id, sender.send(email))
+            true
+        }
+    } catch (e: Exception) {
+        // Neither the exception's message nor its stack trace is logged or stored: either can carry
+        // the recipient's address (DATA-INVENTORY gap 6). MailSendFailed's message is built to be
+        // safe; anything else is named by its type and where it was thrown.
+        val reason = if (e is MailSendFailed) "MailSendFailed: ${e.message}" else e.javaClass.simpleName
+        log.warn("agent message {} for tenant {} failed on attempt {}: {} at {}", row.id, row.tenantId, row.attempts, reason, e.stackTrace.firstOrNull())
+        messages.markFailed(row.id, reason)
+        false
+    }
+
+    private fun stillWanted(row: QueuedMessage): Boolean {
+        val routine = routines.find(row.tenantId, row.routineKind) ?: return false
+        return routine.enabled && routine.recipient.trim().equals(row.recipient, ignoreCase = true)
+    }
+
+    /** `Name <address>` when the persona's name needs no quoting, else the bare address. */
+    private fun from(): String =
+        if (PLAIN_NAME.matches(props.agentName)) "${props.agentName} <${props.from}>" else props.from
+
+    companion object {
+        const val SWEEP_INTERVAL_MS = 5 * 60 * 1000L
+        const val BATCH = 20
+        /** With [RETRY_AFTER] doubling after each failure, eight attempts span about two and a half days. */
+        const val MAX_ATTEMPTS = 8
+        val MAX_AGE: Duration = Duration.ofDays(7)
+        val RETRY_AFTER: Duration = Duration.ofMinutes(30)
+        private val PLAIN_NAME = Regex("[A-Za-z0-9][A-Za-z0-9 ]{0,62}")
+    }
+}

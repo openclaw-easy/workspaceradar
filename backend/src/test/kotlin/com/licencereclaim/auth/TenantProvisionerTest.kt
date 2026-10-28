@@ -5,6 +5,8 @@ import com.licencereclaim.auth.OAuthTestFixtures.directoryUserBody
 import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
 import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
 import com.licencereclaim.google.GoogleCustomerIdResolver
+import com.licencereclaim.agent.RoutineKind
+import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.TenantRepository
 import okhttp3.mockwebserver.MockResponse
@@ -19,18 +21,20 @@ import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.web.client.RestClient
+import java.time.Instant
 
 class TenantProvisionerTest(
     @Autowired val tenants: TenantRepository,
     @Autowired val credentials: CredentialRepository,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val routines: AgentRoutineRepository,
 ) : PostgresTestBase() {
 
     // Never the Spring bean: its revoke would reach real Google.
     private val oauthRevoker: GoogleOAuthService = mock<GoogleOAuthService>().also {
         whenever(it.revokeToken(any())).thenReturn(true)
     }
-    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker)
+    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines)
 
     // A C-id-shaped default, not a domain -- the domain is the one thing this field must
     // never be (see the Task 16 fix report: a domain there 4xx's every real Directory/
@@ -98,7 +102,7 @@ class TenantProvisionerTest(
                 true
             }
         }
-        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker)
+        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker, routines)
         val tenant = concurrent.provision(token(googleCustomerId = "C-race", refreshToken = "1//original", adminEmail = "first@example.com"))
 
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -203,26 +207,28 @@ class TenantProvisionerTest(
     }
 
     /**
-     * Pre-launch audit 2026-10-02: the change emails went on going to the admin whose grant was
-     * just replaced and revoked -- someone who may have left. The new admin can switch them on.
+     * Pre-launch audit 2026-10-02, kept from the change digest: the emails went on going to the
+     * admin whose grant was just replaced and revoked, someone who may have left. The new admin
+     * can switch them back on for themselves.
      */
     @Test
-    fun `a different admin connecting switches off change emails addressed to the previous one`() {
-        val tenant = provisioner.provision(token(googleCustomerId = "C-digest-1", refreshToken = "1//first-admins-token"))
-        tenants.setDigestRecipient(tenant.id, "admin@example.com")
+    fun `a different admin connecting switches off routines addressed to the previous one`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-routine-1", refreshToken = "1//first-admins-token"))
+        routines.set(tenant.id, RoutineKind.WEEKLY_BRIEFING, true, "admin@example.com", "admin@example.com", Instant.now())
+        routines.set(tenant.id, RoutineKind.CHANGES, true, "admin@example.com", "admin@example.com", Instant.now())
 
-        provisioner.provision(token(googleCustomerId = "C-digest-1", refreshToken = "1//second-admins-token", adminEmail = "other@example.com"))
+        provisioner.provision(token(googleCustomerId = "C-routine-1", refreshToken = "1//second-admins-token", adminEmail = "other@example.com"))
 
-        assertThat(tenants.find(tenant.id)!!.digestRecipient).isNull()
+        assertThat(routines.list(tenant.id).map { it.enabled }).containsOnly(false)
     }
 
     @Test
-    fun `the same admin re-consenting keeps their change emails`() {
-        val tenant = provisioner.provision(token(googleCustomerId = "C-digest-2"))
-        tenants.setDigestRecipient(tenant.id, "admin@example.com")
+    fun `the same admin re-consenting keeps their routines`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-routine-2"))
+        routines.set(tenant.id, RoutineKind.WEEKLY_BRIEFING, true, "admin@example.com", "admin@example.com", Instant.now())
 
-        provisioner.provision(token(googleCustomerId = "C-digest-2", refreshToken = "1//again", adminEmail = "ADMIN@example.com"))
+        provisioner.provision(token(googleCustomerId = "C-routine-2", refreshToken = "1//again", adminEmail = "ADMIN@example.com"))
 
-        assertThat(tenants.find(tenant.id)!!.digestRecipient).isEqualTo("admin@example.com")
+        assertThat(routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)!!.enabled).isTrue()
     }
 }

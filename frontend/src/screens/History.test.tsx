@@ -63,8 +63,6 @@ function history(overrides: Partial<HistoryDto>): HistoryDto {
       },
     },
     neverUsedLicenceCount: 0,
-    digestAvailable: false,
-    digestRecipient: null,
     ...overrides,
   };
 }
@@ -300,92 +298,6 @@ describe("History", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(document.body.textContent?.toLowerCase()).not.toMatch(/\b(delete|revoke|unassign|remove (it|them|licen))/);
-  });
-
-  describe("change emails", () => {
-    it("are not offered when the server cannot send them", async () => {
-      await renderWith(jsonResponse(200, history({})));
-      expect(screen.queryByRole("switch", { name: /email me when something changes/i })).toBeNull();
-    });
-
-    it("say what arrives before they are on, then switch on for the signed-in admin", async () => {
-      await renderWith(jsonResponse(200, history({ digestAvailable: true })));
-      const toggle = screen.getByRole("switch", { name: /email me when something changes/i });
-      expect(toggle).not.toBeChecked();
-      expect(screen.getByText(/counts and amounts only — no names/i)).toBeVisible();
-
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(new Response(null, { status: 204 }))
-        .mockResolvedValueOnce(jsonResponse(200, history({ digestAvailable: true, digestRecipient: "admin@example.com" })));
-      await userEvent.setup().click(toggle);
-
-      const [url, init] = vi.mocked(fetch).mock.calls[1];
-      expect(url).toBe("/api/v1/tenant/digest");
-      expect(init?.method).toBe("PUT");
-      expect(JSON.parse(String(init?.body))).toEqual({ enabled: true });
-      expect(toggle).toBeChecked();
-      expect(screen.getByText(/sent to admin@example.com/i)).toBeVisible();
-    });
-
-    it("switch off", async () => {
-      await renderWith(jsonResponse(200, history({ digestAvailable: true, digestRecipient: "admin@example.com" })));
-      const toggle = screen.getByRole("switch", { name: /email me when something changes/i });
-      expect(toggle).toBeChecked();
-
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(new Response(null, { status: 204 }))
-        .mockResolvedValueOnce(jsonResponse(200, history({ digestAvailable: true, digestRecipient: null })));
-      await userEvent.setup().click(toggle);
-
-      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body))).toEqual({ enabled: false });
-      expect(toggle).not.toBeChecked();
-    });
-
-    it("keep showing what is in effect when the save fails", async () => {
-      await renderWith(jsonResponse(200, history({ digestAvailable: true })));
-      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }));
-      const toggle = screen.getByRole("switch", { name: /email me when something changes/i });
-      await userEvent.setup().click(toggle);
-
-      expect(toggle).not.toBeChecked();
-      expect(screen.getByText(/we couldn't save that/i)).toBeVisible();
-    });
-
-    it.each([
-      ["the server doesn't know which admin this session is (409)", jsonResponse(409, { error: "SIGN_IN_AGAIN" })],
-      ["the session has expired (401)", new Response(null, { status: 401 })],
-    ])("ask the admin to sign in again when %s", async (_, response) => {
-      await renderWith(jsonResponse(200, history({ digestAvailable: true })));
-      vi.mocked(fetch).mockResolvedValueOnce(response);
-      const toggle = screen.getByRole("switch", { name: /email me when something changes/i });
-      await userEvent.setup().click(toggle);
-      expect(toggle).not.toBeChecked();
-      expect(screen.getByText(/sign in again to change this/i)).toBeVisible();
-    });
-
-    it("stay on when saved, even if reading the address back fails", async () => {
-      await renderWith(jsonResponse(200, history({ digestAvailable: true })));
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(new Response(null, { status: 204 }))
-        .mockResolvedValueOnce(new Response(null, { status: 500 }));
-      const toggle = screen.getByRole("switch", { name: /email me when something changes/i });
-      await userEvent.setup().click(toggle);
-
-      expect(toggle).toBeChecked();
-      expect(screen.getByText(/sent to you, only when/i)).toBeVisible();
-    });
-
-    it("say they need the weekly rescan when it is off", async () => {
-      await renderWith(jsonResponse(200, history({ digestAvailable: true, monitoringEnabled: false })));
-      expect(screen.getByText(/it needs the weekly rescan, which is off/i)).toBeVisible();
-    });
-
-    it("add no control that touches the Workspace (Rule 8)", async () => {
-      await renderWith(jsonResponse(200, history({ digestAvailable: true, digestRecipient: "admin@example.com" })));
-      expect(screen.queryAllByRole("button")).toHaveLength(0);
-      expect(screen.getAllByRole("switch")).toHaveLength(2);
-      expect(document.body.textContent?.toLowerCase()).not.toMatch(/\b(delete|revoke|unassign|remove (it|them|licen))/);
-    });
   });
 
   it("refetches when the scan status moves on", async () => {

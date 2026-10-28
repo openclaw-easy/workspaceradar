@@ -16,8 +16,8 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8080',
       '/oauth2': 'http://localhost:8080',
-      // The change email's unsubscribe pages are served by the backend, not the SPA.
-      '/digest': 'http://localhost:8080',
+      // The agent emails' unsubscribe pages are served by the backend, not the SPA.
+      '/agent': 'http://localhost:8080',
       // So are the legal pages (LegalController), rendered from docs/legal/.
       '/privacy': 'http://localhost:8080',
       '/terms': 'http://localhost:8080',

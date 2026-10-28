@@ -7,7 +7,7 @@ import java.util.Locale
 /**
  * The labels for the realisable figures, in the dashboard's own words (`Reconciliation.tsx`,
  * `atRenewalQualifier` in `lib/copy.ts`), for every surface outside the app that repeats them:
- * the PDF report and the change digest. Which figures a plan shows is decided here too, so no
+ * the PDF report and the agent's emails. Which figures a plan shows is decided here too, so no
  * surface can show a figure the customer's plan cannot realise (CLAUDE.md Risk 1).
  */
 object SavingsLabels {

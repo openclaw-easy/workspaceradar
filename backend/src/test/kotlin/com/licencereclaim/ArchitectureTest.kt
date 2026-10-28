@@ -145,7 +145,7 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("framework, Stripe SDK or ambient clock in pure billing code").isEmpty()
     }
 
-    /** Email (the change digest and the contact form): SES is reached only through
+    /** Email (the agent and the contact form): SES is reached only through
      *  [com.licencereclaim.mail.MailSender], so nothing else can send email. */
     @Test
     fun `only the mail package may use the SES SDK`() {
@@ -196,7 +196,7 @@ class ArchitectureTest {
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
         val PURE_AGENT_FILES = setOf(
             "FindingProducers.kt", "ProposalRules.kt", "AgentModel.kt", "BriefingFacts.kt",
-            "BriefingTemplate.kt", "BriefingValidator.kt", "BriefingWriter.kt",
+            "BriefingTemplate.kt", "BriefingValidator.kt", "BriefingWriter.kt", "RoutineClock.kt",
         )
         val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
         val PURE_INSIGHT_FILES = setOf(

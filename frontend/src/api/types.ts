@@ -525,19 +525,10 @@ export interface HistoryDto {
   /** Seats whose licence has gone unused since it was first seen (AI insights spec §2.3), from
    *  the latest finished scan; 0 when there is none yet. */
   neverUsedLicenceCount: number;
-  /** Whether the server can send change emails at all; the switch is hidden when it can't. */
-  digestAvailable: boolean;
-  /** Where change emails go; null when they are off. */
-  digestRecipient: string | null;
 }
 
 /** `PUT /api/v1/tenant/monitoring` request body. */
 export interface MonitoringUpdateRequestDto {
-  enabled: boolean;
-}
-
-/** `PUT /api/v1/tenant/digest` request body. */
-export interface DigestUpdateRequestDto {
   enabled: boolean;
 }
 

@@ -1,5 +1,6 @@
 package com.licencereclaim.auth
 
+import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
@@ -23,10 +24,12 @@ import org.springframework.stereotype.Component
  * grant (2026-10-10 audit). The *same* admin re-consenting is not revoked: Google revokes per
  * account and client, so that would kill the new token too.
  *
- * **Change emails follow the connecting admin** (pre-launch audit 2026-10-02). When an admin
- * other than the stored `digest_recipient` connects, the digest is switched off rather than
- * left going to someone whose grant was just replaced -- who may have left the organisation.
- * The new admin switches it back on for themselves in Settings.
+ * **The agent's emails follow the connecting admin** (pre-launch audit 2026-10-02, kept when the
+ * change digest became the agent's routines). When another admin connects, every routine
+ * addressed to someone else is switched off rather than left going to someone whose grant was
+ * just replaced, who may have left the organisation. The new admin switches them back on for
+ * themselves in Settings. (In step 1 every recipient is an admin who connected; a confirmed
+ * finance contact, when one exists, will need its own rule.)
  *
  * A repeat consent can, in principle, come back with no refresh token (Google issuing one is
  * not contractually guaranteed even with `access_type=offline&prompt=consent`) -- when that
@@ -38,6 +41,7 @@ class TenantProvisioner(
     private val tenants: TenantRepository,
     private val credentials: CredentialRepository,
     private val oauth: GoogleOAuthService,
+    private val routines: AgentRoutineRepository,
 ) {
     private val log = LoggerFactory.getLogger(TenantProvisioner::class.java)
 
@@ -55,12 +59,13 @@ class TenantProvisioner(
                 log.info("tenant {}: grant replaced by another admin; previous grant revokedAtGoogle={}", tenant.id, revoked)
             }
         }
-        val recipient = tenant.digestRecipient
-        if (recipient != null && !recipient.equals(token.adminEmail, ignoreCase = true)) {
-            // Conditional on the recipient read above, so a concurrent opt-in is never undone.
-            tenants.clearDigestIfRecipient(tenant.id, recipient)
-            log.info("tenant {}: change emails switched off; another admin connected", tenant.id)
-            return tenant.copy(digestRecipient = null, digestOptedInAt = null)
+        val others = routines.list(tenant.id)
+            .filter { it.enabled && !it.recipient.trim().equals(token.adminEmail.trim(), ignoreCase = true) }
+            .map { it.recipient }.distinct()
+        if (others.isNotEmpty()) {
+            // Per recipient read above, so a routine the new admin switches on meanwhile is never undone.
+            val off = others.sumOf { routines.disableAllFor(tenant.id, it) }
+            log.info("tenant {}: {} routine(s) switched off; another admin connected", tenant.id, off)
         }
         return tenant
     }

@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component
 /**
  * `contact.*` settings for the public contact form (§ 5 DDG's second contact channel). Off by
  * default: the page still renders, but a message is refused as unavailable rather than dropped,
- * even when the change digest has created an SES client.
+ * even when the agent has created an SES client.
  */
 @Component
 class ContactProperties(

@@ -149,16 +149,6 @@ ai:
   timeout: PT8S
   daily-generations-per-tenant: 20
 
-# Change digest email (docs/superpowers/specs/2026-09-28-change-digest-email-design.md). Off by
-# default: nothing is queued, no SES client is created, and the switch is not offered. When on,
-# AWS_REGION must be eu-west-1 and the three settings below must be set (MailConfig refuses
-# otherwise). The sender address must be verified in SES first.
-digest:
-  enabled: ${DIGEST_ENABLED:false}
-  from: ${DIGEST_FROM:}
-  app-base-url: ${APP_BASE_URL:}
-  unsubscribe-key: ${DIGEST_UNSUBSCRIBE_KEY:}
-
 # Public contact form at /contact (§ 5 DDG's second contact channel; no phone on the Impressum).
 # Off by default: the page renders, but a message is refused as unavailable. When on, AWS_REGION
 # must be eu-west-1, `from` must be a verified SES identity, and `forward-to` is the operator's
@@ -191,3 +181,5 @@ agent:
   app-base-url: ${APP_BASE_URL:}
   link-key: ${AGENT_LINK_KEY:}
   name: ${AGENT_NAME:}
+  # How often the routine sweep looks for a due weekly briefing, statement or countdown.
+  sweep-interval-ms: ${AGENT_SWEEP_INTERVAL_MS:900000}

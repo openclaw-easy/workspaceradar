@@ -91,6 +91,16 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                where tenant_id = ? and state in ('PROPOSED', 'APPROVED') and finding_ids && ?""",
         ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray()).update()
 
+    /**
+     * Retention: deletes proposals decided before [cutoff], in every state but PROPOSED and
+     * APPROVED. An expiry records no decision time, so an EXPIRED row is dated by when it expired.
+     */
+    fun pruneDecidedBefore(cutoff: Instant): Int =
+        jdbc.sql(
+            """delete from agent_proposal
+               where state not in ('PROPOSED', 'APPROVED') and coalesce(decided_at, expires_at) < ?""",
+        ).param(Timestamp.from(cutoff)).update()
+
     private fun map(rs: ResultSet): Proposal = Proposal(
         id = rs.getObject("id", UUID::class.java),
         tenantId = rs.getObject("tenant_id", UUID::class.java),

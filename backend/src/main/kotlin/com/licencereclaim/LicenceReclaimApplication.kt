@@ -11,8 +11,9 @@ import org.springframework.scheduling.annotation.EnableScheduling
  * employee's email, org unit and login times),
  * [com.licencereclaim.scan.StaleJobReaper] (a JVM restart or a hung call must not strand a job
  * at QUEUED/ROSTER_READY forever while the UI polls a status nothing will ever advance),
- * [com.licencereclaim.scan.MonitoringScheduler] (weekly rescans) and
- * [com.licencereclaim.digest.DigestSender] (the opt-in change digest).
+ * [com.licencereclaim.scan.MonitoringScheduler] (weekly rescans),
+ * [com.licencereclaim.agent.RoutineScheduler] and [com.licencereclaim.agent.AgentMessageSender]
+ * (the agent's emails).
  */
 @SpringBootApplication
 @EnableScheduling

@@ -2,8 +2,11 @@ package com.licencereclaim.scan
 
 import com.licencereclaim.auth.DisconnectService
 import com.licencereclaim.billing.BillingService
+import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.EvidenceRepository
+import com.licencereclaim.persistence.FindingRepository
+import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
@@ -39,6 +42,9 @@ class RetentionScheduler(
     private val disconnect: DisconnectService,
     private val briefs: BriefRepository,
     private val billing: BillingService,
+    private val messages: AgentMessageRepository,
+    private val findings: FindingRepository,
+    private val proposals: ProposalRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -110,6 +116,34 @@ class RetentionScheduler(
         if (removed > 0) log.info("deleted {} ended billing_account row(s) of disconnected domains", removed)
     }
 
+    /** The agent's emails (agent spec §8): the bodies name seats when names-in-email is on, so they go first. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneAgentMessageBodies() {
+        val blanked = messages.pruneBodiesOlderThan(AGENT_MESSAGE_BODY_RETENTION)
+        if (blanked > 0) log.info("blanked the bodies of {} agent_message row(s)", blanked)
+    }
+
+    /** The Activity list keeps a year of emails, as History keeps a year of scans. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneAgentMessages() {
+        val removed = messages.pruneOlderThan(AGENT_RECORD_RETENTION)
+        if (removed > 0) log.info("pruned {} agent_message row(s)", removed)
+    }
+
+    /** A resolved finding is history: kept a year after it resolved. An open one is never pruned. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneResolvedFindings() {
+        val removed = findings.pruneResolvedBefore(Instant.now().minus(AGENT_RECORD_RETENTION))
+        if (removed > 0) log.info("pruned {} resolved agent_finding row(s)", removed)
+    }
+
+    /** A decided proposal (declined, done, skipped, expired, failed) is kept a year after the decision. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneDecidedProposals() {
+        val removed = proposals.pruneDecidedBefore(Instant.now().minus(AGENT_RECORD_RETENTION))
+        if (removed > 0) log.info("pruned {} decided agent_proposal row(s)", removed)
+    }
+
     companion object {
         /** Spec section 13. */
         val RETENTION: Duration = Duration.ofDays(30)
@@ -119,6 +153,12 @@ class RetentionScheduler(
 
         /** Scan results, and the details of people no kept scan refers to. */
         val HISTORY_RETENTION: Duration = Duration.ofDays(365)
+
+        /** An agent email's rendered text and HTML. */
+        val AGENT_MESSAGE_BODY_RETENTION: Duration = Duration.ofDays(30)
+
+        /** Agent emails, resolved findings and decided proposals. */
+        val AGENT_RECORD_RETENTION: Duration = Duration.ofDays(365)
 
         /** No admin has opened the app for this long: the domain is disconnected. */
         val ABANDONED_AFTER: Duration = Duration.ofDays(365)

@@ -113,6 +113,20 @@ class AgentMailRepositoriesTest : PostgresTestBase() {
         assertThat(claim().single().attempts).isEqualTo(2)
     }
 
+    /** Ported from the change digest's outbox (2026-10-25 audit): attempts spread over days, not the first hours of an outage. */
+    @Test
+    fun `the wait between attempts doubles after each failure`() {
+        val id = enqueue(tenant("backoff"), "2026-W44")!!
+        fun minutesAgo(m: Long) = jdbc.sql("update agent_message set last_attempt_at = now() - (? * interval '1 minute') where id = ?").params(m, id).update()
+        assertThat(claim().map { it.id }).describedAs("first attempt: due at once").contains(id)
+        minutesAgo(29); assertThat(claim().map { it.id }).describedAs("second attempt waits 30 minutes").doesNotContain(id)
+        minutesAgo(31); assertThat(claim().map { it.id }).contains(id)
+        minutesAgo(31); assertThat(claim().map { it.id }).describedAs("third attempt waits an hour").doesNotContain(id)
+        minutesAgo(61); assertThat(claim().map { it.id }).contains(id)
+        minutesAgo(61); assertThat(claim().map { it.id }).describedAs("fourth attempt waits two hours").doesNotContain(id)
+        minutesAgo(121); assertThat(claim().map { it.id }).contains(id)
+    }
+
     @Test
     fun `claimDue skips sent, exhausted, skipped and too-old rows`() {
         val t = tenant("skip")

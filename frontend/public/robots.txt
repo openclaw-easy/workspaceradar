@@ -3,6 +3,6 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /oauth2/
-Disallow: /digest/
+Disallow: /agent/
 
 Sitemap: https://workspaceradar.com/sitemap.xml

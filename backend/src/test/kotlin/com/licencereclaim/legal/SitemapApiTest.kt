@@ -32,7 +32,7 @@ class SitemapApiTest : ApiTestBase() {
         GuideController.PATHS.forEach { assertThat(locs).contains("https://workspaceradar.com$it") }
         assertThat(Regex("<lastmod>([^<]+)</lastmod>").findAll(xml).count()).isEqualTo(14)
         Regex("<lastmod>([^<]+)</lastmod>").findAll(xml).forEach { assertThat(it.groupValues[1]).matches("""\d{4}-\d{2}-\d{2}""") }
-        assertThat(xml).doesNotContain("changefreq", "priority", "/api/", "/oauth2/", "/digest/")
+        assertThat(xml).doesNotContain("changefreq", "priority", "/api/", "/oauth2/", "/agent/")
     }
 
     @Test

@@ -74,18 +74,27 @@ describe("AgentSettings", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   describe("Routines", () => {
-    it("lists every routine with a switch and what it sends, and says why one is unavailable", async () => {
+    it("lists step 1's routines with a switch and what each sends, and nothing step 1 does not send", async () => {
+      // A server listing more than step 1 offers: the extra kinds are not shown.
       serve();
       renderSettings();
       expect(await screen.findByRole("heading", { name: "What your agent emails you" })).toBeVisible();
       const weekly = routineGroup("Weekly briefing");
       expect(within(weekly).getByRole("switch", { name: "Weekly briefing" })).not.toBeChecked();
       expect(within(weekly).getByText(/Monday at 07:00/)).toBeVisible();
-      const countdown = routineGroup("Renewal countdown");
-      expect(within(countdown).getByRole("switch", { name: "Renewal countdown" })).toBeDisabled();
-      expect(within(countdown).getByText("Needs your renewal date: declare it under Your Workspace plan.")).toBeVisible();
+      expect(within(routineGroup("Change emails")).getByText(/skipped when the weekly briefing is due within a day/)).toBeVisible();
+      expect(screen.queryByRole("group", { name: "Renewal countdown" })).toBeNull();
+      expect(screen.queryByRole("group", { name: "Monthly savings statement" })).toBeNull();
       // The admin is told where the emails go before switching anything on.
       expect(screen.getByText(/admin@example\.com/)).toBeVisible();
+    });
+
+    it("says why a routine is unavailable, with its switch disabled", async () => {
+      serve({ routines: [routineDto({ kind: "WEEKLY_BRIEFING" }), routineDto({ kind: "CHANGES", available: false, unavailableReason: "SIGN_IN_AGAIN" })] });
+      renderSettings();
+      const changes = await screen.findByRole("group", { name: "Change emails" });
+      expect(within(changes).getByRole("switch", { name: "Change emails" })).toBeDisabled();
+      expect(within(changes).getByText("Sign in again to turn this on: we need to know where to send it.")).toBeVisible();
     });
 
     it("on a free domain offers the paid plan instead of a switch, but a routine already on can still be switched off", async () => {
@@ -118,19 +127,14 @@ describe("AgentSettings", () => {
       serve(
         { settings: { ...SETTINGS, timeZone: "America/New_York" } },
         {
-          "PUT /api/v1/agent/routines/MONTHLY_SAVINGS_STATEMENT": () =>
-            jsonResponse(
-              200,
-              routineDto({ kind: "MONTHLY_SAVINGS_STATEMENT", enabled: true, recipient: "admin@example.com", nextRunAt: "2026-12-01T12:00:00Z" }),
-            ),
+          "PUT /api/v1/agent/routines/WEEKLY_BRIEFING": () =>
+            jsonResponse(200, routineDto({ kind: "WEEKLY_BRIEFING", enabled: true, recipient: "admin@example.com", nextRunAt: "2026-12-07T12:00:00Z" })),
         },
       );
       renderSettings();
-      await userEvent.click(await screen.findByRole("switch", { name: "Monthly savings statement" }));
+      await userEvent.click(await screen.findByRole("switch", { name: "Weekly briefing" }));
       expect(
-        await within(routineGroup("Monthly savings statement")).findByText(
-          /^On\. Next: Tuesday 1 December at 07:00 (EST|GMT-5), to admin@example\.com\.$/,
-        ),
+        await within(routineGroup("Weekly briefing")).findByText(/^On\. Next: Monday 7 December at 07:00 (EST|GMT-5), to admin@example\.com\.$/),
       ).toBeVisible();
     });
 
@@ -188,7 +192,7 @@ describe("AgentSettings", () => {
         ),
       ).toBeVisible();
       await user.click(names);
-      expect(await screen.findByText("Emails name the seat on each proposal line, so you can decide from your inbox.")).toBeVisible();
+      expect(await screen.findByText("Emails name the seat on each proposal line.")).toBeVisible();
       expect(bodyOf("PUT", "/api/v1/agent/settings")).toEqual({ namesInEmail: true });
       expect(within(screen.getByRole("region", { name: "Names in emails" })).getByText("Saved.")).toBeVisible();
     });

@@ -50,7 +50,7 @@ class BriefingValidatorTest {
 
     @Test fun `the worst-case template lead fits`() {
         val e = BriefingFixtures.everything()
-        val f = e.copy(proposals = List(5) { BriefingFixtures.proposal().copy(id = java.util.UUID.randomUUID()) }, idleIgnored = 12)
+        val f = e.copy(proposals = List(5) { BriefingFixtures.proposal().copy(id = java.util.UUID.randomUUID()) }, openProposalCount = 1130, idleIgnored = 12)
         val t = BriefingTemplate.write(f)
         assertThat(t.leads.values.maxOf { it.length }).isLessThanOrEqualTo(BriefingValidator.LEAD_MAX)
         assertThat(BriefingValidator.validate(f, BriefingTemplate.write(f.stable()))).isNull()
@@ -112,6 +112,10 @@ class BriefingValidatorTest {
         val withPropose = BriefingTemplate.write(e.stable()).let { it.copy(leads = it.leads + (BriefingPart.PROPOSE to "1 proposal for you to decide.")) }
         assertThat(BriefingValidator.validate(e, withPropose)).isEqualTo(RejectReason.UNKNOWN_ID)
         assertThat(BriefingValidator.validate(e, BriefingTemplate.write(e.stable()))).isNull()
+        // The open count moves with every decision too: the model never sees it, so it may not write it.
+        val many = BriefingFixtures.priced().copy(proposals = BriefingFixtures.manyProposals(113).proposals, openProposalCount = 113)
+        assertThat(withLead(many, "60 seats are idle and 113 proposals wait.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(BriefingValidator.validate(many, BriefingTemplate.write(many.stable()))).isNull()
     }
 
     @Test fun `on a GBP tenant euros are rejected`() {

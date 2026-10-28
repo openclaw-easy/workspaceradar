@@ -11,8 +11,8 @@ import java.time.Duration
 import java.time.LocalDateTime
 
 /**
- * The CHANGES routine (spec §2.4): after a scheduled scan that opened or resolved a finding, one
- * message keyed by that scan. When the weekly briefing is on and opens within [QUIET_BEFORE_WEEKLY],
+ * The CHANGES routine (spec §2.4): after a scheduled scan that opened or resolved a finding and
+ * whose briefing has something in its changes part, one message keyed by that scan. When the weekly briefing is on and opens within [QUIET_BEFORE_WEEKLY],
  * none: that briefing, built from this same scan, says it moments later. An admin's own scan sends
  * nothing: they are looking already.
  */
@@ -30,6 +30,9 @@ class ChangesRoutine(
         val routine = routines.find(tenant.id, RoutineKind.CHANGES)?.takeIf { it.enabled } ?: return
         if (!entitlement.isPaid(tenant)) return
         if (weeklyOpensSoon(tenant)) return
+        // A finding opened or resolved is not yet news: only what the briefing's changes part would
+        // say is (a NO_2SV row, or a new user who left again, opens findings and changes nothing there).
+        if (composer.factsFor(tenant, job, sample = false)?.changes?.empty != false) return
         composer.compose(tenant, job, RoutineKind.CHANGES, job.id.toString(), routine.recipient, sample = false)
     }
 

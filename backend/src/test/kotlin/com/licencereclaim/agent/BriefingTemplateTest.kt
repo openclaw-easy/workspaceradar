@@ -53,7 +53,7 @@ class BriefingTemplateTest {
         assertThat(BriefingTemplate.write(allIgnored).headline).isEqualTo(BriefingTemplate.CLEAN_HEADLINE)
         assertThat(BriefingTemplate.write(allIgnored).leads.getValue(BriefingPart.NUMBER))
             .contains("916.90 EUR a month for 60 seats").contains("60 of them you've asked me to ignore")
-        val withProposal = allIgnored.copy(proposals = listOf(BriefingFixtures.proposal()))
+        val withProposal = allIgnored.copy(proposals = listOf(BriefingFixtures.proposal()), openProposalCount = 1)
         assertThat(BriefingTemplate.write(withProposal).headline).isEqualTo("1 thing to decide")
         val withChanges = allIgnored.copy(changes = BriefingFixtures.everything().changes)
         assertThat(BriefingTemplate.write(withChanges).headline).isEqualTo("What changed on example.test")
@@ -113,7 +113,22 @@ class BriefingTemplateTest {
         val t = BriefingTemplate.write(BriefingFixtures.everything())
         assertThat(t.leads.getValue(BriefingPart.CHANGES)).startsWith("Since the scan on 14 October 2026: 2 seats became inactive")
         assertThat(t.leads.getValue(BriefingPart.WATCH)).endsWith("Renewal in 40 days.")
-        assertThat(t.leads.getValue(BriefingPart.PROPOSE)).isEqualTo("2 proposals for you to decide. Nothing happens until you approve it.")
+        assertThat(t.leads.getValue(BriefingPart.PROPOSE)).isEqualTo("2 proposals are waiting for your decision. Nothing happens until you approve one in the app.")
+    }
+
+    @Test
+    fun `the proposal count is every open proposal, and the lead says only the biggest are listed`() {
+        val many = BriefingTemplate.write(BriefingFixtures.manyProposals(113))
+        assertThat(many.headline).isEqualTo("113 things to decide")
+        assertThat(many.leads.getValue(BriefingPart.PROPOSE))
+            .isEqualTo("113 proposals are waiting for your decision; here are the 5 biggest. Nothing happens until you approve one in the app.")
+        val exactlyFive = BriefingTemplate.write(BriefingFixtures.manyProposals(5))
+        assertThat(exactlyFive.headline).isEqualTo("5 things to decide")
+        assertThat(exactlyFive.leads.getValue(BriefingPart.PROPOSE)).isEqualTo("5 proposals are waiting for your decision. Nothing happens until you approve one in the app.")
+        assertThat(BriefingTemplate.write(BriefingFixtures.proposeOnly().copy(openProposalCount = 2)).leads.getValue(BriefingPart.PROPOSE))
+            .isEqualTo("2 proposals are waiting for your decision; here is the biggest. Nothing happens until you approve one in the app.")
+        assertThat(BriefingTemplate.write(BriefingFixtures.proposeOnly()).leads.getValue(BriefingPart.PROPOSE))
+            .isEqualTo("1 proposal is waiting for your decision. Nothing happens until you approve one in the app.")
     }
 
     @Test

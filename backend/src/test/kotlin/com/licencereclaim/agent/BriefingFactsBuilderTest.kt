@@ -142,8 +142,25 @@ class BriefingFactsBuilderTest {
         val facts = BriefingFactsBuilder.build(inputs(proposals = priced + unpriced))
         assertThat(facts.proposals).hasSize(5)
         assertThat(facts.proposals.map { it.monthlyMinor }).containsExactly(600L, 500L, 400L, 300L, 200L)
+        assertThat(facts.openProposalCount).describedAs("the count is every open proposal, not the five listed").isEqualTo(7)
+        assertThat(facts.stable().openProposalCount).describedAs("never in the model's facts").isZero()
         val withUnpriced = BriefingFactsBuilder.build(inputs(proposals = priced.take(2) + unpriced))
         assertThat(withUnpriced.proposals.map { it.monthlyMinor }).containsExactly(200L, 100L, null)
+    }
+
+    @Test
+    fun `new admin roles and outside forwarding count only what the previous scan saw was not there`() {
+        fun created(kind: FindingKind, new: Boolean?) = finding(kind, details = if (new == null) emptyMap() else mapOf("newSinceLastScan" to new))
+        val facts = BriefingFactsBuilder.build(inputs(created = listOf(
+            created(FindingKind.ADMIN_ROLE, true), created(FindingKind.ADMIN_ROLE, false), created(FindingKind.ADMIN_ROLE, null),
+            created(FindingKind.MAIL_FORWARDED_OUTSIDE, true), created(FindingKind.MAIL_FORWARDED_OUTSIDE, true), created(FindingKind.MAIL_FORWARDED_OUTSIDE, false),
+        )))
+        assertThat(facts.changes.newAdminRoles).isEqualTo(1)
+        assertThat(facts.changes.newOutsideForwarding).isEqualTo(2)
+        // A first scan's rows are created now too, and say false: nothing is claimed as new.
+        val first = BriefingFactsBuilder.build(inputs(created = listOf(created(FindingKind.ADMIN_ROLE, false), created(FindingKind.MAIL_FORWARDED_OUTSIDE, false))))
+        assertThat(first.changes.newAdminRoles).isZero()
+        assertThat(first.changes.newOutsideForwarding).isZero()
     }
 
     @Test

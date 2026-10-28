@@ -169,7 +169,9 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(email.subject).startsWith("Your weekly briefing for routine-number.test: ")
             .contains("916.90 EUR a month on 60 seats nobody has used in 90 days")
         val proposalLines = email.text.lines().filter { "https://app.test/p/" in it }
-        assertThat(proposalLines).hasSizeBetween(1, BriefingFactsBuilder.MAX_PROPOSALS)
+        assertThat(proposalLines).hasSize(BriefingFactsBuilder.MAX_PROPOSALS)
+        // 58 releases and 55 suspensions are open; the email lists the five biggest and says so.
+        assertThat(email.text).contains("113 proposals are waiting for your decision; here are the 5 biggest. Nothing happens until you approve one in the app.")
         assertThat(email.text).doesNotContain("@fixture.example")
         assertThat(email.html).doesNotContain("@fixture.example")
 
@@ -225,7 +227,9 @@ class RoutineFlowTest : AgentTestBase() {
     @Test
     fun `the changes routine stays quiet for nothing new, a manual scan, a routine off, or a weekly briefing about to go`() {
         val tenantId = connected("changes-quiet")
-        val job = scan(tenantId)
+        scan(tenantId)
+        // A second scan with a user gone: its briefing has a changes part to send.
+        val job = scan(tenantId, FixtureDomain.clientWithout("bs-dormant-0"))
         jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
         val tenant = tenants.find(tenantId)!!
         val scheduled = job.copy(trigger = ScanTrigger.SCHEDULED)
@@ -254,6 +258,21 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(rows(tenantId, RoutineKind.CHANGES)).describedAs("the weekly briefing opens within 24 hours").isEmpty()
         saturday.scanReconciled(tenant, scheduled, something)
         assertThat(rows(tenantId, RoutineKind.CHANGES)).hasSize(1)
+    }
+
+    @Test
+    fun `a scan whose findings changed nothing the changes part says sends no change email`() {
+        val tenantId = connected("changes-nothing")
+        // A first scan opens many findings, but has no earlier scan to differ from: no changes part.
+        val job = scan(tenantId)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
+        switchOn(tenantId, RoutineKind.CHANGES)
+        val tenant = tenants.find(tenantId)!!
+        assertThat(composer.factsFor(tenant, job, sample = false)!!.changes.empty).isTrue()
+
+        val saturday = ChangesRoutine(routines, composer, Entitlement.EVERYONE, Clock.fixed(Instant.parse("2026-10-31T09:00:00Z"), ZoneOffset.UTC))
+        saturday.scanReconciled(tenant, job.copy(trigger = ScanTrigger.SCHEDULED), AfterScanResult(listOf(UUID.randomUUID()), listOf(UUID.randomUUID()), emptyList()))
+        assertThat(rows(tenantId, RoutineKind.CHANGES)).isEmpty()
     }
 
     @Test

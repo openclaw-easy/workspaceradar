@@ -276,26 +276,41 @@ export function nextRunText(
   return `Next: ${formatRunAt(r.nextRunAt, timeZone)}`;
 }
 
-/** The order Settings lists the routines in: the weekly one first, the occasional ones after. */
-export const ROUTINE_ORDER: RoutineKind[] = ["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN", "MONTHLY_SAVINGS_STATEMENT"];
+/**
+ * The routines step 1 offers, in the order Settings lists them: the weekly one first. The server
+ * lists only these (`AgentController.SUPPORTED_ROUTINES`); the renewal countdown and the monthly
+ * statement come in step 2, with content of their own.
+ */
+export const ROUTINE_ORDER = ["WEEKLY_BRIEFING", "CHANGES"] as const satisfies readonly RoutineKind[];
 
-const ROUTINE: Record<RoutineKind, { label: string; what: string }> = {
-  WEEKLY_BRIEFING: { label: "Weekly briefing", what: "Monday at 07:00: the number, what changed and what I propose." },
-  CHANGES: {
-    label: "Change emails",
-    what: "After a weekly rescan that finds something new or sees something resolved; skipped within 2 days of a briefing.",
-  },
-  RENEWAL_COUNTDOWN: { label: "Renewal countdown", what: "90, 30 and 7 days before your renewal: what to release before it." },
-  MONTHLY_SAVINGS_STATEMENT: { label: "Monthly savings statement", what: "On the 1st at 07:00: the savings banked so far." },
+export type OfferedRoutine = (typeof ROUTINE_ORDER)[number];
+
+export function isOfferedRoutine(kind: RoutineKind): kind is OfferedRoutine {
+  return (ROUTINE_ORDER as readonly RoutineKind[]).includes(kind);
+}
+
+/** Every kind has a name: Activity may list a message of any routine. */
+const ROUTINE_LABEL: Record<RoutineKind, string> = {
+  WEEKLY_BRIEFING: "Weekly briefing",
+  CHANGES: "Change emails",
+  RENEWAL_COUNTDOWN: "Renewal countdown",
+  MONTHLY_SAVINGS_STATEMENT: "Monthly savings statement",
+};
+
+/** What each offered routine sends, and when. */
+const ROUTINE_WHAT: Record<OfferedRoutine, string> = {
+  WEEKLY_BRIEFING: "Monday at 07:00: the number, what changed and what I propose.",
+  CHANGES:
+    "After a weekly rescan that finds something new or sees something resolved; skipped when the weekly briefing is due within a day.",
 };
 
 export function routineLabel(kind: RoutineKind): string {
-  return ROUTINE[kind].label;
+  return ROUTINE_LABEL[kind];
 }
 
 /** What a routine sends, and when. */
-export function routineWhat(kind: RoutineKind): string {
-  return ROUTINE[kind].what;
+export function routineWhat(kind: OfferedRoutine): string {
+  return ROUTINE_WHAT[kind];
 }
 
 /** `RoutineDto.unavailableReason`, or a refusal to switch on, in words the admin can act on. */

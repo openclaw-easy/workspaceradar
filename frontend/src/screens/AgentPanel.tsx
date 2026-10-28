@@ -113,6 +113,11 @@ export default function AgentPanel({ jobId, status, openProposalId = null }: Age
 
 /** The agent's opening paragraph, what wrote it, the scan it speaks from, and the idle figure. */
 function Lead({ home }: { home: HomeDto }) {
+  const { billing } = useBilling();
+  // A free domain has no weekly rescans to pause: it is told only how old its scan is.
+  const staleText = isLocked(billing)
+    ? `The latest scan is ${home.scanOn ? `from ${formatLongDate(home.scanOn)}` : "old"}. Run a scan to refresh.`
+    : "Weekly rescans are paused; run a scan to refresh.";
   const n = home.number;
   const figure =
     n && n.monthlyMinor !== null
@@ -164,7 +169,7 @@ function Lead({ home }: { home: HomeDto }) {
         <Stack direction="row" spacing={0.75} sx={{ mt: 1, alignItems: "center", color: "warning.main" }}>
           <ScheduleRoundedIcon fontSize="small" aria-hidden />
           <Typography component="p" variant="body2" sx={{ color: "inherit", fontWeight: 500 }}>
-            Weekly rescans are paused; run a scan to refresh.
+            {staleText}
           </Typography>
         </Stack>
       )}

@@ -71,7 +71,10 @@ data class BriefingFacts(
     val realisableAtRenewalMinor: Long?,
     val figureEstimated: Boolean,
     val changes: BriefingChanges,
+    /** The biggest [BriefingFactsBuilder.MAX_PROPOSALS] open proposals: the lines the email lists. */
     val proposals: List<BriefingProposal>,
+    /** Every open proposal, of which [proposals] are the first: what the headline and the lead count. */
+    val openProposalCount: Int,
     val watch: BriefingWatch,
     val sample: Boolean,
 ) {
@@ -79,11 +82,11 @@ data class BriefingFacts(
 
     /**
      * What the model writes from, and what its cached words are keyed on: everything but the
-     * proposal list and the ignored count. Those two move with every decision the admin makes, so
+     * proposal list, the open proposal count and the ignored count. Those move with every decision the admin makes, so
      * keying the model's text on them would call the model again for each click. The PROPOSE lead
      * and the ignored clause are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), idleIgnored = 0)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
@@ -125,9 +128,9 @@ object BriefingFactsBuilder {
         val dormantSeats = transitions?.becameDormant?.toSet().orEmpty()
         val dormantLines = transitions?.to?.costBySeatSku.orEmpty().filterKeys { (seat, _) -> seat in dormantSeats }
         val unpricedDormantSeats = dormantLines.filterValues { it.monthlyMinor == null }.keys.map { it.first }.toSet().size
-        val proposals = i.openProposals
+        val ranked = i.openProposals
             .sortedWith(compareByDescending<Proposal> { it.monthlyMinor ?: -1L }.thenBy { it.createdAt })
-            .take(MAX_PROPOSALS)
+        val proposals = ranked.take(MAX_PROPOSALS)
             .map { p ->
                 val days = (i.openFindings.firstOrNull { it.id in p.findingIds }?.details?.get("daysInactive") as? Number)?.toInt()
                 val sku = p.skuId?.let { i.skuNames[it] }
@@ -167,10 +170,13 @@ object BriefingFactsBuilder {
                 ),
                 newUsers = i.createdThisScan.count { it.kind == FindingKind.NEW_USER },
                 usersGone = i.createdThisScan.count { it.kind == FindingKind.USER_GONE },
-                newAdminRoles = i.createdThisScan.count { it.kind == FindingKind.ADMIN_ROLE },
-                newOutsideForwarding = i.createdThisScan.count { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE },
+                // "New" only where the previous scan could see the situation and did not ([FindingProducers]):
+                // a finding row created now may only mean the first scan, or a first one that could read it.
+                newAdminRoles = i.createdThisScan.count { it.kind == FindingKind.ADMIN_ROLE && it.newSinceLastScan },
+                newOutsideForwarding = i.createdThisScan.count { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE && it.newSinceLastScan },
             ),
             proposals = proposals,
+            openProposalCount = ranked.size,
             watch = BriefingWatch(
                 atRiskBeforeRenewal = amount(open.filter { it.kind == FindingKind.AT_RISK_BEFORE_RENEWAL }),
                 neverUsedInGrace = open.count { it.kind == FindingKind.NEVER_USED_LICENCE },
@@ -181,6 +187,8 @@ object BriefingFactsBuilder {
             sample = i.sample,
         )
     }
+
+    private val Finding.newSinceLastScan: Boolean get() = details["newSinceLastScan"] == true
 
     private fun amount(fs: List<Finding>) = BriefingAmount(
         count = fs.size,

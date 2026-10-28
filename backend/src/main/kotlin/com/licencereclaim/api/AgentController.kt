@@ -145,7 +145,8 @@ class AgentController(
                 number = facts?.let(::number),
                 proposals = ctx.dtos(top),
                 proposalCount = open.size,
-                releaseCount = releases.size,
+                // Counted over the same proposals as the sum beside it, so "N releases, worth X" agree.
+                releaseCount = summed.size,
                 // In the tenant's currency only: a proposal made before a currency change keeps its own figure.
                 releaseMonthlyMinor = summed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 releaseEstimated = summed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
@@ -153,7 +154,7 @@ class AgentController(
                 changes = facts?.let(::changeLines).orEmpty(),
                 watch = facts?.let(::watchLines).orEmpty(),
                 findingCounts = findings.countsByKind(tenant.id),
-                routines = routineSwitch.statuses(tenant).map(::routineDto),
+                routines = supportedRoutines(tenant),
                 sampleSentAt = tenant.sampleBriefingSentAt,
             ),
         )
@@ -292,8 +293,12 @@ class AgentController(
     @GetMapping("/routines")
     fun routines(http: HttpServletRequest): ResponseEntity<List<RoutineDto>> {
         val tenant = tenant(http) ?: return unauthorized()
-        return ResponseEntity.ok(routineSwitch.statuses(tenant).map(::routineDto))
+        return ResponseEntity.ok(supportedRoutines(tenant))
     }
+
+    /** Only the routines step 1 sends with content of their own ([SUPPORTED_ROUTINES]). */
+    private fun supportedRoutines(tenant: Tenant): List<RoutineDto> =
+        routineSwitch.statuses(tenant).filter { it.kind in SUPPORTED_ROUTINES }.map(::routineDto)
 
     /**
      * Answers the routine as it now stands, so the app can say when the first email goes. Switching
@@ -303,6 +308,7 @@ class AgentController(
     @PutMapping("/routines/{kind}")
     fun setRoutine(@PathVariable kind: RoutineKind, @RequestBody body: RoutineUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Any> {
         val tenant = tenant(http) ?: return unauthorized()
+        if (kind !in SUPPORTED_ROUTINES) return ResponseEntity.notFound().build()
         if (body.enabled && !entitlement.isPaid(tenant)) {
             return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(mapOf("reason" to BillingReasons.PAID_FEATURE))
         }
@@ -470,6 +476,14 @@ class AgentController(
         const val MAX_REASON = 200
         const val DEFAULT_SNOOZE_DAYS = 7
         const val MAX_SNOOZE_DAYS = 90
+
+        /**
+         * The routines step 1 implements with content of their own. RENEWAL_COUNTDOWN and the
+         * monthly statement would send the weekly briefing's text under another name, so they are
+         * neither listed nor switchable until step 2 gives them their content; the scheduler's code
+         * for them stays.
+         */
+        val SUPPORTED_ROUTINES = setOf(RoutineKind.WEEKLY_BRIEFING, RoutineKind.CHANGES)
         const val MAX_FINDING_SNOOZE_DAYS = 366L
         const val MAX_OU_LENGTH = 1024
     }

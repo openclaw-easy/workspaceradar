@@ -17,6 +17,7 @@ import {
   proposalCreateErrorText,
   proposalStateText,
   proposalTitle,
+  isOfferedRoutine,
   ROUTINE_ORDER,
   routineLabel,
   routineUnavailableText,
@@ -193,12 +194,16 @@ describe("nextRunText", () => {
 });
 
 describe("routines in words", () => {
-  it("names and explains every routine, in the order Settings lists them", () => {
-    expect(ROUTINE_ORDER).toEqual(["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN", "MONTHLY_SAVINGS_STATEMENT"]);
+  it("offers and explains only step 1's routines, in the order Settings lists them", () => {
+    expect(ROUTINE_ORDER).toEqual(["WEEKLY_BRIEFING", "CHANGES"]);
     for (const kind of ROUTINE_ORDER) {
       expect(routineLabel(kind)).toMatch(/^[A-Z]/);
       expect(routineWhat(kind)).toMatch(/\.$/);
     }
+    expect(routineWhat("CHANGES")).toContain("skipped when the weekly briefing is due within a day");
+    expect(isOfferedRoutine("WEEKLY_BRIEFING")).toBe(true);
+    expect(isOfferedRoutine("RENEWAL_COUNTDOWN")).toBe(false);
+    // Activity may still list a message of any kind by name.
     expect(routineLabel("RENEWAL_COUNTDOWN")).toBe("Renewal countdown");
   });
 

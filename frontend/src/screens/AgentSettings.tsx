@@ -55,6 +55,7 @@ import {
   FINDING_ORDER,
   findingLabel,
   nextRunText,
+  type OfferedRoutine,
   preferenceKindText,
   preferenceValueText,
   ROUTINE_ORDER,
@@ -194,7 +195,8 @@ function Routines({
   adminEmail: string | null;
   onChange: (r: RoutineDto) => void;
 }) {
-  const sorted = [...routines].sort((a, b) => ROUTINE_ORDER.indexOf(a.kind) - ROUTINE_ORDER.indexOf(b.kind));
+  // Only what step 1 offers, even if a server ever lists more.
+  const sorted = ROUTINE_ORDER.flatMap((kind) => routines.filter((r) => r.kind === kind).map((r) => ({ ...r, kind })));
   return (
     <SettingsCard id="agent-routines-heading" title="What your agent emails you">
       <Hint>
@@ -215,18 +217,22 @@ function routineStatus(r: RoutineDto, timeZone: string): string {
   if (r.enabled) {
     const when =
       nextRunText(r, timeZone) ??
-      (r.kind === "CHANGES"
-        ? "Sent after the next rescan that finds a change"
-        : r.kind === "RENEWAL_COUNTDOWN"
-          ? "Sent 90, 30 and 7 days before your renewal"
-          : "Scheduled");
+      (r.kind === "CHANGES" ? "Sent after the next rescan that finds a change" : "Scheduled");
     return `On. ${when}${r.recipient ? `, to ${r.recipient}` : ""}.`;
   }
   if (!r.available && r.unavailableReason !== "PAID_FEATURE") return routineUnavailableText(r.unavailableReason);
   return "Off. No email is sent.";
 }
 
-function RoutineRow({ routine, timeZone, onChange }: { routine: RoutineDto; timeZone: string; onChange: (r: RoutineDto) => void }) {
+function RoutineRow({
+  routine,
+  timeZone,
+  onChange,
+}: {
+  routine: RoutineDto & { kind: OfferedRoutine };
+  timeZone: string;
+  onChange: (r: RoutineDto) => void;
+}) {
   const { billing, refresh } = useBilling();
   const locked = isLocked(billing);
   const [saving, setSaving] = useState(false);
@@ -300,7 +306,7 @@ function RoutineRow({ routine, timeZone, onChange }: { routine: RoutineDto; time
 // ---- Names in email ----
 
 const NAMES_OFF = "Emails describe seats without naming anyone; every button opens the app, where you see the name before you decide.";
-const NAMES_ON = "Emails name the seat on each proposal line, so you can decide from your inbox.";
+const NAMES_ON = "Emails name the seat on each proposal line.";
 
 async function putSettings(body: AgentSettingsUpdateDto): Promise<FetchResult<AgentSettingsDto>> {
   return fetchJson<AgentSettingsDto>(`${API}/settings`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(body) });

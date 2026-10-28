@@ -22,7 +22,7 @@ object BriefingTemplate {
             nag && f.idle.monthlyMinor != null ->
                 "${money(f.idle.monthlyMinor, f)} a month on ${seats(f.idle.count)} nobody has used in ${days(f.thresholdDays.toLong())}"
             nag -> "${seats(f.idle.count)} nobody has used in ${days(f.thresholdDays.toLong())}"
-            f.proposals.isNotEmpty() -> "${f.proposals.size} ${if (f.proposals.size == 1) "thing" else "things"} to decide"
+            f.proposals.isNotEmpty() -> "${openProposals(f)} ${if (openProposals(f) == 1) "thing" else "things"} to decide"
             !f.changes.empty -> "What changed on ${f.primaryDomain}"
             !f.watch.empty -> "Worth keeping an eye on"
             else -> CLEAN_HEADLINE
@@ -51,7 +51,17 @@ object BriefingTemplate {
             )
             "Since " + (f.previousScanOn?.let { "the scan on ${it.format(SavingsLabels.longDate)}" } ?: "last time") + ": " + bits.joinToString(", ") + "."
         }
-        BriefingPart.PROPOSE -> "${f.proposals.size} ${if (f.proposals.size == 1) "proposal" else "proposals"} for you to decide. Nothing happens until you approve it."
+        BriefingPart.PROPOSE -> {
+            val total = openProposals(f)
+            val waiting = if (total == 1) "1 proposal is waiting" else "$total proposals are waiting"
+            // The email lists the biggest few; the count says how many more wait in the app.
+            val listed = when {
+                total <= f.proposals.size -> ""
+                f.proposals.size == 1 -> "; here is the biggest"
+                else -> "; here are the ${f.proposals.size} biggest"
+            }
+            "$waiting for your decision$listed. Nothing happens until you approve one in the app."
+        }
         BriefingPart.WATCH -> {
             val w = f.watch
             val bits = listOfNotNull(
@@ -96,6 +106,9 @@ object BriefingTemplate {
         PlanType.ANNUAL_COMMITMENT -> "On an annual plan the saving applies at renewal" + (f.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: "") + "; releasing earlier frees the seats for new hires."
         PlanType.UNKNOWN -> "If you're on the Flexible plan the saving starts next cycle; on an annual plan, at renewal. Declare your plan in Settings to see which."
     }
+
+    /** Every open proposal, never fewer than the lines listed. */
+    private fun openProposals(f: BriefingFacts) = maxOf(f.openProposalCount, f.proposals.size)
 
     private fun money(minor: Long, f: BriefingFacts) = "${MoneyText.grouped(minor)} ${f.currency}"
     private fun days(n: Long) = "$n ${if (n == 1L) "day" else "days"}"

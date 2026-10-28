@@ -54,6 +54,14 @@ class BriefingEmailTest {
     }
 
     @Test
+    fun `with more open proposals than lines, the email says the full count and lists the biggest five`() {
+        val mail = render(BriefingFixtures.manyProposals(113))
+        assertThat(mail.subject).isEqualTo("Your weekly briefing for example.test: 113 things to decide")
+        assertThat(mail.text).contains("113 proposals are waiting for your decision; here are the 5 biggest. Nothing happens until you approve one in the app.")
+        assertThat(mail.text.lines().filter { it.startsWith("• ") }).hasSize(BriefingFactsBuilder.MAX_PROPOSALS)
+    }
+
+    @Test
     fun `each proposal line carries its link and the next step`() {
         val f = BriefingFixtures.everything()
         val mail = render(f)

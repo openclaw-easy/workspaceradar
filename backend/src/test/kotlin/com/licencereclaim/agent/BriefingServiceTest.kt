@@ -152,13 +152,13 @@ class BriefingServiceTest(
         svc.textFor(t, j, facts)
         assertThat(calls.get()).isEqualTo(1)
         // The admin declined a proposal and ignored a seat: proposals and the ignored count move, nothing else.
-        val after = facts.copy(proposals = facts.proposals.drop(1), idleIgnored = facts.idleIgnored + 1)
+        val after = facts.copy(proposals = facts.proposals.drop(1), openProposalCount = facts.openProposalCount - 1, idleIgnored = facts.idleIgnored + 1)
         val served = svc.storedOrTemplate(t, j, after)
         assertThat(served.writtenBy).isEqualTo(WrittenBy.AI)
         assertThat(queued).isEmpty()
         assertThat(svc.textFor(t, j, after).writtenBy).isEqualTo(WrittenBy.AI)
         assertThat(calls.get()).isEqualTo(1)
-        assertThat(served.text.leads.getValue(BriefingPart.PROPOSE)).startsWith("${after.proposals.size} proposal")
+        assertThat(served.text.leads.getValue(BriefingPart.PROPOSE)).startsWith("${after.openProposalCount} proposal")
         assertThat(served.text.leads.getValue(BriefingPart.NUMBER)).endsWith("You've asked me to ignore ${after.idleIgnored} of them.")
     }
 

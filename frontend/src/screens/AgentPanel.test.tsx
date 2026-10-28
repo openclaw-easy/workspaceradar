@@ -91,6 +91,19 @@ describe("AgentPanel", () => {
     expect(await screen.findByText("Weekly rescans are paused; run a scan to refresh.")).toBeVisible();
   });
 
+  it("tells a free domain only how old its scan is: it has no weekly rescans to pause", async () => {
+    serve(homeDto({ stale: true }));
+    renderPanel({ locked: true });
+    expect(await screen.findByText("The latest scan is from 26 October 2026. Run a scan to refresh.")).toBeVisible();
+    expect(screen.queryByText(/paused/)).toBeNull();
+  });
+
+  it("without a scan date, a free domain's stale line still names no pause", async () => {
+    serve(homeDto({ stale: true, scanOn: null }));
+    renderPanel({ locked: true });
+    expect(await screen.findByText("The latest scan is old. Run a scan to refresh.")).toBeVisible();
+  });
+
   it("qualifies the lead's figure by the plan", async () => {
     const number = homeDto().number!;
     serve(homeDto({ number: { ...number, planType: "ANNUAL_COMMITMENT", realisableNowMinor: null, realisableAtRenewalMinor: 5400, estimated: true } }));

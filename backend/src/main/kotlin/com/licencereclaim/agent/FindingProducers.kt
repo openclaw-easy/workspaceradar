@@ -35,6 +35,8 @@ data class FindingInputs(
     val currency: Currency,
     val verdicts: List<DormancyVerdict>,
     val savingsLines: List<PricedLicence>,
+    /** Licence lines for seats that are ACTIVE and therefore have no savings_line, priced the same way the brief prices them. */
+    val activePricedLines: List<PricedLicence>,
     val neverUsedSeatSkus: Map<UUID, Set<String>>,
     val atRiskBeforeRenewalSeatIds: Set<UUID>,
     val unusedAiAddons: List<UnusedAiAddon>,
@@ -56,7 +58,7 @@ data class FindingInputs(
 object FindingProducers {
 
     fun produce(i: FindingInputs): List<FindingCandidate> = buildList {
-        val linesBySeat = i.savingsLines.groupBy { it.seatId }
+        val linesBySeat = (i.savingsLines + i.activePricedLines).groupBy { it.seatId }
         val verdictBySeat = i.verdicts.associateBy { it.seatId }
         for (v in i.verdicts) {
             if (v.state != DormancyState.DORMANT) continue

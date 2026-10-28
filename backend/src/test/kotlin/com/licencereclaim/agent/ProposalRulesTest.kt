@@ -21,8 +21,8 @@ class ProposalRulesTest {
         Finding(UUID.randomUUID(), tenant, kind, if (seatId == null) SubjectType.DOMAIN else SubjectType.SEAT, seatId, null, FindingKey.of(kind, seatId, null),
             minor, minor?.let { Currency.EUR }, minor?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, confidence, details, t0, t0, UUID.randomUUID(), UUID.randomUUID(), null, null, state, null, null)
 
-    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), firstScan: Boolean = false, thisScanJobId: UUID = UUID.randomUUID(), connectedAdminSeat: UUID? = null) =
-        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, skuNames, firstScan, thisScanJobId, LocalDate.of(2026, 10, 28))
+    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), firstScan: Boolean = false, thisScanJobId: UUID = UUID.randomUUID(), connectedAdminSeat: UUID? = null) =
+        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, firstScan, thisScanJobId, LocalDate.of(2026, 10, 28))
 
     @Test
     fun `a high-confidence priced dormant seat gets a release and a suspend proposal`() {
@@ -62,6 +62,10 @@ class ProposalRulesTest {
         val c = ctx(listOf(dormant)).copy(ignoredKinds = setOf(FindingKind.DORMANT_SEAT))
         assertThat(ProposalRules.propose(c)).isEmpty()
     }
+
+    @Test
+    fun `a seat judged degraded on this scan is never proposed on, even by a high-confidence finding`() =
+        assertThat(ProposalRules.propose(ctx(listOf(dormant), degradedSeats = setOf(seat)))).isEmpty()
 
     @Test
     fun `an active seat is skipped`() = assertThat(ProposalRules.propose(ctx(listOf(dormant), activeSeats = setOf(seat)))).isEmpty()

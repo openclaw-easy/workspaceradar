@@ -29,6 +29,7 @@ class FindingProducersTest {
         currency = Currency.EUR,
         verdicts = verdicts,
         savingsLines = lines,
+        activePricedLines = emptyList(),
         neverUsedSeatSkus = emptyMap(),
         atRiskBeforeRenewalSeatIds = emptySet(),
         unusedAiAddons = emptyList(),

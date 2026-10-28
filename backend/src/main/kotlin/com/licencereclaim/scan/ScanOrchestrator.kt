@@ -105,8 +105,8 @@ class ScanOrchestrator(
     private val calendar: BusinessCalendar = BusinessCalendar(),
     /** Billing (spec §3): a paying domain's price follows its size from the next renewal. */
     private val billingListener: ScanBillingListener = ScanBillingListener.NONE,
-    /** The agent's findings and proposals (spec §2.1); null only where a test builds the pipeline by hand. */
-    private val agentHook: com.licencereclaim.agent.AgentScanHook? = null,
+    /** The agent's findings and proposals (spec §2.1). */
+    private val finishedListener: ScanFinishedListener = ScanFinishedListener.NONE,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -469,7 +469,7 @@ class ScanOrchestrator(
             // its own errors, so a digest can never fail or change a finished scan.
             runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { digest.afterScan(tenant.id, it) }
             // Never throws and never alters the scan: the hook swallows its own errors.
-            runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { agentHook?.afterScan(tenant.id, it) }
+            runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { finishedListener.scanFinished(tenant.id, it) }
             // Never fails or changes a finished scan: the listener swallows its own errors.
             runCatching { billingListener.scanFinished(tenant.id) }
             recordFirstScan(tenant, job, null)

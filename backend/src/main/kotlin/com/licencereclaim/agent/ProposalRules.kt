@@ -27,6 +27,8 @@ data class ProposalContext(
     val suspendedSeats: Set<UUID>,
     /** Seats with any activity inside the window on this scan (an ACTIVE verdict). */
     val activeSeats: Set<UUID>,
+    /** Seats judged DEGRADED on this scan: the scan could not see enough, so nothing is proposed on them. */
+    val degradedSeats: Set<UUID>,
     val skuNames: Map<String, String>,
     /** No earlier finished scan exists: "new since last scan" has no meaning. */
     val firstScan: Boolean,
@@ -47,7 +49,7 @@ object ProposalRules {
         val open = c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind !in c.ignoredKinds }
         fun eligibleSeat(f: Finding) =
             f.subjectId != null && f.confidence == Confidence.HIGH && f.subjectId !in c.adminSeats &&
-                f.subjectId != c.connectedAdminSeat && f.subjectId !in c.ignoredSeats && f.subjectId !in c.activeSeats
+                f.subjectId != c.connectedAdminSeat && f.subjectId !in c.ignoredSeats && f.subjectId !in c.activeSeats && f.subjectId !in c.degradedSeats
         fun fresh(cand: ProposalCandidate) = cand.key !in c.openProposalKeys && cand.key !in c.recentlyDeclinedKeys && out.none { it.key == cand.key }
 
         for (f in open.filter { it.kind == FindingKind.DORMANT_SEAT || it.kind == FindingKind.SUSPENDED_STILL_LICENSED }) {

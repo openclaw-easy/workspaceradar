@@ -14,6 +14,7 @@ import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.ScanFinishedListener
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -42,10 +43,12 @@ class AgentScanHook(
     private val calendar: BusinessCalendar,
     /** Routines hook in here (Task 10) without this class knowing them. */
     private val listeners: List<Listener> = emptyList(),
-) {
+) : ScanFinishedListener {
     fun interface Listener { fun scanReconciled(tenant: Tenant, job: ScanJob, result: AfterScanResult) }
 
     private val log = LoggerFactory.getLogger(AgentScanHook::class.java)
+
+    override fun scanFinished(tenantId: UUID, job: ScanJob) { afterScan(tenantId, job) }
 
     fun afterScan(tenantId: UUID, job: ScanJob): AfterScanResult? = try {
         run(tenantId, job)
@@ -88,6 +91,7 @@ class AgentScanHook(
                 recentlyDeclinedKeys = proposals.declinedKeysSince(tenantId, now.minus(Duration.ofDays(ProposalRules.DECLINE_COOLDOWN_DAYS))),
                 suspendedSeats = inputs.verdicts.filter { it.suspended }.map { it.seatId }.toSet(),
                 activeSeats = inputs.verdicts.filter { it.state == DormancyState.ACTIVE }.map { it.seatId }.toSet(),
+                degradedSeats = degradedSeats,
                 skuNames = results.skuNames(tenantId, job.id),
                 firstScan = inputs.previousSeatIds == null,
                 thisScanJobId = job.id,

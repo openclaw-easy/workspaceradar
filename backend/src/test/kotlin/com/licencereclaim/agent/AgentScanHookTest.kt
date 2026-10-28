@@ -5,6 +5,9 @@ import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.persistence.ScanStatus
+import com.licencereclaim.pricing.PriceProvenance
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -48,12 +51,29 @@ class AgentScanHookTest : ApiTestBase() {
 
     @Test
     fun `a degraded verdict leaves the finding open`() {
-        val (tenantId, _) = runFixtureScan("hook3")
+        val (tenantId, firstJobId) = runFixtureScan("hook3")
         val openBefore = findings.open(tenantId).filter { it.kind == FindingKind.DORMANT_SEAT }.map { it.id }.toSet()
         val partial = FixtureDomain.clientWithPartialDates(FixtureDomain.sampleDates.toSet())
-        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, partial, FixtureDomain.TODAY)
-        val openAfter = findings.open(tenantId).filter { it.kind == FindingKind.DORMANT_SEAT }.map { it.id }.toSet()
-        assertThat(openAfter).containsAll(openBefore)
+        val second = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, partial, FixtureDomain.TODAY)
+        assertThat(second.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        assertThat(results.verdicts(tenantId, second.id).count { it.confidence == Confidence.DEGRADED }).isGreaterThan(0)
+        val after = findings.open(tenantId).filter { it.kind == FindingKind.DORMANT_SEAT }
+        assertThat(after.map { it.id }.toSet()).isEqualTo(openBefore)
+        assertThat(after.map { it.lastScanJobId }.toSet()).containsExactly(firstJobId)
+    }
+
+    @Test
+    fun `seats that have no savings line are priced, never-used licences carry their list price`() {
+        val (tenantId, firstJobId) = runFixtureScan("hook5")
+        // The three ent-new seats are ACTIVE with no activity; once their licences are 30 days old they are never-used.
+        jobs.backdateStartedAt(firstJobId, java.time.Instant.now().minus(java.time.Duration.ofDays(31)))
+        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val neverUsed = findings.open(tenantId).filter { it.kind == FindingKind.NEVER_USED_LICENCE }
+        assertThat(neverUsed).hasSize(3)
+        assertThat(neverUsed).allSatisfy {
+            assertThat(it.monthlyMinor).isEqualTo(2530L)
+            assertThat(it.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
+        }
     }
 
     @Test

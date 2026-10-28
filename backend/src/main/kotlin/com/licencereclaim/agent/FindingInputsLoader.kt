@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.ai.AiSeatVerdict
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.insight.AtRiskProjector
+import com.licencereclaim.insight.InsightPricing
 import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ForwardingRepository
 import com.licencereclaim.persistence.HygieneRepository
@@ -34,6 +35,7 @@ class FindingInputsLoader(
     private val editionFit: EditionFitService,
     private val domainLicences: DomainLicenceService,
     private val calendar: BusinessCalendar,
+    private val pricing: InsightPricing,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -43,6 +45,9 @@ class FindingInputsLoader(
             AtRiskProjector.project(it.state, it.confidence, it.lastActivityAt, it.thresholdDays, job.usageSnapshotDate, tenant.renewalDate, today)
                 ?.beforeRenewal == true
         }.map { it.seatId }.toSet()
+
+        val neverUsed = results.neverUsedSeatSkus(tenant.id, job.id)
+        val activePriced = pricing.licences(tenant, job.id, atRisk + neverUsed.keys).values.flatten()
 
         val hygieneFetched = hygiene.scan(tenant.id, job.id)?.fetched == true
         val hygieneSeats = if (hygieneFetched) hygiene.seats(tenant.id, job.id) else emptyList()
@@ -65,7 +70,10 @@ class FindingInputsLoader(
             val figure = u.monthlyMinor
             UnassignedSummary(
                 u.unassignedSeats, figure,
-                figure?.let { u.lines.filter { it.monthlyMinor != null }.maxByOrNull { it.monthlyMinor!! }?.provenance?.takeIf { p -> p != PriceProvenance.UNPRICED } ?: PriceProvenance.LIST_PRICE_ESTIMATE },
+                figure?.let {
+                    if (u.lines.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE }) PriceProvenance.LIST_PRICE_ESTIMATE
+                    else PriceProvenance.ADMIN_DECLARED
+                },
             )
         }
 
@@ -89,7 +97,8 @@ class FindingInputsLoader(
             currency = tenant.currency,
             verdicts = verdicts,
             savingsLines = lines,
-            neverUsedSeatSkus = results.neverUsedSeatSkus(tenant.id, job.id),
+            activePricedLines = activePriced,
+            neverUsedSeatSkus = neverUsed,
             atRiskBeforeRenewalSeatIds = atRisk,
             unusedAiAddons = aiSeats.seats(tenant.id, job.id).filter { it.verdict == AiSeatVerdict.NO_ACTIVITY_IN_APPS }
                 .map { UnusedAiAddon(it.seatId, it.skuId, it.monthlyAmountMinor, it.provenance) },

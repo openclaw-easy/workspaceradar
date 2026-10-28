@@ -112,8 +112,19 @@ object FixtureDomain {
         repeat(2) { add(Seat("fl-dormant-$it", SKU_FRONTLINE)) }
     }
 
-    val client: FakeGoogleWorkspaceClient by lazy {
-        val users = seats.map {
+    val client: FakeGoogleWorkspaceClient by lazy { build(seats, emptySet()) }
+
+    /** The same domain with one seat gone from the directory, the licences and the reports. */
+    fun clientWithout(seatId: String): FakeGoogleWorkspaceClient {
+        require(seats.any { it.id == seatId }) { "no fixture seat $seatId" }
+        return build(seats.filter { it.id != seatId }, emptySet())
+    }
+
+    /** The same domain, with these report dates flagged as only partly landed. */
+    fun clientWithPartialDates(dates: Set<LocalDate>): FakeGoogleWorkspaceClient = build(seats, dates)
+
+    private fun build(domainSeats: List<Seat>, partialDates: Set<LocalDate>): FakeGoogleWorkspaceClient {
+        val users = domainSeats.map {
             GoogleUser(
                 id = it.id,
                 primaryEmail = "${it.id}@fixture.example",
@@ -126,9 +137,9 @@ object FixtureDomain {
         }
         // Named by email in a different case from the Directory's, as Google's Licensing API
         // does -- see GoogleClientContractTest.
-        val licences = seats.map { LicenceAssignment("${it.id}@FIXTURE.example", "Google-Apps", it.sku, it.sku) }
+        val licences = domainSeats.map { LicenceAssignment("${it.id}@FIXTURE.example", "Google-Apps", it.sku, it.sku) }
         val usage = sampleDates.associateWith { date ->
-            seats.filter { it.inReports }.map { seat ->
+            domainSeats.filter { it.inReports }.map { seat ->
                 val gmailInteractionDate = seat.lastActiveDaysAgo
                     ?.let { SNAPSHOT_DATE.minusDays(it) }
                     ?.takeIf { it == date }
@@ -150,6 +161,6 @@ object FixtureDomain {
                 UsageReportRow(seat.id, params)
             }
         }
-        FakeGoogleWorkspaceClient(users, licences, usage)
+        return FakeGoogleWorkspaceClient(users, licences, usage, partialDates = partialDates)
     }
 }

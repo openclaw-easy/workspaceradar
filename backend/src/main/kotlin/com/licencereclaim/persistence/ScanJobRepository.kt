@@ -164,6 +164,13 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
             .query { _, _ -> Unit }.list()
     }
 
+    /** Runs [block] in one transaction holding the tenant lock, so it cannot interleave with a settings write or another scan finishing. */
+    @Transactional
+    fun <T> inTenantLock(tenantId: UUID, block: () -> T): T {
+        lockTenant(tenantId)
+        return block()
+    }
+
     /** The tenant's scan that is still running, if any. */
     fun inFlight(tenantId: UUID): ScanJob? =
         jdbc.sql("$SELECT where tenant_id = ? and status in (?, ?) order by started_at desc limit 1")

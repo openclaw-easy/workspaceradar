@@ -64,6 +64,14 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
             .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }
             .list().toMap()
 
+    /** Seats in any of these org units or below them. */
+    fun idsInOrgUnits(tenantId: UUID, paths: Set<String>): Set<UUID> =
+        if (paths.isEmpty()) emptySet()
+        else jdbc.sql(
+            """select id from seat where tenant_id = ?
+               and exists (select 1 from unnest(?::text[]) p where org_unit_path = p or left(org_unit_path, length(p) + 1) = p || '/')""",
+        ).params(tenantId, paths.toTypedArray()).query(UUID::class.java).list().toSet()
+
     fun count(tenantId: UUID): Int =
         jdbc.sql("select count(*) from seat where tenant_id = ?").param(tenantId)
             .query(Int::class.java).single()

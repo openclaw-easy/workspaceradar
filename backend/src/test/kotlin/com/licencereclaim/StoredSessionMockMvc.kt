@@ -23,6 +23,8 @@ import java.util.Base64
  * This keeps those tests meaning what they meant: a request that carries a `MockHttpSession` with
  * attributes gets a real stored session holding the same attributes, and its cookie. The request
  * still goes through the real filter chain and the real JDBC store.
+ * It exists only for `signedIn`-style tests; the real cookie flow (create, read back, rotate on
+ * sign-in, 12-hour timeout) is covered by SessionStoreTest.
  */
 @Configuration(proxyBeanMethods = false)
 class StoredSessionMockMvc {

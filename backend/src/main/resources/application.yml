@@ -16,7 +16,9 @@ spring:
   # Sessions live in Postgres (Spring Session JDBC), so a deploy signs nobody out and an approval
   # link from an email can land on a signed-in admin. Flyway owns the tables (V26), hence `never`.
   # Spring Boot maps server.servlet.session.cookie.* onto Spring Session's cookie serializer.
-  # SessionSupport enforces the absolute 12 hours; the pre-auth session sets its own 10 idle minutes.
+  # Idle timeout and absolute lifetime are both 12 hours: OAuthController sets a signed-in session's
+  # maxInactiveInterval from server.servlet.session.timeout (below), and SessionSupport enforces the
+  # 12-hour absolute age. The pre-auth session sets its own 10 idle minutes.
   # Every session attribute is Serializable (SessionStoreTest); one that will not read back is a sign-out.
   session:
     timeout: 12h
@@ -75,6 +77,7 @@ server:
   forward-headers-strategy: native
   servlet:
     session:
+      timeout: 12h
       cookie:
         name: __Host-SESSION
         http-only: true

@@ -60,8 +60,9 @@ import java.util.UUID
  * server session for anyone who asks, so a flood of anonymous requests at the container's
  * normal idle timeout could exhaust the single task's memory. The pre-auth session idles out
  * after [PRE_AUTH_SESSION_TIMEOUT_SECONDS]; a successful callback restores the configured
- * `server.servlet.session.timeout` ([serverProperties], Spring Boot's 30-minute default when
- * unset), read from configuration so the two can never drift apart.
+ * `server.servlet.session.timeout` ([serverProperties]; 12 hours in application.yml, so a
+ * signed-in admin is signed out by age, never by a tab that stopped polling), read from
+ * configuration so the two can never drift apart.
  */
 @RestController
 class OAuthController(
@@ -199,7 +200,7 @@ class OAuthController(
 
     /** In the session from a signed-out authorize to its callback: this connect is part of the funnel. */
     data class FunnelMark(val source: TrafficSource?) : Serializable {
-        // Pinned: sessions outlive a deploy (application.yml, server.servlet.session.persistent).
+        // Pinned: sessions outlive a deploy (stored in Postgres, Spring Session JDBC; SessionStoreTest).
         companion object { private const val serialVersionUID = 1L }
     }
 

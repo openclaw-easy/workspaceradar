@@ -2,11 +2,24 @@ package com.licencereclaim.api
 
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.auth.PendingConnects
+import com.licencereclaim.auth.TenantProvisioner
+import com.licencereclaim.auth.GoogleOAuthService
+import com.licencereclaim.auth.TokenResponse
+import com.licencereclaim.money.Currency
+import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.savings.PlanType
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.whenever
+import java.util.UUID
 import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.test.mock.mockito.MockBean
+import org.springframework.boot.test.mock.mockito.SpyBean
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.test.web.servlet.MockMvc
@@ -20,6 +33,12 @@ import org.springframework.test.web.servlet.get
  */
 @AutoConfigureMockMvc
 class SessionStoreTest(@Autowired val mockMvc: MockMvc, @Autowired val jdbc: JdbcClient) : PostgresTestBase() {
+
+    @SpyBean
+    lateinit var oauth: GoogleOAuthService
+
+    @MockBean
+    lateinit var provisioner: TenantProvisioner
 
     private fun authorize(cookie: Cookie? = null): MockHttpServletResponse =
         mockMvc.get("/oauth2/authorize") { if (cookie != null) cookie(cookie) }.andReturn().response
@@ -70,5 +89,33 @@ class SessionStoreTest(@Autowired val mockMvc: MockMvc, @Autowired val jdbc: Jdb
 
         assertThat(header).contains("HttpOnly", "Secure", "SameSite=Lax", "Path=/")
         assertThat(header).doesNotContain("Domain")
+    }
+
+    /** Pre-auth cookie A, then a callback with its state: the id rotates (cookie B), the old row is gone,
+     *  and the signed-in session lasts twelve hours idle (OAuthController reads server.servlet.session.timeout). */
+    @Test
+    fun `the callback rotates the session id in the store and the signed-in session idles for twelve hours`() {
+        doReturn("https://accounts.google.com/o/oauth2/v2/auth").whenever(oauth).authorizationUrl(any(), any())
+        val cookieA = sessionCookie(authorize())
+        assertThat(count("select max_inactive_interval from spring_session")).isEqualTo(600)
+        val bytes = jdbc.sql("select attribute_bytes from spring_session_attributes where attribute_name = '${OAuthController.PENDING_CONNECTS_ATTRIBUTE}'")
+            .query(ByteArray::class.java).single()
+        val state = (java.io.ObjectInputStream(bytes.inputStream()).use { it.readObject() } as PendingConnects).states.single()
+        val token = TokenResponse(
+            accessToken = "ya29.token", refreshToken = "1//refresh", googleCustomerId = "C01234567",
+            adminEmail = "admin@example.com", primaryDomain = "example.com", grantedScopes = GoogleOAuthService.SCOPES,
+        )
+        doReturn(token).whenever(oauth).exchange(any(), any())
+        doReturn(Tenant(UUID.randomUUID(), token.googleCustomerId, token.primaryDomain, Currency.EUR, PlanType.UNKNOWN, null))
+            .whenever(provisioner).provision(token)
+
+        val response = mockMvc.get("/oauth2/callback?state=$state&code=code-1") { cookie(cookieA) }.andReturn().response
+
+        assertThat(response.redirectedUrl).isEqualTo("/")
+        val cookieB = sessionCookie(response)
+        assertThat(cookieB.value).isNotEqualTo(cookieA.value)
+        assertThat(count("select count(*) from spring_session")).isEqualTo(1)
+        assertThat(count("select max_inactive_interval from spring_session")).isEqualTo(43200)
+        assertThat(count("select count(*) from spring_session_attributes where attribute_name = '${OAuthController.TENANT_ATTRIBUTE}'")).isEqualTo(1)
     }
 }

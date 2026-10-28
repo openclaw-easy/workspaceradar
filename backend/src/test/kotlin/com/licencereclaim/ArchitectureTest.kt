@@ -175,7 +175,26 @@ class ArchitectureTest {
         assertThat(users.map { it.path }.filterNot { it.replace('\\', '/').contains("/com/licencereclaim/billing/") }).isEmpty()
     }
 
+    /**
+     * The agent's decision code (what it finds, proposes, says and when) is pure for the same
+     * reason as the brief's. The files arrive over several tasks, so only those that exist are
+     * checked; the Anthropic rule above already keeps the model SDK out of `agent/`.
+     */
+    @Test
+    fun `the agent's decision code stays pure`() {
+        val pure = mainSources.filter { it.path.replace('\\', '/').contains("/agent/") && it.name in PURE_AGENT_FILES }
+        val offenders = pure.filter { f ->
+            val text = f.readText()
+            "org.springframework" in text || "com.anthropic" in text || ".now(" in text || "Clock" in text
+        }
+        assertThat(offenders).describedAs("framework, model SDK or ambient clock in pure agent code").isEmpty()
+    }
+
     private companion object {
+        val PURE_AGENT_FILES = setOf(
+            "FindingProducers.kt", "ProposalRules.kt", "AgentModel.kt", "BriefingFacts.kt",
+            "BriefingTemplate.kt", "BriefingValidator.kt", "RoutineClock.kt",
+        )
         val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
         val PURE_INSIGHT_FILES = setOf(
             "AtRiskProjector.kt", "BriefFactsBuilder.kt", "BriefModel.kt", "BriefPrompt.kt",

@@ -32,7 +32,7 @@ class MigrationSafetyTest {
             .filter { version(it) > LAST_BEFORE_ROLLING_DEPLOYS }
             .filterNot { isContractMigration(it.readText()) }
             .flatMap { file ->
-                val sql = withoutComments(file.readText())
+                val sql = withoutNewTableUniqueIndexes(withoutComments(file.readText()))
                 DESTRUCTIVE.filter { it.containsMatchIn(sql) }.map { "${file.name}: ${it.pattern}" }
             }
         assertThat(offending)
@@ -79,6 +79,14 @@ class MigrationSafetyTest {
         ).forEach { sql -> assertThat(DESTRUCTIVE.any { it.containsMatchIn(sql) }).describedAs(sql).isFalse() }
     }
 
+    @Test
+    fun `a unique index is additive only on a table the same migration creates`() {
+        val fresh = "create table note (id uuid primary key, k text);\ncreate unique index note_k_idx on note (k) where k is not null;"
+        val existing = "create table note (id uuid primary key);\ncreate unique index seat_email_uk on seat (primary_email);"
+        assertThat(DESTRUCTIVE.any { it.containsMatchIn(withoutNewTableUniqueIndexes(fresh)) }).isFalse()
+        assertThat(DESTRUCTIVE.any { it.containsMatchIn(withoutNewTableUniqueIndexes(existing)) }).isTrue()
+    }
+
     /** A file the guard cannot read the version of used to be skipped, never checked. */
     @Test
     fun `every Flyway-legal versioned name is read, and any other sql file fails instead of being skipped`() {
@@ -112,6 +120,18 @@ class MigrationSafetyTest {
 
     private fun withoutComments(sql: String): String =
         sql.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ").replace(Regex("--[^\n]*"), " ")
+
+    /**
+     * A unique index fails writes the running release makes only if that release can already write
+     * the table. On a table created by this same migration it cannot, so such an index is additive;
+     * on any other table it still counts as destructive.
+     */
+    private fun withoutNewTableUniqueIndexes(sql: String): String {
+        val created = Regex("create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?(\\w+)", RegexOption.IGNORE_CASE)
+            .findAll(sql).map { it.groupValues[1].lowercase() }.toSet()
+        return Regex("create\\s+unique\\s+index\\s+\\w+\\s+on\\s+(\\w+)[^;]*;", RegexOption.IGNORE_CASE)
+            .replace(sql) { if (it.groupValues[1].lowercase() in created) " " else it.value }
+    }
 
     companion object {
         /** V13 is the last migration shipped before CI/CD; history before it is not re-judged. */

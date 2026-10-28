@@ -180,3 +180,14 @@ billing:
   preview-customer-ids: ${BILLING_PREVIEW_CUSTOMER_IDS:}
   charges-from: ${BILLING_CHARGES_FROM:}
   app-base-url: ${APP_BASE_URL:}
+
+# The agent (docs/superpowers/specs/2026-10-28-workspace-agent-design.md §9). Off by default. When on,
+# AWS_REGION must be eu-west-1 (MailConfig/AiConfig refuse otherwise), the sender must be a verified
+# SES identity, and the four settings below must be set (AgentProperties refuses otherwise).
+agent:
+  enabled: ${AGENT_ENABLED:false}
+  actions-enabled: ${AGENT_ACTIONS_ENABLED:false}
+  from: ${AGENT_FROM:}
+  app-base-url: ${APP_BASE_URL:}
+  link-key: ${AGENT_LINK_KEY:}
+  name: ${AGENT_NAME:}

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 data class Tenant(
@@ -23,6 +24,11 @@ data class Tenant(
     /** Who asked for change emails; null means off (docs/superpowers/specs/2026-09-28-change-digest-email-design.md). */
     val digestRecipient: String? = null,
     val digestOptedInAt: Instant? = null,
+    /** The admin's calendar for routine schedules (spec §2.4); set in Settings, Berlin until then. */
+    val timeZone: ZoneId = ZoneId.of("Europe/Berlin"),
+    val sampleBriefingSentAt: Instant? = null,
+    /** Whether emails may name a seat (spec §3.7). Off: proposal buttons open the app. */
+    val namesInEmail: Boolean = false,
 )
 
 @Repository
@@ -70,6 +76,9 @@ class TenantRepository(private val jdbc: JdbcClient) {
         lastAdminSeenAt = rs.getTimestamp("last_admin_seen_at")?.toInstant(),
         digestRecipient = rs.getString("digest_recipient"),
         digestOptedInAt = rs.getTimestamp("digest_opted_in_at")?.toInstant(),
+        timeZone = ZoneId.of(rs.getString("time_zone")),
+        sampleBriefingSentAt = rs.getTimestamp("sample_briefing_sent_at")?.toInstant(),
+        namesInEmail = rs.getBoolean("names_in_email"),
     )
 
     /** An admin opened the app: restarts the idle clock that pauses monitoring and, after a
@@ -100,6 +109,20 @@ class TenantRepository(private val jdbc: JdbcClient) {
         jdbc.sql(
             "update tenant set digest_recipient = null, digest_opted_in_at = null where id = ? and digest_recipient = ?",
         ).params(tenantId, recipient).update() > 0
+
+    fun setTimeZone(tenantId: UUID, zone: ZoneId) {
+        jdbc.sql("update tenant set time_zone = ? where id = ?").params(zone.id, tenantId).update()
+    }
+
+    fun setNamesInEmail(tenantId: UUID, on: Boolean, by: String?) {
+        jdbc.sql("update tenant set names_in_email = ?, names_in_email_set_by = ?, names_in_email_set_at = now() where id = ?")
+            .params(on, by, tenantId).update()
+    }
+
+    /** True the first time only: the sample briefing is sent once per tenant (spec §3.6). */
+    fun markSampleBriefingSent(tenantId: UUID): Boolean =
+        jdbc.sql("update tenant set sample_briefing_sent_at = now() where id = ? and sample_briefing_sent_at is null")
+            .param(tenantId).update() > 0
 
     fun setMonitoring(tenantId: UUID, enabled: Boolean) {
         jdbc.sql("update tenant set monitoring_enabled = ? where id = ?").params(enabled, tenantId).update()
@@ -164,6 +187,7 @@ class TenantRepository(private val jdbc: JdbcClient) {
 
         private const val SELECT = """select id, google_customer_id, primary_domain, currency,
                                      plan_type, renewal_date, monitoring_enabled, last_admin_seen_at,
-                                     digest_recipient, digest_opted_in_at from tenant"""
+                                     digest_recipient, digest_opted_in_at,
+                                     time_zone, sample_briefing_sent_at, names_in_email from tenant"""
     }
 }

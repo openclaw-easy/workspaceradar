@@ -87,6 +87,9 @@ enum class Realisable { NOW, AT_RENEWAL, UNKNOWN_PLAN, NONE }
 enum class DecisionChannel { APP, EMAIL_REPLY, SIGNED_LINK }
 enum class CreatedVia { RULES, ADMIN }
 
+/** What the admin can do with a proposal in the app. */
+enum class ProposalDecision { DECLINE, SNOOZE, DONE, APPROVE }
+
 object ProposalKey {
     fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?, about: FindingKind? = null): String =
         listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "", about?.name ?: "").joinToString("|")

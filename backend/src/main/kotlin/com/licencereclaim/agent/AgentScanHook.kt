@@ -2,16 +2,11 @@ package com.licencereclaim.agent
 
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.Confidence
-import com.licencereclaim.dormancy.DormancyState
-import com.licencereclaim.persistence.AgentPreferenceRepository
-import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
-import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
-import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.ScanFinishedListener
@@ -36,10 +31,7 @@ class AgentScanHook(
     private val loader: FindingInputsLoader,
     private val findings: FindingRepository,
     private val proposals: ProposalRepository,
-    private val prefs: AgentPreferenceRepository,
-    private val credentials: CredentialRepository,
-    private val seats: SeatRepository,
-    private val results: ScanResultRepository,
+    private val contexts: ProposalContexts,
     private val calendar: BusinessCalendar,
     /** Routines hook in here (Task 10) without this class knowing them. */
     private val listeners: List<Listener> = emptyList(),
@@ -76,26 +68,9 @@ class AgentScanHook(
             val rec = findings.reconcile(tenantId, job.id, now, candidates, keepOpen)
             proposals.expire(tenantId, now)
             proposals.skipWhoseFindingResolved(tenantId, rec.resolved, now)
-            val open = findings.open(tenantId)
-            val adminEmail = credentials.adminEmail(tenantId)?.lowercase()
-            val emails = seats.emails(tenantId)
-            val ctx = ProposalContext(
-                findings = open,
-                planType = tenant.planType,
-                renewalDate = tenant.renewalDate,
-                adminSeats = inputs.hygiene.filter { it.admin == true }.map { it.seatId }.toSet(),
-                connectedAdminSeat = adminEmail?.let { a -> emails.entries.firstOrNull { it.value.lowercase() == a }?.key },
-                ignoredSeats = prefs.ignoredSeats(tenantId) + ignoredByOu(tenantId, prefs.ignoredOus(tenantId)),
-                ignoredKinds = prefs.ignoredKinds(tenantId),
-                openProposalKeys = proposals.openKeys(tenantId),
-                recentlyDeclinedKeys = proposals.declinedKeysSince(tenantId, now.minus(Duration.ofDays(ProposalRules.DECLINE_COOLDOWN_DAYS))),
-                suspendedSeats = inputs.verdicts.filter { it.suspended }.map { it.seatId }.toSet(),
-                activeSeats = inputs.verdicts.filter { it.state == DormancyState.ACTIVE }.map { it.seatId }.toSet(),
-                degradedSeats = degradedSeats,
-                skuNames = results.skuNames(tenantId, job.id),
-                firstScan = inputs.previousSeatIds == null,
-                thisScanJobId = job.id,
-                today = today,
+            val ctx = contexts.build(
+                tenant, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
+                firstScan = inputs.previousSeatIds == null, now = now, today = today,
             )
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             AfterScanResult(rec.created, rec.resolved, proposed)
@@ -106,7 +81,4 @@ class AgentScanHook(
         }
         return result
     }
-
-    private fun ignoredByOu(tenantId: UUID, ous: Set<String>): Set<UUID> =
-        if (ous.isEmpty()) emptySet() else seats.idsInOrgUnits(tenantId, ous)
 }

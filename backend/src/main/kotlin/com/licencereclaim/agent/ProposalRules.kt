@@ -44,17 +44,48 @@ object ProposalRules {
     const val CONSOLE_ROLES = "https://admin.google.com/ac/roles"
     const val CONSOLE_USERS = "https://admin.google.com/ac/users"
 
+    /** Why a seat may not be proposed on ([seatBlocker]). */
+    enum class Blocker { ADMIN_SEAT, CONNECTED_ADMIN, ACTIVE, DEGRADED, IGNORED, NOT_IDLE, ALREADY_SUSPENDED }
+
+    /**
+     * The one eligibility rule for releasing or suspending [seat], shared by the rules and by a
+     * proposal the admin makes in the app; null when the seat may be proposed on. Never an admin
+     * seat, the connected admin, a seat active or judged DEGRADED on this scan; and only a seat with
+     * an open HIGH-confidence idle finding: DORMANT_SEAT for a suspension, DORMANT_SEAT or
+     * SUSPENDED_STILL_LICENSED for a release. A suspended seat is not suspended again.
+     *
+     * [adminCreated] drops what the admin's own request overrides: their ignore lists and a finding
+     * they snoozed or ignored. (The decline cool-down is the caller's: the rules check the key.)
+     */
+    fun seatBlocker(seat: UUID, kind: ProposalKind, c: ProposalContext, adminCreated: Boolean = false): Blocker? {
+        require(kind == ProposalKind.RELEASE_LICENCE || kind == ProposalKind.SUSPEND_USER) { "only releases and suspensions are judged per seat" }
+        if (seat in c.adminSeats) return Blocker.ADMIN_SEAT
+        if (seat == c.connectedAdminSeat) return Blocker.CONNECTED_ADMIN
+        if (seat in c.activeSeats) return Blocker.ACTIVE
+        if (seat in c.degradedSeats) return Blocker.DEGRADED
+        if (!adminCreated && seat in c.ignoredSeats) return Blocker.IGNORED
+        if (idleFindings(seat, kind, c, adminCreated).isEmpty()) return Blocker.NOT_IDLE
+        if (kind == ProposalKind.SUSPEND_USER && seat in c.suspendedSeats) return Blocker.ALREADY_SUSPENDED
+        return null
+    }
+
+    /** The seat's open HIGH-confidence findings that make it idle for [kind]. */
+    fun idleFindings(seat: UUID, kind: ProposalKind, c: ProposalContext, adminCreated: Boolean = false): List<Finding> {
+        val kinds = if (kind == ProposalKind.SUSPEND_USER) setOf(FindingKind.DORMANT_SEAT) else FindingKind.IDLE_KINDS
+        return c.findings.filter {
+            it.subjectId == seat && it.open && it.kind in kinds && it.confidence == Confidence.HIGH &&
+                (adminCreated || (it.adminState == AdminState.OPEN && it.kind !in c.ignoredKinds))
+        }
+    }
+
     fun propose(c: ProposalContext): List<ProposalCandidate> {
         val out = mutableListOf<ProposalCandidate>()
         val open = c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind !in c.ignoredKinds }
-        fun eligibleSeat(f: Finding) =
-            f.subjectId != null && f.confidence == Confidence.HIGH && f.subjectId !in c.adminSeats &&
-                f.subjectId != c.connectedAdminSeat && f.subjectId !in c.ignoredSeats && f.subjectId !in c.activeSeats && f.subjectId !in c.degradedSeats
         fun fresh(cand: ProposalCandidate) = cand.key !in c.openProposalKeys && cand.key !in c.recentlyDeclinedKeys && out.none { it.key == cand.key }
 
         for (f in open.filter { it.kind == FindingKind.DORMANT_SEAT || it.kind == FindingKind.SUSPENDED_STILL_LICENSED }) {
-            if (!eligibleSeat(f)) continue
-            val seat = f.subjectId!!
+            val seat = f.subjectId ?: continue
+            if (f !in idleFindings(seat, ProposalKind.RELEASE_LICENCE, c) || seatBlocker(seat, ProposalKind.RELEASE_LICENCE, c) != null) continue
             val currency = f.currency
             if (currency != null) for (line in releasableLines(f)) {
                 val cand = ProposalCandidate(
@@ -64,7 +95,7 @@ object ProposalRules {
                 )
                 if (fresh(cand)) out += cand
             }
-            if (f.kind == FindingKind.DORMANT_SEAT && seat !in c.suspendedSeats) {
+            if (f.kind == FindingKind.DORMANT_SEAT && seatBlocker(seat, ProposalKind.SUSPEND_USER, c) == null) {
                 val cand = ProposalCandidate(ProposalKind.SUSPEND_USER, SubjectType.SEAT, seat, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.suspend(f))
                 if (fresh(cand)) out += cand
             }

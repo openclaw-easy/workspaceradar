@@ -85,15 +85,15 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         if (ids.isEmpty()) emptyList()
         else jdbc.sql("$SELECT where tenant_id = ? and id = any(?) order by created_at, id").params(tenantId, ids.toTypedArray()).query { rs, _ -> map(rs) }.list()
 
-    /** Records a decision on a PROPOSED row; false when it is not this tenant's or was already decided. */
+    /** Records a decision on a PROPOSED row not yet expired at [now]; false when it is not this tenant's, was already decided or has expired. */
     fun decide(
         tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?, now: Instant,
     ): Boolean {
         require(state == ProposalState.APPROVED || state == ProposalState.DECLINED) { "a decision is APPROVED or DECLINED, not $state" }
         return jdbc.sql(
             """update agent_proposal set state = ?, decided_at = ?, decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = ?
-               where tenant_id = ? and id = ? and state = 'PROPOSED'""",
-        ).params(state.name, Timestamp.from(now), by, via.name, reason?.take(200), until, tenantId, id).update() > 0
+               where tenant_id = ? and id = ? and state = 'PROPOSED' and expires_at > ?""",
+        ).params(state.name, Timestamp.from(now), by, via.name, reason?.take(200), until, tenantId, id, Timestamp.from(now)).update() > 0
     }
 
     /**
@@ -110,10 +110,10 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         jdbc.sql("update agent_proposal set state = 'EXPIRED' where tenant_id = ? and state = 'PROPOSED' and expires_at <= ?")
             .params(tenantId, Timestamp.from(now)).update()
 
-    /** A REVIEW proposal is done when the admin says so; nothing else can be declared done. */
+    /** A REVIEW proposal is done when the admin says so, while it has not expired; nothing else can be declared done. */
     fun markDone(tenantId: UUID, id: UUID, now: Instant): Boolean =
-        jdbc.sql("update agent_proposal set state = 'EXECUTED', done_declared_at = ? where tenant_id = ? and id = ? and kind = 'REVIEW' and state = 'PROPOSED'")
-            .params(Timestamp.from(now), tenantId, id).update() > 0
+        jdbc.sql("update agent_proposal set state = 'EXECUTED', done_declared_at = ? where tenant_id = ? and id = ? and kind = 'REVIEW' and state = 'PROPOSED' and expires_at > ?")
+            .params(Timestamp.from(now), tenantId, id, Timestamp.from(now)).update() > 0
 
     /** Open proposals built on a finding that has since resolved no longer describe the world: they are skipped, not executed. */
     fun skipWhoseFindingResolved(tenantId: UUID, resolvedFindingIds: List<UUID>, now: Instant): Int =

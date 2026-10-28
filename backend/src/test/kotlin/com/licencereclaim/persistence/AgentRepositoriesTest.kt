@@ -251,7 +251,7 @@ class AgentRepositoriesTest : PostgresTestBase() {
         val release = ProposalCandidate(ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, "sku", emptyList(), 1380, Currency.EUR, PriceProvenance.LIST_PRICE_ESTIMATE, Realisable.NOW, "r")
         val (reviewId, releaseId) = proposals.insertAll(t.id, listOf(review, release), now, now.plusSeconds(86400), CreatedVia.ADMIN)
         assertThat(proposals.find(t.id, releaseId)!!.createdVia).isEqualTo(CreatedVia.ADMIN)
-        val decidedAt = Instant.parse("2026-10-29T09:30:00Z")
+        val decidedAt = Instant.parse("2026-10-28T09:30:00Z")
         assertThat(proposals.decide(t.id, releaseId, ProposalState.DECLINED, "a", DecisionChannel.APP, null, null, decidedAt)).isTrue()
         assertThat(proposals.find(t.id, releaseId)!!.decidedAt).isEqualTo(decidedAt)
         assertThat(proposals.markDone(t.id, reviewId, decidedAt.plusSeconds(60))).isTrue()
@@ -313,5 +313,17 @@ class AgentRepositoriesTest : PostgresTestBase() {
         val r = routines.find(t.id, RoutineKind.WEEKLY_BRIEFING)!!
         assertThat(r.lastPeriod).isEqualTo("2026-W44")
         assertThat(r.lastRunAt).isNull()
+    }
+
+    @Test
+    fun `a proposal past its expiry can no longer be decided or done`() {
+        val (t, seat) = tenantWithSeat("expired")
+        val review = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seat, null, emptyList(), null, null, null, Realisable.NONE, "check")
+        val release = ProposalCandidate(ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, "sku", emptyList(), null, null, null, Realisable.NONE, "r")
+        val (reviewId, releaseId) = proposals.insertAll(t.id, listOf(review, release), now, now.plusSeconds(60))
+        val later = now.plusSeconds(61)
+        assertThat(proposals.decide(t.id, releaseId, ProposalState.DECLINED, "a", DecisionChannel.APP, null, null, later)).isFalse()
+        assertThat(proposals.markDone(t.id, reviewId, later)).isFalse()
+        assertThat(proposals.decide(t.id, releaseId, ProposalState.DECLINED, "a", DecisionChannel.APP, null, null, now.plusSeconds(59))).isTrue()
     }
 }

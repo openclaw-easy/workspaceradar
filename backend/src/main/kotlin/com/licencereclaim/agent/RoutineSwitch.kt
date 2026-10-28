@@ -71,13 +71,14 @@ class RoutineSwitch(
         val reason = unavailableReason(tenant, kind, now)
         val on = routine?.enabled == true
         val local = LocalDateTime.ofInstant(now, tenant.timeZone)
-        val due = on && RoutineClock.isDue(kind, local, routine?.lastPeriod, tenant.renewalDate)
+        val lastPeriod = routine?.lastPeriod
+        val due = on && RoutineClock.isDue(kind, local, lastPeriod, tenant.renewalDate)
         val soon = due && hasScan
         val next = when {
             !on -> null
             soon -> now.plus(Duration.ofMillis(props.sweepIntervalMs))
             due -> null // waiting for the first finished scan
-            else -> RoutineClock.nextPeriodAfter(kind, local, routine?.lastPeriod, tenant.renewalDate)?.atZone(tenant.timeZone)?.toInstant()
+            else -> RoutineClock.nextPeriodAfter(kind, local, lastPeriod, tenant.renewalDate)?.atZone(tenant.timeZone)?.toInstant()
         }
         return RoutineStatus(kind, on, routine?.recipient, routine?.lastRunAt, reason == null, reason, next, soon)
     }

@@ -4,6 +4,7 @@ import com.licencereclaim.agent.AdminState
 import com.licencereclaim.agent.CreatedVia
 import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.PreferenceKind
+import com.licencereclaim.agent.ProposalDecision
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.Realisable
@@ -48,6 +49,8 @@ data class HomeDto(
     val releaseCount: Int,
     /** The sum of the open release proposals' figures; null when none carries one. */
     val releaseMonthlyMinor: Long?,
+    /** True when any line in [releaseMonthlyMinor] is a list-price estimate rather than a price the admin declared. */
+    val releaseEstimated: Boolean,
     val currency: Currency,
     val changes: List<ChangeLineDto>,
     val watch: List<WatchLineDto>,
@@ -100,8 +103,8 @@ data class ProposalDto(
     val declineReason: String?,
 )
 
-/** One line of "what changed". [kind] is one of [KINDS]. */
-data class ChangeLineDto(val kind: String, val count: Int, val monthlyMinor: Long?, val currency: Currency?) {
+/** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */
+data class ChangeLineDto(val kind: String, val count: Int, val monthlyMinor: Long?, val currency: Currency?, val estimated: Boolean) {
     companion object {
         val KINDS = listOf(
             "BECAME_DORMANT", "RETURNED_TO_ACTIVITY", "RELEASED", "NEW_USERS", "USERS_GONE", "NEW_ADMIN_ROLES", "NEW_OUTSIDE_FORWARDING",
@@ -109,7 +112,8 @@ data class ChangeLineDto(val kind: String, val count: Int, val monthlyMinor: Lon
     }
 }
 
-data class WatchLineDto(val kind: FindingKind, val count: Int, val monthlyMinor: Long?, val currency: Currency?, val daysToRenewal: Long?)
+/** [estimated]: the figure rests on at least one list-price estimate. */
+data class WatchLineDto(val kind: FindingKind, val count: Int, val monthlyMinor: Long?, val currency: Currency?, val estimated: Boolean, val daysToRenewal: Long?)
 
 data class FindingDto(
     val id: UUID,
@@ -179,13 +183,11 @@ data class AgentSettingsDto(val timeZone: String, val namesInEmail: Boolean, val
 
 data class CreateProposalRequestDto(val seatId: UUID, val kind: ProposalKind, val skuId: String? = null)
 
-enum class ProposalDecision { DECLINE, SNOOZE, DONE, APPROVE }
-
 data class DecisionRequestDto(
     val decision: ProposalDecision,
     val reason: String? = null,
     val snoozeDays: Int? = null,
-    /** With DECLINE: never propose anything on this seat again (an `IGNORE_SEAT` preference). */
+    /** With DECLINE: for a release or suspension, never propose on this seat again (an `IGNORE_SEAT` preference); for a review, its findings are ignored. */
     val never: Boolean? = null,
 )
 

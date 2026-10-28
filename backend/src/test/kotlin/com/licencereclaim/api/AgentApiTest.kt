@@ -15,6 +15,9 @@ import com.licencereclaim.agent.SwitchResult
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.ForwardingActivity
+import com.licencereclaim.google.ForwardingEvent
+import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.ProposalRepository
@@ -108,6 +111,7 @@ class AgentApiTest : AgentTestBase() {
         assertThat(home["scanAgeDays"].asLong()).isZero()
         assertThat(home["releaseCount"].asInt()).isEqualTo(58)
         assertThat(home["releaseMonthlyMinor"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+        assertThat(home["releaseEstimated"].asBoolean()).describedAs("the fixture is priced from the list").isTrue()
         assertThat(home["currency"].asText()).isEqualTo("EUR")
         assertThat(home["proposals"].size()).isEqualTo(5)
         assertThat(home["proposals"].map { it["primaryEmail"].asText() }).allSatisfy { assertThat(it).endsWith("@fixture.example") }
@@ -165,6 +169,10 @@ class AgentApiTest : AgentTestBase() {
         val gone = home["changes"].single { it["kind"].asText() == "USERS_GONE" }
         assertThat(gone["count"].asInt()).isEqualTo(1)
         assertThat(gone["monthlyMinor"].isNull).isTrue()
+        assertThat(gone["estimated"].asBoolean()).isFalse()
+        val released = home["changes"].single { it["kind"].asText() == "RELEASED" }
+        assertThat(released["monthlyMinor"].asLong()).isEqualTo(1380)
+        assertThat(released["estimated"].asBoolean()).describedAs("a list price fed it").isTrue()
         assertThat(home["changes"].map { it["kind"].asText() }).allSatisfy { assertThat(it).isIn(com.licencereclaim.api.dto.ChangeLineDto.KINDS) }
         assertThat(home["changes"].map { it["count"].asInt() }).allSatisfy { assertThat(it).isPositive() }
         assertThat(home["watch"].map { it["count"].asInt() }).allSatisfy { assertThat(it).isPositive() }
@@ -187,6 +195,11 @@ class AgentApiTest : AgentTestBase() {
         assertThat(declined["declineReason"].asText()).isEqualTo("still needed")
         assertThat(declined["state"].asText()).isEqualTo("DECLINED")
         decide(tenantId, before[1]["id"].asText(), """{"decision":"DECLINE","reason":"${"x".repeat(201)}"}""").andExpect { status { isBadRequest() } }
+        jdbc.sql("update agent_proposal set expires_at = now() - interval '1 minute' where id = ?").param(UUID.fromString(before[1]["id"].asText())).update()
+        decide(tenantId, before[1]["id"].asText(), """{"decision":"DECLINE"}""").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value("EXPIRED") }
+        }
     }
 
     @Test
@@ -309,26 +322,55 @@ class AgentApiTest : AgentTestBase() {
     }
 
     @Test
-    fun `no proposal can be made before a finished scan, and never on a domain review ignores its kind`() {
+    fun `no proposal can be made before a finished scan`() {
         val tenant = tenants.create("C-agent-api-noscan", "api-noscan.test")
         val seat = seatWithNoScanHistory(tenant.id)
         propose(tenant.id, """{"seatId":"$seat","kind":"SUSPEND_USER"}""").andExpect {
             status { isConflict() }
             jsonPath("$.reason") { value("NO_SCAN") }
         }
-        val now = Instant.now()
-        val review = ProposalCandidate(
-            ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, emptyList(), null, null, null, Realisable.NONE, "2SV",
-            "https://admin.google.com/ac/security/2sv", com.licencereclaim.agent.FindingKind.NO_2SV,
-        )
-        val id = proposalRepo.insertAll(tenant.id, listOf(review), now, now.plus(Duration.ofDays(14))).single()
-        decide(tenant.id, id, """{"decision":"DECLINE","never":true}""").andExpect { status { isNoContent() } }
-        mockMvc.get("$base/preferences") { admin(tenant.id) }.andExpect {
-            status { isOk() }
-            jsonPath("$[0].kind") { value("IGNORE_KIND") }
-            jsonPath("$[0].value") { value("NO_2SV") }
-            jsonPath("$[0].label") { value("NO_2SV") }
-        }
+    }
+
+    @Test
+    fun `an UNKNOWN seat and a DEGRADED seat are not eligible, the scan could not see enough`() {
+        val (tenantId, _) = scanned("create-unknown")
+        val unknown = seatIdByEmailPrefix(tenantId, "bs-unknown-0@")
+        propose(tenantId, """{"seatId":"$unknown","kind":"SUSPEND_USER"}""").andExpect { status { isConflict() }; jsonPath("$.reason") { value("NOT_ELIGIBLE") } }
+        propose(tenantId, """{"seatId":"$unknown","kind":"RELEASE_LICENCE","skuId":"1010020027"}""").andExpect { status { isConflict() }; jsonPath("$.reason") { value("NOT_ELIGIBLE") } }
+
+        val second = orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithPartialDates(FixtureDomain.sampleDates.toSet()), FixtureDomain.TODAY)
+        val degraded = results.verdicts(tenantId, second.id).first { it.confidence == com.licencereclaim.dormancy.Confidence.DEGRADED }.seatId
+        propose(tenantId, """{"seatId":"$degraded","kind":"SUSPEND_USER"}""").andExpect { status { isConflict() }; jsonPath("$.reason") { value("NOT_ELIGIBLE") } }
+    }
+
+    private inner class ForwardingClient(private val events: List<ForwardingEvent>) : GoogleWorkspaceClient by FixtureDomain.client {
+        override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
+            ForwardingActivity(events.filter { it.at >= start && it.at < end }, true, start, end)
+    }
+
+    @Test
+    fun `never on a review ignores its findings, and the next scan does not raise it again`() {
+        seedPrices()
+        val tenant = tenants.create("C-agent-api-fwd", "api-fwd.test")
+        val at = FixtureDomain.TODAY.atStartOfDay().toInstant(ZoneOffset.UTC).minus(Duration.ofDays(5))
+        val client = ForwardingClient(listOf(ForwardingEvent("bs-active-0@fixture.example", "gmail.com", at), ForwardingEvent("bs-active-1@fixture.example", "outlook.com", at)))
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        val reviews = allProposals(tenant.id).filter { it["kind"].asText() == "REVIEW" && it["primaryEmail"]?.asText()?.startsWith("bs-active-") == true }
+        assertThat(reviews).hasSize(2)
+        val learned = reviews.single { it["primaryEmail"].asText().startsWith("bs-active-0@") }
+        decide(tenant.id, learned["id"].asText(), """{"decision":"DECLINE","reason":"a known shared inbox","never":true}""").andExpect { status { isNoContent() } }
+        decide(tenant.id, reviews.single { it != learned }["id"].asText(), """{"decision":"DECLINE"}""").andExpect { status { isNoContent() } }
+
+        val finding = getJson(tenant.id, "$base/findings?kind=MAIL_FORWARDED_OUTSIDE").single { it["primaryEmail"].asText().startsWith("bs-active-0@") }
+        assertThat(finding["adminState"].asText()).isEqualTo("IGNORED")
+        assertThat(finding["ignoreReason"].asText()).isEqualTo("a known shared inbox")
+        assertThat(getJson(tenant.id, "$base/preferences").size()).describedAs("a review teaches no seat preference").isZero()
+
+        jdbc.sql("update agent_proposal set decided_at = decided_at - interval '100 days' where tenant_id = ? and state = 'DECLINED'").param(tenant.id).update()
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        val again = allProposals(tenant.id).filter { it["kind"].asText() == "REVIEW" && it["primaryEmail"]?.asText()?.startsWith("bs-active-") == true }
+        assertThat(again.map { it["primaryEmail"].asText() }).describedAs("only the control's review returns").allSatisfy { assertThat(it).startsWith("bs-active-1@") }
+        assertThat(again).hasSize(1)
     }
 
     @Test

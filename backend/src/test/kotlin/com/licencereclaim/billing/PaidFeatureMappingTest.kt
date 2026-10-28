@@ -28,8 +28,6 @@ class PaidFeatureMappingTest : PostgresTestBase() {
             "/api/v1/scans/{id}/seats.csv",
             "/api/v1/scans/{id}/renewal-plan.csv",
             "/api/v1/scans/{id}/report.pdf",
-            // The agent's routines (agent spec §2.4); deciding, snoozing and preferences stay free.
-            "/api/v1/agent/routines/{kind}",
         )
     }
 

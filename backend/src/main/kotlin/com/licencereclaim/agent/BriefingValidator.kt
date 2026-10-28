@@ -14,7 +14,13 @@ object BriefingValidator {
     const val HEADLINE_MAX = 120
     const val LEAD_MAX = 320
 
-    fun validate(f: BriefingFacts, t: BriefingText): RejectReason? {
+    /**
+     * Judges [t] against [facts]' stable subset ([BriefingFacts.stable]), the only facts the model
+     * sees: its leads are NUMBER, CHANGES and WATCH only, and a PROPOSE lead is rejected.
+     */
+    fun validate(facts: BriefingFacts, t: BriefingText): RejectReason? {
+        val f = facts.stable()
+        if (BriefingPart.PROPOSE in t.leads) return RejectReason.UNKNOWN_ID
         val parts = f.parts().toSet()
         if (t.leads.keys != parts) return if (t.leads.keys.any { it !in parts }) RejectReason.UNKNOWN_ID else RejectReason.MISSING_ID
         if (t.headline.length > HEADLINE_MAX || t.leads.values.any { it.length > LEAD_MAX }) return RejectReason.TOO_LONG

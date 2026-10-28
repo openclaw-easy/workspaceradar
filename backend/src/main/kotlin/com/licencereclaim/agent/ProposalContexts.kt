@@ -1,0 +1,61 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.dormancy.DormancyVerdict
+import com.licencereclaim.hygiene.SeatHygiene
+import com.licencereclaim.persistence.AgentPreferenceRepository
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.ScanJob
+import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.SeatRepository
+import com.licencereclaim.persistence.Tenant
+import org.springframework.stereotype.Component
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * Builds the [ProposalContext] for a finished scan from stored rows, the one way: the scan hook's
+ * rules and a proposal the admin makes in the app judge a seat from the same facts
+ * ([ProposalRules.seatBlocker]).
+ */
+@Component
+class ProposalContexts(
+    private val prefs: AgentPreferenceRepository,
+    private val proposals: ProposalRepository,
+    private val credentials: CredentialRepository,
+    private val seats: SeatRepository,
+    private val results: ScanResultRepository,
+) {
+    fun build(
+        tenant: Tenant, job: ScanJob, findings: List<Finding>, verdicts: List<DormancyVerdict>, hygiene: List<SeatHygiene>,
+        firstScan: Boolean, now: Instant, today: LocalDate,
+    ): ProposalContext {
+        val adminEmail = credentials.adminEmail(tenant.id)?.trim()?.lowercase()
+        val emails = seats.emails(tenant.id)
+        return ProposalContext(
+            findings = findings,
+            planType = tenant.planType,
+            renewalDate = tenant.renewalDate,
+            adminSeats = hygiene.filter { it.admin == true }.map { it.seatId }.toSet(),
+            connectedAdminSeat = adminEmail?.let { a -> emails.entries.firstOrNull { it.value.trim().lowercase() == a }?.key },
+            ignoredSeats = prefs.ignoredSeats(tenant.id) + ignoredByOu(tenant.id, prefs.ignoredOus(tenant.id)),
+            ignoredKinds = prefs.ignoredKinds(tenant.id),
+            openProposalKeys = proposals.openKeys(tenant.id),
+            recentlyDeclinedKeys = proposals.declinedKeysSince(tenant.id, now.minus(Duration.ofDays(ProposalRules.DECLINE_COOLDOWN_DAYS))),
+            suspendedSeats = verdicts.filter { it.suspended }.map { it.seatId }.toSet(),
+            activeSeats = verdicts.filter { it.state == DormancyState.ACTIVE }.map { it.seatId }.toSet(),
+            degradedSeats = verdicts.filter { it.confidence == Confidence.DEGRADED }.map { it.seatId }.toSet(),
+            skuNames = results.skuNames(tenant.id, job.id),
+            firstScan = firstScan,
+            thisScanJobId = job.id,
+            today = today,
+        )
+    }
+
+    private fun ignoredByOu(tenantId: UUID, ous: Set<String>): Set<UUID> =
+        if (ous.isEmpty()) emptySet() else seats.idsInOrgUnits(tenantId, ous)
+}

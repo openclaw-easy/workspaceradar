@@ -64,6 +64,32 @@ object BriefingTemplate {
         }
     }
 
+    /** The parts the model may write: never PROPOSE, whose count moves with every decision. */
+    val MODEL_PARTS = setOf(BriefingPart.NUMBER, BriefingPart.CHANGES, BriefingPart.WATCH)
+
+    /** Said after the model's NUMBER lead by code, never by the model: "You've asked me to ignore 3 of them." */
+    fun ignoredNote(f: BriefingFacts): String? =
+        if (f.idleIgnored > 0) "You've asked me to ignore ${f.idleIgnored} of them." else null
+
+    /**
+     * The full text for [f] from model words written for [f]'s [BriefingFacts.stable] facts: the
+     * model's headline and NUMBER, CHANGES and WATCH leads, the ignored note after the NUMBER lead,
+     * and the template's PROPOSE lead, so its count always matches the proposals listed. A part the
+     * model's text lacks gets the template's lead.
+     */
+    fun complete(f: BriefingFacts, model: BriefingText): BriefingText =
+        BriefingText(
+            model.headline,
+            f.parts().associateWith { part ->
+                val written = model.leads[part]?.takeIf { part in MODEL_PARTS }
+                when {
+                    written == null -> lead(part, f)
+                    part == BriefingPart.NUMBER -> listOfNotNull(written, ignoredNote(f)).joinToString(" ")
+                    else -> written
+                }
+            },
+        )
+
     /** The dashboard's realisability wording, from the same labels (CLAUDE.md Risk 1). */
     fun qualifier(f: BriefingFacts): String = when (f.planType) {
         PlanType.FLEXIBLE -> "On the Flexible plan that saving starts the cycle after the licences are released."

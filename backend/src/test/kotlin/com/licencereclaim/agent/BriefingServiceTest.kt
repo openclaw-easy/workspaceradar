@@ -39,8 +39,13 @@ class BriefingServiceTest(
     private val lyingAi = BriefingWriter { f -> calls.incrementAndGet(); BriefingTemplate.write(f).let { t -> t.copy(leads = t.leads.mapValues { "999999 seats" }) } }
     private val failingAi = BriefingWriter { calls.incrementAndGet(); throw RuntimeException("bedrock down") }
 
-    private fun service(ai: BriefingWriter?, enabled: Boolean = true, cap: Int = 20) =
-        BriefingService(repo, attempts, ai, AiProperties(enabled, "anthropic.claude-opus-5", Duration.ofSeconds(8), cap), clock)
+    private val queued = java.util.concurrent.CopyOnWriteArrayList<Runnable>()
+    private val later = org.springframework.core.task.TaskExecutor { queued += it }
+
+    private fun service(ai: BriefingWriter?, enabled: Boolean = true, cap: Int = 20, exec: org.springframework.core.task.TaskExecutor = later) =
+        BriefingService(repo, attempts, ai, AiProperties(enabled, "anthropic.claude-opus-5", Duration.ofSeconds(8), cap), clock, exec)
+
+    private fun runQueued() { val jobs = queued.toList(); queued.clear(); jobs.forEach { it.run() } }
 
     private fun scanned(tag: String) = tenants.create("C-briefing-$tag", "briefing-$tag.test").let { t ->
         val job = orchestrator.runNow(t.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
@@ -60,7 +65,7 @@ class BriefingServiceTest(
         val first = service(goodAi).textFor(t, j, facts)
         val second = service(goodAi).textFor(t, j, facts)
         assertThat(first.writtenBy).isEqualTo(WrittenBy.AI)
-        assertThat(first.promptVersion).isEqualTo("briefing-v2")
+        assertThat(first.promptVersion).isEqualTo(com.licencereclaim.insight.BriefingPrompt.VERSION)
         assertThat(second.text.headline).isEqualTo("AI headline")
         assertThat(calls.get()).isEqualTo(1)
     }
@@ -121,5 +126,55 @@ class BriefingServiceTest(
         val stored = repo.find(t.id, j.id)!!
         assertThat(stored.writtenBy).isEqualTo(WrittenBy.AI)
         assertThat(stored.text.headline).isEqualTo("AI headline")
+    }
+
+    @Test fun `Home gets the template at once, the model writes in the background, and the next load serves it`() {
+        val (t, j) = scanned("home-async")
+        val svc = service(goodAi)
+        val first = svc.storedOrTemplate(t, j, facts)
+        assertThat(first.writtenBy).isEqualTo(WrittenBy.TEMPLATE)
+        assertThat(first.text).isEqualTo(BriefingTemplate.write(facts))
+        assertThat(calls.get()).describedAs("Home never waits on the model").isZero()
+        svc.storedOrTemplate(t, j, facts)
+        assertThat(queued).describedAs("one generation per scan and facts at a time").hasSize(1)
+        runQueued()
+        assertThat(calls.get()).isEqualTo(1)
+        assertThat(repo.find(t.id, j.id)!!.writtenBy).isEqualTo(WrittenBy.AI)
+        val second = svc.storedOrTemplate(t, j, facts)
+        assertThat(second.writtenBy).isEqualTo(WrittenBy.AI)
+        assertThat(second.text.headline).isEqualTo("AI headline")
+        assertThat(queued).isEmpty()
+    }
+
+    @Test fun `a decision between two Home loads does not call the model again, and the PROPOSE lead counts the cards`() {
+        val (t, j) = scanned("home-decide")
+        val svc = service(goodAi)
+        svc.textFor(t, j, facts)
+        assertThat(calls.get()).isEqualTo(1)
+        // The admin declined a proposal and ignored a seat: proposals and the ignored count move, nothing else.
+        val after = facts.copy(proposals = facts.proposals.drop(1), idleIgnored = facts.idleIgnored + 1)
+        val served = svc.storedOrTemplate(t, j, after)
+        assertThat(served.writtenBy).isEqualTo(WrittenBy.AI)
+        assertThat(queued).isEmpty()
+        assertThat(svc.textFor(t, j, after).writtenBy).isEqualTo(WrittenBy.AI)
+        assertThat(calls.get()).isEqualTo(1)
+        assertThat(served.text.leads.getValue(BriefingPart.PROPOSE)).startsWith("${after.proposals.size} proposal")
+        assertThat(served.text.leads.getValue(BriefingPart.NUMBER)).endsWith("You've asked me to ignore ${after.idleIgnored} of them.")
+    }
+
+    @Test fun `Home queues nothing with AI off, inside the back-off, or with nothing to say`() {
+        val (t, j) = scanned("home-quiet")
+        service(goodAi, enabled = false).storedOrTemplate(t, j, facts)
+        service(null).storedOrTemplate(t, j, facts)
+        service(goodAi).storedOrTemplate(t, j, BriefingFixtures.proposeOnly())
+        assertThat(queued).isEmpty()
+        service(lyingAi, exec = org.springframework.core.task.SyncTaskExecutor()).storedOrTemplate(t, j, facts)
+        assertThat(calls.get()).isEqualTo(1)
+        assertThat(service(goodAi).storedOrTemplate(t, j, facts).writtenBy).isEqualTo(WrittenBy.TEMPLATE)
+        assertThat(queued).describedAs("the rejected text's back-off holds").isEmpty()
+        // A failing executor never fails Home.
+        val refusing = org.springframework.core.task.TaskExecutor { throw org.springframework.core.task.TaskRejectedException("full") }
+        now = now.plus(Duration.ofMinutes(16))
+        assertThat(service(goodAi, exec = refusing).storedOrTemplate(t, j, facts).writtenBy).isEqualTo(WrittenBy.TEMPLATE)
     }
 }

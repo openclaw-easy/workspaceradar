@@ -5,13 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.licencereclaim.agent.BriefingFacts
-import com.licencereclaim.agent.BriefingPart
+import com.licencereclaim.agent.BriefingTemplate
 import com.licencereclaim.agent.BriefingValidator
 
 /** The fixed prompt (versioned) and the facts-only user message for the weekly briefing (agent spec §3.1).
  *  [VERSION] is part of the cache hash and is stamped onto every AI-written briefing. */
 object BriefingPrompt {
-    const val VERSION = "briefing-v2"
+    const val VERSION = "briefing-v3"
     const val TOOL_NAME = "write_briefing"
 
     // ISO dates ("2027-03-01"), not arrays: the model copies what it sees.
@@ -22,9 +22,8 @@ object BriefingPrompt {
         You are the admin's own assistant, writing a short weekly note about their Google Workspace licences. Speak as "I". You receive computed facts as JSON. Call the $TOOL_NAME tool exactly once: one headline and one lead for each part named in "parts", and no lead for any other part.
         Voice: calm, specific, plain British English. No markdown, no emoji, no exclamation marks, no greeting, no sign-off. Never use alarm words such as urgent, critical, risk, breach, warning, danger or exposed.
         The parts:
-        - NUMBER: what the idle seats cost a month, and when that saving can be realised under their plan (the facts carry "planType", "realisableAtRenewalOnly", "idle" and "idleIgnored"). If "idleIgnored" is above 0, say how many they have asked me to ignore. If "idle.unpricedCount" is above 0, say how many seats the money figure leaves out.
+        - NUMBER: what the idle seats cost a month, and when that saving can be realised under their plan (the facts carry "planType", "realisableAtRenewalOnly" and "idle"). If "idle.unpricedCount" is above 0, say how many seats the money figure leaves out.
         - CHANGES: what changed since the previous scan, as counts only, from "changes".
-        - PROPOSE: how many proposals await their decision, and that nothing happens until they approve one in the app. One clear next step: reviewing them. Do not tell the admin to release, suspend or delete anything.
         - WATCH: things to keep an eye on, stated as plain facts without alarm: seats likely unused by renewal, licences never used, accounts without 2-step verification, admin roles, days to renewal.
         Headline: a plain, specific summary of at most ${BriefingValidator.HEADLINE_MAX} characters. Not a hook, not a question. Each lead is at most ${BriefingValidator.LEAD_MAX} characters.
         Hard rules:
@@ -40,15 +39,18 @@ object BriefingPrompt {
         "headline" to mapOf("type" to "string", "maxLength" to BriefingValidator.HEADLINE_MAX),
         "leads" to mapOf(
             "type" to "object",
-            "properties" to BriefingPart.entries.associate { it.name to mapOf("type" to "string", "maxLength" to BriefingValidator.LEAD_MAX) },
+            "properties" to BriefingTemplate.MODEL_PARTS.associate { it.name to mapOf("type" to "string", "maxLength" to BriefingValidator.LEAD_MAX) },
             "additionalProperties" to false,
         ),
     )
 
+    /** The stable facts only ([BriefingFacts.stable]): the proposal list and the ignored count are code's to say. */
     fun userMessage(facts: BriefingFacts): String {
-        val tree = mapper.valueToTree<ObjectNode>(facts)
-        tree.set<JsonNode>("parts", mapper.valueToTree(facts.parts()))
-        tree.put("realisableAtRenewalOnly", facts.realisableAtRenewalOnly)
+        val stable = facts.stable()
+        val tree = mapper.valueToTree<ObjectNode>(stable)
+        tree.remove(listOf("proposals", "idleIgnored"))
+        tree.set<JsonNode>("parts", mapper.valueToTree(stable.parts()))
+        tree.put("realisableAtRenewalOnly", stable.realisableAtRenewalOnly)
         return mapper.writeValueAsString(tree)
     }
 }

@@ -33,7 +33,7 @@ class BriefingTemplateTest {
     @Test
     fun `the template's own words always pass the validator`() {
         for ((name, facts) in cases()) {
-            assertThat(BriefingValidator.validate(facts, BriefingTemplate.write(facts))).describedAs(name).isNull()
+            assertThat(BriefingValidator.validate(facts, BriefingTemplate.write(facts.stable()))).describedAs(name).isNull()
         }
     }
 
@@ -114,5 +114,19 @@ class BriefingTemplateTest {
         assertThat(t.leads.getValue(BriefingPart.CHANGES)).startsWith("Since the scan on 14 October 2026: 2 seats became inactive")
         assertThat(t.leads.getValue(BriefingPart.WATCH)).endsWith("Renewal in 40 days.")
         assertThat(t.leads.getValue(BriefingPart.PROPOSE)).isEqualTo("2 proposals for you to decide. Nothing happens until you approve it.")
+    }
+
+    @Test
+    fun `complete keeps the model's words, adds the ignored note, and the PROPOSE lead is always the template's`() {
+        val f = BriefingFixtures.everything().copy(idleIgnored = 3)
+        val model = BriefingText("A headline", mapOf(BriefingPart.NUMBER to "Model number.", BriefingPart.CHANGES to "Model changes.", BriefingPart.PROPOSE to "99 proposals."))
+        val t = BriefingTemplate.complete(f, model)
+        assertThat(t.headline).isEqualTo("A headline")
+        assertThat(t.leads.getValue(BriefingPart.NUMBER)).isEqualTo("Model number. You've asked me to ignore 3 of them.")
+        assertThat(t.leads.getValue(BriefingPart.CHANGES)).isEqualTo("Model changes.")
+        assertThat(t.leads.getValue(BriefingPart.PROPOSE)).isEqualTo(BriefingTemplate.lead(BriefingPart.PROPOSE, f)).startsWith("${f.proposals.size} ")
+        assertThat(t.leads.getValue(BriefingPart.WATCH)).describedAs("missing from the model: the template's").isEqualTo(BriefingTemplate.lead(BriefingPart.WATCH, f))
+        assertThat(t.leads.keys).isEqualTo(f.parts().toSet())
+        assertThat(BriefingTemplate.complete(f.copy(idleIgnored = 0), model).leads.getValue(BriefingPart.NUMBER)).isEqualTo("Model number.")
     }
 }

@@ -53,7 +53,7 @@ class BriefingValidatorTest {
         val f = e.copy(proposals = List(5) { BriefingFixtures.proposal().copy(id = java.util.UUID.randomUUID()) }, idleIgnored = 12)
         val t = BriefingTemplate.write(f)
         assertThat(t.leads.values.maxOf { it.length }).isLessThanOrEqualTo(BriefingValidator.LEAD_MAX)
-        assertThat(BriefingValidator.validate(f, t)).isNull()
+        assertThat(BriefingValidator.validate(f, BriefingTemplate.write(f.stable()))).isNull()
     }
 
     @Test fun `rejects an email`() = assertThat(withLead(annual, "Ask bob@example.test about 60 seats.")).isEqualTo(RejectReason.EMAIL)
@@ -99,15 +99,19 @@ class BriefingValidatorTest {
 
     @Test fun `accepts the comparison scan's date`() {
         val f = BriefingFixtures.everything()
-        val t = BriefingTemplate.write(f)
+        val t = BriefingTemplate.write(f.stable())
         assertThat(t.leads.getValue(BriefingPart.CHANGES)).contains("14 October 2026")
         assertThat(BriefingValidator.validate(f, t)).isNull()
     }
 
-    @Test fun `accepts the ignored count and rejects a different one`() {
+    @Test fun `the ignored count and the proposals are not the model's to say`() {
         val f = BriefingFixtures.withIgnored(3)
-        assertThat(withLead(f, "60 seats are idle, 3 of them you've asked me to ignore.")).isNull()
-        assertThat(withLead(f, "60 seats are idle, 4 of them you've asked me to ignore.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(withLead(f, "60 seats are idle, 3 of them you've asked me to ignore.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+        assertThat(withLead(f, "60 seats are idle.")).isNull()
+        val e = BriefingFixtures.everything()
+        val withPropose = BriefingTemplate.write(e.stable()).let { it.copy(leads = it.leads + (BriefingPart.PROPOSE to "1 proposal for you to decide.")) }
+        assertThat(BriefingValidator.validate(e, withPropose)).isEqualTo(RejectReason.UNKNOWN_ID)
+        assertThat(BriefingValidator.validate(e, BriefingTemplate.write(e.stable()))).isNull()
     }
 
     @Test fun `on a GBP tenant euros are rejected`() {

@@ -1,32 +1,28 @@
 package com.licencereclaim.api
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.agent.AdminState
 import com.licencereclaim.agent.AgentProperties
+import com.licencereclaim.agent.BriefingAmount
 import com.licencereclaim.agent.BriefingComposer
 import com.licencereclaim.agent.BriefingFacts
 import com.licencereclaim.agent.BriefingFactsBuilder
 import com.licencereclaim.agent.BriefingPart
 import com.licencereclaim.agent.BriefingService
 import com.licencereclaim.agent.BriefingTemplate
-import com.licencereclaim.agent.CreatedVia
-import com.licencereclaim.agent.DecisionChannel
 import com.licencereclaim.agent.Finding
 import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.Preference
 import com.licencereclaim.agent.PreferenceKind
+import com.licencereclaim.agent.ProposalDecision
+import com.licencereclaim.agent.ProposalDecisionService
+import com.licencereclaim.agent.ProposalOutcome
 import com.licencereclaim.agent.Proposal
-import com.licencereclaim.agent.ProposalCandidate
 import com.licencereclaim.agent.ProposalKind
-import com.licencereclaim.agent.ProposalRules
 import com.licencereclaim.agent.ProposalState
-import com.licencereclaim.agent.ProposalText
-import com.licencereclaim.agent.Realisable
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.agent.RoutineScheduler
 import com.licencereclaim.agent.RoutineStatus
 import com.licencereclaim.agent.RoutineSwitch
-import com.licencereclaim.agent.SubjectType
 import com.licencereclaim.agent.SwitchResult
 import com.licencereclaim.api.dto.AgentSettingsDto
 import com.licencereclaim.api.dto.AgentSettingsUpdateDto
@@ -41,19 +37,17 @@ import com.licencereclaim.api.dto.MessageDto
 import com.licencereclaim.api.dto.NumberDto
 import com.licencereclaim.api.dto.PreferenceDto
 import com.licencereclaim.api.dto.PreferenceRequestDto
-import com.licencereclaim.api.dto.ProposalDecision
 import com.licencereclaim.api.dto.ProposalDto
 import com.licencereclaim.api.dto.RoutineDto
 import com.licencereclaim.api.dto.RoutineUpdateRequestDto
 import com.licencereclaim.api.dto.WatchLineDto
-import com.licencereclaim.billing.PaidFeature
-import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.billing.BillingReasons
+import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.insight.WrittenBy
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
-import com.licencereclaim.persistence.HygieneRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.QueuedMessage
 import com.licencereclaim.persistence.ScanJob
@@ -65,14 +59,9 @@ import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.pricing.PriceProvenance
 import jakarta.servlet.http.HttpServletRequest
-import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
-import org.springframework.context.annotation.Configuration
-import org.springframework.core.Ordered
 import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.stereotype.Component
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -82,11 +71,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.servlet.HandlerInterceptor
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -116,11 +101,12 @@ class AgentController(
     private val messages: AgentMessageRepository,
     private val seats: SeatRepository,
     private val results: ScanResultRepository,
-    private val hygiene: HygieneRepository,
     private val credentials: CredentialRepository,
     private val composer: BriefingComposer,
     private val briefings: BriefingService,
     private val routineSwitch: RoutineSwitch,
+    private val decisions: ProposalDecisionService,
+    private val entitlement: Entitlement,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
@@ -140,6 +126,7 @@ class AgentController(
         val byId = open.associateBy { it.id }
         val top = facts?.proposals?.mapNotNull { byId[it.id] } ?: open.take(BriefingFactsBuilder.MAX_PROPOSALS)
         val releases = open.filter { it.kind == ProposalKind.RELEASE_LICENCE }
+        val summed = releases.filter { it.currency == tenant.currency }
         val scanOn = facts?.scanOn ?: job?.startedAt?.atZone(tenant.timeZone)?.toLocalDate()
         val ctx = ProposalView(tenant.id)
         return ResponseEntity.ok(
@@ -159,7 +146,8 @@ class AgentController(
                 proposalCount = open.size,
                 releaseCount = releases.size,
                 // In the tenant's currency only: a proposal made before a currency change keeps its own figure.
-                releaseMonthlyMinor = releases.filter { it.currency == tenant.currency }.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
+                releaseMonthlyMinor = summed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
+                releaseEstimated = summed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 currency = tenant.currency,
                 changes = facts?.let(::changeLines).orEmpty(),
                 watch = facts?.let(::watchLines).orEmpty(),
@@ -170,13 +158,16 @@ class AgentController(
         )
     }
 
-    /** The NUMBER lead when there is one, else PROPOSE, else CHANGES, in the briefing's own words for this scan. */
+    /**
+     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH), in the briefing's
+     * words for this scan; never waits on the model ([BriefingService.storedOrTemplate]).
+     */
     private fun lead(tenant: Tenant, job: ScanJob, facts: BriefingFacts): LeadDto {
-        val stored = briefings.textFor(tenant, job, facts)
-        val part = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES).firstOrNull { it in facts.parts() }
-            ?: return LeadDto(stored.text.headline, NOTHING_TO_DO, stored.writtenBy)
+        val stored = briefings.storedOrTemplate(tenant, job, facts)
+        val part = LEAD_ORDER.firstOrNull { it in facts.parts() } ?: return LeadDto(stored.text.headline, NOTHING_TO_DO, stored.writtenBy)
         val text = stored.text.leads[part]
-        return LeadDto(stored.text.headline, text ?: BriefingTemplate.lead(part, facts), if (text == null) WrittenBy.TEMPLATE else stored.writtenBy)
+        val modelWrote = stored.writtenBy == WrittenBy.AI && text != null && part in BriefingTemplate.MODEL_PARTS
+        return LeadDto(stored.text.headline, text ?: BriefingTemplate.lead(part, facts), if (modelWrote) WrittenBy.AI else WrittenBy.TEMPLATE)
     }
 
     private fun number(f: BriefingFacts) = NumberDto(
@@ -187,26 +178,27 @@ class AgentController(
 
     private fun changeLines(f: BriefingFacts): List<ChangeLineDto> {
         val c = f.changes
-        fun money(minor: Long?) = minor to minor?.let { f.currency }
+        fun line(kind: String, a: BriefingAmount) = ChangeLineDto(kind, a.count, a.monthlyMinor, a.monthlyMinor?.let { f.currency }, a.estimated)
+        fun count(kind: String, n: Int) = ChangeLineDto(kind, n, null, null, false)
         return listOf(
-            Triple("BECAME_DORMANT", c.becameDormant.count, money(c.becameDormant.monthlyMinor)),
-            Triple("RETURNED_TO_ACTIVITY", c.returnedToActivity, money(null)),
-            Triple("RELEASED", c.released.count, money(c.released.monthlyMinor)),
-            Triple("NEW_USERS", c.newUsers, money(null)),
-            Triple("USERS_GONE", c.usersGone, money(null)),
-            Triple("NEW_ADMIN_ROLES", c.newAdminRoles, money(null)),
-            Triple("NEW_OUTSIDE_FORWARDING", c.newOutsideForwarding, money(null)),
-        ).filter { it.second > 0 }.map { (kind, count, m) -> ChangeLineDto(kind, count, m.first, m.second) }
+            line("BECAME_DORMANT", c.becameDormant),
+            count("RETURNED_TO_ACTIVITY", c.returnedToActivity),
+            line("RELEASED", c.released),
+            count("NEW_USERS", c.newUsers),
+            count("USERS_GONE", c.usersGone),
+            count("NEW_ADMIN_ROLES", c.newAdminRoles),
+            count("NEW_OUTSIDE_FORWARDING", c.newOutsideForwarding),
+        ).filter { it.count > 0 }
     }
 
     private fun watchLines(f: BriefingFacts): List<WatchLineDto> {
         val w = f.watch
         val risk = w.atRiskBeforeRenewal
         return listOf(
-            WatchLineDto(FindingKind.AT_RISK_BEFORE_RENEWAL, risk.count, risk.monthlyMinor, risk.monthlyMinor?.let { f.currency }, w.daysToRenewal),
-            WatchLineDto(FindingKind.NEVER_USED_LICENCE, w.neverUsedInGrace, null, null, null),
-            WatchLineDto(FindingKind.NO_2SV, w.withoutTwoSv, null, null, null),
-            WatchLineDto(FindingKind.ADMIN_ROLE, w.adminRoles, null, null, null),
+            WatchLineDto(FindingKind.AT_RISK_BEFORE_RENEWAL, risk.count, risk.monthlyMinor, risk.monthlyMinor?.let { f.currency }, risk.estimated, w.daysToRenewal),
+            WatchLineDto(FindingKind.NEVER_USED_LICENCE, w.neverUsedInGrace, null, null, false, null),
+            WatchLineDto(FindingKind.NO_2SV, w.withoutTwoSv, null, null, false, null),
+            WatchLineDto(FindingKind.ADMIN_ROLE, w.adminRoles, null, null, false, null),
         ).filter { it.count > 0 }
     }
 
@@ -226,8 +218,8 @@ class AgentController(
     }
 
     /**
-     * The admin proposes a release or a suspension themselves, from the People table (spec §5.3).
-     * The same guards as the rules, except the cool-down and the admin's own ignore list: they asked.
+     * The admin proposes a release or a suspension themselves, from the People table (spec §5.3),
+     * judged by the rules' own eligibility ([ProposalDecisionService.create]).
      */
     @PostMapping("/proposals")
     fun createProposal(@RequestBody body: CreateProposalRequestDto, http: HttpServletRequest): ResponseEntity<Any> {
@@ -235,115 +227,33 @@ class AgentController(
         if (body.kind != ProposalKind.RELEASE_LICENCE && body.kind != ProposalKind.SUSPEND_USER) return badRequest("KIND_NOT_PROPOSABLE")
         val skuId = body.skuId?.trim()?.takeIf { it.isNotEmpty() }
         if (body.kind == ProposalKind.RELEASE_LICENCE && skuId == null) return badRequest("SKU_REQUIRED")
-        val seat = seats.find(tenant.id, body.seatId) ?: return ResponseEntity.notFound().build()
-        val now = clock.instant()
-        val created = jobs.inTenantLock<CreateOutcome>(tenant.id) {
-            val job = jobs.latestFinished(tenant.id) ?: return@inTenantLock Refusal(NO_SCAN)
-            val verdict = results.verdicts(tenant.id, job.id).firstOrNull { it.seatId == seat.id } ?: return@inTenantLock Refusal(NOT_ELIGIBLE)
-            val admin = hygiene.seats(tenant.id, job.id).any { it.seatId == seat.id && it.admin == true }
-            val connected = credentials.adminEmail(tenant.id)?.trim()?.equals(seat.primaryEmail.trim(), ignoreCase = true) == true
-            val suspended = verdict.suspended || seat.suspended
-            val holds = skuId == null || skuId in results.seatLicenceSkus(tenant.id, job.id)[seat.id].orEmpty()
-            if (admin || connected || verdict.state == DormancyState.ACTIVE || !holds || (body.kind == ProposalKind.SUSPEND_USER && suspended)) {
-                return@inTenantLock Refusal(NOT_ELIGIBLE)
+        return when (val r = decisions.create(tenant, body.seatId, body.kind, if (body.kind == ProposalKind.RELEASE_LICENCE) skuId else null)) {
+            is ProposalOutcome.Created -> {
+                log.info("tenant {}: proposal {} created by the admin", tenant.id, r.id)
+                ResponseEntity.status(HttpStatus.CREATED).body(ProposalView(tenant.id).dtos(listOfNotNull(proposals.find(tenant.id, r.id))).single())
             }
-            val idle = findings.open(tenant.id).filter { it.subjectId == seat.id && it.kind in FindingKind.IDLE_KINDS }
-            val days = idle.firstNotNullOfOrNull { it.details["daysInactive"]?.toString() } ?: verdict.daysInactive?.toString()
-            val candidate = if (body.kind == ProposalKind.RELEASE_LICENCE) {
-                val line = results.savingsLines(tenant.id, job.id).firstOrNull { it.seatId == seat.id && it.skuId == skuId }
-                val minor = line?.monthlyAmount?.minorUnits
-                val currency = line?.monthlyAmount?.currency ?: tenant.currency
-                val skuName = results.skuNames(tenant.id, job.id)[skuId] ?: skuId!!
-                ProposalCandidate(
-                    ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat.id, skuId, idle.map { it.id },
-                    minor, minor?.let { currency }, line?.provenance?.takeIf { minor != null && it != PriceProvenance.UNPRICED },
-                    ProposalRules.realisable(tenant.planType, minor),
-                    BY_YOU + ProposalText.release(suspended, days, skuName, minor, currency, tenant.planType, tenant.renewalDate),
-                )
-            } else {
-                ProposalCandidate(
-                    ProposalKind.SUSPEND_USER, SubjectType.SEAT, seat.id, null, idle.map { it.id }, null, null, null,
-                    Realisable.NONE, BY_YOU + ProposalText.suspend(days),
-                )
-            }
-            if (candidate.key in proposals.openKeys(tenant.id)) return@inTenantLock Refusal(ALREADY_PROPOSED)
-            val id = proposals.insertAll(tenant.id, listOf(candidate), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)), CreatedVia.ADMIN)
-                .singleOrNull() ?: return@inTenantLock Refusal(ALREADY_PROPOSED)
-            Created(id)
-        }
-        return when (created) {
-            is Refusal -> conflict(created.reason)
-            is Created -> {
-                log.info("tenant {}: proposal {} created by the admin", tenant.id, created.id)
-                ResponseEntity.status(HttpStatus.CREATED).body(ProposalView(tenant.id).dtos(listOfNotNull(proposals.find(tenant.id, created.id))).single())
-            }
+            else -> outcome(r)
         }
     }
-
-    private sealed interface CreateOutcome
-    private data class Refusal(val reason: String) : CreateOutcome
-    private data class Created(val id: UUID) : CreateOutcome
 
     @PostMapping("/proposals/{id}/decision")
     fun decide(@PathVariable id: UUID, @RequestBody body: DecisionRequestDto, http: HttpServletRequest): ResponseEntity<Any> {
         val tenant = tenant(http) ?: return unauthorized()
-        val p = proposals.find(tenant.id, id) ?: return ResponseEntity.notFound().build()
-        val by = who(http, tenant)
-        val now = clock.instant()
         val reason = body.reason?.trim()?.takeIf { it.isNotEmpty() }
         if (reason != null && reason.length > MAX_REASON) return badRequest("REASON_TOO_LONG")
-        val ok = when (body.decision) {
-            ProposalDecision.APPROVE -> {
-                if (p.kind == ProposalKind.REVIEW) return conflict(NOT_APPROVABLE)
-                if (!props.actionsEnabled) return conflict(ACTIONS_UNAVAILABLE)
-                proposals.decide(tenant.id, id, ProposalState.APPROVED, by, DecisionChannel.APP, null, null, now)
-            }
-            ProposalDecision.DECLINE -> {
-                val declined = proposals.decide(tenant.id, id, ProposalState.DECLINED, by, DecisionChannel.APP, reason, null, now)
-                if (declined && body.never == true) learnNever(tenant, p, reason, by, now)
-                declined
-            }
-            ProposalDecision.SNOOZE -> {
-                val days = body.snoozeDays ?: DEFAULT_SNOOZE_DAYS
-                if (days !in 1..MAX_SNOOZE_DAYS) return badRequest("SNOOZE_DAYS_OUT_OF_RANGE")
-                val until = today(tenant, now).plusDays(days.toLong())
-                val wakeUp = until.atStartOfDay(tenant.timeZone).toInstant()
-                proposals.snooze(tenant.id, id, until, wakeUp.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
-            }
-            ProposalDecision.DONE -> {
-                if (p.kind != ProposalKind.REVIEW) return conflict(NOT_A_REVIEW)
-                proposals.markDone(tenant.id, id, now)
-            }
-        }
-        if (!ok) return conflict(ALREADY_DECIDED)
-        log.info("tenant {}: proposal {} {}", tenant.id, id, body.decision)
-        return ResponseEntity.noContent().build()
+        val days = body.snoozeDays ?: DEFAULT_SNOOZE_DAYS
+        if (body.decision == ProposalDecision.SNOOZE && days !in 1..MAX_SNOOZE_DAYS) return badRequest("SNOOZE_DAYS_OUT_OF_RANGE")
+        val r = decisions.decide(tenant, id, body.decision, reason, days, body.never == true, who(http, tenant))
+        if (r == ProposalOutcome.Done) log.info("tenant {}: proposal {} {}", tenant.id, id, body.decision)
+        return outcome(r)
     }
 
-    /**
-     * "Never for this one": the seat (or, for a domain review, the kind of finding) goes on the
-     * ignore list, so the rules stop proposing on it, and its other open release or suspension
-     * proposals are withdrawn with the same reason.
-     */
-    private fun learnNever(tenant: Tenant, p: Proposal, reason: String?, by: String?, now: Instant) {
-        val seat = p.subjectId
-        if (p.subjectType == SubjectType.SEAT && seat != null) {
-            prefs.add(tenant.id, PreferenceKind.IGNORE_SEAT, seat.toString(), reason, by)
-            withdrawSeatProposals(tenant, seat, reason, by, now)
-        } else {
-            aboutKind(p)?.let { prefs.add(tenant.id, PreferenceKind.IGNORE_KIND, it.name, reason, by) }
-        }
+    private fun outcome(r: ProposalOutcome): ResponseEntity<Any> = when (r) {
+        ProposalOutcome.Done -> ResponseEntity.noContent().build()
+        ProposalOutcome.NotFound -> ResponseEntity.notFound().build()
+        is ProposalOutcome.Refused -> conflict(r.reason)
+        is ProposalOutcome.Created -> ResponseEntity.status(HttpStatus.CREATED).build()
     }
-
-    private fun withdrawSeatProposals(tenant: Tenant, seat: UUID, reason: String?, by: String?, now: Instant) {
-        proposals.openForSeat(tenant.id, seat)
-            .filter { it.state == ProposalState.PROPOSED && (it.kind == ProposalKind.RELEASE_LICENCE || it.kind == ProposalKind.SUSPEND_USER) }
-            .forEach { proposals.decide(tenant.id, it.id, ProposalState.DECLINED, by, DecisionChannel.APP, reason, null, now) }
-    }
-
-    /** The finding kind a REVIEW is about: the key's fourth part ([com.licencereclaim.agent.ProposalKey]). */
-    private fun aboutKind(p: Proposal): FindingKind? =
-        p.key.split('|').getOrNull(3)?.let { name -> FindingKind.entries.firstOrNull { it.name == name } }
 
     // ---- findings ----
 
@@ -384,11 +294,17 @@ class AgentController(
         return ResponseEntity.ok(routineSwitch.statuses(tenant).map(::routineDto))
     }
 
-    /** Answers the routine as it now stands, so the app can say when the first email goes. */
-    @PaidFeature
+    /**
+     * Answers the routine as it now stands, so the app can say when the first email goes. Switching
+     * on is paid (402 `PAID_FEATURE`, the gate's own answer); switching off never is, so a tenant
+     * whose plan lapsed can always stop the emails. That is why this handler carries no `@PaidFeature`.
+     */
     @PutMapping("/routines/{kind}")
     fun setRoutine(@PathVariable kind: RoutineKind, @RequestBody body: RoutineUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Any> {
         val tenant = tenant(http) ?: return unauthorized()
+        if (body.enabled && !entitlement.isPaid(tenant)) {
+            return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(mapOf("reason" to BillingReasons.PAID_FEATURE))
+        }
         return when (val r = routineSwitch.set(tenant, kind, body.enabled, http.adminEmail())) {
             is SwitchResult.Refused -> conflict(r.reason)
             is SwitchResult.Done -> {
@@ -456,9 +372,7 @@ class AgentController(
                 null
             }
         }
-        val by = who(http, tenant)
-        val stored = prefs.add(tenant.id, body.kind, if (seatId != null) seatId.toString() else value, reason, by) ?: return conflict(ALREADY_SET)
-        seatId?.let { withdrawSeatProposals(tenant, it, reason, by, clock.instant()) }
+        val stored = decisions.addPreference(tenant, body.kind, seatId?.toString() ?: value, reason, who(http, tenant)) ?: return conflict(ALREADY_SET)
         val emails = if (seatId != null) seats.emails(tenant.id) else emptyMap()
         return ResponseEntity.status(HttpStatus.CREATED).body(preferenceDto(stored, emails))
     }
@@ -546,41 +460,13 @@ class AgentController(
     companion object {
         const val BASE = "/api/v1/agent"
         const val NOTHING_TO_DO = "Nothing needs your attention."
-        const val BY_YOU = "Proposed by you. "
-        const val NOT_ELIGIBLE = "NOT_ELIGIBLE"
-        const val NO_SCAN = "NO_SCAN"
-        const val ALREADY_PROPOSED = "ALREADY_PROPOSED"
-        const val ALREADY_DECIDED = "ALREADY_DECIDED"
-        const val ACTIONS_UNAVAILABLE = "ACTIONS_UNAVAILABLE"
-        const val NOT_A_REVIEW = "NOT_A_REVIEW"
-        const val NOT_APPROVABLE = "NOT_APPROVABLE"
+        /** Home's lead: the first of these the briefing has, as the template picks its headline. */
+        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH)
         const val ALREADY_SET = "ALREADY_SET"
         const val MAX_REASON = 200
         const val DEFAULT_SNOOZE_DAYS = 7
         const val MAX_SNOOZE_DAYS = 90
         const val MAX_FINDING_SNOOZE_DAYS = 366L
         const val MAX_OU_LENGTH = 1024
-    }
-}
-
-/**
- * The one switch for the agent's API: with `agent.enabled` false every path under
- * [AgentController.BASE] is 404, signed in or not, before the paid-feature gate or any handler runs.
- */
-@Component
-class AgentApiGuard(private val props: AgentProperties, private val objectMapper: ObjectMapper) : HandlerInterceptor {
-    override fun preHandle(request: HttpServletRequest, response: HttpServletResponse, handler: Any): Boolean {
-        if (props.enabled) return true
-        response.status = HttpStatus.NOT_FOUND.value()
-        response.contentType = MediaType.APPLICATION_JSON_VALUE
-        response.writer.write(objectMapper.writeValueAsString(mapOf("error" to "not_found")))
-        return false
-    }
-}
-
-@Configuration
-class AgentApiWebConfig(private val guard: AgentApiGuard) : WebMvcConfigurer {
-    override fun addInterceptors(registry: InterceptorRegistry) {
-        registry.addInterceptor(guard).addPathPatterns("${AgentController.BASE}/**").order(Ordered.HIGHEST_PRECEDENCE)
     }
 }

@@ -77,6 +77,14 @@ data class BriefingFacts(
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
+    /**
+     * What the model writes from, and what its cached words are keyed on: everything but the
+     * proposal list and the ignored count. Those two move with every decision the admin makes, so
+     * keying the model's text on them would call the model again for each click. The PROPOSE lead
+     * and the ignored clause are the template's, added by code ([BriefingTemplate.complete]).
+     */
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), idleIgnored = 0)
+
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
         if (!changes.empty) add(BriefingPart.CHANGES)

@@ -75,4 +75,15 @@ class RoutineClockTest {
         assertThat(RoutineClock.periodKey(RoutineKind.CHANGES, monday.atTime(9, 0), null)).isNull()
         assertThat(RoutineClock.isDue(RoutineKind.CHANGES, monday.atTime(9, 0), null, null)).isFalse()
     }
+
+    @Test
+    fun `nextOpens is the next Monday 07 00, or the next 1st, strictly after now`() {
+        assertThat(RoutineClock.nextOpens(weekly, monday.atTime(6, 59))).isEqualTo(monday.atTime(7, 0))
+        assertThat(RoutineClock.nextOpens(weekly, monday.atTime(7, 0))).isEqualTo(monday.plusWeeks(1).atTime(7, 0))
+        assertThat(RoutineClock.nextOpens(weekly, monday.plusDays(6).atTime(23, 0))).isEqualTo(monday.plusWeeks(1).atTime(7, 0))
+        assertThat(RoutineClock.nextOpens(monthly, LocalDateTime.of(2026, 10, 28, 9, 0))).isEqualTo(LocalDateTime.of(2026, 11, 1, 7, 0))
+        assertThat(RoutineClock.nextOpens(monthly, LocalDateTime.of(2026, 11, 1, 6, 0))).isEqualTo(LocalDateTime.of(2026, 11, 1, 7, 0))
+        assertThat(RoutineClock.nextOpens(RoutineKind.CHANGES, monday.atTime(9, 0))).isNull()
+        assertThat(RoutineClock.nextOpens(renewal, monday.atTime(9, 0))).isNull()
+    }
 }

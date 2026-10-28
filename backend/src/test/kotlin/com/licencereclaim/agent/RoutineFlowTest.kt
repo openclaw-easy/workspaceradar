@@ -20,7 +20,9 @@ import org.springframework.beans.factory.annotation.Autowired
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -221,30 +223,67 @@ class RoutineFlowTest : AgentTestBase() {
     }
 
     @Test
-    fun `the changes routine stays quiet for nothing new, a manual scan, a routine off, or just after a weekly briefing`() {
+    fun `the changes routine stays quiet for nothing new, a manual scan, a routine off, or a weekly briefing about to go`() {
         val tenantId = connected("changes-quiet")
         val job = scan(tenantId)
         jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
         val tenant = tenants.find(tenantId)!!
         val scheduled = job.copy(trigger = ScanTrigger.SCHEDULED)
         val something = AfterScanResult(listOf(UUID.randomUUID()), emptyList(), emptyList())
+        // Sunday 1 November 2026, 10:00 and 08:00 in Berlin: the weekly briefing opens Monday 07:00.
+        fun at(instant: String) = ChangesRoutine(routines, composer, Entitlement.EVERYONE, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC))
+        val sundayMorning = at("2026-11-01T07:00:00Z") // 21 hours before
+        val saturday = at("2026-10-31T09:00:00Z")      // 46 hours before
 
-        changes.scanReconciled(tenant, scheduled, something)
+        sundayMorning.scanReconciled(tenant, scheduled, something)
         assertThat(rows(tenantId)).describedAs("routine not on").isEmpty()
 
         switchOn(tenantId, RoutineKind.CHANGES)
-        changes.scanReconciled(tenant, scheduled, AfterScanResult(emptyList(), emptyList(), listOf(UUID.randomUUID())))
-        changes.scanReconciled(tenant, job, something)
+        sundayMorning.scanReconciled(tenant, scheduled, AfterScanResult(emptyList(), emptyList(), listOf(UUID.randomUUID())))
+        sundayMorning.scanReconciled(tenant, job, something)
         assertThat(rows(tenantId)).describedAs("nothing created or resolved; a manual scan").isEmpty()
 
-        val weekly = composer.compose(tenant, job, RoutineKind.WEEKLY_BRIEFING, "2026-W45", admin(tenantId), sample = false)!!
-        messages.markSent(weekly, "ses-weekly")
-        changes.scanReconciled(tenant, scheduled, something)
-        assertThat(rows(tenantId, RoutineKind.CHANGES)).describedAs("a weekly briefing went out within 2 days").isEmpty()
-
-        jdbc.sql("update agent_message set sent_at = now() - interval '3 days' where id = ?").param(weekly).update()
-        changes.scanReconciled(tenant, scheduled, something)
+        // Weekly off: a change on Sunday morning is news.
+        sundayMorning.scanReconciled(tenant, scheduled, something)
         assertThat(rows(tenantId, RoutineKind.CHANGES)).hasSize(1)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
+
+        // Weekly on: within 24 hours of it the briefing says it; earlier, the change email does.
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        sundayMorning.scanReconciled(tenant, scheduled, something)
+        assertThat(rows(tenantId, RoutineKind.CHANGES)).describedAs("the weekly briefing opens within 24 hours").isEmpty()
+        saturday.scanReconciled(tenant, scheduled, something)
+        assertThat(rows(tenantId, RoutineKind.CHANGES)).hasSize(1)
+    }
+
+    @Test
+    fun `a stale scan pauses the weekly briefing with one notice, and a fresh scan restores it`() {
+        val tenantId = connected("stale-scan")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        val old = scan(tenantId)
+        jobs.backdateStartedAt(old.id, mondayAt0700InBerlin.minus(Duration.ofDays(20)))
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        val notice = rows(tenantId).single()
+        assertThat(notice["period_key"]).isEqualTo("paused|${old.id}")
+        assertThat(notice["written_by"]).isEqualTo("TEMPLATE")
+        assertThat(notice["subject"]).isEqualTo("Weekly rescans are paused for routine-stale-scan.test")
+        assertThat(notice["rendered_text"] as String)
+            .contains("The latest scan of routine-stale-scan.test is from ")
+            .contains("Open the app to run a scan, and I'll pick the weekly briefing up from the next one.")
+            .contains("https://app.test/agent/unsubscribe?t=")
+            .doesNotContain("EUR")
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.lastPeriod).isEqualTo("2026-W45")
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))).isZero()
+        assertThat(rows(tenantId)).hasSize(1)
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.lastPeriod).isEqualTo("2026-W46")
+
+        // A fresh scan, a day before the next Monday (dated against the sweep's clock, not the test machine's).
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.plus(Duration.ofDays(13)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(14)))).isEqualTo(1)
+        assertThat(rows(tenantId).last()["period_key"]).isEqualTo("2026-W47")
+        assertThat(rows(tenantId).last()["subject"] as String).startsWith("Your weekly briefing for ")
     }
 
     @Test

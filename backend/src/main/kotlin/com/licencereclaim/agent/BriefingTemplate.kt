@@ -4,6 +4,7 @@ import com.licencereclaim.mail.OutgoingEmail
 import com.licencereclaim.money.MoneyText
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsLabels
+import java.time.LocalDate
 import java.util.UUID
 
 data class BriefingText(val headline: String, val leads: Map<BriefingPart, String>)
@@ -87,6 +88,8 @@ object BriefingEmail {
     ): OutgoingEmail {
         val lines = mutableListOf<Pair<String, String?>>() // paragraph text, optional link
         lines += text.headline to null
+        // Fixed, outside the model's words: the reader must know how old the figures are.
+        lines += scanLine(f.scanOn) to null
         for (part in f.parts()) {
             lines += (text.leads[part] ?: BriefingTemplate.lead(part, f)) to null
             if (part == BriefingPart.PROPOSE) {
@@ -115,6 +118,28 @@ object BriefingEmail {
                 RoutineKind.RENEWAL_COUNTDOWN -> "the renewal countdown"
             } + " ${if (routine == RoutineKind.CHANGES) "are" else "is"} on for ${f.primaryDomain}."
         }
+        return assemble(lines, why, links, agentName, recipient, subject(f, text.headline, routine))
+    }
+
+    fun scanLine(scanOn: LocalDate) = "From the scan of ${scanOn.format(SavingsLabels.longDate)}."
+
+    fun pausedSubject(domain: String) = "Weekly rescans are paused for $domain"
+
+    /**
+     * Sent once instead of a weekly briefing whose latest scan is too old to speak from: says how
+     * old it is and what restarts the briefing. Fixed text, no figures.
+     */
+    fun pausedNotice(domain: String, scanOn: LocalDate, links: Links, agentName: String, recipient: String): OutgoingEmail {
+        val lines = listOf<Pair<String, String?>>(
+            pausedSubject(domain) to null,
+            "The latest scan of $domain is from ${scanOn.format(SavingsLabels.longDate)}. Weekly rescans pause after 90 days without a visit to the app, " +
+                "or when they are switched off in Settings. Open the app to run a scan, and I'll pick the weekly briefing up from the next one." to null,
+        )
+        val why = "You're getting this because the weekly briefing is on for $domain."
+        return assemble(lines, why, links, agentName, recipient, pausedSubject(domain))
+    }
+
+    private fun assemble(lines: List<Pair<String, String?>>, why: String, links: Links, agentName: String, recipient: String, subject: String): OutgoingEmail {
         val promise = "I change nothing without your approval, and I log every change."
         val body = buildString {
             lines.forEach { (t, l) -> append(t).append("\n"); if (l != null) append("  Review in the app: $l\n"); append("\n") }
@@ -131,7 +156,7 @@ object BriefingEmail {
         }
         return OutgoingEmail(
             to = recipient,
-            subject = subject(f, text.headline, routine),
+            subject = subject,
             text = body, html = html,
             headers = mapOf("List-Unsubscribe" to "<${links.unsubscribe}>", "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click"),
         )

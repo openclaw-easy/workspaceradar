@@ -1,5 +1,6 @@
 package com.licencereclaim.agent
 
+import com.licencereclaim.insight.WrittenBy
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
@@ -14,6 +15,15 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.util.UUID
+
+/** What [BriefingComposer.compose] did. */
+sealed interface ComposeResult {
+    data class Queued(val id: UUID) : ComposeResult
+    /** This (tenant, routine, period) already has a message: the period is done. */
+    data object AlreadyQueued : ComposeResult
+    /** The scan has no savings figure to speak from: nothing was queued, and the period is not done. */
+    data object NothingToSay : ComposeResult
+}
 
 /**
  * Turns a finished scan into a queued email (spec §3.1): facts from the stored findings,
@@ -41,19 +51,41 @@ class BriefingComposer(
     fun factsFor(tenant: Tenant, job: ScanJob, sample: Boolean): BriefingFacts? =
         inputsFor(tenant, job, sample)?.let(BriefingFactsBuilder::build)
 
-    /** Queues the email; the new message's id, or null when this period already has one (or there is nothing to say from). */
-    fun compose(tenant: Tenant, job: ScanJob, routine: RoutineKind, periodKey: String, recipient: String, sample: Boolean): UUID? {
+    /** Queues the briefing email for [job] under [periodKey]. */
+    fun compose(tenant: Tenant, job: ScanJob, routine: RoutineKind, periodKey: String, recipient: String, sample: Boolean): ComposeResult {
         val to = recipient.trim().lowercase()
-        val inputs = inputsFor(tenant, job, sample) ?: return null
+        val inputs = inputsFor(tenant, job, sample) ?: return ComposeResult.NothingToSay
         val facts = BriefingFactsBuilder.build(inputs)
         val stored = briefings.textFor(tenant, job, facts)
         val email = BriefingEmail.render(facts, stored.text, labels(tenant, inputs, facts, sample), links(tenant, to), props.agentName, to, routine)
-        return messages.enqueue(
-            tenantId = tenant.id, routineKind = routine, periodKey = periodKey, scanJobId = job.id, recipient = to,
-            messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
-            writtenBy = stored.writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample,
+        return result(
+            messages.enqueue(
+                tenantId = tenant.id, routineKind = routine, periodKey = periodKey, scanJobId = job.id, recipient = to,
+                messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
+                writtenBy = stored.writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample,
+            ),
         )
     }
+
+    /**
+     * Queues, once per stale scan (period `paused|<jobId>`), the fixed notice that replaces a weekly
+     * briefing whose latest scan is too old to speak from. The facts are stored for the record; the
+     * body names no figure.
+     */
+    fun composePaused(tenant: Tenant, job: ScanJob, recipient: String): ComposeResult {
+        val to = recipient.trim().lowercase()
+        val facts = factsFor(tenant, job, sample = false) ?: return ComposeResult.NothingToSay
+        val email = BriefingEmail.pausedNotice(tenant.primaryDomain, facts.scanOn, links(tenant, to), props.agentName, to)
+        return result(
+            messages.enqueue(
+                tenantId = tenant.id, routineKind = RoutineKind.WEEKLY_BRIEFING, periodKey = pausedPeriod(job.id), scanJobId = job.id,
+                recipient = to, messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
+                writtenBy = WrittenBy.TEMPLATE, proposalIds = emptyList(), sample = false,
+            ),
+        )
+    }
+
+    private fun result(id: UUID?): ComposeResult = id?.let { ComposeResult.Queued(it) } ?: ComposeResult.AlreadyQueued
 
     private fun inputsFor(tenant: Tenant, job: ScanJob, sample: Boolean): BriefingInputs? {
         val summary = savings.read(tenant, job).summary ?: return null
@@ -101,6 +133,10 @@ class BriefingComposer(
     fun unsubscribeUrl(tenantId: UUID, recipient: String): String =
         props.appBaseUrl.trimEnd('/') + "/agent/unsubscribe?t=" +
             URLEncoder.encode(tokens.issue(tenantId, recipient.trim().lowercase()), StandardCharsets.UTF_8)
+
+    companion object {
+        fun pausedPeriod(jobId: UUID) = "paused|$jobId"
+    }
 
     /** RFC 5322 `Message-ID`, ours: a later reply's `In-Reply-To` names it (spec §3.5). */
     private fun messageId(): String = "<${UUID.randomUUID()}@${props.from.substringAfter('@').ifBlank { "agent.invalid" }}>"

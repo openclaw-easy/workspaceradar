@@ -57,13 +57,22 @@ class RoutineScheduler(
         if (!entitlement.isPaid(tenant)) return false
         val job = jobs.latestFinished(tenant.id) ?: return false
         val period = RoutineClock.periodKey(routine.kind, local, tenant.renewalDate) ?: return false
-        val queued = composer.compose(tenant, job, routine.kind, period, routine.recipient, sample = false) != null
-        // Marked even when the period already had a message: it is done either way.
-        routines.markRun(tenant.id, routine.kind, period, now)
-        return queued
+        val stale = routine.kind == RoutineKind.WEEKLY_BRIEFING && job.startedAt?.isBefore(now.minus(STALE_AFTER)) != false
+        // A stale scan's figures are not this week's news: one notice per stale scan, then silence until a fresh one.
+        val result = if (stale) composer.composePaused(tenant, job, routine.recipient)
+        else composer.compose(tenant, job, routine.kind, period, routine.recipient, sample = false)
+        return when (result) {
+            is ComposeResult.Queued -> { routines.markRun(tenant.id, routine.kind, period, now); true }
+            // The period (or the stale scan) already has its message: done either way.
+            ComposeResult.AlreadyQueued -> { routines.markRun(tenant.id, routine.kind, period, now); false }
+            // Nothing to speak from: left due, so the next sweep tries again.
+            ComposeResult.NothingToSay -> false
+        }
     }
 
     companion object {
+        /** A weekly briefing speaks only from a scan this recent; weekly rescans run every 7 days. */
+        val STALE_AFTER: java.time.Duration = java.time.Duration.ofDays(14)
         val SCHEDULED = listOf(RoutineKind.WEEKLY_BRIEFING, RoutineKind.MONTHLY_SAVINGS_STATEMENT, RoutineKind.RENEWAL_COUNTDOWN)
     }
 }

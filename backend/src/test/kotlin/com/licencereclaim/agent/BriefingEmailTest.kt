@@ -21,6 +21,26 @@ class BriefingEmailTest {
     }
 
     @Test
+    fun `the email says which scan it comes from, right after the headline, outside the model's words`() {
+        val f = BriefingFixtures.priced()
+        val mail = render(f)
+        val line = "From the scan of ${f.scanOn.format(com.licencereclaim.savings.SavingsLabels.longDate)}."
+        assertThat(mail.text.lines().filter { it.isNotBlank() }.take(2)).containsExactly(BriefingTemplate.write(f).headline, line)
+        assertThat(mail.html).contains("</h2><p>$line</p>")
+    }
+
+    @Test
+    fun `the paused notice says how old the scan is and how to restart, with the usual footer`() {
+        val mail = BriefingEmail.pausedNotice("example.test", java.time.LocalDate.of(2026, 10, 5), links, "Radar", "admin@example.test")
+        assertThat(mail.subject).isEqualTo("Weekly rescans are paused for example.test")
+        assertThat(mail.text).contains(
+            "The latest scan of example.test is from 5 October 2026. Weekly rescans pause after 90 days without a visit to the app, " +
+                "or when they are switched off in Settings. Open the app to run a scan, and I'll pick the weekly briefing up from the next one.",
+        ).contains("Stop these emails: https://app.test/unsub/abc").doesNotContain("--")
+        assertThat(mail.headers["List-Unsubscribe"]).isEqualTo("<https://app.test/unsub/abc>")
+    }
+
+    @Test
     fun `each routine names itself in the subject and in why the email came`() {
         fun mail(f: BriefingFacts, r: RoutineKind) = BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), links, "Radar", "admin@example.test", r)
         val changes = mail(BriefingFixtures.priced(), RoutineKind.CHANGES)

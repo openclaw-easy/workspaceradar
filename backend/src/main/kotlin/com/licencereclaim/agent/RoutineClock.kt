@@ -36,6 +36,18 @@ object RoutineClock {
         RoutineKind.CHANGES -> null
     }
 
+    /**
+     * When the next period of [kind] opens after [local] (strictly later), or null for a routine
+     * without a fixed calendar (CHANGES, and the renewal countdown, whose thresholds hang on a date).
+     */
+    fun nextOpens(kind: RoutineKind, local: LocalDateTime): LocalDateTime? = when (kind) {
+        RoutineKind.WEEKLY_BRIEFING -> local.toLocalDate().with(DayOfWeek.MONDAY).atTime(SEND_FROM)
+            .let { if (it.isAfter(local)) it else it.plusWeeks(1) }
+        RoutineKind.MONTHLY_SAVINGS_STATEMENT -> local.toLocalDate().withDayOfMonth(1).atTime(SEND_FROM)
+            .let { if (it.isAfter(local)) it else it.plusMonths(1) }
+        RoutineKind.RENEWAL_COUNTDOWN, RoutineKind.CHANGES -> null
+    }
+
     fun isDue(kind: RoutineKind, local: LocalDateTime, lastPeriod: String?, renewalDate: LocalDate?): Boolean {
         val key = periodKey(kind, local, renewalDate) ?: return false
         if (key == lastPeriod) return false

@@ -78,7 +78,7 @@ class AgentMailRepositoriesTest : PostgresTestBase() {
         routines.set(a.id, RoutineKind.RENEWAL_COUNTDOWN, true, "other@a.test", "other@a.test", now)
         routines.set(b.id, RoutineKind.WEEKLY_BRIEFING, true, "gone@a.test", "gone@a.test", now)
 
-        assertThat(routines.disableAllFor(a.id, "gone@a.test")).isEqualTo(2)
+        assertThat(routines.disableAllFor(a.id, "Gone@A.test")).describedAs("case is ignored").isEqualTo(2)
         assertThat(routines.list(a.id).associate { it.kind to it.enabled })
             .containsEntry(RoutineKind.WEEKLY_BRIEFING, false).containsEntry(RoutineKind.CHANGES, false)
             .containsEntry(RoutineKind.RENEWAL_COUNTDOWN, true)

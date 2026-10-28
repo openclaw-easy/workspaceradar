@@ -30,6 +30,8 @@ data class ProposalContext(
     /** Seats judged DEGRADED on this scan: the scan could not see enough, so nothing is proposed on them. */
     val degradedSeats: Set<UUID>,
     val skuNames: Map<String, String>,
+    /** The scan the rules run for: a "new since last scan" claim belongs to the scan that made it. */
+    val thisScanJobId: UUID,
     val today: LocalDate,
 )
 
@@ -105,7 +107,9 @@ object ProposalRules {
             if (fresh(cand)) out += cand
         }
         // Only a role the previous scan could see was not there ([FindingProducers]): never on a first scan, nor after a blind one.
-        for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.details["newSinceLastScan"] == true }) {
+        // And only on the scan that found it: a finding kept open by a later scan keeps its old flag,
+        // which must not raise the review again once it was done or expired.
+        for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.firstScanJobId == c.thisScanJobId && it.details["newSinceLastScan"] == true }) {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
             if (fresh(cand)) out += cand
         }

@@ -24,6 +24,8 @@ class FakeGoogleWorkspaceClient(
      *  log that could not be read. Defaults to a read log with nobody forwarding. */
     private val forwardingEvents: List<ForwardingEvent>? = emptyList(),
     private val partialDates: Set<LocalDate> = emptySet(),
+    /** False simulates a hygiene report Google has no data for: the hygiene stage records "could not check". */
+    private val hygieneAvailable: Boolean = true,
 ) : GoogleWorkspaceClient {
 
     override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
@@ -54,6 +56,7 @@ class FakeGoogleWorkspaceClient(
         requestedDates += date
         reportDates += date
         if (date !in availableDates) return UsageReport(date, emptyList())
+        if (!hygieneAvailable && parameters == com.licencereclaim.hygiene.HygieneEngine.PARAMETERS) return UsageReport(date, emptyList())
         val rows = usageByDate[date].orEmpty().map { row ->
             UsageReportRow(row.userId, row.parameters.filterKeys { it in parameters })
         }

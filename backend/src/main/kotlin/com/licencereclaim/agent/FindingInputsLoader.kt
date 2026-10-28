@@ -4,6 +4,7 @@ import com.licencereclaim.ai.AiSeatVerdict
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.insight.AtRiskProjector
 import com.licencereclaim.insight.InsightPricing
+import com.licencereclaim.persistence.AiScanRecord
 import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ForwardingRepository
 import com.licencereclaim.persistence.HygieneRepository
@@ -13,6 +14,7 @@ import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.EditionFit
 import com.licencereclaim.savings.EditionFitState
 import com.licencereclaim.scan.DomainLicenceService
 import com.licencereclaim.scan.EditionFitService
@@ -57,7 +59,6 @@ class FindingInputsLoader(
         val forwardingBySeat = if (forwardingFetched) forwardingSeats(tenant, job.id, emailToSeat) else emptyMap()
 
         val aiScan = aiSeats.scan(tenant.id, job.id)
-        val aiFetched = aiScan != null && aiScan.assignmentsFetched && aiScan.activityFetched != false
         val edition = editionFit.assess(tenant, job.id)
         val oversized = edition?.second
             ?.takeIf { it.state == EditionFitState.RECOMMENDED && it.current != null && it.target != null }
@@ -119,13 +120,22 @@ class FindingInputsLoader(
             releasedLicenceValueBySeat = released,
             previousAdminSeatIds = previousAdminSeatIds,
             previousForwardingSeatIds = previousForwardingSeatIds,
-            unavailableKinds = buildSet {
-                if (!hygieneFetched) addAll(FindingKind.HYGIENE_KINDS)
-                if (!forwardingFetched) add(FindingKind.MAIL_FORWARDED_OUTSIDE)
-                if (!aiFetched) add(FindingKind.UNUSED_AI_ADDON)
-                if (edition?.first?.storageFetched != true) add(FindingKind.EDITION_OVERSIZED)
-            },
+            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second),
         )
+    }
+
+    companion object {
+        /**
+         * The kinds this scan could not see (spec §2.1: not seen is not gone). The edition is
+         * unseen when the scan recorded no assessment or could not judge it (storage or Vault
+         * unknown: `NOT_JUDGED`); a judged FITS_CURRENT or NOT_APPLICABLE does resolve.
+         */
+        fun unavailableKinds(hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?): Set<FindingKind> = buildSet {
+            if (!hygieneFetched) addAll(FindingKind.HYGIENE_KINDS)
+            if (!forwardingFetched) add(FindingKind.MAIL_FORWARDED_OUTSIDE)
+            if (aiScan == null || !aiScan.assignmentsFetched || aiScan.activityFetched == false) add(FindingKind.UNUSED_AI_ADDON)
+            if (edition == null || edition.state == EditionFitState.NOT_JUDGED) add(FindingKind.EDITION_OVERSIZED)
+        }
     }
 
     private fun forwardingSeats(tenant: Tenant, jobId: java.util.UUID, emailToSeat: Map<String, java.util.UUID>): Map<java.util.UUID, String> =

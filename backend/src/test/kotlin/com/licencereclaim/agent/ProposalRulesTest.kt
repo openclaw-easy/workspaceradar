@@ -14,6 +14,8 @@ class ProposalRulesTest {
     private val tenant = UUID.randomUUID()
     private val seat = UUID.randomUUID()
     private val t0 = Instant.parse("2026-10-01T00:00:00Z")
+    /** The scan the rules run for in [ctx]. */
+    private val thisScan = UUID.randomUUID()
 
     private fun line(sku: String, minor: Long?, provenance: String?) = mapOf("skuId" to sku, "monthlyMinor" to minor, "provenance" to provenance)
 
@@ -22,7 +24,7 @@ class ProposalRulesTest {
             minor, minor?.let { Currency.EUR }, minor?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, confidence, details, t0, t0, UUID.randomUUID(), UUID.randomUUID(), null, null, state, null, null)
 
     private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), connectedAdminSeat: UUID? = null) =
-        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, LocalDate.of(2026, 10, 28))
+        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, thisScan, LocalDate.of(2026, 10, 28))
 
     @Test
     fun `a high-confidence priced dormant seat gets a release and a suspend proposal`() {
@@ -130,7 +132,7 @@ class ProposalRulesTest {
     @Test
     fun `a seat with a REVIEW of two kinds gets two proposals with different keys`() {
         val s = UUID.randomUUID()
-        val admin = finding(FindingKind.ADMIN_ROLE, seatId = s, minor = null, details = mapOf("newSinceLastScan" to true))
+        val admin = finding(FindingKind.ADMIN_ROLE, seatId = s, minor = null, details = mapOf("newSinceLastScan" to true)).copy(firstScanJobId = thisScan)
         val fwd = finding(FindingKind.MAIL_FORWARDED_OUTSIDE, seatId = s, minor = null, details = mapOf("destinationDomain" to "gmail.com"))
         val out = ProposalRules.propose(ctx(listOf(admin, fwd)))
         assertThat(out).hasSize(2)
@@ -159,7 +161,7 @@ class ProposalRulesTest {
 
     @Test
     fun `REVIEW proposals for 2SV, new admin roles, outside forwarding and departed users`() {
-        val adminNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = mapOf("newSinceLastScan" to true))
+        val adminNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = mapOf("newSinceLastScan" to true)).copy(firstScanJobId = thisScan)
         val adminOld = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = mapOf("newSinceLastScan" to false))
         val no2sv = finding(FindingKind.NO_2SV, seatId = UUID.randomUUID(), minor = null, details = mapOf("enforced" to false))
         val fwd = finding(FindingKind.MAIL_FORWARDED_OUTSIDE, seatId = UUID.randomUUID(), minor = null, details = mapOf("destinationDomain" to "gmail.com"))
@@ -179,8 +181,11 @@ class ProposalRulesTest {
         val notNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = mapOf("newSinceLastScan" to false))
         val unsaid = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = emptyMap())
         assertThat(ProposalRules.propose(ctx(listOf(notNew, unsaid)))).isEmpty()
-        val new = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = mapOf("newSinceLastScan" to true))
+        val new = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = mapOf("newSinceLastScan" to true)).copy(firstScanJobId = thisScan)
         assertThat(ProposalRules.propose(ctx(listOf(notNew, new))).map { it.subjectId }).containsExactly(new.subjectId)
+        // Found new by an earlier scan and kept open since (its seat degraded, or hygiene unread): the flag is stale.
+        val keptOpen = new.copy(firstScanJobId = UUID.randomUUID())
+        assertThat(ProposalRules.propose(ctx(listOf(keptOpen)))).isEmpty()
     }
 
     @Test

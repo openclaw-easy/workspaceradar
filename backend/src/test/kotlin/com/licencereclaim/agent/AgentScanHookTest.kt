@@ -85,6 +85,16 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(facts(tenantId, second).changes.newAdminRoles).isEqualTo(1)
         assertThat(facts(tenantId, second).changes.newOutsideForwarding).isEqualTo(1)
         assertThat(findings.open(tenantId).single { it.kind == FindingKind.ADMIN_ROLE && it.subjectId == admin0 }.details["newSinceLastScan"]).isEqualTo(false)
+
+        // The admin checks it and marks it done. A scan that cannot read the hygiene report keeps the
+        // finding open with its old flag: the role is not new, and the review is not raised again.
+        assertThat(proposals.markDone(tenantId, reviews.single().id, java.time.Instant.now())).isTrue()
+        val blind = scan(tenantId, FixtureDomain.clientWith(admins = setOf("bs-active-0", "bs-active-2"), hygieneReadable = false))
+        val kept = findings.open(tenantId).single { it.kind == FindingKind.ADMIN_ROLE && it.subjectId == admin2 }
+        assertThat(kept.details["newSinceLastScan"]).describedAs("kept open untouched").isEqualTo(true)
+        assertThat(kept.lastScanJobId).isNotEqualTo(blind.id)
+        assertThat(openProposals(tenantId).filter { it.kind == ProposalKind.REVIEW && it.key.endsWith("|ADMIN_ROLE") }).isEmpty()
+        assertThat(facts(tenantId, blind).changes.newAdminRoles).isZero()
     }
 
     @Test

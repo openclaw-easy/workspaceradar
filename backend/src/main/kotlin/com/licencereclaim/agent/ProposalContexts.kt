@@ -53,6 +53,7 @@ class ProposalContexts(
             activeSeats = verdicts.filter { it.state == DormancyState.ACTIVE }.map { it.seatId }.toSet(),
             degradedSeats = verdicts.filter { it.confidence == Confidence.DEGRADED }.map { it.seatId }.toSet(),
             skuNames = results.skuNames(tenant.id, job.id),
+            thisScanJobId = job.id,
             today = today,
         )
     }

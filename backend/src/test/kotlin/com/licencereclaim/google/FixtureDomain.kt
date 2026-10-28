@@ -128,15 +128,18 @@ object FixtureDomain {
      * [forwarding] (fixture seat id to outside domain) turned on in the login audit log within the
      * scan's window. [forwardingReadable] false makes that log unreadable, as a missing grant would.
      */
-    fun clientWith(admins: Set<String> = emptySet(), forwarding: Map<String, String> = emptyMap(), forwardingReadable: Boolean = true): FakeGoogleWorkspaceClient {
+    fun clientWith(
+        admins: Set<String> = emptySet(), forwarding: Map<String, String> = emptyMap(), forwardingReadable: Boolean = true,
+        hygieneReadable: Boolean = true,
+    ): FakeGoogleWorkspaceClient {
         require((admins + forwarding.keys).all { id -> seats.any { it.id == id } }) { "not fixture seats: ${admins + forwarding.keys}" }
         val events = forwarding.map { (id, domain) -> ForwardingEvent("$id@fixture.example", domain, at(0)) }
-        return build(seats, emptySet(), admins, events.takeIf { forwardingReadable })
+        return build(seats, emptySet(), admins, events.takeIf { forwardingReadable }, hygieneReadable)
     }
 
     private fun build(
         domainSeats: List<Seat>, partialDates: Set<LocalDate>,
-        admins: Set<String> = emptySet(), forwardingEvents: List<ForwardingEvent>? = emptyList(),
+        admins: Set<String> = emptySet(), forwardingEvents: List<ForwardingEvent>? = emptyList(), hygieneReadable: Boolean = true,
     ): FakeGoogleWorkspaceClient {
         val users = domainSeats.map {
             GoogleUser(
@@ -176,6 +179,6 @@ object FixtureDomain {
                 UsageReportRow(seat.id, params)
             }
         }
-        return FakeGoogleWorkspaceClient(users, licences, usage, forwardingEvents = forwardingEvents, partialDates = partialDates)
+        return FakeGoogleWorkspaceClient(users, licences, usage, forwardingEvents = forwardingEvents, partialDates = partialDates, hygieneAvailable = hygieneReadable)
     }
 }

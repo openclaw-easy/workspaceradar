@@ -43,8 +43,6 @@ docker save "$IMAGE" | gzip | "${SSH[@]}" 'gunzip | docker load'
 
 echo "==> Copying the compose file and Caddyfile"
 scp "${SSH_OPTS[@]}" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "ubuntu@$LIGHTSAIL_HOST:$DIR/"
-# The sessions directory the app (uid 999, Dockerfile) persists sign-ins to across restarts. Idempotent.
-"${SSH[@]}" "sudo install -d -o 999 -g 999 -m 0700 $DIR/data/sessions"
 
 PREVIOUS="$("${SSH[@]}" "grep -m1 '^APP_IMAGE=' $DIR/.env | cut -d= -f2-" || true)"
 # Tells the search engines that share IndexNow (Bing, Yandex, Naver, Seznam) which public URLs may

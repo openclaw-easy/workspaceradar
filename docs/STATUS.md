@@ -92,8 +92,7 @@ This file is the **current state**. What happened each day, and why, is in
    - one real EUR 5 checkout on the owner's domain (`BILLING_PREVIEW_CUSTOMER_IDS`), then cancel
      and refund;
    - `BILLING_ENABLED=true` on or after 2026-11-15.
-   Known issue (pre-existing): sessions are in memory, so every deploy or restart signs every
-   admin out.
+   Sessions live in Postgres (Spring Session JDBC, V26), so a deploy no longer signs admins out.
 5. **SES**, if the contact form or the digest should go on: verify the domain in SES, give the
    instance a scoped IAM user's keys, then `CONTACT_ENABLED` / `DIGEST_ENABLED`
    (`infra/lightsail/README.md`, "Common tasks").

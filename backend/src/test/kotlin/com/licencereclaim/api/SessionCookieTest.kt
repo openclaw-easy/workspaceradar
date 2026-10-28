@@ -17,15 +17,9 @@ class SessionCookieTest(@Autowired val server: ServerProperties) : PostgresTestB
 
     @Test
     fun `the session cookie is HttpOnly and Secure`() {
+        assertThat(cookie.name).isEqualTo("__Host-SESSION")
         assertThat(cookie.httpOnly).isTrue()
         assertThat(cookie.secure).isTrue()
-    }
-
-    /** Sessions are written to disk on a graceful stop and read back on start, so a deploy keeps
-     *  admins signed in (SessionPersistenceTest runs the mechanism). */
-    @Test
-    fun `sessions persist across a restart`() {
-        assertThat(server.servlet.session.isPersistent).isTrue()
     }
 
     /**

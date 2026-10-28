@@ -165,7 +165,7 @@ class DisconnectTest(
 
         mockMvc.delete("/api/v1/tenant") { this.session = session }.andExpect { status { isOk() } }
 
-        assertThat(session.isInvalid).isTrue()
+        assertThat(storedSessions()).isZero() // ended in the store, not just on the mock
     }
 
     @Test
@@ -177,4 +177,6 @@ class DisconnectTest(
 
         assertThat(tenantScopedTables().associateWith { rowsFor(it, tenantId) }).isEqualTo(before)
     }
+
+    private fun storedSessions(): Int = jdbc.sql("select count(*) from spring_session").query(Int::class.java).single()
 }

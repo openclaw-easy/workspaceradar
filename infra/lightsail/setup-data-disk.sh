@@ -25,8 +25,6 @@ if ! mountpoint -q "$MNT"; then mount "$MNT"; fi
 chown ubuntu:ubuntu "$MNT" && chmod 750 "$MNT"
 install -d -m 0755 "$MNT/docker"
 [[ -e "$MNT/data" ]] || install -d -m 0755 "$MNT/data" "$MNT/data/postgres" "$MNT/data/caddy-data" "$MNT/data/caddy-config"
-# Sessions the app (uid 999) keeps across restarts (docker-compose.yml); deploy.sh also ensures it.
-install -d -o 999 -g 999 -m 0700 "$MNT/data/sessions"
 
 # Swap on the encrypted disk.
 if [[ ! -e "$MNT/swapfile" ]]; then fallocate -l 1G "$MNT/swapfile" && chmod 600 "$MNT/swapfile" && mkswap -q "$MNT/swapfile"; fi

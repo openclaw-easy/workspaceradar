@@ -83,7 +83,7 @@ class SessionApiTest : ApiTestBase() {
 
         mockMvc.post("/api/v1/session/logout") { this.session = session }.andExpect { status { isNoContent() } }
 
-        assertThat(session.isInvalid).isTrue()
+        assertThat(storedSessions()).isZero() // ended in the store, not just on the mock
         assertThat(tenants.find(tenant.id)).isNotNull()
     }
 
@@ -152,7 +152,7 @@ class SessionApiTest : ApiTestBase() {
 
         mockMvc.get("/api/v1/session") { session = old }.andExpect { status { isUnauthorized() } }
 
-        assertThat(old.isInvalid).isTrue()
+        assertThat(storedSessions()).isZero() // ended in the store, not just on the mock
     }
 
     @Test
@@ -186,4 +186,6 @@ class SessionApiTest : ApiTestBase() {
         }
         assertThat(tenants.find(tenant.id)).isNotNull()
     }
+
+    private fun storedSessions(): Int = jdbc.sql("select count(*) from spring_session").query(Int::class.java).single()
 }

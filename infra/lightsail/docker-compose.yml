@@ -73,12 +73,6 @@ services:
       # access key here. Empty while email and AI are off. On ECS the task role replaces these.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      # Where a stopping app writes its sessions and the next one reads them back (application.yml,
-      # server.servlet.session.persistent), so a deploy keeps admins signed in. On the encrypted disk;
-      # the file exists only between a stop and the next start. deploy.sh creates the directory.
-      SERVER_SERVLET_SESSION_STOREDIR: /app/sessions
-    volumes:
-      - { <<: *data-bind, source: ./data/sessions, target: /app/sessions }
     # backend for the database; frontend for Caddy and for outbound calls (Google, AWS).
     networks: [backend, frontend]
     # The app needs ~80 s to stop cleanly: a 20 s web drain, then up to 60 s for running scans to be

@@ -24,10 +24,8 @@ Total: roughly **€15 a month**, domains included.
 **The system disk holds no customer data and no secret.** Lightsail guarantees encryption at rest
 only for attached disks, so everything with data in it is on `workspaceradar-data`:
 - **`/opt/workspaceradar`** (owner `ubuntu`, mode 750):
-  - `data/postgres` (the database);
+  - `data/postgres` (the database, which also holds the signed-in sessions, so a deploy keeps admins signed in);
   - `data/caddy-*` (certificate keys);
-  - `data/sessions` (owner uid 999, mode 700): signed-in sessions, written when the app stops and
-    read back, then deleted, when it starts, so a deploy keeps admins signed in;
   - `.env` (secrets, `chmod 600`);
   - `swapfile` (paged-out memory).
 - **`docker/` and `containerd/`**, Docker's `data-root` and containerd's `root`: images, and every
@@ -218,7 +216,6 @@ matches.
 - zero-downtime deploys.
 
 **Not more than one app container.** That needs code changes first:
-- sessions in a shared store (e.g. Spring Session JDBC), not in memory;
 - a lock on the scheduled sweeps (e.g. ShedLock), so they don't run once per container;
 - rate limits (scans, the contact form) counted in the database, not per container.
 

@@ -1,7 +1,8 @@
 <!--
 Final since 2026-10-05; not legal advice, and not reviewed by a lawyer. The defaults chosen are
-listed in docs/legal/README.md. Product claims (read-only,
-estimates, provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
+listed in docs/legal/README.md. Product claims (reads only today and acts only on your
+approval, estimates, provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
+§1 and §4 revised 2026-10-28 for the agent (step 1: no change to a domain exists in the code); revisit §1 when approved actions ship.
 §2 price wording and the §3 employee-information and works-council duty revised 2026-10-02
 after the pre-launch audit; see docs/legal/README.md.
 §4 fees, §7 and §8 revised for the paid plan (docs/superpowers/specs/2026-10-10-billing-design.md); see docs/legal/README.md.
@@ -9,7 +10,7 @@ after the pre-launch audit; see docs/legal/README.md.
 
 # Terms of Service
 
-**{{PRODUCT_NAME}}** · Last updated: 10 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 28 October 2026
 
 These terms are an agreement between **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}
 ("we"), and the organisation whose Google Workspace domain is connected to {{PRODUCT_NAME}}
@@ -19,10 +20,11 @@ for that organisation. The service is for businesses, not consumers.
 ## 1. What the service does
 
 {{PRODUCT_NAME}} reads your Google Workspace directory, usage reports and licence assignments.
-From them, it identifies licences that appear to be unused and estimates what they cost. It
-**reads and reports only**. It never removes, changes or reassigns a licence, a user or any
-setting in your domain. Any change you make as a result is yours to make in your Google Admin
-console.
+From them, it identifies licences that appear to be unused and estimates what they cost, and its
+agent briefs you by email and proposes what to do. **Today it only reads**: it never removes,
+changes or reassigns a licence, a user or any setting in your domain, and any change you make as a
+result is yours to make in your Google Admin console. When approved actions arrive, nothing will
+change without your approval of that specific change, and every change will be logged.
 
 ## 2. Figures are estimates, not advice
 
@@ -63,7 +65,7 @@ You agree to:
 Finding your number is free: connecting your domain, one full scan every 30 days, the savings
 figure, the seat list and the evidence behind each figure.
 
-**{{PRODUCT_NAME}} Paid** adds scans at any time, weekly rescans with the change email, the
+**{{PRODUCT_NAME}} Paid** adds scans at any time, weekly rescans with the agent's weekly briefing by email, the
 history, the AI seats view and the exports (the seat list and the renewal plan as CSV, the savings
 report as PDF). Per connected domain it costs:
 

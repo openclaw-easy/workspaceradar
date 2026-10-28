@@ -44,11 +44,21 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
 - **Google Limited Use wording.** The privacy policy includes the standard Limited Use sentence
   that apps use to state they follow Google's User Data Policy. Google requires the policy to
   disclose how Google user data is accessed, used, stored and shared, and section 9 covers that.
-- **Features off at launch are not described.** AI summaries (Bedrock) and change emails (SES)
-  are off (`AI_ENABLED`, `DIGEST_ENABLED`), and the passages about them were deleted. Restore
-  them from git history (before 2026-10-05, marked `KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH` and
-  `KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH`) and announce the sub-processor 30 days ahead (DPA §5)
-  before turning either on.
+- **Features off at launch are not described**, with one exception. AI summaries (Bedrock) are
+  off (`AI_ENABLED`) and the passage about them was deleted. Restore it from git history (before
+  2026-10-05, marked `KEEP_IF_AI_SUMMARY_ENABLED_AT_LAUNCH`) and announce the sub-processor 30
+  days ahead (DPA §5) before turning it on. The change emails (`DIGEST_ENABLED`) were deleted
+  from the code on 2026-10-28; their passage (`KEEP_IF_CHANGE_EMAILS_ENABLED_AT_LAUNCH`) stays
+  deleted.
+- **The exception: the agent (step 1, 2026-10-28) is described before it is switched on**
+  (`AGENT_ENABLED=false`). Privacy policy §3 (licensing paragraph), §4 ("The agent's records and
+  emails") and §6 (the SES row), and terms §1 and §4, were written with the code, because the
+  agent reshapes the product and its emails reach people. Each passage says "when the agent is
+  switched on" where that matters, and the read-only claims now say "today the app only reads".
+  Facts from DATA-INVENTORY §2–§4. **Not done:** the DPA (Annex 1's categories and Annex 2's SES
+  use) does not list the agent's records yet; update it, and announce SES as a use of the existing
+  AWS sub-processor if a lawyer considers that a change, before `AGENT_ENABLED=true`. When step 2
+  ships a Google write, privacy §3 and terms §1 change again ("actions you approve").
 
 ## Filled by default on 2026-10-05 (a lawyer should confirm each)
 
@@ -76,6 +86,10 @@ Erlangen. The rest are defaults the owner allowed:
 | Audit costs | each party its own; the Controller pays its auditor |
 | VAT id | section removed from the Impressum (none known); add it back if one is issued |
 | Support response time | two working days |
+| The agent's emails (2026-10-28) | off until an administrator switches a routine on, to their own sign-in address; one sample briefing to the connecting administrator after their first scan, naming nobody, with an unsubscribe link (a legitimate-interest call a lawyer should confirm); unsubscribe switches every routine for that address off |
+| Names in the agent's emails (2026-10-28) | **off by default**; an administrator may switch them on in Settings, recorded with who and when |
+| The agent's records (2026-10-28) | findings kept 12 months after they resolve, decided proposals 12 months after the decision, an email's text 30 days and its record 12 months, rules until deleted; every proposal decided by the customer, none carried out in step 1 |
+| Sessions (2026-10-28) | stored in the database (no longer in memory), still at most 12 hours after sign-in |
 
 ## The contact form (built 2026-10-05, not live)
 
@@ -103,7 +117,7 @@ legal choice, the most conservative consistent text was written. A lawyer must c
    administrator's **sign-in identity** (the sign-in email, held in the session and as the
    connecting administrator in `oauth_credential`) is ours as controller; everything else about
    administrators (their directory and usage data as users of the domain, who declared a price,
-   who receives change emails) is processed for the customer under the DPA. Confirm the split,
+   who receives the agent's emails, who decided one of its proposals) is processed for the customer under the DPA. Confirm the split,
    and the legal basis for the controller part (filled as Art. 6(1)(b) and (f)).
 2. **International transfers (DPA §10).** Says data is stored in Ireland, names the AWS DPA's
    Standard Contractual Clauses and Amazon.com, Inc.'s EU-US Data Privacy Framework

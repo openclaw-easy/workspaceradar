@@ -5,6 +5,60 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-28: the agent, step 1 (built, off)
+
+The owner's direction: WorkspaceRadar becomes an **AI agent for the Google Workspace admin** that
+watches the domain, briefs by email, proposes actions with their euro effect and acts only on
+explicit approval ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md), approved in chat
+section by section). Step 1 was planned in 17 tasks and built on branch `agent-step-1` the same
+day, each task implemented and then reviewed independently. It ships dark: `AGENT_ENABLED=false`.
+
+**What shipped (feature 19 in `FEATURES.md`):**
+- Findings after every finished scan, one pure producer per existing feature, resolved by code
+  (`agent_finding`); proposals from pure rules: release per licence, suspend, review in the Admin
+  console (`agent_proposal`); the admin's rules (`agent_preference`).
+- Routines (weekly briefing Monday 07:00 in the tenant's zone, `CHANGES` after a scheduled rescan,
+  renewal countdown, monthly statement), all off until switched on; one free sample briefing per
+  domain. The briefing is a template that is complete on its own; with `AI_ENABLED`, Bedrock
+  rewrites its headline and lead sentences under `BriefingValidator`, from facts with no names.
+- SES sending with one-click unsubscribe (`agent_message`, `AgentMessageSender`); retention jobs
+  for findings, proposals and message bodies.
+- The app on react-router: Home (the agent's lead, proposal cards, what changed, watch list),
+  Activity (emails and a Proposals tab), the agent's part of Settings, `/p/{id}` deep links, a
+  propose menu on seat rows. The Connect promise and the crawlable copy say what is true today.
+- Sessions in Postgres (Spring Session JDBC), so a deploy signs nobody out.
+- **Deleted:** the change digest (package, `digest_outbox`, tenant columns, History switch,
+  `DIGEST_*`), replaced by `CHANGES`. Migrations V24 (agent core), V25 (contract: digest dropped),
+  V26 (sessions).
+- **No Google write exists:** approving a proposal is refused until step 2.
+
+**Decisions** (owner): no real users yet, so schema changes and data loss are fine and the digest
+was deleted rather than kept beside the agent; full feature decisions delegated, judged on the
+agent's intelligence and user-friendliness. Controller rulings, one line each, in
+[`decisions/2026-10-28-agent-step1-rulings.md`](decisions/2026-10-28-agent-step1-rulings.md) (17,
+among them: figure kinds are not additive, releases priced per licence, the briefing's idle figure
+is the dashboard's, Home never waits on the model, routines off until switched on, landing copy
+honest for step 1).
+
+**Reviews:** 16 task reviews (Task 16's was running when this was written), 27 Important findings,
+all fixed in 14 fix rounds (at most two for one task); minors either folded into those rounds or
+deferred and listed in `STATUS.md` §4.
+
+**Docs (Task 17):** `CLAUDE.md` rewritten around the agent (§1, §2 agent row, Rule 8 in the
+spec's §4.7 wording, the status block); `FEATURES.md` feature 19 (18 was already billing, so the
+agent is 19; nothing renumbered), feature 11 marked deleted; `STATUS.md` §0 and the owner's list
+(§1 item 6); `DATA-INVENTORY.md` with the seven agent and session tables and their retention;
+README "Deploying the agent"; the privacy policy and terms describe the agent's records and
+emails; the guides' hint, the terms description and the Security screen say "today the app only
+reads".
+
+**Next (owner):** the agent's name, SES domain and sender verification plus production access, a
+scoped IAM user, Bedrock zero data retention if AI wording goes on, the `AGENT_*` variables
+(the compose file must pass them through first). Step 2 (approved actions) waits for the first
+completed live scan.
+
+---
+
 ## 2026-10-25: full backend audit, 14 fixes
 
 Seven parallel reviewers read every backend package in full (scan pipeline, savings/insight/report,

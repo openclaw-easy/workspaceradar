@@ -84,13 +84,13 @@ class LegalController(private val operator: OperatorDetails) {
                 "privacy-policy.md",
                 "What WorkspaceRadar reads from Google Workspace (directory, licences and usage reports, never " +
                     "email or file content), what it keeps, for how long, and how to delete it.",
-                updated = LocalDate.of(2026, 10, 16),
+                updated = LocalDate.of(2026, 10, 28),
             ),
             "/terms" to Source(
                 "terms-of-service.md",
-                "The terms for using WorkspaceRadar, the read-only Google Workspace licence audit: the free scan, " +
-                    "the paid plan, and why the savings it shows are estimates, not advice.",
-                updated = LocalDate.of(2026, 10, 10),
+                "The terms for WorkspaceRadar, the Google Workspace licence audit that reads only, today, and acts only on your approval: " +
+                    "the free scan, the paid plan, and why its savings are estimates, not advice.",
+                updated = LocalDate.of(2026, 10, 28),
             ),
             "/support" to Source(
                 "support.md",

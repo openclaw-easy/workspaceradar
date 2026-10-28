@@ -22,17 +22,42 @@
 > Do not go looking for them. This file is the contract; the spec is the technical design;
 > [docs/STATUS.md](docs/STATUS.md) is where to pick up work; [docs/IDEA.md](docs/IDEA.md) is the
 > research record.
+>
+> **Agent step 1 built 2026-10-28, behind `AGENT_ENABLED`; steps 2–4 pending (spec §11).** The
+> product is reshaped around an agent ([agent spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md)):
+> findings, proposals (created, not yet executable), routines, the weekly briefing email (Amazon
+> SES; Bedrock may reword it), Home, Activity and the agent's Settings, and sessions in Postgres.
+> `AGENT_ENABLED=false` by default, so live behaves as before until the owner's list in
+> [docs/STATUS.md](docs/STATUS.md) §1 is done. The change digest email was deleted the same day;
+> the agent's `CHANGES` routine replaces it. Step 2 (approved actions, `AGENT_ACTIONS_ENABLED`),
+> step 3 (email replies) and step 4 (conversation) are not built: **today no code makes a Google
+> write.** Rulings: [docs/decisions/2026-10-28-agent-step1-rulings.md](docs/decisions/2026-10-28-agent-step1-rulings.md).
+>
 > Priority #2 — ranked here purely on **time-to-ship**, not on revenue ceiling.
 
 ---
 
 ## 1. What this is
 
-A self-serve **Google Workspace Marketplace** app that finds genuinely inactive licences and shows the
-admin the **exact euro savings** from removing them.
+A self-serve **Google Workspace Marketplace** app: **an AI agent for the Google Workspace admin.**
+It watches the domain (a scan after connect, then weekly rescans), briefs the admin by email,
+proposes actions with their euro effect, and acts only on the admin's explicit approval of that
+specific change. It started as a reporting tool that finds genuinely inactive licences and shows
+the **exact euro savings** from removing them; that number is still the first thing an admin sees,
+free, and it is still what the agent is built on. Reshaped 2026-10-28
+([agent spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md)); the earlier
+[V1 spec](docs/superpowers/specs/2026-09-21-licence-reclamation-design.md) still describes the
+engines and schema underneath.
 
 - **The differentiator, in one line:** join *actual dormancy signal* (Admin SDK **Reports API activity**,
-  not last-login) to the **SKU cost per seat**. No current competitor does both.
+  not last-login) to the **SKU cost per seat**. No current competitor does both. The agent does not
+  replace this wedge; it is how the wedge reaches the admin every week instead of once.
+- **Code computes, code decides, the model explains.** Every figure, finding and proposal comes
+  from deterministic code (`agent/`); a model (Bedrock, when `AI_ENABLED`) only rewords the
+  briefing's headline and lead sentences, under a validator, and can execute nothing.
+- **What it does today (step 1):** findings and proposals, the weekly briefing and the sample
+  briefing, Home and Activity. Approving a proposal is refused until step 2; no Google write
+  exists in the code.
 - **Buyer:** SMB Google Workspace admin / IT owner who wants a number in the next five minutes.
 - **NOT the buyer:** the enterprise who needs a sales call.
 
@@ -48,6 +73,7 @@ admin the **exact euro savings** from removing them.
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
 | Hosting | **AWS `eu-west-1` (Ireland)**, the same region as Bedrock (decided 2026-09-27). **Live on one Amazon Lightsail instance** (app + Postgres 16 + Caddy via Docker Compose, data on an encrypted attached disk; `infra/lightsail/`) since 2026-10-05, chosen for cost. The ECS Fargate + RDS + ALB CloudFormation stack in `infra/aws/` was deployed and deleted the same day; kept for a future scale-up |
 | AI / LLM | **AWS Bedrock**, Claude Opus 5 (`anthropic.claude-opus-5`) on the `bedrock-mantle` endpoint, in-region in `eu-west-1`; AWS stays the only sub-processor (decided 2026-09-27; see the AI insights spec) |
+| Agent | `agent/` package (findings, proposals, routines, the briefing), spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`; email by **Amazon SES** in `eu-west-1`; off unless `AGENT_ENABLED=true` |
 
 ---
 
@@ -175,8 +201,11 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
 5. **Self-serve only.** No demo booking, no sales call.
 6. **SEO/GEO + Marketplace distribution only.** No social-network distribution.
 7. **No upfront legal spend before the first customer.**
-8. **We read; we do not delete.** The tool reports and recommends. Any action that removes a licence
-   must be the admin's explicit click, and never the default.
+8. **We change nothing without the admin's explicit approval of that specific change, and every
+   change is traceable to the approval and to Google's response.** Removing a licence is never the
+   default and never automatic. *(Rewritten 2026-10-28 for the agent, spec §4.7. It replaces "We
+   read; we do not delete". In step 1 no Google write exists at all, so the copy says "today the
+   app only reads"; step 2 adds the writes, each behind its own approval.)*
 9. **Evidence before claims** — a savings figure shown in a demo must be traceable to the API responses
    that produced it.
 

@@ -1,7 +1,7 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-10 (billing built and deployed dark) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
-(private, branch `master`, the only branch)
+**Last updated:** 2026-10-28 (agent step 1 built, ships dark behind `AGENT_ENABLED`) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+(private, branch `master`; agent step 1 is on `agent-step-1` until it merges)
 
 This file is the **current state**. What happened each day, and why, is in
 [`progress.md`](progress.md). Where an older doc disagrees with this one, this one wins.
@@ -26,14 +26,24 @@ This file is the **current state**. What happened each day, and why, is in
 - **Deploy:** push a `v*` tag, or *Actions → Deploy → Run workflow* on `master`; both deploy to
   Lightsail over SSH. By hand: `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh`.
   Migrations after V13 must be expand-only (`README.md`, "Database migrations and rolling deploys").
+- **Agent step 1: built 2026-10-28, ships dark** (`AGENT_ENABLED=false` by default; off, the app
+  behaves as before). Spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`, plan
+  `docs/superpowers/plans/2026-10-28-agent-step1.md`, feature 19 in [`FEATURES.md`](FEATURES.md),
+  rulings in `docs/decisions/2026-10-28-agent-step1-rulings.md`. Findings, proposals (approve is
+  refused until step 2), routines, the weekly and sample briefing by email (SES), Home, Activity,
+  the agent's Settings, Postgres sessions. **No Google write exists in the code.** Migrations V24
+  (agent core), V25 (contract: the change digest dropped), V26 (Spring Session). Turning it on is
+  the owner's list in §1 item 6 and README "Deploying the agent". Steps 2–4 (actions, email
+  replies, conversation) are not built.
 - **Built and deployed:** the V1 (Batches 1–3), the four growth features (AI seats, history with
   weekly rescans, renewal planner, Security screen), AI insights Phase 1, the savings report PDF,
-  the change digest email, billing currency, the 2026-10-05 money and security features (savings
+  the change digest email (deleted 2026-10-28 with agent step 1; the agent's `CHANGES` routine
+  replaces it), billing currency, the 2026-10-05 money and security features (savings
   banked, paid-but-unassigned seats, mail forwarded outside the domain, edition fit, shared role
   mailboxes), the legal pages, Impressum and contact form, and GA4 analytics (server-side funnel
   events plus a consent banner on the start page). [`FEATURES.md`](FEATURES.md) has what each does.
 - **Switched off on purpose:** AI insights (`AI_ENABLED=false`; the instance has no AWS
-  credentials), the change digest and the contact form (both need SES, not set up). With AI off,
+  credentials), the agent (`AGENT_ENABLED=false`) and the contact form (both need SES, not set up). With AI off,
   the dashboard brief is the template, which is complete on its own.
 - **Billing (Stripe Managed Payments): built, deployed dark.** Spec
   `docs/superpowers/specs/2026-10-10-billing-design.md`, plan `docs/superpowers/plans/2026-10-10-billing.md`.
@@ -93,9 +103,27 @@ This file is the **current state**. What happened each day, and why, is in
      and refund;
    - `BILLING_ENABLED=true` on or after 2026-11-15.
    Sessions live in Postgres (Spring Session JDBC, V26), so a deploy no longer signs admins out.
-5. **SES**, if the contact form or the digest should go on: verify the domain in SES, give the
-   instance a scoped IAM user's keys, then `CONTACT_ENABLED` / `DIGEST_ENABLED`
+5. **SES**, if the contact form or the agent should go on: verify the domain in SES, give the
+   instance a scoped IAM user's keys, then `CONTACT_ENABLED` / `AGENT_ENABLED`
    (`infra/lightsail/README.md`, "Common tasks").
+6. **Turning on the agent (owner; spec §11, step 1).** Nothing here is code:
+   - **The agent's name.** Choose it; it goes in `AGENT_NAME` and is the sender's display name and
+     the signature on every email (the frontend reads it from the server, no rebuild).
+   - **SES:** verify the domain (Easy DKIM, `infra/aws/README.md` "Contact form" step 1) and the
+     sender address (`AGENT_FROM`, e.g. `radar@workspaceradar.com`) in `eu-west-1`, and **request
+     production access**: in the sandbox SES sends only to verified addresses, so no customer's
+     admin would receive a briefing.
+   - **IAM:** one user scoped to `ses:SendEmail` on that identity (and `bedrock-mantle:CreateInference`
+     on `anthropic.claude-opus-5` if AI wording goes on), its keys in `.env` as `AWS_*`.
+   - **Bedrock zero data retention**, if `AI_ENABLED=true` (README, "Deploying AI insights"). The
+     briefing's model input has no names (`BriefingPrivacyTest`); ZDR is a hard precondition for
+     step 4 (conversation), where names reach a prompt.
+   - **The `AGENT_*` variables:** `AGENT_ENABLED`, `AGENT_FROM`, `AGENT_NAME`, `AGENT_LINK_KEY`
+     (via `put-secret.sh`), `APP_BASE_URL` (already set); the compose file must pass them through
+     first (README, "Deploying the agent").
+   - **Legal:** the privacy policy and terms describe the agent's emails and records since
+     2026-10-28; the DPA does not list them yet. A lawyer's review covers them with the rest.
+   - Then step 2 (approved actions) waits for the first completed live scan (§1 item 1).
 
 ## 2. Needs the owner (nothing here is code)
 
@@ -127,7 +155,7 @@ This file is the **current state**. What happened each day, and why, is in
   `writtenBy: AI`; account retention mode `none` accepted for Opus 5; the forced-tool response
   shape (`stop_reason` is `tool_use`, the input parses); credential lookup within the 8 s timeout
   (mainly matters after a move back to ECS; Lightsail uses static keys).
-- **SES** (digest, contact form) has never sent a message.
+- **SES** (the agent's emails, the contact form) has never sent a message.
 - **A completed scan** against real Google (§1 step 1).
 - **Stripe**: no live product, price, portal, webhook or checkout exists yet; the webhook, the
   Checkout round trip and the portal have run only against test doubles (§1 step 4).
@@ -140,6 +168,22 @@ Known and accepted: the History screen's never-used line appears only once a sec
 The deferred AI-insights minors (triaged 2026-09-27) were all closed on 2026-10-10: the missing
 tests added, the tidiness items fixed, migration V19 (an index for the never-used lookup), and
 the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-side is open.
+
+**Agent step 1, known and accepted (2026-10-28)**
+- The `Message-ID` is stored on every `agent_message` but not yet sent as a header; step 3
+  (reply matching) adds it.
+- The monthly savings statement and the renewal countdown reuse the weekly briefing's body; their
+  own bodies are step 2 polish.
+- Routines stay off until the admin switches one on (ruling #16); auto-enabling the weekly
+  briefing on upgrade to Paid is step 2.
+- Names in email default to off. German (`LANGUAGE`) and quiet hours are not built.
+- The "read-only" wording in the FAQ, JSON-LD, meta descriptions, `llms.txt`, the guides and the
+  legal pages says "today the app only reads". **Revisit every such claim when step 2 ships a
+  Google write.**
+- A local dev database migrated before the V26→V25 rename (Task 10) needs a reset
+  (`docker compose down -v` in the repo root, then start again).
+- Background briefing generation (Bedrock) shares the scan executor; a dedicated single thread
+  may be worth it once AI wording is on.
 
 **Behaviour to watch once Bedrock is live, not fix now**
 - AI wording like "no one" or "two-factor" is rejected as a number word, and the brief falls
@@ -198,7 +242,7 @@ reports every seat as dormant** — the spec spends a dedicated guard test on it
 |---|---|
 | `CLAUDE.md` | The product contract and rules. |
 | `docs/IDEA.md` | The original research record. |
-| `docs/superpowers/specs/` | Designs: the V1 (`2026-09-21-licence-reclamation-design.md`), AI insights Phase 1, savings report PDF, change digest email. |
+| `docs/superpowers/specs/` | Designs: the V1 (`2026-09-21-licence-reclamation-design.md`), AI insights Phase 1, savings report PDF, change digest email (deleted), billing, and the agent (`2026-10-28-workspace-agent-design.md`). |
 | `docs/FEATURES.md` | What is built, feature by feature, with the deliberate limits. Code comments cite its feature numbers. |
 | `docs/decisions/` | Rulings from the backend and frontend batches, and the scan-history retention decision. **Read these before changing a guard or a copy string**: several guards look wrong until you read why. |
 | `docs/DATA-INVENTORY.md` | What is stored, where, for how long and why: the factual basis of the privacy policy. |
@@ -212,7 +256,7 @@ reports every seat as dormant** — the spec spends a dedicated guard test on it
 | `infra/lightsail/` | **The live hosting**: compose file, `Caddyfile`, setup and deploy scripts, and the runbook. |
 | `infra/aws/` | The ECS Fargate + RDS CloudFormation, kept for a move back; `bootstrap.yaml` (GitHub OIDC, roles, ECR) is still deployed. |
 | `.github/` | CI (backend, frontend, infrastructure, image), the Deploy workflow (Lightsail over SSH), Dependabot. |
-| `backend/` | Kotlin + Spring Boot, Flyway migrations V1–V19, JaCoCo gate at 0.80 lines. |
+| `backend/` | Kotlin + Spring Boot, Flyway migrations V1–V26, JaCoCo gate at 0.80 lines. |
 | `frontend/` | React + TypeScript + Vite + MUI, Vitest coverage gate at 80 on four metrics. |
 
 ## 7. Environment facts

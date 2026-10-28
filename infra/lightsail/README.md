@@ -124,12 +124,15 @@ Each deploy means about a minute of 502s while the app starts.
   only as a pair) and restarts the app. `BILLING_CHARGES_FROM=…` and `BILLING_ENABLED=…` in its
   environment set those two switches too, so the charges date can be set before any key exists.
   Then `./check-secret-sync.sh`.
-- **Contact form or AI:** a Lightsail instance has no IAM role.
+- **Contact form, the agent or AI:** a Lightsail instance has no IAM role.
   1. Create an IAM user limited to `ses:SendEmail` on the verified domain (plus the forwarding
      address while SES is in the sandbox), or the Bedrock action for AI.
   2. Put its keys in `.env` as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`. The compose file
      passes them through.
   3. Then set `CONTACT_ENABLED=true` and `CONTACT_FORWARD_TO`, and run `docker compose up -d app`.
+     For the agent, follow `README.md`, "Deploying the agent": the compose file does not pass
+     `AGENT_*` (or `AI_ENABLED`) through yet, and `AGENT_LINK_KEY` goes into Secrets Manager with
+     `put-secret.sh` before `.env`.
   4. Verify the domain in SES first (`infra/aws/README.md`, "Contact form", step 1).
 
   **Not set up yet.**

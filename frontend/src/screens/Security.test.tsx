@@ -90,6 +90,16 @@ describe("Security", () => {
     vi.unstubAllGlobals();
   });
 
+  it("makes the same promise as Connect: reads today, changes only on approval, logs every change", async () => {
+    await renderWith(jsonResponse(200, view()));
+    expect(
+      screen.getByText(
+        "Today the app only reads. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged.",
+      ),
+    ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/read-only/i);
+  });
+
   it("states each fact as yes out of known, with the unknown count beside it", async () => {
     await renderWith(jsonResponse(200, view()));
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/hygiene");

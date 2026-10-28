@@ -8,11 +8,13 @@ Hosting, backup, log and cookie facts re-checked 2026-10-05 against infra/lights
 DATA-INVENTORY §2.1 (live since 2026-10-05). Raw-response, log, final-snapshot
 and controller-role text revised 2026-10-02 after the pre-launch audit; see docs/legal/README.md.
 Billing (Link, Stripe's checkout service, as merchant of record, the subscription record, the billing funnel events) added for the paid plan; facts from DATA-INVENTORY §2-§4.
+The agent (step 1, 2026-10-28): §3's licensing paragraph, §4's agent paragraph and the SES row in §6, from
+DATA-INVENTORY §2-§4 (agent_* tables, spring_session*). Described ahead of switching it on; see docs/legal/README.md.
 -->
 
 # Privacy Policy
 
-**{{PRODUCT_NAME}}** · Last updated: 16 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 28 October 2026
 
 This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
 domain, what we keep, for how long, and who sees it.
@@ -32,7 +34,8 @@ domain, what we keep, for how long, and who sees it.
   is the controller and we process it on your organisation's behalf**, under our [Data Processing
   Agreement](/dpa). Administrators are people in your domain too, so this includes their own
   directory details and usage, and any record the app keeps for your organisation about an
-  administrator's actions in it (who entered a price).
+  administrator's actions in it (who entered a price, who decided one of the agent's proposals,
+  who switched one of its emails on).
 
 ## 3. What we read from Google
 
@@ -52,9 +55,11 @@ any other content. We never read a password, only Google's label about it (for e
 "strong").
 
 **About "View and manage Google Workspace licenses".** Google offers only one licensing
-permission, and it is described as read and write. The app only ever reads. It never changes a
-licence, a user or any setting in your domain. Our own build process fails if any part of our
-code makes a changing request to Google.
+permission, and it is described as read and write. Today the app only reads: it never changes a
+licence, a user or any setting in your domain, and our own build process fails if any part of our
+code makes a changing request to Google. When approved actions arrive, nothing will change without
+your approval of that specific change, and every change will be logged; we will update this
+policy and show it in the app before then.
 
 ## 4. What we keep, and why
 
@@ -73,6 +78,24 @@ code makes a changing request to Google.
 | If your domain has started a paid plan (from the moment a checkout is opened): the Stripe customer and subscription ids, the subscription's status, size, billing interval, renewal date and whether it is set to end, keyed by your Google customer id. No name, email address or card details: Stripe collects those itself | To know what you paid for, and to make sure a subscription ends when you disconnect | While the subscription runs, and until 30 days after it has ended if your domain is no longer connected; then deleted automatically. It is kept after you disconnect, so that a subscription still running is ended and never charged again |
 | Database backups, containing all of the above | To recover from a failure | **7 days**, after which they are overwritten (section 5) |
 | Technical logs: internal record ids, error codes, error types and, for some errors, an error message and the code location where it happened. We do not write email addresses or anyone's data to them on purpose. A failed scan is logged with only the error type and where it happened, and our database is set not to include data values in its error messages | To run and fix the service | **30 days** |
+
+**The agent's records and emails.** When the agent is switched on, after each scan it keeps
+*findings*: situations it noticed, such as a licence nobody has used, a person without 2-step
+verification or mail forwarded outside your domain, each tied to the person's account record in
+the scan, with its cost where it has one. It keeps *proposals*: what it suggests doing about a
+finding, such as releasing one licence. **Every proposal is decided by you**; the app records who
+decided it, when, and any reason you typed, and today it carries out none of them. It keeps the
+rules you give it (for example "never propose anything for this person") with who added them.
+Its emails, the *weekly briefing* and the other routines, go only to the administrator who switches
+one on, at their sign-in address, and stop with the unsubscribe link in every email; the one
+exception is a single sample briefing sent to the connecting administrator after their first
+scan, which names nobody. **Names in email are off unless you switch them on** in Settings: with
+them off, emails describe seats without anyone's email address. We keep each email (its recipient,
+text and delivery record) so you can see it under Activity: the text for 30 days, the record for
+12 months. Findings are kept 12 months after they are resolved, decided proposals 12 months after
+the decision, the rest until you disconnect. The emails are sent through Amazon SES in Ireland.
+The sign-in session that keeps you signed in is stored in our database, and ends at the latest 12
+hours after you signed in (section 7).
 
 **Weekly rescans.** Weekly rescans are on by default. The app rescans your domain once a
 week so it can show what changed. You can turn it off on the History screen, and then no request
@@ -115,7 +138,7 @@ taken.
 | Provider | What for | Where |
 |---|---|---|
 | Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting the app, its database, backups and logs | EU, Ireland (AWS region `eu-west-1`) |
-| Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message; and, when the agent is on, delivering its emails: the recipient's address and the email itself | EU, Ireland (eu-west-1) |
 | Google Ireland Limited (Google Workspace, under Google's Cloud Data Processing Addendum) | Our mailbox, where contact-form messages and emails to us arrive and from which we reply | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps from our server, with no personal data; and, only if you accept the cookie banner on the start page, measuring how visitors use that page (see "Visit statistics" below) | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Link, Stripe's checkout service, as merchant of record under Stripe's Managed Payments (named at checkout and on your receipt) | Selling and billing {{PRODUCT_NAME}} Paid. Stripe collects your payment details and billing email itself; we never see them. We send Stripe only your Google customer id and your domain name | The EU and Stripe's data centres outside it. Transfers outside the EU are covered by the safeguards described in Stripe's privacy policy |

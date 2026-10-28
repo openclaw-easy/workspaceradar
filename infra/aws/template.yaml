@@ -433,7 +433,7 @@ Resources:
       MetricTransformations:
         - { MetricNamespace: LicenceReclamation, MetricName: AppErrorLogLines, MetricValue: "1", DefaultValue: 0 }
 
-  # Failed scans, failed digests and failed sweeps log at ERROR without ever returning a 5xx.
+  # Failed scans, failed agent sweeps and other failed sweeps log at ERROR without ever returning a 5xx.
   # No all-clear here: most of these are one-off lines, so an OK email five minutes later would
   # double every notice without saying anything the log does not.
   AppErrorLogAlarm:

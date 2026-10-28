@@ -6,8 +6,12 @@ called "Licence Reclamation" until 2026-10-04, then "WorkspaceCost" for a day; t
 packages keep the old name.
 
 A self-serve Google Workspace Marketplace app that finds genuinely inactive licences and shows
-the admin the exact euro savings from removing them. See `CLAUDE.md` for the product contract
-and `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` for the technical design.
+the admin the exact euro savings from removing them. Since 2026-10-28 it is being reshaped into
+an AI agent for the Workspace admin that watches the domain, briefs by email, proposes actions
+with their euro effect and acts only on explicit approval; step 1 is built and off by default
+("Deploying the agent" below). See `CLAUDE.md` for the product contract,
+`docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` for the technical design and
+`docs/superpowers/specs/2026-10-28-workspace-agent-design.md` for the agent.
 
 This file is release-readiness documentation: how to actually run the thing, and what is
 honestly not done yet. `docs/STATUS.md` is where current work is picked up.
@@ -52,14 +56,15 @@ instance used for `bootRun` above; both can run at once since Testcontainers pic
 
 ### Scheduled work
 
-Four schedulers run inside the app on a fixed delay; none needs configuring for local use:
+Five schedulers run inside the app on a fixed delay; none needs configuring for local use:
 
 | Sweep | Interval | What it does |
 |---|---|---|
 | `StaleJobReaper` | 5 min | Marks scans stuck in flight for 30 min as `FAILED` (`SCAN_ABANDONED`) |
-| `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days. Deletes scans older than 12 months, except each tenant's two latest COMPLETE scans, its newest scan and any in flight. Deletes `seat` rows no kept scan refers to and not seen for 12 months. Disconnects (revoke, then delete) any tenant no admin has opened for 12 months. Deletes AI brief attempts older than 2 days. The first sweep runs 15 min after start. See `docs/decisions/2026-09-27-scan-history-retention.md` |
+| `RetentionScheduler` | daily | Deletes `scan_evidence` older than 30 days. Deletes scans older than 12 months, except each tenant's two latest COMPLETE scans, its newest scan and any in flight. Deletes `seat` rows no kept scan refers to and not seen for 12 months. Disconnects (revoke, then delete) any tenant no admin has opened for 12 months. Deletes AI brief attempts older than 2 days. The agent's records: blanks the body of an `agent_message` after 30 days and deletes the row after 365; deletes findings resolved, and proposals decided, more than 365 days ago. The first sweep runs 15 min after start. See `docs/decisions/2026-09-27-scan-history-retention.md` |
 | `MonitoringScheduler` | hourly (`monitoring.sweep-interval-ms`) | Rescans each connected tenant whose last scan is older than `monitoring.interval` (default `P7D`), unless they switched it off, a scan is in flight, or no admin has opened the app for `monitoring.idle-pause` (default `P90D`; `GET /api/v1/session` records each visit). It uses the stored refresh token, so it calls Google without anyone clicking. |
-| `DigestSender` | 5 min | Sends queued change emails and prunes old ones. Does nothing unless `DIGEST_ENABLED=true`. |
+| `AgentMessageSender` | 5 min | Sends the agent's queued emails through SES (at least once, up to 8 attempts with back-off, given up after 7 days; a routine switched off or unsubscribed since is not sent). Does nothing unless `AGENT_ENABLED=true`. |
+| `RoutineScheduler` | 15 min (`agent.sweep-interval-ms`) | Queues each due routine email: the weekly briefing (Monday 07:00 in the tenant's zone), the monthly statement and the renewal countdown. `CHANGES` and the sample briefing are queued after a scan instead (`AgentScanHook`). Does nothing unless `AGENT_ENABLED=true`. |
 
 Scans run on a pool of 4 threads (`AsyncConfig`); scheduled rescans have their own single thread.
 On shutdown, scans still running after `scan.shutdown-grace` (default `PT60S`) are marked
@@ -86,10 +91,13 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `LR_RETIRED_TOKEN_KEYS` | *(empty)* | Keys that tokens may still be encrypted under after a rotation, as `id:base64`, comma-separated. A token under a key listed nowhere cannot be read, and that tenant must reconnect. |
 | `AI_ENABLED` | `false` | With AI on, `AWS_REGION` must be `eu-west-1` — the app refuses to start otherwise. Credentials come from the standard AWS chain: an access key in `.env` on Lightsail, the task role on ECS. |
 | `AI_MODEL` | `anthropic.claude-opus-5` | The Bedrock model id used for the AI-written brief. |
-| `DIGEST_ENABLED` | `false` | Change emails. Off: nothing is queued, no SES client exists, and the History switch is hidden. On: `AWS_REGION` must be `eu-west-1` and the three below must be set, or the app refuses to start. |
-| `DIGEST_FROM` | *(empty)* | The sender, e.g. `changes@<product domain>`. Must be a verified SES identity in `eu-west-1`. |
-| `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the email, and where Stripe sends the payer back (Checkout success and cancel, and the billing portal return). |
-| `DIGEST_UNSUBSCRIBE_KEY` | *(empty)* | Base64 HMAC key that signs unsubscribe links. Rotating it breaks the links in emails already sent. |
+| `AGENT_ENABLED` | `false` | The agent ([spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md) §9). Off: no finding is produced, nothing is scheduled, queued or sent, no SES client exists for it, and the agent's API answers 404 and its screens are hidden. On: `AWS_REGION` must be `eu-west-1`, and `AGENT_FROM`, an `https` `APP_BASE_URL`, `AGENT_LINK_KEY` and `AGENT_NAME` must be set, or the app refuses to start (`AgentProperties`). |
+| `AGENT_ACTIONS_ENABLED` | `false` | Step 2 (approved actions, not built). Requires `AGENT_ENABLED=true`. Today it only tells the UI whether Approve is offered; approving is refused while it is off. |
+| `AGENT_FROM` | *(empty)* | The sender, e.g. `radar@<product domain>`. Must be a verified SES identity in `eu-west-1`. |
+| `AGENT_NAME` | *(empty)* | The agent's name: the sender's display name and the signature on every email and in the app. The owner chooses it. |
+| `AGENT_LINK_KEY` | *(empty)* | Base64 HMAC key, at least 32 bytes, that signs unsubscribe links (and, from step 3, approval links). Rotating it breaks the links in emails already sent. A secret: put it in Secrets Manager with `put-secret.sh`. |
+| `AGENT_SWEEP_INTERVAL_MS` | `900000` | How often `RoutineScheduler` looks for due routines. |
+| `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the agent's emails, and where Stripe sends the payer back (Checkout success and cancel, and the billing portal return). |
 | `CONTACT_ENABLED` | `false` | The contact form at `/contact`. Off: the page renders, but a message is refused as unavailable. On: `AWS_REGION` must be `eu-west-1` and the two below must be set, or the app refuses to start. Not switched on live yet (needs SES). |
 | `CONTACT_FROM` | *(empty)* | The sender. Must be a verified SES identity in `eu-west-1`. |
 | `CONTACT_FORWARD_TO` | *(empty)* | The operator's mailbox the messages are forwarded to. Never stored, never committed. |
@@ -124,7 +132,8 @@ an environment variable in Spring's relaxed form, dots to underscores and dashes
   attribute), which assumes HTTPS in front of the app.
 - A session is created only by a successful OAuth callback; `/api` requests never create one.
   It expires 12 hours after sign-in regardless of activity (`MAX_SESSION_AGE` in
-  `api/SessionSupport.kt`).
+  `api/SessionSupport.kt`). Sessions live in Postgres (Spring Session JDBC, `V26__spring_session.sql`),
+  so a deploy or restart signs nobody out; Spring Session deletes expired rows itself.
 - The OAuth flow uses PKCE (S256). A failed callback redirects to `/?connect_error=<code>`,
   which the Connect screen explains. A grant we refuse, and a grant replaced by another admin of
   the same domain, is revoked at Google.
@@ -182,6 +191,41 @@ refuses to start on a changed checksum.
    `curl -X PUT https://bedrock-mantle.eu-west-1.api.aws/v1/data_retention -H "x-api-key: $BEDROCK_API_KEY" -H "Content-Type: application/json" -d '{"mode":"none"}'`.
 3. Set `AI_ENABLED=true`.
 
+### Deploying the agent
+
+Agent step 1 ([spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md) §11) ships dark.
+Off, the app behaves as it did before the agent. To switch it on (*owner* steps are never done by
+Claude):
+
+1. *Owner:* choose the agent's name.
+2. *Owner:* SES in `eu-west-1`: verify the domain (Easy DKIM; `infra/aws/README.md`, "Contact
+   form", step 1) and the sender address, and request **production access**. In the sandbox SES
+   sends only to verified addresses, so a customer's admin would never receive a briefing.
+3. *Owner:* an IAM user limited to `ses:SendEmail` on that identity, plus
+   `bedrock-mantle:CreateInference` on `anthropic.claude-opus-5` if the briefing's wording should
+   come from Bedrock. On Lightsail its keys go in `.env` as `AWS_ACCESS_KEY_ID` /
+   `AWS_SECRET_ACCESS_KEY` (the compose file passes them through); on ECS, the task role.
+4. The link key, into Secrets Manager first and never printed:
+   `head -c 32 /dev/urandom | base64 | ./infra/lightsail/put-secret.sh AGENT_LINK_KEY`, then into
+   the instance's `.env`. There is no sync script for it yet, and `check-secret-sync.sh` does not
+   compare it yet (add it to that script's `KEYS` in the same change).
+5. The compose file (`infra/lightsail/docker-compose.yml`) does **not** pass the agent's settings
+   through yet. Add them in the change that turns it on, defaulting off:
+   `AGENT_ENABLED: ${AGENT_ENABLED:-false}`, `AGENT_FROM: radar@${DOMAIN_NAME}` (or the chosen
+   sender), `AGENT_NAME`, `AGENT_LINK_KEY`, and `AI_ENABLED: ${AI_ENABLED:-false}` if the wording
+   should come from Bedrock. `APP_BASE_URL` and `AWS_REGION=eu-west-1` are already set there.
+   On ECS, the same names in `template.yaml` (`infra/aws/README.md`, "Turning on AI insights or the
+   agent later"); the hosting parity test keeps the two in step.
+6. Optional: `AI_ENABLED=true` after "Deploying AI insights" (zero data retention first). Without
+   it the briefing is the template, which is complete on its own; the model never receives a
+   name or an email address (`BriefingPrivacyTest`).
+7. Set `AGENT_ENABLED=true` and restart the app. Startup refuses an incomplete set.
+8. Check on the owner's domain: run a scan, confirm the sample briefing arrives at the connecting
+   admin's address with a working unsubscribe link, then switch the weekly briefing on in
+   Settings and confirm Home shows the same figure as the email.
+
+`AGENT_ACTIONS_ENABLED` stays `false`: step 2 (the Google writes) is not built.
+
 ### Deploying billing
 
 Billing ([spec](docs/superpowers/specs/2026-10-10-billing-design.md)) ships dark. It is switched on
@@ -214,7 +258,7 @@ npm install    # if node_modules isn't already present
 npm run dev    # dev server on :5173
 ```
 
-`vite.config.ts` proxies `/api`, `/oauth2`, `/digest`, the legal pages (`/privacy`, `/terms`,
+`vite.config.ts` proxies `/api`, `/oauth2`, `/agent` (the email unsubscribe pages), the legal pages (`/privacy`, `/terms`,
 `/support`, `/dpa`, `/impressum`) and `/contact` to `http://localhost:8080` in dev — that's what
 lets the dev server talk to a locally running backend without a CORS story; it has no effect on
 a production build.

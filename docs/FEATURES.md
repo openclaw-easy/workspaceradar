@@ -19,7 +19,7 @@ while executing Batches 2 and 3 are kept in [`decisions/`](decisions/).
 | 1 | The euro figure, computed end to end from fixtures | Tasks 1–8 |
 | 2 | Real Google data, persisted, behind a REST API | Tasks 9–18 |
 | 3 | The admin-facing React app | Tasks 19–27 |
-| 4 | Growth features, added after the V1 | Features 1–17 |
+| 4 | Growth features, added after the V1 | Features 1–19 (19 is the agent, which reshapes the product) |
 
 ---
 
@@ -121,16 +121,18 @@ price) at more of the Workspace bill.
 | 5 | Per-user edition downgrade | Not building | Business editions cannot be mixed in one organisation |
 | 6 | Recovering "shadow AI" purchases | Not building | Not company spend: employees pay with their own card |
 | 7 | Gmail/Drive content features | Not building | Restricted scopes (annual CASA cost), and GAT's home ground |
-| 8 | Automated licence removal / offboarding | Not building | Needs write scopes and breaks Rule 8 |
+| 8 | Automated licence removal / offboarding | Not building | Needs write scopes and breaks Rule 8. *Automatic* removal stays out; removal on the admin's explicit approval is the agent's step 2 (feature 19) |
 | 9 | Other SaaS platforms | Not building | A different company; dilutes the Marketplace position |
 | 10 | Savings report (PDF) | Built 2026-09-28 | The figure, its qualifiers and the named dormant seats, for the approver who never logs in ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md)) |
-| 11 | Change digest email | Built 2026-09-28, **off at launch** | Opt-in email when a weekly rescan finds newly dormant seats or released licences; counts only, no names ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)) |
+| 11 | Change digest email | Built 2026-09-28, **off at launch**; **deleted 2026-10-28**, replaced by the agent's `CHANGES` routine (feature 19) | Opt-in email when a weekly rescan finds newly dormant seats or released licences; counts only, no names ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)) |
 | 12 | Savings banked | Built 2026-10-05 | Released licences as money saved, qualified by plan |
 | 13 | Paid but unassigned seats | Built 2026-10-05 | Seats on the invoice that no one is assigned |
 | 14 | Mail forwarded outside the domain | Built 2026-10-05 | Who forwards mail to which outside domain |
 | 15 | Wrong plan for the whole domain | Built 2026-10-05 | Is the domain on a bigger Business edition than it needs |
 | 16 | Shared mailboxes on paid seats | Built 2026-10-05 | Role addresses on a paid seat that a free Group or alias would serve |
 | 17 | AI insights, Phase 1 | Built 2026-09-28; **the AI wording is off at launch** | Per-seat "why", at-risk and never-used seats, and the dashboard action brief ([spec](superpowers/specs/2026-09-27-ai-insights-phase1-design.md)) |
+| 18 | Billing (WorkspaceRadar Paid) | Built 2026-10-10, dark | The number stays free; the paid plan unlocks scans any time, rescans, history, AI seats and exports ([spec](superpowers/specs/2026-10-10-billing-design.md)) |
+| 19 | The agent, step 1 | Built 2026-10-28, **off** (`AGENT_ENABLED=false`) | Findings, proposals, routines and the weekly briefing email; Home, Activity and the agent's Settings; nothing executes yet ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md)) |
 
 ### 1. AI seat utilisation
 
@@ -223,11 +225,17 @@ case on its own: the figure with its qualifiers, the named dormant seats, and th
 features 12, 13, 15 and 16. Nothing in it may overstate what can be saved once detached from the
 UI (Risk 1, Rules 3 and 9).
 
-### 11. Change digest email — off at launch
+### 11. Change digest email — off at launch; deleted 2026-10-28
 
 Opt-in email when a weekly rescan finds newly dormant seats or released licences: counts only,
 no names, one-click unsubscribe. Off (`DIGEST_ENABLED=false`) until an SES sender domain is
 verified; it has never run live, and the legal pages do not mention it while it is off.
+
+**Deleted 2026-10-28** with agent step 1 (feature 19): the package, `digest_outbox`, the two
+tenant columns (contract migration V25), the controller, the History switch and the
+`DIGEST_*` settings. The agent's `CHANGES` routine sends the same kind of email, with the
+digest's trigger conditions plus "a finding was created or resolved by this scan". Ruling:
+[decisions/2026-10-28-agent-step1-rulings.md](decisions/2026-10-28-agent-step1-rulings.md) #2.
 
 ### 12. Savings banked
 
@@ -298,6 +306,54 @@ and opens the Stripe portal; locked features show one short card with Upgrade; t
 402 as the backstop. Disconnecting ends the subscription with the period paid. Webhooks are signed,
 idempotent and re-fetch the subscription. Off until `BILLING_ENABLED=true` and
 `BILLING_CHARGES_FROM` (spec `superpowers/specs/2026-10-10-billing-design.md`).
+
+### 19. The agent, step 1 — built, off
+
+The product becomes an agent for the Workspace admin: it watches the domain, briefs by email,
+proposes actions with their euro effect, and acts only on explicit approval (step 2). Step 1
+builds everything except the acting ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md)
+§11; rulings in [decisions/2026-10-28-agent-step1-rulings.md](decisions/2026-10-28-agent-step1-rulings.md)).
+
+- **Delivers:**
+  - *Findings* (`agent_finding`): after every finished scan, one pure producer per existing
+    feature turns stored results into findings (dormant and suspended-still-licensed seats,
+    never-used licences, at-risk before renewal, unused AI add-ons, unassigned seats, shared
+    mailboxes on paid seats, an oversized edition, outside forwarding, 2SV gaps, admin roles,
+    third-party apps, new users, users gone), each with its figure and provenance where it has
+    one. Resolved by code when a later scan no longer shows them; the admin can snooze or ignore.
+  - *Proposals* (`agent_proposal`, `ProposalRules`): release a licence (one per licence, priced
+    per licence), suspend a user, and `REVIEW` with an Admin console link and "I did this". Only
+    `HIGH`-confidence, priced, non-admin seats; 14-day expiry; a declined proposal is not
+    re-proposed for 90 days; "never" teaches an ignore rule. **Approve is refused** until step 2.
+  - *Routines* (`agent_routine`): the weekly briefing (Monday 07:00 in the tenant's zone),
+    `CHANGES` after a scheduled rescan, the renewal countdown (90/30/7 days) and a monthly
+    statement. All **off until the admin switches one on** (paid); one free *sample briefing* goes
+    to the connecting admin after their first own scan, once per tenant, naming nobody.
+  - *The briefing*: four parts (the number, what changed, what I propose, watch list) from
+    `BriefingFacts`, written by a template that is complete on its own; with `AI_ENABLED`, Bedrock
+    rewrites the headline and lead sentences under `BriefingValidator`, from facts with no names
+    in them. Every email says which scan it is from; a stale scan sends one "rescans are paused"
+    notice instead.
+  - *Sending* (`agent_message`, `AgentMessageSender`): Amazon SES in `eu-west-1`, at least once,
+    with `List-Unsubscribe` one-click; unsubscribe turns every routine off for that address.
+  - *The app*: react-router; **Home** (the agent's lead with the figure, proposal cards, what
+    changed, watch list), **Activity** (every email sent, with its text; a Proposals tab, open and
+    decided), the agent's part of **Settings** (routines, names in email, time zone, the
+    preference list), `/p/{id}` deep links from email, a *propose* menu on seat rows.
+  - *Sessions in Postgres* (Spring Session JDBC, V26): a deploy no longer signs admins out.
+- **Deliberate limits:**
+  - **No execution yet.** No Google write exists in the code; approving is refused
+    (`ACTIONS_UNAVAILABLE`) until step 2 (`AGENT_ACTIONS_ENABLED`). No reply-by-email (step 3),
+    no signed approval links (step 3), no conversation (step 4).
+  - **Names in email are off by default.** Emails carry counts, figures and anonymous seat
+    descriptions; every button opens the app. The admin may switch names on in Settings
+    (recorded with who and when); the sample briefing never names anyone either way.
+  - **English only**; no `LANGUAGE` preference yet.
+  - **No quiet hours** yet.
+  - **The monthly statement and the renewal countdown use the weekly briefing's template**; their
+    own bodies (banked savings with the PDF, the renewal planner's list) are step 2 polish.
+  - The `Message-ID` is stored on every message but not yet sent as a header (step 3, for reply
+    matching).
 
 ---
 

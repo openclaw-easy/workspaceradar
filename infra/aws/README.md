@@ -285,7 +285,7 @@ aws --profile P --region eu-west-1 rds delete-db-snapshot --db-snapshot-identifi
 
 ## Deliberate limits
 
-- **One task.** The scheduled sweeps (monitoring, retention, the stale-job reaper and the digest)
+- **One task.** The scheduled sweeps (monitoring, retention, the stale-job reaper, and the agent's routine and send sweeps)
   have no cross-instance lock. Two tasks would mostly be safe, but that is untested. `DesiredCount`
   stays at 1 until ShedLock or similar is added. A deploy briefly runs two tasks; that is fine.
 - **Single-AZ database.** A zone outage means downtime, not data loss (backups and a final snapshot).
@@ -326,13 +326,15 @@ by email via SES and stores nothing. It is **off** until `ContactForwardTo` is s
 The mailbox is a privacy-policy matter as well as a setting: see `docs/legal/README.md`, "The contact
 form".
 
-## Turning on AI insights or change emails later
+## Turning on AI insights or the agent later
 
-Both are off (`AI_ENABLED`, `DIGEST_ENABLED`). The task role is empty until then. To turn them on,
+Both are off (`AI_ENABLED`, `AGENT_ENABLED`). The task role is empty until then. To turn them on,
 add to `TaskRole` in `template.yaml`:
 - **AI:** `bedrock-mantle:CreateInference` on `anthropic.claude-opus-5` in `eu-west-1`, then the
   zero-retention call and `AI_ENABLED=true` in the container's `Environment`, as the main README's
   "Deploying AI insights" says.
-- **Emails:** `ses:SendEmail` on the verified sender identity. Then set `DIGEST_ENABLED`,
-  `DIGEST_FROM`, `APP_BASE_URL=https://<domain>` and `DIGEST_UNSUBSCRIBE_KEY`. Put the last one in
-  the app secret, not the environment.
+- **The agent's emails:** `ses:SendEmail` on the verified sender identity (SES out of the sandbox,
+  or customers' admins receive nothing). Then set `AGENT_ENABLED`, `AGENT_FROM`, `AGENT_NAME` and
+  `AGENT_LINK_KEY` (`APP_BASE_URL=https://<domain>` is already in the container's `Environment`).
+  Put the link key in the app secret, not the environment. Keep `AGENT_ACTIONS_ENABLED` false: step 2
+  is not built. The main README's "Deploying the agent" has the full order.

@@ -16,7 +16,7 @@ npm run build               # tsc -b && vite build -> dist/
 
 ## Dev proxy
 
-In `npm run dev`, `vite.config.ts` proxies `/api`, `/oauth2`, `/digest`, the legal pages
+In `npm run dev`, `vite.config.ts` proxies `/api`, `/oauth2`, `/agent` (the email unsubscribe pages), the legal pages
 (`/privacy`, `/terms`, `/support`, `/dpa`, `/impressum`) and `/contact` to the backend on
 `http://localhost:8080`, so start that first (`./gradlew bootRun` in `backend/`). The proxy is
 dev-only; it has no effect on a production build.

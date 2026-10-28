@@ -8,7 +8,9 @@
  * own answer.** A person Google did not report on, or a value we don't recognise, is shown as
  * "Unknown" and counted as unknown -- never as compliant, and never as a problem.
  *
- * Rule 8: read-only. The only control filters the list.
+ * Rule 8: we change nothing without the admin's explicit approval of that specific change. This
+ * screen has no action at all (the only control filters the list), and it says what is true in
+ * agent step 1, where no Google write exists: the same promise as the Connect screen.
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -52,6 +54,10 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
 
 const PAGE = 50;
 
+/** Agent step 1: no Google write exists yet, so the promise says what is true today and what approval will mean. */
+const PROMISE =
+  "Today the app only reads. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged.";
+
 function Security({ jobId, scanStatus }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
 
@@ -77,6 +83,9 @@ function Security({ jobId, scanStatus }: SecurityProps) {
         </Typography>
         <Typography variant="h2" component="h1">
           Account hygiene
+        </Typography>
+        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1 }}>
+          {PROMISE}
         </Typography>
       </Box>
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}

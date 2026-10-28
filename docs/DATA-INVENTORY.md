@@ -9,8 +9,9 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived from `backend/src/main/resources/db/migration/` (V1–V17) and the classes named below;
-last checked against the code on 2026-10-06, after the GA4 funnel and consent-banner changes
+*Derived from `backend/src/main/resources/db/migration/` (V1–V26) and the classes named below;
+re-checked 2026-10-28 for agent step 1 (V24 agent core, V25 the change digest dropped, V26
+sessions in Postgres); before that, last checked against the code on 2026-10-06, after the GA4 funnel and consent-banner changes
 (`340d7b3`, `2af25be`, `511274a`, `55eb902`) and the paid-seat, forwarding and edition features
 (V15–V17). The privacy policy, terms, support page, DPA and Impressum built from this inventory
 are in `docs/legal/`, served live and final since 2026-10-05.*
@@ -35,7 +36,8 @@ picker is the final word, so check it there before launch.
 | `openid`, `email`, `profile` | The signing-in admin's identity | n/a |
 
 **About `apps.licensing`.** The permission Google shows is "view and manage", but the product
-never uses the manage half. `google/HttpGoogleWorkspaceClient.kt` only issues `GET` requests, and
+never uses the manage half (as of agent step 1; step 2 adds licence releases, each on the admin's
+explicit approval, and this paragraph changes with it). `google/HttpGoogleWorkspaceClient.kt` only issues `GET` requests, and
 `ArchitectureTest` ("no source performs a mutating HTTP call to a Google host") fails the build
 if any source file pairs a mutating HTTP call with a Google host. The Connect screen says this
 before the admin reaches Google's consent screen.
@@ -50,7 +52,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 
 | Table | Personal data in it | Why |
 |---|---|---|
-| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on; when an admin last opened the app (`last_admin_seen_at`, §3) | Identify the connected Workspace domain |
+| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on; when an admin last opened the app (`last_admin_seen_at`, §3); for the agent (V24): the declared time zone, when the one sample briefing was sent, and whether the agent's emails may name people (`names_in_email`, off by default) with **who switched it and when** (`names_in_email_set_by`, an admin's email) | Identify the connected Workspace domain |
 | `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`; bound to its tenant as associated data, with a key id so the key can be rotated)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
@@ -73,8 +75,13 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 | `sku_price` | None. Public list prices only. | Estimated pricing |
 | `scan_brief` | None. Aggregate facts and wording for the dashboard brief; deleted with its scan | The weekly summary (`docs/superpowers/specs/2026-09-27-ai-insights-phase1-design.md`). AI is off at launch (`AI_ENABLED=false`), so live briefs are the template wording |
 | `brief_ai_attempt` | Tenant id and timestamp only; kept 2 days | The per-tenant daily cap on AI generations |
-| `tenant.digest_recipient` | **The email of the admin who switched change emails on**, and when (`digest_opted_in_at`). Null unless they did | Where change emails go (`docs/superpowers/specs/2026-09-28-change-digest-email-design.md`). Cleared by the switch, the email's unsubscribe link, or another admin reconnecting the domain. **Always null live:** change emails are off at launch (`DIGEST_ENABLED=false`), and then the switch is not offered |
-| `digest_outbox` | **The recipient's email**, and aggregate counts and money for one scan's change. Never a seat's name or email | The queued change email and whether it was delivered. Empty live: nothing is queued while change emails are off |
+| `agent_finding` (V24) | Per situation the agent noticed after a scan: the kind (dormant seat, outside forwarding, no 2SV, new user, …), **the seat it is about** (a `seat` id, or the whole domain), its monthly figure with currency and provenance where it has one, and kind-specific facts (`details`: days inactive and the deciding signal, the outside **domain** of a forward, the admin role count, the licences and their prices). No email or name is stored in it; the seat id links to `seat`. Also the admin's state for it (open, snoozed until a date, ignored with **the reason the admin typed**) | What the agent knows (agent spec §2.1). Resolved by code when a later scan no longer shows it. **Empty while `AGENT_ENABLED=false`** |
+| `agent_proposal` (V24) | Per proposed action: the kind (release a licence, suspend a user, review in the Admin console), **the seat** (id) and SKU, the finding ids, the figure, the template sentence (no name), its state, and the decision: when, **by which admin (their email)**, through which channel, and **the decline reason the admin typed** | What the agent proposes; **the admin decides each one**. In step 1 nothing is executed: approving is refused |
+| `agent_preference` (V24) | Rules the admin gave the agent: ignore a seat (its id), an org unit (**its path**) or a finding kind, with **the reason typed** and **who added it (their email)** | So the agent stops raising what the admin said to leave alone. Each row is visible and deletable in Settings |
+| `agent_routine` (V24) | Per routine (weekly briefing, changes, renewal countdown, monthly statement): on or off, **the recipient's email** (the signed-in admin's, when they switch it on), **who switched it on (their email)** and when, the last period sent | Where and when the agent's emails go. Off until an admin switches a routine on. The email's unsubscribe link switches every routine for that address off |
+| `agent_message` (V24) | One per email: **the recipient's email**, the subject, the frozen facts (counts, figures, dates, kinds; **never an email, name, Google id or org unit**, `BriefingPrivacyTest`), the rendered text and HTML, which proposals it carried, whether it was the sample, our `Message-ID`, and delivery state (attempts, sent time, SES's message id, the last error as an SES error code and HTTP status or an exception type only). **The rendered body names seats (their email addresses) only when the tenant switched names in email on**; with it off (the default) and in the sample briefing, it never does | The agent's emails and whether they were delivered; the Activity screen shows each one. Replaces `digest_outbox` (dropped in V25) |
+| `agent_briefing` (V24) | None. Per scan: the briefing's wording (headline and lead sentences), a hash of the facts it was written from, who wrote it (template or AI) and the model and prompt version | So Home and the email show the same words without calling the model again |
+| `spring_session`, `spring_session_attributes` (V26) | The server-side session (below): a random session id, its creation, last-access and expiry times, and the attributes, serialised, which include **the signed-in admin's email** | Keeping an admin signed in across requests and deploys |
 
 The server-side session holds these values (`auth/OAuthController.kt`): a random OAuth `state`
 and a PKCE code verifier, held only between the redirect to Google and the callback, which removes
@@ -82,15 +89,16 @@ both, to reject forged callbacks and stolen authorization codes; for a signed-ou
 also a funnel marker holding only a traffic-source bucket (`FunnelMark`, §4), removed at the same
 time; such a not-yet-signed-in session expires after 10 minutes idle
 (`PRE_AUTH_SESSION_TIMEOUT_SECONDS`); and afterwards the tenant id,
-**the signed-in admin's email**, which a price override and the change-email switch are
-attributed to, and the sign-in time. The session id is changed at sign-in
-(`changeSessionId`), so a cookie planted before consent is worthless afterwards. Sessions live in
-the application container's memory, never in the database. Since 2026-10-13 a graceful stop
-writes them to `data/sessions` on the encrypted disk and the next start reads them back and
-deletes the file (`server.servlet.session.persistent`), so a redeploy no longer signs admins out.
-The file exists only between a stop and the next start, and an expired session is not restored. A session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), or
-after Spring Boot's default 30 minutes without a request (no `server.servlet.session.timeout` is
-set), and no API request creates one. `POST /api/v1/session/logout` discards the server-side
+**the signed-in admin's email**, which a price override and the agent's switches, rules and
+decisions are attributed to, and the sign-in time. The session id is changed at sign-in
+(`changeSessionId`), so a cookie planted before consent is worthless afterwards. Since agent step 1 (2026-10-28,
+V26) sessions live **in Postgres** (Spring Session JDBC, the `spring_session` tables in §2), on
+the encrypted disk with everything else, so a deploy or restart signs nobody out. Before that they
+were in the container's memory, written to `data/sessions` across a graceful stop; that file is no
+longer used. A session ends 12 hours after sign-in however active it is (`api/SessionSupport.kt`), or
+after 30 minutes without a request (Spring Boot's default `server.servlet.session.timeout`, which
+the OAuth callback applies at sign-in), and no API request creates one. Spring Session deletes
+expired session rows itself (a cleanup job every minute by default). `POST /api/v1/session/logout` discards the server-side
 session and nothing else. Its cookie is `__Host-SESSION`, `HttpOnly`, `Secure` and
 `SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
 from Google and refuse every sign-in). It holds only a random session id, and it has no
@@ -116,7 +124,7 @@ stack and its database were deleted the same day, final snapshot included.
 |---|---|---|
 | Postgres 16 container, data on the attached disk `workspaceradar-data` (`/opt/workspaceradar/data/postgres`) | Everything in §2 | **Encrypted at rest:** Lightsail encrypts attached disks and their snapshots, with keys it manages. The instance's system disk isn't guaranteed to be encrypted, so no customer data or secrets are kept on it. Not reachable from outside: the port isn't published, only the app container connects |
 | Daily automatic snapshots (instance and disk) | Everything in §2, as of that day | **7 days:** Lightsail keeps the last 7 daily snapshots and deletes older ones itself. Disk snapshots are encrypted |
-| App container memory | Sessions (above), and a scan's data while it runs | Gone on restart or redeploy |
+| App container memory | A scan's data while it runs | Gone on restart or redeploy |
 | System journal (container logs) | See below | **30 days** (`MaxRetentionSec=30day`) |
 | `/opt/workspaceradar/.env` on the encrypted disk, `chmod 600` | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `LR_TOKEN_KEY` (the key that encrypts refresh tokens), and `GA4_MEASUREMENT_ID` and `GA4_API_SECRET` (`sync-analytics.sh`). A copy of all but the database credentials stays in Secrets Manager (`licence-reclamation/app`) | Readable by the instance's admin user only |
 | Caddy (TLS) | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | **No access log** (Caddy writes none unless configured). Its error log has IP addresses and request headers filtered out (`Caddyfile`) |
@@ -130,8 +138,8 @@ message (`ScanOrchestrator`). Other failures can still log an exception message 
 The production database URL sets `logServerErrorDetail=false`, so a Postgres error message does
 not carry the row values that caused it. **No call logs an email address, a domain name, a person's name or
 any seat data**, and the HTTP client that carries the OAuth secret and refresh token is pinned
-below the level that logs bodies (`application.yml`). A failed change email is logged, and
-stored in `digest_outbox.last_error`, as the SES error code and HTTP status only, or the
+below the level that logs bodies (`application.yml`). A failed agent email is logged, and
+stored in `agent_message.last_error`, as the SES error code and HTTP status only, or the
 exception's type and where it was thrown; never SES's message or a stack trace, either of which
 can name the recipient (closed 2026-10-01, gap 6). The tenant id links a log line to a tenant row
 while that row exists; after disconnect it links to nothing.
@@ -155,11 +163,16 @@ operator's own address. They carry metric values only. The health check requests
 | `stripe_event` | **30 days** | `RetentionScheduler.pruneStripeEvents`, `STRIPE_EVENT_RETENTION = 30 days` |
 | `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
 | `brief_ai_attempt` | **2 days** | `RetentionScheduler.kt`, `briefs.pruneAttempts(now - 2 days)` |
-| `digest_outbox` | **30 days**, or sooner with its scan or on disconnect | `DigestSender.sweep`, `PRUNE_AFTER = 30 days`; `V13__change_digest.sql` foreign key `on delete cascade` to `scan_job` |
+| `agent_finding` | While open; **365 days after it resolved**; or until disconnect | `RetentionScheduler.pruneResolvedFindings`, `AGENT_RECORD_RETENTION = 365 days` |
+| `agent_proposal` | While open; **365 days after it was decided** (or expired); or until disconnect | `RetentionScheduler.pruneDecidedProposals` |
+| `agent_preference` | Until the admin deletes it in Settings, or disconnect | `DELETE /api/v1/agent/preferences/{id}`; tenant cascade |
+| `agent_routine` (with the recipient's email) | Until disconnect. Switching a routine off or unsubscribing keeps the row, off. When another admin connects the domain, every routine addressed to someone else is switched off | Tenant cascade; `TenantProvisioner` |
+| `agent_message` | **The rendered body (text and HTML) 30 days**, then blanked; **the row (recipient, subject, facts, delivery state) 365 days**, for the Activity screen; or until disconnect | `RetentionScheduler.pruneAgentMessageBodies` (`AGENT_MESSAGE_BODY_RETENTION = 30 days`), `pruneAgentMessages` (365 days) |
+| `agent_briefing` | Deleted with its scan | `V24__agent_core.sql` foreign key `on delete cascade` to `scan_job` |
 | `tenant_sku_price_override` in a currency the tenant no longer uses | Deleted when the admin changes the billing currency | `SavingsRecomputeService.changeCurrency` |
 | **Database backups** (any of the above) | **Up to 7 days after it was deleted from the live database** | Lightsail automatic daily snapshots of the instance and the encrypted disk; Lightsail keeps the last 7 |
 | Application logs | **30 days** | systemd journal, `MaxRetentionSec=30day` (`infra/lightsail/user-data.sh`) |
-| Sessions | 12 hours at most; 30 minutes idle (10 minutes before sign-in completes); any restart | `SessionSupport.kt`; Spring Boot default; `OAuthController.PRE_AUTH_SESSION_TIMEOUT_SECONDS` |
+| Sessions (`spring_session*`) | **12 hours at most**; 30 minutes idle (10 minutes before sign-in completes); a restart no longer ends them. Expired rows are deleted by Spring Session's cleanup | `SessionSupport.kt`; Spring Boot default; `OAuthController.PRE_AUTH_SESSION_TIMEOUT_SECONDS`; `V26__spring_session.sql` |
 
 **Disconnect** (Settings → *Disconnect this domain…*, `DELETE /api/v1/tenant`, added 2026-09-24)
 first revokes our Google grant, then deletes the `tenant` row. Every tenant-scoped table cascades
@@ -214,11 +227,13 @@ collected (Rule 4).
   `application.yml`, so even a raised log level can't print form fields (`ContactFormTest` checks
   at TRACE). The mailbox is `contact@workspaceradar.com`, an alias in the operator's Google
   Workspace, under Google's Cloud Data Processing Addendum (`docs/legal/README.md`).
-- **Amazon Bedrock, in `eu-west-1`** (AI insights Phase 1). **Off at launch** (`AI_ENABLED=false`);
+- **Amazon Bedrock, in `eu-west-1`** (AI insights Phase 1, and the agent's briefing wording). **Off at launch** (`AI_ENABLED=false`);
   the legal pages don't describe it, so turning it on means restoring their passages first
   (`docs/legal/README.md`). When on, it receives aggregate figures only: counts, sums, dates,
   plan type; never a name, email, Google id or org unit, which `BriefPromptPrivacyTest` enforces
-  at build time. Bedrock doesn't store inputs or outputs by default, the account is set to
+  at build time (and `BriefingPrivacyTest` for the agent's briefing facts, which are the same
+  kind: counts, figures, kinds, dates; seat addresses for names in email travel beside the facts
+  and never reach the model). Bedrock doesn't store inputs or outputs by default, the account is set to
   retention mode `none`, and Anthropic, the model's maker, has no access. Verified 2026-09-27
   against:
   - AWS, [Claude Opus 5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5.html)
@@ -227,11 +242,15 @@ collected (Rule 4).
     [Data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) and
     [Abuse detection](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)
     (the storage exceptions for abuse detection name Claude Fable 5 and 5.1, not Opus 5)
-- **Amazon SES, in `eu-west-1`** (change emails, only when `DIGEST_ENABLED=true` and only to an
-  admin who switched them on; and the contact form above). For a change email it receives the
-  recipient's address and the email itself: counts, amounts, dates and the domain name, never a
-  seat's name or email (`DigestFlowTest` checks the sent body). **Not used live:** change emails
-  are off at launch, like AI, and the contact form is off.
+- **Amazon SES, in `eu-west-1`** (the agent's emails, only when `AGENT_ENABLED=true`; and the
+  contact form above). For an agent email it receives the recipient's address and the email
+  itself: counts, amounts, dates, the domain name and anonymous seat descriptions; **seat email
+  addresses only if the tenant switched names in email on** (off by default, never in the sample
+  briefing). Recipients: an admin who switched a routine on, and once per domain the connecting
+  admin, who receives the one sample briefing after their first own scan without switching
+  anything on (it carries an unsubscribe link; spec §3.6). **Not used live:** the agent is off,
+  like AI, and the contact form is off. (The change digest, which also used SES, was deleted on
+  2026-10-28.)
 - **Neither Bedrock nor SES is reachable from the live instance:** a Lightsail instance has no IAM
   role, and no AWS credentials are on it. Each one needs a scoped access key added to `.env`
   first (`infra/lightsail/README.md`).

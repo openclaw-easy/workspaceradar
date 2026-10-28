@@ -194,10 +194,9 @@ function Connect({ analytics = true }: Props): ReactNode {
                 Find the Google Workspace licences you pay for and nobody uses
               </Typography>
               <Typography variant="subtitle1" component="p" sx={{ opacity: 0.92, maxWidth: 560, mb: 4 }}>
-                WorkspaceRadar is a read-only app that finds the Google Workspace (formerly G Suite) licences
+                WorkspaceRadar is an app that finds the Google Workspace (formerly G Suite) licences
                 nobody uses and prices each one in euros. Connect your domain and see what idle seats,
-                unassigned licences and an oversized plan cost you, usually under a minute. It cannot remove a
-                licence, and does not offer to.
+                unassigned licences and an oversized plan cost you, usually under a minute. WorkspaceRadar watches your domain, briefs you, and proposes what to do. It changes nothing without your approval of that specific change, and every change is logged.
               </Typography>
               <Button
                 className="connect__action"

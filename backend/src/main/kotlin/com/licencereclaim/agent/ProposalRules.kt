@@ -30,9 +30,6 @@ data class ProposalContext(
     /** Seats judged DEGRADED on this scan: the scan could not see enough, so nothing is proposed on them. */
     val degradedSeats: Set<UUID>,
     val skuNames: Map<String, String>,
-    /** No earlier finished scan exists: "new since last scan" has no meaning. */
-    val firstScan: Boolean,
-    val thisScanJobId: UUID,
     val today: LocalDate,
 )
 
@@ -107,11 +104,10 @@ object ProposalRules {
                 ProposalText.twoSv(no2sv.size), CONSOLE_2SV, FindingKind.NO_2SV)
             if (fresh(cand)) out += cand
         }
-        if (!c.firstScan) {
-            for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.firstScanJobId == c.thisScanJobId }) {
-                val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
-                if (fresh(cand)) out += cand
-            }
+        // Only a role the previous scan could see was not there ([FindingProducers]): never on a first scan, nor after a blind one.
+        for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.details["newSinceLastScan"] == true }) {
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
+            if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }) {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE,

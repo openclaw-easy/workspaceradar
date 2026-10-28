@@ -123,7 +123,21 @@ object FixtureDomain {
     /** The same domain, with these report dates flagged as only partly landed. */
     fun clientWithPartialDates(dates: Set<LocalDate>): FakeGoogleWorkspaceClient = build(seats, dates)
 
-    private fun build(domainSeats: List<Seat>, partialDates: Set<LocalDate>): FakeGoogleWorkspaceClient {
+    /**
+     * The same domain with [admins] (fixture seat ids) holding an admin role in the Directory, and
+     * [forwarding] (fixture seat id to outside domain) turned on in the login audit log within the
+     * scan's window. [forwardingReadable] false makes that log unreadable, as a missing grant would.
+     */
+    fun clientWith(admins: Set<String> = emptySet(), forwarding: Map<String, String> = emptyMap(), forwardingReadable: Boolean = true): FakeGoogleWorkspaceClient {
+        require((admins + forwarding.keys).all { id -> seats.any { it.id == id } }) { "not fixture seats: ${admins + forwarding.keys}" }
+        val events = forwarding.map { (id, domain) -> ForwardingEvent("$id@fixture.example", domain, at(0)) }
+        return build(seats, emptySet(), admins, events.takeIf { forwardingReadable })
+    }
+
+    private fun build(
+        domainSeats: List<Seat>, partialDates: Set<LocalDate>,
+        admins: Set<String> = emptySet(), forwardingEvents: List<ForwardingEvent>? = emptyList(),
+    ): FakeGoogleWorkspaceClient {
         val users = domainSeats.map {
             GoogleUser(
                 id = it.id,
@@ -133,6 +147,7 @@ object FixtureDomain {
                 orgUnitPath = "/",
                 creationTime = at(it.createdDaysAgo),
                 lastLoginTime = it.lastActiveDaysAgo?.let { d -> at(d) },
+                isAdmin = if (it.id in admins) true else null,
             )
         }
         // Named by email in a different case from the Directory's, as Google's Licensing API
@@ -161,6 +176,6 @@ object FixtureDomain {
                 UsageReportRow(seat.id, params)
             }
         }
-        return FakeGoogleWorkspaceClient(users, licences, usage, partialDates = partialDates)
+        return FakeGoogleWorkspaceClient(users, licences, usage, forwardingEvents = forwardingEvents, partialDates = partialDates)
     }
 }

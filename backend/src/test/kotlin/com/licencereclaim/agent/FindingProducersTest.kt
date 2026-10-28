@@ -42,6 +42,9 @@ class FindingProducersTest {
         currentSeatIds = verdicts.map { it.seatId }.toSet(),
         previousSeatIds = previousSeatIds,
         releasedLicenceValueBySeat = emptyMap(),
+        previousAdminSeatIds = null,
+        previousForwardingSeatIds = null,
+        unavailableKinds = emptySet(),
     )
 
     @Test
@@ -147,6 +150,30 @@ class FindingProducersTest {
         assertThat(found.single { it.kind == FindingKind.THIRD_PARTY_APP }.details["authorizedApps"]).isEqualTo(2)
         // Suspended, archived and not-in-report seats would otherwise be findings; they are never tallied.
         assertThat(found.filter { it.subjectId in setOf(b, archivedSeat, notInReportSeat) }).isEmpty()
+    }
+
+    private fun adminHygiene(seat: UUID) = com.licencereclaim.hygiene.SeatHygiene(seat, true, twoSvEnrolled = true, twoSvEnforced = true, adminRoles = 1, authorizedApps = 0, passwordStrength = null, passwordStrengthRaw = null, passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, admin = true)
+
+    @Test
+    fun `an admin role is new only against a previous scan that saw the roles and did not see this one`() {
+        val base = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1), verdict(b, DormancyState.ACTIVE, days = 1)))
+            .copy(hygiene = listOf(adminHygiene(a), adminHygiene(b)), hygieneFetched = true)
+        fun newSince(i: FindingInputs) = FindingProducers.produce(i).filter { it.kind == FindingKind.ADMIN_ROLE }.associate { it.subjectId to it.details["newSinceLastScan"] }
+
+        assertThat(newSince(base.copy(previousAdminSeatIds = setOf(a)))).isEqualTo(mapOf(a to false, b to true))
+        // No previous scan, or one that could not read the hygiene report: nothing is claimed as new.
+        assertThat(newSince(base.copy(previousAdminSeatIds = null))).isEqualTo(mapOf(a to false, b to false))
+    }
+
+    @Test
+    fun `outside forwarding is new only against a previous scan that read the log and did not see it`() {
+        val base = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1), verdict(b, DormancyState.ACTIVE, days = 1)))
+            .copy(forwardingBySeat = mapOf(a to "gmail.com", b to "outside.example"))
+        fun newSince(i: FindingInputs) = FindingProducers.produce(i).filter { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }.associate { it.subjectId to it.details["newSinceLastScan"] }
+
+        assertThat(newSince(base.copy(previousForwardingSeatIds = setOf(a)))).isEqualTo(mapOf(a to false, b to true))
+        assertThat(newSince(base.copy(previousForwardingSeatIds = emptySet()))).isEqualTo(mapOf(a to true, b to true))
+        assertThat(newSince(base.copy(previousForwardingSeatIds = null))).isEqualTo(mapOf(a to false, b to false))
     }
 
     @Test

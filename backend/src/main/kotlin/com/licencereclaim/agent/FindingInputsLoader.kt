@@ -53,13 +53,13 @@ class FindingInputsLoader(
         val hygieneSeats = if (hygieneFetched) hygiene.seats(tenant.id, job.id) else emptyList()
 
         val emailToSeat = seats.emails(tenant.id).entries.associate { it.value.lowercase() to it.key }
-        val forwardingBySeat = if (forwarding.scan(tenant.id, job.id)?.fetched == true) {
-            forwarding.rows(tenant.id, job.id)
-                .mapNotNull { r -> emailToSeat[r.actorEmail.lowercase()]?.let { it to r.destinationDomain } }
-                .toMap()
-        } else emptyMap()
+        val forwardingFetched = forwarding.scan(tenant.id, job.id)?.fetched == true
+        val forwardingBySeat = if (forwardingFetched) forwardingSeats(tenant, job.id, emailToSeat) else emptyMap()
 
-        val oversized = editionFit.assess(tenant, job.id)?.second
+        val aiScan = aiSeats.scan(tenant.id, job.id)
+        val aiFetched = aiScan != null && aiScan.assignmentsFetched && aiScan.activityFetched != false
+        val edition = editionFit.assess(tenant, job.id)
+        val oversized = edition?.second
             ?.takeIf { it.state == EditionFitState.RECOMMENDED && it.current != null && it.target != null }
             ?.let { e ->
                 val priced = e.monthlySavingMinor != null && e.provenance != null && e.provenance != PriceProvenance.UNPRICED
@@ -78,6 +78,11 @@ class FindingInputsLoader(
         }
 
         val previous = jobs.finishedOldestFirst(tenant.id).filter { it.id != job.id }.lastOrNull()
+        // "New since the last scan" is judged against what the previous scan saw, and only when it could see it.
+        val previousAdminSeatIds = previous?.takeIf { hygiene.scan(tenant.id, it.id)?.fetched == true }
+            ?.let { p -> hygiene.seats(tenant.id, p.id).filter { it.admin == true }.map { it.seatId }.toSet() }
+        val previousForwardingSeatIds = previous?.takeIf { forwarding.scan(tenant.id, it.id)?.fetched == true }
+            ?.let { p -> forwardingSeats(tenant, p.id, emailToSeat).keys }
         val previousVerdicts = previous?.let { results.verdicts(tenant.id, it.id) }
         val currentSeatIds = verdicts.map { it.seatId }.toSet()
         val previousSeatIds = previousVerdicts?.map { it.seatId }?.toSet()
@@ -112,6 +117,19 @@ class FindingInputsLoader(
             currentSeatIds = currentSeatIds,
             previousSeatIds = previousSeatIds,
             releasedLicenceValueBySeat = released,
+            previousAdminSeatIds = previousAdminSeatIds,
+            previousForwardingSeatIds = previousForwardingSeatIds,
+            unavailableKinds = buildSet {
+                if (!hygieneFetched) addAll(FindingKind.HYGIENE_KINDS)
+                if (!forwardingFetched) add(FindingKind.MAIL_FORWARDED_OUTSIDE)
+                if (!aiFetched) add(FindingKind.UNUSED_AI_ADDON)
+                if (edition?.first?.storageFetched != true) add(FindingKind.EDITION_OVERSIZED)
+            },
         )
     }
+
+    private fun forwardingSeats(tenant: Tenant, jobId: java.util.UUID, emailToSeat: Map<String, java.util.UUID>): Map<java.util.UUID, String> =
+        forwarding.rows(tenant.id, jobId)
+            .mapNotNull { r -> emailToSeat[r.actorEmail.lowercase()]?.let { it to r.destinationDomain } }
+            .toMap()
 }

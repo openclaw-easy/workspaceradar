@@ -115,7 +115,7 @@ class AgentRepositoriesTest : PostgresTestBase() {
         val (t, seat) = tenantWithSeat("snz")
         val cand = ProposalCandidate(ProposalKind.SUSPEND_USER, SubjectType.SEAT, seat, null, emptyList(), null, null, null, Realisable.NONE, "why")
         val id = proposals.insertAll(t.id, listOf(cand), now, now.plusSeconds(14 * 86400)).single()
-        assertThat(proposals.snooze(t.id, id, LocalDate.of(2026, 11, 5), now)).isTrue()
+        assertThat(proposals.snooze(t.id, id, LocalDate.of(2026, 11, 5), now, now)).isTrue()
         assertThat(proposals.open(t.id, now, LocalDate.of(2026, 11, 4))).isEmpty()
         assertThat(proposals.open(t.id, now, LocalDate.of(2026, 11, 5))).hasSize(1)
     }
@@ -172,6 +172,19 @@ class AgentRepositoriesTest : PostgresTestBase() {
     }
 
     @Test
+    fun `a review of a departed user is not skipped when its USER_GONE finding resolves`() {
+        val (t, seat) = tenantWithSeat("skip-gone")
+        val gone = UUID.randomUUID()
+        val admin = UUID.randomUUID()
+        val goneReview = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seat, null, listOf(gone), null, null, null, Realisable.NONE, "gone", "https://admin.google.com/ac/users", FindingKind.USER_GONE)
+        val adminReview = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seat, null, listOf(admin), null, null, null, Realisable.NONE, "admin", "https://admin.google.com/ac/roles", FindingKind.ADMIN_ROLE)
+        val (goneId, adminId) = proposals.insertAll(t.id, listOf(goneReview, adminReview), now, now.plusSeconds(14 * 86400))
+        assertThat(proposals.skipWhoseFindingResolved(t.id, listOf(gone, admin), now)).isEqualTo(1)
+        assertThat(proposals.find(t.id, goneId)!!.state).describedAs("runs to its expiry").isEqualTo(ProposalState.PROPOSED)
+        assertThat(proposals.find(t.id, adminId)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+    }
+
+    @Test
     fun `byIds is tenant-scoped and markDone only finishes a proposed REVIEW`() {
         val (t, seat) = tenantWithSeat("done")
         val (other, _) = tenantWithSeat("done-o")
@@ -222,7 +235,7 @@ class AgentRepositoriesTest : PostgresTestBase() {
         // B's scan sees nothing: B's own finding resolves, A's must not.
         assertThat(findings.reconcile(b.id, job(b), later, emptyList(), emptySet()).resolved).hasSize(1)
         assertThat(proposals.decide(b.id, pa, ProposalState.DECLINED, "x", DecisionChannel.APP, null, null, now)).isFalse()
-        assertThat(proposals.snooze(b.id, pa, LocalDate.of(2027, 1, 1), now)).isFalse()
+        assertThat(proposals.snooze(b.id, pa, LocalDate.of(2027, 1, 1), now, now)).isFalse()
         assertThat(proposals.expire(b.id, later.plusSeconds(86400))).isEqualTo(1) // B's own only
         assertThat(findings.setAdminState(b.id, fa.id, AdminState.IGNORED, null, "x")).isFalse()
         assertThat(findings.wakeSnoozed(b.id, LocalDate.of(2027, 1, 1))).isEqualTo(0)
@@ -264,9 +277,9 @@ class AgentRepositoriesTest : PostgresTestBase() {
         val cand = ProposalCandidate(ProposalKind.SUSPEND_USER, SubjectType.SEAT, seat, null, emptyList(), null, null, null, Realisable.NONE, "why")
         val id = proposals.insertAll(t.id, listOf(cand), now, now.plusSeconds(86400)).single()
         val later = now.plusSeconds(60 * 86400)
-        assertThat(proposals.snooze(t.id, id, LocalDate.of(2026, 12, 1), later)).isTrue()
+        assertThat(proposals.snooze(t.id, id, LocalDate.of(2026, 12, 1), later, now)).isTrue()
         assertThat(proposals.find(t.id, id)!!.expiresAt).isEqualTo(later)
-        assertThat(proposals.snooze(t.id, id, LocalDate.of(2026, 11, 1), now)).isTrue()
+        assertThat(proposals.snooze(t.id, id, LocalDate.of(2026, 11, 1), now, now)).isTrue()
         assertThat(proposals.find(t.id, id)!!.expiresAt).isEqualTo(later)
     }
 
@@ -324,6 +337,9 @@ class AgentRepositoriesTest : PostgresTestBase() {
         val later = now.plusSeconds(61)
         assertThat(proposals.decide(t.id, releaseId, ProposalState.DECLINED, "a", DecisionChannel.APP, null, null, later)).isFalse()
         assertThat(proposals.markDone(t.id, reviewId, later)).isFalse()
+        // Nor snoozed: that would push the expiry out and revive a row the next scan is about to expire.
+        assertThat(proposals.snooze(t.id, releaseId, LocalDate.of(2026, 11, 5), later.plusSeconds(30 * 86400), later)).isFalse()
+        assertThat(proposals.find(t.id, releaseId)!!.expiresAt).isEqualTo(now.plusSeconds(60))
         assertThat(proposals.decide(t.id, releaseId, ProposalState.DECLINED, "a", DecisionChannel.APP, null, null, now.plusSeconds(59))).isTrue()
     }
 }

@@ -63,7 +63,7 @@ class ProposalDecisionService(
             ProposalDecision.SNOOZE -> {
                 val until = today(tenant, now).plusDays(snoozeDays.toLong())
                 val wakeUp = until.atStartOfDay(tenant.timeZone).toInstant()
-                proposals.snooze(tenant.id, id, until, wakeUp.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
+                proposals.snooze(tenant.id, id, until, wakeUp.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)), now)
             }
             ProposalDecision.DONE -> {
                 if (p.kind != ProposalKind.REVIEW) return ProposalOutcome.Refused(NOT_A_REVIEW)
@@ -118,7 +118,7 @@ class ProposalDecisionService(
         val hygieneSeats = if (hygiene.scan(tenant.id, job.id)?.fetched == true) hygiene.seats(tenant.id, job.id) else emptyList()
         val ctx = contexts.build(
             tenant, job, findings.open(tenant.id), results.verdicts(tenant.id, job.id), hygieneSeats,
-            firstScan = !jobs.hasFinishedOtherThan(tenant.id, job.id), now = now, today = today(tenant, now),
+            now = now, today = today(tenant, now),
         )
         if (ProposalRules.seatBlocker(seat.id, kind, ctx, adminCreated = true) != null) return ProposalOutcome.Refused(NOT_ELIGIBLE)
         if (skuId != null && skuId !in results.seatLicenceSkus(tenant.id, job.id)[seat.id].orEmpty()) return ProposalOutcome.Refused(NOT_ELIGIBLE)

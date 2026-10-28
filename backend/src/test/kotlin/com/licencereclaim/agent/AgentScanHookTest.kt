@@ -14,6 +14,15 @@ import org.springframework.beans.factory.annotation.Autowired
 class AgentScanHookTest : AgentTestBase() {
     @Autowired lateinit var findings: FindingRepository
     @Autowired lateinit var proposals: ProposalRepository
+    @Autowired lateinit var composer: BriefingComposer
+
+    private fun scan(tenantId: java.util.UUID, client: com.licencereclaim.google.GoogleWorkspaceClient) =
+        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+
+    private fun openProposals(tenantId: java.util.UUID) = proposals.open(tenantId, java.time.Instant.now(), FixtureDomain.TODAY)
+
+    private fun facts(tenantId: java.util.UUID, job: com.licencereclaim.persistence.ScanJob) =
+        composer.factsFor(tenants.find(tenantId)!!, job, sample = false)!!
 
     @Test
     fun `the fixture domain yields its 60 dormant seats as findings and priced releases as proposals`() {
@@ -44,6 +53,59 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(proposals.open(tenantId, java.time.Instant.now(), FixtureDomain.TODAY).none { it.subjectId == seatId && it.kind == ProposalKind.RELEASE_LICENCE }).isTrue()
         val skipped = jdbc.sql("select count(*) from agent_proposal where tenant_id = ? and subject_id = ? and state = 'SKIPPED_CHANGED'").params(tenantId, seatId).query(Int::class.java).single()
         assertThat(skipped).isGreaterThan(0)
+        val review = openProposals(tenantId).single { it.kind == ProposalKind.REVIEW && it.subjectId == seatId }
+
+        // The next scan finds the user still gone: the USER_GONE finding resolves, its review stays to its expiry.
+        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
+        assertThat(findings.find(tenantId, gone.id)!!.resolvedAt).isNotNull()
+        assertThat(proposals.find(tenantId, review.id)!!.state).isEqualTo(ProposalState.PROPOSED)
+    }
+
+    @Test
+    fun `a first scan claims no new admin role or forwarding, the next one claims only what it did not see before`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-new", "hook-new.test").id
+        val first = scan(tenantId, FixtureDomain.clientWith(admins = setOf("bs-active-0"), forwarding = mapOf("bs-active-1" to "gmail.com")))
+        val admin0 = seatIdByEmailPrefix(tenantId, "bs-active-0@")
+        val firstRole = findings.open(tenantId).single { it.kind == FindingKind.ADMIN_ROLE }
+        assertThat(firstRole.subjectId).isEqualTo(admin0)
+        assertThat(firstRole.details["newSinceLastScan"]).isEqualTo(false)
+        assertThat(findings.open(tenantId).single { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }.details["newSinceLastScan"]).isEqualTo(false)
+        assertThat(openProposals(tenantId).filter { it.kind == ProposalKind.REVIEW && it.key.endsWith("|ADMIN_ROLE") }).isEmpty()
+        assertThat(facts(tenantId, first).changes.newAdminRoles).isZero()
+        assertThat(facts(tenantId, first).changes.newOutsideForwarding).isZero()
+
+        val second = scan(tenantId, FixtureDomain.clientWith(
+            admins = setOf("bs-active-0", "bs-active-2"),
+            forwarding = mapOf("bs-active-1" to "gmail.com", "bs-active-3" to "outside.example"),
+        ))
+        val admin2 = seatIdByEmailPrefix(tenantId, "bs-active-2@")
+        val reviews = openProposals(tenantId).filter { it.kind == ProposalKind.REVIEW && it.key.endsWith("|ADMIN_ROLE") }
+        assertThat(reviews.map { it.subjectId }).containsExactly(admin2)
+        assertThat(facts(tenantId, second).changes.newAdminRoles).isEqualTo(1)
+        assertThat(facts(tenantId, second).changes.newOutsideForwarding).isEqualTo(1)
+        assertThat(findings.open(tenantId).single { it.kind == FindingKind.ADMIN_ROLE && it.subjectId == admin0 }.details["newSinceLastScan"]).isEqualTo(false)
+    }
+
+    @Test
+    fun `a scan that could not read the forwarding log keeps its findings and their reviews open`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-blind", "hook-blind.test").id
+        scan(tenantId, FixtureDomain.clientWith(forwarding = mapOf("bs-active-1" to "gmail.com")))
+        val forwarded = findings.open(tenantId).single { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }
+        val review = openProposals(tenantId).single { it.kind == ProposalKind.REVIEW && it.key.endsWith("|MAIL_FORWARDED_OUTSIDE") }
+
+        scan(tenantId, FixtureDomain.clientWith(forwardingReadable = false))
+        assertThat(findings.find(tenantId, forwarded.id)!!.resolvedAt).describedAs("not seen is not gone").isNull()
+        assertThat(proposals.find(tenantId, review.id)!!.state).isNotEqualTo(ProposalState.SKIPPED_CHANGED).isEqualTo(ProposalState.PROPOSED)
+
+        // After a blind scan, the next readable one cannot call anything new: it had nothing to compare with.
+        scan(tenantId, FixtureDomain.clientWith(forwarding = mapOf("bs-active-1" to "gmail.com", "bs-active-3" to "outside.example")))
+        assertThat(findings.open(tenantId).filter { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }.map { it.details["newSinceLastScan"] }).containsOnly(false)
+
+        // And a readable log without the forwarding does resolve it.
+        scan(tenantId, FixtureDomain.client)
+        assertThat(findings.find(tenantId, forwarded.id)!!.resolvedAt).isNotNull()
     }
 
     @Test

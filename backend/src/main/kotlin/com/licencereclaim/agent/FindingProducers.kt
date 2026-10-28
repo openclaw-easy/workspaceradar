@@ -52,6 +52,18 @@ data class FindingInputs(
     val previousSeatIds: Set<UUID>?,
     /** For USER_GONE: what the departed seat's licences cost in the previous scan. */
     val releasedLicenceValueBySeat: Map<UUID, SeatCost>,
+    /**
+     * Seats the previous finished scan saw holding an admin role; null when there is no previous
+     * finished scan or it could not read the hygiene report. Null means "new" cannot be claimed.
+     */
+    val previousAdminSeatIds: Set<UUID>?,
+    /** Seats the previous finished scan saw forwarding outside; null as for [previousAdminSeatIds]. */
+    val previousForwardingSeatIds: Set<UUID>?,
+    /**
+     * Kinds this scan could not see because the stage that reads them could not fetch its data:
+     * their open findings stay open ([AgentScanHook]), since "not seen" is not "gone".
+     */
+    val unavailableKinds: Set<FindingKind>,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -91,13 +103,14 @@ object FindingProducers {
             add(FindingCandidate(FindingKind.UNASSIGNED_SEAT, SubjectType.DOMAIN, null, null, u.monthlyMinor, u.monthlyMinor?.let { i.currency }, u.monthlyMinor?.let { u.provenance }, Confidence.HIGH, mapOf("seats" to u.seats)))
         }
         for ((seat, domain) in i.forwardingBySeat.toSortedMap()) {
-            add(FindingCandidate(FindingKind.MAIL_FORWARDED_OUTSIDE, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH, mapOf("destinationDomain" to domain)))
+            add(FindingCandidate(FindingKind.MAIL_FORWARDED_OUTSIDE, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH,
+                mapOf("destinationDomain" to domain, "newSinceLastScan" to newSince(seat, i.previousForwardingSeatIds))))
         }
         if (i.hygieneFetched) {
             for (h in i.hygiene.sortedBy { it.seatId }) {
                 if (h.suspended || h.archived || !h.inReport) continue
                 if (h.twoSvEnrolled == false) add(FindingCandidate(FindingKind.NO_2SV, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("enforced" to h.twoSvEnforced)))
-                if (h.admin == true) add(FindingCandidate(FindingKind.ADMIN_ROLE, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("adminRoles" to h.adminRoles)))
+                if (h.admin == true) add(FindingCandidate(FindingKind.ADMIN_ROLE, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("adminRoles" to h.adminRoles, "newSinceLastScan" to newSince(h.seatId, i.previousAdminSeatIds))))
                 if ((h.authorizedApps ?: 0) > 0) add(FindingCandidate(FindingKind.THIRD_PARTY_APP, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("authorizedApps" to h.authorizedApps)))
             }
         }
@@ -111,6 +124,9 @@ object FindingProducers {
             }
         }
     }
+
+    /** True only when a previous scan could see the situation and did not: never claimed on a first scan or after a blind one. */
+    private fun newSince(seat: UUID, previous: Set<UUID>?): Boolean = previous != null && seat !in previous
 
     /** Sums the priced lines; the provenance is LIST_PRICE_ESTIMATE if any line is, else ADMIN_DECLARED. */
     private fun seatMoney(

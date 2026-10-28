@@ -32,7 +32,7 @@ class ProposalContexts(
 ) {
     fun build(
         tenant: Tenant, job: ScanJob, findings: List<Finding>, verdicts: List<DormancyVerdict>, hygiene: List<SeatHygiene>,
-        firstScan: Boolean, now: Instant, today: LocalDate,
+        now: Instant, today: LocalDate,
     ): ProposalContext {
         val adminEmail = credentials.adminEmail(tenant.id)?.trim()?.lowercase()
         val emails = seats.emails(tenant.id)
@@ -40,7 +40,10 @@ class ProposalContexts(
             findings = findings,
             planType = tenant.planType,
             renewalDate = tenant.renewalDate,
-            adminSeats = hygiene.filter { it.admin == true }.map { it.seatId }.toSet(),
+            // This scan's roles, plus any role a still-open finding records: a scan that could not
+            // read the hygiene report keeps those findings open, and must not lose the protection.
+            adminSeats = hygiene.filter { it.admin == true }.map { it.seatId }.toSet() +
+                findings.filter { it.kind == FindingKind.ADMIN_ROLE && it.open }.mapNotNull { it.subjectId },
             connectedAdminSeat = adminEmail?.let { a -> emails.entries.firstOrNull { it.value.trim().lowercase() == a }?.key },
             ignoredSeats = prefs.ignoredSeats(tenant.id) + ignoredByOu(tenant.id, prefs.ignoredOus(tenant.id)),
             ignoredKinds = prefs.ignoredKinds(tenant.id),
@@ -50,8 +53,6 @@ class ProposalContexts(
             activeSeats = verdicts.filter { it.state == DormancyState.ACTIVE }.map { it.seatId }.toSet(),
             degradedSeats = verdicts.filter { it.confidence == Confidence.DEGRADED }.map { it.seatId }.toSet(),
             skuNames = results.skuNames(tenant.id, job.id),
-            firstScan = firstScan,
-            thisScanJobId = job.id,
             today = today,
         )
     }

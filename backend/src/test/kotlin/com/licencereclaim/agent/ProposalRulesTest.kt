@@ -21,8 +21,8 @@ class ProposalRulesTest {
         Finding(UUID.randomUUID(), tenant, kind, if (seatId == null) SubjectType.DOMAIN else SubjectType.SEAT, seatId, null, FindingKey.of(kind, seatId, null),
             minor, minor?.let { Currency.EUR }, minor?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, confidence, details, t0, t0, UUID.randomUUID(), UUID.randomUUID(), null, null, state, null, null)
 
-    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), firstScan: Boolean = false, thisScanJobId: UUID = UUID.randomUUID(), connectedAdminSeat: UUID? = null) =
-        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, firstScan, thisScanJobId, LocalDate.of(2026, 10, 28))
+    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), connectedAdminSeat: UUID? = null) =
+        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, LocalDate.of(2026, 10, 28))
 
     @Test
     fun `a high-confidence priced dormant seat gets a release and a suspend proposal`() {
@@ -129,11 +129,10 @@ class ProposalRulesTest {
 
     @Test
     fun `a seat with a REVIEW of two kinds gets two proposals with different keys`() {
-        val job = UUID.randomUUID()
         val s = UUID.randomUUID()
-        val admin = finding(FindingKind.ADMIN_ROLE, seatId = s, minor = null, details = emptyMap()).copy(firstScanJobId = job)
+        val admin = finding(FindingKind.ADMIN_ROLE, seatId = s, minor = null, details = mapOf("newSinceLastScan" to true))
         val fwd = finding(FindingKind.MAIL_FORWARDED_OUTSIDE, seatId = s, minor = null, details = mapOf("destinationDomain" to "gmail.com"))
-        val out = ProposalRules.propose(ctx(listOf(admin, fwd), thisScanJobId = job))
+        val out = ProposalRules.propose(ctx(listOf(admin, fwd)))
         assertThat(out).hasSize(2)
         assertThat(out.map { it.key }.toSet()).hasSize(2)
     }
@@ -160,13 +159,12 @@ class ProposalRulesTest {
 
     @Test
     fun `REVIEW proposals for 2SV, new admin roles, outside forwarding and departed users`() {
-        val job = UUID.randomUUID()
-        val adminNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = emptyMap()).copy(firstScanJobId = job)
-        val adminOld = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = emptyMap())
+        val adminNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = mapOf("newSinceLastScan" to true))
+        val adminOld = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = mapOf("newSinceLastScan" to false))
         val no2sv = finding(FindingKind.NO_2SV, seatId = UUID.randomUUID(), minor = null, details = mapOf("enforced" to false))
         val fwd = finding(FindingKind.MAIL_FORWARDED_OUTSIDE, seatId = UUID.randomUUID(), minor = null, details = mapOf("destinationDomain" to "gmail.com"))
         val gone = finding(FindingKind.USER_GONE, seatId = UUID.randomUUID(), minor = null, details = emptyMap())
-        val out = ProposalRules.propose(ctx(listOf(adminNew, adminOld, no2sv, fwd, gone), thisScanJobId = job))
+        val out = ProposalRules.propose(ctx(listOf(adminNew, adminOld, no2sv, fwd, gone)))
         assertThat(out).allMatch { it.kind == ProposalKind.REVIEW }
         assertThat(out.map { it.subjectId }).contains(adminNew.subjectId, fwd.subjectId, gone.subjectId).doesNotContain(adminOld.subjectId)
         val twoSv = out.single { it.subjectType == SubjectType.DOMAIN }
@@ -176,10 +174,13 @@ class ProposalRulesTest {
     }
 
     @Test
-    fun `no ADMIN_ROLE review on a tenant's first scan`() {
-        val job = UUID.randomUUID()
-        val adminNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = emptyMap()).copy(firstScanJobId = job)
-        assertThat(ProposalRules.propose(ctx(listOf(adminNew), thisScanJobId = job, firstScan = true))).isEmpty()
+    fun `an ADMIN_ROLE review only for a role the previous scan saw was not there`() {
+        // First scan, a blind previous scan, or an older finding: the producer says false, or said nothing.
+        val notNew = finding(FindingKind.ADMIN_ROLE, minor = null, details = mapOf("newSinceLastScan" to false))
+        val unsaid = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = emptyMap())
+        assertThat(ProposalRules.propose(ctx(listOf(notNew, unsaid)))).isEmpty()
+        val new = finding(FindingKind.ADMIN_ROLE, seatId = UUID.randomUUID(), minor = null, details = mapOf("newSinceLastScan" to true))
+        assertThat(ProposalRules.propose(ctx(listOf(notNew, new))).map { it.subjectId }).containsExactly(new.subjectId)
     }
 
     @Test

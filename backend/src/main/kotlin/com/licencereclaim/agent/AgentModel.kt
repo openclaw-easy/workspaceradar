@@ -23,6 +23,9 @@ enum class FindingKind {
 
         /** The additive pair: DORMANT_SEAT + SUSPENDED_STILL_LICENSED equals the dashboard's idle figure. */
         val IDLE_KINDS = setOf(DORMANT_SEAT, SUSPENDED_STILL_LICENSED)
+
+        /** The kinds the hygiene report produces: a scan that could not read it can neither find nor resolve them. */
+        val HYGIENE_KINDS = setOf(NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP)
     }
 }
 

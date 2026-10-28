@@ -62,7 +62,10 @@ class AgentScanHook(
             val candidates = FindingProducers.produce(inputs)
             // A seat judged DEGRADED this scan cannot resolve its own findings: the scan could not see enough.
             val degradedSeats = inputs.verdicts.filter { it.confidence == Confidence.DEGRADED }.map { it.seatId }.toSet()
-            val keepOpen = findings.open(tenantId).filter { it.subjectId in degradedSeats }.map { it.key }.toSet()
+            // Nor can a stage that could not fetch its data resolve that stage's findings: not seen is not gone.
+            val keepOpen = findings.open(tenantId)
+                .filter { it.subjectId in degradedSeats || it.kind in inputs.unavailableKinds }
+                .map { it.key }.toSet()
 
             findings.wakeSnoozed(tenantId, today)
             val rec = findings.reconcile(tenantId, job.id, now, candidates, keepOpen)
@@ -70,7 +73,7 @@ class AgentScanHook(
             proposals.skipWhoseFindingResolved(tenantId, rec.resolved, now)
             val ctx = contexts.build(
                 tenant, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
-                firstScan = inputs.previousSeatIds == null, now = now, today = today,
+                now = now, today = today,
             )
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             AfterScanResult(rec.created, rec.resolved, proposed)

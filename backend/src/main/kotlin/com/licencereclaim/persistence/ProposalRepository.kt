@@ -102,9 +102,10 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * than the row's remaining life would otherwise let it expire while hidden, and the next scan
      * would propose it again at once, ending the snooze early.
      */
-    fun snooze(tenantId: UUID, id: UUID, until: LocalDate, expiresAt: Instant): Boolean =
-        jdbc.sql("update agent_proposal set snoozed_until = ?, expires_at = greatest(expires_at, ?) where tenant_id = ? and id = ? and state = 'PROPOSED'")
-            .params(until, Timestamp.from(expiresAt), tenantId, id).update() > 0
+    fun snooze(tenantId: UUID, id: UUID, until: LocalDate, expiresAt: Instant, now: Instant): Boolean =
+        // Not one that has already expired and only waits for the next scan's expire(): a snooze must not revive it.
+        jdbc.sql("update agent_proposal set snoozed_until = ?, expires_at = greatest(expires_at, ?) where tenant_id = ? and id = ? and state = 'PROPOSED' and expires_at > ?")
+            .params(until, Timestamp.from(expiresAt), tenantId, id, Timestamp.from(now)).update() > 0
 
     fun expire(tenantId: UUID, now: Instant): Int =
         jdbc.sql("update agent_proposal set state = 'EXPIRED' where tenant_id = ? and state = 'PROPOSED' and expires_at <= ?")
@@ -115,13 +116,19 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         jdbc.sql("update agent_proposal set state = 'EXECUTED', done_declared_at = ? where tenant_id = ? and id = ? and kind = 'REVIEW' and state = 'PROPOSED' and expires_at > ?")
             .params(Timestamp.from(now), tenantId, id, Timestamp.from(now)).update() > 0
 
-    /** Open proposals built on a finding that has since resolved no longer describe the world: they are skipped, not executed. */
+    /**
+     * Open proposals built on a finding that has since resolved no longer describe the world: they
+     * are skipped, not executed. Except a review of a departed user: its USER_GONE finding resolves
+     * on the very next scan by design (the user is simply still gone), while the check it asks for
+     * (files transferred, mail handled) is still to do. That review runs to its expiry instead.
+     */
     fun skipWhoseFindingResolved(tenantId: UUID, resolvedFindingIds: List<UUID>, now: Instant): Int =
         if (resolvedFindingIds.isEmpty()) 0
         else jdbc.sql(
             """update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ?
-               where tenant_id = ? and state in ('PROPOSED', 'APPROVED') and finding_ids && ?""",
-        ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray()).update()
+               where tenant_id = ? and state in ('PROPOSED', 'APPROVED') and finding_ids && ?
+                 and not (kind = 'REVIEW' and proposal_key like ?)""",
+        ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), USER_GONE_REVIEW_KEYS).update()
 
     /**
      * Retention: deletes proposals decided before [cutoff], in every state but PROPOSED and
@@ -164,5 +171,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,
                               realisable, explanation, review_url, state, created_via, created_at, expires_at, decided_at, decided_by, decided_via,
                               decline_reason, snoozed_until, done_declared_at from agent_proposal"""
+
+        /** `REVIEW|<seat>||USER_GONE` ([com.licencereclaim.agent.ProposalKey]), as a LIKE pattern. */
+        const val USER_GONE_REVIEW_KEYS = "REVIEW|%|USER_GONE"
     }
 }

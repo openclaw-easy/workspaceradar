@@ -147,4 +147,25 @@ class HttpGoogleWorkspaceWriterTest {
         assertThat(server.takeRequest().getHeader("Authorization")).isEqualTo("Bearer tok-1")
         assertThat(server.takeRequest().getHeader("Authorization")).isEqualTo("Bearer tok-2")
     }
+
+    @Test
+    fun `a token source that throws is NOT_SENT with the reason recorded, never retried and never thrown`() {
+        val base = server.url("").toString().trimEnd('/')
+        val w = HttpGoogleWorkspaceWriter(RestClient.builder().build(), { throw IllegalStateException("no refresh token") }, base, base, maxAttempts = 3, baseBackoffMs = 1, sleep = { waits += it })
+        val call = w.releaseLicence("Google-Apps", "1010020027", "a@x.test")
+        assertThat(call.transport).isEqualTo(Transport.NOT_SENT)
+        assertThat(call.status).isNull()
+        assertThat(call.responseJson).isEqualTo("""{"error":"IllegalStateException"}""")
+        assertThat(call.requestJson).contains("1010020027")
+        assertThat(server.requestCount).isEqualTo(0)
+        assertThat(waits).isEmpty()
+    }
+
+    @Test
+    fun `a product or sku id with a space or brace is percent-encoded into a valid path rather than thrown`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val call = writer().releaseLicence("Google Apps{", "sku 1", "a@x.test")
+        assertThat(call.transport).isEqualTo(Transport.ANSWERED)
+        assertThat(server.takeRequest().path).isEqualTo("/apps/licensing/v1/product/Google%20Apps%7B/sku/sku%201/user/a%40x.test")
+    }
 }

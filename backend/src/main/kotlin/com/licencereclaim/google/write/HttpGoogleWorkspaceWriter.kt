@@ -45,13 +45,13 @@ class HttpGoogleWorkspaceWriter(
         perform("licensing.licenseAssignments.delete", "DELETE", licenceUrl(productId, skuId, userEmail), licenceParams(productId, skuId, userEmail), null)
 
     override fun reassignLicence(productId: String, skuId: String, userEmail: String): GoogleCall =
-        perform("licensing.licenseAssignments.insert", "POST", "$licensingBaseUrl$PRODUCT$productId$SKU$skuId$USER_COLLECTION",
+        perform("licensing.licenseAssignments.insert", "POST", "$licensingBaseUrl$PRODUCT${enc(productId)}$SKU${enc(skuId)}$USER_COLLECTION",
             licenceParams(productId, skuId, userEmail), json.writeValueAsString(mapOf("userId" to userEmail)))
 
     override fun setSuspended(userId: String, suspended: Boolean): GoogleCall =
         perform("directory.users.update", "PUT", "$adminBaseUrl$USERS${enc(userId)}", mapOf("userId" to userId, "suspended" to suspended), json.writeValueAsString(mapOf("suspended" to suspended)))
 
-    private fun licenceUrl(productId: String, skuId: String, userEmail: String) = "$licensingBaseUrl$PRODUCT$productId$SKU$skuId$USER${enc(userEmail)}"
+    private fun licenceUrl(productId: String, skuId: String, userEmail: String) = "$licensingBaseUrl$PRODUCT${enc(productId)}$SKU${enc(skuId)}$USER${enc(userEmail)}"
     private fun licenceParams(productId: String, skuId: String, userEmail: String) = mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail)
 
     /** One try: what happened, and the `Retry-After` Google sent with it, if any. */
@@ -63,7 +63,8 @@ class HttpGoogleWorkspaceWriter(
         while (true) {
             val attempt = attempt(endpoint, verb, url, requestJson, body)
             val call = attempt.call
-            val retryable = call.transport == Transport.NOT_SENT || call.status == 429
+            // A NOT_SENT with a body is a local failure (no token, bad URL) that retrying will not fix; without one, the connection failed.
+            val retryable = (call.transport == Transport.NOT_SENT && call.responseJson == null) || call.status == 429
             attemptNo++
             if (!retryable || attemptNo >= maxAttempts) return call
             val backoff = (1L shl (attemptNo - 1)) * baseBackoffMs + Random.nextLong(baseBackoffMs.coerceAtLeast(1L))
@@ -74,7 +75,17 @@ class HttpGoogleWorkspaceWriter(
     }
 
     private fun attempt(endpoint: String, verb: String, url: String, requestJson: String, body: String?): Attempt {
-        val uri = URI.create(url)
+        // Everything that can fail before a byte leaves (the token source refreshing, a malformed URL)
+        // is caught here: nothing was sent, retrying cannot fix it, and the reason goes in the evidence.
+        val uri: URI
+        val token: String
+        try {
+            uri = URI.create(url)
+            token = accessToken()
+        } catch (e: Exception) {
+            val reason = json.writeValueAsString(mapOf("error" to e.javaClass.simpleName))
+            return Attempt(GoogleCall(endpoint, verb, requestJson, null, reason, Transport.NOT_SENT))
+        }
         val spec = when (verb) {
             "GET" -> restClient.get().uri(uri)
             "DELETE" -> restClient.delete().uri(uri)
@@ -83,7 +94,7 @@ class HttpGoogleWorkspaceWriter(
             else -> error("verb $verb is not one this writer makes")
         }
         return try {
-            spec.header("Authorization", "Bearer ${accessToken()}").exchange { _, response ->
+            spec.header("Authorization", "Bearer $token").exchange { _, response ->
                 val retryAfterMs = response.headers.getFirst("Retry-After")?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(0L, GoogleRetry.DEFAULT_MAX_RETRY_AFTER_MS) }
                 val answered = GoogleCall(endpoint, verb, requestJson, response.statusCode.value(), asJson(response.body.readBytes().toString(Charsets.UTF_8)), Transport.ANSWERED)
                 Attempt(answered, retryAfterMs)

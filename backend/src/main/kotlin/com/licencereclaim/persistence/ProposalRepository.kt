@@ -111,9 +111,19 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         jdbc.sql("update agent_proposal set snoozed_until = ?, expires_at = greatest(expires_at, ?) where tenant_id = ? and id = ? and state = 'PROPOSED' and expires_at > ?")
             .params(until, Timestamp.from(expiresAt), tenantId, id, Timestamp.from(now)).update() > 0
 
+    /**
+     * Expires every PROPOSED row past its time, and every APPROVED row past its time that is only waiting (held for a
+     * scope, the rate or a stale scan, or never started): left alone it would hold its key in the open-key index forever.
+     * Never an APPROVED row whose outcome is unknown (the next scan settles it) or that has a call in flight.
+     */
     fun expire(tenantId: UUID, now: Instant): Int =
-        jdbc.sql("update agent_proposal set state = 'EXPIRED' where tenant_id = ? and state = 'PROPOSED' and expires_at <= ?")
+        jdbc.sql("update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and expires_at <= ? and (state = 'PROPOSED' or ($EXPIRABLE_APPROVED))")
             .params(tenantId, Timestamp.from(now)).update()
+
+    /** [expire] for one APPROVED row: an approval met past its time by the executor. */
+    fun expireApproved(tenantId: UUID, id: UUID, now: Instant): Boolean =
+        jdbc.sql("update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and id = ? and expires_at <= ? and ($EXPIRABLE_APPROVED)")
+            .params(tenantId, id, Timestamp.from(now)).update() > 0
 
     /** A REVIEW proposal is done when the admin says so, while it has not expired; nothing else can be declared done. */
     fun markDone(tenantId: UUID, id: UUID, now: Instant): Boolean =
@@ -233,6 +243,9 @@ class ProposalRepository(private val jdbc: JdbcClient) {
     )
 
     private companion object {
+        /** An APPROVED row that is only waiting: not unknown-held, no RUNNING claim. */
+        const val EXPIRABLE_APPROVED = """state = 'APPROVED' and hold_reason is distinct from 'UNKNOWN_OUTCOME'
+            and not exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id and a.outcome = 'RUNNING')"""
         const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,
                               realisable, explanation, review_url, state, created_via, created_at, expires_at, decided_at, decided_by, decided_via,
                               decline_reason, snoozed_until, done_declared_at, hold_reason, undo_of_action_id from agent_proposal"""

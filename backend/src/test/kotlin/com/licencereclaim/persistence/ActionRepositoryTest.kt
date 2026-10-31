@@ -199,4 +199,28 @@ class ActionRepositoryTest(
         assertThat(row.decidedBy).isEqualTo("admin@t.test")
         assertThat(proposals.insertUndo(t, undo, actionId, null, now, now.plus(Duration.ofDays(14)))).describedAs("same key open").isNull()
     }
+
+    @Test
+    fun `expire also lapses an APPROVED row that only waits, never an unknown outcome or a call in flight`() {
+        val t = tenants.create("C-act-exp", "actexp.test").id
+        val held = approved(t, seat(t)); proposals.setHold(t, held, HoldReason.SCOPE_REQUIRED)
+        val plain = approved(t, seat(t))
+        val unknown = approved(t, seat(t)); proposals.setHold(t, unknown, HoldReason.UNKNOWN_OUTCOME)
+        val running = approved(t, seat(t))
+        actions.claim(t, proposals.find(t, running)!!, "Google-Apps", "admin@t.test", now, now)
+        val fresh = approved(t, seat(t))
+        jdbc.sql("update agent_proposal set expires_at = ? where tenant_id = ? and id in (?, ?, ?, ?)")
+            .params(java.sql.Timestamp.from(now.minusSeconds(60)), t, held, plain, unknown, running).update()
+
+        assertThat(proposals.expire(t, now)).isEqualTo(2)
+
+        assertThat(proposals.find(t, held)!!.state).isEqualTo(ProposalState.EXPIRED)
+        assertThat(proposals.find(t, plain)!!.state).isEqualTo(ProposalState.EXPIRED)
+        assertThat(proposals.find(t, unknown)!!.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(proposals.find(t, running)!!.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(proposals.find(t, fresh)!!.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(proposals.expireApproved(t, unknown, now)).isFalse()
+        assertThat(proposals.expireApproved(t, running, now)).isFalse()
+        assertThat(proposals.expireApproved(t, fresh, now)).describedAs("not yet past its time").isFalse()
+    }
 }

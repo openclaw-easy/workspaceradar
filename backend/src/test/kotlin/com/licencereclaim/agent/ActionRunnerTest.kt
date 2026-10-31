@@ -8,6 +8,7 @@ import com.licencereclaim.persistence.ProposalRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.core.task.TaskExecutor
 import java.time.Instant
 import java.util.UUID
 
@@ -16,6 +17,7 @@ class ActionRunnerTest : ActionsTestBase() {
     @Autowired lateinit var actions: ActionRepository
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var runner: ActionRunner
+    @Autowired lateinit var props: AgentProperties
 
     private fun approvedRelease(tag: String): Pair<UUID, Proposal> {
         seedPrices()
@@ -56,5 +58,20 @@ class ActionRunnerTest : ActionsTestBase() {
         assertThat(after.state).isEqualTo(ProposalState.APPROVED)
         assertThat(after.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
         assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `the sweep queues each tenant on the action thread and executes nothing itself`() {
+        val (t, p) = approvedRelease("queued")
+        val queued = mutableListOf<Runnable>()
+        val recording = TaskExecutor { queued += it }
+        val sweeping = ActionRunner(props, executor, proposals, actions, recording)
+        val tenantsQueued = sweeping.runDue()
+        assertThat(tenantsQueued).isGreaterThanOrEqualTo(1)
+        assertThat(queued).hasSize(tenantsQueued)
+        assertThat(writer.calls).describedAs("the scheduler thread made no Google call").isEmpty()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.APPROVED)
+        queued.forEach { it.run() }
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
     }
 }

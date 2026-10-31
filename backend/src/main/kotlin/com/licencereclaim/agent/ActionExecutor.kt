@@ -100,7 +100,12 @@ class ActionExecutor(
     private fun claim(tenant: Tenant, proposalId: UUID): Claim {
         val now = clock.instant()
         val p = proposals.find(tenant.id, proposalId) ?: return Claim.None
-        if (p.state != ProposalState.APPROVED || !p.expiresAt.isAfter(now) || p.holdReason == HoldReason.UNKNOWN_OUTCOME) return Claim.None
+        if (p.state != ProposalState.APPROVED || p.holdReason == HoldReason.UNKNOWN_OUTCOME) return Claim.None
+        if (!p.expiresAt.isAfter(now)) {
+            // Approved but never run before it lapsed (held for a scope or a scan): expire it, or it blocks its key forever.
+            proposals.expireApproved(tenant.id, p.id, now)
+            return Claim.None
+        }
         if (p.kind == ProposalKind.REVIEW) return Claim.None
         fun hold(reason: HoldReason): Claim { proposals.setHold(tenant.id, p.id, reason); return Claim.None }
 

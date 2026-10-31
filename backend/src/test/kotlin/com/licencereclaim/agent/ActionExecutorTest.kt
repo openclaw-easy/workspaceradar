@@ -249,4 +249,18 @@ class ActionExecutorTest : ActionsTestBase() {
         assertThat(executor.execute(tenants.find(t)!!, proposed.id)).isNull()
         assertThat(writer.calls).isEmpty()
     }
+
+    @Test
+    fun `an approval held past its expiry is expired by the executor, frees its key and calls nothing`() {
+        val (t, _) = scanned("expired")
+        val p = approve(t, openSuspend(t))
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(proposals.find(t, p.id)!!.holdReason).isEqualTo(HoldReason.SCOPE_REQUIRED)
+        assertThat(proposals.openKeys(t)).contains(p.key)
+        jdbc.sql("update agent_proposal set expires_at = now() - interval '1 minute' where tenant_id = ? and id = ?").params(t, p.id).update()
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXPIRED)
+        assertThat(proposals.openKeys(t)).doesNotContain(p.key)
+        assertThat(writer.calls).isEmpty()
+    }
 }

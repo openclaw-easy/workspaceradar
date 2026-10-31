@@ -42,15 +42,16 @@ class ActionRunner(
         runCatching { runDue() }.onFailure { log.error("action sweep failed: {} at {}", it.javaClass.simpleName, it.stackTrace.firstOrNull()) }
     }
 
-    /** Reaps dead claims, then runs every tenant with something approved and unheld. Returns how many tenants ran. */
+    /** Reaps dead claims, then queues every tenant with something approved and unheld. Returns how many tenants were queued. */
     fun runDue(): Int {
         val now = clock.instant()
         actions.reapStaleClaims(now.minus(ActionRules.CLAIM_TIMEOUT), now).forEach { (tenantId, proposalId) ->
             proposals.setHold(tenantId, proposalId, HoldReason.UNKNOWN_OUTCOME)
             log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown", tenantId, proposalId)
         }
+        // Every execution goes through the one action thread, so a tenant's approvals stay sequential and the scheduler thread stays free.
         val tenants = proposals.tenantsWithPendingApprovals(now)
-        tenants.forEach { runCatching { executor.runPending(it) }.onFailure { e -> log.warn("actions for tenant {} failed: {}", it, e.javaClass.simpleName) } }
+        tenants.forEach(::runSoon)
         return tenants.size
     }
 }

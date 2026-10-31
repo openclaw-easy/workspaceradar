@@ -124,7 +124,13 @@ This file is the **current state**. What happened each day, and why, is in
    go into the Route 53 zone `Z0EXAMPLEHOSTEDZONE0` (the change batch is in
    `infra/lightsail/ses-dkim-workspaceradar.json`:
    `aws route53 change-resource-record-sets --hosted-zone-id Z0EXAMPLEHOSTEDZONE0 --change-batch file://infra/lightsail/ses-dkim-workspaceradar.json`),
-   then `VerifiedForSendingStatus` turns true. Production access (sandbox exit) is not requested yet.
+   then `VerifiedForSendingStatus` turns true. **Both done 2026-10-31:** DKIM verified (the records went
+   in with the owner's permission) and AWS moved the account out of the sandbox the same hour (case
+   CASE_ID; 50,000 emails a day). The IAM user `workspaceradar-agent` exists, scoped to
+   `ses:SendEmail` on the domain identity. What remains needs the owner's shell (Secrets Manager
+   writes and SSH): one run of `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/turn-on-agent.sh`
+   generates the link key, the user's access key, writes `.env` and restarts; `--actions` later
+   turns step 2 on. Defaults: `AGENT_NAME=Radar`, `AGENT_FROM=radar@workspaceradar.com`.
 6. **Turning on the agent and its actions (owner; spec §11, steps 1 and 2).** Nothing here is code:
    - **The agent's name.** Choose it; it goes in `AGENT_NAME` and is the sender's display name and
      the signature on every email (the frontend reads it from the server, no rebuild).

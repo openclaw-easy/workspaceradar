@@ -1,7 +1,8 @@
 /**
  * The words for an approved action (agent spec §4.7): what the admin is told before they confirm,
  * while Google answers, and after. Rule 8 shapes every line: a change happened only if Google
- * confirmed it, and a failure or an unclear outcome never reads as success.
+ * confirmed it or a later scan showed it (and then the line says which), and a failure or an
+ * unclear outcome never reads as success.
  *
  * Figures come from the DTO's minor units through the one formatter, never from text (Rule 9).
  * Every string here reaches the screen, so every dash is a real one.
@@ -55,6 +56,8 @@ function credentialRejected(reason: string | null): boolean {
 
 function failedDetail(reason: string | null): string {
   if (credentialRejected(reason)) return RECONNECT;
+  // Settled by a scan (ruling 24): the write was unconfirmed and the scan showed it had not happened. Any kind, so no "licence".
+  if (reason === "UNKNOWN_OUTCOME_UNSETTLED") return "Google didn't answer at the time, and the next scan showed it had not happened. Approve again if you still want it.";
   if (reason === "UNREACHABLE") return "Google could not be reached. Nothing changed.";
   if (reason === "PRODUCT_UNKNOWN") return "I could not tell which Google product the licence belongs to.";
   if (reason !== null && reason.startsWith("PRECHECK_")) return "I could not check the current state first, so I did nothing.";
@@ -83,10 +86,19 @@ function skippedDetail(reason: string | null): string {
   }
 }
 
-function unknownDetail(reason: string | null): string {
-  return reason === "UNKNOWN_OUTCOME_UNSETTLED"
-    ? "Google never confirmed, and the next scan still showed the licence. Approve again if you still want it."
-    : DIDNT_ANSWER;
+/**
+ * A DONE row says how it is known: Google's answer (no reason), a later scan that saw the change (ruling 24),
+ * or a later scan that no longer saw the account at all (ruling 26).
+ */
+function doneDetail(reason: string | null): string | null {
+  switch (reason) {
+    case "SETTLED_BY_SCAN":
+      return "Google didn't answer at the time; the next scan showed the change landed.";
+    case "SETTLED_BY_SCAN_SEAT_GONE":
+      return "The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.";
+    default:
+      return null;
+  }
 }
 
 /** An action's outcome as a chip label, a tone and, where there is one, the reason in words. */
@@ -97,13 +109,13 @@ export function actionOutcomeText(a: Pick<ActionDto, "outcome" | "reason">): {
 } {
   switch (a.outcome) {
     case "DONE":
-      return { label: "Done", tone: "success", detail: null };
+      return { label: "Done", tone: "success", detail: doneDetail(a.reason) };
     case "FAILED":
       return { label: "Failed", tone: "error", detail: failedDetail(a.reason) };
     case "SKIPPED_CHANGED":
       return { label: "Skipped", tone: "default", detail: skippedDetail(a.reason) };
     case "UNKNOWN_OUTCOME":
-      return { label: "Unconfirmed", tone: "warning", detail: unknownDetail(a.reason) };
+      return { label: "Unconfirmed", tone: "warning", detail: DIDNT_ANSWER };
     case "RUNNING":
       return { label: "Working", tone: "default", detail: null };
   }
@@ -156,8 +168,10 @@ const SKIPPED_WHEN_LOOKED: Record<string, string> = {
 export function approveResultText(r: ApproveResult, kind: ProposalKind): string {
   if (r.holdReason !== null) return holdText(r.holdReason);
   switch (r.outcome) {
-    case "DONE":
-      return doneText(kind);
+    case "DONE": {
+      const settled = doneDetail(r.reason);
+      return settled === null ? doneText(kind) : `Done. ${settled}`;
+    }
     case "FAILED":
       return httpCode(r.reason) === "403"
         ? "Google refused (403). Nothing changed. Check the app's permissions in your Admin console, then approve again."

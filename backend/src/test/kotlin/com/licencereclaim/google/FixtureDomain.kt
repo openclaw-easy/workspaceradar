@@ -49,10 +49,10 @@ object FixtureDomain {
     const val EXPECTED_ACTIVE_SEATS = 252
     const val EXPECTED_TOTAL_SEATS = 316
 
-    private const val SKU_STANDARD = "1010020027"
-    private const val SKU_PLUS = "1010020020"
-    private const val SKU_ENTERPRISE = "1010020025"
-    private const val SKU_FRONTLINE = "1010020030"
+    const val SKU_STANDARD = "1010020027"
+    const val SKU_PLUS = "1010020020"
+    const val SKU_ENTERPRISE = "1010020025"
+    const val SKU_FRONTLINE = "1010020030"
 
     val listPrices: List<SkuPrice> = listOf(
         SkuPrice(SKU_STANDARD, Money(1380, Currency.EUR), "fixture", LocalDate.of(2025, 1, 1)),
@@ -120,6 +120,21 @@ object FixtureDomain {
         return build(seats.filter { it.id != seatId }, emptySet())
     }
 
+    /**
+     * The same domain with licences changed but every user kept, dormant or active as before: each of
+     * [extraSkus] (fixture seat id to a SKU id) is assigned as well, and each of [withoutLicence] (fixture
+     * seat id to SKU id) is no longer assigned. Each of [renamedInLicensing] (fixture seat ids) is renamed in the
+     * Directory only: Licensing still names it by its old address, as it does for a while after a rename, so its
+     * licences match no Directory user. [partialDates] as for [clientWithPartialDates].
+     */
+    fun clientWithLicences(
+        extraSkus: Map<String, String> = emptyMap(), withoutLicence: Set<Pair<String, String>> = emptySet(), partialDates: Set<LocalDate> = emptySet(),
+        renamedInLicensing: Set<String> = emptySet(),
+    ): FakeGoogleWorkspaceClient {
+        require((extraSkus.keys + withoutLicence.map { it.first } + renamedInLicensing).all { id -> seats.any { it.id == id } }) { "not fixture seats" }
+        return build(seats, partialDates, extraSkus = extraSkus, withoutLicence = withoutLicence, renamedInLicensing = renamedInLicensing)
+    }
+
     /** The same domain, with these report dates flagged as only partly landed. */
     fun clientWithPartialDates(dates: Set<LocalDate>): FakeGoogleWorkspaceClient = build(seats, dates)
 
@@ -140,11 +155,13 @@ object FixtureDomain {
     private fun build(
         domainSeats: List<Seat>, partialDates: Set<LocalDate>,
         admins: Set<String> = emptySet(), forwardingEvents: List<ForwardingEvent>? = emptyList(), hygieneReadable: Boolean = true,
+        extraSkus: Map<String, String> = emptyMap(), withoutLicence: Set<Pair<String, String>> = emptySet(),
+        renamedInLicensing: Set<String> = emptySet(),
     ): FakeGoogleWorkspaceClient {
         val users = domainSeats.map {
             GoogleUser(
                 id = it.id,
-                primaryEmail = "${it.id}@fixture.example",
+                primaryEmail = if (it.id in renamedInLicensing) "${it.id}-renamed@fixture.example" else "${it.id}@fixture.example",
                 suspended = it.suspended,
                 archived = false,
                 orgUnitPath = "/",
@@ -155,7 +172,9 @@ object FixtureDomain {
         }
         // Named by email in a different case from the Directory's, as Google's Licensing API
         // does -- see GoogleClientContractTest.
-        val licences = domainSeats.map { LicenceAssignment("${it.id}@FIXTURE.example", "Google-Apps", it.sku, it.sku) }
+        val licences = (domainSeats.map { it.id to it.sku } + domainSeats.mapNotNull { seat -> extraSkus[seat.id]?.let { seat.id to it } })
+            .filter { it !in withoutLicence }
+            .map { (id, sku) -> LicenceAssignment("$id@FIXTURE.example", "Google-Apps", sku, sku) }
         val usage = sampleDates.associateWith { date ->
             domainSeats.filter { it.inReports }.map { seat ->
                 val gmailInteractionDate = seat.lastActiveDaysAgo

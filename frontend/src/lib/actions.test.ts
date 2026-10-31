@@ -41,6 +41,13 @@ describe("approve results", () => {
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "REASSIGN_LICENCE")).toBe("Done. The licence is assigned again; Google confirmed it.");
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "UNSUSPEND_USER")).toBe("Done. The account is unsuspended; Google confirmed it.");
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "REVIEW")).toBe("Done.");
+    // Settled by a scan, not confirmed by Google: never "Google confirmed it".
+    expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: "SETTLED_BY_SCAN" }, "RELEASE_LICENCE")).toBe(
+      "Done. Google didn't answer at the time; the next scan showed the change landed.",
+    );
+    expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE" }, "SUSPEND_USER")).toBe(
+      "Done. The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.",
+    );
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" }, "RELEASE_LICENCE")).toBe(holdText("UNKNOWN_OUTCOME"));
     expect(approveResultText({ state: "DECLINED", holdReason: null, outcome: null, reason: null }, "RELEASE_LICENCE")).toBe("Declined.");
   });
@@ -54,6 +61,16 @@ describe("approve results", () => {
 
   it("labels an action's outcome with a tone and a detail", () => {
     expect(actionOutcomeText({ outcome: "DONE", reason: null })).toEqual({ label: "Done", tone: "success", detail: null });
+    expect(actionOutcomeText({ outcome: "DONE", reason: "SETTLED_BY_SCAN" })).toEqual({
+      label: "Done",
+      tone: "success",
+      detail: "Google didn't answer at the time; the next scan showed the change landed.",
+    });
+    expect(actionOutcomeText({ outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE" })).toEqual({
+      label: "Done",
+      tone: "success",
+      detail: "The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.",
+    });
     expect(actionOutcomeText({ outcome: "FAILED", reason: "UNREACHABLE" })).toEqual({ label: "Failed", tone: "error", detail: "Google could not be reached. Nothing changed." });
     expect(actionOutcomeText({ outcome: "SKIPPED_CHANGED", reason: "ALREADY_SUSPENDED" })).toEqual({ label: "Skipped", tone: "default", detail: "The account was already suspended." });
     expect(actionOutcomeText({ outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" })).toEqual({ label: "Unconfirmed", tone: "warning", detail: "Google didn't answer. The next scan will tell whether it happened." });
@@ -96,8 +113,11 @@ describe("approve results", () => {
     expect(detail("SKIPPED_CHANGED", null)).toBe("The situation had already changed by the time it ran.");
     expect(detail("UNKNOWN_OUTCOME", "CLAIM_TIMED_OUT")).toBe("Google didn't answer. The next scan will tell whether it happened.");
     expect(detail("UNKNOWN_OUTCOME", "HTTP_503")).toBe("Google didn't answer. The next scan will tell whether it happened.");
-    expect(detail("UNKNOWN_OUTCOME", "UNKNOWN_OUTCOME_UNSETTLED")).toBe(
-      "Google never confirmed, and the next scan still showed the licence. Approve again if you still want it.",
+    expect(detail("FAILED", "UNKNOWN_OUTCOME_UNSETTLED")).toBe(
+      "Google didn't answer at the time, and the next scan showed it had not happened. Approve again if you still want it.",
+    );
+    expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "UNKNOWN_OUTCOME_UNSETTLED" }, "SUSPEND_USER")).toBe(
+      "Failed. Google didn't answer at the time, and the next scan showed it had not happened. Approve again if you still want it.",
     );
   });
 

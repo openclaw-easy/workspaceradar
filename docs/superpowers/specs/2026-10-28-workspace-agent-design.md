@@ -316,7 +316,8 @@ Before each call, under the tenant's advisory lock:
 A mismatch marks the action `SKIPPED_CHANGED` with the reason, and the admin is told. Calls run
 one at a time per tenant, with the read path's retry policy on connection errors **but never
 after the request may have left**: a timeout or 5xx after sending is `UNKNOWN_OUTCOME`, no
-retry, and the next scan settles it (the finding resolves or not; the Activity view says so).
+retry, and the next scan settles it from what the write changes, as that scan measured it (the
+licence still assigned or not, the user suspended or not; rulings record 2026-10-31, 23; the Activity view says so).
 Bulk approvals execute sequentially and stop on the first `FAILED`, leaving the rest `APPROVED`
 for the admin to retry.
 

@@ -1,5 +1,6 @@
 package com.licencereclaim.persistence
 
+import com.licencereclaim.agent.ActionRules
 import com.licencereclaim.agent.CreatedVia
 import com.licencereclaim.agent.DecisionChannel
 import com.licencereclaim.agent.HoldReason
@@ -117,8 +118,15 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * Never an APPROVED row whose outcome is unknown (the next scan settles it) or that has a call in flight.
      */
     fun expire(tenantId: UUID, now: Instant): Int =
-        jdbc.sql("update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and expires_at <= ? and (state = 'PROPOSED' or ($EXPIRABLE_APPROVED))")
-            .params(tenantId, Timestamp.from(now)).update()
+        // An APPROVED row with an unknown action but no hold (left by a reap from an older release) is held instead, so the
+        // settleUnknown that follows in the scan hook ends it; expired, nothing would (pendingApprovals skips expired rows).
+        jdbc.sql(
+            """with rehold as (
+                 update agent_proposal p set hold_reason = 'UNKNOWN_OUTCOME'
+                 where tenant_id = ? and state = 'APPROVED' and hold_reason is distinct from 'UNKNOWN_OUTCOME' and $HAS_UNKNOWN returning id
+               )
+               update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and expires_at <= ? and (state = 'PROPOSED' or ($EXPIRABLE_APPROVED))""",
+        ).params(tenantId, tenantId, Timestamp.from(now)).update()
 
     /** [expire] for one APPROVED row: an approval met past its time by the executor. */
     fun expireApproved(tenantId: UUID, id: UUID, now: Instant): Boolean =
@@ -186,29 +194,80 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         ).param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
 
     /**
-     * A finished scan settles the approvals whose write Google never confirmed (spec §4.3): one
-     * whose finding has resolved is EXECUTED (the write landed); one whose finding is still open,
-     * and whose seat this scan could judge, is FAILED, so the admin may approve it again. A finding
-     * the scan could not judge ([keepOpenFindingIds]) settles nothing. Nor does a scan that started
-     * ([scanStartedAt]) before the unknown action finished: it may have read the domain before the
-     * write, so a landed release would read as failed. Those wait for the next scan, which counts as
-     * resolved both what it resolved itself ([resolvedFindingIds]) and a finding already resolved by
-     * the scan that deferred them. Returns (executed, failed).
+     * A finished scan ([jobId], started at [scanStartedAt]) settles the approvals whose write Google never confirmed
+     * (spec §4.3): EXECUTED when the scan shows the write landed, else FAILED, so the admin may approve it again.
+     * What "landed" means is read from what the write changes, as this scan measured it (ruling 23):
+     * - a release: the SKU is no longer assigned to the seat in this scan's `seat_licence`; a re-assign: it is again.
+     *   Not from the finding: the dormancy finding is per user, so a dormant user whose licence is gone keeps it open.
+     * - a suspension or unsuspension: the seat's `suspended` flag in this scan's `dormancy_verdict` (read from the
+     *   Directory) is the one the write set. A seat with no verdict (gone from the Directory, or archived) falls back:
+     * - otherwise, by the findings it rests on: one resolved, in this scan ([resolvedFindingIds]) or already by the
+     *   scan that deferred it, while no finding with the same key is open again (a resolved finding never reopens,
+     *   so a reappearing key means the user is still as it was; ruling 22).
+     * The measured kinds settle whatever the seat's confidence: Licensing and the Directory are read in full by every
+     * finished scan, and DEGRADED is about the Reports (ruling 25). Only the finding fallback waits when what it rests on
+     * is a finding this scan could not judge ([keepOpenFindingIds], by id or by key). Nothing settles whose unknown action
+     * finished at or after [scanStartedAt]: the scan may have read the domain before the write.
+     *
+     * In the same statement, the newest UNKNOWN_OUTCOME action row of each settled proposal takes the conclusion
+     * (ruling 24): DONE / `SETTLED_BY_SCAN` or FAILED / `UNKNOWN_OUTCOME_UNSETTLED`. Only `outcome` and `reason`
+     * change; Google's calls, their statuses and `finished_at` stay as recorded (Rule 8). Returns (executed, failed).
      */
-    fun settleUnknown(tenantId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, scanStartedAt: Instant, now: Instant): Pair<Int, Int> {
-        val started = Timestamp.from(scanStartedAt)
-        val executed = jdbc.sql(
-            """update agent_proposal p set state = 'EXECUTED', hold_reason = null, done_declared_at = ?
-               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME'
-                 and (finding_ids && ? or exists (select 1 from agent_finding f where f.tenant_id = p.tenant_id and f.id = any(p.finding_ids) and f.resolved_at is not null))
-                 and not $UNKNOWN_SINCE""",
-        ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), started).update()
-        val failed = jdbc.sql(
-            """update agent_proposal p set state = 'FAILED', hold_reason = null
-               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME' and not (finding_ids && ?)
-                 and not $UNKNOWN_SINCE""",
-        ).params(tenantId, keepOpenFindingIds.toTypedArray(), started).update()
-        return executed to failed
+    fun settleUnknown(
+        tenantId: UUID, jobId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, scanStartedAt: Instant, now: Instant,
+    ): Pair<Int, Int> {
+        val keepOpen = keepOpenFindingIds.toTypedArray()
+        val states = jdbc.sql(
+            """with judged as (
+                 select p.id, m.measured,
+                   -- No verdict and not archived: gone from the Directory (an archived user is still there, with no verdict).
+                   p.subject_id is not null and v.seat_id is null
+                     and not exists (select 1 from seat s where s.tenant_id = p.tenant_id and s.id = p.subject_id and s.archived) as seat_gone,
+                   p.kind in ('RELEASE_LICENCE', 'REASSIGN_LICENCE') and m.measured and not $LICENSED_IN_SCAN and $UNMATCHED_SKU_IN_SCAN
+                     and exists (select 1 from action_evidence u where u.tenant_id = p.tenant_id and u.proposal_id = p.id
+                                 and u.outcome = 'UNKNOWN_OUTCOME' and u.finished_at > ?) as ambiguous,
+                   case
+                   when p.kind = 'RELEASE_LICENCE' and m.measured then not $LICENSED_IN_SCAN
+                   when p.kind = 'REASSIGN_LICENCE' and m.measured then $LICENSED_IN_SCAN
+                   when m.measured then v.suspended = (p.kind = 'SUSPEND_USER')
+                   else (p.finding_ids && ?
+                         or exists (select 1 from agent_finding f where f.tenant_id = p.tenant_id and f.id = any(p.finding_ids) and f.resolved_at is not null))
+                        and not exists (select 1 from agent_finding o where o.tenant_id = p.tenant_id and o.resolved_at is null and o.finding_key in ($OWN_KEYS))
+                 end as landed
+                 from agent_proposal p
+                 left join dormancy_verdict v on v.tenant_id = p.tenant_id and v.scan_job_id = ? and v.seat_id = p.subject_id
+                 cross join lateral (select case
+                   when p.kind in ('RELEASE_LICENCE', 'REASSIGN_LICENCE') then p.subject_id is not null and p.sku_id is not null
+                   when p.kind in ('SUSPEND_USER', 'UNSUSPEND_USER') then v.suspended is not null
+                   else false end as measured) m
+                 where p.tenant_id = ? and p.state = 'APPROVED' and p.hold_reason = 'UNKNOWN_OUTCOME' and not $UNKNOWN_SINCE
+               ), settled as (
+                 update agent_proposal p
+                 set state = case when j.landed then 'EXECUTED' else 'FAILED' end, hold_reason = null,
+                     done_declared_at = case when j.landed then ? else p.done_declared_at end
+                 from judged j
+                 where p.tenant_id = ? and p.id = j.id and not j.ambiguous
+                   and (j.landed or j.measured or not (p.finding_ids && ?
+                        or exists (select 1 from agent_finding k where k.tenant_id = p.tenant_id and k.id = any(?) and k.finding_key in ($OWN_KEYS))))
+                 returning p.tenant_id, p.id, p.state, j.seat_gone
+               ), relabelled as (
+                 update action_evidence a
+                 set outcome = case when s.state = 'EXECUTED' then 'DONE' else 'FAILED' end,
+                     reason = case when s.state <> 'EXECUTED' then 'UNKNOWN_OUTCOME_UNSETTLED'
+                                   when s.seat_gone then '${ActionRules.SETTLED_SEAT_GONE}' else 'SETTLED_BY_SCAN' end
+                 from settled s
+                 where a.tenant_id = s.tenant_id and a.id = (
+                   select n.id from action_evidence n where n.tenant_id = s.tenant_id and n.proposal_id = s.id and n.outcome = 'UNKNOWN_OUTCOME'
+                   order by n.started_at desc, n.id desc limit 1)
+                 returning a.id
+               )
+               select state from settled""",
+        ).params(
+            jobId, jobId, Timestamp.from(scanStartedAt.minus(ActionRules.UNMATCHED_SKU_WAIT)),
+            jobId, jobId, resolvedFindingIds.toTypedArray(), jobId, tenantId, Timestamp.from(scanStartedAt),
+            Timestamp.from(now), tenantId, keepOpen, keepOpen,
+        ).query { rs, _ -> rs.getString("state") }.list()
+        return states.count { it == ProposalState.EXECUTED.name } to states.count { it == ProposalState.FAILED.name }
     }
 
     /** An undo (spec §4.4): inserted already APPROVED by the admin who clicked, naming the action it undoes. Null when its key is already open. */
@@ -258,14 +317,28 @@ class ProposalRepository(private val jdbc: JdbcClient) {
     private companion object {
         /** The proposal `p` has a call in flight: a RUNNING claim. */
         const val IN_FLIGHT = """exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id and a.outcome = 'RUNNING')"""
-        /** An APPROVED row that is only waiting: not unknown-held, no RUNNING claim. */
-        const val EXPIRABLE_APPROVED = """state = 'APPROVED' and hold_reason is distinct from 'UNKNOWN_OUTCOME' and not $IN_FLIGHT"""
+        /** The proposal `p` has an action whose outcome is unknown. */
+        const val HAS_UNKNOWN = """exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id and a.outcome = 'UNKNOWN_OUTCOME')"""
+        /** An APPROVED row that is only waiting: not unknown-held, no RUNNING claim, no unknown action (ruling 26). */
+        const val EXPIRABLE_APPROVED = """state = 'APPROVED' and hold_reason is distinct from 'UNKNOWN_OUTCOME' and not $IN_FLIGHT and not $HAS_UNKNOWN"""
         /**
          * The proposal `p` has an unknown action that finished at or after the scan's start (the one `?`): the scan
          * may not have seen it. Without such a row (none, or all finished before the scan began) the scan can settle it.
          */
         const val UNKNOWN_SINCE = """exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id
             and a.outcome = 'UNKNOWN_OUTCOME' and (a.finished_at is null or a.finished_at >= ?))"""
+        /** The SKU of the proposal `p` is assigned to its seat in the scan named by the one `?`. */
+        const val LICENSED_IN_SCAN = """exists (select 1 from seat_licence l where l.tenant_id = p.tenant_id and l.scan_job_id = ?
+            and l.seat_id = p.subject_id and l.sku_id = p.sku_id)"""
+        /**
+         * The scan named by the one `?` left out a Licensing assignment of the SKU of the proposal `p` because it named no
+         * Directory user (a rename or a delete Licensing has not caught up with; RosterStage's `licenseAssignments.unmatched`
+         * evidence): the seat's missing licence may be that one, under its old address, so its absence proves nothing (ruling 26).
+         */
+        const val UNMATCHED_SKU_IN_SCAN = """exists (select 1 from scan_evidence e where e.tenant_id = p.tenant_id and e.scan_job_id = ?
+            and e.endpoint = 'licenseAssignments.unmatched' and e.response_body -> 'assignments' @> jsonb_build_array(jsonb_build_object('skuId', p.sku_id)))"""
+        /** The keys of the findings the proposal `p` rests on, whatever their state. */
+        const val OWN_KEYS = """select r.finding_key from agent_finding r where r.tenant_id = p.tenant_id and r.id = any(p.finding_ids)"""
         const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,
                               realisable, explanation, review_url, state, created_via, created_at, expires_at, decided_at, decided_by, decided_via,
                               decline_reason, snoozed_until, done_declared_at, hold_reason, undo_of_action_id from agent_proposal"""

@@ -119,7 +119,12 @@ This file is the **current state**. What happened each day, and why, is in
    Sessions live in Postgres (Spring Session JDBC, V26), so a deploy no longer signs admins out.
 5. **SES**, if the contact form or the agent should go on: verify the domain in SES, give the
    instance a scoped IAM user's keys, then `CONTACT_ENABLED` / `AGENT_ENABLED`
-   (`infra/lightsail/README.md`, "Common tasks").
+   (`infra/lightsail/README.md`, "Common tasks"). **Started 2026-10-31:** the `workspaceradar.com`
+   identity exists in SES `eu-west-1` with Easy DKIM; its three `_domainkey` CNAMEs still have to
+   go into the Route 53 zone `Z0EXAMPLEHOSTEDZONE0` (the change batch is in
+   `infra/lightsail/ses-dkim-workspaceradar.json`:
+   `aws route53 change-resource-record-sets --hosted-zone-id Z0EXAMPLEHOSTEDZONE0 --change-batch file://infra/lightsail/ses-dkim-workspaceradar.json`),
+   then `VerifiedForSendingStatus` turns true. Production access (sandbox exit) is not requested yet.
 6. **Turning on the agent and its actions (owner; spec §11, steps 1 and 2).** Nothing here is code:
    - **The agent's name.** Choose it; it goes in `AGENT_NAME` and is the sender's display name and
      the signature on every email (the frontend reads it from the server, no rebuild).
@@ -142,18 +147,20 @@ This file is the **current state**. What happened each day, and why, is in
      logging and the 365-day retention, true with actions off and on. Still not lawyer-reviewed.
    - **Approved actions (step 2, `AGENT_ACTIONS_ENABLED`, 2026-10-31).** Order matters. Merge
      `agent-step-2` and deploy first (V27 on master also still awaits the owner's Deploy click), then:
-     - *Rule 1 check first:* in the GCP console's scope picker, confirm that Google files
-       `admin.directory.user` as **sensitive, not restricted**. A restricted answer is a budget
-       decision (CLAUDE.md Rule 1): bring it to the owner before anything else here.
-     - *The consent screen:* add `https://www.googleapis.com/auth/admin.directory.user` to the
-       OAuth consent screen's scopes in the GCP console (`GOOGLE-SETUP.md`), marked incremental,
-       so the screen lists what the app will ask for.
-     - *The verification submission:* add the same scope with its justification
-       (`OAUTH-VERIFICATION.md`). Re-record the demo video with the incremental consent step
-       (approve a suspension, see Google's consent screen, land back on the proposal). The scopes
-       asked at connect are unchanged.
-     - *The open-data repo* mirrors `llms.txt` (outside this repo): reword its copy to the
-       approval promise before the flag flips, so it does not say the app only reads.
+     - ~~*Rule 1 check first:* confirm that Google files `admin.directory.user` as sensitive, not
+       restricted.~~ **Done 2026-10-31:** the console's Data access page sorts it under "Your
+       sensitive scopes"; the restricted list stays empty. No budget decision.
+     - ~~*The consent screen:* add `https://www.googleapis.com/auth/admin.directory.user`.~~ **Done
+       2026-10-31** in project `workspaceradar`, with the justification for all five sensitive
+       scopes saved on the same page ("Data access changes saved").
+     - *The verification submission:* the "Prepare for verification" wizard now lacks only the
+       **demo video** (YouTube link). Re-record it with the incremental consent step
+       (`OAUTH-VERIFICATION.md`: approve a suspension, see Google's consent screen, land back on
+       the proposal), paste the link on the Data access page, then Confirm in the Verification
+       Center. The scopes asked at connect are unchanged.
+     - ~~*The open-data repo* mirrors `llms.txt`.~~ **Corrected 2026-10-31:** it never did; the
+       "read-only" claim lived in the llms-txt-hub listing,
+       reworded to the approval promise the same day (a8446c7).
      - *Then* `AGENT_ACTIONS_ENABLED=true` in the instance's `.env` (only after `AGENT_ENABLED=true`)
        and restart (README "Deploying the agent", step 9).
      - *The first live action:* on the owner's own domain, against a test user, ideally after the
@@ -234,8 +241,8 @@ the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-sid
 - ~~The "read-only" wording ("today the app only reads") in the FAQ, JSON-LD, meta descriptions,
   `llms.txt`, the guides and the legal pages.~~ **Done 2026-10-31** with step 2: every such claim
   now states the approval promise, true with actions off and on (including the DPA and
-  `docs/legal/support.md`). The open-data repo's mirror of `llms.txt` is outside this repo (§1
-  item 6).
+  `docs/legal/support.md`); the llms-txt-hub listing that called the app read-only is reworded too
+  (§1 item 6).
 - A local dev database migrated before the V26→V25 rename (Task 10) needs a reset
   (`docker compose down -v` in the repo root, then start again).
 - Background briefing generation (Bedrock) shares the scan executor; a dedicated single thread

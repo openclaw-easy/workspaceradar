@@ -72,6 +72,10 @@ class ActionRulesTest {
         assertThat(ActionRules.undoable(suspend, laterOnSeat = false, now = now)).isTrue()
         assertThat(ActionRules.undoable(suspend.copy(outcome = ActionOutcome.FAILED), laterOnSeat = false, now = now)).isFalse()
         assertThat(ActionRules.undoable(done(ProposalKind.REASSIGN_LICENCE, now), laterOnSeat = false, now = now)).isFalse()
+        // Settled by a scan that no longer saw the account: nothing to put a licence back on, and whether the write landed is unknown.
+        assertThat(ActionRules.undoable(release.copy(reason = ActionRules.SETTLED_SEAT_GONE), laterOnSeat = false, now = now)).isFalse()
+        assertThat(ActionRules.undoable(suspend.copy(reason = ActionRules.SETTLED_SEAT_GONE), laterOnSeat = false, now = now)).isFalse()
+        assertThat(ActionRules.undoable(release.copy(reason = "SETTLED_BY_SCAN"), laterOnSeat = false, now = now)).describedAs("seen landed by a scan").isTrue()
     }
 
     @Test

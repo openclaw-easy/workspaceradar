@@ -13,6 +13,9 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
 
+/** One claim the reap marked UNKNOWN_OUTCOME; [held] is whether its proposal was still APPROVED and is now held. */
+data class ReapedClaim(val tenantId: UUID, val proposalId: UUID, val held: Boolean)
+
 /**
  * `action_evidence` (spec §2.3): the claim on an approval, then the two Google calls verbatim. The
  * jsonb columns take a String cast with `?::jsonb` (Postgres keeps the content, normalising whitespace and key order); the writer already guarantees valid JSON
@@ -97,12 +100,32 @@ class ActionRepository(private val jdbc: JdbcClient) {
                  and started_at > ? and outcome in ('RUNNING', 'DONE', 'UNKNOWN_OUTCOME'))""",
         ).params(tenantId, seatId, excluding, Timestamp.from(after)).query(Boolean::class.java).single()
 
-    /** A claim older than [olderThan] belongs to a process that died mid-call: nobody knows whether the write left. */
-    fun reapStaleClaims(olderThan: Instant, now: Instant): List<Pair<UUID, UUID>> =
+    /** Whether any attempt on [proposalId] ended UNKNOWN_OUTCOME: its write may have left, so it is never sent again (spec §4.3). */
+    fun hasUnknownOutcome(tenantId: UUID, proposalId: UUID): Boolean =
+        jdbc.sql("select exists (select 1 from action_evidence where tenant_id = ? and proposal_id = ? and outcome = 'UNKNOWN_OUTCOME')")
+            .params(tenantId, proposalId).query(Boolean::class.java).single()
+
+    /**
+     * A claim older than [olderThan] belongs to a process that died mid-call: nobody knows whether the write left. The row
+     * becomes UNKNOWN_OUTCOME and its proposal, if still APPROVED, is held for the next scan, in one statement: a reaper
+     * that dies can leave neither half alone, so no unheld approval with an unknown outcome is left to run again (ruling 21).
+     * Each reaped claim says whether its proposal was held (false: it had already left APPROVED, so there was nothing to hold).
+     */
+    fun reapStaleClaims(olderThan: Instant, now: Instant): List<ReapedClaim> =
         jdbc.sql(
-            """update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = ?
-               where outcome = 'RUNNING' and started_at < ? returning tenant_id, proposal_id""",
-        ).params(Timestamp.from(now), Timestamp.from(olderThan)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) to rs.getObject("proposal_id", UUID::class.java) }.list()
+            """with reaped as (
+                 update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = ?
+                 where outcome = 'RUNNING' and started_at < ? returning tenant_id, proposal_id
+               ), held as (
+                 update agent_proposal p set hold_reason = 'UNKNOWN_OUTCOME'
+                 from reaped r where p.tenant_id = r.tenant_id and p.id = r.proposal_id and p.state = 'APPROVED'
+                 returning p.tenant_id, p.id
+               )
+               select r.tenant_id, r.proposal_id, h.id is not null as held
+               from reaped r left join held h on h.tenant_id = r.tenant_id and h.id = r.proposal_id""",
+        ).params(Timestamp.from(now), Timestamp.from(olderThan)).query { rs, _ ->
+            ReapedClaim(rs.getObject("tenant_id", UUID::class.java), rs.getObject("proposal_id", UUID::class.java), rs.getBoolean("held"))
+        }.list()
 
     /** Retention: 365 days (spec §2.3). */
     fun pruneFinishedBefore(cutoff: Instant): Int =

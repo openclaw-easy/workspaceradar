@@ -103,7 +103,12 @@ export function useApproveAll({ available, releaseCount, currency, locked, pollM
       const result = await fetchJson<ProposalDto[]>(`${API}/proposals?state=APPROVED&size=${PAGE}`);
       if (result.kind !== "ok" || !result.value) continue;
       const still = result.value.filter((p) => ids.has(p.id));
-      last = { running: still.filter((p) => p.holdReason === null).length, waiting: still.filter((p) => p.holdReason !== null).length };
+      // A release Google never confirmed is held as UNKNOWN_OUTCOME but never runs again: the next
+      // scan settles it, and the actions list counts it as unconfirmed. It is not "waiting".
+      last = {
+        running: still.filter((p) => p.holdReason === null).length,
+        waiting: still.filter((p) => p.holdReason !== null && p.holdReason !== "UNKNOWN_OUTCOME").length,
+      };
       if (last.running === 0) break;
     }
     return last;

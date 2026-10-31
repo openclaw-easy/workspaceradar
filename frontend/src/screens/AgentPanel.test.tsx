@@ -414,14 +414,19 @@ describe("AgentPanel", () => {
       expect(polls).toBe(2);
     });
 
-    it("also says what was refused, and what is held or unconfirmed, without calling it released", async () => {
+    it("counts an unconfirmed release once, as unconfirmed, never also as waiting", async () => {
       serve(withReleases(), (url) => {
         if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
         if (url === "/api/v1/agent/proposals/approve-all") {
           return jsonResponse(200, { approved: ["a", "b"], refused: [{ id: "c", reason: "ALREADY_DECIDED" }], grantUrl: null });
         }
+        // What the backend leaves behind: "a" stays APPROVED with the hold UNKNOWN_OUTCOME and an
+        // UNKNOWN_OUTCOME action; "b" is held by the rate limit and has no action yet.
         if (url === "/api/v1/agent/proposals?state=APPROVED&size=200") {
-          return jsonResponse(200, [proposalDto({ id: "b", state: "APPROVED", holdReason: "RATE_LIMITED" })]);
+          return jsonResponse(200, [
+            proposalDto({ id: "a", state: "APPROVED", holdReason: "UNKNOWN_OUTCOME" }),
+            proposalDto({ id: "b", state: "APPROVED", holdReason: "RATE_LIMITED" }),
+          ]);
         }
         if (url === "/api/v1/agent/actions?page=0&size=200") return jsonResponse(200, [actionDto({ proposalId: "a", outcome: "UNKNOWN_OUTCOME" })]);
         return new Response(null, { status: 404 });

@@ -31,7 +31,23 @@ describe("ApproveAllDialog", () => {
     // No price is said so, never shown as zero.
     expect(items[2]).toHaveTextContent("No price known");
     expect(items[2]).not.toHaveTextContent("0.00");
-    expect(screen.getByText("Together: 21.60 EUR a month (estimate), for the 2 releases priced in EUR.")).toBeVisible();
+    expect(screen.getByText("Together: 14.40 EUR a month now; 7.20 EUR a month at renewal (estimate), for the 2 releases priced in EUR.")).toBeVisible();
+  });
+
+  it("never adds a figure that lands at renewal into one that reads as saved now", () => {
+    renderDialog({
+      releases: [
+        proposalDto({ id: "a", monthlyMinor: 1000, realisable: "AT_RENEWAL" }),
+        proposalDto({ id: "b", monthlyMinor: 500, realisable: "AT_RENEWAL" }),
+      ],
+    });
+    expect(screen.getByText("Together: 15.00 EUR a month at renewal, for the 2 releases priced in EUR.")).toBeVisible();
+    expect(screen.queryByText(/Together: 15\.00 EUR a month,/)).toBeNull();
+  });
+
+  it("qualifies the total of an unknown plan like its lines", () => {
+    renderDialog({ releases: [proposalDto({ id: "a", monthlyMinor: 1000, realisable: "UNKNOWN_PLAN" })] });
+    expect(screen.getByText("Together: 10.00 EUR a month, if you're on the Flexible plan, for the 1 release priced in EUR.")).toBeVisible();
   });
 
   it("leaves out of the total what is priced in another currency", () => {

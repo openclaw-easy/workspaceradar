@@ -145,6 +145,8 @@ describe("decisionErrorText", () => {
     expect(decisionErrorText("EXPIRED")).toBe("This proposal expired; it will come back if the situation persists.");
     expect(decisionErrorText("ACTIONS_UNAVAILABLE")).toBe("Approvals arrive in the next release");
     expect(decisionErrorText("REASON_TOO_LONG")).toBe("Keep the reason under 200 characters.");
+    expect(decisionErrorText("PAID_FEATURE")).toBe("Part of WorkspaceRadar Paid.");
+    expect(decisionErrorText("NOT_UNDOABLE")).toBe("This can't be undone any more: the window has passed or the seat changed since.");
     for (const r of ["NOT_A_REVIEW", "NOT_APPROVABLE", "SNOOZE_DAYS_OUT_OF_RANGE", "SOMETHING_NEW", null]) {
       looksFinished(decisionErrorText(r));
     }

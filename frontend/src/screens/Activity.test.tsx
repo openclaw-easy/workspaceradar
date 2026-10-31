@@ -51,7 +51,7 @@ function serve(routes: Routes) {
     const hit = routes[url];
     if (hit) return hit();
     if (url.startsWith("/api/v1/agent/proposals?state=")) return jsonResponse(200, []);
-    if (url === "/api/v1/agent/settings") return jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false });
+    if (url === "/api/v1/agent/settings") return jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false, canSuspend: false });
     if (url === "/api/v1/history") return new Response(null, { status: 500 });
     return new Response(null, { status: 404 });
   });

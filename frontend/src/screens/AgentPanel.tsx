@@ -244,7 +244,17 @@ function Proposals({
         })
       : null;
   const card = (p: ProposalDto) => (
-    <ProposalCard key={p.id} proposal={p} jobId={jobId ?? undefined} actionsEnabled={home.actionsEnabled} locked={locked} onDecided={onDecided} />
+    <ProposalCard
+      key={p.id}
+      proposal={p}
+      jobId={jobId ?? undefined}
+      actionsEnabled={home.actionsEnabled}
+      locked={locked}
+      planType={home.number?.planType ?? "UNKNOWN"}
+      renewalDate={home.number?.renewalDate ?? null}
+      canSuspend={home.canSuspend}
+      onDecided={onDecided}
+    />
   );
 
   return (

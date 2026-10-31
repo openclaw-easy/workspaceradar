@@ -1,5 +1,5 @@
 /** Agent test support: DTOs with sensible defaults. */
-import type { HomeDto, ProposalDto, RoutineDto } from "../api/types";
+import type { ActionDto, HomeDto, ProposalDto, RoutineDto } from "../api/types";
 
 export function proposalDto(over: Partial<ProposalDto> = {}): ProposalDto {
   return {
@@ -26,6 +26,35 @@ export function proposalDto(over: Partial<ProposalDto> = {}): ProposalDto {
     decidedAt: null,
     decidedBy: null,
     declineReason: null,
+    holdReason: null,
+    latestAction: null,
+    undoOfActionId: null,
+    ...over,
+  };
+}
+
+export function actionDto(over: Partial<ActionDto> = {}): ActionDto {
+  return {
+    id: "a1",
+    proposalId: "p1",
+    kind: "RELEASE_LICENCE",
+    seatId: "seat-1",
+    primaryEmail: "alex@example.com",
+    skuId: "1010020027",
+    skuName: "Business Standard",
+    monthlyMinor: 1440,
+    currency: "EUR",
+    outcome: "DONE",
+    reason: null,
+    approvedBy: "admin@example.com",
+    approvedAt: "2026-10-30T09:00:00Z",
+    startedAt: "2026-10-30T09:00:01Z",
+    finishedAt: "2026-10-30T09:00:02Z",
+    undoable: true,
+    undoOfActionId: null,
+    undoneByActionId: null,
+    precheck: null,
+    write: null,
     ...over,
   };
 }
@@ -85,6 +114,8 @@ export function homeDto(over: Partial<HomeDto> = {}): HomeDto {
     findingCounts: {},
     routines: [routineDto()],
     sampleSentAt: null,
+    recentActions: [],
+    canSuspend: false,
     ...over,
   };
 }

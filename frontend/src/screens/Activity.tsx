@@ -41,7 +41,7 @@ import {
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router";
 import { fetchJson } from "../api/client";
-import type { AgentSettingsDto, MessageDto, ProposalDecision, ProposalDto, ProposalState, ScanStatus, SessionDto } from "../api/types";
+import type { AgentSettingsDto, MessageDto, PlanType, ProposalDecision, ProposalDto, ProposalState, ScanStatus, SessionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
 import { DECIDED_TEXT, messageStatus, proposalStateText, proposalTitle, routineLabel } from "../lib/agent";
@@ -103,7 +103,7 @@ export default function Activity({ session, scanStatus = null }: ActivityProps) 
       </Tabs>
       <Box role="tabpanel" id={`activity-panel-${tab}`} aria-labelledby={`activity-tab-${tab}`}>
         {tab === "messages" && <Messages />}
-        {tab === "proposals" && <Proposals />}
+        {tab === "proposals" && <Proposals planType={session.planType} renewalDate={session.renewalDate} />}
         {tab === "history" && <History scanStatus={scanStatus} embedded />}
       </Box>
     </Box>
@@ -308,12 +308,12 @@ function MessageDialog({ message, onClose }: { message: MessageDto; onClose: () 
 type ProposalsLoad =
   | { kind: "loading" }
   | { kind: "error" }
-  | { kind: "ok"; open: ProposalDto[]; decided: ProposalDto[]; actionsEnabled: boolean };
+  | { kind: "ok"; open: ProposalDto[]; decided: ProposalDto[]; actionsEnabled: boolean; canSuspend: boolean };
 
 /** When a decided proposal was settled: its answer, or the day it expired unanswered. */
 const settledAt = (p: ProposalDto) => p.decidedAt ?? p.expiresAt;
 
-function Proposals() {
+function Proposals({ planType, renewalDate }: { planType: PlanType; renewalDate: string | null }) {
   const { billing } = useBilling();
   const locked = isLocked(billing);
   const [load, setLoad] = useState<ProposalsLoad>({ kind: "loading" });
@@ -339,6 +339,7 @@ function Proposals() {
           open: open.value as ProposalDto[],
           decided: all,
           actionsEnabled: settings.kind === "ok" ? ((settings.value as AgentSettingsDto | null)?.actionsEnabled ?? false) : false,
+          canSuspend: settings.kind === "ok" ? ((settings.value as AgentSettingsDto | null)?.canSuspend ?? false) : false,
         };
       });
     });
@@ -394,7 +395,16 @@ function Proposals() {
         ) : (
           <Stack spacing={1.5}>
             {load.open.map((p) => (
-              <ProposalCard key={p.id} proposal={p} actionsEnabled={load.actionsEnabled} locked={locked} onDecided={onDecided} />
+              <ProposalCard
+                key={p.id}
+                proposal={p}
+                actionsEnabled={load.actionsEnabled}
+                locked={locked}
+                planType={planType}
+                renewalDate={renewalDate}
+                canSuspend={load.canSuspend}
+                onDecided={onDecided}
+              />
             ))}
           </Stack>
         )}

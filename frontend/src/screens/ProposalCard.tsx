@@ -4,9 +4,12 @@
  * `monthlyMinor`, never from the explanation text (Rule 9), and says when the plan lets the admin
  * have it (CLAUDE.md §6 risk 1).
  *
- * Nothing here changes the domain (Rule 8). Approve stays disabled until execution ships
- * (`actionsEnabled`); Not this one, Snooze and I did this only record the admin's answer. A review
- * is done by the admin in Google's Admin console, which opens in a new tab.
+ * Only Approve changes the domain (Rule 8), and only after the admin confirms in a dialog that
+ * states the effect. Then the card waits for Google's confirmation and says plainly what came of
+ * it: done, refused, skipped, unconfirmed, or held (for the permission, the rate limit, a stale
+ * scan). Approve stays disabled while `actionsEnabled` is off; Not this one, Snooze and I did this
+ * only record the admin's answer. A review is done by the admin in Google's Admin console, which
+ * opens in a new tab.
  */
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import {
@@ -17,16 +20,19 @@ import {
   Checkbox,
   Chip,
   FormControlLabel,
+  LinearProgress,
   Stack,
   TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { DecisionRequestDto, ProposalDecision, ProposalDto } from "../api/types";
+import type { ApprovalDto, DecisionRequestDto, PlanType, ProposalDecision, ProposalDto } from "../api/types";
+import { type ApproveResult, approveResultText, pollProposal, settled } from "../lib/actions";
 import { APPROVALS_LATER, decisionErrorText, figureText, proposalTitle } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
+import ApproveDialog from "./ApproveDialog";
 import EvidenceDrawer from "./EvidenceDrawer";
 import { PaidButton } from "./PaidFeature";
 
@@ -38,11 +44,23 @@ export interface ProposalCardProps {
   actionsEnabled: boolean;
   /** A free domain: Approve is part of the paid plan. */
   locked: boolean;
-  /** The server took the answer; the caller drops the card and says what happened. */
-  onDecided: (id: string, decision: ProposalDecision) => void;
+  /** The plan the admin declared: the confirm dialog says what Approve does to the bill on it. */
+  planType: PlanType;
+  renewalDate: string | null;
+  /** The directory write scope is granted; false means a first suspension goes through Google's consent screen. */
+  canSuspend: boolean;
+  /** How often to ask whether Google has answered, in ms. */
+  pollMs?: number;
+  /**
+   * The server took the answer; the caller drops the card and says what happened. For APPROVE,
+   * `result` is how it ended (or that it is held, or still running).
+   */
+  onDecided: (id: string, decision: ProposalDecision, result?: ApproveResult) => void;
 }
 
 const SNOOZE_DAYS = 7;
+/** How long to wait for Google's confirmation before saying the outcome will show under Activity. */
+const POLL_TIMEOUT_MS = 90_000;
 const MAX_REASON = 200;
 
 /** Answers a closed proposal no longer takes: decided elsewhere, expired, or gone. */
@@ -50,7 +68,33 @@ const CLOSED = new Set(["ALREADY_DECIDED", "EXPIRED", "NOT_FOUND"]);
 
 type Failure = { code: string; text: string } | null;
 
-export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locked, onDecided }: ProposalCardProps) {
+type Approving = "idle" | "confirm" | "sending" | "polling" | { kind: "settled"; result: ApproveResult; grantUrl: string | null };
+
+const STILL_RUNNING: ApproveResult = { state: "APPROVED", holdReason: null, outcome: null, reason: null };
+
+function resultOf(p: ProposalDto): ApproveResult {
+  return { state: p.state, holdReason: p.holdReason, outcome: p.latestAction?.outcome ?? null, reason: p.latestAction?.reason ?? null };
+}
+
+/** How an approval's outcome is flagged: only a confirmed change is green. */
+function severityOf(r: ApproveResult): "success" | "warning" | "error" | "info" {
+  if (r.holdReason !== null || r.outcome === "UNKNOWN_OUTCOME") return "warning";
+  if (r.outcome === "DONE") return "success";
+  if (r.outcome === "FAILED" || r.state === "FAILED") return "error";
+  return "info";
+}
+
+export default function ProposalCard({
+  proposal: p,
+  jobId,
+  actionsEnabled,
+  locked,
+  planType,
+  renewalDate,
+  canSuspend,
+  pollMs = 2000,
+  onDecided,
+}: ProposalCardProps) {
   const titleId = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>(null);
@@ -58,12 +102,22 @@ export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locke
   const [reason, setReason] = useState("");
   const [never, setNever] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [approving, setApproving] = useState<Approving>("idle");
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const title = proposalTitle(p.kind, p.skuName);
   const figure = figureText(p);
   const isReview = p.kind === "REVIEW";
   const closed = failure !== null && CLOSED.has(failure.code);
-  const disabled = busy || closed;
+  const waiting = approving === "sending" || approving === "polling";
+  const done = typeof approving === "object";
+  const disabled = busy || closed || waiting;
 
   async function decide(body: DecisionRequestDto) {
     setBusy(true);
@@ -86,6 +140,38 @@ export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locke
     setFailure({ code, text: decisionErrorText(code) });
   }
 
+  async function sendApproval() {
+    setApproving("sending");
+    setFailure(null);
+    const result = await fetchJson<ApprovalDto>(`/api/v1/agent/proposals/${encodeURIComponent(p.id)}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "APPROVE" } satisfies DecisionRequestDto),
+    });
+    if (!mounted.current) return;
+    if (result.kind !== "ok" || !result.value) {
+      setApproving("idle");
+      if (result.kind === "notFound") {
+        setFailure({ code: "NOT_FOUND", text: "This proposal is no longer open." });
+        return;
+      }
+      const code = result.kind === "error" ? (result.status === 402 ? "PAID_FEATURE" : (result.reason ?? result.error ?? "")) : "";
+      setFailure({ code, text: decisionErrorText(code) });
+      return;
+    }
+    const { proposal: approved, grantUrl } = result.value;
+    let ended = approved;
+    if (!settled(approved)) {
+      setApproving("polling");
+      const polled = await pollProposal(p.id, { intervalMs: pollMs, timeoutMs: POLL_TIMEOUT_MS });
+      if (!mounted.current) return;
+      if (polled) ended = polled;
+    }
+    const outcome = settled(ended) ? resultOf(ended) : STILL_RUNNING;
+    setApproving({ kind: "settled", result: outcome, grantUrl });
+    onDecided(p.id, "APPROVE", outcome);
+  }
+
   function submitDecline() {
     const trimmed = reason.trim();
     void decide({ decision: "DECLINE", ...(trimmed ? { reason: trimmed } : {}), never });
@@ -103,7 +189,7 @@ export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locke
   ) : locked ? (
     <PaidButton label="Approve" variant="contained" size="small" disabled={disabled} />
   ) : (
-    <Button variant="contained" size="small" disabled={disabled} onClick={() => void decide({ decision: "APPROVE" })}>
+    <Button variant="contained" size="small" disabled={disabled} onClick={() => setApproving("confirm")}>
       Approve
     </Button>
   );
@@ -147,7 +233,9 @@ export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locke
         {p.explanation}
       </Typography>
 
-      {!declining && (
+      {waiting && <LinearProgress aria-label="Asking Google" sx={{ mt: 1.75 }} />}
+
+      {!declining && !done && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.75, flexWrap: "wrap", alignItems: "center" }}>
           {isReview ? (
             <>
@@ -227,10 +315,40 @@ export default function ProposalCard({ proposal: p, jobId, actionsEnabled, locke
         </Box>
       )}
 
+      {typeof approving === "object" && (
+        <Alert
+          severity={severityOf(approving.result)}
+          variant="outlined"
+          sx={{ mt: 1.5 }}
+          role="alert"
+          action={
+            approving.result.holdReason === "SCOPE_REQUIRED" && approving.grantUrl ? (
+              <Button color="inherit" size="small" href={approving.grantUrl}>
+                Allow in Google
+              </Button>
+            ) : undefined
+          }
+        >
+          {approveResultText(approving.result, p.kind)}
+        </Alert>
+      )}
+
       {failure && (
         <Alert severity={closed ? "info" : "error"} variant="outlined" sx={{ mt: 1.5 }} role="alert">
           {failure.text}
         </Alert>
+      )}
+
+      {(approving === "confirm" || approving === "sending") && (
+        <ApproveDialog
+          proposal={p}
+          planType={planType}
+          renewalDate={renewalDate}
+          canSuspend={canSuspend}
+          busy={approving === "sending"}
+          onConfirm={() => void sendApproval()}
+          onCancel={() => setApproving("idle")}
+        />
       )}
 
       {evidenceOpen && p.seatId && <EvidenceDrawer seatId={p.seatId} jobId={jobId} onClose={() => setEvidenceOpen(false)} />}

@@ -1,0 +1,249 @@
+/**
+ * The words for an approved action (agent spec §4.7): what the admin is told before they confirm,
+ * while Google answers, and after. Rule 8 shapes every line: a change happened only if Google
+ * confirmed it, and a failure or an unclear outcome never reads as success.
+ *
+ * Figures come from the DTO's minor units through the one formatter, never from text (Rule 9).
+ * Every string here reaches the screen, so every dash is a real one.
+ */
+import type {
+  ActionDto,
+  HoldReason,
+  PlanType,
+  ProposalDto,
+  ProposalKind,
+  ProposalState,
+} from "../api/types";
+import { formatLongDate } from "../format/date";
+import { formatMoney } from "../format/money";
+import { proposalStateText } from "./agent";
+
+/** What an approval came to: the proposal's state, its hold, and the newest action's outcome. */
+export type ApproveResult = {
+  state: ProposalState;
+  holdReason: HoldReason | null;
+  outcome: ActionDto["outcome"] | null;
+  reason: string | null;
+};
+
+const HOLD: Record<HoldReason, string> = {
+  SCOPE_REQUIRED: "Waiting for Google's permission to suspend users.",
+  RATE_LIMITED: "Waiting: I make at most 50 changes a day in one domain. This one goes next.",
+  SCAN_STALE: "Waiting for a fresh scan: the last one is more than 8 days old. Run a scan and I'll carry on.",
+  UNKNOWN_OUTCOME: "Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.",
+};
+
+/** Why an approved proposal is waiting, in plain words. */
+export function holdText(h: HoldReason): string {
+  return HOLD[h];
+}
+
+const DIDNT_ANSWER = "Google didn't answer. The next scan will tell whether it happened.";
+
+/** The code of an `HTTP_<n>` reason, or null. */
+function httpCode(reason: string | null): string | null {
+  const m = reason === null ? null : /^HTTP_(\d{3})$/.exec(reason);
+  return m ? m[1] : null;
+}
+
+function failedDetail(reason: string | null): string {
+  if (reason === "UNREACHABLE") return "Google could not be reached. Nothing changed.";
+  if (reason === "PRODUCT_UNKNOWN") return "I could not tell which Google product the licence belongs to.";
+  if (reason !== null && reason.startsWith("PRECHECK_")) return "I could not check the current state first, so I did nothing.";
+  const code = httpCode(reason);
+  if (code === "403") return "Google refused: permission denied. Nothing changed.";
+  if (code === "404") return "Google answered not found. Nothing changed.";
+  if (code !== null) return `Google refused (${code}). Nothing changed.`;
+  return "Something went wrong. Nothing changed.";
+}
+
+function skippedDetail(reason: string | null): string {
+  switch (reason) {
+    case "LICENCE_NOT_ASSIGNED":
+      return "The licence was no longer assigned.";
+    case "LICENCE_ALREADY_ASSIGNED":
+      return "The licence was already assigned.";
+    case "ALREADY_SUSPENDED":
+      return "The account was already suspended.";
+    case "NOT_SUSPENDED":
+      return "The account was not suspended.";
+    case "USER_GONE":
+    case "SEAT_GONE":
+      return "The account no longer exists.";
+    default:
+      return "The situation had already changed by the time it ran.";
+  }
+}
+
+function unknownDetail(reason: string | null): string {
+  return reason === "UNKNOWN_OUTCOME_UNSETTLED"
+    ? "Google never confirmed, and the next scan still showed the licence. Approve again if you still want it."
+    : DIDNT_ANSWER;
+}
+
+/** An action's outcome as a chip label, a tone and, where there is one, the reason in words. */
+export function actionOutcomeText(a: Pick<ActionDto, "outcome" | "reason">): {
+  label: string;
+  tone: "success" | "warning" | "error" | "default";
+  detail: string | null;
+} {
+  switch (a.outcome) {
+    case "DONE":
+      return { label: "Done", tone: "success", detail: null };
+    case "FAILED":
+      return { label: "Failed", tone: "error", detail: failedDetail(a.reason) };
+    case "SKIPPED_CHANGED":
+      return { label: "Skipped", tone: "default", detail: skippedDetail(a.reason) };
+    case "UNKNOWN_OUTCOME":
+      return { label: "Unconfirmed", tone: "warning", detail: unknownDetail(a.reason) };
+    case "RUNNING":
+      return { label: "Working", tone: "default", detail: null };
+  }
+}
+
+/** What an action did, past tense; an undo says so. */
+export function actionTitle(a: Pick<ActionDto, "kind" | "skuName">): string {
+  const licence = a.skuName ? `the ${a.skuName} licence` : "the licence";
+  switch (a.kind) {
+    case "RELEASE_LICENCE":
+      return `Released ${licence}`;
+    case "SUSPEND_USER":
+      return "Suspended the account";
+    case "REASSIGN_LICENCE":
+      return `Re-assigned ${licence} (undo)`;
+    case "UNSUSPEND_USER":
+      return "Unsuspended the account (undo)";
+    case "REVIEW":
+      return "Review";
+  }
+}
+
+function doneText(kind: ProposalKind): string {
+  switch (kind) {
+    case "RELEASE_LICENCE":
+      return "Done. The licence is released; Google confirmed it.";
+    case "SUSPEND_USER":
+      return "Done. The account is suspended; Google confirmed it.";
+    case "REASSIGN_LICENCE":
+      return "Done. The licence is assigned again; Google confirmed it.";
+    case "UNSUSPEND_USER":
+      return "Done. The account is unsuspended; Google confirmed it.";
+    case "REVIEW":
+      return "Done.";
+  }
+}
+
+const SKIPPED_WHEN_LOOKED: Record<string, string> = {
+  LICENCE_NOT_ASSIGNED: "the licence was no longer assigned when I looked",
+  LICENCE_ALREADY_ASSIGNED: "the licence was already assigned when I looked",
+  ALREADY_SUSPENDED: "the account was already suspended when I looked",
+  NOT_SUSPENDED: "the account was not suspended when I looked",
+  USER_GONE: "the account no longer exists",
+  SEAT_GONE: "the account no longer exists",
+  FINDING_RESOLVED: "the situation had already changed",
+  PRODUCT_UNKNOWN: "I could not tell which Google product the licence belongs to",
+};
+
+/** What the admin reads under a card once they approved: the outcome in a sentence. */
+export function approveResultText(r: ApproveResult, kind: ProposalKind): string {
+  if (r.holdReason !== null) return holdText(r.holdReason);
+  switch (r.outcome) {
+    case "DONE":
+      return doneText(kind);
+    case "FAILED":
+      return httpCode(r.reason) === "403"
+        ? "Google refused (403). Nothing changed. Check the app's permissions in your Admin console, then approve again."
+        : `Failed. ${failedDetail(r.reason)}`;
+    case "SKIPPED_CHANGED":
+      return `Skipped: ${(r.reason !== null && SKIPPED_WHEN_LOOKED[r.reason]) || "the seat changed first"}. Nothing changed.`;
+    case "UNKNOWN_OUTCOME":
+      return holdText("UNKNOWN_OUTCOME");
+    default:
+      break;
+  }
+  if (r.state === "FAILED") return `Failed. ${failedDetail(r.reason)}`;
+  if (r.state === "APPROVED") return "Approved. Still working on it; it will show under Activity when done.";
+  return `${proposalStateText(r.state)}.`;
+}
+
+/** An approved proposal has nothing more to wait for here: it ran, or it is held. */
+export function settled(p: Pick<ProposalDto, "state" | "holdReason">): boolean {
+  return p.state !== "APPROVED" || p.holdReason !== null;
+}
+
+function perMonth(p: ProposalDto): string | null {
+  if (p.monthlyMinor === null || p.currency === null || p.realisable === "NONE") return null;
+  const estimate = p.provenance === "LIST_PRICE_ESTIMATE" ? " (estimate)" : "";
+  return `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency} a month${estimate}`;
+}
+
+/** The sentence about the bill, in the terms of the plan the admin declared (CLAUDE.md §6 risk 1). */
+function billSentence(p: ProposalDto, planType: PlanType, renewalDate: string | null): string {
+  const amount = perMonth(p);
+  switch (planType) {
+    case "FLEXIBLE":
+      return `On the Flexible plan the charge stops from the next billing cycle${amount ? `: ${amount}` : ""}.`;
+    case "ANNUAL_COMMITMENT": {
+      const until = renewalDate ? `until renewal on ${formatLongDate(renewalDate)}` : "until renewal";
+      return `On your annual plan the seat stays paid ${until}; it is free for the next hire now${amount ? `, and ${amount} comes off the bill at renewal` : ""}.`;
+    }
+    case "UNKNOWN":
+      return `I don't know which plan you're on, so I can't say when the charge stops: from the next billing cycle on the Flexible plan, at renewal on an annual plan. The licence is free for the next hire now.${amount ? ` List value: ${amount}.` : ""}`;
+  }
+}
+
+/** The sentences the confirm dialog shows: what changes, what it does to the bill, and how to undo it. */
+export function approveEffectText(p: ProposalDto, planType: PlanType, renewalDate: string | null): string[] {
+  const who = p.primaryEmail ?? "this account";
+  const licence = p.skuName ? `The ${p.skuName} licence` : "The licence";
+  switch (p.kind) {
+    case "RELEASE_LICENCE":
+      return [
+        `${licence} is removed from ${who}. The account and its data stay.`,
+        billSentence(p, planType, renewalDate),
+        "You can undo this for 14 days from Activity: the licence is re-assigned.",
+      ];
+    case "SUSPEND_USER":
+      return [
+        `Sign-in to ${who} is blocked. Nothing is deleted and the licence stays until you release it.`,
+        "You can undo this any time from Activity.",
+      ];
+    case "REASSIGN_LICENCE":
+      return [`${licence} is assigned to ${who} again.`];
+    case "UNSUSPEND_USER":
+      return [`Sign-in to ${who} is allowed again.`];
+    case "REVIEW":
+      return [];
+  }
+}
+
+export interface PollOptions {
+  intervalMs: number;
+  timeoutMs: number;
+  fetch?: typeof fetch;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Asks for the proposal until it has settled (see `settled`), for at most `timeoutMs`. Null when
+ * time ran out, or when the proposal could not be read (gone, signed out, offline): the caller
+ * then says the approval is recorded and the outcome will show under Activity.
+ */
+export async function pollProposal(id: string, opts: PollOptions): Promise<ProposalDto | null> {
+  const doFetch = opts.fetch ?? ((input: RequestInfo | URL) => fetch(input));
+  const deadline = Date.now() + opts.timeoutMs;
+  while (Date.now() < deadline) {
+    await sleep(opts.intervalMs);
+    let proposal: ProposalDto;
+    try {
+      const response = await doFetch(`/api/v1/agent/proposals/${encodeURIComponent(id)}`);
+      if (!response.ok) return null;
+      proposal = (await response.json()) as ProposalDto;
+    } catch {
+      return null;
+    }
+    if (settled(proposal)) return proposal;
+  }
+  return null;
+}

@@ -544,7 +544,7 @@ describe("Settings", () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/api/v1/agent/settings") {
-        return new Response(JSON.stringify({ timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false }), { status: 200 });
+        return new Response(JSON.stringify({ timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false, canSuspend: false }), { status: 200 });
       }
       if (url === "/api/v1/agent/routines" || url === "/api/v1/agent/preferences") return new Response("[]", { status: 200 });
       return emptyResponse(204);

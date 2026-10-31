@@ -830,6 +830,68 @@ export type WrittenBy = "AI" | "TEMPLATE";
 /** api/dto/AgentDto.kt: `enum class ProposalDecision` */
 export type ProposalDecision = "DECLINE" | "SNOOZE" | "DONE" | "APPROVE";
 
+/** agent/ActionModel.kt: `enum class HoldReason` */
+export type HoldReason = "SCOPE_REQUIRED" | "RATE_LIMITED" | "SCAN_STALE" | "UNKNOWN_OUTCOME";
+/** agent/ActionModel.kt: `enum class ActionOutcome` */
+export type ActionOutcome = "RUNNING" | "DONE" | "FAILED" | "UNKNOWN_OUTCOME" | "SKIPPED_CHANGED";
+
+/** One Google call of an action, verbatim. */
+export interface ActionCallDto {
+  endpoint: string;
+  verb: string;
+  request: unknown;
+  status: number | null;
+  response: unknown;
+}
+
+export interface ActionSummaryDto {
+  id: string;
+  outcome: ActionOutcome;
+  reason: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface ActionDto {
+  id: string;
+  proposalId: string;
+  kind: ProposalKind;
+  seatId: string | null;
+  primaryEmail: string | null;
+  skuId: string | null;
+  skuName: string | null;
+  monthlyMinor: number | null;
+  currency: Currency | null;
+  outcome: ActionOutcome;
+  reason: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  undoable: boolean;
+  undoOfActionId: string | null;
+  undoneByActionId: string | null;
+  /** Only from `GET /actions/{id}`. */
+  precheck: ActionCallDto | null;
+  write: ActionCallDto | null;
+}
+
+/** `POST /proposals/{id}/decision` with APPROVE: the proposal as it now stands, and where to grant a missing scope. */
+export interface ApprovalDto {
+  proposal: ProposalDto;
+  grantUrl: string | null;
+}
+
+export interface ApproveAllRequestDto {
+  ids: string[];
+}
+
+export interface ApproveAllResponseDto {
+  approved: string[];
+  refused: Array<{ id: string; reason: string }>;
+  grantUrl: string | null;
+}
+
 /** Home: what the agent would say about the scan it speaks from, plus what is waiting on the admin. */
 export interface HomeDto {
   enabled: boolean;
@@ -864,6 +926,10 @@ export interface HomeDto {
   findingCounts: Partial<Record<FindingKind, number>>;
   routines: RoutineDto[];
   sampleSentAt: string | null;
+  /** The newest actions run in this domain, newest first. */
+  recentActions: ActionDto[];
+  /** The directory write scope is granted, so a suspension can run without a trip to Google; meaningful only with `actionsEnabled`. */
+  canSuspend: boolean;
 }
 
 export interface LeadDto {
@@ -913,6 +979,12 @@ export interface ProposalDto {
   /** Who answered: the signed-in admin's address, as recorded; null while open or when no one did (expired). */
   decidedBy: string | null;
   declineReason: string | null;
+  /** Why an approved proposal is waiting (`APPROVED` with a hold), or null. */
+  holdReason: HoldReason | null;
+  /** The newest action run for this proposal, or null while none has started. */
+  latestAction: ActionSummaryDto | null;
+  /** Set on an undo proposal: the action it reverses. */
+  undoOfActionId: string | null;
 }
 
 /** One line of "what changed": `ChangeLineDto.KINDS`. */
@@ -1011,6 +1083,7 @@ export interface AgentSettingsDto {
   namesInEmail: boolean;
   agentName: string;
   actionsEnabled: boolean;
+  canSuspend: boolean;
 }
 
 // ---- request bodies ----
@@ -1040,7 +1113,9 @@ export type DecisionRefusal =
   | "NOT_A_REVIEW"
   | "NOT_APPROVABLE"
   | "REASON_TOO_LONG"
-  | "SNOOZE_DAYS_OUT_OF_RANGE";
+  | "SNOOZE_DAYS_OUT_OF_RANGE"
+  | "PAID_FEATURE"
+  | "NOT_UNDOABLE";
 
 /**
  * Why `PUT /routines/{kind}` refused to switch a routine on (409 `{reason}`, `RoutineSwitch`). A

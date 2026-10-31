@@ -1,6 +1,6 @@
 /**
- * ProposalCard: one thing the agent proposes, with every way the admin can answer it. Nothing
- * here changes the domain (Rule 8): Approve is disabled until execution ships, and the other
+ * ProposalCard: one thing the agent proposes, with every way the admin can answer it. Only an
+ * approval, confirmed in a dialog that states its effect, reaches Google (Rule 8); the other
  * answers only tell the agent what the admin decided.
  */
 import userEvent from "@testing-library/user-event";
@@ -9,9 +9,11 @@ import { billingDto, jsonResponse, WithBilling } from "../test/billing";
 import { proposalDto } from "../test/agent";
 import { render, screen, waitFor, within } from "../test/render";
 import ProposalCard from "./ProposalCard";
-import type { ProposalDto } from "../api/types";
+import type { ActionSummaryDto, ApprovalDto, PlanType, ProposalDto } from "../api/types";
 
-function renderCard(over: Partial<ProposalDto> = {}, props: Partial<{ actionsEnabled: boolean; locked: boolean }> = {}) {
+type CardProps = { actionsEnabled: boolean; locked: boolean; canSuspend: boolean; planType: PlanType; renewalDate: string | null };
+
+function renderCard(over: Partial<ProposalDto> = {}, props: Partial<CardProps> = {}) {
   const onDecided = vi.fn();
   const openPlan = vi.fn();
   const utils = render(
@@ -21,6 +23,10 @@ function renderCard(over: Partial<ProposalDto> = {}, props: Partial<{ actionsEna
         jobId="job-1"
         actionsEnabled={props.actionsEnabled ?? false}
         locked={props.locked ?? false}
+        planType={props.planType ?? "FLEXIBLE"}
+        renewalDate={props.renewalDate ?? null}
+        canSuspend={props.canSuspend ?? false}
+        pollMs={1}
         onDecided={onDecided}
       />
     </WithBilling>,
@@ -33,6 +39,31 @@ function decisionCall() {
   expect(call).toBeDefined();
   const [url, init] = call!;
   return { url: String(url), method: init?.method, body: JSON.parse(String(init?.body)) };
+}
+
+const action = (over: Partial<ActionSummaryDto> = {}): ActionSummaryDto => ({
+  id: "a1",
+  outcome: "DONE",
+  reason: null,
+  startedAt: "2026-10-30T09:00:01Z",
+  finishedAt: "2026-10-30T09:00:02Z",
+  ...over,
+});
+
+/** Answers the approval (`approval`, or a ready-made response) and then each poll with the next of `polls`. */
+function answerApproval(approval: ApprovalDto | Response, polls: Array<ProposalDto | Response> = []) {
+  const queue = [...polls];
+  vi.mocked(fetch).mockImplementation((input) => {
+    const url = String(input);
+    if (url.endsWith("/decision")) return Promise.resolve(approval instanceof Response ? approval : jsonResponse(200, approval));
+    const next = queue.length > 1 ? queue.shift()! : queue[0];
+    return Promise.resolve(next instanceof Response ? next : jsonResponse(200, next));
+  });
+}
+
+async function approveAndConfirm(confirm = "Release licence") {
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: confirm }));
 }
 
 describe("ProposalCard", () => {
@@ -75,11 +106,139 @@ describe("ProposalCard", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("approves when approvals are on and the domain is paid", async () => {
+  it("asks for confirmation before approving, and sends nothing when the admin cancels", async () => {
     const { onDecided } = renderCard({}, { actionsEnabled: true });
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE"));
+    const dialog = await screen.findByRole("dialog", { name: "Release the Business Standard licence?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fetch).not.toHaveBeenCalled();
+    expect(onDecided).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("approves after confirming, then shows Google's confirmation", async () => {
+    answerApproval({ proposal: proposalDto({ state: "APPROVED" }), grantUrl: null }, [
+      proposalDto({ state: "APPROVED" }),
+      proposalDto({ state: "EXECUTED", latestAction: action() }),
+    ]);
+    const { onDecided } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Done. The licence is released; Google confirmed it.")).toBeVisible();
+    expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", { state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null });
     expect(decisionCall().body).toEqual({ decision: "APPROVE" });
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === "/api/v1/agent/proposals/p1")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("shows the progress while Google answers, with the buttons off", async () => {
+    let release: (r: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation((input) =>
+      String(input).endsWith("/decision")
+        ? Promise.resolve(jsonResponse(200, { proposal: proposalDto({ state: "APPROVED" }), grantUrl: null }))
+        : pending,
+    );
+    renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByRole("progressbar", { name: "Asking Google" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Snooze 7 days" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    release(jsonResponse(200, proposalDto({ state: "EXECUTED", latestAction: action() })));
+    await screen.findByText(/Google confirmed it/);
+    expect(screen.queryByRole("progressbar", { name: "Asking Google" })).toBeNull();
+  });
+
+  it("reports a refusal by Google as an error, not as success", async () => {
+    answerApproval({ proposal: proposalDto({ state: "FAILED", latestAction: action({ outcome: "FAILED", reason: "HTTP_403" }) }), grantUrl: null });
+    const { onDecided } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    const alert = await screen.findByText("Google refused (403). Nothing changed. Check the app's permissions in your Admin console, then approve again.");
+    expect(alert.closest('[role="alert"]')).toHaveClass("MuiAlert-colorError");
+    expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", { state: "FAILED", holdReason: null, outcome: "FAILED", reason: "HTTP_403" });
+  });
+
+  it("says a change was skipped when the seat had already changed", async () => {
+    answerApproval({
+      proposal: proposalDto({ state: "SKIPPED_CHANGED", latestAction: action({ outcome: "SKIPPED_CHANGED", reason: "LICENCE_NOT_ASSIGNED" }) }),
+      grantUrl: null,
+    });
+    renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    const text = await screen.findByText("Skipped: the licence was no longer assigned when I looked. Nothing changed.");
+    expect(text.closest('[role="alert"]')).toHaveClass("MuiAlert-colorInfo");
+  });
+
+  it("warns, and does not retry, when Google gave no confirmation", async () => {
+    answerApproval({
+      proposal: proposalDto({ state: "APPROVED", holdReason: "UNKNOWN_OUTCOME", latestAction: action({ outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" }) }),
+      grantUrl: null,
+    });
+    renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    const text = await screen.findByText("Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.");
+    expect(text.closest('[role="alert"]')).toHaveClass("MuiAlert-colorWarning");
+    expect(screen.queryByRole("link", { name: "Allow in Google" })).toBeNull();
+  });
+
+  it("a suspension without the permission sends the admin to Google", async () => {
+    const grantUrl = "/oauth2/grant?return=%2Fhome%3Fproposal%3Dp1";
+    answerApproval({ proposal: proposalDto({ kind: "SUSPEND_USER", state: "APPROVED", holdReason: "SCOPE_REQUIRED" }), grantUrl });
+    const { onDecided } = renderCard({ kind: "SUSPEND_USER", skuId: null, skuName: null, monthlyMinor: null, currency: null, realisable: "NONE" }, { actionsEnabled: true });
+    await approveAndConfirm("Suspend account");
+    expect(await screen.findByText("Waiting for Google's permission to suspend users.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", grantUrl);
+    expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", { state: "APPROVED", holdReason: "SCOPE_REQUIRED", outcome: null, reason: null });
+  });
+
+  it("explains a hold that is not about permission, without a link", async () => {
+    answerApproval({ proposal: proposalDto({ state: "APPROVED", holdReason: "RATE_LIMITED" }), grantUrl: null });
+    renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Waiting: I make at most 50 changes a day in one domain. This one goes next.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Allow in Google" })).toBeNull();
+  });
+
+  it("says the approval is recorded when the outcome could not be read in time", async () => {
+    answerApproval({ proposal: proposalDto({ state: "APPROVED" }), grantUrl: null }, [new Response(null, { status: 404 })]);
+    const { onDecided } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Approved. Still working on it; it will show under Activity when done.")).toBeVisible();
+    expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", { state: "APPROVED", holdReason: null, outcome: null, reason: null });
+  });
+
+  it("a free domain is told it is a paid feature", async () => {
+    answerApproval(jsonResponse(402, { reason: "PAID_FEATURE" }));
+    const { onDecided } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Part of WorkspaceRadar Paid.")).toBeVisible();
+    expect(onDecided).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("explains an approval that can't be undone any more, and one decided elsewhere", async () => {
+    answerApproval(jsonResponse(409, { reason: "NOT_UNDOABLE" }));
+    const { unmount } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("This can't be undone any more: the window has passed or the seat changed since.")).toBeVisible();
+    unmount();
+    answerApproval(jsonResponse(409, { reason: "ALREADY_DECIDED" }));
+    renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Already decided.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Snooze 7 days" })).toBeDisabled();
+  });
+
+  it("says when an approval's proposal is gone, or the service gave no answer", async () => {
+    answerApproval(new Response(null, { status: 404 }));
+    const { unmount } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("This proposal is no longer open.")).toBeVisible();
+    unmount();
+    answerApproval(new Response(null, { status: 204 }));
+    renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("That didn't save. Try again in a minute.")).toBeVisible();
   });
 
   it("declines with the admin's reason", async () => {

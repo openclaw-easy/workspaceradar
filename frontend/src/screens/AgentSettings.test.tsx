@@ -13,7 +13,7 @@ import AgentSettings from "./AgentSettings";
 
 type Handler = (init?: RequestInit) => Response | Promise<Response>;
 
-const SETTINGS: AgentSettingsDto = { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false };
+const SETTINGS: AgentSettingsDto = { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false, canSuspend: false };
 
 const ROUTINES: RoutineDto[] = [
   routineDto({ kind: "WEEKLY_BRIEFING" }),

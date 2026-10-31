@@ -226,6 +226,10 @@ export function decisionErrorText(reason: string | null | undefined): string {
       return "Keep the reason under 200 characters.";
     case "SNOOZE_DAYS_OUT_OF_RANGE":
       return "A snooze lasts between 1 and 90 days.";
+    case "PAID_FEATURE":
+      return `Part of ${PAID_PLAN_NAME}.`;
+    case "NOT_UNDOABLE":
+      return "This can't be undone any more: the window has passed or the seat changed since.";
     default:
       return "That didn't save. Try again in a minute.";
   }

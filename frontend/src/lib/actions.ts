@@ -46,7 +46,15 @@ function httpCode(reason: string | null): string | null {
   return m ? m[1] : null;
 }
 
+/** The grant is gone (revoked, or expired): only the admin can fix it, and waiting will not. */
+const RECONNECT = "Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.";
+
+function credentialRejected(reason: string | null): boolean {
+  return reason === "CREDENTIAL_REJECTED" || reason === "PRECHECK_CREDENTIAL_REJECTED";
+}
+
 function failedDetail(reason: string | null): string {
+  if (credentialRejected(reason)) return RECONNECT;
   if (reason === "UNREACHABLE") return "Google could not be reached. Nothing changed.";
   if (reason === "PRODUCT_UNKNOWN") return "I could not tell which Google product the licence belongs to.";
   if (reason !== null && reason.startsWith("PRECHECK_")) return "I could not check the current state first, so I did nothing.";
@@ -164,6 +172,19 @@ export function approveResultText(r: ApproveResult, kind: ProposalKind): string 
   if (r.state === "FAILED") return `Failed. ${failedDetail(r.reason)}`;
   if (r.state === "APPROVED") return "Approved. Still working on it; it will show under Activity when done.";
   return `${proposalStateText(r.state)}.`;
+}
+
+/**
+ * The one thing the admin can do about an outcome, as a link beside it: grant the missing
+ * permission on Google's screen, or reconnect when Google rejected the app's connection.
+ * Null when there is nothing to do but read.
+ */
+export function approveResultLink(r: ApproveResult, grantUrl: string | null): { href: string; label: string } | null {
+  if (r.holdReason === "SCOPE_REQUIRED") return grantUrl ? { href: grantUrl, label: "Allow in Google" } : null;
+  if (r.holdReason === null && (r.outcome === "FAILED" || r.state === "FAILED") && credentialRejected(r.reason)) {
+    return { href: "/oauth2/authorize", label: "Reconnect Google Workspace" };
+  }
+  return null;
 }
 
 /** What an approval is while Google has not yet answered. */

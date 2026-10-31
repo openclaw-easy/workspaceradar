@@ -8,6 +8,7 @@ import org.springframework.http.MediaType
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
 import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
 import java.net.UnknownHostException
@@ -20,6 +21,10 @@ import kotlin.random.Random
  * times; and nothing is thrown. Every outcome, including no answer at all, comes back as a
  * [GoogleCall] for the evidence row, and [com.licencereclaim.agent.ActionRules] decides what it means.
  *
+ * A `Retry-After` is honoured up to [maxRetryAfterMs] (30 s by default), not the read client's
+ * two minutes: one execution must stay well inside [com.licencereclaim.agent.ActionRules.CLAIM_TIMEOUT],
+ * which states the arithmetic.
+ *
  * URLs are built from the five path segments below and nothing else: [com.licencereclaim.ArchitectureTest]
  * reads every slash-opening string literal in this package and allows exactly those.
  */
@@ -30,6 +35,7 @@ class HttpGoogleWorkspaceWriter(
     private val adminBaseUrl: String = DEFAULT_ADMIN_BASE_URL,
     private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
     private val baseBackoffMs: Long = GoogleRetry.DEFAULT_BASE_BACKOFF_MS,
+    private val maxRetryAfterMs: Long = MAX_RETRY_AFTER_MS,
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) : GoogleWorkspaceWriter {
     private val json = ObjectMapper()
@@ -95,15 +101,28 @@ class HttpGoogleWorkspaceWriter(
         }
         return try {
             spec.header("Authorization", "Bearer $token").exchange { _, response ->
-                val retryAfterMs = response.headers.getFirst("Retry-After")?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(0L, GoogleRetry.DEFAULT_MAX_RETRY_AFTER_MS) }
+                val retryAfterMs = response.headers.getFirst("Retry-After")?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(0L, maxRetryAfterMs) }
                 val answered = GoogleCall(endpoint, verb, requestJson, response.statusCode.value(), asJson(response.body.readBytes().toString(Charsets.UTF_8)), Transport.ANSWERED)
                 Attempt(answered, retryAfterMs)
             }!!
         } catch (e: ResourceAccessException) {
-            // Only a failure to connect proves nothing left; a timeout mid-exchange proves nothing (spec §4.3).
-            val notSent = generateSequence<Throwable>(e) { it.cause }.any { it is ConnectException || it is UnknownHostException }
-            Attempt(GoogleCall(endpoint, verb, requestJson, null, null, if (notSent) Transport.NOT_SENT else Transport.MAY_HAVE_BEEN_SENT))
+            Attempt(GoogleCall(endpoint, verb, requestJson, null, null, transportOf(e)))
         }
+    }
+
+    /**
+     * Only a failure to connect proves nothing left: refused, no host, or a connect timeout (the
+     * TCP handshake never finished, so no byte of the request was sent). Any other timeout,
+     * a read timeout above all, came after the request may have gone, and proves nothing (spec §4.3).
+     * The JDK client's connect timeout is matched by its simple name: `ArchitectureTest` forbids
+     * naming that client's package anywhere in main, so no second HTTP client can creep in.
+     */
+    private fun transportOf(e: Throwable): Transport {
+        val notSent = generateSequence(e) { it.cause }.any { c ->
+            c is ConnectException || c is UnknownHostException || c.javaClass.simpleName == "HttpConnectTimeoutException" ||
+                (c is SocketTimeoutException && c.message?.contains("connect timed out", ignoreCase = true) == true)
+        }
+        return if (notSent) Transport.NOT_SENT else Transport.MAY_HAVE_BEEN_SENT
     }
 
     /** `action_evidence` columns are jsonb: a body that is not JSON (an HTML 503, an empty 200) is kept verbatim inside a raw wrapper. */
@@ -118,6 +137,8 @@ class HttpGoogleWorkspaceWriter(
         const val DEFAULT_LICENSING_BASE_URL = "https://licensing.googleapis.com"
         const val DEFAULT_ADMIN_BASE_URL = "https://admin.googleapis.com"
         const val DEFAULT_MAX_ATTEMPTS = 3
+        /** The longest `Retry-After` this writer waits; see [com.licencereclaim.agent.ActionRules.CLAIM_TIMEOUT]. */
+        const val MAX_RETRY_AFTER_MS = 30_000L
         // The only path segments in this package (ArchitectureTest reads them as the allow-list).
         private const val PRODUCT = "/apps/licensing/v1/product/"
         private const val SKU = "/sku/"

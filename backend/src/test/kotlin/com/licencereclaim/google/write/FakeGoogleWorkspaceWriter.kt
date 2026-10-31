@@ -12,13 +12,16 @@ class FakeGoogleWorkspaceWriter : GoogleWorkspaceWriter {
     val calls = CopyOnWriteArrayList<GoogleCall>()
     private val script = java.util.concurrent.ConcurrentHashMap<String, ArrayDeque<Scripted>>()
 
+    /** Runs after each call is recorded, on the executor's thread: lets a test change the world mid-call. */
+    @Volatile var onCall: ((GoogleCall) -> Unit)? = null
+
     fun answer(verb: String, endpoint: String, vararg answers: Scripted) { script.getOrPut("$verb $endpoint") { ArrayDeque() }.addAll(answers) }
-    fun reset() { calls.clear(); script.clear() }
+    fun reset() { calls.clear(); script.clear(); onCall = null }
     val writes get() = calls.filter { it.verb != "GET" }
 
     private fun call(endpoint: String, verb: String, params: Map<String, Any?>, default: Scripted): GoogleCall {
         val s = script["$verb $endpoint"]?.removeFirstOrNull() ?: default
-        return GoogleCall(endpoint, verb, com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(params), s.status, s.body, s.transport).also { calls += it }
+        return GoogleCall(endpoint, verb, com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(params), s.status, s.body, s.transport).also { calls += it; onCall?.invoke(it) }
     }
 
     override fun getLicenceAssignment(productId: String, skuId: String, userEmail: String) =

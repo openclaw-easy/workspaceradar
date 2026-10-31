@@ -29,7 +29,16 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { ApprovalDto, DecisionRequestDto, PlanType, ProposalDecision, ProposalDto } from "../api/types";
-import { type ApproveResult, approveResultText, approveSeverity, pollProposal, proposalResult, settled, STILL_RUNNING } from "../lib/actions";
+import {
+  type ApproveResult,
+  approveResultLink,
+  approveResultText,
+  approveSeverity,
+  pollProposal,
+  proposalResult,
+  settled,
+  STILL_RUNNING,
+} from "../lib/actions";
 import { APPROVALS_LATER, decisionErrorText, figureText, proposalTitle } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import ApproveDialog from "./ApproveDialog";
@@ -180,6 +189,8 @@ export default function ProposalCard({
     </Button>
   );
 
+  const resultLink = typeof approving === "object" ? approveResultLink(approving.result, approving.grantUrl) : null;
+
   return (
     <Card
       component="article"
@@ -308,9 +319,9 @@ export default function ProposalCard({
           sx={{ mt: 1.5 }}
           role="alert"
           action={
-            approving.result.holdReason === "SCOPE_REQUIRED" && approving.grantUrl ? (
-              <Button color="inherit" size="small" href={approving.grantUrl}>
-                Allow in Google
+            resultLink ? (
+              <Button color="inherit" size="small" href={resultLink.href}>
+                {resultLink.label}
               </Button>
             ) : undefined
           }

@@ -24,8 +24,9 @@ import java.util.UUID
  * APPROVED proposal, under the tenant lock: still approved and unexpired, the newest finished scan
  * fresh, every finding still open, under the daily rate, the scope granted; then the claim (an
  * `action_evidence` row). Outside the lock: one precondition read, one write. Under the lock
- * again: the row and the proposal finalised. Nothing here throws to its caller; a failure is a
- * FAILED row the admin can see.
+ * again: the row and the proposal finalised, unless the sweep reaped the claim meanwhile (then
+ * neither is touched: the reaped row and the held proposal wait for the next scan). Nothing
+ * here throws to its caller; a failure is a FAILED row the admin can see.
  */
 @Component
 class ActionExecutor(
@@ -82,17 +83,29 @@ class ActionExecutor(
             Performed(null, null, ActionOutcome.FAILED, "INTERNAL_${e.javaClass.simpleName}")
         }
         val now = clock.instant()
-        jobs.inTenantLock(tenant.id) {
-            actions.finish(tenant.id, claim.actionId, precheck?.recorded(), write?.recorded(), outcome, reason, now)
-            when (outcome) {
+        val recorded = jobs.inTenantLock(tenant.id) {
+            if (!actions.finish(tenant.id, claim.actionId, precheck?.recorded(), write?.recorded(), outcome, reason, now)) {
+                // The sweep reaped this claim as CLAIM_TIMED_OUT while the call was still live, and held the proposal for the
+                // next scan. That row stays as it is and so does the proposal: the scan settles it. Google's answer is only
+                // logged, by type (no address, no body).
+                log.error(
+                    "tenant {}: action {} on proposal {} was reaped before it finished; Google's answer ({} {}, write status {}) is not recorded",
+                    tenant.id, claim.actionId, proposalId, outcome, reason, write?.status,
+                )
+                return@inTenantLock false
+            }
+            val moved = when (outcome) {
                 ActionOutcome.DONE -> proposals.finishExecution(tenant.id, proposalId, ProposalState.EXECUTED, now)
                 ActionOutcome.FAILED -> proposals.finishExecution(tenant.id, proposalId, ProposalState.FAILED, now)
                 ActionOutcome.SKIPPED_CHANGED -> proposals.finishExecution(tenant.id, proposalId, ProposalState.SKIPPED_CHANGED, now)
                 ActionOutcome.UNKNOWN_OUTCOME -> proposals.setHold(tenant.id, proposalId, HoldReason.UNKNOWN_OUTCOME)
                 ActionOutcome.RUNNING -> error("an action does not end RUNNING")
             }
+            // Nothing else moves an APPROVED proposal with a RUNNING claim; if something did, the evidence row and the proposal now disagree.
+            if (!moved) log.error("tenant {}: action {} ended {}, but proposal {} was no longer APPROVED; left as it was", tenant.id, claim.actionId, outcome, proposalId)
+            true
         }
-        log.info("tenant {}: action {} on proposal {} {} {}", tenant.id, claim.actionId, proposalId, claim.proposal.kind, outcome)
+        if (recorded) log.info("tenant {}: action {} on proposal {} {} {}", tenant.id, claim.actionId, proposalId, claim.proposal.kind, outcome)
         return actions.find(tenant.id, claim.actionId)
     }
 

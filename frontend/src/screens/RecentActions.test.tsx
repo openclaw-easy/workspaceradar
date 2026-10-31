@@ -101,6 +101,35 @@ describe("RecentActions", () => {
     expect(await screen.findByText("Done. The account is unsuspended; Google confirmed it.")).toBeVisible();
   });
 
+  it("offers Google's permission screen when an unsuspend waits for it, as the proposal card does", async () => {
+    vi.mocked(fetch).mockImplementation(async () =>
+      jsonResponse(200, {
+        proposal: proposalDto({ id: "u3", kind: "UNSUSPEND_USER", state: "APPROVED", holdReason: "SCOPE_REQUIRED" }),
+        grantUrl: "/oauth2/grant?return=%2Fhome%3Fproposal%3Du3",
+      }),
+    );
+    renderRecent();
+    await userEvent.click(screen.getByRole("button", { name: /^Undo: Suspended/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Unsuspend sam@example.com?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unsuspend account" }));
+    expect(await screen.findByText("Waiting for Google's permission to suspend users.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", "/oauth2/grant?return=%2Fhome%3Fproposal%3Du3");
+  });
+
+  it("shows no link beside an outcome there is nothing to do about", async () => {
+    vi.mocked(fetch).mockImplementation(async () =>
+      jsonResponse(200, {
+        proposal: proposalDto({ id: "u2", kind: "UNSUSPEND_USER", state: "EXECUTED", latestAction: { id: "a8", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } }),
+        grantUrl: null,
+      }),
+    );
+    renderRecent();
+    await userEvent.click(screen.getByRole("button", { name: /^Undo: Suspended/ }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Unsuspend account" }));
+    expect(await screen.findByText("Done. The account is unsuspended; Google confirmed it.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Allow in Google" })).toBeNull();
+  });
+
   it.each([
     [409, { reason: "NOT_UNDOABLE" }, "This can't be undone any more: the window has passed or the seat changed since."],
     [409, { reason: "ALREADY_PROPOSED" }, "An undo for this already exists. Look for it under Activity."],

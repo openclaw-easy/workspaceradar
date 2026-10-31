@@ -5,6 +5,7 @@ import {
   actionTitle,
   approveAllSummary,
   approveEffectText,
+  approveResultLink,
   approveResultText,
   approveSeverity,
   grantNoticeOf,
@@ -29,6 +30,11 @@ describe("approve results", () => {
 
   it("never reads a failure or an unexpected state as success", () => {
     expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "UNREACHABLE" }, "SUSPEND_USER")).toBe("Failed. Google could not be reached. Nothing changed.");
+    for (const reason of ["CREDENTIAL_REJECTED", "PRECHECK_CREDENTIAL_REJECTED"]) {
+      expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason }, "RELEASE_LICENCE")).toBe(
+        "Failed. Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.",
+      );
+    }
     expect(approveResultText({ state: "FAILED", holdReason: null, outcome: null, reason: null }, "SUSPEND_USER")).toBe("Failed. Something went wrong. Nothing changed.");
     expect(approveResultText({ state: "SKIPPED_CHANGED", holdReason: null, outcome: "SKIPPED_CHANGED", reason: "ALREADY_SUSPENDED" }, "SUSPEND_USER")).toBe("Skipped: the account was already suspended when I looked. Nothing changed.");
     expect(approveResultText({ state: "SKIPPED_CHANGED", holdReason: null, outcome: "SKIPPED_CHANGED", reason: null }, "SUSPEND_USER")).toBe("Skipped: the seat changed first. Nothing changed.");
@@ -54,6 +60,21 @@ describe("approve results", () => {
     expect(actionOutcomeText({ outcome: "RUNNING", reason: null })).toEqual({ label: "Working", tone: "default", detail: null });
   });
 
+  it("links the one thing the admin can do: grant the permission, or reconnect after a rejected connection", () => {
+    const held = { state: "APPROVED", holdReason: "SCOPE_REQUIRED", outcome: null, reason: null } as const;
+    expect(approveResultLink(held, "/oauth2/grant?return=%2Fhome")).toEqual({ href: "/oauth2/grant?return=%2Fhome", label: "Allow in Google" });
+    expect(approveResultLink(held, null)).toBeNull();
+    for (const reason of ["CREDENTIAL_REJECTED", "PRECHECK_CREDENTIAL_REJECTED"]) {
+      expect(approveResultLink({ state: "FAILED", holdReason: null, outcome: "FAILED", reason }, null)).toEqual({
+        href: "/oauth2/authorize",
+        label: "Reconnect Google Workspace",
+      });
+    }
+    expect(approveResultLink({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "UNREACHABLE" }, null)).toBeNull();
+    expect(approveResultLink({ state: "APPROVED", holdReason: "RATE_LIMITED", outcome: null, reason: null }, "/oauth2/grant")).toBeNull();
+    expect(approveResultLink({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "/oauth2/grant")).toBeNull();
+  });
+
   it("gives every reason code its own sentence", () => {
     const detail = (outcome: "FAILED" | "SKIPPED_CHANGED" | "UNKNOWN_OUTCOME", reason: string | null) => actionOutcomeText({ outcome, reason }).detail;
     expect(detail("FAILED", "HTTP_403")).toBe("Google refused: permission denied. Nothing changed.");
@@ -61,6 +82,9 @@ describe("approve results", () => {
     expect(detail("FAILED", "HTTP_429")).toBe("Google refused (429). Nothing changed.");
     expect(detail("FAILED", "HTTP_503")).toBe("Google refused (503). Nothing changed.");
     expect(detail("FAILED", "PRECHECK_HTTP_500")).toBe("I could not check the current state first, so I did nothing.");
+    expect(detail("FAILED", "PRECHECK_NOT_SENT")).toBe("I could not check the current state first, so I did nothing.");
+    expect(detail("FAILED", "CREDENTIAL_REJECTED")).toBe("Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.");
+    expect(detail("FAILED", "PRECHECK_CREDENTIAL_REJECTED")).toBe("Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.");
     expect(detail("FAILED", "PRODUCT_UNKNOWN")).toBe("I could not tell which Google product the licence belongs to.");
     expect(detail("FAILED", null)).toBe("Something went wrong. Nothing changed.");
     expect(detail("SKIPPED_CHANGED", "LICENCE_NOT_ASSIGNED")).toBe("The licence was no longer assigned.");

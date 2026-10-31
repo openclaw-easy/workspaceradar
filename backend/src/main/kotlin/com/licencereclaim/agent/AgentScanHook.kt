@@ -72,8 +72,9 @@ class AgentScanHook(
             val rec = findings.reconcile(tenantId, job.id, now, candidates, keepOpen)
             proposals.expire(tenantId, now)
             // Approvals Google never confirmed are settled by this scan (spec §4.3): resolved finding = it landed.
+            // Only those that finished before this scan started: a scan that began earlier may not have seen the write.
             val keptOpenIds = findings.open(tenantId).filter { it.key in keepOpen }.map { it.id }.toSet()
-            proposals.settleUnknown(tenantId, rec.resolved, keptOpenIds, now)
+            job.startedAt?.let { started -> proposals.settleUnknown(tenantId, rec.resolved, keptOpenIds, started, now) }
             proposals.skipWhoseFindingResolved(tenantId, rec.resolved, now)
             val ctx = contexts.build(
                 tenant, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,

@@ -102,7 +102,19 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
   return (
     <>
       {message && (
-        <Alert severity={message.severity} variant="outlined" role="status" sx={{ mb: 1.5 }}>
+        <Alert
+          severity={message.severity}
+          variant="outlined"
+          role="status"
+          sx={{ mb: 1.5 }}
+          action={
+            message.link ? (
+              <Button color="inherit" size="small" href={message.link.href}>
+                {message.link.label}
+              </Button>
+            ) : undefined
+          }
+        >
           {message.text}
         </Alert>
       )}

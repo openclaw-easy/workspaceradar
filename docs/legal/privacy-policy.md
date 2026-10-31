@@ -42,7 +42,7 @@ domain, what we keep, for how long, and who sees it.
 When an administrator connects the app, Google asks them to grant these permissions. We use
 each one only for the purpose shown.
 
-| Permission (Google scope) | What we read | Why |
+| Permission (Google scope) | What we read or change | Why |
 |---|---|---|
 | `admin.directory.user.readonly` | Each user's email address, organisational unit, whether the account is suspended or archived, when it was created, when it last signed in, and whether it is an administrator | To list the licensed accounts being assessed, and to show who the administrators are on the Security screen |
 | `admin.reports.usage.readonly` | Per-user usage reports: when each person last used Gmail and Drive, counts of emails sent and received, files created, and Chat activity counts; and account security facts: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, and less secure app access; and the domain's total storage use (one figure for the whole domain) | To decide whether a licence is actually being used, to spot paid seats that look like shared role mailboxes, to show the Security screen, and to check whether a cheaper edition would fit |

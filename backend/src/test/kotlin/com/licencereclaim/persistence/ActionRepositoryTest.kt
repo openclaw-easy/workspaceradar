@@ -175,15 +175,15 @@ class ActionRepositoryTest(
         // A finding the proposal rests on: settle both ways.
         val f = UUID.randomUUID()
         jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(f), id).update()
-        assertThat(proposals.settleUnknown(t, emptyList(), setOf(f), now)).describedAs("a seat the scan could not judge settles nothing").isEqualTo(0 to 0)
+        assertThat(proposals.settleUnknown(t, emptyList(), setOf(f), now, now)).describedAs("a seat the scan could not judge settles nothing").isEqualTo(0 to 0)
         assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.APPROVED)
-        assertThat(proposals.settleUnknown(t, listOf(f), emptySet(), now)).isEqualTo(1 to 0)
+        assertThat(proposals.settleUnknown(t, listOf(f), emptySet(), now, now)).isEqualTo(1 to 0)
         assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, id)!!.holdReason).isNull()
 
         val id2 = approved(t, s, "sku-2")
         proposals.setHold(t, id2, HoldReason.UNKNOWN_OUTCOME)
-        assertThat(proposals.settleUnknown(t, emptyList(), emptySet(), now)).isEqualTo(0 to 1)
+        assertThat(proposals.settleUnknown(t, emptyList(), emptySet(), now, now)).isEqualTo(0 to 1)
         assertThat(proposals.find(t, id2)!!.state).isEqualTo(ProposalState.FAILED)
 
         val id3 = approved(t, s, "sku-3")
@@ -198,6 +198,50 @@ class ActionRepositoryTest(
         assertThat(row.undoOfActionId).isEqualTo(actionId)
         assertThat(row.decidedBy).isEqualTo("admin@t.test")
         assertThat(proposals.insertUndo(t, undo, actionId, null, now, now.plus(Duration.ofDays(14)))).describedAs("same key open").isNull()
+    }
+
+    @Test
+    fun `an unknown outcome settles only from a scan that started after the action finished`() {
+        val t = tenants.create("C-act-settle", "actsettle.test").id
+        val s = seat(t)
+        val resolved = UUID.randomUUID()
+        val stillOpen = UUID.randomUUID()
+        fun unknownAt(sku: String, finding: UUID, finishedAt: Instant): UUID {
+            val id = approved(t, s, sku)
+            jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(finding), id).update()
+            val a = actions.claim(t, proposals.find(t, id)!!, "Google-Apps", "admin@t.test", now, now)!!
+            assertThat(actions.finish(t, a, null, null, ActionOutcome.UNKNOWN_OUTCOME, "NO_ANSWER", finishedAt)).isTrue()
+            assertThat(proposals.setHold(t, id, HoldReason.UNKNOWN_OUTCOME)).isTrue()
+            return id
+        }
+        val landed = unknownAt("sku-l", resolved, now.plusSeconds(5))
+        val notLanded = unknownAt("sku-n", stillOpen, now.plusSeconds(5))
+
+        // A scan that started before the write finished may have read the domain before it: it settles neither.
+        assertThat(proposals.settleUnknown(t, listOf(resolved), emptySet(), now.plusSeconds(2), now.plusSeconds(600))).isEqualTo(0 to 0)
+        assertThat(proposals.find(t, landed)!!.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(proposals.find(t, notLanded)!!.state).isEqualTo(ProposalState.APPROVED)
+        // Started at the very instant it finished: still not after it.
+        assertThat(proposals.settleUnknown(t, listOf(resolved), emptySet(), now.plusSeconds(5), now.plusSeconds(600))).isEqualTo(0 to 0)
+
+        // The next scan, started after the write finished, settles both ways.
+        assertThat(proposals.settleUnknown(t, listOf(resolved), emptySet(), now.plusSeconds(10), now.plusSeconds(600))).isEqualTo(1 to 1)
+        assertThat(proposals.find(t, landed)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(proposals.find(t, notLanded)!!.state).isEqualTo(ProposalState.FAILED)
+    }
+
+    @Test
+    fun `a resolved finding never skips a proposal whose call is in flight`() {
+        val t = tenants.create("C-act-skip", "actskip.test").id
+        val f = UUID.randomUUID()
+        fun onFinding(id: UUID) = jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(f), id).update()
+        val running = approved(t, seat(t)).also(::onFinding)
+        actions.claim(t, proposals.find(t, running)!!, "Google-Apps", "admin@t.test", now, now)
+        val waiting = approved(t, seat(t)).also(::onFinding)
+
+        assertThat(proposals.skipWhoseFindingResolved(t, listOf(f), now)).isEqualTo(1)
+        assertThat(proposals.find(t, waiting)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(proposals.find(t, running)!!.state).describedAs("the executor finishes it from Google's answer").isEqualTo(ProposalState.APPROVED)
     }
 
     @Test

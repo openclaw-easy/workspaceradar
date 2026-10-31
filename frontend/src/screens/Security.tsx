@@ -54,7 +54,11 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
 
 const PAGE = 50;
 
-/** Agent step 1: no Google write exists yet, so the promise says what is true today and what approval will mean. */
+/**
+ * Agent step 2: the app makes a Google write only to carry out an approval (a licence released or
+ * re-assigned, a user suspended or unsuspended), so the promise is the approval itself. True with
+ * approved actions off and on.
+ */
 const PROMISE =
   "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.";
 

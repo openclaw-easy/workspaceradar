@@ -67,7 +67,7 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   released, or a user suspended or unsuspended, only when an administrator approves that specific
   change; every change is logged with Google's response. The wording is true with
   `AGENT_ACTIONS_ENABLED` off and on. Not lawyer-reviewed (STATUS §2). **Not done:** DPA Annex 1
-  and 2 still do not list the action records; DATA-INVENTORY should gain the `action_evidence` row.
+  and 2 still do not list the action records.
 
 ## Filled by default on 2026-10-05 (a lawyer should confirm each)
 

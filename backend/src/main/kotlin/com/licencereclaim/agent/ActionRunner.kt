@@ -8,6 +8,7 @@ import org.springframework.core.task.TaskExecutor
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.RejectedExecutionException
 
@@ -45,13 +46,20 @@ class ActionRunner(
     /** Reaps dead claims, then queues every tenant with something approved and unheld. Returns how many tenants were queued. */
     fun runDue(): Int {
         val now = clock.instant()
-        actions.reapStaleClaims(now.minus(ActionRules.CLAIM_TIMEOUT), now).forEach { (tenantId, proposalId) ->
-            proposals.setHold(tenantId, proposalId, HoldReason.UNKNOWN_OUTCOME)
-            log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown", tenantId, proposalId)
-        }
+        reap(now)
         // Every execution goes through the one action thread, so a tenant's approvals stay sequential and the scheduler thread stays free.
         val tenants = proposals.tenantsWithPendingApprovals(now)
         tenants.forEach(::runSoon)
         return tenants.size
+    }
+
+    /** Marks every claim older than [ActionRules.CLAIM_TIMEOUT] at [now] UNKNOWN_OUTCOME and holds its proposal. Returns how many. */
+    fun reap(now: Instant): Int {
+        val reaped = actions.reapStaleClaims(now.minus(ActionRules.CLAIM_TIMEOUT), now)
+        reaped.forEach { (tenantId, proposalId) ->
+            proposals.setHold(tenantId, proposalId, HoldReason.UNKNOWN_OUTCOME)
+            log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown", tenantId, proposalId)
+        }
+        return reaped.size
     }
 }

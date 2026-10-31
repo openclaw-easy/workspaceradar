@@ -154,6 +154,23 @@ describe("ActionsTab", () => {
       expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === LIST)).toHaveLength(2);
     });
 
+    it("offers Google's permission screen when an unsuspend waits for it", async () => {
+      const suspended = actionDto({ kind: "SUSPEND_USER", skuId: null, skuName: null, monthlyMinor: null, currency: null, primaryEmail: "sam@example.com" });
+      serve({
+        [LIST]: () => jsonResponse(200, [suspended]),
+        "/api/v1/agent/actions/a1/undo": () =>
+          jsonResponse(200, {
+            proposal: proposalDto({ id: "u3", kind: "UNSUSPEND_USER", state: "APPROVED", holdReason: "SCOPE_REQUIRED" }),
+            grantUrl: "/oauth2/grant?return=%2Factivity",
+          }),
+      });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: /^Undo: Suspended/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Unsuspend account" }));
+      expect(await screen.findByText("Waiting for Google's permission to suspend users.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", "/oauth2/grant?return=%2Factivity");
+    });
+
     it("says why an undo was refused and leaves the row as it was", async () => {
       serve({ [LIST]: () => jsonResponse(200, [actionDto()]), "/api/v1/agent/actions/a1/undo": () => jsonResponse(409, { reason: "NOT_UNDOABLE" }) });
       renderTab();

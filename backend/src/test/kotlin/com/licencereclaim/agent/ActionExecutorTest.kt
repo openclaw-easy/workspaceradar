@@ -18,6 +18,7 @@ class ActionExecutorTest : ActionsTestBase() {
     @Autowired lateinit var actions: ActionRepository
     @Autowired lateinit var findings: FindingRepository
     @Autowired lateinit var credentials: CredentialRepository
+    @Autowired lateinit var runner: ActionRunner
 
     private fun scanned(tag: String, scopes: List<String> = OAuthScopes.SENSITIVE): Pair<UUID, UUID> {
         seedPrices()
@@ -59,6 +60,35 @@ class ActionExecutorTest : ActionsTestBase() {
         assertThat(record.write?.status).isEqualTo(200)
         assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(findings.byIds(t, p.findingIds).all { it.open }).describedAs("an action never touches a finding; the next scan does").isTrue()
+    }
+
+    @Test
+    fun `a claim reaped while its call was still live keeps CLAIM_TIMED_OUT, and the proposal is not moved by the late answer`() {
+        val (t, _) = scanned("reaped")
+        val p = approve(t, openRelease(t))
+        // The sweep runs while the DELETE is in flight, as if the call had outlived the claim timeout.
+        writer.onCall = { call -> if (call.verb == "DELETE") runner.reap(Instant.now().plus(ActionRules.CLAIM_TIMEOUT).plusSeconds(1)) }
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(writer.writes).describedAs("Google was called once and answered 200").hasSize(1)
+        assertThat(record.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        assertThat(record.reason).isEqualTo("CLAIM_TIMED_OUT")
+        assertThat(record.write).describedAs("the reaped row is never overwritten").isNull()
+        val after = proposals.find(t, p.id)!!
+        assertThat(after.state).describedAs("the late answer does not flip the proposal").isEqualTo(ProposalState.APPROVED)
+        assertThat(after.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+    }
+
+    @Test
+    fun `a proposal moved out of APPROVED mid-call keeps its state, and the action still records Google's answer`() {
+        val (t, _) = scanned("moved")
+        val p = approve(t, openRelease(t))
+        writer.onCall = { call ->
+            if (call.verb == "DELETE") jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED' where tenant_id = ? and id = ?").params(t, p.id).update()
+        }
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.DONE)
+        assertThat(record.write?.status).isEqualTo(200)
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
     }
 
     @Test

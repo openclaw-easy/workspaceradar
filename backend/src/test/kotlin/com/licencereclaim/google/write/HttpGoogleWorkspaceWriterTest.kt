@@ -1,6 +1,8 @@
 package com.licencereclaim.google.write
 
+import com.licencereclaim.agent.ActionRules
 import com.licencereclaim.agent.Transport
+import com.licencereclaim.config.RestClientConfig
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -10,7 +12,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.boot.web.client.ClientHttpRequestFactories
 import org.springframework.boot.web.client.ClientHttpRequestFactorySettings
+import org.springframework.http.client.ClientHttpRequestFactory
 import org.springframework.web.client.RestClient
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.http.HttpConnectTimeoutException
 import java.time.Duration
 
 class HttpGoogleWorkspaceWriterTest {
@@ -102,6 +108,59 @@ class HttpGoogleWorkspaceWriterTest {
         assertThat(call.status).isEqualTo(429)
         assertThat(waits).hasSize(2)
         assertThat(waits[0]).isGreaterThanOrEqualTo(2_000)
+    }
+
+    @Test
+    fun `a Retry-After longer than the writer's cap is clamped to it`() {
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "600").setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val call = writer().releaseLicence("p", "s", "u@x")
+        assertThat(call.status).isEqualTo(200)
+        assertThat(waits).containsExactly(HttpGoogleWorkspaceWriter.MAX_RETRY_AFTER_MS)
+        assertThat(HttpGoogleWorkspaceWriter.MAX_RETRY_AFTER_MS).isEqualTo(30_000L)
+    }
+
+    /**
+     * The claim timeout must outlast any live execution, or the sweep reaps a call that is still
+     * waiting for Google. Worst case: two calls (the read, the write), each [HttpGoogleWorkspaceWriter.DEFAULT_MAX_ATTEMPTS]
+     * attempts of a token refresh and a request (each a connect plus a read timeout), with the
+     * longest honoured wait between attempts. The exponential backoff (under 3 s) is inside that wait.
+     */
+    @Test
+    fun `one execution's worst case stays well inside the claim timeout`() {
+        val roundTrip = RestClientConfig.CONNECT_TIMEOUT.plus(RestClientConfig.READ_TIMEOUT)
+        val attempt = roundTrip.multipliedBy(2)
+        val maxAttempts = HttpGoogleWorkspaceWriter.DEFAULT_MAX_ATTEMPTS.toLong()
+        val perCall = attempt.multipliedBy(maxAttempts).plus(Duration.ofMillis(HttpGoogleWorkspaceWriter.MAX_RETRY_AFTER_MS).multipliedBy(maxAttempts - 1))
+        val execution = perCall.multipliedBy(2)
+        assertThat(execution).isEqualTo(Duration.ofSeconds(540))
+        assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(execution.multipliedBy(3))
+    }
+
+    private fun failingWith(e: IOException) = HttpGoogleWorkspaceWriter(
+        RestClient.builder().requestFactory(ClientHttpRequestFactory { _, _ -> throw e }).build(),
+        { "tok" }, "http://127.0.0.1:1", "http://127.0.0.1:1", maxAttempts = 3, baseBackoffMs = 1, sleep = { waits += it },
+    )
+
+    @Test
+    fun `a connect timeout never opened the connection, so it is NOT_SENT and retried`() {
+        for (e in listOf(SocketTimeoutException("Connect timed out"), SocketTimeoutException("connect timed out"), HttpConnectTimeoutException("HTTP connect timed out"))) {
+            waits.clear()
+            val call = failingWith(e).releaseLicence("p", "s", "u@x")
+            assertThat(call.transport).describedAs(e.toString()).isEqualTo(Transport.NOT_SENT)
+            assertThat(call.responseJson).isNull()
+            assertThat(waits).describedAs("retried, as nothing left").hasSize(2)
+        }
+    }
+
+    @Test
+    fun `a read timeout, or a timeout that does not say it was the connect, may have been sent and is not retried`() {
+        for (e in listOf(SocketTimeoutException("Read timed out"), SocketTimeoutException(null as String?), java.net.http.HttpTimeoutException("request timed out"))) {
+            waits.clear()
+            val call = failingWith(e).releaseLicence("p", "s", "u@x")
+            assertThat(call.transport).describedAs(e.toString()).isEqualTo(Transport.MAY_HAVE_BEEN_SENT)
+            assertThat(waits).isEmpty()
+        }
     }
 
     @Test

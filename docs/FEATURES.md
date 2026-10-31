@@ -367,11 +367,13 @@ Off until `AGENT_ACTIONS_ENABLED=true` (which needs `AGENT_ENABLED=true`).
 
 - **Delivers:**
   - *Execution* (`agent/ActionExecutor`): Approve on a proposal stores the approval and returns;
-    the executor then checks, in order, that the approval is live and unexpired, that the newest
-    finished scan is at most 8 days old and the finding is still open, that the seat still looks
-    as the proposal says (a **fresh read from Google**; if it disagrees the action is
-    `SKIPPED_CHANGED` and nothing is written), and that the grant holds the scope the write
-    needs. Then it writes. Only these three calls exist (`google/write/`): `DELETE` a licence
+    the executor then checks, in order and under the tenant lock, that the approval is live and
+    unexpired, that the newest finished scan is at most 8 days old, that the tenant is under the
+    daily rate, and that the grant holds the scope the write needs; it claims the approval (the
+    evidence row), and if the seat is gone, a finding has resolved or the licence's product is
+    unknown the action is `SKIPPED_CHANGED` there. Outside the lock it makes a **fresh read from
+    Google** (if the seat no longer looks as the proposal says the action is `SKIPPED_CHANGED`
+    and nothing is written), then writes. Only these three calls exist (`google/write/`): `DELETE` a licence
     assignment, `POST` a licence assignment (the undo of a release) and `PUT` a user's
     `suspended` flag. An approval the checks hold stays `APPROVED` with a reason
     (`SCOPE_REQUIRED`, `RATE_LIMITED`, `SCAN_STALE`, `UNKNOWN_OUTCOME`) and is looked at again.
@@ -405,11 +407,14 @@ Off until `AGENT_ACTIONS_ENABLED=true` (which needs `AGENT_ENABLED=true`).
 - **Deliberate limits:**
   - **Execution is asynchronous.** One action thread runs a tenant's approvals right after the
     click and again on a 60-second sweep (`AGENT_ACTION_SWEEP_INTERVAL_MS`), which also reaps a
-    claim left running for over 10 minutes after a restart.
+    claim left running for over 30 minutes (one execution takes 9 at the very worst: the writer
+    waits at most 30 s for a `Retry-After`), and a reaped claim is never overwritten by an answer
+    that arrives after it.
   - **50 actions per tenant per 24 hours**, then `RATE_LIMITED` until room frees.
   - **No action on a stale scan** (older than 8 days): `SCAN_STALE`, with no new scan triggered.
   - **`UNKNOWN_OUTCOME` is never retried.** If a write may have left and no answer came back
-    (a 5xx or a timeout), the next scan settles it from what Google shows.
+    (a 5xx or a timeout), the next scan that started after the action finished settles it from
+    what Google shows.
   - **No rescan after an action** (quota). The finding stays until the next scan resolves it;
     Done recently covers the gap.
   - The renewal countdown's and the monthly statement's own bodies, auto-enabling the weekly

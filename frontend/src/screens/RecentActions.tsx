@@ -4,7 +4,7 @@
  * figure, so none is shown for it. "Undo" appears only where the server says the action is
  * `undoable`, and is its own approval (`UndoButton`).
  */
-import { Alert, Box, Chip, Link, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Link, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router";
 import type { ActionDto } from "../api/types";
@@ -33,7 +33,19 @@ export default function RecentActions({ actions, onUndone, pollMs }: RecentActio
         </Link>
       </Stack>
       {message && (
-        <Alert severity={message.severity} variant="outlined" role="status" sx={{ mt: 1.5 }}>
+        <Alert
+          severity={message.severity}
+          variant="outlined"
+          role="status"
+          sx={{ mt: 1.5 }}
+          action={
+            message.link ? (
+              <Button color="inherit" size="small" href={message.link.href}>
+                {message.link.label}
+              </Button>
+            ) : undefined
+          }
+        >
           {message.text}
         </Alert>
       )}

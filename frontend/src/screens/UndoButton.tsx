@@ -11,6 +11,7 @@ import type { ActionDto, ApprovalDto } from "../api/types";
 import {
   type ApproveResult,
   actionTitle,
+  approveResultLink,
   approveResultText,
   approveSeverity,
   pollProposal,
@@ -24,6 +25,8 @@ import { decisionErrorText } from "../lib/agent";
 export interface UndoSettled {
   severity: "success" | "warning" | "error" | "info";
   text: string;
+  /** What the admin can do about it, shown beside the text: "Allow in Google" for an undo held for the permission. */
+  link?: { href: string; label: string } | null;
 }
 
 export interface UndoButtonProps {
@@ -64,7 +67,7 @@ export default function UndoButton({ action: a, pollMs = 2000, onSettled }: Undo
       });
       return;
     }
-    const approved = result.value.proposal;
+    const { proposal: approved, grantUrl } = result.value;
     let ended = approved;
     if (!settled(approved)) {
       setStep("polling");
@@ -74,7 +77,7 @@ export default function UndoButton({ action: a, pollMs = 2000, onSettled }: Undo
     }
     const outcome: ApproveResult = settled(ended) ? proposalResult(ended) : STILL_RUNNING;
     setStep("idle");
-    onSettled({ severity: approveSeverity(outcome), text: approveResultText(outcome, approved.kind) });
+    onSettled({ severity: approveSeverity(outcome), text: approveResultText(outcome, approved.kind), link: approveResultLink(outcome, grantUrl) });
   }
 
   return (

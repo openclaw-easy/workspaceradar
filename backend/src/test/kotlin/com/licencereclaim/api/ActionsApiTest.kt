@@ -28,13 +28,18 @@ import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.core.task.SyncTaskExecutor
 import org.springframework.http.MediaType
+import org.springframework.test.util.AopTestUtils
+import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.test.web.servlet.MockHttpServletRequestDsl
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.Executors
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /** Approving, approve-all, undo and the action endpoints (agent spec §4.3, §4.4, §5), with actions on and Google's writes scripted. */
 class ActionsApiTest : ActionsTestBase() {
@@ -47,6 +52,7 @@ class ActionsApiTest : ActionsTestBase() {
     @Autowired lateinit var contexts: ProposalContexts
     @Autowired lateinit var runner: ActionRunner
     @Autowired lateinit var actionRepo: ActionRepository
+    @Autowired lateinit var decisions: ProposalDecisionService
 
     private val base = "/api/v1/agent"
 
@@ -113,6 +119,50 @@ class ActionsApiTest : ActionsTestBase() {
         val one = getJson(t, "$base/proposals/${p["id"].asText()}")
         assertThat(one["state"].asText()).isEqualTo("EXECUTED")
         assertThat(one["decidedBy"].asText()).isEqualTo("admin@agent.test")
+    }
+
+    /**
+     * The action thread must find the approval: approve, approve-all and undo commit it before
+     * [ActionRunner.runSoon]. A stub runner, swapped into the real (proxied) service, records at
+     * each hand-off whether a transaction is still open and what another connection can see.
+     */
+    @Test
+    fun `approve, approve-all and undo commit the approval before handing it to the action thread`() {
+        val (t, _) = scanned("commit")
+        val first = releaseOf(t, seatIdByEmailPrefix(t, "bs-dormant-0@"))["id"].asText()
+        val second = releaseOf(t, seatIdByEmailPrefix(t, "bs-dormant-2@"))["id"].asText()
+        val seen = mutableListOf<Pair<Boolean, Int>>()
+        val stub = object : ActionRunner(props, executor, proposalRepo, actionRepo, SyncTaskExecutor()) {
+            override fun runSoon(tenantId: UUID) {
+                // Another thread takes its own connection, so it sees only what is committed.
+                val pool = Executors.newSingleThreadExecutor()
+                val committed = try {
+                    pool.submit<Int> {
+                        jdbc.sql("select count(*) from agent_proposal where tenant_id = ? and state = 'APPROVED'").param(tenantId).query(Int::class.java).single()
+                    }.get()
+                } finally {
+                    pool.shutdown()
+                }
+                seen += TransactionSynchronizationManager.isActualTransactionActive() to committed
+            }
+        }
+        val target = AopTestUtils.getUltimateTargetObject<ProposalDecisionService>(decisions)
+        val original = ReflectionTestUtils.getField(target, "runner")
+        ReflectionTestUtils.setField(target, "runner", stub)
+        try {
+            decide(t, first, """{"decision":"APPROVE"}""").andExpect { status { isOk() } }
+            executor.runPending(t)
+            mockMvc.post("$base/proposals/approve-all") { admin(t); contentType = MediaType.APPLICATION_JSON; content = """{"ids":["$second"]}""" }
+                .andExpect { status { isOk() } }
+            executor.runPending(t)
+            val done = getJson(t, "$base/actions?page=0&size=10").first { it["proposalId"].asText() == first }["id"].asText()
+            writer.answer("GET", "licensing.licenseAssignments.get", Scripted(404, "{}"))
+            mockMvc.post("$base/actions/$done/undo") { admin(t) }.andExpect { status { isOk() } }
+        } finally {
+            ReflectionTestUtils.setField(target, "runner", original)
+        }
+        assertThat(seen).describedAs("each hand-off: no transaction open, the one new approval already visible to another connection")
+            .containsExactly(false to 1, false to 1, false to 1)
     }
 
     private fun decisionService(entitlement: Entitlement) = ProposalDecisionService(

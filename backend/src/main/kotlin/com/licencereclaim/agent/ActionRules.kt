@@ -16,8 +16,17 @@ object ActionRules {
     val MAX_SCAN_AGE: Duration = Duration.ofDays(8)
     /** Spec §4.4: a release can be undone (re-assigned) for this long. */
     val UNDO_WINDOW: Duration = Duration.ofDays(14)
-    /** A RUNNING claim older than this belongs to a process that died: reaped as UNKNOWN_OUTCOME. */
-    val CLAIM_TIMEOUT: Duration = Duration.ofMinutes(10)
+    /**
+     * A RUNNING claim older than this belongs to a process that died: reaped as UNKNOWN_OUTCOME.
+     * It must outlast any live execution, or the sweep reaps a call still waiting for Google.
+     * The writer's worst case: two calls (the read, then the write), each at most 3 attempts; an
+     * attempt is a token refresh and the request, each at most a 5 s connect plus a 30 s read
+     * timeout (70 s); between attempts the longest wait is the writer's 30 s `Retry-After` cap
+     * (its backoff is under 3 s). Per call 3 × 70 + 2 × 30 = 270 s; per execution 540 s, 9
+     * minutes. 30 minutes is more than three times that, so only a dead process is reaped.
+     * The writer's own test recomputes this from the constants and fails if it drifts.
+     */
+    val CLAIM_TIMEOUT: Duration = Duration.ofMinutes(30)
 
     private val json = ObjectMapper()
 

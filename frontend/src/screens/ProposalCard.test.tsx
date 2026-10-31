@@ -158,6 +158,15 @@ describe("ProposalCard", () => {
     expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", { state: "FAILED", holdReason: null, outcome: "FAILED", reason: "HTTP_403" });
   });
 
+  it("sends the admin to reconnect when Google rejected the app's connection", async () => {
+    answerApproval({ proposal: proposalDto({ state: "FAILED", latestAction: action({ outcome: "FAILED", reason: "PRECHECK_CREDENTIAL_REJECTED" }) }), grantUrl: null });
+    renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    const text = await screen.findByText("Failed. Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.");
+    expect(text.closest('[role="alert"]')).toHaveClass("MuiAlert-colorError");
+    expect(screen.getByRole("link", { name: "Reconnect Google Workspace" })).toHaveAttribute("href", "/oauth2/authorize");
+  });
+
   it("says a change was skipped when the seat had already changed", async () => {
     answerApproval({
       proposal: proposalDto({ state: "SKIPPED_CHANGED", latestAction: action({ outcome: "SKIPPED_CHANGED", reason: "LICENCE_NOT_ASSIGNED" }) }),

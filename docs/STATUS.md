@@ -142,6 +142,9 @@ This file is the **current state**. What happened each day, and why, is in
      logging and the 365-day retention, true with actions off and on. Still not lawyer-reviewed.
    - **Approved actions (step 2, `AGENT_ACTIONS_ENABLED`, 2026-10-31).** Order matters. Merge
      `agent-step-2` and deploy first (V27 on master also still awaits the owner's Deploy click), then:
+     - *Rule 1 check first:* in the GCP console's scope picker, confirm that Google files
+       `admin.directory.user` as **sensitive, not restricted**. A restricted answer is a budget
+       decision (CLAUDE.md Rule 1): bring it to the owner before anything else here.
      - *The consent screen:* add `https://www.googleapis.com/auth/admin.directory.user` to the
        OAuth consent screen's scopes in the GCP console (`GOOGLE-SETUP.md`), marked incremental,
        so the screen lists what the app will ask for.
@@ -312,7 +315,7 @@ reports every seat as dormant** — the spec spends a dedicated guard test on it
 | `infra/lightsail/` | **The live hosting**: compose file, `Caddyfile`, setup and deploy scripts, and the runbook. |
 | `infra/aws/` | The ECS Fargate + RDS CloudFormation, kept for a move back; `bootstrap.yaml` (GitHub OIDC, roles, ECR) is still deployed. |
 | `.github/` | CI (backend, frontend, infrastructure, image), the Deploy workflow (Lightsail over SSH), Dependabot. |
-| `backend/` | Kotlin + Spring Boot, Flyway migrations V1–V26, JaCoCo gate at 0.80 lines. |
+| `backend/` | Kotlin + Spring Boot, Flyway migrations V1–V29, JaCoCo gate at 0.80 lines. |
 | `frontend/` | React + TypeScript + Vite + MUI, Vitest coverage gate at 80 on four metrics. |
 
 ## 7. Environment facts

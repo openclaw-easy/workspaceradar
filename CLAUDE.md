@@ -141,8 +141,9 @@ cost*. But the two halves are not equally unoccupied, and the old framing blurre
   "read/write". **We hold the same one**, so our consent screen also says *"View and manage
   Google Workspace licenses."* The real differences are narrower but true: its directory scope
   is **write** (provisioning users) and ours is `admin.directory.user.readonly`; and our code
-  never calls a mutating Google endpoint, which `ArchitectureTest` enforces at build time. So
-  "read-only" is a claim about **what we do**, not about the permission Google shows. The
+  never calls a mutating Google endpoint except the three in `google/write/`, run only for an
+  approved proposal, which `ArchitectureTest` enforces at build time. So
+  "read-only until you approve" is a claim about **what we do**, not about the permission Google shows. The
   Connect screen now says so before the admin reaches Google's screen, so the first thing they
   read from Google doesn't contradict us.
 - **Inactive User Inventory** — unchanged: threshold + per-OU scan, **no cost framing**.

@@ -10,7 +10,7 @@ package com.licencereclaim.auth
  * keeps that guard exactly as strict as it was written, rather than teaching it to carve out
  * an exception.
  */
-internal object OAuthScopes {
+object OAuthScopes {
     private const val GEMINI_AUDIT = "https://www.googleapis.com/auth/admin.reports.audit.readonly"
 
     val SENSITIVE = listOf(
@@ -35,6 +35,15 @@ internal object OAuthScopes {
     val OPTIONAL: Set<String> = setOf(GEMINI_AUDIT)
 
     /**
+     * The one write scope (agent spec §4.5), requested incrementally the first time an admin
+     * approves a suspension, never on the Connect screen. Sensitive, not restricted (Rule 1).
+     */
+    const val DIRECTORY_WRITE = "https://www.googleapis.com/auth/admin.directory.user"
+
+    /** Everything the verified app may hold: the connect set plus the write scope. */
+    val WITH_ACTIONS: List<String> = SENSITIVE + DIRECTORY_WRITE
+
+    /**
      * Google's token response names `email` and `profile` by their long forms, so a granted
      * scope is compared after mapping those back to the names we request. Without this every
      * real connect looked partial (pre-launch audit 2026-10-02).
@@ -45,4 +54,6 @@ internal object OAuthScopes {
     )
 
     fun normaliseGranted(granted: Collection<String>): Set<String> = granted.map { GRANTED_ALIASES[it] ?: it }.toSet()
+
+    fun hasDirectoryWrite(granted: Collection<String>): Boolean = DIRECTORY_WRITE in normaliseGranted(granted)
 }

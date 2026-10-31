@@ -11,7 +11,7 @@ import java.util.Base64
 @Component
 class AgentProperties(
     @Value("\${agent.enabled:false}") val enabled: Boolean,
-    /** Step 2 turns approvals on; this step only reads it to tell the UI approval is not yet available. */
+    /** Step 2: approvals execute; off, approve is refused and no runner sweeps. */
     @Value("\${agent.actions-enabled:false}") val actionsEnabled: Boolean,
     /** The verified SES sender, e.g. `radar@<product domain>`. */
     @Value("\${agent.from:}") val from: String,
@@ -22,12 +22,15 @@ class AgentProperties(
     @Value("\${agent.name:}") val agentName: String,
     /** How often [RoutineScheduler] looks for due routines; its `@Scheduled` reads the same key. */
     @Value("\${agent.sweep-interval-ms:900000}") val sweepIntervalMs: Long = 900_000,
+    /** How often the action runner looks for approved proposals to execute. */
+    @Value("\${agent.action-sweep-interval-ms:60000}") val actionSweepIntervalMs: Long = 60_000,
 ) {
     init { requireComplete() }
 
     fun requireComplete() {
         require(enabled || !actionsEnabled) { "agent.actions-enabled=true requires agent.enabled=true" }
         require(sweepIntervalMs > 0) { "agent.sweep-interval-ms must be positive" }
+        require(actionSweepIntervalMs > 0) { "agent.action-sweep-interval-ms must be positive" }
         if (!enabled) return
         require(from.isNotBlank()) { "agent.enabled=true requires agent.from" }
         require(appBaseUrl.startsWith("https://")) { "agent.enabled=true requires an https agent.app-base-url" }

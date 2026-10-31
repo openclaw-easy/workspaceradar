@@ -1,0 +1,124 @@
+package com.licencereclaim.persistence
+
+import com.licencereclaim.agent.ActionOutcome
+import com.licencereclaim.agent.ActionRecord
+import com.licencereclaim.agent.Proposal
+import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.RecordedCall
+import org.springframework.dao.DuplicateKeyException
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import java.sql.ResultSet
+import java.sql.Timestamp
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * `action_evidence` (spec §2.3): the claim on an approval, then the two Google calls verbatim. The
+ * jsonb columns take a String cast with `?::jsonb` (Postgres keeps the content, normalising whitespace and key order); the writer already guarantees valid JSON
+ * ([com.licencereclaim.google.write.HttpGoogleWorkspaceWriter] wraps a non-JSON body as `{"raw": ...}`).
+ */
+@Repository
+class ActionRepository(private val jdbc: JdbcClient) {
+
+    /** The claim: a RUNNING row. Null when the proposal already has one (the partial unique index), so a second runner stops. */
+    fun claim(tenantId: UUID, p: Proposal, productId: String?, approvedBy: String?, approvedAt: Instant?, now: Instant): UUID? {
+        val id = UUID.randomUUID()
+        return try {
+            jdbc.sql(
+                """insert into action_evidence (id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, outcome, approved_by, approved_at, undo_of_action_id, started_at)
+                   values (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?)""",
+            ).params(id, tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now)).update()
+            id
+        } catch (e: DuplicateKeyException) {
+            null
+        }
+    }
+
+    fun finish(tenantId: UUID, id: UUID, precheck: RecordedCall?, write: RecordedCall?, outcome: ActionOutcome, reason: String?, now: Instant): Boolean {
+        require(outcome != ActionOutcome.RUNNING) { "finish ends a claim; it cannot leave it RUNNING" }
+        return jdbc.sql(
+            """update action_evidence set
+                 precheck_endpoint = ?, precheck_verb = ?, precheck_request = ?::jsonb, precheck_status = ?, precheck_response = ?::jsonb,
+                 write_endpoint = ?, write_verb = ?, write_request = ?::jsonb, write_status = ?, write_response = ?::jsonb,
+                 outcome = ?, reason = ?, finished_at = ?
+               where tenant_id = ? and id = ? and outcome = 'RUNNING'""",
+        ).params(
+            precheck?.endpoint, precheck?.verb, precheck?.requestJson, precheck?.status, precheck?.responseJson,
+            write?.endpoint, write?.verb, write?.requestJson, write?.status, write?.responseJson,
+            outcome.name, reason?.take(200), Timestamp.from(now), tenantId, id,
+        ).update() > 0
+    }
+
+    fun find(tenantId: UUID, id: UUID): ActionRecord? =
+        jdbc.sql("$SELECT where tenant_id = ? and id = ?").params(tenantId, id).query { rs, _ -> map(rs) }.optional().orElse(null)
+
+    /** Newest first; [page] is zero-based. */
+    fun page(tenantId: UUID, page: Int, size: Int): List<ActionRecord> =
+        jdbc.sql("$SELECT where tenant_id = ? order by started_at desc, id limit ? offset ?")
+            .params(tenantId, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
+
+    /** Finished actions since [since], newest first, for Home's "done recently". */
+    fun recent(tenantId: UUID, since: Instant, limit: Int): List<ActionRecord> =
+        jdbc.sql("$SELECT where tenant_id = ? and outcome <> 'RUNNING' and started_at >= ? order by started_at desc, id limit ?")
+            .params(tenantId, Timestamp.from(since), limit).query { rs, _ -> map(rs) }.list()
+
+    fun latestForProposal(tenantId: UUID, proposalId: UUID): ActionRecord? =
+        jdbc.sql("$SELECT where tenant_id = ? and proposal_id = ? order by started_at desc, id limit 1")
+            .params(tenantId, proposalId).query { rs, _ -> map(rs) }.optional().orElse(null)
+
+    /** Attempts that reached, or may have reached, Google since [since]: what the daily rate counts (spec §4.3). */
+    fun countSince(tenantId: UUID, since: Instant): Int =
+        jdbc.sql("select count(*) from action_evidence where tenant_id = ? and started_at >= ? and outcome in ('RUNNING', 'DONE', 'FAILED', 'UNKNOWN_OUTCOME')")
+            .params(tenantId, Timestamp.from(since)).query(Int::class.java).single()
+
+    /** Whether any other action on [seatId] finished DONE or UNKNOWN after [after]: an undo would then not restore what the admin saw. */
+    fun laterActionOnSeat(tenantId: UUID, seatId: UUID, after: Instant, excluding: UUID): Boolean =
+        jdbc.sql(
+            """select exists (select 1 from action_evidence where tenant_id = ? and subject_id = ? and id <> ?
+                 and started_at > ? and outcome in ('RUNNING', 'DONE', 'UNKNOWN_OUTCOME'))""",
+        ).params(tenantId, seatId, excluding, Timestamp.from(after)).query(Boolean::class.java).single()
+
+    /** A claim older than [olderThan] belongs to a process that died mid-call: nobody knows whether the write left. */
+    fun reapStaleClaims(olderThan: Instant, now: Instant): List<Pair<UUID, UUID>> =
+        jdbc.sql(
+            """update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = ?
+               where outcome = 'RUNNING' and started_at < ? returning tenant_id, proposal_id""",
+        ).params(Timestamp.from(now), Timestamp.from(olderThan)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) to rs.getObject("proposal_id", UUID::class.java) }.list()
+
+    /** Retention: 365 days (spec §2.3). */
+    fun pruneFinishedBefore(cutoff: Instant): Int =
+        jdbc.sql("delete from action_evidence where outcome <> 'RUNNING' and finished_at < ?").param(Timestamp.from(cutoff)).update()
+
+    private fun call(rs: ResultSet, prefix: String): RecordedCall? {
+        val endpoint = rs.getString("${prefix}_endpoint") ?: return null
+        return RecordedCall(endpoint, rs.getString("${prefix}_verb"), rs.getString("${prefix}_request"),
+            rs.getInt("${prefix}_status").let { if (rs.wasNull()) null else it }, rs.getString("${prefix}_response"))
+    }
+
+    private fun map(rs: ResultSet) = ActionRecord(
+        id = rs.getObject("id", UUID::class.java),
+        tenantId = rs.getObject("tenant_id", UUID::class.java),
+        proposalId = rs.getObject("proposal_id", UUID::class.java),
+        kind = ProposalKind.valueOf(rs.getString("kind")),
+        subjectId = rs.getObject("subject_id", UUID::class.java),
+        skuId = rs.getString("sku_id"),
+        productId = rs.getString("product_id"),
+        precheck = call(rs, "precheck"),
+        write = call(rs, "write"),
+        outcome = ActionOutcome.valueOf(rs.getString("outcome")),
+        reason = rs.getString("reason"),
+        approvedBy = rs.getString("approved_by"),
+        approvedAt = rs.getTimestamp("approved_at")?.toInstant(),
+        undoOfActionId = rs.getObject("undo_of_action_id", UUID::class.java),
+        startedAt = rs.getTimestamp("started_at").toInstant(),
+        finishedAt = rs.getTimestamp("finished_at")?.toInstant(),
+    )
+
+    private companion object {
+        const val SELECT = """select id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id,
+            precheck_endpoint, precheck_verb, precheck_request, precheck_status, precheck_response,
+            write_endpoint, write_verb, write_request, write_status, write_response,
+            outcome, reason, approved_by, approved_at, undo_of_action_id, started_at, finished_at from action_evidence"""
+    }
+}

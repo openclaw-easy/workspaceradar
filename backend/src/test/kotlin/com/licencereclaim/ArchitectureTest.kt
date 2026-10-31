@@ -2,15 +2,17 @@ package com.licencereclaim
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import java.io.File
 
 /**
  * Rule 8 (CLAUDE.md): we change nothing without the admin's explicit approval of that specific
- * change, and every change is traceable to the approval and to Google's response. Today no Google
- * write exists; step 2 adds the allow-listed write package (`google/write/`, agent spec §4.6). The
- * read interface declares no mutating method, but the HTTP client could still reach a mutating
- * endpoint by URL. This fails the build if one appears.
+ * change, and every change is traceable to the approval and to Google's response. Step 2 adds the
+ * one allow-listed write package (`google/write/`, agent spec §4.6); the path literals the allow-list
+ * pins are the segments `HttpGoogleWorkspaceWriter` concatenates (Task 2 writes URLs from exactly
+ * those five string literals). The read interface declares no mutating method, but the HTTP client
+ * could still reach a mutating endpoint by URL. This fails the build if one appears outside it.
  */
 class ArchitectureTest {
 
@@ -47,16 +49,61 @@ class ArchitectureTest {
      * nothing it hasn't heard of. Subtracting the one known-legitimate host and then denying
      * "googleapis.com" generally keeps the OAuth exchange passing while still denying every
      * other Google host by default. Do not go back to an allowlist here.
+     *
+     * The rule is a function over any file list, so a test can prove it still bites.
      */
+    private fun mutatingOffenders(files: List<File>): List<File> = files.filter { file ->
+        val text = file.readText()
+        val textExcludingOAuthHost = text.replace("oauth2.googleapis.com", "")
+        listOf(".delete(", ".put(", ".patch(", ".post(").any { it in text } && "googleapis.com" in textExcludingOAuthHost
+    }
+
+    private fun inWritePackage(f: File) = f.path.replace('\\', '/').contains("/google/write/")
+
     @Test
-    fun `no source performs a mutating HTTP call to a Google host`() {
-        val offenders = mainSources.filter { file ->
-            val text = file.readText()
-            val textExcludingOAuthHost = text.replace("oauth2.googleapis.com", "")
-            listOf(".delete(", ".put(", ".patch(", ".post(").any { it in text } &&
-                "googleapis.com" in textExcludingOAuthHost
-        }
-        assertThat(offenders).describedAs("mutating Google call").isEmpty()
+    fun `no source outside the write package performs a mutating HTTP call to a Google host`() {
+        assertThat(mutatingOffenders(mainSources.filterNot(::inWritePackage))).describedAs("mutating Google call").isEmpty()
+    }
+
+    /** The deny rule is proven on a synthetic offender, so an edit that blunts it fails here (spec §10). */
+    @Test
+    fun `the deny rule still catches a mutating call outside the write package`() {
+        val dir = java.nio.file.Files.createTempDirectory("arch").toFile()
+        val offender = File(dir, "Rogue.kt").apply { writeText("val x = restClient.delete().uri(\"https://licensing.googleapis.com/x\")") }
+        assertThat(mutatingOffenders(listOf(offender))).containsExactly(offender)
+        offender.delete(); dir.delete()
+    }
+
+    /**
+     * Agent spec §4.6: inside `google/write/` exactly three mutating verbs exist, each on one path
+     * template, and no other mutating verb or Google path appears. The paths are pinned as literals
+     * here, not read from the code, so a fourth endpoint cannot slip in by editing a constant.
+     */
+    @Disabled("Task 2 adds the write package")
+    @Test
+    fun `the write package holds exactly the three allowed mutating endpoints`() {
+        val writeSources = mainSources.filter(::inWritePackage)
+        assertThat(writeSources.map { it.name }).contains("HttpGoogleWorkspaceWriter.kt", "GoogleWorkspaceWriter.kt")
+        val text = writeSources.joinToString("\n") { it.readText() }
+        assertThat(text).doesNotContain(".patch(")
+        // Every string literal that starts with a slash: the URL segments the writer concatenates, and nothing else may.
+        val paths = Regex("\"(/[^\"]*)\"").findAll(text).map { it.groupValues[1] }.toSet()
+        assertThat(paths).containsExactlyInAnyOrder(
+            "/apps/licensing/v1/product/", "/sku/", "/user/", "/user",
+            "/admin/directory/v1/users/",
+        )
+        assertThat(Regex("\\.delete\\(").findAll(text).count()).isEqualTo(1)
+        assertThat(Regex("\\.post\\(").findAll(text).count()).isEqualTo(1)
+        assertThat(Regex("\\.put\\(").findAll(text).count()).isEqualTo(1)
+    }
+
+    /** Spec §4.6: the writer has one caller. */
+    @Disabled("Task 2 adds the write package")
+    @Test
+    fun `GoogleWorkspaceWriter is referenced only from the write package and ActionExecutor`() {
+        val users = mainSources.filter { "GoogleWorkspaceWriter" in it.readText() }
+        assertThat(users).isNotEmpty()
+        assertThat(users.filterNot { inWritePackage(it) || it.name == "ActionExecutor.kt" }.map { it.path }).isEmpty()
     }
 
     /**
@@ -199,7 +246,7 @@ class ArchitectureTest {
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
         val PURE_AGENT_FILES = setOf(
             "FindingProducers.kt", "ProposalRules.kt", "AgentModel.kt", "BriefingFacts.kt",
-            "BriefingTemplate.kt", "BriefingValidator.kt", "BriefingWriter.kt", "RoutineClock.kt",
+            "BriefingTemplate.kt", "BriefingValidator.kt", "BriefingWriter.kt", "RoutineClock.kt", "ActionRules.kt", "ActionModel.kt",
         )
         val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
         val PURE_INSIGHT_FILES = setOf(

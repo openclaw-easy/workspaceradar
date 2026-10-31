@@ -667,6 +667,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                               where sl.tenant_id = ? and sl.scan_job_id = ? and sl.seat_id = ?)""",
         ).params(tenantId, jobId, seatId).query(Boolean::class.java).single()
 
+    /** The Licensing product the scan saw [skuId] under for [seatId]: the write path needs both ids. */
+    fun licenceProductId(tenantId: UUID, jobId: UUID, seatId: UUID, skuId: String): String? =
+        jdbc.sql("select product_id from seat_licence where tenant_id = ? and scan_job_id = ? and seat_id = ? and sku_id = ?")
+            .params(tenantId, jobId, seatId, skuId).query(String::class.java).optional().orElse(null)
+
     /** Whether one seat is one [lastLoginMisleadingCount] counts for [jobId] -- the same shared
      *  [LAST_LOGIN_MISLEADING] predicate the seat list uses, so the evidence panel's "why" and
      *  the list's flag cannot disagree. False for a seat [jobId] did not judge. */

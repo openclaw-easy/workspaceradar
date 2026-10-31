@@ -1,0 +1,83 @@
+package com.licencereclaim.agent
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * The deterministic part of acting (spec §4.3, §4.4): how far a Google call got and what that
+ * makes of the action, whether the precondition read allows the write, which kind undoes which,
+ * and when an undo is still offered. Pure: no Spring, no clock, no I/O ([com.licencereclaim.ArchitectureTest]).
+ */
+object ActionRules {
+    /** Spec §4.3: at most this many actions per tenant per day; above it, approvals wait. */
+    const val MAX_PER_DAY = 50
+    /** The newest finished scan must be at most this old for an approval to run. */
+    val MAX_SCAN_AGE: Duration = Duration.ofDays(8)
+    /** Spec §4.4: a release can be undone (re-assigned) for this long. */
+    val UNDO_WINDOW: Duration = Duration.ofDays(14)
+    /** A RUNNING claim older than this belongs to a process that died: reaped as UNKNOWN_OUTCOME. */
+    val CLAIM_TIMEOUT: Duration = Duration.ofMinutes(10)
+
+    private val json = ObjectMapper()
+
+    /**
+     * What a write's transport and status make of the action. A 2xx is done. Any 4xx is a refusal
+     * Google made before changing anything (429 included: the HTTP layer has already retried it),
+     * so it failed cleanly. A 5xx, or no answer after the request left, may have changed the
+     * domain: unknown, never retried (spec §4.3). A request that never left failed cleanly.
+     */
+    fun outcomeOf(status: Int?, transport: Transport): Pair<ActionOutcome, String?> = when (transport) {
+        Transport.NOT_SENT -> ActionOutcome.FAILED to "UNREACHABLE"
+        Transport.MAY_HAVE_BEEN_SENT -> ActionOutcome.UNKNOWN_OUTCOME to "NO_ANSWER"
+        Transport.ANSWERED -> when {
+            status == null -> ActionOutcome.UNKNOWN_OUTCOME to "NO_ANSWER"
+            status in 200..299 -> ActionOutcome.DONE to null
+            status in 400..499 -> ActionOutcome.FAILED to "HTTP_$status"
+            else -> ActionOutcome.UNKNOWN_OUTCOME to "HTTP_$status"
+        }
+    }
+
+    /**
+     * Whether the fresh read says the write still makes sense: true to go ahead, false to skip
+     * ([ActionOutcome.SKIPPED_CHANGED]), null when the read itself did not answer the question
+     * (a 5xx, an unparseable body), in which case nothing is written and the action fails.
+     * The Licensing GET answers 200 with the assignment or 404 when there is none; the Directory
+     * GET answers the user with its `suspended` flag.
+     */
+    fun preconditionHolds(kind: ProposalKind, status: Int?, body: String?): Boolean? = when (kind) {
+        ProposalKind.RELEASE_LICENCE -> when (status) { 200 -> true; 404 -> false; else -> null }
+        ProposalKind.REASSIGN_LICENCE -> when (status) { 404 -> true; 200 -> false; else -> null }
+        ProposalKind.SUSPEND_USER, ProposalKind.UNSUSPEND_USER -> when (status) {
+            200 -> suspendedFlag(body)?.let { suspended -> if (kind == ProposalKind.SUSPEND_USER) !suspended else suspended }
+            404 -> false
+            else -> null
+        }
+        ProposalKind.REVIEW -> null
+    }
+
+    private fun suspendedFlag(body: String?): Boolean? = try {
+        json.readTree(body ?: return null)?.get("suspended")?.takeIf { it.isBoolean }?.booleanValue()
+    } catch (e: Exception) {
+        null
+    }
+
+    fun inverseKind(kind: ProposalKind): ProposalKind? = when (kind) {
+        ProposalKind.RELEASE_LICENCE -> ProposalKind.REASSIGN_LICENCE
+        ProposalKind.SUSPEND_USER -> ProposalKind.UNSUSPEND_USER
+        else -> null
+    }
+
+    /** The Directory write scope (spec §4.5) is needed only to change a user's suspended flag. */
+    fun needsDirectoryWrite(kind: ProposalKind): Boolean = kind == ProposalKind.SUSPEND_USER || kind == ProposalKind.UNSUSPEND_USER
+
+    /**
+     * Spec §4.4: a done release is undoable for [UNDO_WINDOW]; a done suspension while no later
+     * action touched the seat. Nothing else is undoable, and nothing that was not DONE.
+     */
+    fun undoable(action: ActionRecord, laterOnSeat: Boolean, now: Instant): Boolean {
+        if (action.outcome != ActionOutcome.DONE || laterOnSeat || inverseKind(action.kind) == null) return false
+        val finished = action.finishedAt ?: return false
+        return action.kind != ProposalKind.RELEASE_LICENCE || finished.plus(UNDO_WINDOW).isAfter(now)
+    }
+}

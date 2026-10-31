@@ -32,4 +32,12 @@ class OAuthScopeTest {
                 it.contains("mail.google.com")
         }
     }
+
+    @Test
+    fun `the full set is the connect set plus exactly the directory write scope, and the connect set is unchanged`() {
+        assertThat(OAuthScopes.WITH_ACTIONS).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES + "https://www.googleapis.com/auth/admin.directory.user")
+        assertThat(OAuthScopes.WITH_ACTIONS).noneMatch { it.contains("auth/gmail.") || it.contains("auth/drive") || it.contains("auth/calendar") || it.contains("mail.google.com") }
+        assertThat(OAuthScopes.hasDirectoryWrite(listOf("https://www.googleapis.com/auth/admin.directory.user.readonly"))).isFalse()
+        assertThat(OAuthScopes.hasDirectoryWrite(OAuthScopes.WITH_ACTIONS)).isTrue()
+    }
 }

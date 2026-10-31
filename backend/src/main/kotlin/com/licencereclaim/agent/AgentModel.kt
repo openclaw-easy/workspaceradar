@@ -141,6 +141,8 @@ data class Proposal(
     val declineReason: String?,
     val snoozedUntil: LocalDate?,
     val doneDeclaredAt: Instant?,
+    val holdReason: HoldReason? = null,
+    val undoOfActionId: UUID? = null,
 )
 
 enum class RoutineKind { WEEKLY_BRIEFING, RENEWAL_COUNTDOWN, CHANGES, MONTHLY_SAVINGS_STATEMENT }

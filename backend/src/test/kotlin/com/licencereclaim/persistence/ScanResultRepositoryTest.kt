@@ -309,6 +309,9 @@ class ScanResultRepositoryTest(
             .containsExactly(seatIds.getValue("b"))
         assertThat(results.holdsLicence(tenant.id, job.id, seatIds.getValue("a"))).isTrue()
         assertThat(results.holdsLicence(tenant.id, job.id, seatIds.getValue("b"))).isFalse()
+        assertThat(results.licenceProductId(tenant.id, job.id, seatIds.getValue("a"), "sku-a")).isEqualTo("prod")
+        assertThat(results.licenceProductId(tenant.id, job.id, seatIds.getValue("a"), "sku-other")).isNull()
+        assertThat(results.licenceProductId(tenant.id, job.id, seatIds.getValue("b"), "sku-a")).isNull()
     }
 
     @Test

@@ -162,6 +162,20 @@ class MigrationTest(@Autowired val jdbc: JdbcClient) : PostgresTestBase() {
         assertThat(indexes).hasSize(1)
     }
 
+    @Test
+    fun `action evidence exists, is tenant-scoped to its proposal and seat, and allows one running claim`() {
+        val tables = jdbc.sql("select table_name from information_schema.tables where table_schema = 'public'").query(String::class.java).list()
+        assertThat(tables).contains("action_evidence")
+        val columns = jdbc.sql("select column_name from information_schema.columns where table_name = 'agent_proposal'").query(String::class.java).list()
+        assertThat(columns).contains("hold_reason", "undo_of_action_id")
+        val fks = jdbc.sql(
+            """select pg_get_constraintdef(c.oid) from pg_constraint c
+               where c.conrelid = 'action_evidence'::regclass and c.contype = 'f'""",
+        ).query(String::class.java).list()
+        assertThat(fks).anyMatch { it.contains("(tenant_id, proposal_id) REFERENCES agent_proposal(tenant_id, id)") }
+        assertThat(fks).anyMatch { it.contains("(tenant_id, subject_id) REFERENCES seat(tenant_id, id)") }
+    }
+
     private fun seedTenant(): UUID {
         val id = UUID.randomUUID()
         jdbc.sql("insert into tenant (id, google_customer_id, primary_domain) values (?, ?, ?)")

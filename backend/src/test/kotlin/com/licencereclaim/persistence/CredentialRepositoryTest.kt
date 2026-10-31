@@ -28,6 +28,16 @@ class CredentialRepositoryTest(
     }
 
     @Test
+    fun `an incremental grant adds scopes without duplicating the ones already held`() {
+        val tenant = tenants.create("C-scopes", "scopes.test")
+        credentials.save(tenant.id, "admin@scopes.test", token, listOf("scope-a", "scope-b"))
+        credentials.addScopes(tenant.id, listOf("scope-b", "scope-c"))
+        assertThat(credentials.grantedScopes(tenant.id)).containsExactlyInAnyOrder("scope-a", "scope-b", "scope-c")
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo(token)
+        assertThat(credentials.grantedScopes(tenants.create("C-scopes-none", "scopes-none.test").id)).isEmpty()
+    }
+
+    @Test
     fun `the stored bytes are not the plaintext token`() {
         val tenant = tenants.create("C-bytes", "bytes.test")
         credentials.save(tenant.id, "admin@bytes.test", token, listOf("scope-a"))

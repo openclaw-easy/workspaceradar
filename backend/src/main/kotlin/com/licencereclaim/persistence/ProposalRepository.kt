@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import com.licencereclaim.agent.CreatedVia
 import com.licencereclaim.agent.DecisionChannel
+import com.licencereclaim.agent.HoldReason
 import com.licencereclaim.agent.Proposal
 import com.licencereclaim.agent.ProposalCandidate
 import com.licencereclaim.agent.ProposalKind
@@ -85,7 +86,10 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         if (ids.isEmpty()) emptyList()
         else jdbc.sql("$SELECT where tenant_id = ? and id = any(?) order by created_at, id").params(tenantId, ids.toTypedArray()).query { rs, _ -> map(rs) }.list()
 
-    /** Records a decision on a PROPOSED row not yet expired at [now]; false when it is not this tenant's, was already decided or has expired. */
+    /**
+     * Records a decision on a PROPOSED row not yet expired at [now]; false when it is not this tenant's, was already decided or has expired.
+     * An APPROVED row's `decided_at` is the approval time the action row copies as `approved_at`.
+     */
     fun decide(
         tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?, now: Instant,
     ): Boolean {
@@ -140,6 +144,65 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                where state not in ('PROPOSED', 'APPROVED') and coalesce(decided_at, expires_at) < ?""",
         ).param(Timestamp.from(cutoff)).update()
 
+    /** Records or clears why an APPROVED proposal is waiting; false when it is not this tenant's APPROVED row. */
+    fun setHold(tenantId: UUID, id: UUID, reason: HoldReason?): Boolean =
+        jdbc.sql("update agent_proposal set hold_reason = ? where tenant_id = ? and id = ? and state = 'APPROVED'")
+            .params(reason?.name, tenantId, id).update() > 0
+
+    /** The end of an execution: APPROVED becomes EXECUTED, FAILED or SKIPPED_CHANGED, and the hold goes. */
+    fun finishExecution(tenantId: UUID, id: UUID, state: ProposalState, now: Instant): Boolean {
+        require(state == ProposalState.EXECUTED || state == ProposalState.FAILED || state == ProposalState.SKIPPED_CHANGED) { "an execution ends EXECUTED, FAILED or SKIPPED_CHANGED, not $state" }
+        return jdbc.sql(
+            "update agent_proposal set state = ?, hold_reason = null, done_declared_at = case when ? = 'EXECUTED' then ? else done_declared_at end where tenant_id = ? and id = ? and state = 'APPROVED'",
+        ).params(state.name, state.name, Timestamp.from(now), tenantId, id).update() > 0
+    }
+
+    /** APPROVED, not expired, and not waiting on a scan to settle an unknown outcome; oldest approval first. */
+    fun pendingApprovals(tenantId: UUID, now: Instant): List<Proposal> =
+        jdbc.sql(
+            """$SELECT where tenant_id = ? and state = 'APPROVED' and expires_at > ?
+               and (hold_reason is null or hold_reason <> 'UNKNOWN_OUTCOME') order by decided_at, id""",
+        ).params(tenantId, Timestamp.from(now)).query { rs, _ -> map(rs) }.list()
+
+    fun tenantsWithPendingApprovals(now: Instant): List<UUID> =
+        jdbc.sql(
+            """select distinct tenant_id from agent_proposal where state = 'APPROVED' and expires_at > ?
+               and (hold_reason is null or hold_reason <> 'UNKNOWN_OUTCOME')""",
+        ).param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
+
+    /**
+     * A finished scan settles the approvals whose write Google never confirmed (spec §4.3): one
+     * whose finding has resolved is EXECUTED (the write landed); one whose finding is still open,
+     * and whose seat this scan could judge, is FAILED, so the admin may approve it again. A finding
+     * the scan could not judge ([keepOpenFindingIds]) settles nothing. Returns (executed, failed).
+     */
+    fun settleUnknown(tenantId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, now: Instant): Pair<Int, Int> {
+        val executed = if (resolvedFindingIds.isEmpty()) 0 else jdbc.sql(
+            """update agent_proposal set state = 'EXECUTED', hold_reason = null, done_declared_at = ?
+               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME' and finding_ids && ?""",
+        ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray()).update()
+        val failed = jdbc.sql(
+            """update agent_proposal set state = 'FAILED', hold_reason = null
+               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME' and not (finding_ids && ?)""",
+        ).params(tenantId, keepOpenFindingIds.toTypedArray()).update()
+        return executed to failed
+    }
+
+    /** An undo (spec §4.4): inserted already APPROVED by the admin who clicked, naming the action it undoes. Null when its key is already open. */
+    fun insertUndo(tenantId: UUID, c: ProposalCandidate, undoOfActionId: UUID, by: String?, now: Instant, expiresAt: Instant): UUID? =
+        jdbc.sql(
+            """insert into agent_proposal (id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor,
+                                           currency, provenance, realisable, explanation, review_url, created_at, expires_at, created_via,
+                                           state, decided_at, decided_by, decided_via, undo_of_action_id)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 'APPROVED', ?, ?, 'APP', ?)
+               on conflict (tenant_id, proposal_key) where state in ('PROPOSED', 'APPROVED') do nothing
+               returning id""",
+        ).params(
+            UUID.randomUUID(), tenantId, c.kind.name, c.subjectType.name, c.subjectId, c.skuId, c.key, c.findingIds.toTypedArray(), c.monthlyMinor,
+            c.currency?.name, c.provenance?.name, c.realisable.name, c.explanation, c.reviewUrl, Timestamp.from(now), Timestamp.from(expiresAt),
+            Timestamp.from(now), by, undoOfActionId,
+        ).query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
+
     private fun map(rs: ResultSet): Proposal = Proposal(
         id = rs.getObject("id", UUID::class.java),
         tenantId = rs.getObject("tenant_id", UUID::class.java),
@@ -165,12 +228,14 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         declineReason = rs.getString("decline_reason"),
         snoozedUntil = rs.getDate("snoozed_until")?.toLocalDate(),
         doneDeclaredAt = rs.getTimestamp("done_declared_at")?.toInstant(),
+        holdReason = rs.getString("hold_reason")?.let { HoldReason.valueOf(it) },
+        undoOfActionId = rs.getObject("undo_of_action_id", UUID::class.java),
     )
 
     private companion object {
         const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,
                               realisable, explanation, review_url, state, created_via, created_at, expires_at, decided_at, decided_by, decided_via,
-                              decline_reason, snoozed_until, done_declared_at from agent_proposal"""
+                              decline_reason, snoozed_until, done_declared_at, hold_reason, undo_of_action_id from agent_proposal"""
 
         /** `REVIEW|<seat>||USER_GONE` ([com.licencereclaim.agent.ProposalKey]), as a LIKE pattern. */
         const val USER_GONE_REVIEW_KEYS = "REVIEW|%|USER_GONE"

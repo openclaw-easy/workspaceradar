@@ -60,6 +60,19 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
         return if (previousAdmin != null && previousToken != null) DisplacedGrant(previousAdmin, previousToken) else null
     }
 
+    /** The scopes Google granted this tenant's credential, as stored at connect or by an incremental grant. */
+    fun grantedScopes(tenantId: UUID): List<String> =
+        jdbc.sql("select granted_scopes from oauth_credential where tenant_id = ?").param(tenantId)
+            .query { rs, _ -> (rs.getArray("granted_scopes").array as Array<*>).map { it as String } }.optional().orElse(emptyList())
+
+    /** An incremental grant that came back without a refresh token (a repeat consent): the scopes are still recorded. */
+    fun addScopes(tenantId: UUID, scopes: Collection<String>) {
+        jdbc.sql(
+            """update oauth_credential set granted_scopes = (select array(select distinct unnest(granted_scopes || ?::text[]))), updated_at = now()
+               where tenant_id = ?""",
+        ).params(scopes.toTypedArray(), tenantId).update()
+    }
+
     fun refreshToken(tenantId: UUID): String? =
         jdbc.sql("select refresh_token_encrypted from oauth_credential where tenant_id = ?")
             .param(tenantId)

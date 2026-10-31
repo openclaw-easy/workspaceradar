@@ -188,3 +188,5 @@ agent:
   name: ${AGENT_NAME:}
   # How often the routine sweep looks for a due weekly briefing, statement or countdown.
   sweep-interval-ms: ${AGENT_SWEEP_INTERVAL_MS:900000}
+  # How often the action runner looks for approved proposals to execute (step 2).
+  action-sweep-interval-ms: ${AGENT_ACTION_SWEEP_INTERVAL_MS:60000}

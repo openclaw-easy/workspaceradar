@@ -27,4 +27,11 @@ class AgentPropertiesTest {
         assertThatThrownBy { AgentProperties(false, true, "", "", "", "").requireComplete() }.hasMessageContaining("agent.enabled")
         assertThat(AgentProperties(true, true, "a@x", "https://x", key, "Radar").actionsEnabled).isTrue()
     }
+
+    @Test
+    fun `a non-positive action sweep interval is refused`() {
+        assertThatThrownBy {
+            AgentProperties(false, false, "", "", "", "", actionSweepIntervalMs = 0).requireComplete()
+        }.hasMessageContaining("agent.action-sweep-interval-ms")
+    }
 }

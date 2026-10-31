@@ -2,6 +2,7 @@ package com.licencereclaim.scan
 
 import com.licencereclaim.auth.DisconnectService
 import com.licencereclaim.billing.BillingService
+import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.BriefRepository
 import com.licencereclaim.persistence.EvidenceRepository
@@ -45,6 +46,7 @@ class RetentionScheduler(
     private val messages: AgentMessageRepository,
     private val findings: FindingRepository,
     private val proposals: ProposalRepository,
+    private val actions: ActionRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -142,6 +144,13 @@ class RetentionScheduler(
     fun pruneDecidedProposals() {
         val removed = proposals.pruneDecidedBefore(Instant.now().minus(AGENT_RECORD_RETENTION))
         if (removed > 0) log.info("pruned {} decided agent_proposal row(s)", removed)
+    }
+
+    /** Agent spec §2.3: actions are kept 365 days. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneOldActions() {
+        val removed = actions.pruneFinishedBefore(Instant.now().minus(AGENT_RECORD_RETENTION))
+        if (removed > 0) log.info("pruned {} action_evidence row(s)", removed)
     }
 
     companion object {

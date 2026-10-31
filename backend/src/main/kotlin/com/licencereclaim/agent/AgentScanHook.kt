@@ -33,6 +33,7 @@ class AgentScanHook(
     private val proposals: ProposalRepository,
     private val contexts: ProposalContexts,
     private val calendar: BusinessCalendar,
+    private val runner: ActionRunner,
     /** Routines hook in here (Task 10) without this class knowing them. */
     private val listeners: List<Listener> = emptyList(),
 ) : ScanFinishedListener {
@@ -70,6 +71,9 @@ class AgentScanHook(
             findings.wakeSnoozed(tenantId, today)
             val rec = findings.reconcile(tenantId, job.id, now, candidates, keepOpen)
             proposals.expire(tenantId, now)
+            // Approvals Google never confirmed are settled by this scan (spec §4.3): resolved finding = it landed.
+            val keptOpenIds = findings.open(tenantId).filter { it.key in keepOpen }.map { it.id }.toSet()
+            proposals.settleUnknown(tenantId, rec.resolved, keptOpenIds, now)
             proposals.skipWhoseFindingResolved(tenantId, rec.resolved, now)
             val ctx = contexts.build(
                 tenant, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
@@ -78,6 +82,8 @@ class AgentScanHook(
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             AfterScanResult(rec.created, rec.resolved, proposed)
         }
+        // Approvals waiting on a fresh scan (or a scope) are judged again now; the work happens off this thread.
+        if (props.actionsEnabled) runner.runSoon(tenantId)
         listeners.forEach { l ->
             runCatching { l.scanReconciled(tenant, job, result) }
                 .onFailure { log.warn("agent listener {} failed for scan {}: {}", l.javaClass.simpleName, job.id, it.javaClass.simpleName) }

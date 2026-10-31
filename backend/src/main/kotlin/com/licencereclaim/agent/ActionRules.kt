@@ -39,6 +39,20 @@ object ActionRules {
     }
 
     /**
+     * Why a call that never left was not sent. The writer records `{"error":"<ExceptionSimpleName>"}` when the
+     * access token could not be had or the URL was malformed; a rejected credential (the admin's grant is gone)
+     * is told apart from a plain connection failure so the admin is sent to reconnect, not to wait.
+     */
+    fun notSentReason(responseJson: String?): String {
+        val error = try {
+            json.readTree(responseJson ?: return "UNREACHABLE")?.get("error")?.takeIf { it.isTextual }?.textValue()
+        } catch (e: Exception) {
+            null
+        }
+        return if (error == "GoogleCredentialRejectedException") "CREDENTIAL_REJECTED" else "UNREACHABLE"
+    }
+
+    /**
      * Whether the fresh read says the write still makes sense: true to go ahead, false to skip
      * ([ActionOutcome.SKIPPED_CHANGED]), null when the read itself did not answer the question
      * (a 5xx, an unparseable body), in which case nothing is written and the action fails.

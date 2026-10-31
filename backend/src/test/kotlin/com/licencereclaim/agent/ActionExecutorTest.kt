@@ -1,0 +1,252 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.auth.OAuthScopes
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.write.FakeGoogleWorkspaceWriter.Scripted
+import com.licencereclaim.persistence.ActionRepository
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.FindingRepository
+import com.licencereclaim.persistence.ProposalRepository
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import java.time.Instant
+import java.util.UUID
+
+class ActionExecutorTest : ActionsTestBase() {
+    @Autowired lateinit var proposals: ProposalRepository
+    @Autowired lateinit var actions: ActionRepository
+    @Autowired lateinit var findings: FindingRepository
+    @Autowired lateinit var credentials: CredentialRepository
+
+    private fun scanned(tag: String, scopes: List<String> = OAuthScopes.SENSITIVE): Pair<UUID, UUID> {
+        seedPrices()
+        val tenant = tenants.create("C-exec-$tag", "exec-$tag.test")
+        credentials.save(tenant.id, "admin@exec-$tag.test", "refresh-$tag", scopes)
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        return tenant.id to job.id
+    }
+
+    private fun approve(tenantId: UUID, p: Proposal): Proposal {
+        assertThat(proposals.decide(tenantId, p.id, ProposalState.APPROVED, "admin@x.test", DecisionChannel.APP, null, null, Instant.now())).isTrue()
+        return proposals.find(tenantId, p.id)!!
+    }
+
+    private fun openRelease(tenantId: UUID, prefix: String = "bs-dormant-0@"): Proposal {
+        val seat = seatIdByEmailPrefix(tenantId, prefix)
+        return proposals.open(tenantId, Instant.now(), FixtureDomain.TODAY).first { it.subjectId == seat && it.kind == ProposalKind.RELEASE_LICENCE }
+    }
+
+    private fun openSuspend(tenantId: UUID, prefix: String = "bs-dormant-1@"): Proposal {
+        val seat = seatIdByEmailPrefix(tenantId, prefix)
+        return proposals.open(tenantId, Instant.now(), FixtureDomain.TODAY).first { it.subjectId == seat && it.kind == ProposalKind.SUSPEND_USER }
+    }
+
+    @Test
+    fun `an approved release is read, then deleted, and the evidence names the approval and Google's answer`() {
+        val (t, job) = scanned("ok")
+        val p = approve(t, openRelease(t))
+        val email = emailOf(t, p.subjectId!!)
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.DONE)
+        assertThat(writer.calls.map { it.verb to it.endpoint }).containsExactly(
+            "GET" to "licensing.licenseAssignments.get", "DELETE" to "licensing.licenseAssignments.delete",
+        )
+        assertThat(writer.calls[1].requestJson).contains("\"userId\":\"$email\"").contains("\"skuId\":\"${p.skuId}\"")
+        assertThat(record.productId).isEqualTo(results.licenceProductId(t, job, p.subjectId, p.skuId!!))
+        assertThat(record.approvedBy).isEqualTo("admin@x.test")
+        assertThat(record.approvedAt).isEqualTo(p.decidedAt)
+        assertThat(record.write?.status).isEqualTo(200)
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(findings.byIds(t, p.findingIds).all { it.open }).describedAs("an action never touches a finding; the next scan does").isTrue()
+    }
+
+    @Test
+    fun `a licence already gone is skipped, nothing is written`() {
+        val (t, _) = scanned("gone")
+        val p = approve(t, openRelease(t))
+        writer.answer("GET", "licensing.licenseAssignments.get", Scripted(404, """{"error":{"code":404}}"""))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.SKIPPED_CHANGED)
+        assertThat(record.reason).isEqualTo("LICENCE_NOT_ASSIGNED")
+        assertThat(record.precheck?.status).isEqualTo(404)
+        assertThat(record.write).isNull()
+        assertThat(writer.writes).isEmpty()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+    }
+
+    @Test
+    fun `a 5xx is UNKNOWN_OUTCOME and the runner leaves it alone`() {
+        val (t, _) = scanned("unknown")
+        val p = approve(t, openRelease(t))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(503, """{"raw":"<html>"}"""))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        assertThat(record.reason).isEqualTo("HTTP_503")
+        val after = proposals.find(t, p.id)!!
+        assertThat(after.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(after.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        writer.reset()
+        assertThat(executor.runPending(t)).isEmpty()
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `the next scan settles an unknown outcome both ways`() {
+        val (t, _) = scanned("settle")
+        val gone = approve(t, openRelease(t, "bs-dormant-0@"))
+        val stays = approve(t, openRelease(t, "bs-dormant-2@"))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(502, "{}"), Scripted(502, "{}"))
+        executor.execute(tenants.find(t)!!, gone.id); executor.execute(tenants.find(t)!!, stays.id)
+        // The rescan no longer lists bs-dormant-0: its finding resolves, so its release landed; bs-dormant-2 is still there.
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
+        assertThat(proposals.find(t, gone.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(proposals.find(t, stays.id)!!.state).isEqualTo(ProposalState.FAILED)
+        assertThat(proposals.open(t, Instant.now(), FixtureDomain.TODAY).any { it.subjectId == stays.subjectId && it.kind == ProposalKind.RELEASE_LICENCE })
+            .describedAs("the rules propose it again on that scan").isTrue()
+    }
+
+    @Test
+    fun `a suspension without the directory write scope waits for the grant and calls nothing`() {
+        val (t, _) = scanned("scope")
+        val p = approve(t, openSuspend(t))
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(proposals.find(t, p.id)!!.holdReason).isEqualTo(HoldReason.SCOPE_REQUIRED)
+        assertThat(writer.calls).isEmpty()
+        // The grant arrives: the same run now suspends.
+        credentials.addScopes(t, listOf(OAuthScopes.DIRECTORY_WRITE))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.DONE)
+        assertThat(writer.calls.map { it.verb to it.endpoint }).containsExactly("GET" to "directory.users.get", "PUT" to "directory.users.update")
+        assertThat(writer.calls[1].requestJson).isEqualTo("""{"userId":"${googleIdOf(t, p.subjectId!!)}","suspended":true}""")
+        assertThat(proposals.find(t, p.id)!!.holdReason).isNull()
+    }
+
+    @Test
+    fun `a user already suspended is skipped`() {
+        val (t, _) = scanned("susp", OAuthScopes.WITH_ACTIONS)
+        val p = approve(t, openSuspend(t))
+        writer.answer("GET", "directory.users.get", Scripted(200, """{"id":"x","suspended":true}"""))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.SKIPPED_CHANGED)
+        assertThat(record.reason).isEqualTo("ALREADY_SUSPENDED")
+        assertThat(writer.writes).isEmpty()
+    }
+
+    @Test
+    fun `a stale scan holds the approval until a fresh one, then it runs`() {
+        val (t, job) = scanned("stale")
+        val p = approve(t, openRelease(t))
+        jobs.backdateStartedAt(job, Instant.now().minus(ActionRules.MAX_SCAN_AGE).minusSeconds(60))
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(proposals.find(t, p.id)!!.holdReason).isEqualTo(HoldReason.SCAN_STALE)
+        assertThat(writer.calls).isEmpty()
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        // The hook runs pending approvals after a scan (the sync executor ran it inline).
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+    }
+
+    @Test
+    fun `the 51st action in a day waits as rate limited`() {
+        val (t, _) = scanned("rate")
+        val open = proposals.open(t, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.RELEASE_LICENCE }
+        assertThat(open.size).isGreaterThan(ActionRules.MAX_PER_DAY)
+        open.forEach { approve(t, it) }
+        val ran = executor.runPending(t)
+        assertThat(ran).hasSize(ActionRules.MAX_PER_DAY)
+        assertThat(ran.map { it.outcome }).containsOnly(ActionOutcome.DONE)
+        val waiting = proposals.find(t, open[ActionRules.MAX_PER_DAY].id)!!
+        assertThat(waiting.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(waiting.holdReason).isEqualTo(HoldReason.RATE_LIMITED)
+    }
+
+    @Test
+    fun `a bulk run stops at the first failure and leaves the rest approved`() {
+        val (t, _) = scanned("bulk")
+        val three = proposals.open(t, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.RELEASE_LICENCE }.take(3).map { approve(t, it) }
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(200, "{}"), Scripted(403, """{"error":{"code":403}}"""))
+        val ran = executor.runPending(t)
+        assertThat(ran.map { it.outcome }).containsExactly(ActionOutcome.DONE, ActionOutcome.FAILED)
+        assertThat(ran[1].reason).isEqualTo("HTTP_403")
+        assertThat(proposals.find(t, three[2].id)!!.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(proposals.find(t, three[2].id)!!.holdReason).isNull()
+    }
+
+    @Test
+    fun `a second runner finds the claim and makes no second call`() {
+        val (t, _) = scanned("claim")
+        val p = approve(t, openRelease(t))
+        // A claim left by another runner mid-call.
+        assertThat(actions.claim(t, p, "Google-Apps", "admin@x.test", p.decidedAt, Instant.now())).isNotNull()
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a precondition read that does not answer fails the action without a write`() {
+        val (t, _) = scanned("preread")
+        val p = approve(t, openRelease(t))
+        writer.answer("GET", "licensing.licenseAssignments.get", Scripted(500, "{}"))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.FAILED)
+        assertThat(record.reason).isEqualTo("PRECHECK_HTTP_500")
+        assertThat(writer.writes).isEmpty()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.FAILED)
+    }
+
+    @Test
+    fun `a precondition read that never left fails the action, naming a rejected credential, and writes nothing`() {
+        val (t, _) = scanned("prenotsent")
+        val rejected = approve(t, openRelease(t, "bs-dormant-0@"))
+        val other = approve(t, openRelease(t, "bs-dormant-2@"))
+        writer.answer("GET", "licensing.licenseAssignments.get",
+            Scripted(null, """{"error":"GoogleCredentialRejectedException"}""", Transport.NOT_SENT),
+            Scripted(null, null, Transport.NOT_SENT))
+        val first = executor.execute(tenants.find(t)!!, rejected.id)!!
+        assertThat(first.outcome).isEqualTo(ActionOutcome.FAILED)
+        assertThat(first.reason).isEqualTo("PRECHECK_CREDENTIAL_REJECTED")
+        val second = executor.execute(tenants.find(t)!!, other.id)!!
+        assertThat(second.outcome).isEqualTo(ActionOutcome.FAILED)
+        assertThat(second.reason).isEqualTo("PRECHECK_NOT_SENT")
+        assertThat(writer.writes).isEmpty()
+        assertThat(proposals.find(t, rejected.id)!!.state).isEqualTo(ProposalState.FAILED)
+    }
+
+    @Test
+    fun `a write that never left because the credential was rejected is FAILED with that reason, not unreachable`() {
+        val (t, _) = scanned("writenotsent")
+        val p = approve(t, openRelease(t))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete",
+            Scripted(null, """{"error":"GoogleCredentialRejectedException"}""", Transport.NOT_SENT))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.FAILED)
+        assertThat(record.reason).isEqualTo("CREDENTIAL_REJECTED")
+        assertThat(record.write?.status).isNull()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.FAILED)
+    }
+
+    @Test
+    fun `a write that never left for another reason is FAILED as unreachable`() {
+        val (t, _) = scanned("writeunreach")
+        val p = approve(t, openRelease(t))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(null, null, Transport.NOT_SENT))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.FAILED)
+        assertThat(record.reason).isEqualTo("UNREACHABLE")
+    }
+
+    @Test
+    fun `a proposal whose finding resolved meanwhile is skipped, and a PROPOSED one is never run`() {
+        val (t, _) = scanned("resolved")
+        val p = approve(t, openRelease(t))
+        jdbc.sql("update agent_finding set resolved_at = now() where tenant_id = ? and id = any(?)").params(t, p.findingIds.toTypedArray()).update()
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.SKIPPED_CHANGED)
+        assertThat(record.reason).isEqualTo("FINDING_RESOLVED")
+        assertThat(writer.calls).isEmpty()
+        val proposed = openRelease(t, "bs-dormant-3@")
+        assertThat(executor.execute(tenants.find(t)!!, proposed.id)).isNull()
+        assertThat(writer.calls).isEmpty()
+    }
+}

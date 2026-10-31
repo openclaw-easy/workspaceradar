@@ -1,0 +1,177 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.auth.OAuthScopes
+import com.licencereclaim.google.write.GoogleCall
+import com.licencereclaim.google.write.GoogleWorkspaceWriter
+import com.licencereclaim.google.write.GoogleWriterFactory
+import com.licencereclaim.persistence.ActionRepository
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.FindingRepository
+import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.SeatRepository
+import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.persistence.TenantRepository
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Component
+import java.time.Clock
+import java.time.Duration
+import java.util.UUID
+
+/**
+ * Executes approvals (agent spec §4.3): the only caller of [GoogleWorkspaceWriter]. For each
+ * APPROVED proposal, under the tenant lock: still approved and unexpired, the newest finished scan
+ * fresh, every finding still open, under the daily rate, the scope granted; then the claim (an
+ * `action_evidence` row). Outside the lock: one precondition read, one write. Under the lock
+ * again: the row and the proposal finalised. Nothing here throws to its caller; a failure is a
+ * FAILED row the admin can see.
+ */
+@Component
+class ActionExecutor(
+    private val props: AgentProperties,
+    private val tenants: TenantRepository,
+    private val jobs: ScanJobRepository,
+    private val proposals: ProposalRepository,
+    private val findings: FindingRepository,
+    private val seats: SeatRepository,
+    private val results: ScanResultRepository,
+    private val credentials: CredentialRepository,
+    private val actions: ActionRepository,
+    private val writers: GoogleWriterFactory,
+    private val clock: Clock = Clock.systemUTC(),
+) {
+    private val log = LoggerFactory.getLogger(ActionExecutor::class.java)
+
+    /** Every pending approval of the tenant, oldest first, stopping at the first FAILED (spec §4.3). */
+    fun runPending(tenantId: UUID): List<ActionRecord> {
+        if (!props.actionsEnabled) return emptyList()
+        val tenant = tenants.find(tenantId) ?: return emptyList()
+        val out = mutableListOf<ActionRecord>()
+        for (p in proposals.pendingApprovals(tenantId, clock.instant())) {
+            val record = execute(tenant, p.id) ?: continue
+            out += record
+            if (record.outcome == ActionOutcome.FAILED) break
+        }
+        return out
+    }
+
+    private sealed interface Claim {
+        data class Go(val actionId: UUID, val proposal: Proposal, val userEmail: String, val googleUserId: String, val productId: String?) : Claim
+        /** Claimed, then found not to describe the world any more: already finalised as SKIPPED_CHANGED. */
+        data class Skipped(val actionId: UUID) : Claim
+        data object None : Claim
+    }
+
+    /** One proposal. Its record, or null when nothing ran: not APPROVED, held (the proposal's `holdReason` says why), or claimed by another runner. */
+    fun execute(tenant: Tenant, proposalId: UUID): ActionRecord? {
+        if (!props.actionsEnabled) return null
+        val claim = try {
+            jobs.inTenantLock(tenant.id) { claim(tenant, proposalId) }
+        } catch (e: Exception) {
+            log.warn("tenant {}: claiming proposal {} failed: {}", tenant.id, proposalId, e.javaClass.simpleName)
+            return null
+        }
+        if (claim is Claim.Skipped) return actions.find(tenant.id, claim.actionId)
+        if (claim !is Claim.Go) return null
+        val (precheck, write, outcome, reason) = try {
+            perform(writers.forTenant(tenant.id), claim)
+        } catch (e: Exception) {
+            // The writer never throws; this is a programming error, recorded rather than left RUNNING.
+            log.error("tenant {}: action {} threw {}", tenant.id, claim.actionId, e.javaClass.simpleName)
+            Performed(null, null, ActionOutcome.FAILED, "INTERNAL_${e.javaClass.simpleName}")
+        }
+        val now = clock.instant()
+        jobs.inTenantLock(tenant.id) {
+            actions.finish(tenant.id, claim.actionId, precheck?.recorded(), write?.recorded(), outcome, reason, now)
+            when (outcome) {
+                ActionOutcome.DONE -> proposals.finishExecution(tenant.id, proposalId, ProposalState.EXECUTED, now)
+                ActionOutcome.FAILED -> proposals.finishExecution(tenant.id, proposalId, ProposalState.FAILED, now)
+                ActionOutcome.SKIPPED_CHANGED -> proposals.finishExecution(tenant.id, proposalId, ProposalState.SKIPPED_CHANGED, now)
+                ActionOutcome.UNKNOWN_OUTCOME -> proposals.setHold(tenant.id, proposalId, HoldReason.UNKNOWN_OUTCOME)
+                ActionOutcome.RUNNING -> error("an action does not end RUNNING")
+            }
+        }
+        log.info("tenant {}: action {} on proposal {} {} {}", tenant.id, claim.actionId, proposalId, claim.proposal.kind, outcome)
+        return actions.find(tenant.id, claim.actionId)
+    }
+
+    /** Under the lock: every check of spec §4.3 steps 1, 2 and 4, then the claim. */
+    private fun claim(tenant: Tenant, proposalId: UUID): Claim {
+        val now = clock.instant()
+        val p = proposals.find(tenant.id, proposalId) ?: return Claim.None
+        if (p.state != ProposalState.APPROVED || !p.expiresAt.isAfter(now) || p.holdReason == HoldReason.UNKNOWN_OUTCOME) return Claim.None
+        if (p.kind == ProposalKind.REVIEW) return Claim.None
+        fun hold(reason: HoldReason): Claim { proposals.setHold(tenant.id, p.id, reason); return Claim.None }
+
+        val job = jobs.latestFinished(tenant.id) ?: return hold(HoldReason.SCAN_STALE)
+        if (job.startedAt?.isBefore(now.minus(ActionRules.MAX_SCAN_AGE)) != false) return hold(HoldReason.SCAN_STALE)
+        if (actions.countSince(tenant.id, now.minus(Duration.ofDays(1))) >= ActionRules.MAX_PER_DAY) return hold(HoldReason.RATE_LIMITED)
+        if (ActionRules.needsDirectoryWrite(p.kind) && !OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
+        if (p.holdReason != null) proposals.setHold(tenant.id, p.id, null)
+
+        val seat = p.subjectId?.let { seats.find(tenant.id, it) }
+        val open = findings.byIds(tenant.id, p.findingIds)
+        // An undo rests on no finding; anything else must still describe the world (spec §4.3 step 2).
+        val stillHolds = p.undoOfActionId != null || (open.size == p.findingIds.size && open.all { it.open })
+        val productId = when (p.kind) {
+            ProposalKind.RELEASE_LICENCE -> p.skuId?.let { sku -> seat?.let { results.licenceProductId(tenant.id, job.id, it.id, sku) } }
+            ProposalKind.REASSIGN_LICENCE -> p.undoOfActionId?.let { actions.find(tenant.id, it)?.productId }
+            else -> null
+        }
+        val actionId = actions.claim(tenant.id, p, productId, p.decidedBy, p.decidedAt, now) ?: return Claim.None
+        val skip = when {
+            seat == null -> "SEAT_GONE"
+            !stillHolds -> "FINDING_RESOLVED"
+            (p.kind == ProposalKind.RELEASE_LICENCE || p.kind == ProposalKind.REASSIGN_LICENCE) && productId == null -> "PRODUCT_UNKNOWN"
+            else -> null
+        }
+        if (skip != null) {
+            actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, skip, now)
+            proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
+            return Claim.Skipped(actionId)
+        }
+        return Claim.Go(actionId, p, seat!!.primaryEmail, seat.googleUserId, productId)
+    }
+
+    private data class Performed(val precheck: GoogleCall?, val write: GoogleCall?, val outcome: ActionOutcome, val reason: String?)
+
+    /** Outside the lock: the fresh read, then the write only if the read says the world is as approved. */
+    private fun perform(w: GoogleWorkspaceWriter, c: Claim.Go): Performed {
+        val p = c.proposal
+        val pre = when (p.kind) {
+            ProposalKind.RELEASE_LICENCE, ProposalKind.REASSIGN_LICENCE -> w.getLicenceAssignment(c.productId!!, p.skuId!!, c.userEmail)
+            ProposalKind.SUSPEND_USER, ProposalKind.UNSUSPEND_USER -> w.getUser(c.googleUserId)
+            ProposalKind.REVIEW -> error("a review is never executed")
+        }
+        if (pre.transport == Transport.NOT_SENT) {
+            // Nothing left the machine (no token, or the grant was rejected): fail cleanly, write nothing.
+            val why = ActionRules.notSentReason(pre.responseJson)
+            return Performed(pre, null, ActionOutcome.FAILED, if (why == "CREDENTIAL_REJECTED") "PRECHECK_CREDENTIAL_REJECTED" else "PRECHECK_NOT_SENT")
+        }
+        when (ActionRules.preconditionHolds(p.kind, pre.status, pre.responseJson)) {
+            null -> return Performed(pre, null, ActionOutcome.FAILED, if (pre.status != null) "PRECHECK_HTTP_${pre.status}" else "PRECHECK_${pre.transport}")
+            false -> return Performed(pre, null, ActionOutcome.SKIPPED_CHANGED, when (p.kind) {
+                ProposalKind.RELEASE_LICENCE -> "LICENCE_NOT_ASSIGNED"
+                ProposalKind.REASSIGN_LICENCE -> "LICENCE_ALREADY_ASSIGNED"
+                ProposalKind.SUSPEND_USER -> if (pre.status == 404) "USER_GONE" else "ALREADY_SUSPENDED"
+                ProposalKind.UNSUSPEND_USER -> if (pre.status == 404) "USER_GONE" else "NOT_SUSPENDED"
+                ProposalKind.REVIEW -> error("unreachable")
+            })
+            true -> Unit
+        }
+        val write = when (p.kind) {
+            ProposalKind.RELEASE_LICENCE -> w.releaseLicence(c.productId!!, p.skuId!!, c.userEmail)
+            ProposalKind.REASSIGN_LICENCE -> w.reassignLicence(c.productId!!, p.skuId!!, c.userEmail)
+            ProposalKind.SUSPEND_USER -> w.setSuspended(c.googleUserId, true)
+            ProposalKind.UNSUSPEND_USER -> w.setSuspended(c.googleUserId, false)
+            ProposalKind.REVIEW -> error("unreachable")
+        }
+        val (outcome, reason) = ActionRules.outcomeOf(write.status, write.transport)
+        // A request that never left says why (a rejected credential asks the admin to reconnect), instead of the generic reason.
+        return Performed(pre, write, outcome, if (write.transport == Transport.NOT_SENT) ActionRules.notSentReason(write.responseJson) else reason)
+    }
+
+    /** Whether this tenant's credential can suspend users today (Home and Settings say so). */
+    fun canSuspend(tenantId: UUID): Boolean = OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenantId))
+}

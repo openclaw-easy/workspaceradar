@@ -1,0 +1,56 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.persistence.ActionRepository
+import com.licencereclaim.persistence.ProposalRepository
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.core.task.TaskExecutor
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import java.time.Clock
+import java.util.UUID
+import java.util.concurrent.RejectedExecutionException
+
+/**
+ * Runs approvals: right after a click ([runSoon]) and on a sweep that also catches what a restart
+ * interrupted. A claim older than [ActionRules.CLAIM_TIMEOUT] is reaped as UNKNOWN_OUTCOME: the
+ * process that held it died mid-call, and nobody knows whether the write left (spec §4.3).
+ */
+@Component
+class ActionRunner(
+    private val props: AgentProperties,
+    private val executor: ActionExecutor,
+    private val proposals: ProposalRepository,
+    private val actions: ActionRepository,
+    @Qualifier(ActionConfig.BEAN_NAME) private val pool: TaskExecutor,
+    private val clock: Clock = Clock.systemUTC(),
+) {
+    private val log = LoggerFactory.getLogger(ActionRunner::class.java)
+
+    fun runSoon(tenantId: UUID) {
+        if (!props.actionsEnabled) return
+        try {
+            pool.execute { runCatching { executor.runPending(tenantId) }.onFailure { log.warn("actions for tenant {} failed: {}", tenantId, it.javaClass.simpleName) } }
+        } catch (e: RejectedExecutionException) {
+            log.warn("action queue full; tenant {} waits for the sweep", tenantId)
+        }
+    }
+
+    @Scheduled(fixedDelayString = "\${agent.action-sweep-interval-ms:60000}", initialDelayString = "\${agent.action-sweep-interval-ms:60000}")
+    fun sweep() {
+        if (!props.actionsEnabled) return
+        runCatching { runDue() }.onFailure { log.error("action sweep failed: {} at {}", it.javaClass.simpleName, it.stackTrace.firstOrNull()) }
+    }
+
+    /** Reaps dead claims, then runs every tenant with something approved and unheld. Returns how many tenants ran. */
+    fun runDue(): Int {
+        val now = clock.instant()
+        actions.reapStaleClaims(now.minus(ActionRules.CLAIM_TIMEOUT), now).forEach { (tenantId, proposalId) ->
+            proposals.setHold(tenantId, proposalId, HoldReason.UNKNOWN_OUTCOME)
+            log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown", tenantId, proposalId)
+        }
+        val tenants = proposals.tenantsWithPendingApprovals(now)
+        tenants.forEach { runCatching { executor.runPending(it) }.onFailure { e -> log.warn("actions for tenant {} failed: {}", it, e.javaClass.simpleName) } }
+        return tenants.size
+    }
+}

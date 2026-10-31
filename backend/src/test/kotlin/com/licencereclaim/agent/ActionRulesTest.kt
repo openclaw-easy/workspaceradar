@@ -73,4 +73,14 @@ class ActionRulesTest {
         assertThat(ActionRules.undoable(suspend.copy(outcome = ActionOutcome.FAILED), laterOnSeat = false, now = now)).isFalse()
         assertThat(ActionRules.undoable(done(ProposalKind.REASSIGN_LICENCE, now), laterOnSeat = false, now = now)).isFalse()
     }
+
+    @Test
+    fun `a call that never left names the rejected credential, anything else is unreachable`() {
+        assertThat(ActionRules.notSentReason("""{"error":"GoogleCredentialRejectedException"}""")).isEqualTo("CREDENTIAL_REJECTED")
+        assertThat(ActionRules.notSentReason("""{"error":"ConnectException"}""")).isEqualTo("UNREACHABLE")
+        assertThat(ActionRules.notSentReason("""{"error":"IllegalArgumentException"}""")).isEqualTo("UNREACHABLE")
+        assertThat(ActionRules.notSentReason(null)).isEqualTo("UNREACHABLE")
+        assertThat(ActionRules.notSentReason("not json")).isEqualTo("UNREACHABLE")
+        assertThat(ActionRules.notSentReason("""{"error":{"code":401}}""")).isEqualTo("UNREACHABLE")
+    }
 }

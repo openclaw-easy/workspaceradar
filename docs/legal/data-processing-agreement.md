@@ -5,13 +5,16 @@ see docs/legal/README.md. Many customers will want to sign their own DPA templat
 one exists so a self-serve customer (Rule 5) never has to ask.
 Revised 2026-10-02 after the pre-launch audit (transfers, return of data, controller roles, raw
 responses, logs, final snapshot); the legal choices made then are listed in docs/legal/README.md.
+Revised 2026-10-31 when the agent and its approved actions went live: Annex 1 lists the agent's
+records, the action evidence and the agent's emails; Annex 3 names Amazon SES as a service of the
+existing AWS sub-processor (no new sub-processor). Facts from DATA-INVENTORY §2-§4 and privacy §4.
 -->
 
 # Data Processing Agreement
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-5 October 2026. It forms part of the Terms of Service.
+5 October 2026, last updated 31 October 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 
@@ -112,8 +115,8 @@ instructions and with a transfer mechanism under Chapter V GDPR.
 
 **Data subjects:** the Controller's Google Workspace users. The Controller's administrators are
 among them: their directory details and usage are processed like any other user's, and the app
-keeps, for the Controller, which administrator declared a price and which one receives change
-emails.
+keeps, for the Controller, which administrator declared a price, decided one of the agent's
+proposals or approved an action, and which one receives the agent's emails.
 
 **Not covered by this agreement:** the administrator's sign-in identity (the email address the
 administrator signs in with, held in the sign-in session and as the connecting administrator of
@@ -128,6 +131,9 @@ know who connected the domain, as described in the Privacy Policy, section 2.
 | Users holding a Gemini add-on: number of Gemini uses and latest use time | same |
 | Users who turned on mail forwarding to an outside address (last six months): email, the outside domain only, and when | same |
 | Raw Google API responses, restricted by the Processor's requests to the fields above: Google user id, email address, organisational unit, suspended/archived status, administrator status, creation and last sign-in time, licence held, the usage and security values above, and, for Gemini add-on holders, when they used Gemini, and forwarding records with the outside address reduced to its domain. No IP addresses, names, other profile details or content | 30 days |
+| The agent's findings (a situation noticed about a user, such as a licence nobody used, tied to the user's account record in the scan, with its cost where it has one), its proposals (what it suggests doing, with who decided it, when, and any reason the administrator typed) and the rules an administrator gives it (for example "never propose anything for this person"), with who added them | Findings 12 months after they are resolved; decided proposals 12 months after the decision; rules until deleted or disconnect |
+| Actions carried out on an administrator's approval of that specific change (releasing a licence, re-assigning it, suspending or unsuspending a user): the user, the licence, who approved it and when, the outcome, and Google's request and response for the check and the change, verbatim (the user's Google id, email address and suspended status, or the licence assignment) | 12 months after the action finished |
+| The agent's emails: the recipient's address, the email's text and its delivery record. Users are named in an email only if an administrator switched names on | The text 30 days; the record 12 months |
 | The Controller's encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app. A declared price, with its administrator's email, is also deleted when the Controller changes the billing currency |
 | Database backups containing any of the above | 7 days after the data left the live database |
 | A copy of the database made only when moving or shutting down the hosting (a final snapshot or an export) | Deleted by the Processor within 7 days |
@@ -156,6 +162,10 @@ the content of email, files, calendars, chats or AI prompts.
   - No content scopes.
   - Only counts and timestamps are kept from activity logs.
   - An automated build check fails if any code other than the approved-action path makes a changing request to Google.
+- **Changes only on approval.** A change to the Controller's Google Workspace is made only for a
+  specific change an administrator approved, after a fresh read of the user from Google, and is
+  recorded with the approval and Google's request and response (Annex 1). A change Google did not
+  confirm is never sent again automatically.
 - **Deletion.**
   - Raw responses are deleted automatically after 30 days.
   - Full deletion on disconnect, verified by an automated test that checks every tenant table.
@@ -172,7 +182,7 @@ the content of email, files, calendars, chats or AI prompts.
 
 | Sub-processor | Service | Location |
 |---|---|---|
-| Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting, database, backups and logs | EU, Ireland (`eu-west-1`) |
+| Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting, database, backups and logs; delivery of the agent's emails (Amazon SES) | EU, Ireland (`eu-west-1`) |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.
 GitHub hosts the Processor's source code and build pipeline and receives no personal data of the

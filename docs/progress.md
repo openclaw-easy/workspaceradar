@@ -12,7 +12,8 @@ A fresh audit of the day's step 2 work (backend, frontend, docs, SEO surfaces), 
 - Backend: proposals are kept while their action evidence is (ruling 28); the claim no longer aborts its transaction on a duplicate (29); an unexpected writer error is an unknown outcome, never a plain failure (30); the single-caller build guard covers the writer factory (31).
 - Frontend: a card being approved no longer vanishes on a refresh; action titles claim a change only when it was done; "Google didn't confirm"; no "approve again" for a failed proposal; the Reconnect link shows; polling stops on unmount; a failed older-page load no longer skips a page (32).
 - Docs and SEO: STATUS, CLAUDE.md, README, FEATURES, DATA-INVENTORY, GOOGLE-SETUP, OAUTH-VERIFICATION and the infra READMEs state the live state; the landing page, its JSON-LD, `llms.txt` and the guides describe the agent and approved actions (the Connect screen keeps "until you approve something, it only reads", true in both states).
-- **Open:** DPA Annex 1/2 do not list the agent's records or SES (owner's call); terms §4's paid list omits approved actions; the off-site descriptions (Wikidata, the open-data repo, directories) still describe the licence finder.
+- Legal (the owner delegated the call): DPA Annex 1 lists the agent's records, the action evidence and the agent's emails, Annex 2 the change-only-on-approval measure, Annex 3 SES under the existing AWS sub-processor; terms §4 lists approved actions as paid.
+- Off-site descriptions (Wikidata, the open-data repo, directories) updated where reachable; see STATUS.
 
 ## 2026-10-31 (evening): the agent and its actions switched on; no Google write yet
 

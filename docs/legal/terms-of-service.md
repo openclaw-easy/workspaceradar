@@ -10,7 +10,7 @@ after the pre-launch audit; see docs/legal/README.md.
 
 # Terms of Service
 
-**{{PRODUCT_NAME}}** · Last updated: 28 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 31 October 2026
 
 These terms are an agreement between **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}
 ("we"), and the organisation whose Google Workspace domain is connected to {{PRODUCT_NAME}}
@@ -65,8 +65,9 @@ You agree to:
 Finding your number is free: connecting your domain, one full scan every 30 days, the savings
 figure, the seat list and the evidence behind each figure.
 
-**{{PRODUCT_NAME}} Paid** adds scans at any time, weekly rescans with the agent's weekly briefing by email, the
-history, the AI seats view and the exports (the seat list and the renewal plan as CSV, the savings
+**{{PRODUCT_NAME}} Paid** adds scans at any time, weekly rescans with the agent's weekly briefing by email,
+approved actions (the app releases a licence or suspends a user when you approve that specific
+change; undoing one is never a paid feature), the history, the AI seats view and the exports (the seat list and the renewal plan as CSV, the savings
 report as PDF). Per connected domain it costs:
 
 | Size | Monthly | Yearly |

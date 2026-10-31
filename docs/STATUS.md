@@ -166,10 +166,10 @@ This file is the **current state**. What happened each day, and why, is in
      2026-10-28. On 2026-10-31 the privacy policy (scope table, retention row), terms §1, support
      and the DPA were reworded for step 2: they state the approval promise, the write scope, the
      logging and the 365-day retention, true with actions off and on. Not lawyer-reviewed (the
-     owner decided on 2026-10-31 there will be no lawyer review). **Still open, now that both
-     flags are on:** the DPA's Annex 1 does not list the agent's records (`agent_*`,
-     `agent_message`) or `action_evidence`, and Annex 2 does not mention SES for the agent's
-     emails (`docs/legal/README.md`, which asked for this before `AGENT_ENABLED=true`).
+     owner decided on 2026-10-31 there will be no lawyer review). **Done 2026-10-31 (late):** the
+     DPA's Annex 1 lists the agent's records, `action_evidence` and the agent's emails, Annex 2 the
+     change-only-on-approval measure, Annex 3 SES as a service of the existing AWS sub-processor;
+     terms §4 lists approved actions as paid (`docs/legal/README.md`).
    - **Approved actions (step 2, `AGENT_ACTIONS_ENABLED`, 2026-10-31):**
      - ~~*Merge and deploy.*~~ **Done 2026-10-31:** 84986d6 (Deploy run 41206418475, V27–V29
        applied), then the follow-ups c5b2f45 (run 41214795442).

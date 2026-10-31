@@ -55,11 +55,13 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   emails") and §6 (the SES row), and terms §1 and §4, were written with the code, because the
   agent reshapes the product and its emails reach people. Each passage says "when the agent is
   switched on" where that matters, and the read-only claims said "today the app only reads" until 2026-10-31.
-  Facts from DATA-INVENTORY §2–§4. **Not done:** the DPA (Annex 1's categories and Annex 2's SES
-  use) does not list the agent's records yet. The agent was switched on in production on
-  2026-10-31 with this still open (STATUS §1 item 6): update Annex 1 and 2, and decide whether SES
-  is announced as a use of the existing AWS sub-processor (the owner's call; no lawyer review is
-  planned). Privacy §3 and terms §1 already state the approved actions (next bullet).
+  Facts from DATA-INVENTORY §2–§4. **Was open:** the DPA (Annex 1's categories and Annex 2's SES
+  use) did not list the agent's records. **Done 2026-10-31**, the evening the agent went live
+  (the owner delegated the call): Annex 1 lists the findings, proposals and rules, the action
+  evidence and the agent's emails; Annex 2 states the change-only-on-approval measure; Annex 3
+  names Amazon SES as a service of the existing AWS sub-processor, so no new sub-processor is
+  announced under DPA §5. Terms §4 lists approved actions among the paid features (the code gated
+  them as paid from the start, so this states existing behaviour rather than a new charge).
 - **2026-10-31 (agent step 2): the read-only claims became the approval promise.** Privacy §3
   (licensing paragraph; the `admin.directory.user` write-scope row, requested only on the first
   approved suspension; the sentence that the agent carries out a proposal only on approval) and §4
@@ -67,8 +69,8 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   support answer on "manage" licences and the DPA's data-minimisation line now say: a licence is
   released, or a user suspended or unsuspended, only when an administrator approves that specific
   change; every change is logged with Google's response. The wording is true with
-  `AGENT_ACTIONS_ENABLED` off and on. Not lawyer-reviewed (STATUS §2). **Not done:** DPA Annex 1
-  and 2 still do not list the action records.
+  `AGENT_ACTIONS_ENABLED` off and on. Not lawyer-reviewed (STATUS §2). DPA Annex 1 and 2 list
+  the action records since 2026-10-31 (bullet above).
 
 ## Filled by default on 2026-10-05 (not lawyer-reviewed; no review is planned, owner decision 2026-10-31)
 

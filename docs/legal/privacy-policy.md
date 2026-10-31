@@ -9,7 +9,7 @@ DATA-INVENTORY §2.1 (live since 2026-10-05). Raw-response, log, final-snapshot
 and controller-role text revised 2026-10-02 after the pre-launch audit; see docs/legal/README.md.
 Billing (Link, Stripe's checkout service, as merchant of record, the subscription record, the billing funnel events) added for the paid plan; facts from DATA-INVENTORY §2-§4.
 The agent (step 1, 2026-10-28): §3's licensing paragraph, §4's agent paragraph and the SES row in §6, from
-DATA-INVENTORY §2-§4 (agent_* tables, spring_session*). Described ahead of switching it on; see docs/legal/README.md.
+DATA-INVENTORY §2-§4 (agent_* tables, spring_session*). Written ahead of switching it on; on in production since 2026-10-31; see docs/legal/README.md.
 -->
 
 # Privacy Policy

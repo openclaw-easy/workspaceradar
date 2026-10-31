@@ -97,7 +97,7 @@ class ActionRepositoryTest(
         val s2 = seat(t)
         val s3 = seat(t)
         var n = 0
-        fun row(seat: UUID, daysAgo: Long, outcome: ActionOutcome): UUID {
+        fun row(seat: UUID, daysAgo: Long, outcome: ActionOutcome, finishedAt: Instant? = null): UUID {
             val started = now.minus(Duration.ofDays(daysAgo))
             val p = proposals.find(t, approved(t, seat, "sku-q-${n++}"))!!
             val id = actions.claim(t, p, "Google-Apps", "admin@t.test", p.decidedAt, started)!!
@@ -105,7 +105,7 @@ class ActionRepositoryTest(
                 val calls = outcome == ActionOutcome.DONE
                 val pre = if (calls) RecordedCall("licensing.licenseAssignments.get", "GET", """{"userId": "u@t.test"}""", 200, """{"skuId": "x"}""") else null
                 val write = if (calls) RecordedCall("licensing.licenseAssignments.delete", "DELETE", """{"userId": "u@t.test"}""", 200, """{"raw": ""}""") else null
-                assertThat(actions.finish(t, id, pre, write, outcome, null, started.plusSeconds(1))).isTrue()
+                assertThat(actions.finish(t, id, pre, write, outcome, null, finishedAt ?: started.plusSeconds(1))).isTrue()
             }
             return id
         }
@@ -118,8 +118,11 @@ class ActionRepositoryTest(
         val d2 = row(s2, 2, ActionOutcome.DONE)
         val d3 = row(s3, 9, ActionOutcome.DONE)
         row(s3, 7, ActionOutcome.FAILED)
-        val k3 = row(s3, 6, ActionOutcome.SKIPPED_CHANGED)
+        // Started well before the prune cutoff (6 days ago) and finished just after it: only finished_at keeps it.
+        val k3 = row(s3, 8, ActionOutcome.SKIPPED_CHANGED, finishedAt = now.minus(Duration.ofDays(6)).plusSeconds(1))
         val r3 = row(s3, 20, ActionOutcome.RUNNING)
+        // An old RUNNING claim whose finished_at is nevertheless older than the cutoff, so only the outcome clause can keep it.
+        jdbc.sql("update action_evidence set finished_at = ? where id = ?").params(java.sql.Timestamp.from(now.minus(Duration.ofDays(19))), r3).update()
         val startOf = { id: UUID -> actions.find(t, id)!!.startedAt }
 
         // laterActionOnSeat: by seat, by the "after" instant (strictly), by the excluded row, and only DONE / UNKNOWN / RUNNING count.
@@ -131,6 +134,7 @@ class ActionRepositoryTest(
         assertThat(actions.laterActionOnSeat(t, s2, startOf(d2), UUID.randomUUID())).describedAs("strictly after").isFalse()
         assertThat(actions.laterActionOnSeat(t, s3, startOf(d3), d3)).describedAs("only FAILED and SKIPPED_CHANGED came later").isFalse()
         assertThat(actions.laterActionOnSeat(t, s1, startOf(u1), u1)).describedAs("the running row still counts").isTrue()
+        assertThat(actions.laterActionOnSeat(t, s1, startOf(d1), r1)).describedAs("the unknown row alone qualifies").isTrue()
 
         // countSince: DONE, FAILED, UNKNOWN and RUNNING attempts, never SKIPPED_CHANGED.
         assertThat(actions.countSince(t, now.minus(Duration.ofDays(30)))).isEqualTo(8)
@@ -141,6 +145,7 @@ class ActionRepositoryTest(
         assertThat(recent).hasSize(8)
         assertThat(recent.map { it.id }).doesNotContain(r1, r3)
         assertThat(recent.map { it.startedAt }).isSortedAccordingTo(Comparator.reverseOrder())
+        assertThat(actions.recent(t, now.minus(Duration.ofDays(5)).minusSeconds(60), 100).map { it.id }.size).describedAs("rows started before the bound are left out").isEqualTo(4)
         assertThat(actions.recent(t, now.minus(Duration.ofDays(30)), 2).map { it.id }).containsExactly(d2, u1)
         assertThat(actions.find(t, d2)!!.precheck?.verb).isEqualTo("GET")
         assertThat(actions.find(t, u1)!!.write).describedAs("a row finished without calls").isNull()

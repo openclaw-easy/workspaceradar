@@ -6,7 +6,10 @@
 #
 # Base images come from AWS's mirror of the Docker official images (public.ecr.aws/docker/library),
 # not Docker Hub: same images, no Docker Hub pull-rate limits on a deploy, and Docker Hub pulls
-# hung outright on the machine this was first built on.
+# hung outright on the machine this was first built on. Anonymous pulls from public.ecr.aws are
+# throttled per address too, so the deploy script and CI retry a failed build with the same images
+# from mirror.gcr.io and then docker.io, substituting the registry on the fly; keep the FROM lines
+# literal so Dependabot can read them.
 
 # ---- 1. frontend bundle --------------------------------------------------------------------
 FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS frontend

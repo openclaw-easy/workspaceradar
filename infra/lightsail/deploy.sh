@@ -31,11 +31,19 @@ TAG="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
 IMAGE="workspaceradar:$TAG"
 
 echo "==> Building $IMAGE (linux/amd64)"
-# Retried: anonymous base-image pulls from public.ecr.aws can be throttled.
+# Retried, each attempt from a different mirror of the Docker official images: anonymous pulls
+# from public.ecr.aws are throttled per address and the shared runners exhaust it (2026-10-31, the
+# deploy of 84986d6 failed twice on the node image's manifest). The Dockerfile keeps its literal
+# public.ecr.aws images so Dependabot can read them; the fallback registries are substituted here.
+# Same official images, different host.
+REGISTRIES=(public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library)
 for attempt in 1 2 3; do
-  docker build --platform linux/amd64 --provenance=false -t "$IMAGE" "$ROOT" && break
+  registry="${REGISTRIES[$((attempt - 1))]}"
+  echo "==> Build attempt $attempt, base images from $registry"
+  sed "s#public.ecr.aws/docker/library#$registry#g" "$ROOT/Dockerfile" \
+    | docker build --platform linux/amd64 --provenance=false -t "$IMAGE" -f - "$ROOT" && break
   [[ "$attempt" == 3 ]] && exit 1
-  echo "Build attempt $attempt failed; retrying"; sleep 20
+  echo "Build attempt $attempt failed; retrying from the next registry"; sleep 20
 done
 
 echo "==> Shipping the image to $LIGHTSAIL_HOST"

@@ -101,11 +101,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Retried: anonymous base-image pulls from shared runners (public.ecr.aws) can be throttled.
-      # A real build error fails all three attempts.
+      # Retried, each attempt from a different mirror of the Docker official images: anonymous pulls
+      # from public.ecr.aws are throttled per address and the shared runners exhaust it. The FROM
+      # lines stay literal for Dependabot; the registry is substituted here (infra/lightsail/deploy.sh
+      # does the same). A real build error fails all three attempts.
       - run: |
+          registries=(public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library)
           for attempt in 1 2 3; do
-            docker build --platform linux/amd64 --provenance=false -t licence-reclamation:ci . && exit 0
+            registry="${registries[$((attempt - 1))]}"
+            echo "Build attempt $attempt, base images from $registry"
+            sed "s#public.ecr.aws/docker/library#$registry#g" Dockerfile \
+              | docker build --platform linux/amd64 --provenance=false -t licence-reclamation:ci -f - . && exit 0
             echo "Build attempt $attempt failed"; sleep 20
           done
           exit 1

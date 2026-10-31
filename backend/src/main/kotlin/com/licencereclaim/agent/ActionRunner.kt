@@ -59,7 +59,10 @@ class ActionRunner(
      */
     fun reap(now: Instant): Int {
         val reaped = actions.reapStaleClaims(now.minus(ActionRules.CLAIM_TIMEOUT), now)
-        reaped.forEach { (tenantId, proposalId) -> log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown and held", tenantId, proposalId) }
+        reaped.forEach { (tenantId, proposalId, held) ->
+            if (held) log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown and held", tenantId, proposalId)
+            else log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown (the proposal had left APPROVED, nothing to hold)", tenantId, proposalId)
+        }
         return reaped.size
     }
 }

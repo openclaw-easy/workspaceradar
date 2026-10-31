@@ -80,7 +80,7 @@ class ActionRepositoryTest(
         val claim = actions.claim(a, p, null, null, null, now.minus(Duration.ofMinutes(11)))!!
         assertThat(actions.find(b, claim)).isNull()
         val reaped = actions.reapStaleClaims(now.minus(Duration.ofMinutes(10)), now)
-        assertThat(reaped).containsExactly(a to p.id)
+        assertThat(reaped).containsExactly(ReapedClaim(a, p.id, held = true))
         assertThat(actions.find(a, claim)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
         assertThat(actions.find(a, claim)!!.reason).isEqualTo("CLAIM_TIMED_OUT")
     }
@@ -99,7 +99,8 @@ class ActionRepositoryTest(
 
         val reaped = actions.reapStaleClaims(now.minus(Duration.ofMinutes(10)), now)
 
-        assertThat(reaped).containsExactlyInAnyOrder(t to stale.id, t to moved.id)
+        assertThat(reaped).describedAs("only a proposal still APPROVED is held, and the result says which")
+            .containsExactlyInAnyOrder(ReapedClaim(t, stale.id, held = true), ReapedClaim(t, moved.id, held = false))
         assertThat(proposals.find(t, stale.id)!!.holdReason).describedAs("held by the reap itself, not by a later statement").isEqualTo(HoldReason.UNKNOWN_OUTCOME)
         assertThat(proposals.find(t, stale.id)!!.state).isEqualTo(ProposalState.APPROVED)
         assertThat(proposals.find(t, fresh.id)!!.holdReason).describedAs("a live claim is not reaped").isNull()

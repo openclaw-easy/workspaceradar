@@ -3,6 +3,7 @@ package com.licencereclaim.api.dto
 import com.licencereclaim.agent.AdminState
 import com.licencereclaim.agent.CreatedVia
 import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.HoldReason
 import com.licencereclaim.agent.PreferenceKind
 import com.licencereclaim.agent.ProposalDecision
 import com.licencereclaim.agent.ProposalKind
@@ -60,6 +61,10 @@ data class HomeDto(
     val findingCounts: Map<FindingKind, Int>,
     val routines: List<RoutineDto>,
     val sampleSentAt: Instant?,
+    /** Actions finished in the last 7 days, newest first, at most 5, without the Google calls. */
+    val recentActions: List<ActionDto>,
+    /** The credential holds the Directory write scope: a suspension can run without sending the admin to Google. */
+    val canSuspend: Boolean,
 )
 
 data class LeadDto(val headline: String, val text: String, val writtenBy: WrittenBy)
@@ -105,6 +110,12 @@ data class ProposalDto(
     /** Who answered: the signed-in admin's address, as recorded; null while open or when no one did (expired). */
     val decidedBy: String?,
     val declineReason: String?,
+    /** Why an APPROVED proposal has not run; null otherwise. */
+    val holdReason: HoldReason?,
+    /** The newest action on this proposal, once it has been tried. */
+    val latestAction: ActionSummaryDto?,
+    /** For an undo: the action it reverses. */
+    val undoOfActionId: UUID?,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */
@@ -181,7 +192,7 @@ data class PreferenceDto(
     val createdBy: String?,
 )
 
-data class AgentSettingsDto(val timeZone: String, val namesInEmail: Boolean, val agentName: String, val actionsEnabled: Boolean)
+data class AgentSettingsDto(val timeZone: String, val namesInEmail: Boolean, val agentName: String, val actionsEnabled: Boolean, val canSuspend: Boolean)
 
 // ---- request bodies ----
 

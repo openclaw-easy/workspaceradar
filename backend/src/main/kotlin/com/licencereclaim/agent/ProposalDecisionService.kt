@@ -1,5 +1,7 @@
 package com.licencereclaim.agent
 
+import com.licencereclaim.billing.Entitlement
+import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.HygieneRepository
@@ -10,7 +12,9 @@ import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PriceProvenance
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import java.time.temporal.ChronoUnit
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -24,11 +28,20 @@ sealed interface ProposalOutcome {
     data class Refused(val reason: String) : ProposalOutcome
 }
 
+/** The result of an approval or an undo. [Approved] names the stored APPROVED proposal; [needsGrant]: running it needs the Directory write scope the tenant has not granted. */
+sealed interface ApproveOutcome {
+    data class Approved(val proposalId: UUID, val needsGrant: Boolean) : ApproveOutcome
+    data object NotFound : ApproveOutcome
+    data object PaidFeature : ApproveOutcome
+    data class Refused(val reason: String) : ApproveOutcome
+}
+
 /**
  * Every write the admin makes to proposals from the app (agent spec §2.2, §5.3): deciding, making
  * one, and telling the agent to leave a seat alone. Each runs in one transaction under the tenant
  * lock, so it cannot interleave with a scan's reconcile or with another click on the same rows.
- * Nothing here reaches Google: approval is recorded for step 2 to execute, and only when actions are on.
+ * Nothing here reaches Google: an approval is recorded (only when actions are on) and handed to
+ * the [ActionRunner], which executes it after the transaction that stored it has committed.
  */
 @Service
 @Transactional
@@ -42,6 +55,10 @@ class ProposalDecisionService(
     private val results: ScanResultRepository,
     private val hygiene: HygieneRepository,
     private val contexts: ProposalContexts,
+    private val entitlement: Entitlement,
+    private val runner: ActionRunner,
+    private val actions: ActionRepository,
+    private val executor: ActionExecutor,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     /** [snoozeDays] and [reason] are already validated by the caller. */
@@ -50,11 +67,8 @@ class ProposalDecisionService(
         val p = proposals.find(tenant.id, id) ?: return ProposalOutcome.NotFound
         val now = clock.instant()
         val ok = when (decision) {
-            ProposalDecision.APPROVE -> {
-                if (p.kind == ProposalKind.REVIEW) return ProposalOutcome.Refused(NOT_APPROVABLE)
-                if (!props.actionsEnabled) return ProposalOutcome.Refused(ACTIONS_UNAVAILABLE)
-                proposals.decide(tenant.id, id, ProposalState.APPROVED, by, DecisionChannel.APP, null, null, now)
-            }
+            // An approval is followed by a run, which must start after this transaction commits: see [approve].
+            ProposalDecision.APPROVE -> throw IllegalArgumentException("an approval goes through approve()")
             ProposalDecision.DECLINE -> {
                 val declined = proposals.decide(tenant.id, id, ProposalState.DECLINED, by, DecisionChannel.APP, reason, null, now)
                 if (declined && never) learnNever(tenant, p, reason, by, now)
@@ -147,6 +161,96 @@ class ProposalDecisionService(
         return ProposalOutcome.Created(id)
     }
 
+    /**
+     * The approval itself (spec §4.3 step 1), then the run. Not in the class's transaction: the
+     * approval is stored and committed under the tenant lock first, because the run happens on
+     * another thread and must find it. The gate order matters: a review or a closed proposal is
+     * refused before the paid check, so a free admin sees the real reason.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun approve(tenant: Tenant, id: UUID, by: String?): ApproveOutcome {
+        val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
+            val p = proposals.find(tenant.id, id) ?: return@inTenantLock ApproveOutcome.NotFound
+            if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
+            if (!props.actionsEnabled) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
+            val now = clock.instant()
+            if (p.state != ProposalState.PROPOSED) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
+            if (!p.expiresAt.isAfter(now)) return@inTenantLock ApproveOutcome.Refused(EXPIRED)
+            if (!entitlement.isPaid(tenant)) return@inTenantLock ApproveOutcome.PaidFeature
+            if (!proposals.decide(tenant.id, id, ProposalState.APPROVED, by, DecisionChannel.APP, null, null, now)) {
+                return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
+            }
+            ApproveOutcome.Approved(id, needsGrant = needsGrant(tenant, p.kind))
+        }
+        if (stored is ApproveOutcome.Approved) runner.runSoon(tenant.id)
+        return stored
+    }
+
+    data class ApproveAllOutcome(val approved: List<UUID>, val refused: List<Pair<UUID, String>>, val needsGrant: Boolean)
+
+    /**
+     * Spec §5.2 "Approve all releases": each id judged on its own, one paid check for all (null:
+     * not paid, nothing changed). The approvals are dated a microsecond apart in the order given,
+     * so the executor, which runs oldest approval first, runs them as the admin listed them.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun approveAll(tenant: Tenant, ids: List<UUID>, by: String?): ApproveAllOutcome? {
+        if (!entitlement.isPaid(tenant)) return null
+        val approved = mutableListOf<UUID>()
+        val refused = mutableListOf<Pair<UUID, String>>()
+        var grant = false
+        jobs.inTenantLock(tenant.id) {
+            val now = clock.instant()
+            ids.distinct().forEachIndexed { i, id ->
+                val p = proposals.find(tenant.id, id)
+                when {
+                    p == null -> refused += id to NOT_FOUND
+                    p.kind == ProposalKind.REVIEW -> refused += id to NOT_APPROVABLE
+                    !props.actionsEnabled -> refused += id to ACTIONS_UNAVAILABLE
+                    p.state != ProposalState.PROPOSED -> refused += id to ALREADY_DECIDED
+                    !p.expiresAt.isAfter(now) -> refused += id to EXPIRED
+                    proposals.decide(tenant.id, id, ProposalState.APPROVED, by, DecisionChannel.APP, null, null, now.plus(i.toLong(), ChronoUnit.MICROS)) -> {
+                        approved += id
+                        grant = grant || needsGrant(tenant, p.kind)
+                    }
+                    else -> refused += id to ALREADY_DECIDED
+                }
+            }
+        }
+        if (approved.isNotEmpty()) runner.runSoon(tenant.id)
+        return ApproveAllOutcome(approved, refused, grant)
+    }
+
+    /**
+     * Spec §4.4: the inverse of a done action, as its own proposal approved by this click. The
+     * undo rests on no finding; it names the action it undoes, which carries the product id.
+     * Not gated by the paid check: putting a licence back, or unblocking sign-in, is a reversal.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun undo(tenant: Tenant, actionId: UUID, by: String?): ApproveOutcome {
+        val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
+            val a = actions.find(tenant.id, actionId) ?: return@inTenantLock ApproveOutcome.NotFound
+            if (!props.actionsEnabled) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
+            val now = clock.instant()
+            val later = a.subjectId?.let { actions.laterActionOnSeat(tenant.id, it, a.startedAt, a.id) } ?: true
+            if (!ActionRules.undoable(a, later, now)) return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)
+            val inverse = ActionRules.inverseKind(a.kind) ?: return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)
+            val seat = a.subjectId?.let { seats.find(tenant.id, it) } ?: return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)
+            val skuName = a.skuId?.let { results.skuNamesForTenant(tenant.id)[it] ?: it }
+            val candidate = ProposalCandidate(
+                inverse, SubjectType.SEAT, seat.id, a.skuId, emptyList(), null, null, null, Realisable.NONE,
+                if (inverse == ProposalKind.REASSIGN_LICENCE) ProposalText.reassign(skuName ?: "Google Workspace") else ProposalText.unsuspend(),
+            )
+            val id = proposals.insertUndo(tenant.id, candidate, a.id, by, now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
+                ?: return@inTenantLock ApproveOutcome.Refused(ALREADY_PROPOSED)
+            ApproveOutcome.Approved(id, needsGrant = needsGrant(tenant, inverse))
+        }
+        if (stored is ApproveOutcome.Approved) runner.runSoon(tenant.id)
+        return stored
+    }
+
+    private fun needsGrant(tenant: Tenant, kind: ProposalKind) = ActionRules.needsDirectoryWrite(kind) && !executor.canSuspend(tenant.id)
+
     private fun today(tenant: Tenant, now: Instant): LocalDate = now.atZone(tenant.timeZone).toLocalDate()
 
     companion object {
@@ -159,5 +263,7 @@ class ProposalDecisionService(
         const val ACTIONS_UNAVAILABLE = "ACTIONS_UNAVAILABLE"
         const val NOT_A_REVIEW = "NOT_A_REVIEW"
         const val NOT_APPROVABLE = "NOT_APPROVABLE"
+        const val NOT_UNDOABLE = "NOT_UNDOABLE"
+        const val NOT_FOUND = "NOT_FOUND"
     }
 }

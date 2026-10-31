@@ -198,4 +198,13 @@ class ProposalRulesTest {
         assertThat(ProposalRules.realisable(PlanType.ANNUAL_COMMITMENT, 1)).isEqualTo(Realisable.AT_RENEWAL)
         assertThat(ProposalRules.realisable(PlanType.FLEXIBLE, null)).isEqualTo(Realisable.NONE)
     }
+
+    @Test
+    fun `the undo sentences name nobody and end with a full stop`() {
+        val reassign = ProposalText.reassign("Business Standard")
+        val unsuspend = ProposalText.unsuspend()
+        assertThat(reassign).isEqualTo("Undo of a release you approved: the Business Standard licence goes back on this account.")
+        assertThat(unsuspend).isEqualTo("Undo of a suspension you approved: sign-in is allowed again. Nothing else changes.")
+        assertThat(listOf(reassign, unsuspend)).allSatisfy { assertThat(it).endsWith(".").doesNotContain("@") }
+    }
 }

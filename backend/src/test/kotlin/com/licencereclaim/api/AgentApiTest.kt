@@ -282,6 +282,28 @@ class AgentApiTest : AgentTestBase() {
     }
 
     @Test
+    fun `the action endpoints are 404 while actions are off, and approve-all refuses every id`() {
+        val (tenantId, _) = scanned("actions-off")
+        val release = allProposals(tenantId).first { it["kind"].asText() == "RELEASE_LICENCE" }["id"].asText()
+        mockMvc.get("$base/actions") { admin(tenantId) }.andExpect { status { isNotFound() } }
+        mockMvc.get("$base/actions/${UUID.randomUUID()}") { admin(tenantId) }.andExpect { status { isNotFound() } }
+        mockMvc.post("$base/actions/${UUID.randomUUID()}/undo") { admin(tenantId) }.andExpect { status { isNotFound() } }
+        val home = getJson(tenantId, "$base/home")
+        assertThat(home["recentActions"]).isEmpty()
+        assertThat(home["canSuspend"].asBoolean()).isFalse()
+        assertThat(getJson(tenantId, "$base/settings")["canSuspend"].asBoolean()).isFalse()
+        val refused = json(mockMvc.post("$base/proposals/approve-all") {
+            admin(tenantId); contentType = MediaType.APPLICATION_JSON; content = """{"ids":["$release"]}"""
+        }.andExpect { status { isOk() } }.andReturn().response.contentAsString)
+        assertThat(refused["approved"]).isEmpty()
+        assertThat(refused["refused"].map { it["reason"].asText() }).containsExactly("ACTIONS_UNAVAILABLE")
+        val one = getJson(tenantId, "$base/proposals/$release")
+        assertThat(one["state"].asText()).isEqualTo("PROPOSED")
+        assertThat(one["latestAction"].isNull).isTrue()
+        assertThat(one["holdReason"].isNull).isTrue()
+    }
+
+    @Test
     fun `creating a proposal - NOT_ELIGIBLE, ALREADY_PROPOSED, and after a decline it is the admin's`() {
         val (tenantId, _) = scanned("create", adminEmail = "bs-dormant-7@fixture.example")
         val active = seatIdByEmailPrefix(tenantId, "bs-active-0@")

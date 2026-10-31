@@ -67,6 +67,24 @@ class ActionRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? and proposal_id = ? order by started_at desc, id limit 1")
             .params(tenantId, proposalId).query { rs, _ -> map(rs) }.optional().orElse(null)
 
+    /** The newest action of each proposal in [proposalIds] that has one. */
+    fun latestForProposals(tenantId: UUID, proposalIds: Collection<UUID>): Map<UUID, ActionRecord> {
+        if (proposalIds.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<UUID, ActionRecord>()
+        jdbc.sql("$SELECT where tenant_id = ? and proposal_id = any(?) order by started_at desc, id")
+            .params(tenantId, proposalIds.toTypedArray()).query { rs, _ -> map(rs) }.list()
+            .forEach { out.putIfAbsent(it.proposalId, it) }
+        return out
+    }
+
+    /** For each action in [ids] that a DONE action undid: the action that undid it. */
+    fun undoneBy(tenantId: UUID, ids: Collection<UUID>): Map<UUID, UUID> {
+        if (ids.isEmpty()) return emptyMap()
+        return jdbc.sql("select undo_of_action_id, id from action_evidence where tenant_id = ? and undo_of_action_id = any(?) and outcome = 'DONE'")
+            .params(tenantId, ids.toTypedArray())
+            .query { rs, _ -> rs.getObject("undo_of_action_id", UUID::class.java) to rs.getObject("id", UUID::class.java) }.list().toMap()
+    }
+
     /** Attempts that reached, or may have reached, Google since [since]: what the daily rate counts (spec §4.3). */
     fun countSince(tenantId: UUID, since: Instant): Int =
         jdbc.sql("select count(*) from action_evidence where tenant_id = ? and started_at >= ? and outcome in ('RUNNING', 'DONE', 'FAILED', 'UNKNOWN_OUTCOME')")

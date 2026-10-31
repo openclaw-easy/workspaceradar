@@ -223,4 +223,29 @@ class ActionRepositoryTest(
         assertThat(proposals.expireApproved(t, running, now)).isFalse()
         assertThat(proposals.expireApproved(t, fresh, now)).describedAs("not yet past its time").isFalse()
     }
+
+    @Test
+    fun `the newest action per proposal and the action that undid each, for the tenant asked`() {
+        val t = tenants.create("C-act-lu", "actlu.test").id
+        val other = tenants.create("C-act-lu2", "actlu2.test").id
+        val s = seat(t)
+        val p1 = proposals.find(t, approved(t, s, "sku-a"))!!
+        val p2 = proposals.find(t, approved(t, s, "sku-b"))!!
+        val p3 = proposals.find(t, approved(t, s, "sku-c"))!!
+        val release = actions.claim(t, p1, "Google-Apps", "admin@t.test", now, now)!!
+        actions.finish(t, release, null, null, ActionOutcome.DONE, null, now.plusSeconds(1))
+        val failedUndo = actions.claim(t, p2.copy(undoOfActionId = release), "Google-Apps", "admin@t.test", now, now.plusSeconds(10))!!
+        actions.finish(t, failedUndo, null, null, ActionOutcome.FAILED, "HTTP_403", now.plusSeconds(11))
+        val doneUndo = actions.claim(t, p3.copy(undoOfActionId = release), "Google-Apps", "admin@t.test", now, now.plusSeconds(20))!!
+        actions.finish(t, doneUndo, null, null, ActionOutcome.DONE, null, now.plusSeconds(21))
+
+        val latest = actions.latestForProposals(t, listOf(p1.id, p2.id, p3.id, UUID.randomUUID()))
+        assertThat(latest.mapValues { it.value.id }).isEqualTo(mapOf(p1.id to release, p2.id to failedUndo, p3.id to doneUndo))
+        assertThat(actions.latestForProposals(other, listOf(p1.id))).describedAs("another tenant's").isEmpty()
+        assertThat(actions.latestForProposals(t, emptyList())).isEmpty()
+
+        assertThat(actions.undoneBy(t, listOf(release, failedUndo))).describedAs("only a DONE undo counts").isEqualTo(mapOf(release to doneUndo))
+        assertThat(actions.undoneBy(other, listOf(release))).isEmpty()
+        assertThat(actions.undoneBy(t, emptyList())).isEmpty()
+    }
 }

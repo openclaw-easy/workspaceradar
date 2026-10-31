@@ -189,4 +189,8 @@ object ProposalText {
     fun forwarding(domain: String) = "Mail from this account is forwarded to $domain, outside your domain. Check whether that is intended."
 
     fun userGone() = "This account is no longer in the directory. Check that its Drive files were transferred and its mail is handled."
+
+    fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."
+
+    fun unsuspend() = "Undo of a suspension you approved: sign-in is allowed again. Nothing else changes."
 }

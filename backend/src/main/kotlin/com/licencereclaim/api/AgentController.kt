@@ -1,6 +1,11 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.agent.ActionExecutor
+import com.licencereclaim.agent.ActionOutcome
+import com.licencereclaim.agent.ActionRecord
+import com.licencereclaim.agent.ActionRules
 import com.licencereclaim.agent.AdminState
+import com.licencereclaim.agent.ApproveOutcome
 import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.agent.BriefingAmount
 import com.licencereclaim.agent.BriefingComposer
@@ -11,6 +16,7 @@ import com.licencereclaim.agent.BriefingService
 import com.licencereclaim.agent.BriefingTemplate
 import com.licencereclaim.agent.Finding
 import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.HoldReason
 import com.licencereclaim.agent.Preference
 import com.licencereclaim.agent.PreferenceKind
 import com.licencereclaim.agent.ProposalDecision
@@ -24,8 +30,14 @@ import com.licencereclaim.agent.RoutineScheduler
 import com.licencereclaim.agent.RoutineStatus
 import com.licencereclaim.agent.RoutineSwitch
 import com.licencereclaim.agent.SwitchResult
+import com.licencereclaim.api.dto.ActionCallDto
+import com.licencereclaim.api.dto.ActionDto
+import com.licencereclaim.api.dto.ActionSummaryDto
 import com.licencereclaim.api.dto.AgentSettingsDto
 import com.licencereclaim.api.dto.AgentSettingsUpdateDto
+import com.licencereclaim.api.dto.ApprovalDto
+import com.licencereclaim.api.dto.ApproveAllRequestDto
+import com.licencereclaim.api.dto.ApproveAllResponseDto
 import com.licencereclaim.api.dto.ChangeLineDto
 import com.licencereclaim.api.dto.CreateProposalRequestDto
 import com.licencereclaim.api.dto.DecisionRequestDto
@@ -38,12 +50,14 @@ import com.licencereclaim.api.dto.NumberDto
 import com.licencereclaim.api.dto.PreferenceDto
 import com.licencereclaim.api.dto.PreferenceRequestDto
 import com.licencereclaim.api.dto.ProposalDto
+import com.licencereclaim.api.dto.RefusedDto
 import com.licencereclaim.api.dto.RoutineDto
 import com.licencereclaim.api.dto.RoutineUpdateRequestDto
 import com.licencereclaim.api.dto.WatchLineDto
 import com.licencereclaim.billing.BillingReasons
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.insight.WrittenBy
+import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.CredentialRepository
@@ -71,7 +85,10 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -83,8 +100,9 @@ import java.util.UUID
  * The agent's whole HTTP surface (agent spec §5): Home, proposals, findings, routines, activity,
  * preferences and the agent's settings. Every handler resolves the tenant from the session
  * ([tenantId]) and nothing else; an id of another tenant's row is 404. Nothing here calls Google:
- * approving is refused until step 2 wires execution, a review is marked done on the admin's word,
- * and every figure served is read from a stored finding, proposal or the scan's savings summary.
+ * an approval is stored and handed to the action runner ([ProposalDecisionService]), a review is
+ * marked done on the admin's word, and every figure served is read from a stored finding, proposal,
+ * action or the scan's savings summary. The action endpoints are 404 while `agent.actions-enabled` is off.
  *
  * With `agent.enabled` false, [AgentApiGuard] answers 404 before any of this (or the paid-feature
  * gate) runs.
@@ -106,6 +124,8 @@ class AgentController(
     private val briefings: BriefingService,
     private val routineSwitch: RoutineSwitch,
     private val decisions: ProposalDecisionService,
+    private val actions: ActionRepository,
+    private val executor: ActionExecutor,
     private val entitlement: Entitlement,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -156,6 +176,10 @@ class AgentController(
                 findingCounts = findings.countsByKind(tenant.id),
                 routines = supportedRoutines(tenant),
                 sampleSentAt = tenant.sampleBriefingSentAt,
+                recentActions = if (props.actionsEnabled) {
+                    ActionView(tenant.id).dtos(actions.recent(tenant.id, now.minus(RECENT_ACTIONS_WINDOW), MAX_RECENT_ACTIONS), withCalls = false)
+                } else emptyList(),
+                canSuspend = executor.canSuspend(tenant.id),
             ),
         )
     }
@@ -245,16 +269,90 @@ class AgentController(
         if (reason != null && reason.length > MAX_REASON) return badRequest("REASON_TOO_LONG")
         val days = body.snoozeDays ?: DEFAULT_SNOOZE_DAYS
         if (body.decision == ProposalDecision.SNOOZE && days !in 1..MAX_SNOOZE_DAYS) return badRequest("SNOOZE_DAYS_OUT_OF_RANGE")
+        if (body.decision == ProposalDecision.APPROVE) return approvalResponse(tenant, decisions.approve(tenant, id, who(http, tenant)))
         val r = decisions.decide(tenant, id, body.decision, reason, days, body.never == true, who(http, tenant))
         if (r == ProposalOutcome.Done) log.info("tenant {}: proposal {} {}", tenant.id, id, body.decision)
         return outcome(r)
     }
+
+    @GetMapping("/proposals/{id}")
+    fun proposal(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ProposalDto> {
+        val tenant = tenant(http) ?: return unauthorized()
+        val p = proposals.find(tenant.id, id) ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(ProposalView(tenant.id).dtos(listOf(p)).single())
+    }
+
+    /**
+     * Approves exactly the ids given, each judged on its own (the answer lists what was refused and
+     * why). The paid check is the service's, so a free tenant gets one 402 and a paid one the full
+     * list; this handler carries no `@PaidFeature`.
+     */
+    @PostMapping("/proposals/approve-all")
+    fun approveAll(@RequestBody body: ApproveAllRequestDto, http: HttpServletRequest): ResponseEntity<Any> {
+        val tenant = tenant(http) ?: return unauthorized()
+        if (body.ids.isEmpty()) return badRequest("IDS_REQUIRED")
+        if (body.ids.size > MAX_BULK) return badRequest("TOO_MANY_IDS")
+        val r = decisions.approveAll(tenant, body.ids, who(http, tenant)) ?: return paidFeature()
+        if (r.approved.isNotEmpty()) log.info("tenant {}: {} proposals approved together", tenant.id, r.approved.size)
+        val grant = if (r.needsGrant) grantUrl("/home") else null
+        return ResponseEntity.ok(ApproveAllResponseDto(r.approved, r.refused.map { RefusedDto(it.first, it.second) }, grant))
+    }
+
+    /** The answer to an approval or an undo: the proposal as it stands after the inline run, and the grant link when a scope is missing. */
+    private fun approvalResponse(tenant: Tenant, r: ApproveOutcome): ResponseEntity<Any> = when (r) {
+        is ApproveOutcome.Approved -> {
+            log.info("tenant {}: proposal {} approved", tenant.id, r.proposalId)
+            val p = proposals.find(tenant.id, r.proposalId)!!
+            val dto = ProposalView(tenant.id).dtos(listOf(p)).single()
+            ResponseEntity.ok(ApprovalDto(dto, if (r.needsGrant || p.holdReason == HoldReason.SCOPE_REQUIRED) grantUrl("/home?proposal=${p.id}") else null))
+        }
+        ApproveOutcome.PaidFeature -> paidFeature()
+        ApproveOutcome.NotFound -> ResponseEntity.notFound().build()
+        is ApproveOutcome.Refused -> conflict(r.reason)
+    }
+
+    private fun paidFeature(): ResponseEntity<Any> =
+        ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(mapOf("reason" to BillingReasons.PAID_FEATURE))
+
+    /** Where the admin grants the Directory write scope, and the app path they return to. */
+    private fun grantUrl(returnTo: String) = "/oauth2/grant?return=" + URLEncoder.encode(returnTo, StandardCharsets.UTF_8)
 
     private fun outcome(r: ProposalOutcome): ResponseEntity<Any> = when (r) {
         ProposalOutcome.Done -> ResponseEntity.noContent().build()
         ProposalOutcome.NotFound -> ResponseEntity.notFound().build()
         is ProposalOutcome.Refused -> conflict(r.reason)
         is ProposalOutcome.Created -> ResponseEntity.status(HttpStatus.CREATED).build()
+    }
+
+    // ---- actions ----
+
+    @GetMapping("/actions")
+    fun actions(
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+        http: HttpServletRequest,
+    ): ResponseEntity<List<ActionDto>> {
+        val tenant = tenant(http) ?: return unauthorized()
+        if (!props.actionsEnabled) return ResponseEntity.notFound().build()
+        val rows = actions.page(tenant.id, normalizedPage(page), normalizedSize(size))
+        return ResponseEntity.ok(ActionView(tenant.id).dtos(rows, withCalls = false))
+    }
+
+    /** One action with the two Google calls as recorded. */
+    @GetMapping("/actions/{id}")
+    fun action(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ActionDto> {
+        val tenant = tenant(http) ?: return unauthorized()
+        if (!props.actionsEnabled) return ResponseEntity.notFound().build()
+        val a = actions.find(tenant.id, id) ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(ActionView(tenant.id).dtos(listOf(a), withCalls = true).single())
+    }
+
+    /** Undoing is the admin's own click and never a paid feature: putting a licence back is not gated. */
+    @PostMapping("/actions/{id}/undo")
+    fun undo(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<Any> {
+        val tenant = tenant(http) ?: return unauthorized()
+        if (!props.actionsEnabled) return ResponseEntity.notFound().build()
+        return approvalResponse(tenant, decisions.undo(tenant, id, who(http, tenant)))
     }
 
     // ---- findings ----
@@ -419,7 +517,7 @@ class AgentController(
         return ResponseEntity.ok(settingsDto(tenants.find(tenant.id) ?: tenant))
     }
 
-    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled)
+    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled, executor.canSuspend(t.id))
 
     // ---- shared ----
 
@@ -430,6 +528,7 @@ class AgentController(
             val emails = seats.emails(tenantId)
             val skuNames = results.skuNamesForTenant(tenantId)
             val byFinding = findings.byIds(tenantId, rows.flatMap { it.findingIds }.toSet()).associateBy { it.id }
+            val latest = if (props.actionsEnabled) actions.latestForProposals(tenantId, rows.map { it.id }) else emptyMap()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
                 ProposalDto(
@@ -439,6 +538,36 @@ class AgentController(
                     explanation = p.explanation, reviewUrl = p.reviewUrl, state = p.state, createdVia = p.createdVia,
                     createdAt = p.createdAt, expiresAt = p.expiresAt, daysInactive = days, findingIds = p.findingIds,
                     snoozedUntil = p.snoozedUntil, decidedAt = p.decidedAt, decidedBy = p.decidedBy, declineReason = p.declineReason,
+                    holdReason = p.holdReason, latestAction = latest[p.id]?.let { ActionSummaryDto(it.id, it.outcome, it.reason, it.startedAt, it.finishedAt) },
+                    undoOfActionId = p.undoOfActionId,
+                )
+            }
+        }
+    }
+
+    /** Turns actions into DTOs with one address map, one SKU-name map, one proposals read and one undone-by read per request. */
+    private inner class ActionView(private val tenantId: UUID) {
+        fun dtos(rows: List<ActionRecord>, withCalls: Boolean): List<ActionDto> {
+            if (rows.isEmpty()) return emptyList()
+            val emails = seats.emails(tenantId)
+            val skuNames = results.skuNamesForTenant(tenantId)
+            val figures = proposals.byIds(tenantId, rows.map { it.proposalId }.distinct()).associateBy { it.id }
+            val undoneBy = actions.undoneBy(tenantId, rows.map { it.id })
+            val now = clock.instant()
+            return rows.map { a ->
+                val p = figures[a.proposalId]
+                // Only a done action with an inverse can be undone; the seat query is skipped for the rest.
+                val later = if (a.outcome == ActionOutcome.DONE && ActionRules.inverseKind(a.kind) != null) {
+                    a.subjectId?.let { actions.laterActionOnSeat(tenantId, it, a.startedAt, a.id) } ?: true
+                } else true
+                ActionDto(
+                    id = a.id, proposalId = a.proposalId, kind = a.kind, seatId = a.subjectId, primaryEmail = a.subjectId?.let(emails::get),
+                    skuId = a.skuId, skuName = a.skuId?.let { skuNames[it] }, monthlyMinor = p?.monthlyMinor, currency = p?.currency,
+                    outcome = a.outcome, reason = a.reason, approvedBy = a.approvedBy, approvedAt = a.approvedAt,
+                    startedAt = a.startedAt, finishedAt = a.finishedAt, undoable = ActionRules.undoable(a, later, now),
+                    undoOfActionId = a.undoOfActionId, undoneByActionId = undoneBy[a.id],
+                    precheck = if (withCalls) a.precheck?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
+                    write = if (withCalls) a.write?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                 )
             }
         }
@@ -474,6 +603,11 @@ class AgentController(
         val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH)
         const val ALREADY_SET = "ALREADY_SET"
         const val MAX_REASON = 200
+        /** Most ids one approve-all takes. */
+        const val MAX_BULK = 200
+        /** Home's "done recently": what finished in this long, and how many of it. */
+        val RECENT_ACTIONS_WINDOW: Duration = Duration.ofDays(7)
+        const val MAX_RECENT_ACTIONS = 5
         const val DEFAULT_SNOOZE_DAYS = 7
         const val MAX_SNOOZE_DAYS = 90
 

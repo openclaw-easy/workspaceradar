@@ -133,8 +133,12 @@ This file is the **current state**. What happened each day, and why, is in
    turns step 2 on. Defaults: `AGENT_NAME=Radar`, `AGENT_FROM=radar@workspaceradar.com`.
    **The owner ran it on 2026-10-31: the agent is LIVE** (`AGENT_ENABLED=true`, name Radar, sender
    `radar@workspaceradar.com`; secrets in sync; Home shows the agent panel with a REVIEW proposal;
-   the weekly briefing routine is on for `admin@workspaceradar.com`). `AGENT_ACTIONS_ENABLED` is
-   still false: see item 6 for the order (first live action against a test user, then the flag).
+   the weekly briefing routine is on for `admin@workspaceradar.com`). **Actions on the same evening**
+   (`turn-on-agent.sh --actions`): Settings shows "Approved actions: on", and the incremental grant
+   of `admin.directory.user` was made live from the Settings link (Google's "additional access"
+   screen listed the one new scope; back on Settings: "Permission granted", "Permission to suspend
+   users: granted"). Not yet done: a real Google write (item 6, the first live action needs a seat
+   the agent would propose for; the owner chose not to add a paid test user yet).
 6. **Turning on the agent and its actions (owner; spec §11, steps 1 and 2).** Nothing here is code:
    - **The agent's name.** Choose it; it goes in `AGENT_NAME` and is the sender's display name and
      the signature on every email (the frontend reads it from the server, no rebuild).

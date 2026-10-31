@@ -138,7 +138,10 @@ class OAuthController(
         val pending = (session.getAttribute(PENDING_CONNECTS_ATTRIBUTE) as? PendingConnects) ?: PendingConnects()
         pending.add(state, verifier, Instant.now())
         session.setAttribute(PENDING_CONNECTS_ATTRIBUTE, pending)
-        session.setAttribute(GRANT_MARK_ATTRIBUTE, GrantMark(tenantId, state, safeReturnPath(returnPath)))
+        // Added to, not replaced: a second grant in the same session must not strand the first (its callback would reach Connect).
+        val marks = (session.getAttribute(GRANT_MARKS_ATTRIBUTE) as? GrantMarks) ?: GrantMarks()
+        marks.put(state, GrantMark(tenantId, state, safeReturnPath(returnPath)))
+        session.setAttribute(GRANT_MARKS_ATTRIBUTE, marks)
         response.sendRedirect(oauth.grantUrl(state, GoogleOAuthService.codeChallenge(verifier), adminEmail))
     }
 
@@ -165,9 +168,15 @@ class OAuthController(
         }
         // An incremental grant started by [grant] for this very state: it extends the signed-in
         // tenant's credential and never signs anyone in, so it is finished here, apart from Connect.
-        val grant = (session?.getAttribute(GRANT_MARK_ATTRIBUTE) as? GrantMark)?.takeIf { state != null && it.state == state }
+        // The mark is looked up by the state presented, so any grant state -- the first tab's or the
+        // second's, even one whose pending entry lapsed (finishGrant then refuses) -- routes here and
+        // never into provisioning.
+        val marks = session?.getAttribute(GRANT_MARKS_ATTRIBUTE) as? GrantMarks
+        val grant = if (state != null) marks?.take(state) else null
+        if (marks != null) {
+            if (marks.isEmpty()) session.removeAttribute(GRANT_MARKS_ATTRIBUTE) else session.setAttribute(GRANT_MARKS_ATTRIBUTE, marks)
+        }
         if (grant != null) {
-            session.removeAttribute(GRANT_MARK_ATTRIBUTE)
             return finishGrant(grant, session.getAttribute(TENANT_ATTRIBUTE) as? UUID, code, error, verifier, response)
         }
         // Set only by a signed-out authorize: this callback is a new connection, part of the funnel.
@@ -234,10 +243,14 @@ class OAuthController(
         val token = try { oauth.exchange(code, verifier) } catch (e: Exception) {
             log.warn("grant exchange failed: {}", e.javaClass.simpleName); return refuse("failed")
         }
-        val extended = try { provisioner.extendGrant(grant.tenantId, token) } catch (e: Exception) {
+        val result = try { provisioner.extendGrant(grant.tenantId, token) } catch (e: Exception) {
             log.warn("grant could not be stored: {}", e.javaClass.simpleName); return refuse("failed")
         }
-        if (!extended) return refuse("wrong_account")
+        when (result) {
+            GrantResult.REFUSED -> return refuse("wrong_account")
+            GrantResult.PARTIAL -> return refuse("partial")
+            GrantResult.EXTENDED -> Unit
+        }
         val separator = if ("?" in grant.returnPath) "&" else "?"
         response.sendRedirect("${grant.returnPath}${separator}granted=1")
     }
@@ -274,6 +287,31 @@ class OAuthController(
         companion object { private const val serialVersionUID = 1L }
     }
 
+    /**
+     * The grants one session has started and not finished, by OAuth state: like [PendingConnects], one
+     * per tab, so a second grant does not disturb the first. Bounded to [MAX_MARKS], the newest kept.
+     */
+    class GrantMarks : Serializable {
+        private val marks = LinkedHashMap<String, GrantMark>()
+
+        fun put(state: String, mark: GrantMark) {
+            marks.remove(state)
+            marks[state] = mark
+            while (marks.size > MAX_MARKS) marks.remove(marks.keys.first())
+        }
+
+        /** The mark for [state], removing it; null if none. */
+        fun take(state: String): GrantMark? = marks.remove(state)
+
+        fun isEmpty(): Boolean = marks.isEmpty()
+
+        companion object {
+            private const val serialVersionUID = 1L
+            /** The same bound as [PendingConnects.MAX_PENDING]: a mark without its pending state is useless. */
+            const val MAX_MARKS = PendingConnects.MAX_PENDING
+        }
+    }
+
     companion object {
         /** A [PendingConnects]: each started Connect's state and PKCE verifier. */
         const val PENDING_CONNECTS_ATTRIBUTE = "oauth_pending_connects"
@@ -284,8 +322,8 @@ class OAuthController(
         const val SIGNED_IN_AT_ATTRIBUTE = "signedInAt"
         /** A [FunnelMark], set by a signed-out authorize that is not a crawler. */
         const val FUNNEL_ATTRIBUTE = "funnel"
-        /** A [GrantMark], set by [grant] beside the pending state it belongs to. */
-        const val GRANT_MARK_ATTRIBUTE = "oauth_grant"
+        /** A [GrantMarks], set by [grant] beside the pending states they belong to. */
+        const val GRANT_MARKS_ATTRIBUTE = "oauth_grants"
         /** Ten minutes: ample for one consent round trip, short enough that a flood drains fast. */
         const val PRE_AUTH_SESSION_TIMEOUT_SECONDS = 600
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")

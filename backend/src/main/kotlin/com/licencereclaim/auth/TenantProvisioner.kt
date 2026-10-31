@@ -77,23 +77,46 @@ class TenantProvisioner(
      * An incremental grant (agent spec §4.5) must come from the account whose credential this tenant
      * runs on: another account's refresh token would silently become the tenant's, and its scans
      * would run as someone who never connected. The customer id and the consenting email must both
-     * match; otherwise the new grant is revoked at Google and nothing is stored. Google does not
-     * always return a refresh token on a repeat consent; the scopes are then recorded on the stored
-     * one, which an incremental grant has widened on Google's side.
+     * match; otherwise nothing is stored and the new grant is revoked at Google -- unless that
+     * consenting account already holds some tenant's stored grant ([CredentialRepository.holdsGrantFor],
+     * the rule [GoogleOAuthService.exchange] applies): Google revokes per user and client, so revoking
+     * would also kill that other tenant's working credential. Google does not always return a refresh
+     * token on a repeat consent; the scopes are then recorded on the stored one, which an incremental
+     * grant has widened on Google's side.
+     *
+     * Google's granular consent lets the admin untick the one new scope: what was granted is stored
+     * either way, and the result says whether the write scope is among it ([GrantResult.PARTIAL] if not).
+     * The runner is woken only for [GrantResult.EXTENDED].
      */
-    fun extendGrant(tenantId: UUID, token: TokenResponse): Boolean {
-        val tenant = tenants.find(tenantId) ?: return false
+    fun extendGrant(tenantId: UUID, token: TokenResponse): GrantResult {
+        val tenant = tenants.find(tenantId)
         val currentAdmin = credentials.adminEmail(tenantId)
-        if (tenant.googleCustomerId != token.googleCustomerId || currentAdmin == null || !currentAdmin.equals(token.adminEmail, ignoreCase = true)) {
-            val revoked = oauth.revokeToken(token.refreshToken ?: token.accessToken)
+        if (tenant == null || tenant.googleCustomerId != token.googleCustomerId || currentAdmin == null || !currentAdmin.equals(token.adminEmail, ignoreCase = true)) {
+            val revoked = if (credentials.holdsGrantFor(token.adminEmail)) false else oauth.revokeToken(token.refreshToken ?: token.accessToken)
             log.warn("tenant {}: grant by another account refused; revokedAtGoogle={}", tenantId, revoked)
-            return false
+            return GrantResult.REFUSED
         }
         val refreshToken = token.refreshToken
         if (refreshToken != null) credentials.replace(tenantId, token.adminEmail, refreshToken, token.grantedScopes)
         else credentials.addScopes(tenantId, token.grantedScopes)
         log.info("tenant {}: credential extended to {} scope(s)", tenantId, token.grantedScopes.size)
+        if (!OAuthScopes.hasDirectoryWrite(token.grantedScopes)) {
+            log.warn("tenant {}: grant did not include the directory write scope", tenantId)
+            return GrantResult.PARTIAL
+        }
         runner.runSoon(tenantId)
-        return true
+        return GrantResult.EXTENDED
     }
+}
+
+/** What [TenantProvisioner.extendGrant] did with an incremental grant. */
+enum class GrantResult {
+    /** Stored, and the directory write scope is among the granted scopes. */
+    EXTENDED,
+
+    /** Stored, but the admin did not tick the write scope (Google's granular consent). */
+    PARTIAL,
+
+    /** From another account or customer: nothing stored. */
+    REFUSED,
 }

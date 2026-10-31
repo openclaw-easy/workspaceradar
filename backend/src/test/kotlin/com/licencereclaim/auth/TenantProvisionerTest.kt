@@ -247,7 +247,7 @@ class TenantProvisionerTest(
 
         val extended = provisioner.extendGrant(tenant.id, grantToken(adminEmail = "ADMIN@example.com"))
 
-        assertThat(extended).isTrue()
+        assertThat(extended).isEqualTo(GrantResult.EXTENDED)
         assertThat(credentials.grantedScopes(tenant.id)).containsExactlyInAnyOrderElementsOf(OAuthScopes.WITH_ACTIONS)
         assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//granted-refresh-token")
         verify(oauthRevoker, never()).revokeToken(any())
@@ -260,7 +260,7 @@ class TenantProvisionerTest(
 
         val extended = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-grant-2", adminEmail = "other@example.com"))
 
-        assertThat(extended).isFalse()
+        assertThat(extended).isEqualTo(GrantResult.REFUSED)
         verify(oauthRevoker).revokeToken("1//granted-refresh-token")
         assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//first")
         assertThat(credentials.adminEmail(tenant.id)).isEqualTo("admin@example.com")
@@ -272,9 +272,9 @@ class TenantProvisionerTest(
     fun `an incremental grant from another customer is refused, revoking the access token when no refresh token came`() {
         val tenant = provisioner.provision(token(googleCustomerId = "C-grant-3", refreshToken = "1//first"))
 
-        val extended = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-someone-else", refreshToken = null))
+        val extended = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-someone-else", refreshToken = null, adminEmail = "someone-else@example.com"))
 
-        assertThat(extended).isFalse()
+        assertThat(extended).isEqualTo(GrantResult.REFUSED)
         verify(oauthRevoker).revokeToken("ya29.grant-access")
         assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//first")
         verify(runner, never()).runSoon(any())
@@ -286,9 +286,54 @@ class TenantProvisionerTest(
 
         val extended = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-grant-4", refreshToken = null))
 
-        assertThat(extended).isTrue()
+        assertThat(extended).isEqualTo(GrantResult.EXTENDED)
         assertThat(credentials.refreshToken(tenant.id)).describedAs("the stored token is kept").isEqualTo("1//first")
         assertThat(credentials.grantedScopes(tenant.id)).contains(OAuthScopes.DIRECTORY_WRITE)
         verify(runner).runSoon(tenant.id)
+    }
+
+    /** Google revokes per user and client: a refused grant by an account that is another tenant's stored admin must not kill that tenant's credential. */
+    @Test
+    fun `a refused grant by an account that is another tenants stored admin is not revoked`() {
+        val tenantA = provisioner.provision(token(googleCustomerId = "C-guard-a", refreshToken = "1//a", adminEmail = "admin-a@example.com"))
+        provisioner.provision(token(googleCustomerId = "C-guard-b", refreshToken = "1//b", adminEmail = "consultant@example.net"))
+
+        val result = provisioner.extendGrant(tenantA.id, grantToken(googleCustomerId = "C-guard-b", adminEmail = "Consultant@example.net"))
+
+        assertThat(result).isEqualTo(GrantResult.REFUSED)
+        verify(oauthRevoker, never()).revokeToken(any())
+        assertThat(credentials.refreshToken(tenantA.id)).isEqualTo("1//a")
+        verify(runner, never()).runSoon(any())
+    }
+
+    @Test
+    fun `a grant for a tenant that does not exist is refused, and revoked when the account holds no grant`() {
+        val result = provisioner.extendGrant(java.util.UUID.randomUUID(), grantToken(googleCustomerId = "C-nowhere", adminEmail = "nobody@example.org"))
+
+        assertThat(result).isEqualTo(GrantResult.REFUSED)
+        verify(oauthRevoker).revokeToken("1//granted-refresh-token")
+    }
+
+    @Test
+    fun `a grant for a tenant that does not exist is not revoked when the account is another tenants stored admin`() {
+        provisioner.provision(token(googleCustomerId = "C-guard-c", adminEmail = "consultant2@example.net"))
+
+        val result = provisioner.extendGrant(java.util.UUID.randomUUID(), grantToken(adminEmail = "consultant2@example.net"))
+
+        assertThat(result).isEqualTo(GrantResult.REFUSED)
+        verify(oauthRevoker, never()).revokeToken(any())
+    }
+
+    @Test
+    fun `an incremental grant without the write scope stores what was granted, is partial and does not wake the runner`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-grant-5", refreshToken = "1//first"))
+
+        val result = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-grant-5").copy(grantedScopes = GoogleOAuthService.SCOPES))
+
+        assertThat(result).isEqualTo(GrantResult.PARTIAL)
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//granted-refresh-token")
+        assertThat(credentials.grantedScopes(tenant.id)).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES)
+        verify(oauthRevoker, never()).revokeToken(any())
+        verify(runner, never()).runSoon(any())
     }
 }

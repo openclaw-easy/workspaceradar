@@ -79,6 +79,44 @@ class ActionExecutorTest : ActionsTestBase() {
     }
 
     @Test
+    fun `a reaper that died after marking the row still leaves the proposal held, never APPROVED without a hold`() {
+        val (t, _) = scanned("halfreaped")
+        val p = approve(t, openRelease(t))
+        // Only the reaper's first statement ran: the row is CLAIM_TIMED_OUT, the proposal was never held.
+        writer.onCall = { call ->
+            if (call.verb == "DELETE") actions.reapStaleClaims(Instant.now().plusSeconds(1), Instant.now())
+        }
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.reason).isEqualTo("CLAIM_TIMED_OUT")
+        val after = proposals.find(t, p.id)!!
+        assertThat(after.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(after.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+    }
+
+    @Test
+    fun `a scan that started before an unknown write finished leaves it held, and the next scan settles it from the finding that resolved`() {
+        val (t, _) = scanned("late")
+        val p = approve(t, openRelease(t))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(502, "{}"))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        // The call ended while the rescan was already reading the domain.
+        jdbc.sql("update action_evidence set finished_at = now() + interval '1 hour' where id = ?").param(record.id).update()
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
+        assertThat(findings.byIds(t, p.findingIds).none { it.open }).describedAs("that scan resolved the finding").isTrue()
+        val held = proposals.find(t, p.id)!!
+        assertThat(held.state).describedAs("neither settled nor skipped by a scan that may not have seen the write").isEqualTo(ProposalState.APPROVED)
+        assertThat(held.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+
+        // The next scan started after the write finished: the finding it rests on has resolved, so the release landed.
+        jdbc.sql("update action_evidence set finished_at = now() - interval '1 minute' where id = ?").param(record.id).update()
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
+        val settled = proposals.find(t, p.id)!!
+        assertThat(settled.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(settled.holdReason).isNull()
+    }
+
+    @Test
     fun `a proposal moved out of APPROVED mid-call keeps its state, and the action still records Google's answer`() {
         val (t, _) = scanned("moved")
         val p = approve(t, openRelease(t))

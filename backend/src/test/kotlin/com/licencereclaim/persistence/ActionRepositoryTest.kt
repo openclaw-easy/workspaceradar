@@ -231,15 +231,18 @@ class ActionRepositoryTest(
     }
 
     @Test
-    fun `a resolved finding never skips a proposal whose call is in flight`() {
+    fun `a resolved finding never skips a proposal whose call is in flight, nor one held for an unknown outcome`() {
         val t = tenants.create("C-act-skip", "actskip.test").id
         val f = UUID.randomUUID()
         fun onFinding(id: UUID) = jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(f), id).update()
         val running = approved(t, seat(t)).also(::onFinding)
         actions.claim(t, proposals.find(t, running)!!, "Google-Apps", "admin@t.test", now, now)
         val waiting = approved(t, seat(t)).also(::onFinding)
+        val unknown = approved(t, seat(t)).also(::onFinding)
+        proposals.setHold(t, unknown, HoldReason.UNKNOWN_OUTCOME)
 
         assertThat(proposals.skipWhoseFindingResolved(t, listOf(f), now)).isEqualTo(1)
+        assertThat(proposals.find(t, unknown)!!.state).describedAs("only settleUnknown ends an unknown outcome").isEqualTo(ProposalState.APPROVED)
         assertThat(proposals.find(t, waiting)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
         assertThat(proposals.find(t, running)!!.state).describedAs("the executor finishes it from Google's answer").isEqualTo(ProposalState.APPROVED)
     }

@@ -86,8 +86,10 @@ class ActionExecutor(
         val recorded = jobs.inTenantLock(tenant.id) {
             if (!actions.finish(tenant.id, claim.actionId, precheck?.recorded(), write?.recorded(), outcome, reason, now)) {
                 // The sweep reaped this claim as CLAIM_TIMED_OUT while the call was still live, and held the proposal for the
-                // next scan. That row stays as it is and so does the proposal: the scan settles it. Google's answer is only
+                // next scan. That row stays as it is and the proposal stays held (held again here, idempotently, in case the
+                // reaper died between marking the row and holding the proposal): the scan settles it. Google's answer is only
                 // logged, by type (no address, no body).
+                proposals.setHold(tenant.id, proposalId, HoldReason.UNKNOWN_OUTCOME)
                 log.error(
                     "tenant {}: action {} on proposal {} was reaped before it finished; Google's answer ({} {}, write status {}) is not recorded",
                     tenant.id, claim.actionId, proposalId, outcome, reason, write?.status,

@@ -136,7 +136,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * on the very next scan by design (the user is simply still gone), while the check it asks for
      * (files transferred, mail handled) is still to do. That review runs to its expiry instead.
      * Nor one whose call is in flight (a RUNNING claim): the finding may have resolved because of
-     * that very write, and the executor ends the proposal from Google's answer.
+     * that very write, and the executor ends the proposal from Google's answer. Nor one held for an
+     * unknown outcome: only [settleUnknown] ends those, and it may have deferred this one to the next scan.
      */
     fun skipWhoseFindingResolved(tenantId: UUID, resolvedFindingIds: List<UUID>, now: Instant): Int =
         if (resolvedFindingIds.isEmpty()) 0
@@ -144,6 +145,7 @@ class ProposalRepository(private val jdbc: JdbcClient) {
             """update agent_proposal p set state = 'SKIPPED_CHANGED', decided_at = ?
                where tenant_id = ? and state in ('PROPOSED', 'APPROVED') and finding_ids && ?
                  and not (kind = 'REVIEW' and proposal_key like ?)
+                 and hold_reason is distinct from 'UNKNOWN_OUTCOME'
                  and not $IN_FLIGHT""",
         ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), USER_GONE_REVIEW_KEYS).update()
 
@@ -189,13 +191,16 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * and whose seat this scan could judge, is FAILED, so the admin may approve it again. A finding
      * the scan could not judge ([keepOpenFindingIds]) settles nothing. Nor does a scan that started
      * ([scanStartedAt]) before the unknown action finished: it may have read the domain before the
-     * write, so a landed release would read as failed. Those wait for the next scan. Returns (executed, failed).
+     * write, so a landed release would read as failed. Those wait for the next scan, which counts as
+     * resolved both what it resolved itself ([resolvedFindingIds]) and a finding already resolved by
+     * the scan that deferred them. Returns (executed, failed).
      */
     fun settleUnknown(tenantId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, scanStartedAt: Instant, now: Instant): Pair<Int, Int> {
         val started = Timestamp.from(scanStartedAt)
-        val executed = if (resolvedFindingIds.isEmpty()) 0 else jdbc.sql(
+        val executed = jdbc.sql(
             """update agent_proposal p set state = 'EXECUTED', hold_reason = null, done_declared_at = ?
-               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME' and finding_ids && ?
+               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME'
+                 and (finding_ids && ? or exists (select 1 from agent_finding f where f.tenant_id = p.tenant_id and f.id = any(p.finding_ids) and f.resolved_at is not null))
                  and not $UNKNOWN_SINCE""",
         ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), started).update()
         val failed = jdbc.sql(

@@ -29,6 +29,15 @@ class MigrationTest(@Autowired val jdbc: JdbcClient) : PostgresTestBase() {
         assertThat(columns).contains("google_user_id", "first_seen_at", "last_seen_at")
     }
 
+    /** V27 (contract): the change digest left in V25; nothing has read these two columns since. */
+    @Test
+    fun `tenant no longer carries the change digest columns`() {
+        val columns = jdbc.sql("select column_name from information_schema.columns where table_name = 'tenant'")
+            .query(String::class.java).list()
+        assertThat(columns).doesNotContain("digest_recipient", "digest_opted_in_at")
+        assertThat(columns).contains("time_zone", "sample_briefing_sent_at")
+    }
+
     @Test
     fun `money columns are bigint, never floating point`() {
         val types = jdbc.sql(

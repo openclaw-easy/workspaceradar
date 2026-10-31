@@ -1,7 +1,7 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-28 (agent step 1 built, ships dark behind `AGENT_ENABLED`) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
-(private, branch `master`; agent step 1 is on `agent-step-1` until it merges)
+**Last updated:** 2026-10-31 (agent step 1 merged and deployed dark on 2026-10-28; V27 drops the last digest columns) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+(private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
 [`progress.md`](progress.md). Where an older doc disagrees with this one, this one wins.
@@ -33,7 +33,8 @@ This file is the **current state**. What happened each day, and why, is in
   rulings in `docs/decisions/2026-10-28-agent-step1-rulings.md`. Findings, proposals (approve is
   refused until step 2), routines, the weekly and sample briefing by email (SES), Home, Activity,
   the agent's Settings, Postgres sessions. **No Google write exists in the code.** Migrations V24
-  (agent core), V25 (contract: the change digest dropped), V26 (Spring Session). Turning it on is
+  (agent core), V25 (contract: the change digest dropped), V26 (Spring Session), V27 (contract: the
+  two digest tenant columns dropped, 2026-10-31). Turning it on is
   the owner's list in §1 item 6 and README "Deploying the agent". Steps 2–4 (actions, email
   replies, conversation) are not built.
 - **Built and deployed:** the V1 (Batches 1–3), the four growth features (AI seats, history with
@@ -125,11 +126,9 @@ This file is the **current state**. What happened each day, and why, is in
    - **Legal:** the privacy policy and terms describe the agent's emails and records since
      2026-10-28; the DPA does not list them yet. A lawyer's review covers them with the rest.
    - Then step 2 (approved actions) waits for the first completed live scan (§1 item 1).
-7. **Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`.**
-   V25 drops only `digest_outbox`; the two columns stay one release because the previous image's
-   `TenantRepository` still selects them and `deploy.sh`'s automatic rollback starts that image
-   against the new schema. Once a release without them is live, a new `-- contract-migration:`
-   drops both.
+7. ~~Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`.~~
+   **Done 2026-10-31:** V27 (`-- contract-migration:`) drops both; d7f2d95 was live and read
+   neither, so `deploy.sh`'s rollback image is safe against the new schema.
 
 ## 2. Needs the owner (nothing here is code)
 
@@ -194,8 +193,6 @@ the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-sid
   (`docker compose down -v` in the repo root, then start again).
 - Background briefing generation (Bedrock) shares the scan executor; a dedicated single thread
   may be worth it once AI wording is on.
-- **Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`**
-  (§1 item 7). Kept by V25 so `deploy.sh`'s rollback to the previous image still works.
 - "New admin role" and "started forwarding" are judged against the previous finished scan only:
   after a scan that could not read the hygiene report or the forwarding log, the next one claims
   nothing as new (it has nothing to compare with), even where an older scan could have answered.

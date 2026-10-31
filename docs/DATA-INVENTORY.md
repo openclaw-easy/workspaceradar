@@ -9,8 +9,8 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived from `backend/src/main/resources/db/migration/` (V1–V26) and the classes named below;
-re-checked 2026-10-28 for agent step 1 (V24 agent core, V25 the change digest dropped, V26
+*Derived from `backend/src/main/resources/db/migration/` (V1–V27) and the classes named below;
+re-checked 2026-10-31 for V27 (the two digest tenant columns dropped) and 2026-10-28 for agent step 1 (V24 agent core, V25 the change digest dropped, V26
 sessions in Postgres); before that, last checked against the code on 2026-10-06, after the GA4 funnel and consent-banner changes
 (`340d7b3`, `2af25be`, `511274a`, `55eb902`) and the paid-seat, forwarding and edition features
 (V15–V17). The privacy policy, terms, support page, DPA and Impressum built from this inventory

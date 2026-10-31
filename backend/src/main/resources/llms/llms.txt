@@ -1,6 +1,6 @@
 # WorkspaceRadar
 
-> WorkspaceRadar finds the Google Workspace (formerly G Suite) licences an organisation pays for and nobody uses, and shows what each costs in euros. It judges idle seats by Google's Admin SDK Reports API activity (sign-ins, Gmail, Drive and Chat on four report dates over 90 days), not by last sign-in alone. It is read-only: it never removes or changes a licence.
+> WorkspaceRadar finds the Google Workspace (formerly G Suite) licences an organisation pays for and nobody uses, and shows what each costs in euros. It judges idle seats by Google's Admin SDK Reports API activity (sign-ins, Gmail, Drive and Chat on four report dates over 90 days), not by last sign-in alone. It changes nothing in a Workspace without the administrator's explicit approval of that specific change; each change is logged with Google's response. Until something is approved, it only reads.
 
 Built for small and mid-sized Google Workspace admins who want a number in minutes, with no sales call, no card and no email sign-up. Hosted in the EU (Ireland). Operated by a sole trader in Erlangen, Germany. Not affiliated with or endorsed by Google; Google Workspace is a trademark of Google LLC.
 
@@ -20,7 +20,7 @@ Every figure is qualified by the admin's plan: savings on a Flexible plan are re
 
 Facts:
 
-- Permissions: Admin SDK Directory (read-only), Reports usage and audit (read-only), Enterprise License Manager (listed by Google as "view and manage"; the app only lists). No Gmail, Drive or Calendar content scopes.
+- Permissions: Admin SDK Directory (read) and Reports usage and audit (read); Enterprise License Manager (listed by Google as "view and manage"; used to release a licence only on the administrator's approval); a Directory write permission, requested only when an administrator first approves suspending a user. No Gmail, Drive or Calendar content scopes.
 - Price: finding the number is free (one full scan every 30 days). WorkspaceRadar Paid, for scans any time, weekly rescans, history, AI seats and exports, is €5 a month per domain up to 25 licensed users and €15 a month from 26 (€50 and €150 a year), sold through Stripe.
 - Google Workspace list prices the guides quote are Google's published standard EUR prices for Business Starter, Standard and Plus, on the annual and Flexible plans, each with the date they were checked.
 

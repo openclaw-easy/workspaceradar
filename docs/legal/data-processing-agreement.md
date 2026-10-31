@@ -155,7 +155,7 @@ the content of email, files, calendars, chats or AI prompts.
   - Google permissions limited to the directory, reports and licensing; a directory write permission only where an administrator approves suspending users.
   - No content scopes.
   - Only counts and timestamps are kept from activity logs.
-  - An automated build check fails if the code makes a changing request to Google.
+  - An automated build check fails if any code other than the approved-action path makes a changing request to Google.
 - **Deletion.**
   - Raw responses are deleted automatically after 30 days.
   - Full deletion on disconnect, verified by an automated test that checks every tenant table.

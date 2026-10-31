@@ -141,10 +141,21 @@ class ActionExecutorTest : ActionsTestBase() {
         assertThat(proposals.find(t, landed.id)!!.state).describedAs("the licence is gone from the scan: the release landed").isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, landed.id)!!.holdReason).isNull()
         assertThat(proposals.find(t, notLanded.id)!!.state).describedAs("the licence is still assigned: it did not land").isEqualTo(ProposalState.FAILED)
+        assertSettledRow(t, landed.id, ActionOutcome.DONE, "SETTLED_BY_SCAN")
+        assertSettledRow(t, notLanded.id, ActionOutcome.FAILED, "UNKNOWN_OUTCOME_UNSETTLED")
+    }
+
+    /** Ruling 24: the action row's conclusion follows the settlement; Google's 502 and the time it ended are left as recorded. */
+    private fun assertSettledRow(t: UUID, proposalId: UUID, outcome: ActionOutcome, reason: String) {
+        val row = actions.latestForProposal(t, proposalId)!!
+        assertThat(row.outcome to row.reason).isEqualTo(outcome to reason)
+        assertThat(row.write?.status).describedAs("the stored call is Google's, untouched").isEqualTo(502)
+        assertThat(row.finishedAt).isNotNull()
+        assertThat(actions.hasUnknownOutcome(t, proposalId)).isFalse()
     }
 
     @Test
-    fun `a DEGRADED seat whose licence is still assigned waits, one whose licence is gone settles EXECUTED`() {
+    fun `a DEGRADED seat settles from the licence all the same, FAILED while it is assigned and EXECUTED once it is gone`() {
         val (t, _) = scanned("degraded")
         val waits = approve(t, openRelease(t, "bs-dormant-0@"))
         val landed = approve(t, openRelease(t, "bs-dormant-2@"))
@@ -153,10 +164,10 @@ class ActionExecutorTest : ActionsTestBase() {
             withoutLicence = setOf("bs-dormant-2" to FixtureDomain.SKU_STANDARD), partialDates = FixtureDomain.sampleDates.toSet(),
         ))
         assertThat(results.verdicts(t, job.id).first { it.seatId == waits.subjectId }.confidence).isEqualTo(com.licencereclaim.dormancy.Confidence.DEGRADED)
-        val held = proposals.find(t, waits.id)!!
-        assertThat(held.state).describedAs("a scan that could not judge the seat does not call the release failed").isEqualTo(ProposalState.APPROVED)
-        assertThat(held.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
-        assertThat(proposals.find(t, landed.id)!!.state).describedAs("Licensing, not the Reports, says the licence is gone").isEqualTo(ProposalState.EXECUTED)
+        // Ruling 25: DEGRADED is about the Reports; the licence list is Licensing's, read in full by every finished scan.
+        assertThat(proposals.find(t, waits.id)!!.state).describedAs("the licence is still assigned").isEqualTo(ProposalState.FAILED)
+        assertThat(proposals.find(t, landed.id)!!.state).describedAs("the licence is gone").isEqualTo(ProposalState.EXECUTED)
+        assertSettledRow(t, waits.id, ActionOutcome.FAILED, "UNKNOWN_OUTCOME_UNSETTLED")
     }
 
     @Test
@@ -280,6 +291,8 @@ class ActionExecutorTest : ActionsTestBase() {
         orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
         assertThat(proposals.find(t, gone.id)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, stays.id)!!.state).isEqualTo(ProposalState.FAILED)
+        assertSettledRow(t, gone.id, ActionOutcome.DONE, "SETTLED_BY_SCAN")
+        assertSettledRow(t, stays.id, ActionOutcome.FAILED, "UNKNOWN_OUTCOME_UNSETTLED")
         assertThat(proposals.open(t, Instant.now(), FixtureDomain.TODAY).any { it.subjectId == stays.subjectId && it.kind == ProposalKind.RELEASE_LICENCE })
             .describedAs("the rules propose it again on that scan").isTrue()
     }

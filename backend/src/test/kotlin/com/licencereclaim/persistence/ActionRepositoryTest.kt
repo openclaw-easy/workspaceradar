@@ -197,7 +197,9 @@ class ActionRepositoryTest(
                 UUID.randomUUID(), "admin@t.test", now, now.plus(Duration.ofDays(14)))!!)
         }
 
-        assertThat(proposals.settleUnknown(t, scan, emptyList(), emptySet(), now, now)).isEqualTo(4 to 3)
+        // Every finding kept open, as on a DEGRADED seat: a measured kind settles all the same (ruling 25).
+        val allFindings = proposals.byIds(t, listOf(releaseGone, releaseKept, suspended, notSuspended)).flatMap { it.findingIds }.toSet()
+        assertThat(proposals.settleUnknown(t, scan, emptyList(), allFindings, now, now)).isEqualTo(4 to 3)
         fun state(id: UUID) = proposals.find(t, id)!!.state
         assertThat(state(releaseGone)).describedAs("the SKU is no longer assigned").isEqualTo(ProposalState.EXECUTED)
         assertThat(state(releaseKept)).isEqualTo(ProposalState.FAILED)
@@ -303,17 +305,16 @@ class ActionRepositoryTest(
         jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(f), id).update()
         val stillLicensed = job(t)
         licensed(t, stillLicensed, s, "sku-1")
-        assertThat(proposals.settleUnknown(t, stillLicensed, emptyList(), setOf(f), now, now)).describedAs("a seat the scan could not judge settles nothing").isEqualTo(0 to 0)
-        assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.APPROVED)
-        assertThat(proposals.settleUnknown(t, job(t), emptyList(), setOf(f), now, now)).describedAs("the licence is gone: landed, whatever the finding").isEqualTo(1 to 0)
-        assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        // Its finding kept open (a DEGRADED seat) does not matter: the licence list is Licensing's, not the Reports' (ruling 25).
+        assertThat(proposals.settleUnknown(t, stillLicensed, emptyList(), setOf(f), now, now)).describedAs("the licence is still assigned").isEqualTo(0 to 1)
+        assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.FAILED)
         assertThat(proposals.find(t, id)!!.holdReason).isNull()
 
         val id2 = approved(t, s, "sku-2")
         proposals.setHold(t, id2, HoldReason.UNKNOWN_OUTCOME)
-        licensed(t, stillLicensed, s, "sku-2")
-        assertThat(proposals.settleUnknown(t, stillLicensed, emptyList(), emptySet(), now, now)).isEqualTo(0 to 1)
-        assertThat(proposals.find(t, id2)!!.state).isEqualTo(ProposalState.FAILED)
+        jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(f), id2).update()
+        assertThat(proposals.settleUnknown(t, job(t), emptyList(), setOf(f), now, now)).describedAs("the licence is gone: landed, whatever the finding").isEqualTo(1 to 0)
+        assertThat(proposals.find(t, id2)!!.state).isEqualTo(ProposalState.EXECUTED)
 
         val id3 = approved(t, s, "sku-3")
         assertThat(proposals.finishExecution(t, id3, ProposalState.SKIPPED_CHANGED, now)).isTrue()
@@ -347,6 +348,8 @@ class ActionRepositoryTest(
         val notLanded = unknownAt("sku-n", stillOpen, now.plusSeconds(5))
         val scan = job(t)
         licensed(t, scan, s, "sku-n")
+        val landedRow = actions.latestForProposal(t, landed)!!
+        val notLandedRow = actions.latestForProposal(t, notLanded)!!
 
         // A scan that started before the write finished may have read the domain before it: it settles neither.
         assertThat(proposals.settleUnknown(t, scan, listOf(resolved), emptySet(), now.plusSeconds(2), now.plusSeconds(600))).isEqualTo(0 to 0)
@@ -354,11 +357,21 @@ class ActionRepositoryTest(
         assertThat(proposals.find(t, notLanded)!!.state).isEqualTo(ProposalState.APPROVED)
         // Started at the very instant it finished: still not after it.
         assertThat(proposals.settleUnknown(t, scan, listOf(resolved), emptySet(), now.plusSeconds(5), now.plusSeconds(600))).isEqualTo(0 to 0)
+        assertThat(actions.find(t, landedRow.id)!!.outcome).describedAs("a deferred row keeps its outcome").isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        assertThat(actions.hasUnknownOutcome(t, landed)).describedAs("so the claim still refuses it").isTrue()
 
         // The next scan, started after the write finished, settles both ways.
         assertThat(proposals.settleUnknown(t, scan, listOf(resolved), emptySet(), now.plusSeconds(10), now.plusSeconds(600))).isEqualTo(1 to 1)
         assertThat(proposals.find(t, landed)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, notLanded)!!.state).isEqualTo(ProposalState.FAILED)
+
+        // Ruling 24: the evidence row's conclusion is relabelled with the proposal, in the same statement; Google's calls and the times are not.
+        val done = actions.find(t, landedRow.id)!!
+        assertThat(done.outcome to done.reason).isEqualTo(ActionOutcome.DONE to "SETTLED_BY_SCAN")
+        val failed = actions.find(t, notLandedRow.id)!!
+        assertThat(failed.outcome to failed.reason).isEqualTo(ActionOutcome.FAILED to "UNKNOWN_OUTCOME_UNSETTLED")
+        assertThat(listOf(done, failed).map { it.copy(outcome = ActionOutcome.UNKNOWN_OUTCOME, reason = "NO_ANSWER") }).containsExactly(landedRow, notLandedRow)
+        assertThat(actions.hasUnknownOutcome(t, landed)).isFalse()
     }
 
     @Test

@@ -196,9 +196,14 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * - otherwise, by the findings it rests on: one resolved, in this scan ([resolvedFindingIds]) or already by the
      *   scan that deferred it, while no finding with the same key is open again (a resolved finding never reopens,
      *   so a reappearing key means the user is still as it was; ruling 22).
-     * A write that did not land, on a seat this scan could not judge ([keepOpenFindingIds], matched by id or by key),
-     * settles nothing. Nor does anything whose unknown action finished at or after [scanStartedAt]: the scan may have
-     * read the domain before the write. Those wait for the next scan. Returns (executed, failed).
+     * The measured kinds settle whatever the seat's confidence: Licensing and the Directory are read in full by every
+     * finished scan, and DEGRADED is about the Reports (ruling 25). Only the finding fallback waits when what it rests on
+     * is a finding this scan could not judge ([keepOpenFindingIds], by id or by key). Nothing settles whose unknown action
+     * finished at or after [scanStartedAt]: the scan may have read the domain before the write.
+     *
+     * In the same statement, the newest UNKNOWN_OUTCOME action row of each settled proposal takes the conclusion
+     * (ruling 24): DONE / `SETTLED_BY_SCAN` or FAILED / `UNKNOWN_OUTCOME_UNSETTLED`. Only `outcome` and `reason`
+     * change; Google's calls, their statuses and `finished_at` stay as recorded (Rule 8). Returns (executed, failed).
      */
     fun settleUnknown(
         tenantId: UUID, jobId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, scanStartedAt: Instant, now: Instant,
@@ -206,26 +211,41 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         val keepOpen = keepOpenFindingIds.toTypedArray()
         val states = jdbc.sql(
             """with judged as (
-                 select p.id, case
-                   when p.kind = 'RELEASE_LICENCE' and p.subject_id is not null and p.sku_id is not null then not $LICENSED_IN_SCAN
-                   when p.kind = 'REASSIGN_LICENCE' and p.subject_id is not null and p.sku_id is not null then $LICENSED_IN_SCAN
-                   when p.kind in ('SUSPEND_USER', 'UNSUSPEND_USER') and v.suspended is not null then v.suspended = (p.kind = 'SUSPEND_USER')
+                 select p.id, m.measured, case
+                   when p.kind = 'RELEASE_LICENCE' and m.measured then not $LICENSED_IN_SCAN
+                   when p.kind = 'REASSIGN_LICENCE' and m.measured then $LICENSED_IN_SCAN
+                   when m.measured then v.suspended = (p.kind = 'SUSPEND_USER')
                    else (p.finding_ids && ?
                          or exists (select 1 from agent_finding f where f.tenant_id = p.tenant_id and f.id = any(p.finding_ids) and f.resolved_at is not null))
                         and not exists (select 1 from agent_finding o where o.tenant_id = p.tenant_id and o.resolved_at is null and o.finding_key in ($OWN_KEYS))
                  end as landed
                  from agent_proposal p
                  left join dormancy_verdict v on v.tenant_id = p.tenant_id and v.scan_job_id = ? and v.seat_id = p.subject_id
+                 cross join lateral (select case
+                   when p.kind in ('RELEASE_LICENCE', 'REASSIGN_LICENCE') then p.subject_id is not null and p.sku_id is not null
+                   when p.kind in ('SUSPEND_USER', 'UNSUSPEND_USER') then v.suspended is not null
+                   else false end as measured) m
                  where p.tenant_id = ? and p.state = 'APPROVED' and p.hold_reason = 'UNKNOWN_OUTCOME' and not $UNKNOWN_SINCE
+               ), settled as (
+                 update agent_proposal p
+                 set state = case when j.landed then 'EXECUTED' else 'FAILED' end, hold_reason = null,
+                     done_declared_at = case when j.landed then ? else p.done_declared_at end
+                 from judged j
+                 where p.tenant_id = ? and p.id = j.id
+                   and (j.landed or j.measured or not (p.finding_ids && ?
+                        or exists (select 1 from agent_finding k where k.tenant_id = p.tenant_id and k.id = any(?) and k.finding_key in ($OWN_KEYS))))
+                 returning p.tenant_id, p.id, p.state
+               ), relabelled as (
+                 update action_evidence a
+                 set outcome = case when s.state = 'EXECUTED' then 'DONE' else 'FAILED' end,
+                     reason = case when s.state = 'EXECUTED' then 'SETTLED_BY_SCAN' else 'UNKNOWN_OUTCOME_UNSETTLED' end
+                 from settled s
+                 where a.tenant_id = s.tenant_id and a.id = (
+                   select n.id from action_evidence n where n.tenant_id = s.tenant_id and n.proposal_id = s.id and n.outcome = 'UNKNOWN_OUTCOME'
+                   order by n.started_at desc, n.id desc limit 1)
+                 returning a.id
                )
-               update agent_proposal p
-               set state = case when j.landed then 'EXECUTED' else 'FAILED' end, hold_reason = null,
-                   done_declared_at = case when j.landed then ? else p.done_declared_at end
-               from judged j
-               where p.tenant_id = ? and p.id = j.id
-                 and (j.landed or not (p.finding_ids && ?
-                      or exists (select 1 from agent_finding k where k.tenant_id = p.tenant_id and k.id = any(?) and k.finding_key in ($OWN_KEYS))))
-               returning p.state""",
+               select state from settled""",
         ).params(
             jobId, jobId, resolvedFindingIds.toTypedArray(), jobId, tenantId, Timestamp.from(scanStartedAt),
             Timestamp.from(now), tenantId, keepOpen, keepOpen,

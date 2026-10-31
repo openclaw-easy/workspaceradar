@@ -16,9 +16,16 @@ draft first (`docs/legal/README.md`).
 
 ## Scope justifications (paste one per sensitive scope)
 
-All four are read-only in use: the code never calls a mutating Google endpoint, and
-`ArchitectureTest` fails the build if a file both names a Google API host and makes a write call.
-Data is fetched only when the connected administrator starts a scan or the weekly rescan runs.
+The scan only reads: `HttpGoogleWorkspaceClient` issues `GET` requests, and `ArchitectureTest`
+fails the build if a file both names a Google API host and makes a write call, except the
+allow-listed `google/write/` package (agent step 2, from 2026-10-31), which makes exactly three
+calls and only for a proposal the administrator approved: remove a licence assignment, assign a
+licence (the undo), and set a user's `suspended` flag. Data is fetched only when the connected
+administrator starts a scan or the weekly rescan runs.
+
+Sections 1–4 below are what the app asks for at connect (unchanged). The fifth,
+`admin.directory.user`, is requested later and only when needed, and is submitted together with
+them once approved actions go on (`AGENT_ACTIONS_ENABLED`).
 
 **`admin.directory.user.readonly`**
 > WorkspaceRadar lists the users of the administrator's own domain (Directory API `users.list`,
@@ -49,13 +56,24 @@ Data is fetched only when the connected administrator starts a scan or the weekl
 **`apps.licensing`**
 > The Enterprise License Manager API (`licenseAssignments.listForProduct`) tells us which SKU
 > each user is assigned, which is what turns an inactive user into a concrete cost figure. This
-> is Google's only licensing scope; Google documents it as read/write, but WorkspaceRadar only
-> calls the list method and never assigns, changes or removes a licence. Removing a licence is
-> always done by the administrator in the Google Admin console.
+> is Google's only licensing scope; Google documents it as read/write. The scan only calls the
+> list method. Beyond it, WorkspaceRadar removes a licence assignment (`licenseAssignments.delete`),
+> or puts one back (`licenseAssignments.insert`, the undo), only when the administrator approves
+> that specific change in the app; each call is preceded by a fresh read of the assignment and is
+> logged with Google's response, and no licence is ever removed automatically.
+
+**`admin.directory.user`** (incremental; not requested at connect)
+> Used only to set a user's `suspended` flag (Directory API `users.update`) when the administrator
+> approves a suspension proposal in the app, or approves lifting one. It is requested
+> incrementally at that moment, from a signed-in session and only for the account that connected
+> the domain, and the app works fully without it (licence releases use `apps.licensing`). Every
+> call is preceded by a fresh read of the user and logged with Google's response; no other user
+> field is written, and no user is created or deleted.
 
 **Why narrower scopes won't do:** each is already the narrowest Google offers for that data (the
 directory scope is the `.readonly` variant; Reports usage and audit are separate read-only
-scopes; licensing has no read-only variant).
+scopes; licensing has no read-only variant). Setting `suspended` needs a Directory user write
+scope; `admin.directory.user` is the narrowest that permits it.
 
 ## Demo video script (unlisted YouTube link)
 
@@ -73,7 +91,15 @@ bar** on the consent screen, then each sensitive scope being used in the app.
    - the SKU and euro figure per seat (Licensing: `apps.licensing`);
    - the edition-fit result, which uses the domain's storage (Reports usage) and Vault use (Reports audit);
    - the Gemini/AI seat view and the Security screen's forwarding warning (Reports audit: `admin.reports.audit.readonly`).
-6. Show Settings → disconnect, to show the grant is revoked.
+6. **Incremental consent for the write scope** (record this with a test user on the demo
+   domain): on Home, open a suspension proposal and press Approve. The dialog states what changes
+   and what it saves; confirm. The card says it is waiting for Google's permission to suspend
+   users and offers a link; follow it. Google's consent screen asks for `admin.directory.user`
+   alone (the earlier permissions are already granted). Show the client ID in the address bar
+   again, grant it, land back on Home, where the waiting approval runs, and show the user as suspended in
+   the Admin console and the Activity screen's **Actions** tab listing Google's request and
+   response. Then press **Undo** and show the user active again.
+7. Show Settings → disconnect, to show the grant is revoked.
 
 ## Other fields
 

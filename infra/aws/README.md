@@ -336,5 +336,6 @@ add to `TaskRole` in `template.yaml`:
 - **The agent's emails:** `ses:SendEmail` on the verified sender identity (SES out of the sandbox,
   or customers' admins receive nothing). Then set `AGENT_ENABLED`, `AGENT_FROM`, `AGENT_NAME` and
   `AGENT_LINK_KEY` (`APP_BASE_URL=https://<domain>` is already in the container's `Environment`).
-  Put the link key in the app secret, not the environment. Keep `AGENT_ACTIONS_ENABLED` false: step 2
-  is not built. The main README's "Deploying the agent" has the full order.
+  Put the link key in the app secret, not the environment. Keep `AGENT_ACTIONS_ENABLED` false until the
+  consent-screen scope is in place: step 2 (approved actions) is built. The main README's
+  "Deploying the agent" has the full order, and its step 9 says what turning actions on requires.

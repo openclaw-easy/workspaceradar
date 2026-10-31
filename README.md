@@ -40,8 +40,8 @@ export GOOGLE_CLIENT_SECRET=...    # only needed for a real OAuth round trip
 ```
 
 On a fresh database Flyway applies every migration in
-`backend/src/main/resources/db/migration` at boot: seventeen today, `V1__init` through
-`V17__edition_scan`.
+`backend/src/main/resources/db/migration` at boot: V1 through V29 today (`V1__init` through
+`V29__agent_actions`).
 
 Run the test suite (backend, from `backend/`):
 
@@ -92,11 +92,12 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `AI_ENABLED` | `false` | With AI on, `AWS_REGION` must be `eu-west-1` — the app refuses to start otherwise. Credentials come from the standard AWS chain: an access key in `.env` on Lightsail, the task role on ECS. |
 | `AI_MODEL` | `anthropic.claude-opus-5` | The Bedrock model id used for the AI-written brief. |
 | `AGENT_ENABLED` | `false` | The agent ([spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md) §9). Off: no finding is produced, nothing is scheduled, queued or sent, no SES client exists for it, and the agent's API answers 404 and its screens are hidden. On: `AWS_REGION` must be `eu-west-1`, and `AGENT_FROM`, an `https` `APP_BASE_URL`, `AGENT_LINK_KEY` and `AGENT_NAME` must be set, or the app refuses to start (`AgentProperties`). |
-| `AGENT_ACTIONS_ENABLED` | `false` | Step 2 (approved actions, not built). Requires `AGENT_ENABLED=true`. Today it only tells the UI whether Approve is offered; approving is refused while it is off. |
+| `AGENT_ACTIONS_ENABLED` | `false` | Step 2: approved actions (release a licence, suspend a user, and their undo). Requires `AGENT_ENABLED=true`. Off: Approve is refused (`ACTIONS_UNAVAILABLE`), no runner sweeps, the `/actions` endpoints answer 404 and no Google write is made. On: see "Deploying the agent", step 9 first. |
 | `AGENT_FROM` | *(empty)* | The sender, e.g. `radar@<product domain>`. Must be a verified SES identity in `eu-west-1`. |
 | `AGENT_NAME` | *(empty)* | The agent's name: the sender's display name and the signature on every email and in the app. The owner chooses it. |
 | `AGENT_LINK_KEY` | *(empty)* | Base64 HMAC key, at least 32 bytes, that signs unsubscribe links (and, from step 3, approval links). Rotating it breaks the links in emails already sent. A secret: put it in Secrets Manager with `put-secret.sh`. |
 | `AGENT_SWEEP_INTERVAL_MS` | `900000` | How often `RoutineScheduler` looks for due routines. |
+| `AGENT_ACTION_SWEEP_INTERVAL_MS` | `60000` | How often `ActionRunner` looks for approvals that have not run (recovery after a restart, holds that may have cleared) and reaps a claim left running for over 10 minutes as `UNKNOWN_OUTCOME`. The compose file does not pass it through; add it there to change it. Only runs when `AGENT_ACTIONS_ENABLED=true`. |
 | `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the agent's emails, and where Stripe sends the payer back (Checkout success and cancel, and the billing portal return). |
 | `CONTACT_ENABLED` | `false` | The contact form at `/contact`. Off: the page renders, but a message is refused as unavailable. On: `AWS_REGION` must be `eu-west-1` and the two below must be set, or the app refuses to start. Not switched on live yet (needs SES). |
 | `CONTACT_FROM` | *(empty)* | The sender. Must be a verified SES identity in `eu-west-1`. |
@@ -225,7 +226,28 @@ Claude):
    admin's address with a working unsubscribe link, then switch the weekly briefing on in
    Settings and confirm Home shows the same figure as the email.
 
-`AGENT_ACTIONS_ENABLED` stays `false`: step 2 (the Google writes) is not built.
+9. **Approved actions (step 2), after the agent is on and working.** `AGENT_ACTIONS_ENABLED` stays
+   `false` until all of this is done:
+   1. *Owner:* `https://www.googleapis.com/auth/admin.directory.user` is on the GCP consent screen
+      (`docs/GOOGLE-SETUP.md`) and in the verification submission (`docs/OAUTH-VERIFICATION.md`),
+      and the demo video shows the incremental consent step. Suspending a user needs it;
+      releasing a licence does not (`apps.licensing`, held since connect). Connect asks for the
+      same seven scopes as before; the eighth is requested only when an admin first approves a
+      suspension.
+   2. Deploy the release that contains V28 and V29 (expand-only apart from V28's unique index,
+      which is contract-marked).
+   3. Set `AGENT_ACTIONS_ENABLED=true` in the instance's `.env` and restart. Startup refuses it
+      without `AGENT_ENABLED=true`. `AGENT_ACTION_SWEEP_INTERVAL_MS` (default 60 s) is the runner's
+      sweep.
+   4. *First live action, on the owner's own domain, against a test user:* approve a release;
+      check the Activity screen's **Actions** tab shows it with both Google calls, and read the
+      row: `select outcome, precheck_status, write_status, write_endpoint, approved_by from
+      action_evidence order by started_at desc limit 1;` (expect `DONE`, a 200 read, a 200 or 204
+      write). Check the licence is gone in the Admin console, then **Undo** it and check the
+      second row (`REASSIGN_LICENCE`, `undo_of_action_id` set). For a suspension, approve it, take
+      the consent round trip, and check `oauth_credential` now lists the new scope.
+   5. Rollback is the flag: set it back to `false` and restart. Approvals that have not
+      run are not executed while it is off, and nothing is written.
 
 ### Deploying billing
 

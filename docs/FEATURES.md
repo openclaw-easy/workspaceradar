@@ -19,7 +19,7 @@ while executing Batches 2 and 3 are kept in [`decisions/`](decisions/).
 | 1 | The euro figure, computed end to end from fixtures | Tasks 1–8 |
 | 2 | Real Google data, persisted, behind a REST API | Tasks 9–18 |
 | 3 | The admin-facing React app | Tasks 19–27 |
-| 4 | Growth features, added after the V1 | Features 1–19 (19 is the agent, which reshapes the product) |
+| 4 | Growth features, added after the V1 | Features 1–20 (19 and 20 are the agent, which reshapes the product) |
 
 ---
 
@@ -121,7 +121,7 @@ price) at more of the Workspace bill.
 | 5 | Per-user edition downgrade | Not building | Business editions cannot be mixed in one organisation |
 | 6 | Recovering "shadow AI" purchases | Not building | Not company spend: employees pay with their own card |
 | 7 | Gmail/Drive content features | Not building | Restricted scopes (annual CASA cost), and GAT's home ground |
-| 8 | Automated licence removal / offboarding | Not building | Needs write scopes and breaks Rule 8. *Automatic* removal stays out; removal on the admin's explicit approval is the agent's step 2 (feature 19) |
+| 8 | Automated licence removal / offboarding | Not building | Needs write scopes and breaks Rule 8. *Automatic* removal stays out; removal on the admin's explicit approval is the agent's step 2 (feature 20) |
 | 9 | Other SaaS platforms | Not building | A different company; dilutes the Marketplace position |
 | 10 | Savings report (PDF) | Built 2026-09-28 | The figure, its qualifiers and the named dormant seats, for the approver who never logs in ([spec](superpowers/specs/2026-09-28-savings-report-pdf-design.md)) |
 | 11 | Change digest email | Built 2026-09-28, **off at launch**; **deleted 2026-10-28**, replaced by the agent's `CHANGES` routine (feature 19) | Opt-in email when a weekly rescan finds newly dormant seats or released licences; counts only, no names ([spec](superpowers/specs/2026-09-28-change-digest-email-design.md)) |
@@ -132,7 +132,8 @@ price) at more of the Workspace bill.
 | 16 | Shared mailboxes on paid seats | Built 2026-10-05 | Role addresses on a paid seat that a free Group or alias would serve |
 | 17 | AI insights, Phase 1 | Built 2026-09-28; **the AI wording is off at launch** | Per-seat "why", at-risk and never-used seats, and the dashboard action brief ([spec](superpowers/specs/2026-09-27-ai-insights-phase1-design.md)) |
 | 18 | Billing (WorkspaceRadar Paid) | Built 2026-10-10, dark | The number stays free; the paid plan unlocks scans any time, rescans, history, AI seats and exports ([spec](superpowers/specs/2026-10-10-billing-design.md)) |
-| 19 | The agent, step 1 | Built 2026-10-28, **off** (`AGENT_ENABLED=false`) | Findings, proposals, routines and the weekly briefing email; Home, Activity and the agent's Settings; nothing executes yet ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md)) |
+| 19 | The agent, step 1 | Built 2026-10-28, **off** (`AGENT_ENABLED=false`) | Findings, proposals, routines and the weekly briefing email; Home, Activity and the agent's Settings; nothing executes in step 1 ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md)) |
+| 20 | The agent, step 2 (approved actions) | Built 2026-10-31, **off** (`AGENT_ACTIONS_ENABLED=false`) | Release a licence or suspend a user on the admin's approval, with a fresh check, Google's calls kept verbatim, undo, approve all, the write scope requested incrementally |
 
 ### 1. AI seat utilisation
 
@@ -324,7 +325,7 @@ builds everything except the acting ([spec](superpowers/specs/2026-10-28-workspa
   - *Proposals* (`agent_proposal`, `ProposalRules`): release a licence (one per licence, priced
     per licence), suspend a user, and `REVIEW` with an Admin console link and "I did this". Only
     `HIGH`-confidence, priced, non-admin seats; 14-day expiry; a declined proposal is not
-    re-proposed for 90 days; "never" teaches an ignore rule. **Approve is refused** until step 2.
+    re-proposed for 90 days; "never" teaches an ignore rule. **Approve is refused** in step 1; step 2 (feature 20) executes it.
   - *Routines* (`agent_routine`): the weekly briefing (Monday 07:00 in the tenant's zone),
     `CHANGES` after a scheduled rescan, the renewal countdown (90/30/7 days) and a monthly
     statement. All **off until the admin switches one on** (paid); one free *sample briefing* goes
@@ -342,18 +343,78 @@ builds everything except the acting ([spec](superpowers/specs/2026-10-28-workspa
     preference list), `/p/{id}` deep links from email, a *propose* menu on seat rows.
   - *Sessions in Postgres* (Spring Session JDBC, V26): a deploy no longer signs admins out.
 - **Deliberate limits:**
-  - **No execution yet.** No Google write exists in the code; approving is refused
-    (`ACTIONS_UNAVAILABLE`) until step 2 (`AGENT_ACTIONS_ENABLED`). No reply-by-email (step 3),
-    no signed approval links (step 3), no conversation (step 4).
+  - **No execution in step 1.** Step 1 contained no Google write; approving was refused
+    (`ACTIONS_UNAVAILABLE`). Step 2 (feature 20) adds execution, off until
+    `AGENT_ACTIONS_ENABLED=true`. No reply-by-email (step 3), no signed approval links (step 3),
+    no conversation (step 4).
   - **Names in email are off by default.** Emails carry counts, figures and anonymous seat
     descriptions; every button opens the app. The admin may switch names on in Settings
     (recorded with who and when); the sample briefing never names anyone either way.
   - **English only**; no `LANGUAGE` preference yet.
   - **No quiet hours** yet.
   - **The monthly statement and the renewal countdown use the weekly briefing's template**; their
-    own bodies (banked savings with the PDF, the renewal planner's list) are step 2 polish.
+    own bodies (banked savings with the PDF, the renewal planner's list) are still not built (step 2 shipped without them).
   - The `Message-ID` is stored on every message but not yet sent as a header (step 3, for reply
     matching).
+
+### 20. The agent, step 2 — approved actions, built, off
+
+The agent acts, and only on the admin's explicit approval of that specific change. The app now
+releases a licence or suspends a user, after a fresh read of the seat, and keeps Google's
+request and answer verbatim ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md) §4, §5;
+rulings in [decisions/2026-10-31-agent-step2-rulings.md](decisions/2026-10-31-agent-step2-rulings.md)).
+Off until `AGENT_ACTIONS_ENABLED=true` (which needs `AGENT_ENABLED=true`).
+
+- **Delivers:**
+  - *Execution* (`agent/ActionExecutor`): Approve on a proposal stores the approval and returns;
+    the executor then checks, in order, that the approval is live and unexpired, that the newest
+    finished scan is at most 8 days old and the finding is still open, that the seat still looks
+    as the proposal says (a **fresh read from Google**; if it disagrees the action is
+    `SKIPPED_CHANGED` and nothing is written), and that the grant holds the scope the write
+    needs. Then it writes. Only these three calls exist (`google/write/`): `DELETE` a licence
+    assignment, `POST` a licence assignment (the undo of a release) and `PUT` a user's
+    `suspended` flag. An approval the checks hold stays `APPROVED` with a reason
+    (`SCOPE_REQUIRED`, `RATE_LIMITED`, `SCAN_STALE`, `UNKNOWN_OUTCOME`) and is looked at again.
+  - *The evidence row* (`action_evidence`, V29): per attempt, the seat, SKU and product, the
+    precondition read and the write verbatim with Google's status and response, who approved and
+    when, the outcome. Kept 365 days.
+  - *Undo*: a done release is put back (`REASSIGN_LICENCE`) for 14 days, a suspension is lifted
+    (`UNSUSPEND_USER`) while nothing later touched the seat. An undo is its own approved proposal
+    and its own evidence row, from one click after a confirm dialog; it is never gated by the paid
+    check.
+  - *Approve all*: `POST /proposals/approve-all` takes an explicit list of ids (up to 200), so
+    the list the dialog shows is exactly what is approved; execution is sequential and stops at the
+    first failure, the rest stay approved for a retry. The dialog's total says when the plan lets
+    the admin have the saving.
+  - *The incremental scope*: releasing and re-assigning need nothing new (`apps.licensing`, held
+    since connect). A suspension needs `admin.directory.user`, requested at the moment of the
+    first approval through `GET /oauth2/grant`, with `include_granted_scopes=true` and a login hint,
+    from a signed-in session, accepted only from the same Google account and domain as the
+    connection. The connect screen still asks for the same seven scopes.
+  - *The app*: the Approve dialog states the plan effect (annual commitment or flexible) before
+    the admin confirms, and the card polls until Google has confirmed; holds and failures are
+    in plain words; Home's **Done recently** (last 7 days, with Undo); the Activity **Actions**
+    tab, which shows the two Google calls verbatim; the Settings line on the permission.
+  - *The copy*: "today the app only reads" became the approval promise (the app changes nothing
+    without the admin's approval of that specific change, and logs every change it makes) on
+    Connect, `index.html`, the Security screen, the FAQ, the guide, `llms.txt` and the legal pages.
+    True with actions off and on.
+  - *The build guard*: `ArchitectureTest` allow-lists exactly the three mutating calls and lets
+    only `agent/ActionExecutor.kt` reference the writer; a test proves the deny rule still fails
+    on a synthetic offender.
+- **Deliberate limits:**
+  - **Execution is asynchronous.** One action thread runs a tenant's approvals right after the
+    click and again on a 60-second sweep (`AGENT_ACTION_SWEEP_INTERVAL_MS`), which also reaps a
+    claim left running for over 10 minutes after a restart.
+  - **50 actions per tenant per 24 hours**, then `RATE_LIMITED` until room frees.
+  - **No action on a stale scan** (older than 8 days): `SCAN_STALE`, with no new scan triggered.
+  - **`UNKNOWN_OUTCOME` is never retried.** If a write may have left and no answer came back
+    (a 5xx or a timeout), the next scan settles it from what Google shows.
+  - **No rescan after an action** (quota). The finding stays until the next scan resolves it;
+    Done recently covers the gap.
+  - The renewal countdown's and the monthly statement's own bodies, auto-enabling the weekly
+    briefing on upgrade, and the briefing's "what I did" line are not built.
+  - Signed approval links and reply-by-email are step 3; conversation is step 4.
 
 ---
 

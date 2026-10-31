@@ -64,6 +64,17 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
    email
    profile
    ```
+   Once approved actions (agent step 2) are to go on, add an eighth, **incremental; not requested
+   at connect** (the app asks for it only when an admin first approves a suspension):
+   ```
+   https://www.googleapis.com/auth/admin.directory.user
+   ```
+   It is a write scope on the Directory API (it sets a user's `suspended` flag and nothing else);
+   `OAuthScopes.DIRECTORY_WRITE`. Add it to the consent screen and the verification submission
+   before `AGENT_ACTIONS_ENABLED=true` (`OAUTH-VERIFICATION.md`). Google's list of restricted scopes
+   (checked 2026-09-27) contains no `admin.*` scope, so it should be sensitive like the other four,
+   but **confirm it in the console's scope picker**; a restricted answer would be a budget decision
+   (CLAUDE.md Rule 1), not a technical one.
    The console may list `email` and `profile` by their long names
    (`https://www.googleapis.com/auth/userinfo.email`, `.../userinfo.profile`). They are the same
    scopes, and the code accepts both forms.
@@ -86,8 +97,10 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
    - a demo video showing the consent screen, with the client ID visible, and then each scope in
      use in the app;
    - a written justification for every sensitive scope: what feature uses it, and why a
-     narrower scope would not do. `apps.licensing` is Google's only licensing scope; the code
-     never calls a write endpoint (`ArchitectureTest`).
+     narrower scope would not do. `apps.licensing` is Google's only licensing scope; the only
+     mutating calls are the three in `google/write/`, each run for a proposal the admin approved
+     (`ArchitectureTest` allow-lists exactly those). The incremental `admin.directory.user` is
+     justified in `OAUTH-VERIFICATION.md`.
 
 ## 3. The Marketplace SDK
 
@@ -100,8 +113,9 @@ Console → Google Workspace Marketplace SDK → App configuration. Docs:
 2. **Installation settings: Admin Only Install.** The scopes read the whole domain, so only an
    admin can grant them.
 3. **App integration: Web app**, with Universal Navigation URL `https://app.example.com/`.
-4. **OAuth scopes:** the same seven as step 2.4, identically. A scope list that differs from
-   the consent screen's is a review failure.
+4. **OAuth scopes:** the same seven as step 2.4, identically, plus the incremental
+   `admin.directory.user` once actions are on. A scope list that differs from the consent screen's
+   is a review failure.
 5. **Developer information**, then the store listing. The listing also needs the terms, privacy
    and support URLs (`/terms`, `/privacy`, `/support`).
 

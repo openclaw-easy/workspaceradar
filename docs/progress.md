@@ -5,6 +5,64 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-31: the agent, step 2 (built, off)
+
+Step 2 of the agent ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md) §4, §5, §8,
+§11; plan `superpowers/plans/2026-10-31-agent-step2-actions.md`): the app now acts, and only on
+the admin's approval of that specific change. Built on branch `agent-step-2` in nine tasks, each
+implemented and then reviewed independently. It ships dark: `AGENT_ACTIONS_ENABLED=false`, which
+needs `AGENT_ENABLED=true`. Not merged and not deployed.
+
+**What shipped (feature 20 in `FEATURES.md`):**
+- `google/write/`: the only mutating Google calls, `DELETE` and `POST` of a licence assignment
+  and `PUT` of a user's `suspended` flag, plus the two precondition `GET`s. `ArchitectureTest`
+  allow-lists exactly those and lets only `agent/ActionExecutor.kt` reference the writer; a test
+  proves the deny rule still fails on a synthetic offender.
+- `ActionExecutor` (claim under the tenant lock, fresh precondition read and write outside it,
+  finalise under it), `ActionRunner` (one action thread and a 60 s sweep), `ActionRules` (pure).
+  Holds `SCOPE_REQUIRED`, `RATE_LIMITED` (50 per tenant per 24 h), `SCAN_STALE` (scan older than
+  8 days), `UNKNOWN_OUTCOME` (5xx or timeout, never retried, settled by the next scan);
+  `SKIPPED_CHANGED` when the read disagrees with the proposal. Every attempt is an
+  `action_evidence` row with Google's calls verbatim, kept 365 days.
+- API: approve returns an `ApprovalDto` (402 `PAID_FEATURE` on a free domain), approve all over an
+  explicit id list, undo as its own approved proposal (a release for 14 days; a suspension while
+  nothing later touched the seat), `GET /actions` and `/actions/{id}` (the calls verbatim).
+- `admin.directory.user` requested incrementally (`GET /oauth2/grant`, same customer and same
+  admin account only, `include_granted_scopes=true`); the connect screen still asks for the same
+  seven scopes.
+- Frontend: the Approve dialog states the plan effect before it confirms, the card polls until
+  Google confirms, approve all lists what it covers, Home's Done recently with Undo, the Activity
+  Actions tab, the Settings permission line, grant notices.
+- Copy: "today the app only reads" became the approval promise on Connect, `index.html`, Security,
+  the FAQ, the guide, `llms.txt` and the legal pages (privacy, terms, support, DPA), true with
+  actions off and on.
+
+**Migrations:** V28 (contract-marked unique index on `agent_proposal`, so `action_evidence` can
+carry the composite foreign key) and V29 (`action_evidence`; `agent_proposal.hold_reason`,
+`undo_of_action_id`). V1 through V29 now.
+
+**Counts:** backend **1,576** tests, frontend **846** tests in 53 files; both green with the 80%
+coverage gates (`./gradlew check`; `npm run lint`, `npm test`, `npm run build`).
+
+**Rulings:** 10 made in planning and 15 during execution, one line each, with what each costs if
+wrong, in [`decisions/2026-10-31-agent-step2-rulings.md`](decisions/2026-10-31-agent-step2-rulings.md).
+Two worth knowing before touching the code: with actions off `approve-all` answers 200 with every
+id refused, and `GET /proposals/{id}` is served regardless (only the `/actions` endpoints 404);
+and `grantUrl` is always present whenever a `SCOPE_REQUIRED` hold can follow.
+
+**Next (owner), in order** (`STATUS.md` §1 item 6):
+- Click Deploy for V27 on master (still waiting), then merge `agent-step-2` and deploy it.
+- Add `https://www.googleapis.com/auth/admin.directory.user` to the GCP consent screen
+  (`GOOGLE-SETUP.md`) and to the verification submission with its justification
+  (`OAUTH-VERIFICATION.md`); confirm in the console that Google files it as sensitive, not
+  restricted. Re-record the demo video with the incremental consent step.
+- Reword the open-data repo's mirror of `llms.txt` (outside this repo) before the flag flips.
+- `AGENT_ACTIONS_ENABLED=true` only after `AGENT_ENABLED=true` works; the first live action on the
+  owner's own domain against a test user (README "Deploying the agent", step 9).
+- The legal pages changed on 2026-10-31 and are still not lawyer-reviewed.
+
+---
+
 ## 2026-10-28: the agent, step 1 (built, off)
 
 The owner's direction: WorkspaceRadar becomes an **AI agent for the Google Workspace admin** that

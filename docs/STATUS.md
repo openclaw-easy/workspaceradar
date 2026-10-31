@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-31 (agent step 1 merged and deployed dark on 2026-10-28; V27 drops the last digest columns) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-10-31 (agent step 2, approved actions, built on branch `agent-step-2`, ships dark; agent step 1 merged and deployed dark on 2026-10-28; V27 drops the last digest columns) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -30,13 +30,25 @@ This file is the **current state**. What happened each day, and why, is in
   feature runs; the navigation is renamed (Home, People, Activity) and the change-digest email no
   longer exists). Spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`, plan
   `docs/superpowers/plans/2026-10-28-agent-step1.md`, feature 19 in [`FEATURES.md`](FEATURES.md),
-  rulings in `docs/decisions/2026-10-28-agent-step1-rulings.md`. Findings, proposals (approve is
-  refused until step 2), routines, the weekly and sample briefing by email (SES), Home, Activity,
-  the agent's Settings, Postgres sessions. **No Google write exists in the code.** Migrations V24
+  rulings in `docs/decisions/2026-10-28-agent-step1-rulings.md`. Findings, proposals, routines,
+  the weekly and sample briefing by email (SES), Home, Activity, the agent's Settings, Postgres
+  sessions. Migrations V24
   (agent core), V25 (contract: the change digest dropped), V26 (Spring Session), V27 (contract: the
   two digest tenant columns dropped, 2026-10-31). Turning it on is
-  the owner's list in §1 item 6 and README "Deploying the agent". Steps 2–4 (actions, email
-  replies, conversation) are not built.
+  the owner's list in §1 item 6 and README "Deploying the agent". Steps 3–4 (email replies,
+  conversation) are not built.
+- **Agent step 2: built 2026-10-31, ships dark** (`AGENT_ACTIONS_ENABLED=false`, which needs
+  `AGENT_ENABLED=true`). Plan `docs/superpowers/plans/2026-10-31-agent-step2-actions.md`, feature 20
+  in [`FEATURES.md`](FEATURES.md), rulings in `docs/decisions/2026-10-31-agent-step2-rulings.md`.
+  Approving a proposal (paid) now runs it: `ActionExecutor` checks the approval, the scan's age,
+  a fresh read of the seat and the scope, then writes; the only Google writes are in
+  `google/write/` (release, re-assign, set suspended), pinned by `ArchitectureTest`; each attempt
+  is an `action_evidence` row with Google's calls verbatim; undo, approve all, Done recently, the
+  Activity Actions tab; `admin.directory.user` requested incrementally (`/oauth2/grant`) for
+  suspensions only. Migrations **V28** (contract-marked unique index on `agent_proposal`) and
+  **V29** (`action_evidence`; `agent_proposal.hold_reason`, `undo_of_action_id`). **Not deployed:**
+  V27 (on master) still awaits the owner's Deploy click, and this branch is not merged. **No
+  Google write has ever run live** (§3).
 - **Built and deployed:** the V1 (Batches 1–3), the four growth features (AI seats, history with
   weekly rescans, renewal planner, Security screen), AI insights Phase 1, the savings report PDF,
   the change digest email (deleted 2026-10-28 with agent step 1; the agent's `CHANGES` routine
@@ -45,7 +57,7 @@ This file is the **current state**. What happened each day, and why, is in
   mailboxes), the legal pages, Impressum and contact form, and GA4 analytics (server-side funnel
   events plus a consent banner on the start page). [`FEATURES.md`](FEATURES.md) has what each does.
 - **Switched off on purpose:** AI insights (`AI_ENABLED=false`; the instance has no AWS
-  credentials), the agent (`AGENT_ENABLED=false`) and the contact form (both need SES, not set up). With AI off,
+  credentials), the agent (`AGENT_ENABLED=false`), its actions (`AGENT_ACTIONS_ENABLED=false`) and the contact form (the first and last need SES, not set up). With AI off,
   the dashboard brief is the template, which is complete on its own.
 - **Billing (Stripe Managed Payments): built, deployed dark.** Spec
   `docs/superpowers/specs/2026-10-10-billing-design.md`, plan `docs/superpowers/plans/2026-10-10-billing.md`.
@@ -73,7 +85,7 @@ This file is the **current state**. What happened each day, and why, is in
   annual and undeclared tenants at the annual ones (the lower figure). Changing the declared plan
   reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
   stay unpriced until an admin enters a rate.
-- **Tests (2026-10-10):** backend **1150**, frontend **576**, both green with the 80%
+- **Tests (2026-10-31, on `agent-step-2`):** backend **1,576**, frontend **846** (53 files), both green with the 80%
   coverage gates. CI runs the same on every push.
 - **2026-10-10 audit fixes** are merged and **deployed** (`30ba5ec`, CI and the deploy's smoke
   test green; `progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
@@ -108,7 +120,7 @@ This file is the **current state**. What happened each day, and why, is in
 5. **SES**, if the contact form or the agent should go on: verify the domain in SES, give the
    instance a scoped IAM user's keys, then `CONTACT_ENABLED` / `AGENT_ENABLED`
    (`infra/lightsail/README.md`, "Common tasks").
-6. **Turning on the agent (owner; spec §11, step 1).** Nothing here is code:
+6. **Turning on the agent and its actions (owner; spec §11, steps 1 and 2).** Nothing here is code:
    - **The agent's name.** Choose it; it goes in `AGENT_NAME` and is the sender's display name and
      the signature on every email (the frontend reads it from the server, no rebuild).
    - **SES:** verify the domain (Easy DKIM, `infra/aws/README.md` "Contact form" step 1) and the
@@ -125,7 +137,25 @@ This file is the **current state**. What happened each day, and why, is in
      passes them through from `.env` (README, "Deploying the agent").
    - **Legal:** the privacy policy and terms describe the agent's emails and records since
      2026-10-28; the DPA does not list them yet. A lawyer's review covers them with the rest.
-   - Then step 2 (approved actions) waits for the first completed live scan (§1 item 1).
+   - **Legal, 2026-10-31:** the privacy policy (scope table, retention row), terms §1, support and
+     the DPA were reworded for step 2: they state the approval promise, the write scope, the
+     logging and the 365-day retention, true with actions off and on. Still not lawyer-reviewed.
+   - **Approved actions (step 2, `AGENT_ACTIONS_ENABLED`, 2026-10-31).** Order matters. Merge
+     `agent-step-2` and deploy first (V27 on master also still awaits the owner's Deploy click), then:
+     - *The consent screen:* add `https://www.googleapis.com/auth/admin.directory.user` to the
+       OAuth consent screen's scopes in the GCP console (`GOOGLE-SETUP.md`), marked incremental,
+       so the screen lists what the app will ask for.
+     - *The verification submission:* add the same scope with its justification
+       (`OAUTH-VERIFICATION.md`). Re-record the demo video with the incremental consent step
+       (approve a suspension, see Google's consent screen, land back on the proposal). The scopes
+       asked at connect are unchanged.
+     - *The open-data repo* mirrors `llms.txt` (outside this repo): reword its copy to the
+       approval promise before the flag flips, so it does not say the app only reads.
+     - *Then* `AGENT_ACTIONS_ENABLED=true` in the instance's `.env` (only after `AGENT_ENABLED=true`)
+       and restart (README "Deploying the agent", step 9).
+     - *The first live action:* on the owner's own domain, against a test user, ideally after the
+       first completed live scan (item 1). Check the `action_evidence` row and the Activity
+       Actions tab, then undo it.
 7. ~~Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`.~~
    **Done 2026-10-31:** V27 (`-- contract-migration:`) drops both; d7f2d95 was live and read
    neither, so `deploy.sh`'s rollback image is safe against the new schema.
@@ -162,6 +192,10 @@ This file is the **current state**. What happened each day, and why, is in
   (mainly matters after a move back to ECS; Lightsail uses static keys).
 - **SES** (the agent's emails, the contact form) has never sent a message.
 - **A completed scan** against real Google (§1 step 1).
+- **A real Google write.** The three writes (`DELETE` and `POST` on `apps/licensing/v1`, `PUT` of
+  `suspended` on the Directory API) and the two precondition reads have run only against
+  MockWebServer contract tests; the incremental consent round trip (`/oauth2/grant`) has run only
+  against test doubles (§1 item 6).
 - **Stripe**: no live product, price, portal, webhook or checkout exists yet; the webhook, the
   Checkout round trip and the portal have run only against test doubles (§1 step 4).
 
@@ -174,6 +208,16 @@ The deferred AI-insights minors (triaged 2026-09-27) were all closed on 2026-10-
 tests added, the tidiness items fixed, migration V19 (an index for the never-used lookup), and
 the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-side is open.
 
+**Agent step 2, follow-ups (2026-10-31)**
+- The renewal countdown's and the monthly statement's own bodies (the API still lists only
+  `WEEKLY_BRIEFING` and `CHANGES`).
+- Auto-enabling the weekly briefing on upgrade to Paid (ruling #16 of step 1).
+- The briefing's "what I did" line: Done recently on Home is the only place actions are summarised.
+- Signed approval links and reply-by-email (step 3); the conversation (step 4).
+- No rescan after an action (quota): a finding stays until the next scan resolves it.
+- The sweep interval `AGENT_ACTION_SWEEP_INTERVAL_MS` is not passed through the compose file;
+  add it there if it ever needs changing.
+
 **Agent step 1, known and accepted (2026-10-28)**
 - The `Message-ID` is stored on every `agent_message` but not yet sent as a header; step 3
   (reply matching) adds it.
@@ -184,11 +228,11 @@ the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-sid
 - Routines stay off until the admin switches one on (ruling #16); auto-enabling the weekly
   briefing on upgrade to Paid is step 2.
 - Names in email default to off. German (`LANGUAGE`) and quiet hours are not built.
-- The "read-only" wording in the FAQ, JSON-LD, meta descriptions, `llms.txt`, the guides and the
-  legal pages says "today the app only reads". **Revisit every such claim when step 2 ships a
-  Google write**, including `docs/legal/data-processing-agreement.md` ("Read-only Google
-  permissions") and `docs/legal/support.md` ("Removing a licence is always something you do
-  yourself").
+- ~~The "read-only" wording ("today the app only reads") in the FAQ, JSON-LD, meta descriptions,
+  `llms.txt`, the guides and the legal pages.~~ **Done 2026-10-31** with step 2: every such claim
+  now states the approval promise, true with actions off and on (including the DPA and
+  `docs/legal/support.md`). The open-data repo's mirror of `llms.txt` is outside this repo (§1
+  item 6).
 - A local dev database migrated before the V26→V25 rename (Task 10) needs a reset
   (`docker compose down -v` in the repo root, then start again).
 - Background briefing generation (Bedrock) shares the scan executor; a dedicated single thread

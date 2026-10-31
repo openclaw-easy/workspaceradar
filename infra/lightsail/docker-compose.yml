@@ -75,7 +75,9 @@ services:
       AI_MODEL: ${AI_MODEL:-anthropic.claude-opus-5}
       # The agent (README.md, "Deploying the agent"). Off unless AGENT_ENABLED=true, and then startup
       # refuses an incomplete set. AGENT_LINK_KEY comes from Secrets Manager (put-secret.sh) first.
-      # AGENT_ACTIONS_ENABLED stays false: step 2 (the Google writes) is not built.
+      # AGENT_ACTIONS_ENABLED: step 2 (approved Google writes) is built and ships off. Turn it on only
+      # after AGENT_ENABLED=true works AND admin.directory.user is on the consent screen and in the
+      # verification submission (README.md, "Deploying the agent", step 9).
       AGENT_ENABLED: ${AGENT_ENABLED:-false}
       AGENT_ACTIONS_ENABLED: ${AGENT_ACTIONS_ENABLED:-false}
       AGENT_FROM: ${AGENT_FROM:-}

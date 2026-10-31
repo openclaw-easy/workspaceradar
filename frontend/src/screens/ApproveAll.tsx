@@ -11,8 +11,8 @@ import { Alert, Button, LinearProgress } from "@mui/material";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { ActionDto, ApproveAllResponseDto, Currency, ProposalDto } from "../api/types";
-import { approveAllSummary, holdText } from "../lib/actions";
-import { APPROVALS_LATER, decisionErrorText } from "../lib/agent";
+import { approveAllSummary } from "../lib/actions";
+import { ACTIONS_OFF_REFUSED, decisionErrorText } from "../lib/agent";
 import ApproveAllDialog from "./ApproveAllDialog";
 import { PaidButton } from "./PaidFeature";
 
@@ -33,7 +33,6 @@ type Notice = { severity: "success" | "warning" | "error" | "info"; text: string
 export interface ApproveAllOptions {
   /** Actions are on in this deployment and there are at least two open releases. */
   available: boolean;
-  releaseCount: number;
   currency: Currency;
   /** A free domain: approving is part of the paid plan. */
   locked: boolean;
@@ -48,7 +47,7 @@ const REFUSED: Record<string, string> = {
   EXPIRED: "expired",
   NOT_FOUND: "no longer open",
   NOT_APPROVABLE: "not something to approve",
-  ACTIONS_UNAVAILABLE: "approvals are not available yet",
+  ACTIONS_UNAVAILABLE: "approved actions are switched off",
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -58,13 +57,12 @@ function refusedText(refused: ApproveAllResponseDto["refused"]): string {
   return `${refused.length} not approved: ${reasons}.`;
 }
 
-export function useApproveAll({ available, releaseCount, currency, locked, pollMs, onFinished }: ApproveAllOptions): {
+export function useApproveAll({ available, currency, locked, pollMs, onFinished }: ApproveAllOptions): {
   button: ReactNode;
   notices: ReactNode;
 } {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [grantUrl, setGrantUrl] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -75,7 +73,6 @@ export function useApproveAll({ available, releaseCount, currency, locked, pollM
 
   async function open() {
     setNotice(null);
-    setGrantUrl(null);
     setPhase({ kind: "loading" });
     const result = await fetchJson<ProposalDto[]>(`${API}/proposals?state=PROPOSED&size=${PAGE}`);
     if (!mounted.current) return;
@@ -128,12 +125,12 @@ export function useApproveAll({ available, releaseCount, currency, locked, pollM
       setNotice({ severity: "error", text: code ? decisionErrorText(code) : "Nothing was approved. Try again in a minute." });
       return;
     }
-    const { approved, refused, grantUrl: grant } = result.value;
-    setGrantUrl(grant);
+    // `grantUrl` is ignored: only releases are sent, and a release never needs the suspend permission.
+    const { approved, refused } = result.value;
     if (approved.length === 0) {
       setPhase({ kind: "idle" });
       const unavailable = refused.length > 0 && refused.every((r) => r.reason === "ACTIONS_UNAVAILABLE");
-      setNotice({ severity: "warning", text: unavailable ? APPROVALS_LATER : `Nothing was approved. ${refusedText(refused)}` });
+      setNotice({ severity: "warning", text: unavailable ? ACTIONS_OFF_REFUSED : `Nothing was approved. ${refusedText(refused)}` });
       onFinished();
       return;
     }
@@ -168,7 +165,9 @@ export function useApproveAll({ available, releaseCount, currency, locked, pollM
     onFinished();
   }
 
-  const label = `Approve all ${releaseCount} releases`;
+  // No count: Home's `releaseCount` covers the priced releases only, while the dialog lists every
+  // open release, unpriced ones too, and says how many it covers.
+  const label = "Approve all releases";
   const busy = phase.kind !== "idle" && phase.kind !== "confirm";
   const button = !available ? null : locked ? (
     <PaidButton label={label} variant="outlined" size="small" />
@@ -189,20 +188,6 @@ export function useApproveAll({ available, releaseCount, currency, locked, pollM
       {notice && (
         <Alert severity={notice.severity} variant="outlined" role="status" sx={{ mt: 1.5 }}>
           {notice.text}
-        </Alert>
-      )}
-      {grantUrl && (
-        <Alert
-          severity="warning"
-          variant="outlined"
-          sx={{ mt: 1.5 }}
-          action={
-            <Button color="inherit" size="small" href={grantUrl}>
-              Allow in Google
-            </Button>
-          }
-        >
-          {holdText("SCOPE_REQUIRED")}
         </Alert>
       )}
       {(phase.kind === "confirm" || phase.kind === "sending") && (

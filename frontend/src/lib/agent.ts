@@ -54,8 +54,14 @@ export const DECIDED_TEXT: Record<ProposalDecision, string> = {
   DONE: "Marked as done. The next scan will check it.",
 };
 
-/** The tooltip on a disabled Approve, and the words for the server's `ACTIONS_UNAVAILABLE`. */
-export const APPROVALS_LATER = "Approvals arrive in the next release";
+/**
+ * The tooltip on a disabled Approve: approved actions are off in this deployment. Actions have
+ * shipped, so this is a switch that is off, never a feature still to come.
+ */
+export const ACTIONS_OFF = "Approved actions are switched off right now.";
+
+/** The server's `ACTIONS_UNAVAILABLE`: the approval was refused, so nothing was changed. */
+export const ACTIONS_OFF_REFUSED = `${ACTIONS_OFF} Nothing was changed.`;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -217,7 +223,7 @@ export function decisionErrorText(reason: string | null | undefined): string {
     case "EXPIRED":
       return "This proposal expired; it will come back if the situation persists.";
     case "ACTIONS_UNAVAILABLE":
-      return APPROVALS_LATER;
+      return ACTIONS_OFF_REFUSED;
     case "NOT_APPROVABLE":
       return "A review is done in the Admin console, not approved here.";
     case "NOT_A_REVIEW":

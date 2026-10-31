@@ -39,7 +39,7 @@ import {
   settled,
   STILL_RUNNING,
 } from "../lib/actions";
-import { APPROVALS_LATER, decisionErrorText, figureText, proposalTitle } from "../lib/agent";
+import { ACTIONS_OFF, decisionErrorText, figureText, proposalTitle } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import ApproveDialog from "./ApproveDialog";
 import EvidenceDrawer from "./EvidenceDrawer";
@@ -65,6 +65,13 @@ export interface ProposalCardProps {
    * `result` is how it ended (or that it is held, or still running).
    */
   onDecided: (id: string, decision: ProposalDecision, result?: ApproveResult) => void;
+  /**
+   * An approval went out (`true`), or the server refused it and the card is back where it was
+   * (`false`). Between the two the proposal is no longer open, so a refresh of the caller's list
+   * drops it: the caller keeps the card rendered from its own copy until `onDecided` says how it
+   * ended, or this says it never started.
+   */
+  onApproving?: (id: string, active: boolean) => void;
 }
 
 const SNOOZE_DAYS = 7;
@@ -89,6 +96,7 @@ export default function ProposalCard({
   canSuspend,
   pollMs = 2000,
   onDecided,
+  onApproving,
 }: ProposalCardProps) {
   const titleId = useId();
   const [busy, setBusy] = useState(false);
@@ -99,10 +107,13 @@ export default function ProposalCard({
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [approving, setApproving] = useState<Approving>("idle");
   const mounted = useRef(true);
+  // The poll for Google's answer, ended when the card goes so it stops asking.
+  const poll = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      poll.current?.abort();
     };
   }, []);
 
@@ -138,6 +149,7 @@ export default function ProposalCard({
   async function sendApproval() {
     setApproving("sending");
     setFailure(null);
+    onApproving?.(p.id, true);
     const result = await fetchJson<ApprovalDto>(`/api/v1/agent/proposals/${encodeURIComponent(p.id)}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -146,6 +158,7 @@ export default function ProposalCard({
     if (!mounted.current) return;
     if (result.kind !== "ok" || !result.value) {
       setApproving("idle");
+      onApproving?.(p.id, false);
       if (result.kind === "notFound") {
         setFailure({ code: "NOT_FOUND", text: "This proposal is no longer open." });
         return;
@@ -158,7 +171,8 @@ export default function ProposalCard({
     let ended = approved;
     if (!settled(approved)) {
       setApproving("polling");
-      const polled = await pollProposal(p.id, { intervalMs: pollMs, timeoutMs: POLL_TIMEOUT_MS });
+      poll.current = new AbortController();
+      const polled = await pollProposal(p.id, { intervalMs: pollMs, timeoutMs: POLL_TIMEOUT_MS, signal: poll.current.signal });
       if (!mounted.current) return;
       if (polled) ended = polled;
     }
@@ -174,7 +188,7 @@ export default function ProposalCard({
 
   const approve = !actionsEnabled ? (
     // A disabled button fires no pointer events, so the tooltip sits on a focusable wrapper.
-    <Tooltip title={APPROVALS_LATER} describeChild>
+    <Tooltip title={ACTIONS_OFF} describeChild>
       <span tabIndex={0} aria-label="Approve">
         <Button variant="contained" size="small" disabled>
           Approve

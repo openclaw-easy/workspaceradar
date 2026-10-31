@@ -43,11 +43,23 @@ describe("RecentActions", () => {
     expect(within(items[0]).getByText("Done")).toBeVisible();
     expect(within(items[0]).getByText("30 Oct, 09:00 UTC")).toBeVisible();
     // An undo carries no figure: nothing is shown for it, never a zero.
-    expect(within(items[1]).getByText("Re-assigned the Business Standard licence (undo)")).toBeVisible();
+    // It failed, so it is named, never told in the past tense (Rule 8).
+    expect(within(items[1]).getByText("Re-assignment of the Business Standard licence (undo)")).toBeVisible();
+    expect(within(items[1]).queryByText(/Re-assigned/)).toBeNull();
     expect(within(items[1]).getByText("Failed")).toBeVisible();
     expect(within(items[1]).getByText("Google refused: permission denied. Nothing changed.")).toBeVisible();
     expect(within(items[1]).queryByRole("button", { name: /Undo/ })).toBeNull();
     expect(items[1]).not.toHaveTextContent(/0\.00/);
+  });
+
+  it("never shows a release settled only because the account is gone as done", () => {
+    renderRecent([actionDto({ outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE", undoable: false })]);
+    const item = screen.getByRole("listitem");
+    expect(within(item).getByText("Release of the Business Standard licence")).toBeVisible();
+    const chip = within(item).getByText("Account gone");
+    expect(chip.closest(".MuiChip-root")).not.toHaveClass("MuiChip-colorSuccess");
+    expect(within(item).queryByText("Done")).toBeNull();
+    expect(within(item).getByText(/whether this change landed cannot be told/)).toBeVisible();
   });
 
   it("links to every action", () => {
@@ -133,8 +145,7 @@ describe("RecentActions", () => {
   it.each([
     [409, { reason: "NOT_UNDOABLE" }, "This can't be undone any more: the window has passed or the seat changed since."],
     [409, { reason: "ALREADY_PROPOSED" }, "An undo for this already exists. Look for it under Activity."],
-    [409, { reason: "ACTIONS_UNAVAILABLE" }, "Approvals arrive in the next release"],
-    [402, { reason: "PAID_FEATURE" }, "Part of WorkspaceRadar Paid."],
+    [409, { reason: "ACTIONS_UNAVAILABLE" }, "Approved actions are switched off right now. Nothing was changed."],
     [500, {}, "That didn't save. Try again in a minute."],
   ])("says why a refused undo (%i) did nothing", async (status, body, text) => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(status, body));

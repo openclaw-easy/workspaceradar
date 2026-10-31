@@ -29,7 +29,7 @@ export type ApproveResult = {
 
 const HOLD: Record<HoldReason, string> = {
   SCOPE_REQUIRED: "Waiting for Google's permission to suspend users.",
-  RATE_LIMITED: "Waiting: I make at most 50 changes a day in one domain. This one goes next.",
+  RATE_LIMITED: "Waiting: I make at most 50 changes a day in one domain, so this one waits its turn.",
   SCAN_STALE: "Waiting for a fresh scan: the last one is more than 8 days old. Run a scan and I'll carry on.",
   UNKNOWN_OUTCOME: "Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.",
 };
@@ -39,7 +39,16 @@ export function holdText(h: HoldReason): string {
   return HOLD[h];
 }
 
-const DIDNT_ANSWER = "Google didn't answer. The next scan will tell whether it happened.";
+/** An unknown outcome: no answer, a 5xx, or a run that died. Google may have answered, so never "didn't answer". */
+const DIDNT_CONFIRM = "Google didn't confirm it. The next scan will tell whether it happened.";
+
+/**
+ * A FAILED proposal cannot be approved again: it frees its key, and the agent proposes the same
+ * change after a scan while the finding behind it is still open.
+ */
+const AGAIN = "if it still applies, I'll propose it again after the next scan.";
+
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The code of an `HTTP_<n>` reason, or null. */
 function httpCode(reason: string | null): string | null {
@@ -48,7 +57,7 @@ function httpCode(reason: string | null): string | null {
 }
 
 /** The grant is gone (revoked, or expired): only the admin can fix it, and waiting will not. */
-const RECONNECT = "Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.";
+const RECONNECT = `Google no longer accepts the app's connection. Reconnect Google Workspace; ${AGAIN}`;
 
 function credentialRejected(reason: string | null): boolean {
   return reason === "CREDENTIAL_REJECTED" || reason === "PRECHECK_CREDENTIAL_REJECTED";
@@ -57,9 +66,8 @@ function credentialRejected(reason: string | null): boolean {
 function failedDetail(reason: string | null): string {
   if (credentialRejected(reason)) return RECONNECT;
   // Settled by a scan (ruling 24): the write was unconfirmed and the scan showed it had not happened. Any kind, so no "licence".
-  if (reason === "UNKNOWN_OUTCOME_UNSETTLED") return "Google didn't answer at the time, and the next scan showed it had not happened. Approve again if you still want it.";
+  if (reason === "UNKNOWN_OUTCOME_UNSETTLED") return `Google didn't confirm it at the time, and the next scan showed it had not happened. ${capitalise(AGAIN)}`;
   if (reason === "UNREACHABLE") return "Google could not be reached. Nothing changed.";
-  if (reason === "PRODUCT_UNKNOWN") return "I could not tell which Google product the licence belongs to.";
   if (reason !== null && reason.startsWith("PRECHECK_")) return "I could not check the current state first, so I did nothing.";
   const code = httpCode(reason);
   if (code === "403") return "Google refused: permission denied. Nothing changed.";
@@ -68,22 +76,30 @@ function failedDetail(reason: string | null): string {
   return "Something went wrong. Nothing changed.";
 }
 
+/** Every reason the executor skips with (`ActionExecutor`: the in-lock skips and the precondition read), as a clause. */
+const SKIPPED_WHEN_LOOKED: Record<string, string> = {
+  LICENCE_NOT_ASSIGNED: "the licence was no longer assigned when I looked",
+  LICENCE_ALREADY_ASSIGNED: "the licence was already assigned when I looked",
+  ALREADY_SUSPENDED: "the account was already suspended when I looked",
+  NOT_SUSPENDED: "the account was not suspended when I looked",
+  USER_GONE: "the account no longer exists",
+  SEAT_GONE: "the account no longer exists",
+  FINDING_RESOLVED: "the situation had already changed",
+  PRODUCT_UNKNOWN: "I could not tell which Google product the licence belongs to",
+};
+
+function skippedClause(reason: string | null): string | null {
+  return reason !== null && Object.hasOwn(SKIPPED_WHEN_LOOKED, reason) ? SKIPPED_WHEN_LOOKED[reason] : null;
+}
+
 function skippedDetail(reason: string | null): string {
-  switch (reason) {
-    case "LICENCE_NOT_ASSIGNED":
-      return "The licence was no longer assigned.";
-    case "LICENCE_ALREADY_ASSIGNED":
-      return "The licence was already assigned.";
-    case "ALREADY_SUSPENDED":
-      return "The account was already suspended.";
-    case "NOT_SUSPENDED":
-      return "The account was not suspended.";
-    case "USER_GONE":
-    case "SEAT_GONE":
-      return "The account no longer exists.";
-    default:
-      return "The situation had already changed by the time it ran.";
-  }
+  const clause = skippedClause(reason);
+  return clause === null ? "The situation had already changed by the time it ran." : `${capitalise(clause)}.`;
+}
+
+/** A DONE row settled because the seat is gone from the domain (ruling 26): whether the change landed cannot be told. */
+function seatGone(a: Pick<ActionDto, "outcome" | "reason">): boolean {
+  return a.outcome === "DONE" && a.reason === "SETTLED_BY_SCAN_SEAT_GONE";
 }
 
 /**
@@ -93,7 +109,7 @@ function skippedDetail(reason: string | null): string {
 function doneDetail(reason: string | null): string | null {
   switch (reason) {
     case "SETTLED_BY_SCAN":
-      return "Google didn't answer at the time; the next scan showed the change landed.";
+      return "Google didn't confirm it at the time; the next scan showed the change landed.";
     case "SETTLED_BY_SCAN_SEAT_GONE":
       return "The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.";
     default:
@@ -109,30 +125,37 @@ export function actionOutcomeText(a: Pick<ActionDto, "outcome" | "reason">): {
 } {
   switch (a.outcome) {
     case "DONE":
+      // Settled only because the account is gone: not a confirmed change, so neither "Done" nor green.
+      if (seatGone(a)) return { label: "Account gone", tone: "default", detail: doneDetail(a.reason) };
       return { label: "Done", tone: "success", detail: doneDetail(a.reason) };
     case "FAILED":
       return { label: "Failed", tone: "error", detail: failedDetail(a.reason) };
     case "SKIPPED_CHANGED":
       return { label: "Skipped", tone: "default", detail: skippedDetail(a.reason) };
     case "UNKNOWN_OUTCOME":
-      return { label: "Unconfirmed", tone: "warning", detail: DIDNT_ANSWER };
+      return { label: "Unconfirmed", tone: "warning", detail: DIDNT_CONFIRM };
     case "RUNNING":
       return { label: "Working", tone: "default", detail: null };
   }
 }
 
-/** What an action did, past tense; an undo says so. */
-export function actionTitle(a: Pick<ActionDto, "kind" | "skuName">): string {
+/**
+ * What an action is about; an undo says so. In the past tense only when the change is known to
+ * have landed (Rule 8): a failed, skipped, unconfirmed or running action, or one settled only
+ * because the account is gone, is named, never described as done.
+ */
+export function actionTitle(a: Pick<ActionDto, "kind" | "skuName" | "outcome" | "reason">): string {
   const licence = a.skuName ? `the ${a.skuName} licence` : "the licence";
+  const landed = a.outcome === "DONE" && !seatGone(a);
   switch (a.kind) {
     case "RELEASE_LICENCE":
-      return `Released ${licence}`;
+      return landed ? `Released ${licence}` : `Release of ${licence}`;
     case "SUSPEND_USER":
-      return "Suspended the account";
+      return landed ? "Suspended the account" : "Suspension of the account";
     case "REASSIGN_LICENCE":
-      return `Re-assigned ${licence} (undo)`;
+      return landed ? `Re-assigned ${licence} (undo)` : `Re-assignment of ${licence} (undo)`;
     case "UNSUSPEND_USER":
-      return "Unsuspended the account (undo)";
+      return landed ? "Unsuspended the account (undo)" : "Unsuspension of the account (undo)";
     case "REVIEW":
       return "Review";
   }
@@ -153,31 +176,22 @@ function doneText(kind: ProposalKind): string {
   }
 }
 
-const SKIPPED_WHEN_LOOKED: Record<string, string> = {
-  LICENCE_NOT_ASSIGNED: "the licence was no longer assigned when I looked",
-  LICENCE_ALREADY_ASSIGNED: "the licence was already assigned when I looked",
-  ALREADY_SUSPENDED: "the account was already suspended when I looked",
-  NOT_SUSPENDED: "the account was not suspended when I looked",
-  USER_GONE: "the account no longer exists",
-  SEAT_GONE: "the account no longer exists",
-  FINDING_RESOLVED: "the situation had already changed",
-  PRODUCT_UNKNOWN: "I could not tell which Google product the licence belongs to",
-};
-
 /** What the admin reads under a card once they approved: the outcome in a sentence. */
 export function approveResultText(r: ApproveResult, kind: ProposalKind): string {
   if (r.holdReason !== null) return holdText(r.holdReason);
   switch (r.outcome) {
     case "DONE": {
       const settled = doneDetail(r.reason);
-      return settled === null ? doneText(kind) : `Done. ${settled}`;
+      if (settled === null) return doneText(kind);
+      // Seat gone: nothing says the change landed, so the sentence does not open with "Done".
+      return r.reason === "SETTLED_BY_SCAN_SEAT_GONE" ? settled : `Done. ${settled}`;
     }
     case "FAILED":
       return httpCode(r.reason) === "403"
-        ? "Google refused (403). Nothing changed. Check the app's permissions in your Admin console, then approve again."
+        ? `Google refused (403). Nothing changed. Check the app's permissions in your Admin console; ${AGAIN}`
         : `Failed. ${failedDetail(r.reason)}`;
     case "SKIPPED_CHANGED":
-      return `Skipped: ${(r.reason !== null && SKIPPED_WHEN_LOOKED[r.reason]) || "the seat changed first"}. Nothing changed.`;
+      return `Skipped: ${skippedClause(r.reason) ?? "the seat changed first"}. Nothing changed.`;
     case "UNKNOWN_OUTCOME":
       return holdText("UNKNOWN_OUTCOME");
     default:
@@ -212,7 +226,7 @@ export function proposalResult(p: ProposalDto): ApproveResult {
 /** How an approval's outcome is flagged: only a confirmed change is green. */
 export function approveSeverity(r: ApproveResult): "success" | "warning" | "error" | "info" {
   if (r.holdReason !== null || r.outcome === "UNKNOWN_OUTCOME") return "warning";
-  if (r.outcome === "DONE") return "success";
+  if (r.outcome === "DONE") return r.reason === "SETTLED_BY_SCAN_SEAT_GONE" ? "info" : "success";
   if (r.outcome === "FAILED" || r.state === "FAILED") return "error";
   return "info";
 }
@@ -257,7 +271,7 @@ export function approveEffectText(p: ProposalDto, planType: PlanType, renewalDat
     case "SUSPEND_USER":
       return [
         `Sign-in to ${who} is blocked. Nothing is deleted and the licence stays until you release it.`,
-        "You can undo this any time from Activity.",
+        "You can undo this from Activity while nothing else has changed the account.",
       ];
     case "REASSIGN_LICENCE":
       return [`${licence} is assigned to ${who} again.`];
@@ -272,23 +286,41 @@ export interface PollOptions {
   intervalMs: number;
   timeoutMs: number;
   fetch?: typeof fetch;
+  /** Aborted when whoever asked is gone (the card unmounted): the poll ends at once, with null. */
+  signal?: AbortSignal;
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Waits `ms`, or less when `signal` aborts first. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
 
 /**
  * Asks for the proposal until it has settled (see `settled`), for at most `timeoutMs`. Null when
- * time ran out, or when the proposal could not be read (gone, signed out, offline): the caller
- * then says the approval is recorded and the outcome will show under Activity.
+ * time ran out, when the proposal could not be read (gone, signed out, offline), or when
+ * `signal` aborted: the caller then says the approval is recorded and the outcome will show
+ * under Activity (or, aborted, says nothing, since it is gone).
  */
 export async function pollProposal(id: string, opts: PollOptions): Promise<ProposalDto | null> {
-  const doFetch = opts.fetch ?? ((input: RequestInfo | URL) => fetch(input));
+  const { signal } = opts;
+  const doFetch = opts.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const deadline = Date.now() + opts.timeoutMs;
-  while (Date.now() < deadline) {
-    await sleep(opts.intervalMs);
+  while (Date.now() < deadline && !signal?.aborted) {
+    await sleep(opts.intervalMs, signal);
+    if (signal?.aborted) return null;
     let proposal: ProposalDto;
     try {
-      const response = await doFetch(`/api/v1/agent/proposals/${encodeURIComponent(id)}`);
+      const url = `/api/v1/agent/proposals/${encodeURIComponent(id)}`;
+      const response = await (signal ? doFetch(url, { signal }) : doFetch(url));
       if (!response.ok) return null;
       proposal = (await response.json()) as ProposalDto;
     } catch {

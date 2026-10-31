@@ -293,7 +293,7 @@ describe("Activity", () => {
           [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),
           "/api/v1/agent/proposals/p1/decision": () =>
             jsonResponse(200, {
-              proposal: proposalDto({ state: "FAILED", latestAction: { id: "a1", outcome: "FAILED", reason: "HTTP_503", startedAt: "x", finishedAt: "y" } }),
+              proposal: proposalDto({ state: "FAILED", latestAction: { id: "a1", outcome: "FAILED", reason: "HTTP_404", startedAt: "x", finishedAt: "y" } }),
               grantUrl: null,
             }),
         }),
@@ -301,9 +301,61 @@ describe("Activity", () => {
       renderActivity("/activity?tab=proposals");
       await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
       await userEvent.click(await screen.findByRole("button", { name: "Release licence" }));
-      const text = await screen.findByText("Failed. Google refused (503). Nothing changed.");
+      const text = await screen.findByText("Failed. Google answered not found. Nothing changed.");
       expect(text.closest('[role="status"]')).toHaveClass("MuiAlert-colorError");
       expect(screen.queryByText("Approved.")).toBeNull();
+    });
+
+    it("carries the way to reconnect into what the tab says, since the card itself is gone", async () => {
+      serve(
+        withActions({
+          [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),
+          "/api/v1/agent/proposals/p1/decision": () =>
+            jsonResponse(200, {
+              proposal: proposalDto({ state: "FAILED", latestAction: { id: "a1", outcome: "FAILED", reason: "PRECHECK_CREDENTIAL_REJECTED", startedAt: "x", finishedAt: "y" } }),
+              grantUrl: null,
+            }),
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release licence" }));
+      const status = (await screen.findByText(/^Failed\. Google no longer accepts the app's connection\./)).closest('[role="status"]') as HTMLElement;
+      expect(within(status).getByRole("link", { name: "Reconnect Google Workspace" })).toHaveAttribute("href", "/oauth2/authorize");
+    });
+
+    it("keeps a card that is waiting for Google when the list is read again without it, and says how it ended", async () => {
+      let answerPoll: (r: Response) => void = () => {};
+      const poll = new Promise<Response>((resolve) => (answerPoll = resolve));
+      let list: unknown[] = [proposalDto({ id: "p1", primaryEmail: "a@example.com" }), proposalDto({ id: "p2", primaryEmail: "b@example.com" })];
+      serve(
+        withActions({
+          [proposalsFor("PROPOSED")]: () => jsonResponse(200, list),
+          "/api/v1/agent/proposals/p1/decision": () => jsonResponse(200, { proposal: proposalDto({ id: "p1", state: "APPROVED" }), grantUrl: null }),
+          "/api/v1/agent/proposals/p2/decision": () => {
+            list = [];
+            return new Response(null, { status: 204 });
+          },
+          "/api/v1/agent/proposals/p1": () => poll as unknown as Response,
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      const [cardA, cardB] = await screen.findAllByRole("article");
+      await userEvent.click(within(cardA).getByRole("button", { name: "Approve" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release licence" }));
+      expect(await within(cardA).findByRole("progressbar", { name: "Asking Google" })).toBeVisible();
+
+      await userEvent.click(within(cardB).getByRole("button", { name: "Snooze 7 days" }));
+      expect(await screen.findByText("Snoozed for 7 days.")).toBeVisible();
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === proposalsFor("PROPOSED"))).toHaveLength(2));
+      const left = screen.getAllByRole("article");
+      expect(left).toHaveLength(1);
+      expect(within(left[0]).getByText("a@example.com")).toBeVisible();
+
+      answerPoll(jsonResponse(200, proposalDto({ id: "p1", state: "EXECUTED", latestAction: { id: "a1", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } })));
+      const text = await screen.findByText("Done. The licence is released; Google confirmed it.");
+      expect(text.closest('[role="status"]')).toHaveClass("MuiAlert-colorSuccess");
+      await waitFor(() => expect(screen.queryAllByRole("article")).toHaveLength(0));
     });
 
     it("keeps a held proposal's card, with the reason and the button that fixes it", async () => {

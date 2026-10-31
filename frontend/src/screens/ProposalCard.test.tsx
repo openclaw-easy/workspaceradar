@@ -15,6 +15,7 @@ type CardProps = { actionsEnabled: boolean; locked: boolean; canSuspend: boolean
 
 function renderCard(over: Partial<ProposalDto> = {}, props: Partial<CardProps> = {}) {
   const onDecided = vi.fn();
+  const onApproving = vi.fn();
   const openPlan = vi.fn();
   const utils = render(
     <WithBilling billing={props.locked ? billingDto() : null} openPlan={openPlan}>
@@ -28,10 +29,11 @@ function renderCard(over: Partial<ProposalDto> = {}, props: Partial<CardProps> =
         canSuspend={props.canSuspend ?? false}
         pollMs={1}
         onDecided={onDecided}
+        onApproving={onApproving}
       />
     </WithBilling>,
   );
-  return { ...utils, onDecided, openPlan };
+  return { ...utils, onDecided, onApproving, openPlan };
 }
 
 function decisionCall() {
@@ -91,12 +93,12 @@ describe("ProposalCard", () => {
     expect(screen.queryByText(/a month/)).toBeNull();
   });
 
-  it("keeps Approve disabled, with the reason, until approvals ship", async () => {
+  it("keeps Approve disabled, with the reason, while approved actions are switched off", async () => {
     renderCard({}, { actionsEnabled: false });
     const approve = screen.getByRole("button", { name: "Approve" });
     expect(approve).toBeDisabled();
     await userEvent.hover(approve.parentElement!);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Approvals arrive in the next release");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Approved actions are switched off right now.");
   });
 
   it("offers Approve as part of the paid plan on a free domain", async () => {
@@ -153,7 +155,7 @@ describe("ProposalCard", () => {
     answerApproval({ proposal: proposalDto({ state: "FAILED", latestAction: action({ outcome: "FAILED", reason: "HTTP_403" }) }), grantUrl: null });
     const { onDecided } = renderCard({}, { actionsEnabled: true });
     await approveAndConfirm();
-    const alert = await screen.findByText("Google refused (403). Nothing changed. Check the app's permissions in your Admin console, then approve again.");
+    const alert = await screen.findByText("Google refused (403). Nothing changed. Check the app's permissions in your Admin console; if it still applies, I'll propose it again after the next scan.");
     expect(alert.closest('[role="alert"]')).toHaveClass("MuiAlert-colorError");
     expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", { state: "FAILED", holdReason: null, outcome: "FAILED", reason: "HTTP_403" });
   });
@@ -162,7 +164,7 @@ describe("ProposalCard", () => {
     answerApproval({ proposal: proposalDto({ state: "FAILED", latestAction: action({ outcome: "FAILED", reason: "PRECHECK_CREDENTIAL_REJECTED" }) }), grantUrl: null });
     renderCard({}, { actionsEnabled: true });
     await approveAndConfirm();
-    const text = await screen.findByText("Failed. Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.");
+    const text = await screen.findByText("Failed. Google no longer accepts the app's connection. Reconnect Google Workspace; if it still applies, I'll propose it again after the next scan.");
     expect(text.closest('[role="alert"]')).toHaveClass("MuiAlert-colorError");
     expect(screen.getByRole("link", { name: "Reconnect Google Workspace" })).toHaveAttribute("href", "/oauth2/authorize");
   });
@@ -204,7 +206,7 @@ describe("ProposalCard", () => {
     answerApproval({ proposal: proposalDto({ state: "APPROVED", holdReason: "RATE_LIMITED" }), grantUrl: null });
     renderCard({}, { actionsEnabled: true });
     await approveAndConfirm();
-    expect(await screen.findByText("Waiting: I make at most 50 changes a day in one domain. This one goes next.")).toBeVisible();
+    expect(await screen.findByText("Waiting: I make at most 50 changes a day in one domain, so this one waits its turn.")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Allow in Google" })).toBeNull();
   });
 
@@ -282,11 +284,52 @@ describe("ProposalCard", () => {
     expect(screen.getByRole("checkbox", { name: "Stop proposing anything for this seat" })).toBeInTheDocument();
   });
 
+  it("tells the caller an approval is under way, and that it never started when the server refused it", async () => {
+    answerApproval({ proposal: proposalDto({ state: "EXECUTED", latestAction: action() }), grantUrl: null });
+    const sent = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    await screen.findByText(/Google confirmed it/);
+    expect(sent.onApproving).toHaveBeenCalledTimes(1);
+    expect(sent.onApproving).toHaveBeenCalledWith("p1", true);
+    sent.unmount();
+
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "ALREADY_DECIDED" }));
+    const refused = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Already decided.")).toBeVisible();
+    expect(refused.onApproving.mock.calls).toEqual([
+      ["p1", true],
+      ["p1", false],
+    ]);
+  });
+
+  it("stops asking Google's answer once the card is gone", async () => {
+    vi.mocked(fetch).mockImplementation((input) =>
+      Promise.resolve(
+        String(input).endsWith("/decision")
+          ? jsonResponse(200, { proposal: proposalDto({ state: "APPROVED" }), grantUrl: null })
+          : jsonResponse(200, proposalDto({ state: "APPROVED" })),
+      ),
+    );
+    const { unmount, onDecided } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    const polls = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === "/api/v1/agent/proposals/p1").length;
+    await waitFor(() => expect(polls()).toBeGreaterThan(0));
+    unmount();
+    const atUnmount = polls();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(polls()).toBeLessThanOrEqual(atUnmount + 1);
+    const settledCount = polls();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(polls()).toBe(settledCount);
+    expect(onDecided).not.toHaveBeenCalled();
+  });
+
   it("shows the reason Approve is off to a keyboard user", async () => {
     renderCard({}, { actionsEnabled: false });
     await userEvent.tab();
     expect(document.activeElement).toHaveAttribute("aria-label", "Approve");
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Approvals arrive in the next release");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Approved actions are switched off right now.");
   });
 
   it("cancels a decline without posting", async () => {

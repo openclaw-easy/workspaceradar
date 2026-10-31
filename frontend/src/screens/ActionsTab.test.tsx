@@ -41,6 +41,9 @@ describe("ActionsTab", () => {
     expect(within(rows[0]).getByText("Done")).toBeVisible();
     expect(within(rows[0]).getByText("admin@example.com")).toBeVisible();
     expect(within(rows[0]).getByText("30 Oct, 09:00 UTC")).toBeVisible();
+    // A failed release is named, never told as "Released" (Rule 8), in the row and in its Details label.
+    expect(within(rows[1]).getByText("Release of the Business Standard licence")).toBeVisible();
+    expect(within(rows[1]).getByRole("button", { name: "Details: Release of the Business Standard licence, sam@example.com" })).toBeVisible();
     expect(within(rows[1]).getByText("Failed")).toBeVisible();
     expect(within(rows[1]).getByText("Google refused: permission denied. Nothing changed.")).toBeVisible();
     expect(within(rows[1]).getByText("boss@example.com")).toBeVisible();
@@ -76,6 +79,31 @@ describe("ActionsTab", () => {
     expect(await screen.findByText("Released the Business Plus licence")).toBeVisible();
     expect(screen.getAllByRole("row")).toHaveLength(52);
     expect(screen.queryByRole("button", { name: "Show older actions" })).toBeNull();
+  });
+
+  it("says when older actions did not load, and asks for the same page again rather than skipping it", async () => {
+    const page = Array.from({ length: 50 }, (_, i) => actionDto({ id: `n${i}`, proposalId: `p${i}`, undoable: false }));
+    let older = () => new Response(null, { status: 500 });
+    serve({
+      [LIST]: () => jsonResponse(200, page),
+      "/api/v1/agent/actions?page=1&size=50": () => older(),
+      "/api/v1/agent/actions?page=2&size=50": () => jsonResponse(200, [actionDto({ id: "skipped", skuName: "Enterprise", undoable: false })]),
+    });
+    renderTab();
+    await userEvent.click(await screen.findByRole("button", { name: "Show older actions" }));
+    expect(await screen.findByText("Older actions didn't load. Try again.")).toBeVisible();
+    expect(screen.getAllByRole("row")).toHaveLength(51);
+    const more = screen.getByRole("button", { name: "Show older actions" });
+    await waitFor(() => expect(more).toBeEnabled());
+
+    older = () => jsonResponse(200, [actionDto({ id: "old", skuName: "Business Plus", undoable: false })]);
+    await userEvent.click(more);
+    expect(await screen.findByText("Released the Business Plus licence")).toBeVisible();
+    expect(screen.queryByText("Older actions didn't load. Try again.")).toBeNull();
+    expect(screen.getAllByRole("row")).toHaveLength(52);
+    const asked = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
+    expect(asked.filter((u) => u.includes("page=1&"))).toHaveLength(2);
+    expect(asked.some((u) => u.includes("page=2&"))).toBe(false);
   });
 
   describe("Details", () => {

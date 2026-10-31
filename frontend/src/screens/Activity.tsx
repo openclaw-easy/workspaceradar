@@ -47,7 +47,7 @@ import { fetchJson } from "../api/client";
 import type { AgentSettingsDto, MessageDto, PlanType, ProposalDecision, ProposalDto, ProposalState, ScanStatus, SessionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
-import { type ApproveResult, approveResultText, approveSeverity } from "../lib/actions";
+import { type ApproveResult, approveResultLink, approveResultText, approveSeverity } from "../lib/actions";
 import { DECIDED_TEXT, messageStatus, proposalStateText, proposalTitle, routineLabel } from "../lib/agent";
 import { isLocked } from "../lib/billing";
 import ActionsTab from "./ActionsTab";
@@ -347,10 +347,16 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
   const locked = isLocked(billing);
   const [load, setLoad] = useState<ProposalsLoad>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [last, setLast] = useState<{ text: string; severity: "success" | "warning" | "error" | "info" } | null>(null);
-  // Approved proposals that are held (the permission, the rate limit, a stale scan) keep their
-  // card, which says why and carries the button that fixes it; the list no longer holds them.
-  const [held, setHeld] = useState<ProposalDto[]>([]);
+  const [last, setLast] = useState<{
+    text: string;
+    severity: "success" | "warning" | "error" | "info";
+    link?: { href: string; label: string } | null;
+  } | null>(null);
+  // Cards the open list no longer holds but that still have something to say, from a copy of
+  // their proposal: one being approved (no longer open, so a reload drops it, while it waits for
+  // Google), and one held (the permission, the rate limit, a stale scan), whose card says why and
+  // carries the button that fixes it.
+  const [kept, setKept] = useState<ProposalDto[]>([]);
   // Answered proposals whose card has done its job, until the list is read again without them.
   const [answered, setAnswered] = useState<string[]>([]);
 
@@ -395,22 +401,25 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
     );
   }
 
-  const onDecided = (id: string, decision: ProposalDecision, result?: ApproveResult) => {
+  const keep = (p: ProposalDto) => setKept((k) => (k.some((x) => x.id === p.id) ? k : [...k, p]));
+  const release = (id: string) => setKept((k) => k.filter((x) => x.id !== id));
+  const onDecided = (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => {
     setAttempt((n) => n + 1);
-    const p = load.open.find((x) => x.id === id);
     if (decision === "APPROVE" && result && result.holdReason !== null) {
-      if (p) setHeld((h) => (h.some((x) => x.id === id) ? h : [...h, p]));
+      keep(p);
       return;
     }
-    setAnswered((ids) => [...ids, id]);
+    release(p.id);
+    setAnswered((ids) => [...ids, p.id]);
+    // A result that is not a hold never needs the grant link (that is a hold), so only "Reconnect" can come of it.
     setLast(
-      decision === "APPROVE" && result && p
-        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result) }
+      decision === "APPROVE" && result
+        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result), link: approveResultLink(result, null) }
         : { text: DECIDED_TEXT[decision], severity: "success" },
     );
   };
 
-  const waiting = [...load.open, ...held.filter((h) => !load.open.some((p) => p.id === h.id))].filter((p) => !answered.includes(p.id));
+  const waiting = [...load.open, ...kept.filter((k) => !load.open.some((p) => p.id === k.id))].filter((p) => !answered.includes(p.id));
 
   if (waiting.length === 0 && load.decided.length === 0 && last === null) {
     return (
@@ -430,7 +439,19 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
           Nothing changes in your domain until you approve it. Snoozed proposals come back here when the snooze ends.
         </Typography>
         {last && (
-          <Alert severity={last.severity} variant="outlined" role="status" sx={{ mb: 1.5 }}>
+          <Alert
+            severity={last.severity}
+            variant="outlined"
+            role="status"
+            sx={{ mb: 1.5 }}
+            action={
+              last.link ? (
+                <Button color="inherit" size="small" href={last.link.href}>
+                  {last.link.label}
+                </Button>
+              ) : undefined
+            }
+          >
             {last.text}
           </Alert>
         )}
@@ -450,7 +471,8 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
                 renewalDate={renewalDate}
                 canSuspend={load.canSuspend}
                 pollMs={pollMs}
-                onDecided={onDecided}
+                onDecided={(_id, decision, result) => onDecided(p, decision, result)}
+                onApproving={(_id, active) => (active ? keep(p) : release(p.id))}
               />
             ))}
           </Stack>

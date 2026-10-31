@@ -143,7 +143,7 @@ describe("decisionErrorText", () => {
   it("says each refusal in plain words", () => {
     expect(decisionErrorText("ALREADY_DECIDED")).toBe("Already decided.");
     expect(decisionErrorText("EXPIRED")).toBe("This proposal expired; it will come back if the situation persists.");
-    expect(decisionErrorText("ACTIONS_UNAVAILABLE")).toBe("Approvals arrive in the next release");
+    expect(decisionErrorText("ACTIONS_UNAVAILABLE")).toBe("Approved actions are switched off right now. Nothing was changed.");
     expect(decisionErrorText("REASON_TOO_LONG")).toBe("Keep the reason under 200 characters.");
     expect(decisionErrorText("PAID_FEATURE")).toBe("Part of WorkspaceRadar Paid.");
     expect(decisionErrorText("NOT_UNDOABLE")).toBe("This can't be undone any more: the window has passed or the seat changed since.");

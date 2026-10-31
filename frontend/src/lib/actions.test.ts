@@ -21,7 +21,7 @@ describe("approve results", () => {
   it("says what happened in plain words, per kind", () => {
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "RELEASE_LICENCE")).toBe("Done. The licence is released; Google confirmed it.");
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "SUSPEND_USER")).toBe("Done. The account is suspended; Google confirmed it.");
-    expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "HTTP_403" }, "RELEASE_LICENCE")).toBe("Google refused (403). Nothing changed. Check the app's permissions in your Admin console, then approve again.");
+    expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "HTTP_403" }, "RELEASE_LICENCE")).toBe("Google refused (403). Nothing changed. Check the app's permissions in your Admin console; if it still applies, I'll propose it again after the next scan.");
     expect(approveResultText({ state: "SKIPPED_CHANGED", holdReason: null, outcome: "SKIPPED_CHANGED", reason: "LICENCE_NOT_ASSIGNED" }, "RELEASE_LICENCE")).toBe("Skipped: the licence was no longer assigned when I looked. Nothing changed.");
     expect(approveResultText({ state: "APPROVED", holdReason: "UNKNOWN_OUTCOME", outcome: "UNKNOWN_OUTCOME", reason: "HTTP_503" }, "RELEASE_LICENCE")).toBe("Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.");
     expect(approveResultText({ state: "APPROVED", holdReason: "SCOPE_REQUIRED", outcome: null, reason: null }, "SUSPEND_USER")).toBe(holdText("SCOPE_REQUIRED"));
@@ -32,7 +32,7 @@ describe("approve results", () => {
     expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "UNREACHABLE" }, "SUSPEND_USER")).toBe("Failed. Google could not be reached. Nothing changed.");
     for (const reason of ["CREDENTIAL_REJECTED", "PRECHECK_CREDENTIAL_REJECTED"]) {
       expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason }, "RELEASE_LICENCE")).toBe(
-        "Failed. Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.",
+        "Failed. Google no longer accepts the app's connection. Reconnect Google Workspace; if it still applies, I'll propose it again after the next scan.",
       );
     }
     expect(approveResultText({ state: "FAILED", holdReason: null, outcome: null, reason: null }, "SUSPEND_USER")).toBe("Failed. Something went wrong. Nothing changed.");
@@ -43,18 +43,21 @@ describe("approve results", () => {
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "REVIEW")).toBe("Done.");
     // Settled by a scan, not confirmed by Google: never "Google confirmed it".
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: "SETTLED_BY_SCAN" }, "RELEASE_LICENCE")).toBe(
-      "Done. Google didn't answer at the time; the next scan showed the change landed.",
+      "Done. Google didn't confirm it at the time; the next scan showed the change landed.",
     );
-    expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE" }, "SUSPEND_USER")).toBe(
-      "Done. The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.",
+    // Seat gone: nothing says the change landed, so no "Done" and no green.
+    const seatGone = { state: "EXECUTED", holdReason: null, outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE" } as const;
+    expect(approveResultText(seatGone, "SUSPEND_USER")).toBe(
+      "The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.",
     );
+    expect(approveSeverity(seatGone)).toBe("info");
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" }, "RELEASE_LICENCE")).toBe(holdText("UNKNOWN_OUTCOME"));
     expect(approveResultText({ state: "DECLINED", holdReason: null, outcome: null, reason: null }, "RELEASE_LICENCE")).toBe("Declined.");
   });
 
   it("explains every hold", () => {
     expect(holdText("SCOPE_REQUIRED")).toBe("Waiting for Google's permission to suspend users.");
-    expect(holdText("RATE_LIMITED")).toBe("Waiting: I make at most 50 changes a day in one domain. This one goes next.");
+    expect(holdText("RATE_LIMITED")).toBe("Waiting: I make at most 50 changes a day in one domain, so this one waits its turn.");
     expect(holdText("SCAN_STALE")).toBe("Waiting for a fresh scan: the last one is more than 8 days old. Run a scan and I'll carry on.");
     expect(holdText("UNKNOWN_OUTCOME")).toBe("Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.");
   });
@@ -64,16 +67,16 @@ describe("approve results", () => {
     expect(actionOutcomeText({ outcome: "DONE", reason: "SETTLED_BY_SCAN" })).toEqual({
       label: "Done",
       tone: "success",
-      detail: "Google didn't answer at the time; the next scan showed the change landed.",
+      detail: "Google didn't confirm it at the time; the next scan showed the change landed.",
     });
     expect(actionOutcomeText({ outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE" })).toEqual({
-      label: "Done",
-      tone: "success",
+      label: "Account gone",
+      tone: "default",
       detail: "The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.",
     });
     expect(actionOutcomeText({ outcome: "FAILED", reason: "UNREACHABLE" })).toEqual({ label: "Failed", tone: "error", detail: "Google could not be reached. Nothing changed." });
-    expect(actionOutcomeText({ outcome: "SKIPPED_CHANGED", reason: "ALREADY_SUSPENDED" })).toEqual({ label: "Skipped", tone: "default", detail: "The account was already suspended." });
-    expect(actionOutcomeText({ outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" })).toEqual({ label: "Unconfirmed", tone: "warning", detail: "Google didn't answer. The next scan will tell whether it happened." });
+    expect(actionOutcomeText({ outcome: "SKIPPED_CHANGED", reason: "ALREADY_SUSPENDED" })).toEqual({ label: "Skipped", tone: "default", detail: "The account was already suspended when I looked." });
+    expect(actionOutcomeText({ outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" })).toEqual({ label: "Unconfirmed", tone: "warning", detail: "Google didn't confirm it. The next scan will tell whether it happened." });
     expect(actionOutcomeText({ outcome: "RUNNING", reason: null })).toEqual({ label: "Working", tone: "default", detail: null });
   });
 
@@ -97,38 +100,58 @@ describe("approve results", () => {
     expect(detail("FAILED", "HTTP_403")).toBe("Google refused: permission denied. Nothing changed.");
     expect(detail("FAILED", "HTTP_404")).toBe("Google answered not found. Nothing changed.");
     expect(detail("FAILED", "HTTP_429")).toBe("Google refused (429). Nothing changed.");
-    expect(detail("FAILED", "HTTP_503")).toBe("Google refused (503). Nothing changed.");
     expect(detail("FAILED", "PRECHECK_HTTP_500")).toBe("I could not check the current state first, so I did nothing.");
     expect(detail("FAILED", "PRECHECK_NOT_SENT")).toBe("I could not check the current state first, so I did nothing.");
-    expect(detail("FAILED", "CREDENTIAL_REJECTED")).toBe("Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.");
-    expect(detail("FAILED", "PRECHECK_CREDENTIAL_REJECTED")).toBe("Google no longer accepts the app's connection. Reconnect Google Workspace, then approve again.");
-    expect(detail("FAILED", "PRODUCT_UNKNOWN")).toBe("I could not tell which Google product the licence belongs to.");
+    expect(detail("FAILED", "CREDENTIAL_REJECTED")).toBe("Google no longer accepts the app's connection. Reconnect Google Workspace; if it still applies, I'll propose it again after the next scan.");
+    expect(detail("FAILED", "PRECHECK_CREDENTIAL_REJECTED")).toBe("Google no longer accepts the app's connection. Reconnect Google Workspace; if it still applies, I'll propose it again after the next scan.");
     expect(detail("FAILED", null)).toBe("Something went wrong. Nothing changed.");
-    expect(detail("SKIPPED_CHANGED", "LICENCE_NOT_ASSIGNED")).toBe("The licence was no longer assigned.");
-    expect(detail("SKIPPED_CHANGED", "LICENCE_ALREADY_ASSIGNED")).toBe("The licence was already assigned.");
-    expect(detail("SKIPPED_CHANGED", "NOT_SUSPENDED")).toBe("The account was not suspended.");
+    expect(detail("SKIPPED_CHANGED", "LICENCE_NOT_ASSIGNED")).toBe("The licence was no longer assigned when I looked.");
+    expect(detail("SKIPPED_CHANGED", "LICENCE_ALREADY_ASSIGNED")).toBe("The licence was already assigned when I looked.");
+    expect(detail("SKIPPED_CHANGED", "NOT_SUSPENDED")).toBe("The account was not suspended when I looked.");
     expect(detail("SKIPPED_CHANGED", "USER_GONE")).toBe("The account no longer exists.");
     expect(detail("SKIPPED_CHANGED", "SEAT_GONE")).toBe("The account no longer exists.");
-    expect(detail("SKIPPED_CHANGED", "FINDING_RESOLVED")).toBe("The situation had already changed by the time it ran.");
+    // The two in-lock skips that are not about the seat changing say what they are (ActionExecutor.claim).
+    expect(detail("SKIPPED_CHANGED", "FINDING_RESOLVED")).toBe("The situation had already changed.");
+    expect(detail("SKIPPED_CHANGED", "PRODUCT_UNKNOWN")).toBe("I could not tell which Google product the licence belongs to.");
+    expect(approveResultText({ state: "SKIPPED_CHANGED", holdReason: null, outcome: "SKIPPED_CHANGED", reason: "PRODUCT_UNKNOWN" }, "RELEASE_LICENCE")).toBe(
+      "Skipped: I could not tell which Google product the licence belongs to. Nothing changed.",
+    );
     expect(detail("SKIPPED_CHANGED", null)).toBe("The situation had already changed by the time it ran.");
-    expect(detail("UNKNOWN_OUTCOME", "CLAIM_TIMED_OUT")).toBe("Google didn't answer. The next scan will tell whether it happened.");
-    expect(detail("UNKNOWN_OUTCOME", "HTTP_503")).toBe("Google didn't answer. The next scan will tell whether it happened.");
+    expect(detail("SKIPPED_CHANGED", "constructor")).toBe("The situation had already changed by the time it ran.");
+    // A 5xx or a run that died is an unknown outcome: Google may have answered, it did not confirm.
+    expect(detail("UNKNOWN_OUTCOME", "CLAIM_TIMED_OUT")).toBe("Google didn't confirm it. The next scan will tell whether it happened.");
+    expect(detail("UNKNOWN_OUTCOME", "HTTP_503")).toBe("Google didn't confirm it. The next scan will tell whether it happened.");
     expect(detail("FAILED", "UNKNOWN_OUTCOME_UNSETTLED")).toBe(
-      "Google didn't answer at the time, and the next scan showed it had not happened. Approve again if you still want it.",
+      "Google didn't confirm it at the time, and the next scan showed it had not happened. If it still applies, I'll propose it again after the next scan.",
     );
     expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "UNKNOWN_OUTCOME_UNSETTLED" }, "SUSPEND_USER")).toBe(
-      "Failed. Google didn't answer at the time, and the next scan showed it had not happened. Approve again if you still want it.",
+      "Failed. Google didn't confirm it at the time, and the next scan showed it had not happened. If it still applies, I'll propose it again after the next scan.",
     );
   });
 
   it("titles an action and settles a proposal", () => {
-    expect(actionTitle({ kind: "RELEASE_LICENCE", skuName: "Business Standard" })).toBe("Released the Business Standard licence");
-    expect(actionTitle({ kind: "RELEASE_LICENCE", skuName: null })).toBe("Released the licence");
-    expect(actionTitle({ kind: "SUSPEND_USER", skuName: null })).toBe("Suspended the account");
-    expect(actionTitle({ kind: "REASSIGN_LICENCE", skuName: "Business Standard" })).toBe("Re-assigned the Business Standard licence (undo)");
-    expect(actionTitle({ kind: "REASSIGN_LICENCE", skuName: null })).toBe("Re-assigned the licence (undo)");
-    expect(actionTitle({ kind: "UNSUSPEND_USER", skuName: null })).toBe("Unsuspended the account (undo)");
-    expect(actionTitle({ kind: "REVIEW", skuName: null })).toBe("Review");
+    const done = { outcome: "DONE", reason: null } as const;
+    expect(actionTitle({ kind: "RELEASE_LICENCE", skuName: "Business Standard", ...done })).toBe("Released the Business Standard licence");
+    expect(actionTitle({ kind: "RELEASE_LICENCE", skuName: null, ...done })).toBe("Released the licence");
+    expect(actionTitle({ kind: "SUSPEND_USER", skuName: null, ...done })).toBe("Suspended the account");
+    expect(actionTitle({ kind: "REASSIGN_LICENCE", skuName: "Business Standard", ...done })).toBe("Re-assigned the Business Standard licence (undo)");
+    expect(actionTitle({ kind: "REASSIGN_LICENCE", skuName: null, ...done })).toBe("Re-assigned the licence (undo)");
+    expect(actionTitle({ kind: "UNSUSPEND_USER", skuName: null, ...done })).toBe("Unsuspended the account (undo)");
+    expect(actionTitle({ kind: "REVIEW", skuName: null, ...done })).toBe("Review");
+    expect(actionTitle({ kind: "RELEASE_LICENCE", skuName: "Business Standard", outcome: "DONE", reason: "SETTLED_BY_SCAN" })).toBe("Released the Business Standard licence");
+  });
+
+  it("never titles an action that did not land in the past tense (Rule 8)", () => {
+    for (const [outcome, reason] of [["FAILED", "HTTP_403"], ["SKIPPED_CHANGED", "LICENCE_NOT_ASSIGNED"], ["UNKNOWN_OUTCOME", "HTTP_503"], ["RUNNING", null], ["DONE", "SETTLED_BY_SCAN_SEAT_GONE"]] as const) {
+      expect(actionTitle({ kind: "RELEASE_LICENCE", skuName: "Business Standard", outcome, reason })).toBe("Release of the Business Standard licence");
+      expect(actionTitle({ kind: "RELEASE_LICENCE", skuName: null, outcome, reason })).toBe("Release of the licence");
+      expect(actionTitle({ kind: "SUSPEND_USER", skuName: null, outcome, reason })).toBe("Suspension of the account");
+      expect(actionTitle({ kind: "REASSIGN_LICENCE", skuName: null, outcome, reason })).toBe("Re-assignment of the licence (undo)");
+      expect(actionTitle({ kind: "UNSUSPEND_USER", skuName: null, outcome, reason })).toBe("Unsuspension of the account (undo)");
+    }
+  });
+
+  it("settles a proposal", () => {
     expect(settled(proposalDto({ state: "APPROVED" }))).toBe(false);
     expect(settled(proposalDto({ state: "APPROVED", holdReason: "RATE_LIMITED" }))).toBe(true);
     expect(settled(proposalDto({ state: "EXECUTED" }))).toBe(true);
@@ -144,7 +167,7 @@ describe("approve results", () => {
     expect(approveEffectText(proposalDto(), "FLEXIBLE", null)[1]).toBe("On the Flexible plan the charge stops from the next billing cycle: 14.40 EUR a month.");
     expect(approveEffectText(proposalDto({ kind: "SUSPEND_USER", skuId: null, skuName: null, monthlyMinor: null, currency: null, realisable: "NONE" }), "FLEXIBLE", null)).toEqual([
       "Sign-in to alex@example.com is blocked. Nothing is deleted and the licence stays until you release it.",
-      "You can undo this any time from Activity.",
+      "You can undo this from Activity while nothing else has changed the account.",
     ]);
   });
 
@@ -196,6 +219,33 @@ describe("approve results", () => {
     expect(await pollProposal("p1", { intervalMs: 1, timeoutMs: 1000, fetch: bad })).toBeNull();
     const offline = vi.fn().mockRejectedValue(new TypeError("offline"));
     expect(await pollProposal("p1", { intervalMs: 1, timeoutMs: 1000, fetch: offline })).toBeNull();
+  });
+
+  it("stops at once, asking nothing more, when its signal aborts", async () => {
+    const running = () => Promise.resolve(new Response(JSON.stringify(proposalDto({ state: "APPROVED" })), { status: 200 }));
+    const already = new AbortController();
+    already.abort();
+    const never = vi.fn().mockImplementation(running);
+    expect(await pollProposal("p1", { intervalMs: 1, timeoutMs: 1000, fetch: never, signal: already.signal })).toBeNull();
+    expect(never).not.toHaveBeenCalled();
+
+    // Aborted while waiting between asks: the wait ends early and nothing more is fetched.
+    const controller = new AbortController();
+    const fetchFn = vi.fn().mockImplementation(running);
+    const poll = pollProposal("p1", { intervalMs: 60_000, timeoutMs: 120_000, fetch: fetchFn, signal: controller.signal });
+    controller.abort();
+    expect(await poll).toBeNull();
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    // Aborted after an ask: the signal is passed to fetch, and no further ask follows.
+    const later = new AbortController();
+    const once = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBe(later.signal);
+      later.abort();
+      return running();
+    });
+    expect(await pollProposal("p1", { intervalMs: 1, timeoutMs: 1000, fetch: once, signal: later.signal })).toBeNull();
+    expect(once).toHaveBeenCalledTimes(1);
   });
 });
 

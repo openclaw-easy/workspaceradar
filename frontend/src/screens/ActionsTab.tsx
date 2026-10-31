@@ -26,7 +26,7 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
 import type { ActionCallDto, ActionDto } from "../api/types";
@@ -38,7 +38,8 @@ import UndoButton, { type UndoSettled } from "./UndoButton";
 const API = "/api/v1/agent";
 const PAGE_SIZE = 50;
 
-type Load = { kind: "loading" } | { kind: "error" } | { kind: "ok"; items: ActionDto[]; more: boolean };
+/** `pages`: how many pages `items` holds, so "Show older" asks for the next one and only that. */
+type Load = { kind: "loading" } | { kind: "error" } | { kind: "ok"; items: ActionDto[]; more: boolean; pages: number };
 
 export interface ActionsTabProps {
   pollMs?: number;
@@ -46,27 +47,49 @@ export interface ActionsTabProps {
 
 export default function ActionsTab({ pollMs }: ActionsTabProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [page, setPage] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [detail, setDetail] = useState<ActionDto | null>(null);
   const [message, setMessage] = useState<UndoSettled | null>(null);
+  // Which reading of the first page an older page belongs to: one that lands after a reload is dropped.
+  const generation = useRef(0);
 
+  // The first page, again on a retry or after an undo; older pages are added by `loadOlder`.
   useEffect(() => {
     let cancelled = false;
-    fetchJson<ActionDto[]>(`${API}/actions?page=${page}&size=${PAGE_SIZE}`).then((result) => {
+    generation.current++;
+    fetchJson<ActionDto[]>(`${API}/actions?page=0&size=${PAGE_SIZE}`).then((result) => {
       if (cancelled) return;
       setLoadingMore(false);
+      setMoreFailed(false);
       setLoad((previous) => {
         if (result.kind !== "ok" || !result.value) return previous.kind === "ok" ? previous : { kind: "error" };
-        const before = previous.kind === "ok" && page > 0 ? previous.items : [];
-        return { kind: "ok", items: [...before, ...result.value], more: result.value.length === PAGE_SIZE };
+        return { kind: "ok", items: result.value, more: result.value.length === PAGE_SIZE, pages: 1 };
       });
     });
     return () => {
       cancelled = true;
     };
-  }, [page, attempt]);
+  }, [attempt]);
+
+  async function loadOlder(pages: number) {
+    const reading = generation.current;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    const result = await fetchJson<ActionDto[]>(`${API}/actions?page=${pages}&size=${PAGE_SIZE}`);
+    if (generation.current !== reading) return;
+    setLoadingMore(false);
+    if (result.kind !== "ok" || !result.value) {
+      // Nothing is added and the next try asks for the same page, so no page is skipped.
+      setMoreFailed(true);
+      return;
+    }
+    const older = result.value;
+    setLoad((previous) =>
+      previous.kind === "ok" ? { kind: "ok", items: [...previous.items, ...older], more: older.length === PAGE_SIZE, pages: previous.pages + 1 } : previous,
+    );
+  }
 
   if (load.kind === "loading") return <LinearProgress aria-label="Loading actions" />;
   if (load.kind === "error") {
@@ -165,7 +188,6 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
                         pollMs={pollMs}
                         onSettled={(result) => {
                           setMessage(result);
-                          setPage(0);
                           setAttempt((n) => n + 1);
                         }}
                       />
@@ -177,15 +199,13 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
           </TableBody>
         </Table>
       </TableContainer>
+      {moreFailed && (
+        <Alert severity="error" variant="outlined" role="alert" sx={{ mt: 1.5 }}>
+          Older actions didn't load. Try again.
+        </Alert>
+      )}
       {load.more && (
-        <Button
-          sx={{ mt: 1.5 }}
-          disabled={loadingMore}
-          onClick={() => {
-            setLoadingMore(true);
-            setPage((p) => p + 1);
-          }}
-        >
+        <Button sx={{ mt: 1.5 }} disabled={loadingMore} onClick={() => void loadOlder(load.pages)}>
           Show older actions
         </Button>
       )}

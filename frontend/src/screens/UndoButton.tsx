@@ -44,10 +44,13 @@ export default function UndoButton({ action: a, pollMs = 2000, onSettled }: Undo
   const titleId = useId();
   const [step, setStep] = useState<"idle" | "confirm" | "sending" | "polling">("idle");
   const mounted = useRef(true);
+  // The poll for Google's answer, ended when the button goes so it stops asking.
+  const poll = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      poll.current?.abort();
     };
   }, []);
 
@@ -60,7 +63,8 @@ export default function UndoButton({ action: a, pollMs = 2000, onSettled }: Undo
     if (!mounted.current) return;
     if (result.kind !== "ok" || !result.value) {
       setStep("idle");
-      const code = result.kind !== "error" ? "" : result.status === 402 ? "PAID_FEATURE" : (result.reason ?? "");
+      // Undo is never a paid feature (`AgentController.undo`), so there is no 402 to read.
+      const code = result.kind === "error" ? (result.reason ?? "") : "";
       onSettled({
         severity: "error",
         text: result.kind === "notFound" ? "That action could not be found." : decisionErrorText(code),
@@ -71,7 +75,8 @@ export default function UndoButton({ action: a, pollMs = 2000, onSettled }: Undo
     let ended = approved;
     if (!settled(approved)) {
       setStep("polling");
-      const polled = await pollProposal(approved.id, { intervalMs: pollMs, timeoutMs: POLL_TIMEOUT_MS });
+      poll.current = new AbortController();
+      const polled = await pollProposal(approved.id, { intervalMs: pollMs, timeoutMs: POLL_TIMEOUT_MS, signal: poll.current.signal });
       if (!mounted.current) return;
       if (polled) ended = polled;
     }

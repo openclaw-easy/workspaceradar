@@ -21,7 +21,7 @@ import type { HomeDto, PlanType, ProposalDecision, ProposalDto, ScanStatus } fro
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
 import { useGrantNotice } from "../hooks/useGrantNotice";
-import { type ApproveResult, approveResultText, approveSeverity } from "../lib/actions";
+import { type ApproveResult, approveResultLink, approveResultText, approveSeverity } from "../lib/actions";
 import { isLocked } from "../lib/billing";
 import { DECIDED_TEXT, figureText, planRealisable } from "../lib/agent";
 import { AgentLines, FindingChips } from "./AgentLines";
@@ -43,8 +43,8 @@ export interface AgentPanelProps {
   pollMs?: number;
 }
 
-/** What the admin reads after answering a proposal, and how it is flagged. */
-type Said = { text: string; severity: "success" | "warning" | "error" | "info" };
+/** What the admin reads after answering a proposal, how it is flagged, and the one thing to do about it. */
+type Said = { text: string; severity: "success" | "warning" | "error" | "info"; link?: { href: string; label: string } | null };
 
 type View = { kind: "ok"; home: HomeDto } | { kind: "off" } | { kind: "error" };
 
@@ -57,9 +57,11 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
   const [loaded, setLoaded] = useState<{ jobId: string; view: View } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [decided, setDecided] = useState<{ ids: string[]; last: Said | null }>({ ids: [], last: null });
-  // Approved proposals that are held (the permission, the rate limit, a stale scan): their card
-  // stays, since it says why and carries the button that fixes it, and Home no longer lists them.
-  const [held, setHeld] = useState<ProposalDto[]>([]);
+  // Cards Home no longer lists but that still have something to say, from a copy of their
+  // proposal: one being approved (no longer open, so a refresh drops it, while it waits for
+  // Google), and one held (the permission, the rate limit, a stale scan), whose card says why and
+  // carries the button that fixes it.
+  const [kept, setKept] = useState<ProposalDto[]>([]);
   const grantNotice = useGrantNotice();
 
   useEffect(() => {
@@ -112,15 +114,20 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
 
   const home = view.home;
   const refresh = () => setAttempt((n) => n + 1);
+  const keep = (p: ProposalDto) => setKept((k) => (k.some((x) => x.id === p.id) ? k : [...k, p]));
+  const release = (id: string) => setKept((k) => k.filter((x) => x.id !== id));
+  const onApproving = (p: ProposalDto, active: boolean) => (active ? keep(p) : release(p.id));
   const onDecided = (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => {
     refresh();
     if (decision === "APPROVE" && result && result.holdReason !== null) {
-      setHeld((h) => (h.some((x) => x.id === p.id) ? h : [...h, p]));
+      keep(p);
       return;
     }
+    release(p.id);
+    // A result that is not a hold never needs the grant link (that is a hold), so only "Reconnect" can come of it.
     const said: Said =
       decision === "APPROVE" && result
-        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result) }
+        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result), link: approveResultLink(result, null) }
         : { text: DECIDED_TEXT[decision], severity: "success" };
     setDecided((d) => ({ ids: [...d.ids, p.id], last: said }));
   };
@@ -137,12 +144,13 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
         home={home}
         jobId={jobId}
         decided={decided}
-        held={held}
+        kept={kept}
         openProposalId={openProposalId}
         planType={planType}
         renewalDate={renewalDate}
         pollMs={pollMs}
         onDecided={onDecided}
+        onApproving={onApproving}
         onFinished={refresh}
       />
       {home.recentActions.length > 0 && <RecentActions actions={home.recentActions} onUndone={refresh} pollMs={pollMs} />}
@@ -225,30 +233,31 @@ function Proposals({
   home,
   jobId,
   decided,
-  held,
+  kept,
   openProposalId,
   planType,
   renewalDate,
   pollMs,
   onDecided,
+  onApproving,
   onFinished,
 }: {
   home: HomeDto;
   jobId: string | null;
   decided: { ids: string[]; last: Said | null };
-  held: ProposalDto[];
+  kept: ProposalDto[];
   openProposalId: string | null;
   planType: PlanType;
   renewalDate: string | null;
   pollMs: number;
   onDecided: (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => void;
+  onApproving: (p: ProposalDto, active: boolean) => void;
   onFinished: () => void;
 }) {
   const { billing } = useBilling();
   const locked = isLocked(billing);
   const approveAll = useApproveAll({
     available: home.actionsEnabled && home.releaseCount >= 2,
-    releaseCount: home.releaseCount,
     currency: home.currency,
     locked,
     pollMs,
@@ -294,7 +303,7 @@ function Proposals({
   }, [openProposalId, targetShown]);
 
   const listed = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id);
-  const shown = [...listed, ...held.filter((h) => !listed.some((p) => p.id === h.id) && h.id !== extra?.id)];
+  const shown = [...listed, ...kept.filter((k) => !listed.some((p) => p.id === k.id) && k.id !== extra?.id)];
   const total =
     home.releaseCount > 0 && home.releaseMonthlyMinor !== null && home.number
       ? figureText({
@@ -316,6 +325,7 @@ function Proposals({
       canSuspend={home.canSuspend}
       pollMs={pollMs}
       onDecided={(_id, decision, result) => onDecided(p, decision, result)}
+      onApproving={(_id, active) => onApproving(p, active)}
     />
   );
 
@@ -346,7 +356,21 @@ function Proposals({
         </Typography>
       )}
       {decided.last && (
-        <Alert ref={statusRef} tabIndex={-1} severity={decided.last.severity} variant="outlined" role="status" sx={{ mt: 1.5, outline: "none" }}>
+        <Alert
+          ref={statusRef}
+          tabIndex={-1}
+          severity={decided.last.severity}
+          variant="outlined"
+          role="status"
+          sx={{ mt: 1.5, outline: "none" }}
+          action={
+            decided.last.link ? (
+              <Button color="inherit" size="small" href={decided.last.link.href}>
+                {decided.last.link.label}
+              </Button>
+            ) : undefined
+          }
+        >
           {decided.last.text}
         </Alert>
       )}

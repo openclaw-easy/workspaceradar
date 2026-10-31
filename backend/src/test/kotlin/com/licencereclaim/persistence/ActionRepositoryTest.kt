@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.agent.ActionOutcome
+import com.licencereclaim.agent.ActionRules
 import com.licencereclaim.agent.DecisionChannel
 import com.licencereclaim.agent.HoldReason
 import com.licencereclaim.agent.ProposalCandidate
@@ -348,6 +349,7 @@ class ActionRepositoryTest(
         val notLanded = unknownAt("sku-n", stillOpen, now.plusSeconds(5))
         val scan = job(t)
         licensed(t, scan, s, "sku-n")
+        verdict(t, scan, s, suspended = false)
         val landedRow = actions.latestForProposal(t, landed)!!
         val notLandedRow = actions.latestForProposal(t, notLanded)!!
 
@@ -389,6 +391,59 @@ class ActionRepositoryTest(
         assertThat(proposals.find(t, unknown)!!.state).describedAs("only settleUnknown ends an unknown outcome").isEqualTo(ProposalState.APPROVED)
         assertThat(proposals.find(t, waiting)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
         assertThat(proposals.find(t, running)!!.state).describedAs("the executor finishes it from Google's answer").isEqualTo(ProposalState.APPROVED)
+    }
+
+    /** What RosterStage records when Licensing names addresses no Directory user has: one assignment per SKU in [skus]. */
+    private fun unmatched(tenantId: UUID, jobId: UUID, vararg skus: String) {
+        val assignments = skus.joinToString(",") { """{"userId":"old@t.test","productId":"Google-Apps","skuId":"$it","skuName":"$it"}""" }
+        jdbc.sql(
+            """insert into scan_evidence (id, tenant_id, scan_job_id, api, endpoint, request_params, response_body, http_status)
+               values (?, ?, ?, 'licensing', 'licenseAssignments.unmatched', '{}'::jsonb, ?::jsonb, 200)""",
+        ).params(UUID.randomUUID(), tenantId, jobId, """{"excludedCount":${skus.size},"reason":"x","assignments":[$assignments]}""").update()
+    }
+
+    @Test
+    fun `a missing licence settles nothing while the scan left one of its SKU unmatched, and a seat gone from the scan is DONE as seat gone`() {
+        val t = tenants.create("C-act-unmatched", "actunmatched.test").id
+        val scan = job(t)
+        unmatched(t, scan, "sku-1")
+        fun unknownRelease(seatId: UUID, sku: String, inScan: Boolean): Pair<UUID, UUID> {
+            if (inScan) verdict(t, scan, seatId, suspended = false)
+            val id = approved(t, seatId, sku)
+            val a = actions.claim(t, proposals.find(t, id)!!, "Google-Apps", "admin@t.test", now, now)!!
+            assertThat(actions.finish(t, a, null, null, ActionOutcome.UNKNOWN_OUTCOME, "NO_ANSWER", now)).isTrue()
+            assertThat(proposals.setHold(t, id, HoldReason.UNKNOWN_OUTCOME)).isTrue()
+            return id to a
+        }
+        val (ambiguous, ambiguousRow) = unknownRelease(seat(t), "sku-1", inScan = true)
+        val (otherSku, otherSkuRow) = unknownRelease(seat(t), "sku-2", inScan = true)
+        val (gone, goneRow) = unknownRelease(seat(t), "sku-2", inScan = false)
+
+        assertThat(proposals.settleUnknown(t, scan, emptyList(), emptySet(), now.plusSeconds(10), now.plusSeconds(600))).isEqualTo(2 to 0)
+        assertThat(proposals.find(t, ambiguous)!!.holdReason).describedAs("its SKU may be the unmatched one, under an old address").isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(actions.find(t, ambiguousRow)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        assertThat(proposals.find(t, otherSku)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(actions.find(t, otherSkuRow)!!.reason).isEqualTo("SETTLED_BY_SCAN")
+        assertThat(proposals.find(t, gone)!!.state).isEqualTo(ProposalState.EXECUTED)
+        val goneAction = actions.find(t, goneRow)!!
+        assertThat(goneAction.outcome to goneAction.reason).isEqualTo(ActionOutcome.DONE to ActionRules.SETTLED_SEAT_GONE)
+    }
+
+    @Test
+    fun `expire never lapses an APPROVED row with an unknown outcome, and holds one whose hold was lost so the scan settles it`() {
+        val t = tenants.create("C-act-exp-unk", "actexpunk.test").id
+        val lost = approved(t, seat(t))
+        val a = actions.claim(t, proposals.find(t, lost)!!, "Google-Apps", "admin@t.test", now, now)!!
+        assertThat(actions.finish(t, a, null, null, ActionOutcome.UNKNOWN_OUTCOME, "CLAIM_TIMED_OUT", now)).isTrue()
+        assertThat(proposals.find(t, lost)!!.holdReason).describedAs("as a reap from an older release could leave it").isNull()
+        jdbc.sql("update agent_proposal set expires_at = ? where id = ?").params(Timestamp.from(now.minusSeconds(60)), lost).update()
+
+        assertThat(proposals.expire(t, now)).isEqualTo(0)
+        assertThat(proposals.expireApproved(t, lost, now)).isFalse()
+        val after = proposals.find(t, lost)!!
+        assertThat(after.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(after.holdReason).describedAs("held, so settleUnknown ends it; pendingApprovals never lists an expired row").isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(proposals.settleUnknown(t, job(t), emptyList(), emptySet(), now.plusSeconds(10), now.plusSeconds(600))).isEqualTo(1 to 0)
     }
 
     @Test

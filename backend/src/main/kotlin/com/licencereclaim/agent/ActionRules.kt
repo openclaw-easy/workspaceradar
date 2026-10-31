@@ -28,6 +28,9 @@ object ActionRules {
      */
     val CLAIM_TIMEOUT: Duration = Duration.ofMinutes(30)
 
+    /** The reason on a DONE row settled by a scan in which the seat no longer appears (ruling 26): not undoable. */
+    const val SETTLED_SEAT_GONE = "SETTLED_BY_SCAN_SEAT_GONE"
+
     private val json = ObjectMapper()
 
     /**
@@ -96,10 +99,13 @@ object ActionRules {
 
     /**
      * Spec §4.4: a done release is undoable for [UNDO_WINDOW]; a done suspension while no later
-     * action touched the seat. Nothing else is undoable, and nothing that was not DONE.
+     * action touched the seat. Nothing else is undoable, nothing that was not DONE, and nothing
+     * settled DONE only because the seat was gone ([SETTLED_SEAT_GONE]).
      */
     fun undoable(action: ActionRecord, laterOnSeat: Boolean, now: Instant): Boolean {
         if (action.outcome != ActionOutcome.DONE || laterOnSeat || inverseKind(action.kind) == null) return false
+        // Settled by a scan that no longer saw the account: whether the write landed cannot be told, and there is no one to undo it on.
+        if (action.reason == SETTLED_SEAT_GONE) return false
         val finished = action.finishedAt ?: return false
         return action.kind != ProposalKind.RELEASE_LICENCE || finished.plus(UNDO_WINDOW).isAfter(now)
     }

@@ -123,13 +123,16 @@ object FixtureDomain {
     /**
      * The same domain with licences changed but every user kept, dormant or active as before: each of
      * [extraSkus] (fixture seat id to a SKU id) is assigned as well, and each of [withoutLicence] (fixture
-     * seat id to SKU id) is no longer assigned. [partialDates] as for [clientWithPartialDates].
+     * seat id to SKU id) is no longer assigned. Each of [renamedInLicensing] (fixture seat ids) is renamed in the
+     * Directory only: Licensing still names it by its old address, as it does for a while after a rename, so its
+     * licences match no Directory user. [partialDates] as for [clientWithPartialDates].
      */
     fun clientWithLicences(
         extraSkus: Map<String, String> = emptyMap(), withoutLicence: Set<Pair<String, String>> = emptySet(), partialDates: Set<LocalDate> = emptySet(),
+        renamedInLicensing: Set<String> = emptySet(),
     ): FakeGoogleWorkspaceClient {
-        require((extraSkus.keys + withoutLicence.map { it.first }).all { id -> seats.any { it.id == id } }) { "not fixture seats" }
-        return build(seats, partialDates, extraSkus = extraSkus, withoutLicence = withoutLicence)
+        require((extraSkus.keys + withoutLicence.map { it.first } + renamedInLicensing).all { id -> seats.any { it.id == id } }) { "not fixture seats" }
+        return build(seats, partialDates, extraSkus = extraSkus, withoutLicence = withoutLicence, renamedInLicensing = renamedInLicensing)
     }
 
     /** The same domain, with these report dates flagged as only partly landed. */
@@ -153,11 +156,12 @@ object FixtureDomain {
         domainSeats: List<Seat>, partialDates: Set<LocalDate>,
         admins: Set<String> = emptySet(), forwardingEvents: List<ForwardingEvent>? = emptyList(), hygieneReadable: Boolean = true,
         extraSkus: Map<String, String> = emptyMap(), withoutLicence: Set<Pair<String, String>> = emptySet(),
+        renamedInLicensing: Set<String> = emptySet(),
     ): FakeGoogleWorkspaceClient {
         val users = domainSeats.map {
             GoogleUser(
                 id = it.id,
-                primaryEmail = "${it.id}@fixture.example",
+                primaryEmail = if (it.id in renamedInLicensing) "${it.id}-renamed@fixture.example" else "${it.id}@fixture.example",
                 suspended = it.suspended,
                 archived = false,
                 orgUnitPath = "/",

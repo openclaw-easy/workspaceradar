@@ -171,6 +171,37 @@ class ActionExecutorTest : ActionsTestBase() {
     }
 
     @Test
+    fun `an unknown release on a user renamed while Licensing still names the old address waits, and settles once Licensing catches up`() {
+        val (t, _) = scanned("renamed")
+        val p = approve(t, openRelease(t, "bs-dormant-0@"))
+        unknownReleases(t, p)
+        // The licence is still assigned, under the old address: the scan records it as unmatched and gives the seat no seat_licence row.
+        rescan(t, FixtureDomain.clientWithLicences(renamedInLicensing = setOf("bs-dormant-0")))
+        assertThat(jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and endpoint = 'licenseAssignments.unmatched'").param(t).query(Int::class.java).single())
+            .isEqualTo(1)
+        val held = proposals.find(t, p.id)!!
+        assertThat(held.state).describedAs("a licence missing from the matched list is not proof it was released").isEqualTo(ProposalState.APPROVED)
+        assertThat(held.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(actions.latestForProposal(t, p.id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        // Licensing caught up with the rename: the licence is listed under the seat again, so the release did not land.
+        rescan(t, FixtureDomain.client)
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.FAILED)
+        assertSettledRow(t, p.id, ActionOutcome.FAILED, "UNKNOWN_OUTCOME_UNSETTLED")
+    }
+
+    @Test
+    fun `an unknown release on a user gone from the directory is DONE as seat gone, and is not offered for undo`() {
+        val (t, _) = scanned("seatgone")
+        val p = approve(t, openRelease(t, "bs-dormant-0@"))
+        unknownReleases(t, p)
+        rescan(t, FixtureDomain.clientWithout("bs-dormant-0"))
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        val row = actions.latestForProposal(t, p.id)!!
+        assertThat(row.outcome to row.reason).isEqualTo(ActionOutcome.DONE to ActionRules.SETTLED_SEAT_GONE)
+        assertThat(ActionRules.undoable(row, laterOnSeat = false, now = Instant.now())).isFalse()
+    }
+
+    @Test
     fun `on a seat with two SKUs, an unknown release of one that landed is EXECUTED while the other licence remains`() {
         seedPrices()
         val tenant = tenants.create("C-exec-twosku", "exec-twosku.test")
@@ -291,7 +322,7 @@ class ActionExecutorTest : ActionsTestBase() {
         orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
         assertThat(proposals.find(t, gone.id)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, stays.id)!!.state).isEqualTo(ProposalState.FAILED)
-        assertSettledRow(t, gone.id, ActionOutcome.DONE, "SETTLED_BY_SCAN")
+        assertSettledRow(t, gone.id, ActionOutcome.DONE, ActionRules.SETTLED_SEAT_GONE)
         assertSettledRow(t, stays.id, ActionOutcome.FAILED, "UNKNOWN_OUTCOME_UNSETTLED")
         assertThat(proposals.open(t, Instant.now(), FixtureDomain.TODAY).any { it.subjectId == stays.subjectId && it.kind == ProposalKind.RELEASE_LICENCE })
             .describedAs("the rules propose it again on that scan").isTrue()

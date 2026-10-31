@@ -1,7 +1,8 @@
 /**
  * The words for an approved action (agent spec §4.7): what the admin is told before they confirm,
  * while Google answers, and after. Rule 8 shapes every line: a change happened only if Google
- * confirmed it, and a failure or an unclear outcome never reads as success.
+ * confirmed it or a later scan showed it (and then the line says which), and a failure or an
+ * unclear outcome never reads as success.
  *
  * Figures come from the DTO's minor units through the one formatter, never from text (Rule 9).
  * Every string here reaches the screen, so every dash is a real one.
@@ -85,9 +86,19 @@ function skippedDetail(reason: string | null): string {
   }
 }
 
-/** A DONE row says how it is known: Google's answer (no reason), or a later scan that saw the change (ruling 24). */
+/**
+ * A DONE row says how it is known: Google's answer (no reason), a later scan that saw the change (ruling 24),
+ * or a later scan that no longer saw the account at all (ruling 26).
+ */
 function doneDetail(reason: string | null): string | null {
-  return reason === "SETTLED_BY_SCAN" ? "Google didn't answer at the time; the next scan showed the change landed." : null;
+  switch (reason) {
+    case "SETTLED_BY_SCAN":
+      return "Google didn't answer at the time; the next scan showed the change landed.";
+    case "SETTLED_BY_SCAN_SEAT_GONE":
+      return "The account is no longer in your domain, so the licence is no longer paid for; whether this change landed cannot be told.";
+    default:
+      return null;
+  }
 }
 
 /** An action's outcome as a chip label, a tone and, where there is one, the reason in words. */
@@ -157,8 +168,10 @@ const SKIPPED_WHEN_LOOKED: Record<string, string> = {
 export function approveResultText(r: ApproveResult, kind: ProposalKind): string {
   if (r.holdReason !== null) return holdText(r.holdReason);
   switch (r.outcome) {
-    case "DONE":
-      return doneText(kind);
+    case "DONE": {
+      const settled = doneDetail(r.reason);
+      return settled === null ? doneText(kind) : `Done. ${settled}`;
+    }
     case "FAILED":
       return httpCode(r.reason) === "403"
         ? "Google refused (403). Nothing changed. Check the app's permissions in your Admin console, then approve again."

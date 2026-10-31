@@ -16,6 +16,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -82,6 +83,70 @@ class ActionRepositoryTest(
         assertThat(reaped).containsExactly(a to p.id)
         assertThat(actions.find(a, claim)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
         assertThat(actions.find(a, claim)!!.reason).isEqualTo("CLAIM_TIMED_OUT")
+    }
+
+    @Test
+    fun `reap holds in the same transaction`() {
+        val t = tenants.create("C-act-reaphold", "actreaphold.test").id
+        val stale = proposals.find(t, approved(t, seat(t)))!!
+        val fresh = proposals.find(t, approved(t, seat(t)))!!
+        val moved = proposals.find(t, approved(t, seat(t)))!!
+        actions.claim(t, stale, null, null, null, now.minus(Duration.ofMinutes(11)))!!
+        actions.claim(t, fresh, null, null, null, now)!!
+        actions.claim(t, moved, null, null, null, now.minus(Duration.ofMinutes(11)))!!
+        // A proposal no longer APPROVED keeps its state and gains no hold; its row is still reaped.
+        jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED' where id = ?").param(moved.id).update()
+
+        val reaped = actions.reapStaleClaims(now.minus(Duration.ofMinutes(10)), now)
+
+        assertThat(reaped).containsExactlyInAnyOrder(t to stale.id, t to moved.id)
+        assertThat(proposals.find(t, stale.id)!!.holdReason).describedAs("held by the reap itself, not by a later statement").isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(proposals.find(t, stale.id)!!.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(proposals.find(t, fresh.id)!!.holdReason).describedAs("a live claim is not reaped").isNull()
+        assertThat(proposals.find(t, moved.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(proposals.find(t, moved.id)!!.holdReason).isNull()
+        assertThat(actions.hasUnknownOutcome(t, stale.id)).isTrue()
+        assertThat(actions.hasUnknownOutcome(t, fresh.id)).isFalse()
+    }
+
+    private fun finding(tenantId: UUID, seatId: UUID, key: String, resolvedAt: Instant?): UUID {
+        val id = UUID.randomUUID()
+        val job = UUID.randomUUID()
+        jdbc.sql(
+            """insert into agent_finding (id, tenant_id, kind, subject_type, subject_id, finding_key, confidence, first_seen_at, last_seen_at,
+                                          first_scan_job_id, last_scan_job_id, resolved_at)
+               values (?, ?, 'DORMANT_SEAT', 'SEAT', ?, ?, 'HIGH', ?, ?, ?, ?, ?)""",
+        ).params(id, tenantId, seatId, key, Timestamp.from(now), Timestamp.from(now), job, job, resolvedAt?.let(Timestamp::from)).update()
+        return id
+    }
+
+    @Test
+    fun `deferred unknown whose key reappears open in the eligible scan is FAILED, not EXECUTED`() {
+        val t = tenants.create("C-act-reopen", "actreopen.test").id
+        fun deferredUnknown(seatId: UUID, oldFinding: UUID): UUID {
+            val id = approved(t, seatId)
+            jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(oldFinding), id).update()
+            val a = actions.claim(t, proposals.find(t, id)!!, "Google-Apps", "admin@t.test", now, now)!!
+            assertThat(actions.finish(t, a, null, null, ActionOutcome.UNKNOWN_OUTCOME, "NO_ANSWER", now.plusSeconds(5))).isTrue()
+            assertThat(proposals.setHold(t, id, HoldReason.UNKNOWN_OUTCOME)).isTrue()
+            return id
+        }
+        // Resolved by the scan that deferred them; each key but the control's is open again under a new id.
+        val sReopened = seat(t)
+        val reopened = deferredUnknown(sReopened, finding(t, sReopened, "DORMANT|$sReopened", now.plusSeconds(3)))
+        finding(t, sReopened, "DORMANT|$sReopened", null)
+        val sKept = seat(t)
+        val kept = deferredUnknown(sKept, finding(t, sKept, "DORMANT|$sKept", now.plusSeconds(3)))
+        val keptNew = finding(t, sKept, "DORMANT|$sKept", null)
+        val sLanded = seat(t)
+        val landed = deferredUnknown(sLanded, finding(t, sLanded, "DORMANT|$sLanded", now.plusSeconds(3)))
+
+        val started = now.plusSeconds(10)
+        assertThat(proposals.settleUnknown(t, emptyList(), setOf(keptNew), started, now.plusSeconds(600))).isEqualTo(1 to 1)
+        assertThat(proposals.find(t, reopened)!!.state).describedAs("the seat is still licensed and dormant: the release did not land").isEqualTo(ProposalState.FAILED)
+        assertThat(proposals.find(t, kept)!!.state).describedAs("its reopened key could not be judged by this scan: settles nothing").isEqualTo(ProposalState.APPROVED)
+        assertThat(proposals.find(t, kept)!!.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(proposals.find(t, landed)!!.state).describedAs("ruling 20: resolved, and nothing reopened").isEqualTo(ProposalState.EXECUTED)
     }
 
     /**

@@ -53,13 +53,13 @@ class ActionRunner(
         return tenants.size
     }
 
-    /** Marks every claim older than [ActionRules.CLAIM_TIMEOUT] at [now] UNKNOWN_OUTCOME and holds its proposal. Returns how many. */
+    /**
+     * Marks every claim older than [ActionRules.CLAIM_TIMEOUT] at [now] UNKNOWN_OUTCOME and holds its proposal, both in the
+     * one statement of [ActionRepository.reapStaleClaims], so a reaper that dies midway leaves nothing to run again. Returns how many.
+     */
     fun reap(now: Instant): Int {
         val reaped = actions.reapStaleClaims(now.minus(ActionRules.CLAIM_TIMEOUT), now)
-        reaped.forEach { (tenantId, proposalId) ->
-            proposals.setHold(tenantId, proposalId, HoldReason.UNKNOWN_OUTCOME)
-            log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown", tenantId, proposalId)
-        }
+        reaped.forEach { (tenantId, proposalId) -> log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown and held", tenantId, proposalId) }
         return reaped.size
     }
 }

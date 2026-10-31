@@ -82,15 +82,65 @@ class ActionExecutorTest : ActionsTestBase() {
     fun `a reaper that died after marking the row still leaves the proposal held, never APPROVED without a hold`() {
         val (t, _) = scanned("halfreaped")
         val p = approve(t, openRelease(t))
-        // Only the reaper's first statement ran: the row is CLAIM_TIMED_OUT, the proposal was never held.
-        writer.onCall = { call ->
-            if (call.verb == "DELETE") actions.reapStaleClaims(Instant.now().plusSeconds(1), Instant.now())
-        }
+        // Only the row was marked (as a reaper from before the reap held its proposal in the same statement left it): never held.
+        writer.onCall = { call -> if (call.verb == "DELETE") markReapedWithoutHold(t, p.id) }
         val record = executor.execute(tenants.find(t)!!, p.id)!!
         assertThat(record.reason).isEqualTo("CLAIM_TIMED_OUT")
         val after = proposals.find(t, p.id)!!
         assertThat(after.state).isEqualTo(ProposalState.APPROVED)
         assertThat(after.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+    }
+
+    /** What a reap that died before holding the proposal leaves: the RUNNING row timed out, the proposal APPROVED and unheld. */
+    private fun markReapedWithoutHold(tenantId: UUID, proposalId: UUID) {
+        jdbc.sql("update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = now() where tenant_id = ? and proposal_id = ? and outcome = 'RUNNING'")
+            .params(tenantId, proposalId).update()
+    }
+
+    @Test
+    fun `a proposal with an UNKNOWN_OUTCOME row and no hold is not claimed again and is re-held`() {
+        val (t, _) = scanned("unheld")
+        val p = approve(t, openRelease(t))
+        val claimed = actions.claim(t, p, "Google-Apps", "admin@x.test", p.decidedAt, Instant.now())!!
+        markReapedWithoutHold(t, p.id)
+        val unheld = proposals.find(t, p.id)!!
+        assertThat(unheld.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(unheld.holdReason).describedAs("the half-done reap").isNull()
+        assertThat(proposals.pendingApprovals(t, Instant.now()).map { it.id }).contains(p.id)
+
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).describedAs("nothing claimed").isNull()
+        runner.runDue()
+        assertThat(executor.runPending(t)).isEmpty()
+        assertThat(writer.calls).describedAs("a write that may have left is never sent again").isEmpty()
+        assertThat(jdbc.sql("select id from action_evidence where tenant_id = ? and proposal_id = ?").params(t, p.id).query(UUID::class.java).list())
+            .describedAs("no second RUNNING or DONE row").containsExactly(claimed)
+        val held = proposals.find(t, p.id)!!
+        assertThat(held.state).isEqualTo(ProposalState.APPROVED)
+        assertThat(held.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(proposals.pendingApprovals(t, Instant.now()).map { it.id }).doesNotContain(p.id)
+    }
+
+    @Test
+    fun `a deferred unknown release whose finding reappears open in the eligible scan is FAILED, not EXECUTED`() {
+        val (t, _) = scanned("reappears")
+        val p = approve(t, openRelease(t))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(502, "{}"))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        // A scan already reading while the call ended: the seat is missing from it, so its finding resolves; the proposal is deferred.
+        jdbc.sql("update action_evidence set finished_at = now() + interval '1 hour' where id = ?").param(record.id).update()
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.clientWithout("bs-dormant-0"), FixtureDomain.TODAY)
+        assertThat(findings.byIds(t, p.findingIds).none { it.open }).isTrue()
+        assertThat(proposals.find(t, p.id)!!.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+
+        // The eligible scan sees the seat again, still licensed and dormant: the release did not land.
+        jdbc.sql("update action_evidence set finished_at = now() - interval '1 minute' where id = ?").param(record.id).update()
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val oldKeys = findings.byIds(t, p.findingIds).map { it.key }.toSet()
+        assertThat(findings.open(t).filter { it.key in oldKeys }).describedAs("the same key, open under a new id").isNotEmpty()
+        val settled = proposals.find(t, p.id)!!
+        assertThat(settled.state).isEqualTo(ProposalState.FAILED)
+        assertThat(settled.holdReason).isNull()
     }
 
     @Test

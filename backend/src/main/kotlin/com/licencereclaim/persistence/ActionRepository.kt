@@ -97,11 +97,28 @@ class ActionRepository(private val jdbc: JdbcClient) {
                  and started_at > ? and outcome in ('RUNNING', 'DONE', 'UNKNOWN_OUTCOME'))""",
         ).params(tenantId, seatId, excluding, Timestamp.from(after)).query(Boolean::class.java).single()
 
-    /** A claim older than [olderThan] belongs to a process that died mid-call: nobody knows whether the write left. */
+    /** Whether any attempt on [proposalId] ended UNKNOWN_OUTCOME: its write may have left, so it is never sent again (spec §4.3). */
+    fun hasUnknownOutcome(tenantId: UUID, proposalId: UUID): Boolean =
+        jdbc.sql("select exists (select 1 from action_evidence where tenant_id = ? and proposal_id = ? and outcome = 'UNKNOWN_OUTCOME')")
+            .params(tenantId, proposalId).query(Boolean::class.java).single()
+
+    /**
+     * A claim older than [olderThan] belongs to a process that died mid-call: nobody knows whether the write left. The row
+     * becomes UNKNOWN_OUTCOME and its proposal, if still APPROVED, is held for the next scan, in one statement: a reaper
+     * that dies can leave neither half alone, so no unheld approval with an unknown outcome is left to run again (ruling 21).
+     * Returns the reaped (tenant, proposal) pairs.
+     */
     fun reapStaleClaims(olderThan: Instant, now: Instant): List<Pair<UUID, UUID>> =
         jdbc.sql(
-            """update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = ?
-               where outcome = 'RUNNING' and started_at < ? returning tenant_id, proposal_id""",
+            """with reaped as (
+                 update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = ?
+                 where outcome = 'RUNNING' and started_at < ? returning tenant_id, proposal_id
+               ), held as (
+                 update agent_proposal p set hold_reason = 'UNKNOWN_OUTCOME'
+                 from reaped r where p.tenant_id = r.tenant_id and p.id = r.proposal_id and p.state = 'APPROVED'
+                 returning p.id
+               )
+               select tenant_id, proposal_id from reaped""",
         ).params(Timestamp.from(now), Timestamp.from(olderThan)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) to rs.getObject("proposal_id", UUID::class.java) }.list()
 
     /** Retention: 365 days (spec §2.3). */

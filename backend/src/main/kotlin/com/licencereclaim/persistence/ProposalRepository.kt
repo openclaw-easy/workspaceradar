@@ -193,7 +193,10 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * ([scanStartedAt]) before the unknown action finished: it may have read the domain before the
      * write, so a landed release would read as failed. Those wait for the next scan, which counts as
      * resolved both what it resolved itself ([resolvedFindingIds]) and a finding already resolved by
-     * the scan that deferred them. Returns (executed, failed).
+     * the scan that deferred them. A resolution counts only while no finding with the same key is
+     * open again: a key that reappeared (a new id: a resolved finding never reopens) means the seat
+     * is still as it was, so the write did not land, and the proposal FAILS instead, unless that
+     * reopened finding is one this scan could not judge (ruling 22). Returns (executed, failed).
      */
     fun settleUnknown(tenantId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, scanStartedAt: Instant, now: Instant): Pair<Int, Int> {
         val started = Timestamp.from(scanStartedAt)
@@ -201,13 +204,16 @@ class ProposalRepository(private val jdbc: JdbcClient) {
             """update agent_proposal p set state = 'EXECUTED', hold_reason = null, done_declared_at = ?
                where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME'
                  and (finding_ids && ? or exists (select 1 from agent_finding f where f.tenant_id = p.tenant_id and f.id = any(p.finding_ids) and f.resolved_at is not null))
+                 and not exists (select 1 from agent_finding o where o.tenant_id = p.tenant_id and o.resolved_at is null and o.finding_key in ($OWN_KEYS))
                  and not $UNKNOWN_SINCE""",
         ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), started).update()
+        val keepOpen = keepOpenFindingIds.toTypedArray()
         val failed = jdbc.sql(
             """update agent_proposal p set state = 'FAILED', hold_reason = null
                where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME' and not (finding_ids && ?)
+                 and not exists (select 1 from agent_finding k where k.tenant_id = p.tenant_id and k.id = any(?) and k.finding_key in ($OWN_KEYS))
                  and not $UNKNOWN_SINCE""",
-        ).params(tenantId, keepOpenFindingIds.toTypedArray(), started).update()
+        ).params(tenantId, keepOpen, keepOpen, started).update()
         return executed to failed
     }
 
@@ -266,6 +272,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
          */
         const val UNKNOWN_SINCE = """exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id
             and a.outcome = 'UNKNOWN_OUTCOME' and (a.finished_at is null or a.finished_at >= ?))"""
+        /** The keys of the findings the proposal `p` rests on, whatever their state. */
+        const val OWN_KEYS = """select r.finding_key from agent_finding r where r.tenant_id = p.tenant_id and r.id = any(p.finding_ids)"""
         const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,
                               realisable, explanation, review_url, state, created_via, created_at, expires_at, decided_at, decided_by, decided_via,
                               decline_reason, snoozed_until, done_declared_at, hold_reason, undo_of_action_id from agent_proposal"""

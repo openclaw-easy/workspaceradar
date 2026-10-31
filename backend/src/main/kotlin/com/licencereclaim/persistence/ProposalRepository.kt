@@ -186,35 +186,51 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         ).param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
 
     /**
-     * A finished scan settles the approvals whose write Google never confirmed (spec §4.3): one
-     * whose finding has resolved is EXECUTED (the write landed); one whose finding is still open,
-     * and whose seat this scan could judge, is FAILED, so the admin may approve it again. A finding
-     * the scan could not judge ([keepOpenFindingIds]) settles nothing. Nor does a scan that started
-     * ([scanStartedAt]) before the unknown action finished: it may have read the domain before the
-     * write, so a landed release would read as failed. Those wait for the next scan, which counts as
-     * resolved both what it resolved itself ([resolvedFindingIds]) and a finding already resolved by
-     * the scan that deferred them. A resolution counts only while no finding with the same key is
-     * open again: a key that reappeared (a new id: a resolved finding never reopens) means the seat
-     * is still as it was, so the write did not land, and the proposal FAILS instead, unless that
-     * reopened finding is one this scan could not judge (ruling 22). Returns (executed, failed).
+     * A finished scan ([jobId], started at [scanStartedAt]) settles the approvals whose write Google never confirmed
+     * (spec §4.3): EXECUTED when the scan shows the write landed, else FAILED, so the admin may approve it again.
+     * What "landed" means is read from what the write changes, as this scan measured it (ruling 23):
+     * - a release: the SKU is no longer assigned to the seat in this scan's `seat_licence`; a re-assign: it is again.
+     *   Not from the finding: the dormancy finding is per user, so a dormant user whose licence is gone keeps it open.
+     * - a suspension or unsuspension: the seat's `suspended` flag in this scan's `dormancy_verdict` (read from the
+     *   Directory) is the one the write set. A seat with no verdict (gone from the Directory, or archived) falls back:
+     * - otherwise, by the findings it rests on: one resolved, in this scan ([resolvedFindingIds]) or already by the
+     *   scan that deferred it, while no finding with the same key is open again (a resolved finding never reopens,
+     *   so a reappearing key means the user is still as it was; ruling 22).
+     * A write that did not land, on a seat this scan could not judge ([keepOpenFindingIds], matched by id or by key),
+     * settles nothing. Nor does anything whose unknown action finished at or after [scanStartedAt]: the scan may have
+     * read the domain before the write. Those wait for the next scan. Returns (executed, failed).
      */
-    fun settleUnknown(tenantId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, scanStartedAt: Instant, now: Instant): Pair<Int, Int> {
-        val started = Timestamp.from(scanStartedAt)
-        val executed = jdbc.sql(
-            """update agent_proposal p set state = 'EXECUTED', hold_reason = null, done_declared_at = ?
-               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME'
-                 and (finding_ids && ? or exists (select 1 from agent_finding f where f.tenant_id = p.tenant_id and f.id = any(p.finding_ids) and f.resolved_at is not null))
-                 and not exists (select 1 from agent_finding o where o.tenant_id = p.tenant_id and o.resolved_at is null and o.finding_key in ($OWN_KEYS))
-                 and not $UNKNOWN_SINCE""",
-        ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), started).update()
+    fun settleUnknown(
+        tenantId: UUID, jobId: UUID, resolvedFindingIds: List<UUID>, keepOpenFindingIds: Set<UUID>, scanStartedAt: Instant, now: Instant,
+    ): Pair<Int, Int> {
         val keepOpen = keepOpenFindingIds.toTypedArray()
-        val failed = jdbc.sql(
-            """update agent_proposal p set state = 'FAILED', hold_reason = null
-               where tenant_id = ? and state = 'APPROVED' and hold_reason = 'UNKNOWN_OUTCOME' and not (finding_ids && ?)
-                 and not exists (select 1 from agent_finding k where k.tenant_id = p.tenant_id and k.id = any(?) and k.finding_key in ($OWN_KEYS))
-                 and not $UNKNOWN_SINCE""",
-        ).params(tenantId, keepOpen, keepOpen, started).update()
-        return executed to failed
+        val states = jdbc.sql(
+            """with judged as (
+                 select p.id, case
+                   when p.kind = 'RELEASE_LICENCE' and p.subject_id is not null and p.sku_id is not null then not $LICENSED_IN_SCAN
+                   when p.kind = 'REASSIGN_LICENCE' and p.subject_id is not null and p.sku_id is not null then $LICENSED_IN_SCAN
+                   when p.kind in ('SUSPEND_USER', 'UNSUSPEND_USER') and v.suspended is not null then v.suspended = (p.kind = 'SUSPEND_USER')
+                   else (p.finding_ids && ?
+                         or exists (select 1 from agent_finding f where f.tenant_id = p.tenant_id and f.id = any(p.finding_ids) and f.resolved_at is not null))
+                        and not exists (select 1 from agent_finding o where o.tenant_id = p.tenant_id and o.resolved_at is null and o.finding_key in ($OWN_KEYS))
+                 end as landed
+                 from agent_proposal p
+                 left join dormancy_verdict v on v.tenant_id = p.tenant_id and v.scan_job_id = ? and v.seat_id = p.subject_id
+                 where p.tenant_id = ? and p.state = 'APPROVED' and p.hold_reason = 'UNKNOWN_OUTCOME' and not $UNKNOWN_SINCE
+               )
+               update agent_proposal p
+               set state = case when j.landed then 'EXECUTED' else 'FAILED' end, hold_reason = null,
+                   done_declared_at = case when j.landed then ? else p.done_declared_at end
+               from judged j
+               where p.tenant_id = ? and p.id = j.id
+                 and (j.landed or not (p.finding_ids && ?
+                      or exists (select 1 from agent_finding k where k.tenant_id = p.tenant_id and k.id = any(?) and k.finding_key in ($OWN_KEYS))))
+               returning p.state""",
+        ).params(
+            jobId, jobId, resolvedFindingIds.toTypedArray(), jobId, tenantId, Timestamp.from(scanStartedAt),
+            Timestamp.from(now), tenantId, keepOpen, keepOpen,
+        ).query { rs, _ -> rs.getString("state") }.list()
+        return states.count { it == ProposalState.EXECUTED.name } to states.count { it == ProposalState.FAILED.name }
     }
 
     /** An undo (spec §4.4): inserted already APPROVED by the admin who clicked, naming the action it undoes. Null when its key is already open. */
@@ -272,6 +288,9 @@ class ProposalRepository(private val jdbc: JdbcClient) {
          */
         const val UNKNOWN_SINCE = """exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id
             and a.outcome = 'UNKNOWN_OUTCOME' and (a.finished_at is null or a.finished_at >= ?))"""
+        /** The SKU of the proposal `p` is assigned to its seat in the scan named by the one `?`. */
+        const val LICENSED_IN_SCAN = """exists (select 1 from seat_licence l where l.tenant_id = p.tenant_id and l.scan_job_id = ?
+            and l.seat_id = p.subject_id and l.sku_id = p.sku_id)"""
         /** The keys of the findings the proposal `p` rests on, whatever their state. */
         const val OWN_KEYS = """select r.finding_key from agent_finding r where r.tenant_id = p.tenant_id and r.id = any(p.finding_ids)"""
         const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,

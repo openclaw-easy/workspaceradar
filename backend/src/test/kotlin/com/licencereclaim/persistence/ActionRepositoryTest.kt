@@ -26,6 +26,7 @@ class ActionRepositoryTest(
     @Autowired val actions: ActionRepository,
     @Autowired val proposals: ProposalRepository,
     @Autowired val tenants: TenantRepository,
+    @Autowired val jobs: ScanJobRepository,
 ) : PostgresTestBase() {
     private val now = Instant.parse("2026-10-31T10:00:00Z")
 
@@ -38,8 +39,12 @@ class ActionRepositoryTest(
         return id
     }
 
-    private fun approved(tenantId: UUID, seatId: UUID, sku: String = "sku-1"): UUID {
-        val c = ProposalCandidate(ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seatId, sku, emptyList(), 1000, Currency.EUR, PriceProvenance.LIST_PRICE_ESTIMATE, Realisable.NOW, "x")
+    private fun approved(tenantId: UUID, seatId: UUID, sku: String = "sku-1", kind: ProposalKind = ProposalKind.RELEASE_LICENCE): UUID {
+        val c = if (kind == ProposalKind.RELEASE_LICENCE) {
+            ProposalCandidate(kind, SubjectType.SEAT, seatId, sku, emptyList(), 1000, Currency.EUR, PriceProvenance.LIST_PRICE_ESTIMATE, Realisable.NOW, "x")
+        } else {
+            ProposalCandidate(kind, SubjectType.SEAT, seatId, null, emptyList(), null, null, null, Realisable.NONE, "x")
+        }
         val id = proposals.insertAll(tenantId, listOf(c), now, now.plus(Duration.ofDays(14))).single()
         assertThat(proposals.decide(tenantId, id, ProposalState.APPROVED, "admin@t.test", DecisionChannel.APP, null, null, now)).isTrue()
         return id
@@ -110,6 +115,21 @@ class ActionRepositoryTest(
         assertThat(actions.hasUnknownOutcome(t, fresh.id)).isFalse()
     }
 
+    /** A scan job of the tenant: the one whose `seat_licence` and `dormancy_verdict` a settlement reads. */
+    private fun job(tenantId: UUID): UUID = jobs.create(tenantId, 90).id
+
+    /** [sku] assigned to [seatId] in [jobId]. */
+    private fun licensed(tenantId: UUID, jobId: UUID, seatId: UUID, sku: String) {
+        jdbc.sql("insert into seat_licence (id, tenant_id, scan_job_id, seat_id, product_id, sku_id, sku_name) values (?, ?, ?, ?, 'Google-Apps', ?, ?)")
+            .params(UUID.randomUUID(), tenantId, jobId, seatId, sku, sku).update()
+    }
+
+    /** [seatId]'s verdict in [jobId], with the Directory's suspended flag as that scan read it. */
+    private fun verdict(tenantId: UUID, jobId: UUID, seatId: UUID, suspended: Boolean) {
+        jdbc.sql("insert into dormancy_verdict (scan_job_id, seat_id, tenant_id, state, threshold_days, confidence, suspended) values (?, ?, ?, 'DORMANT', 90, 'HIGH', ?)")
+            .params(jobId, seatId, tenantId, suspended).update()
+    }
+
     private fun finding(tenantId: UUID, seatId: UUID, key: String, resolvedAt: Instant?): UUID {
         val id = UUID.randomUUID()
         val job = UUID.randomUUID()
@@ -123,9 +143,11 @@ class ActionRepositoryTest(
 
     @Test
     fun `deferred unknown whose key reappears open in the eligible scan is FAILED, not EXECUTED`() {
+        // Settled by its findings: a suspension on a seat this scan has no verdict for (the finding rule is the fallback, ruling 23).
         val t = tenants.create("C-act-reopen", "actreopen.test").id
+        val eligible = job(t)
         fun deferredUnknown(seatId: UUID, oldFinding: UUID): UUID {
-            val id = approved(t, seatId)
+            val id = approved(t, seatId, kind = ProposalKind.SUSPEND_USER)
             jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(oldFinding), id).update()
             val a = actions.claim(t, proposals.find(t, id)!!, "Google-Apps", "admin@t.test", now, now)!!
             assertThat(actions.finish(t, a, null, null, ActionOutcome.UNKNOWN_OUTCOME, "NO_ANSWER", now.plusSeconds(5))).isTrue()
@@ -143,11 +165,49 @@ class ActionRepositoryTest(
         val landed = deferredUnknown(sLanded, finding(t, sLanded, "DORMANT|$sLanded", now.plusSeconds(3)))
 
         val started = now.plusSeconds(10)
-        assertThat(proposals.settleUnknown(t, emptyList(), setOf(keptNew), started, now.plusSeconds(600))).isEqualTo(1 to 1)
-        assertThat(proposals.find(t, reopened)!!.state).describedAs("the seat is still licensed and dormant: the release did not land").isEqualTo(ProposalState.FAILED)
+        assertThat(proposals.settleUnknown(t, eligible, emptyList(), setOf(keptNew), started, now.plusSeconds(600))).isEqualTo(1 to 1)
+        assertThat(proposals.find(t, reopened)!!.state).describedAs("the user is still dormant under the same key: the write did not land").isEqualTo(ProposalState.FAILED)
         assertThat(proposals.find(t, kept)!!.state).describedAs("its reopened key could not be judged by this scan: settles nothing").isEqualTo(ProposalState.APPROVED)
         assertThat(proposals.find(t, kept)!!.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
         assertThat(proposals.find(t, landed)!!.state).describedAs("ruling 20: resolved, and nothing reopened").isEqualTo(ProposalState.EXECUTED)
+    }
+
+    @Test
+    fun `an unknown outcome settles from what the eligible scan measured, the licence for a release or re-assign and the suspended flag for a suspension`() {
+        val t = tenants.create("C-act-kinds", "actkinds.test").id
+        val scan = job(t)
+        fun held(id: UUID) = id.also { assertThat(proposals.setHold(t, it, HoldReason.UNKNOWN_OUTCOME)).isTrue() }
+        fun undo(seatId: UUID): UUID {
+            val c = ProposalCandidate(ProposalKind.REASSIGN_LICENCE, SubjectType.SEAT, seatId, "sku-1", emptyList(), null, null, null, Realisable.NONE, "undo")
+            return held(proposals.insertUndo(t, c, UUID.randomUUID(), "admin@t.test", now, now.plus(Duration.ofDays(14)))!!)
+        }
+        // Every one rests on a finding that is still open, as the per-user dormancy finding stays open after a release.
+        fun onOpenFinding(seatId: UUID, id: UUID) = id.also {
+            jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(finding(t, seatId, "DORMANT|$seatId|$id", null)), id).update()
+        }
+        val releaseGone = seat(t).let { s -> held(onOpenFinding(s, approved(t, s))) }
+        val releaseKept = seat(t).let { s -> licensed(t, scan, s, "sku-1"); held(onOpenFinding(s, approved(t, s))) }
+        val undoBack = seat(t).let { s -> licensed(t, scan, s, "sku-1"); undo(s) }
+        val undoMissing = undo(seat(t))
+        val suspended = seat(t).let { s -> verdict(t, scan, s, suspended = true); held(onOpenFinding(s, approved(t, s, kind = ProposalKind.SUSPEND_USER))) }
+        val notSuspended = seat(t).let { s -> verdict(t, scan, s, suspended = false); held(onOpenFinding(s, approved(t, s, kind = ProposalKind.SUSPEND_USER))) }
+        val unsuspendLanded = seat(t).let { s ->
+            verdict(t, scan, s, suspended = false)
+            held(proposals.insertUndo(t, ProposalCandidate(ProposalKind.UNSUSPEND_USER, SubjectType.SEAT, s, null, emptyList(), null, null, null, Realisable.NONE, "undo"),
+                UUID.randomUUID(), "admin@t.test", now, now.plus(Duration.ofDays(14)))!!)
+        }
+
+        assertThat(proposals.settleUnknown(t, scan, emptyList(), emptySet(), now, now)).isEqualTo(4 to 3)
+        fun state(id: UUID) = proposals.find(t, id)!!.state
+        assertThat(state(releaseGone)).describedAs("the SKU is no longer assigned").isEqualTo(ProposalState.EXECUTED)
+        assertThat(state(releaseKept)).isEqualTo(ProposalState.FAILED)
+        assertThat(state(undoBack)).describedAs("a re-assign landed when the SKU is assigned again").isEqualTo(ProposalState.EXECUTED)
+        assertThat(state(undoMissing)).isEqualTo(ProposalState.FAILED)
+        assertThat(state(suspended)).describedAs("the Directory says suspended, whatever the finding").isEqualTo(ProposalState.EXECUTED)
+        assertThat(state(notSuspended)).isEqualTo(ProposalState.FAILED)
+        assertThat(state(unsuspendLanded)).isEqualTo(ProposalState.EXECUTED)
+        assertThat(proposals.find(t, releaseGone)!!.doneDeclaredAt).isEqualTo(now)
+        assertThat(proposals.find(t, releaseKept)!!.holdReason).isNull()
     }
 
     /**
@@ -238,18 +298,21 @@ class ActionRepositoryTest(
         assertThat(proposals.pendingApprovals(t, now)).describedAs("an unknown outcome is not re-run").isEmpty()
         assertThat(proposals.tenantsWithPendingApprovals(now)).doesNotContain(t)
 
-        // A finding the proposal rests on: settle both ways.
+        // A finding the proposal rests on, and a scan in which its licence is still assigned: settle both ways.
         val f = UUID.randomUUID()
         jdbc.sql("update agent_proposal set finding_ids = ? where id = ?").params(arrayOf(f), id).update()
-        assertThat(proposals.settleUnknown(t, emptyList(), setOf(f), now, now)).describedAs("a seat the scan could not judge settles nothing").isEqualTo(0 to 0)
+        val stillLicensed = job(t)
+        licensed(t, stillLicensed, s, "sku-1")
+        assertThat(proposals.settleUnknown(t, stillLicensed, emptyList(), setOf(f), now, now)).describedAs("a seat the scan could not judge settles nothing").isEqualTo(0 to 0)
         assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.APPROVED)
-        assertThat(proposals.settleUnknown(t, listOf(f), emptySet(), now, now)).isEqualTo(1 to 0)
+        assertThat(proposals.settleUnknown(t, job(t), emptyList(), setOf(f), now, now)).describedAs("the licence is gone: landed, whatever the finding").isEqualTo(1 to 0)
         assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, id)!!.holdReason).isNull()
 
         val id2 = approved(t, s, "sku-2")
         proposals.setHold(t, id2, HoldReason.UNKNOWN_OUTCOME)
-        assertThat(proposals.settleUnknown(t, emptyList(), emptySet(), now, now)).isEqualTo(0 to 1)
+        licensed(t, stillLicensed, s, "sku-2")
+        assertThat(proposals.settleUnknown(t, stillLicensed, emptyList(), emptySet(), now, now)).isEqualTo(0 to 1)
         assertThat(proposals.find(t, id2)!!.state).isEqualTo(ProposalState.FAILED)
 
         val id3 = approved(t, s, "sku-3")
@@ -282,16 +345,18 @@ class ActionRepositoryTest(
         }
         val landed = unknownAt("sku-l", resolved, now.plusSeconds(5))
         val notLanded = unknownAt("sku-n", stillOpen, now.plusSeconds(5))
+        val scan = job(t)
+        licensed(t, scan, s, "sku-n")
 
         // A scan that started before the write finished may have read the domain before it: it settles neither.
-        assertThat(proposals.settleUnknown(t, listOf(resolved), emptySet(), now.plusSeconds(2), now.plusSeconds(600))).isEqualTo(0 to 0)
+        assertThat(proposals.settleUnknown(t, scan, listOf(resolved), emptySet(), now.plusSeconds(2), now.plusSeconds(600))).isEqualTo(0 to 0)
         assertThat(proposals.find(t, landed)!!.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
         assertThat(proposals.find(t, notLanded)!!.state).isEqualTo(ProposalState.APPROVED)
         // Started at the very instant it finished: still not after it.
-        assertThat(proposals.settleUnknown(t, listOf(resolved), emptySet(), now.plusSeconds(5), now.plusSeconds(600))).isEqualTo(0 to 0)
+        assertThat(proposals.settleUnknown(t, scan, listOf(resolved), emptySet(), now.plusSeconds(5), now.plusSeconds(600))).isEqualTo(0 to 0)
 
         // The next scan, started after the write finished, settles both ways.
-        assertThat(proposals.settleUnknown(t, listOf(resolved), emptySet(), now.plusSeconds(10), now.plusSeconds(600))).isEqualTo(1 to 1)
+        assertThat(proposals.settleUnknown(t, scan, listOf(resolved), emptySet(), now.plusSeconds(10), now.plusSeconds(600))).isEqualTo(1 to 1)
         assertThat(proposals.find(t, landed)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, notLanded)!!.state).isEqualTo(ProposalState.FAILED)
     }

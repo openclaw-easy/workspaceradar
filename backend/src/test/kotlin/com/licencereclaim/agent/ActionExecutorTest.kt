@@ -120,6 +120,65 @@ class ActionExecutorTest : ActionsTestBase() {
         assertThat(proposals.pendingApprovals(t, Instant.now()).map { it.id }).doesNotContain(p.id)
     }
 
+    /** An unknown outcome (a 502 on the write) for each of [ps], in order. */
+    private fun unknownReleases(t: UUID, vararg ps: Proposal) {
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", *Array(ps.size) { Scripted(502, "{}") })
+        ps.forEach { assertThat(executor.execute(tenants.find(t)!!, it.id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME) }
+    }
+
+    private fun rescan(t: UUID, client: com.licencereclaim.google.FakeGoogleWorkspaceClient) =
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+
+    @Test
+    fun `an unknown release on a user who stays in the directory, dormant and unsuspended, settles from the licence, not the finding`() {
+        val (t, _) = scanned("stays")
+        val landed = approve(t, openRelease(t, "bs-dormant-0@"))
+        val notLanded = approve(t, openRelease(t, "bs-dormant-2@"))
+        unknownReleases(t, landed, notLanded)
+        // Only bs-dormant-0's licence is gone; both users are still there, dormant and not suspended.
+        rescan(t, FixtureDomain.clientWithLicences(withoutLicence = setOf("bs-dormant-0" to FixtureDomain.SKU_STANDARD)))
+        assertThat(findings.byIds(t, landed.findingIds).map { it.open }).describedAs("the per-user finding stays open under its id").containsExactly(true)
+        assertThat(proposals.find(t, landed.id)!!.state).describedAs("the licence is gone from the scan: the release landed").isEqualTo(ProposalState.EXECUTED)
+        assertThat(proposals.find(t, landed.id)!!.holdReason).isNull()
+        assertThat(proposals.find(t, notLanded.id)!!.state).describedAs("the licence is still assigned: it did not land").isEqualTo(ProposalState.FAILED)
+    }
+
+    @Test
+    fun `a DEGRADED seat whose licence is still assigned waits, one whose licence is gone settles EXECUTED`() {
+        val (t, _) = scanned("degraded")
+        val waits = approve(t, openRelease(t, "bs-dormant-0@"))
+        val landed = approve(t, openRelease(t, "bs-dormant-2@"))
+        unknownReleases(t, waits, landed)
+        val job = rescan(t, FixtureDomain.clientWithLicences(
+            withoutLicence = setOf("bs-dormant-2" to FixtureDomain.SKU_STANDARD), partialDates = FixtureDomain.sampleDates.toSet(),
+        ))
+        assertThat(results.verdicts(t, job.id).first { it.seatId == waits.subjectId }.confidence).isEqualTo(com.licencereclaim.dormancy.Confidence.DEGRADED)
+        val held = proposals.find(t, waits.id)!!
+        assertThat(held.state).describedAs("a scan that could not judge the seat does not call the release failed").isEqualTo(ProposalState.APPROVED)
+        assertThat(held.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(proposals.find(t, landed.id)!!.state).describedAs("Licensing, not the Reports, says the licence is gone").isEqualTo(ProposalState.EXECUTED)
+    }
+
+    @Test
+    fun `on a seat with two SKUs, an unknown release of one that landed is EXECUTED while the other licence remains`() {
+        seedPrices()
+        val tenant = tenants.create("C-exec-twosku", "exec-twosku.test")
+        credentials.save(tenant.id, "admin@exec-twosku.test", "refresh-twosku", OAuthScopes.SENSITIVE)
+        val t = tenant.id
+        rescan(t, FixtureDomain.clientWithLicences(extraSkus = mapOf("bs-dormant-0" to FixtureDomain.SKU_PLUS)))
+        val seat = seatIdByEmailPrefix(t, "bs-dormant-0@")
+        val releases = proposals.open(t, Instant.now(), FixtureDomain.TODAY).filter { it.subjectId == seat && it.kind == ProposalKind.RELEASE_LICENCE }
+        assertThat(releases.map { it.skuId }).containsExactlyInAnyOrder(FixtureDomain.SKU_STANDARD, FixtureDomain.SKU_PLUS)
+        assertThat(releases.map { it.findingIds }.distinct()).describedAs("both rest on the one per-seat finding").hasSize(1)
+        val plus = approve(t, releases.first { it.skuId == FixtureDomain.SKU_PLUS })
+        unknownReleases(t, plus)
+        // The second licence is gone; the first is still assigned, so the seat stays dormant and licensed.
+        rescan(t, FixtureDomain.client)
+        assertThat(findings.byIds(t, plus.findingIds).map { it.open }).containsExactly(true)
+        assertThat(proposals.find(t, plus.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(proposals.find(t, releases.first { it.skuId == FixtureDomain.SKU_STANDARD }.id)!!.state).isEqualTo(ProposalState.PROPOSED)
+    }
+
     @Test
     fun `a deferred unknown release whose finding reappears open in the eligible scan is FAILED, not EXECUTED`() {
         val (t, _) = scanned("reappears")

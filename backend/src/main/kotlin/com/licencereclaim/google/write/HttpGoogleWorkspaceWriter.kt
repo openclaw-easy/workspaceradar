@@ -1,0 +1,117 @@
+package com.licencereclaim.google.write
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.agent.Transport
+import com.licencereclaim.google.GoogleRetry
+import org.slf4j.LoggerFactory
+import org.springframework.http.MediaType
+import org.springframework.web.client.ResourceAccessException
+import org.springframework.web.client.RestClient
+import java.net.ConnectException
+import java.net.URI
+import java.net.URLEncoder
+import java.net.UnknownHostException
+import kotlin.random.Random
+
+/**
+ * The RestClient implementation of [GoogleWorkspaceWriter]. Two things differ from the read
+ * client's retry ([GoogleRetry]): a retry happens only when the request provably did not change
+ * anything (it never left, or Google answered 429 before processing it), at most [maxAttempts]
+ * times; and nothing is thrown. Every outcome, including no answer at all, comes back as a
+ * [GoogleCall] for the evidence row, and [com.licencereclaim.agent.ActionRules] decides what it means.
+ *
+ * URLs are built from the five path segments below and nothing else: [com.licencereclaim.ArchitectureTest]
+ * reads every slash-opening string literal in this package and allows exactly those.
+ */
+class HttpGoogleWorkspaceWriter(
+    private val restClient: RestClient,
+    private val accessToken: () -> String,
+    private val licensingBaseUrl: String = DEFAULT_LICENSING_BASE_URL,
+    private val adminBaseUrl: String = DEFAULT_ADMIN_BASE_URL,
+    private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
+    private val baseBackoffMs: Long = GoogleRetry.DEFAULT_BASE_BACKOFF_MS,
+    private val sleep: (Long) -> Unit = Thread::sleep,
+) : GoogleWorkspaceWriter {
+    private val json = ObjectMapper()
+    private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceWriter::class.java)
+
+    override fun getLicenceAssignment(productId: String, skuId: String, userEmail: String): GoogleCall =
+        perform("licensing.licenseAssignments.get", "GET", licenceUrl(productId, skuId, userEmail), licenceParams(productId, skuId, userEmail), null)
+
+    override fun getUser(userId: String): GoogleCall =
+        perform("directory.users.get", "GET", "$adminBaseUrl$USERS${enc(userId)}?projection=basic&fields=${enc("id,primaryEmail,suspended")}", mapOf("userId" to userId), null)
+
+    override fun releaseLicence(productId: String, skuId: String, userEmail: String): GoogleCall =
+        perform("licensing.licenseAssignments.delete", "DELETE", licenceUrl(productId, skuId, userEmail), licenceParams(productId, skuId, userEmail), null)
+
+    override fun reassignLicence(productId: String, skuId: String, userEmail: String): GoogleCall =
+        perform("licensing.licenseAssignments.insert", "POST", "$licensingBaseUrl$PRODUCT$productId$SKU$skuId$USER_COLLECTION",
+            licenceParams(productId, skuId, userEmail), json.writeValueAsString(mapOf("userId" to userEmail)))
+
+    override fun setSuspended(userId: String, suspended: Boolean): GoogleCall =
+        perform("directory.users.update", "PUT", "$adminBaseUrl$USERS${enc(userId)}", mapOf("userId" to userId, "suspended" to suspended), json.writeValueAsString(mapOf("suspended" to suspended)))
+
+    private fun licenceUrl(productId: String, skuId: String, userEmail: String) = "$licensingBaseUrl$PRODUCT$productId$SKU$skuId$USER${enc(userEmail)}"
+    private fun licenceParams(productId: String, skuId: String, userEmail: String) = mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail)
+
+    /** One try: what happened, and the `Retry-After` Google sent with it, if any. */
+    private class Attempt(val call: GoogleCall, val retryAfterMs: Long? = null)
+
+    private fun perform(endpoint: String, verb: String, url: String, params: Map<String, Any?>, body: String?): GoogleCall {
+        val requestJson = json.writeValueAsString(params)
+        var attemptNo = 0
+        while (true) {
+            val attempt = attempt(endpoint, verb, url, requestJson, body)
+            val call = attempt.call
+            val retryable = call.transport == Transport.NOT_SENT || call.status == 429
+            attemptNo++
+            if (!retryable || attemptNo >= maxAttempts) return call
+            val backoff = (1L shl (attemptNo - 1)) * baseBackoffMs + Random.nextLong(baseBackoffMs.coerceAtLeast(1L))
+            val wait = maxOf(backoff, attempt.retryAfterMs ?: 0L)
+            log.warn("Google {} {} did not go through (attempt {}/{}); retrying in {}ms", verb, endpoint, attemptNo, maxAttempts, wait)
+            sleep(wait)
+        }
+    }
+
+    private fun attempt(endpoint: String, verb: String, url: String, requestJson: String, body: String?): Attempt {
+        val uri = URI.create(url)
+        val spec = when (verb) {
+            "GET" -> restClient.get().uri(uri)
+            "DELETE" -> restClient.delete().uri(uri)
+            "POST" -> restClient.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(body!!)
+            "PUT" -> restClient.put().uri(uri).contentType(MediaType.APPLICATION_JSON).body(body!!)
+            else -> error("verb $verb is not one this writer makes")
+        }
+        return try {
+            spec.header("Authorization", "Bearer ${accessToken()}").exchange { _, response ->
+                val retryAfterMs = response.headers.getFirst("Retry-After")?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(0L, GoogleRetry.DEFAULT_MAX_RETRY_AFTER_MS) }
+                val answered = GoogleCall(endpoint, verb, requestJson, response.statusCode.value(), asJson(response.body.readBytes().toString(Charsets.UTF_8)), Transport.ANSWERED)
+                Attempt(answered, retryAfterMs)
+            }!!
+        } catch (e: ResourceAccessException) {
+            // Only a failure to connect proves nothing left; a timeout mid-exchange proves nothing (spec §4.3).
+            val notSent = generateSequence<Throwable>(e) { it.cause }.any { it is ConnectException || it is UnknownHostException }
+            Attempt(GoogleCall(endpoint, verb, requestJson, null, null, if (notSent) Transport.NOT_SENT else Transport.MAY_HAVE_BEEN_SENT))
+        }
+    }
+
+    /** `action_evidence` columns are jsonb: a body that is not JSON (an HTML 503, an empty 200) is kept verbatim inside a raw wrapper. */
+    private fun asJson(body: String): String {
+        val parsed = try { json.readTree(body) } catch (e: Exception) { null }
+        return if (parsed != null && !parsed.isMissingNode) body else json.writeValueAsString(mapOf("raw" to body))
+    }
+
+    private fun enc(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+
+    companion object {
+        const val DEFAULT_LICENSING_BASE_URL = "https://licensing.googleapis.com"
+        const val DEFAULT_ADMIN_BASE_URL = "https://admin.googleapis.com"
+        const val DEFAULT_MAX_ATTEMPTS = 3
+        // The only path segments in this package (ArchitectureTest reads them as the allow-list).
+        private const val PRODUCT = "/apps/licensing/v1/product/"
+        private const val SKU = "/sku/"
+        private const val USER = "/user/"
+        private const val USER_COLLECTION = "/user"
+        private const val USERS = "/admin/directory/v1/users/"
+    }
+}

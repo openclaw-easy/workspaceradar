@@ -2,7 +2,6 @@ package com.licencereclaim
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -79,7 +78,6 @@ class ArchitectureTest {
      * template, and no other mutating verb or Google path appears. The paths are pinned as literals
      * here, not read from the code, so a fourth endpoint cannot slip in by editing a constant.
      */
-    @Disabled("Task 2 adds the write package")
     @Test
     fun `the write package holds exactly the three allowed mutating endpoints`() {
         val writeSources = mainSources.filter(::inWritePackage)
@@ -98,7 +96,6 @@ class ArchitectureTest {
     }
 
     /** Spec §4.6: the writer has one caller. */
-    @Disabled("Task 2 adds the write package")
     @Test
     fun `GoogleWorkspaceWriter is referenced only from the write package and ActionExecutor`() {
         val users = mainSources.filter { "GoogleWorkspaceWriter" in it.readText() }

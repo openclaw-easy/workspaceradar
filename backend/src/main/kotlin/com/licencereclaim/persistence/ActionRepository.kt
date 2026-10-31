@@ -16,7 +16,7 @@ import java.util.UUID
 /**
  * `action_evidence` (spec §2.3): the claim on an approval, then the two Google calls verbatim. The
  * jsonb columns take a String cast with `?::jsonb` (Postgres keeps the content, normalising whitespace and key order); the writer already guarantees valid JSON
- * ([com.licencereclaim.google.write.HttpGoogleWorkspaceWriter] wraps a non-JSON body as `{"raw": ...}`).
+ * (the writer in `google/write/` wraps a non-JSON body as `{"raw": ...}`).
  */
 @Repository
 class ActionRepository(private val jdbc: JdbcClient) {

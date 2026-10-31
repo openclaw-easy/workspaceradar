@@ -112,7 +112,7 @@ is a month or two before renewal, with time to check the doubtful cases.
 | Suspended accounts that still cost | Not flagged | Listed with their cost |
 | Licenses paid for but not assigned | Compare totals yourself | Counted, once you enter how many you pay for |
 | Annual vs Flexible | Your calculation | Each saving marked "now" or "at renewal" |
-| Changes to your domain | You make them | None: it only reads |
+| Changes to your domain | You make them | Only what you approve, one proposal at a time, each logged with Google's answer |
 | Cost | Free | The scan is free |
 
 The Admin console is enough for a small, stable team. A tool earns its place when there are too

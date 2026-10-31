@@ -152,7 +152,7 @@ the content of email, files, calendars, chats or AI prompts.
   - Sessions use `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
   - Administrator sign-in is through Google.
 - **Data minimisation.**
-  - Read-only Google permissions for the directory and reports.
+  - Google permissions limited to the directory, reports and licensing; a directory write permission only where an administrator approves suspending users.
   - No content scopes.
   - Only counts and timestamps are kept from activity logs.
   - An automated build check fails if the code makes a changing request to Google.

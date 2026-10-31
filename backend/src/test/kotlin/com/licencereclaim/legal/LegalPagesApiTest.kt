@@ -207,10 +207,10 @@ class LegalPagesApiTest : ApiTestBase() {
         /privacy | Every proposal is decided by you
         /privacy | Names in email are off unless you switch them on
         /privacy | The sign-in session that keeps you signed in is stored in our database
-        /privacy | Today the app only reads
+        /privacy | The app changes a licence or a user only when an administrator approves that specific change
         /terms   | weekly rescans with the agent
         /terms   | weekly briefing by email
-        /terms   | Today it only reads""",
+        /terms   | It changes nothing without your approval.""",
     )
     fun `the privacy policy and terms describe the agent's records and emails`(path: String, sentence: String) {
         val text = mockMvc.get(path).andReturn().response.contentAsString.substringAfter("<main>").replace(Regex("\\s+"), " ")

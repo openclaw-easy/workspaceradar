@@ -48,6 +48,7 @@ each one only for the purpose shown.
 | `admin.reports.usage.readonly` | Per-user usage reports: when each person last used Gmail and Drive, counts of emails sent and received, files created, and Chat activity counts; and account security facts: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, and less secure app access; and the domain's total storage use (one figure for the whole domain) | To decide whether a licence is actually being used, to spot paid seats that look like shared role mailboxes, to show the Security screen, and to check whether a cheaper edition would fit |
 | `admin.reports.audit.readonly` | For people who hold a Gemini add-on: **when** they used Gemini (number of uses and the latest time). From the sign-in audit log: who **turned on forwarding of their mail to an address outside your domain**, when, and the **domain** of that address (we keep only the domain, never the address itself). Whether anyone used Google Vault in the last six months (yes or no, no details) | To show whether a Gemini add-on is being used, and to warn you about mail forwarded outside your domain |
 | `apps.licensing` | Which Google Workspace licence each user holds | To price each licence |
+| `admin.directory.user` | Suspend or unsuspend a user you approved suspending | Requested only when you first approve a suspension, from the account that connected the domain |
 | `openid`, `email`, `profile` | The signing-in administrator's identity | To sign you in |
 
 **What we never read:** the content of anyone's email, files, calendar, chats, Gemini prompts or
@@ -55,11 +56,10 @@ any other content. We never read a password, only Google's label about it (for e
 "strong").
 
 **About "View and manage Google Workspace licenses".** Google offers only one licensing
-permission, and it is described as read and write. Today the app only reads: it never changes a
-licence, a user or any setting in your domain, and our own build process fails if any part of our
-code makes a changing request to Google. When approved actions arrive, nothing will change without
-your approval of that specific change, and every change will be logged; we will update this
-policy and show it in the app before then.
+permission, and it is described as read and write. The app changes a licence or a user only when
+an administrator approves that specific change in the app; each change is checked against Google
+first and recorded with Google's response, kept 365 days (see section 4). Our build process fails
+if any other part of our code makes a changing request to Google.
 
 ## 4. What we keep, and why
 
@@ -71,6 +71,7 @@ policy and show it in the app before then.
 | Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
 | For people who turned on forwarding to an outside address in the last six months: their email, the outside domain and when | The Security screen | Same as the row above |
+| Actions (`action_evidence`): the change you approved, who approved it and when, the request we sent to Google and Google's response | To show what was changed, by whose approval, and what Google answered | **365 days** |
 | The raw responses Google returned. We ask Google for only the fields listed in section 3, so these hold each user's Google id, email address, organisational unit, suspended and archived status, creation and last sign-in time, licence, the usage and security values listed above, and, for Gemini add-on holders, records of when they used Gemini; and forwarding records with the outside address reduced to its domain; never IP addresses, prompts or other content, names or other profile details | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
 | A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect, or until you change the billing currency (prices in the old currency are deleted) |
 | If you use the [contact form](/contact): your name, email address and message | To answer you | **Not stored by the app.** Forwarded by email to our mailbox the moment you send it, and kept there until your request is dealt with, at most 12 months |
@@ -84,7 +85,7 @@ policy and show it in the app before then.
 verification or mail forwarded outside your domain, each tied to the person's account record in
 the scan, with its cost where it has one. It keeps *proposals*: what it suggests doing about a
 finding, such as releasing one licence. **Every proposal is decided by you**; the app records who
-decided it, when, and any reason you typed, and today it carries out none of them. It keeps the
+decided it, when, and any reason you typed, and it carries out a proposal only when you approve that specific one. It keeps the
 rules you give it (for example "never propose anything for this person") with who added them.
 Its emails, the *weekly briefing* and the other routines, go only to the administrator who switches
 one on, at their sign-in address, and stop with the unsubscribe link in every email; the one

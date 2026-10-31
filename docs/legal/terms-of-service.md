@@ -21,10 +21,10 @@ for that organisation. The service is for businesses, not consumers.
 
 {{PRODUCT_NAME}} reads your Google Workspace directory, usage reports and licence assignments.
 From them, it identifies licences that appear to be unused and estimates what they cost, and its
-agent briefs you by email and proposes what to do. **Today it only reads**: it never removes,
-changes or reassigns a licence, a user or any setting in your domain, and any change you make as a
-result is yours to make in your Google Admin console. When approved actions arrive, nothing will
-change without your approval of that specific change, and every change will be logged.
+agent briefs you by email and proposes what to do. **It changes nothing without your approval.** A licence is released, or a user suspended or
+unsuspended, only when an administrator approves that specific proposal in the app; every change is
+logged with Google's response. You remain responsible for each approval and for its effect on your
+Google contract.
 
 ## 2. Figures are estimates, not advice
 

@@ -90,11 +90,11 @@ describe("Security", () => {
     vi.unstubAllGlobals();
   });
 
-  it("makes the same promise as Connect: reads today, changes only on approval, logs every change", async () => {
+  it("makes the same promise as Connect: changes only on approval, logs every change with Google's response", async () => {
     await renderWith(jsonResponse(200, view()));
     expect(
       screen.getByText(
-        "Today the app only reads. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged.",
+        "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.",
       ),
     ).toBeVisible();
     expect(document.body.textContent).not.toMatch(/read-only/i);

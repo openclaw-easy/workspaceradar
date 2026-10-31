@@ -54,11 +54,20 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   (`AGENT_ENABLED=false`). Privacy policy §3 (licensing paragraph), §4 ("The agent's records and
   emails") and §6 (the SES row), and terms §1 and §4, were written with the code, because the
   agent reshapes the product and its emails reach people. Each passage says "when the agent is
-  switched on" where that matters, and the read-only claims now say "today the app only reads".
+  switched on" where that matters, and the read-only claims said "today the app only reads" until 2026-10-31.
   Facts from DATA-INVENTORY §2–§4. **Not done:** the DPA (Annex 1's categories and Annex 2's SES
   use) does not list the agent's records yet; update it, and announce SES as a use of the existing
   AWS sub-processor if a lawyer considers that a change, before `AGENT_ENABLED=true`. When step 2
   ships a Google write, privacy §3 and terms §1 change again ("actions you approve").
+- **2026-10-31 (agent step 2): the read-only claims became the approval promise.** Privacy §3
+  (licensing paragraph; the `admin.directory.user` write-scope row, requested only on the first
+  approved suspension; the sentence that the agent carries out a proposal only on approval) and §4
+  (the `action_evidence` row, 365 days, `RetentionScheduler.pruneOldActions`), terms §1, the
+  support answer on "manage" licences and the DPA's data-minimisation line now say: a licence is
+  released, or a user suspended or unsuspended, only when an administrator approves that specific
+  change; every change is logged with Google's response. The wording is true with
+  `AGENT_ACTIONS_ENABLED` off and on. Not lawyer-reviewed (STATUS §2). **Not done:** DPA Annex 1
+  and 2 still do not list the action records; DATA-INVENTORY should gain the `action_evidence` row.
 
 ## Filled by default on 2026-10-05 (a lawyer should confirm each)
 

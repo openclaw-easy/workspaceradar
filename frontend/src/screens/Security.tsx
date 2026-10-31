@@ -56,7 +56,7 @@ const PAGE = 50;
 
 /** Agent step 1: no Google write exists yet, so the promise says what is true today and what approval will mean. */
 const PROMISE =
-  "Today the app only reads. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged.";
+  "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.";
 
 function Security({ jobId, scanStatus }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });

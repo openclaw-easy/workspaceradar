@@ -161,7 +161,7 @@
                 "name": "Does WorkspaceRadar remove licences?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not by itself. Today it only reads; releasing a licence is something you do in the Admin console. When approved actions arrive, every release will need your explicit approval first."
+                  "text": "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's response. You can undo a release for 14 days. Where approvals are not switched on, releasing a licence stays something you do in the Admin console."
                 }
               },
               {
@@ -278,12 +278,12 @@
         </p>
 
         <a class="connect__action" href="/oauth2/authorize">Connect Google Workspace</a>
-        <p>Google's review of WorkspaceRadar is still in progress, so Google will first show a "Google hasn't verified this app" screen. To continue, choose Advanced, then Go to WorkspaceRadar. The app only reads, and acts only on your approval once approved actions arrive: it makes no call that could change your Workspace.</p>
+        <p>Google's review of WorkspaceRadar is still in progress, so Google will first show a "Google hasn't verified this app" screen. To continue, choose Advanced, then Go to WorkspaceRadar. The app changes nothing without your explicit approval of that specific change; until you approve something, it only reads.</p>
 
         <ul>
           <li>Idle seats judged by real Workspace activity, not last sign-in</li>
           <li>Every saving priced by the licence it actually holds, and honest about your plan</li>
-          <li>Today the app only reads: it makes no call that could change your Workspace. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged.</li>
+          <li>The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.</li>
         </ul>
 
         <h2>What it finds</h2>
@@ -339,14 +339,14 @@
 
         <p>
           One of these will look broader on Google's own screen. Google offers no read-only
-          permission for licences, so it will ask you to let us view <em>and manage</em> them. We
-          only read them today: this app makes no call that could change a licence, and its build
-          fails if one is ever added. When approved actions arrive, nothing will change without your approval of that specific change.
+          permission for licences, so it will ask you to let us view <em>and manage</em> them. The
+          app changes a licence only when you approve that specific change, and its build fails if
+          any other code makes a changing request to Google.
         </p>
 
         <p>
-          We never ask for the contents of Gmail, Drive or Calendar. We read, and we never change anything without your approval —
-          removing a licence is something you do in the Admin console, never here.
+          We never ask for the contents of Gmail, Drive or Calendar. We read, and we never change anything without your approval of
+          that specific change.
         </p>
 
         <p>
@@ -356,7 +356,7 @@
         <h2>Questions</h2>
 
         <h3>Does WorkspaceRadar remove licences?</h3>
-        <p>Not by itself. Today it only reads; releasing a licence is something you do in the Admin console. When approved actions arrive, every release will need your explicit approval first.</p>
+        <p>Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's response. You can undo a release for 14 days. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.</p>
 
         <h3>How does it know a seat is idle?</h3>
         <p>From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, read on four report dates across the last 90 days. A seat is idle when every sampled date shows no activity; a recent sign-in alone doesn't count as use.</p>

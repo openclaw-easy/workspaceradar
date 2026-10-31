@@ -53,13 +53,14 @@ describe("Connect", () => {
     ).toBeVisible();
   });
 
-  it("promises approval of each specific change and a log, and still says removal happens in the Admin console", () => {
+  it("promises approval of each specific change and a log, and no longer says removal is only ever done in the Admin console", () => {
     // Agent step 1: the app proposes and may change things only on approval of that specific
-    // change, logged. Removing a licence stays something the admin does in the Admin console.
+    // change, logged. Step 2: where approvals are switched on, the app releases the licence itself,
+    // so the old "you do it in the Admin console, never here" line is gone.
     render(<Connect />);
 
     expect(screen.getByText(/changes nothing without your approval of that specific change, and every change is logged/i)).toBeVisible();
-    expect(screen.getByText(/removing a licence is something you do in the Admin console/i)).toBeVisible();
+    expect(screen.queryByText(/never here/i)).toBeNull();
     expect(screen.queryByText(/nothing is removed without you/i)).toBeNull();
   });
 
@@ -86,7 +87,7 @@ describe("Connect -- the licence permission disclosure", () => {
     expect(text).toMatch(/Google offers no read-only permission for licences/i);
     expect(text).toMatch(/view and manage/i);
     // ...and the claim that makes it acceptable must travel with it.
-    expect(text).toMatch(/makes no call that could change a licence/i);
+    expect(text).toMatch(/changes a licence only when you approve that specific change/i);
   });
 
   it("warns about Google's unverified-app screen before the admin is sent there", () => {
@@ -100,11 +101,13 @@ describe("Connect -- the licence permission disclosure", () => {
     expect(note.textContent).toMatch(/only reads/i);
   });
 
-  it("says what is true today and what approval will mean, never a flat read-only promise", () => {
+  it("makes the approval promise, true with actions off and on, never a flat read-only promise", () => {
     render(<Connect />);
     const text = document.body.textContent ?? "";
-    expect(text).toMatch(/Today the app only reads: it makes no call that could change your Workspace\. When approved actions arrive, nothing will change without your approval of that specific change, and every change will be logged\./);
-    expect(text).toMatch(/Not by itself\. Today it only reads; releasing a licence is something you do in the Admin console\./);
+    expect(text).toContain("The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.");
+    expect(text).toContain("The app changes nothing without your explicit approval of that specific change; until you approve something, it only reads.");
+    expect(text).toContain("Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set;");
+    expect(text).toContain("Where approvals are not switched on, releasing a licence stays something you do in the Admin console.");
     expect(text).toMatch(/We read, and we never change anything without your approval/);
     expect(text).not.toMatch(/we don't delete/i);
   });

@@ -47,7 +47,7 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
 export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "Does WorkspaceRadar remove licences?",
-    a: "Not by itself. Today it only reads; releasing a licence is something you do in the Admin console. When approved actions arrive, every release will need your explicit approval first.",
+    a: "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's response. You can undo a release for 14 days. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.",
   },
   {
     q: "How does it know a seat is idle?",

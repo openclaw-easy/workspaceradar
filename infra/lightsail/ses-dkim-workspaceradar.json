@@ -1,0 +1,8 @@
+{
+  "Comment": "SES Easy DKIM for workspaceradar.com (the agent's and the contact form's sender), tokens issued 2026-10-31",
+  "Changes": [
+    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "odvklp3jepxnh4adhtoqletjm7s5ratd._domainkey.workspaceradar.com", "Type": "CNAME", "TTL": 1800, "ResourceRecords": [{"Value": "odvklp3jepxnh4adhtoqletjm7s5ratd.dkim.amazonses.com"}]}},
+    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "jpyyvydb6xg42tsv32cmmabt5rqwmr3f._domainkey.workspaceradar.com", "Type": "CNAME", "TTL": 1800, "ResourceRecords": [{"Value": "jpyyvydb6xg42tsv32cmmabt5rqwmr3f.dkim.amazonses.com"}]}},
+    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "ngczh7kvg3kz7iz47rx3vfzo4jvhbsnq._domainkey.workspaceradar.com", "Type": "CNAME", "TTL": 1800, "ResourceRecords": [{"Value": "ngczh7kvg3kz7iz47rx3vfzo4jvhbsnq.dkim.amazonses.com"}]}}
+  ]
+}

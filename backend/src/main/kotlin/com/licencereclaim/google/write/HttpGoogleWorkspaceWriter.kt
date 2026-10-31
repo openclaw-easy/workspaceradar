@@ -107,6 +107,10 @@ class HttpGoogleWorkspaceWriter(
             }!!
         } catch (e: ResourceAccessException) {
             Attempt(GoogleCall(endpoint, verb, requestJson, null, null, transportOf(e)))
+        } catch (e: RuntimeException) {
+            // Anything else failed once the request was under way, so it proves nothing about whether it left: unknown,
+            // never retried, with the reason in the evidence. Thrown on, the executor would have recorded a plain FAILED.
+            Attempt(GoogleCall(endpoint, verb, requestJson, null, json.writeValueAsString(mapOf("error" to e.javaClass.simpleName)), Transport.MAY_HAVE_BEEN_SENT))
         }
     }
 

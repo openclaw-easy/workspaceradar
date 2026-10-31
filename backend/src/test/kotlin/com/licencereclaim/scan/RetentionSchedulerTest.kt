@@ -361,4 +361,26 @@ class RetentionSchedulerTest(
         assertThat(listOf(declined, skipped, expired).map { exists("agent_proposal", it) }).containsOnly(false)
         assertThat(listOf(recent, recentlyExpired, open, approved).map { exists("agent_proposal", it) }).containsOnly(true)
     }
+
+    @Test
+    fun `a decided proposal outlives the year while an action row points at it, so the evidence is not cut short`() {
+        val tenantId = connectedTenant("agent-proposal-evidence")
+        // Approved 366 days ago, but its action finished 300 days ago (held until then): the row has 65 days left.
+        val executed = proposal(tenantId, "EXECUTED", decidedDaysAgo = 366)
+        val action = UUID.randomUUID()
+        jdbc.sql(
+            """insert into action_evidence (id, tenant_id, proposal_id, kind, outcome, started_at, finished_at)
+               values (?, ?, ?, 'RELEASE_LICENCE', 'DONE', ?, ?)""",
+        ).params(action, tenantId, executed, Timestamp.from(now.minus(Duration.ofDays(300))), Timestamp.from(now.minus(Duration.ofDays(300)))).update()
+        scheduler.pruneDecidedProposals()
+        assertThat(exists("agent_proposal", executed)).isTrue()
+        assertThat(exists("action_evidence", action)).isTrue()
+
+        // Once the action row has had its year, it goes, and the proposal with the next sweep.
+        jdbc.sql("update action_evidence set finished_at = ? where id = ?").params(Timestamp.from(now.minus(Duration.ofDays(366))), action).update()
+        scheduler.pruneOldActions()
+        scheduler.pruneDecidedProposals()
+        assertThat(exists("action_evidence", action)).isFalse()
+        assertThat(exists("agent_proposal", executed)).isFalse()
+    }
 }

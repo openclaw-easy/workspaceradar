@@ -115,6 +115,11 @@ class GoogleOAuthService(
      * issue a refresh token on every consent -- including a repeat one. Without them a
      * returning admin re-authorizing after revoking access would get an access token only,
      * and every later silent scan would fail with no refresh token to fall back on.
+     *
+     * `include_granted_scopes=true` requests no new scope: it only folds into the new token what
+     * this admin already granted the app. Without it, a sign-in after the incremental grant
+     * ([grantUrl]) would store a refresh token without the directory write scope, and the app
+     * would ask again for a permission the admin had already given.
      */
     fun authorizationUrl(state: String, codeChallenge: String): String =
         UriComponentsBuilder.fromHttpUrl(AUTHORIZATION_ENDPOINT)
@@ -122,6 +127,7 @@ class GoogleOAuthService(
             .queryParam("redirect_uri", redirectUri)
             .queryParam("response_type", "code")
             .queryParam("scope", SCOPES.joinToString(" "))
+            .queryParam("include_granted_scopes", "true")
             .queryParam("access_type", "offline")
             .queryParam("prompt", "consent")
             .queryParam("state", state)

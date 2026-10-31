@@ -95,10 +95,13 @@ class ArchitectureTest {
         assertThat(Regex("\\.put\\(").findAll(text).count()).isEqualTo(1)
     }
 
-    /** Spec §4.6: the writer has one caller. */
+    /**
+     * Spec §4.6: the writer has one caller. The factory counts too: `writers.forTenant(id).releaseLicence(..)`
+     * reaches a write without ever naming the writer's interface.
+     */
     @Test
     fun `GoogleWorkspaceWriter is referenced only from the write package and ActionExecutor`() {
-        val users = mainSources.filter { "GoogleWorkspaceWriter" in it.readText() }
+        val users = mainSources.filter { f -> f.readText().let { "GoogleWorkspaceWriter" in it || "GoogleWriterFactory" in it } }
         assertThat(users).isNotEmpty()
         assertThat(users.filterNot { inWritePackage(it) || it.name == "ActionExecutor.kt" }.map { it.path }).isEmpty()
     }

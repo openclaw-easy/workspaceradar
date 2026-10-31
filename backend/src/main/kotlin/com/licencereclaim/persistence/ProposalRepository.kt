@@ -160,11 +160,16 @@ class ProposalRepository(private val jdbc: JdbcClient) {
     /**
      * Retention: deletes proposals decided before [cutoff], in every state but PROPOSED and
      * APPROVED. An expiry records no decision time, so an EXPIRED row is dated by when it expired.
+     * Not while an action row still points at it: `action_evidence` cascades from its proposal, and
+     * an action can finish days after the approval (a held one, up to its expiry), so pruning by the
+     * decision date would cut the evidence short of its own 365 days (Rule 8). The action rows go
+     * first, by their own finish date, and the proposal on a later sweep.
      */
     fun pruneDecidedBefore(cutoff: Instant): Int =
         jdbc.sql(
-            """delete from agent_proposal
-               where state not in ('PROPOSED', 'APPROVED') and coalesce(decided_at, expires_at) < ?""",
+            """delete from agent_proposal p
+               where state not in ('PROPOSED', 'APPROVED') and coalesce(decided_at, expires_at) < ?
+                 and not exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id)""",
         ).param(Timestamp.from(cutoff)).update()
 
     /** Records or clears why an APPROVED proposal is waiting; false when it is not this tenant's APPROVED row. */

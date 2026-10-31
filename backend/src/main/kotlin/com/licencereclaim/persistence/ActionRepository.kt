@@ -5,7 +5,6 @@ import com.licencereclaim.agent.ActionRecord
 import com.licencereclaim.agent.Proposal
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.agent.RecordedCall
-import org.springframework.dao.DuplicateKeyException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
@@ -24,19 +23,19 @@ data class ReapedClaim(val tenantId: UUID, val proposalId: UUID, val held: Boole
 @Repository
 class ActionRepository(private val jdbc: JdbcClient) {
 
-    /** The claim: a RUNNING row. Null when the proposal already has one (the partial unique index), so a second runner stops. */
-    fun claim(tenantId: UUID, p: Proposal, productId: String?, approvedBy: String?, approvedAt: Instant?, now: Instant): UUID? {
-        val id = UUID.randomUUID()
-        return try {
-            jdbc.sql(
-                """insert into action_evidence (id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, outcome, approved_by, approved_at, undo_of_action_id, started_at)
-                   values (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?)""",
-            ).params(id, tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now)).update()
-            id
-        } catch (e: DuplicateKeyException) {
-            null
-        }
-    }
+    /**
+     * The claim: a RUNNING row. Null when the proposal already has one (the partial unique index), so a second runner stops.
+     * `on conflict do nothing`, not a caught duplicate-key error: the claim runs inside the tenant-lock transaction, and a
+     * failed insert would abort it, rolling back the checks made before it and failing the commit.
+     */
+    fun claim(tenantId: UUID, p: Proposal, productId: String?, approvedBy: String?, approvedAt: Instant?, now: Instant): UUID? =
+        jdbc.sql(
+            """insert into action_evidence (id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, outcome, approved_by, approved_at, undo_of_action_id, started_at)
+               values (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?)
+               on conflict (tenant_id, proposal_id) where outcome = 'RUNNING' do nothing
+               returning id""",
+        ).params(UUID.randomUUID(), tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now))
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
 
     fun finish(tenantId: UUID, id: UUID, precheck: RecordedCall?, write: RecordedCall?, outcome: ActionOutcome, reason: String?, now: Instant): Boolean {
         require(outcome != ActionOutcome.RUNNING) { "finish ends a claim; it cannot leave it RUNNING" }

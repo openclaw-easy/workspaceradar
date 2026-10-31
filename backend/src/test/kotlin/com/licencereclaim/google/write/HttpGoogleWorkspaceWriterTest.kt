@@ -221,6 +221,21 @@ class HttpGoogleWorkspaceWriterTest {
     }
 
     @Test
+    fun `an unexpected error once the request was under way is MAY_HAVE_BEEN_SENT, never retried and never thrown`() {
+        server.enqueue(MockResponse().setResponseCode(204))
+        val base = server.url("").toString().trimEnd('/')
+        // The request reaches Google, then something other than an I/O failure goes wrong on the way back.
+        val client = RestClient.builder().requestInterceptor { req, body, exec -> exec.execute(req, body); throw IllegalStateException("boom") }.build()
+        val w = HttpGoogleWorkspaceWriter(client, { "tok" }, base, base, maxAttempts = 3, baseBackoffMs = 1, sleep = { waits += it })
+        val call = w.releaseLicence("Google-Apps", "1010020027", "a@x.test")
+        assertThat(call.transport).isEqualTo(Transport.MAY_HAVE_BEEN_SENT)
+        assertThat(call.status).isNull()
+        assertThat(call.responseJson).isEqualTo("""{"error":"IllegalStateException"}""")
+        assertThat(server.requestCount).describedAs("never retried: the first one may have landed").isEqualTo(1)
+        assertThat(waits).isEmpty()
+    }
+
+    @Test
     fun `a product or sku id with a space or brace is percent-encoded into a valid path rather than thrown`() {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         val call = writer().releaseLicence("Google Apps{", "sku 1", "a@x.test")

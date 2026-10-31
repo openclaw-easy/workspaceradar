@@ -86,6 +86,9 @@ class GoogleOAuthServiceTest {
         assertThat(param("redirect_uri")).isEqualTo("https://app.example.com/oauth2/callback")
         assertThat(param("response_type")).isEqualTo("code")
         assertThat(param("scope")).isEqualTo(GoogleOAuthService.SCOPES.joinToString(" "))
+        // A sign-in after the incremental grant must keep the write scope in the stored token.
+        assertThat(param("scope")!!.split(" ")).doesNotContain(OAuthScopes.DIRECTORY_WRITE)
+        assertThat(param("include_granted_scopes")).isEqualTo("true")
         assertThat(param("code_challenge")).isEqualTo("challenge-xyz")
         assertThat(param("code_challenge_method")).isEqualTo("S256")
     }

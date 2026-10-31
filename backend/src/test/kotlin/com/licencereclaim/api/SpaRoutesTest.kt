@@ -53,6 +53,13 @@ class SpaRoutesTest : ApiTestBase() {
     }
 
     @Test
+    fun `the grant endpoint is not an app path, and with actions off it does not exist`() {
+        val response = mockMvc.get("/oauth2/grant") { signedIn(UUID.randomUUID()) }.andReturn().response
+        assertThat(response.status).isEqualTo(404)
+        assertThat(response.forwardedUrl).isNull()
+    }
+
+    @Test
     fun `the start page is unchanged and stays indexable`() {
         val response = mockMvc.get("/").andExpect { status { isOk() } }.andReturn().response
         assertThat(response.getHeader("X-Robots-Tag")).isNull()

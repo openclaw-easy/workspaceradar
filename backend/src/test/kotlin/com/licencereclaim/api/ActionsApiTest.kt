@@ -89,6 +89,19 @@ class ActionsApiTest : ActionsTestBase() {
         allProposals(tenantId).single { it["seatId"].asText() == seatId.toString() && it["kind"].asText() == "RELEASE_LICENCE" }
 
     @Test
+    fun `the grant endpoint answers 401 to an anonymous request, and sends a signed-in one to Google, never the SPA`() {
+        val anon = mockMvc.get("/oauth2/grant?return=%2Fhome%3Fproposal%3Dp1").andReturn().response
+        assertThat(anon.status).isEqualTo(401)
+        assertThat(anon.forwardedUrl).isNull()
+
+        val (tenantId, _) = scanned("grant")
+        val signedIn = mockMvc.get("/oauth2/grant?return=%2Fhome%3Fproposal%3Dp1") { signedIn(tenantId) }.andReturn().response
+        assertThat(signedIn.status).isEqualTo(302)
+        assertThat(signedIn.redirectedUrl).startsWith("https://accounts.google.com/o/oauth2/v2/auth?")
+            .contains("include_granted_scopes=true").contains("login_hint=")
+    }
+
+    @Test
     fun `approve runs the release and answers with the executed proposal and its action`() {
         val (t, _) = scanned("approve")
         val p = releaseOf(t, seatIdByEmailPrefix(t, "bs-dormant-0@"))

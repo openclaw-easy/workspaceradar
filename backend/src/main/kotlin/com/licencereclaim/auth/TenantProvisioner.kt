@@ -1,11 +1,13 @@
 package com.licencereclaim.auth
 
+import com.licencereclaim.agent.ActionRunner
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import java.util.UUID
 
 /**
  * Create-or-find a tenant by Google customer id, then land the freshly granted refresh token.
@@ -42,6 +44,7 @@ class TenantProvisioner(
     private val credentials: CredentialRepository,
     private val oauth: GoogleOAuthService,
     private val routines: AgentRoutineRepository,
+    private val runner: ActionRunner,
 ) {
     private val log = LoggerFactory.getLogger(TenantProvisioner::class.java)
 
@@ -68,5 +71,29 @@ class TenantProvisioner(
             log.info("tenant {}: {} routine(s) switched off; another admin connected", tenant.id, off)
         }
         return tenant
+    }
+
+    /**
+     * An incremental grant (agent spec §4.5) must come from the account whose credential this tenant
+     * runs on: another account's refresh token would silently become the tenant's, and its scans
+     * would run as someone who never connected. The customer id and the consenting email must both
+     * match; otherwise the new grant is revoked at Google and nothing is stored. Google does not
+     * always return a refresh token on a repeat consent; the scopes are then recorded on the stored
+     * one, which an incremental grant has widened on Google's side.
+     */
+    fun extendGrant(tenantId: UUID, token: TokenResponse): Boolean {
+        val tenant = tenants.find(tenantId) ?: return false
+        val currentAdmin = credentials.adminEmail(tenantId)
+        if (tenant.googleCustomerId != token.googleCustomerId || currentAdmin == null || !currentAdmin.equals(token.adminEmail, ignoreCase = true)) {
+            val revoked = oauth.revokeToken(token.refreshToken ?: token.accessToken)
+            log.warn("tenant {}: grant by another account refused; revokedAtGoogle={}", tenantId, revoked)
+            return false
+        }
+        val refreshToken = token.refreshToken
+        if (refreshToken != null) credentials.replace(tenantId, token.adminEmail, refreshToken, token.grantedScopes)
+        else credentials.addScopes(tenantId, token.grantedScopes)
+        log.info("tenant {}: credential extended to {} scope(s)", tenantId, token.grantedScopes.size)
+        runner.runSoon(tenantId)
+        return true
     }
 }

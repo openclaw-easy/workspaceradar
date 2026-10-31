@@ -132,6 +132,28 @@ class GoogleOAuthService(
             .toUriString()
 
     /**
+     * The incremental grant (agent spec §4.5): the full set with `include_granted_scopes=true`, so
+     * Google shows the admin only the one scope they have not granted, and `login_hint` so the
+     * consent lands on the account whose credential we hold. The connect screen never uses this.
+     */
+    fun grantUrl(state: String, codeChallenge: String, loginHint: String): String =
+        UriComponentsBuilder.fromHttpUrl(AUTHORIZATION_ENDPOINT)
+            .queryParam("client_id", clientId)
+            .queryParam("redirect_uri", redirectUri)
+            .queryParam("response_type", "code")
+            .queryParam("scope", OAuthScopes.WITH_ACTIONS.joinToString(" "))
+            .queryParam("include_granted_scopes", "true")
+            .queryParam("login_hint", loginHint)
+            .queryParam("access_type", "offline")
+            .queryParam("prompt", "consent")
+            .queryParam("state", state)
+            .queryParam("code_challenge", codeChallenge)
+            .queryParam("code_challenge_method", "S256")
+            .build()
+            .encode()
+            .toUriString()
+
+    /**
      * [codeVerifier] is the PKCE secret whose S256 hash [authorizationUrl] sent as
      * `code_challenge`; it lives only in the session that started the flow. A `code` lifted
      * from a proxy or access log is useless without it, even to someone who can also mint a

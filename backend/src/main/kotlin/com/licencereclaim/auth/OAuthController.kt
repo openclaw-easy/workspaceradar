@@ -4,10 +4,15 @@ import com.licencereclaim.analytics.FunnelAnalytics
 import com.licencereclaim.analytics.FunnelEvent
 import com.licencereclaim.analytics.LandingViewFilter
 import com.licencereclaim.analytics.TrafficSource
+import com.licencereclaim.agent.AgentProperties
+import com.licencereclaim.api.adminEmail
+import com.licencereclaim.api.tenantId
 import com.licencereclaim.google.NotSuperAdminException
+import com.licencereclaim.persistence.CredentialRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -70,7 +75,22 @@ class OAuthController(
     private val provisioner: TenantProvisioner,
     private val serverProperties: ServerProperties = ServerProperties(),
     private val analytics: FunnelAnalytics = FunnelAnalytics.NONE,
+    /** Whether `agent.actions-enabled` is on; read per request, so the grant endpoint does not exist while it is off. */
+    private val actionsEnabled: () -> Boolean = { true },
+    /** Only for the stored admin's email when a session predates [ADMIN_EMAIL_ATTRIBUTE]; null in the unit tests. */
+    private val credentials: CredentialRepository? = null,
 ) {
+
+    /** What Spring uses: the same controller with the actions flag and the credential store wired in. */
+    @Autowired
+    constructor(
+        oauth: GoogleOAuthService,
+        provisioner: TenantProvisioner,
+        serverProperties: ServerProperties,
+        analytics: FunnelAnalytics,
+        agentProps: AgentProperties,
+        credentials: CredentialRepository,
+    ) : this(oauth, provisioner, serverProperties, analytics, { agentProps.actionsEnabled }, credentials)
 
     private val log = LoggerFactory.getLogger(OAuthController::class.java)
 
@@ -106,6 +126,26 @@ class OAuthController(
         response.sendRedirect(oauth.authorizationUrl(state, GoogleOAuthService.codeChallenge(verifier)))
     }
 
+    /** Agent spec §4.5: asks Google for the directory write scope, from a signed-in session only, and comes back to [returnPath]. */
+    @GetMapping("/oauth2/grant")
+    fun grant(@RequestParam(name = "return", required = false) returnPath: String?, request: HttpServletRequest, response: HttpServletResponse) {
+        if (!actionsEnabled()) { response.status = 404; return }
+        val tenantId = request.tenantId() ?: run { response.status = 401; return }
+        val session = request.getSession(false)!!
+        val adminEmail = request.adminEmail() ?: credentials?.adminEmail(tenantId) ?: run { response.status = 401; return }
+        val state = UUID.randomUUID().toString()
+        val verifier = GoogleOAuthService.newCodeVerifier()
+        val pending = (session.getAttribute(PENDING_CONNECTS_ATTRIBUTE) as? PendingConnects) ?: PendingConnects()
+        pending.add(state, verifier, Instant.now())
+        session.setAttribute(PENDING_CONNECTS_ATTRIBUTE, pending)
+        session.setAttribute(GRANT_MARK_ATTRIBUTE, GrantMark(tenantId, state, safeReturnPath(returnPath)))
+        response.sendRedirect(oauth.grantUrl(state, GoogleOAuthService.codeChallenge(verifier), adminEmail))
+    }
+
+    /** Only a path on this site: starts with one slash, not two, no scheme. Anything else is Home. */
+    internal fun safeReturnPath(raw: String?): String =
+        raw?.takeIf { it.startsWith("/") && !it.startsWith("//") && !it.contains("\\") && it.length <= 512 } ?: "/home"
+
     @GetMapping("/oauth2/callback")
     fun callback(
         @RequestParam(required = false) state: String?,
@@ -122,6 +162,13 @@ class OAuthController(
         val verifier = if (state != null) pending?.take(state, Instant.now()) else null
         if (pending != null) {
             if (pending.isEmpty()) session.removeAttribute(PENDING_CONNECTS_ATTRIBUTE) else session.setAttribute(PENDING_CONNECTS_ATTRIBUTE, pending)
+        }
+        // An incremental grant started by [grant] for this very state: it extends the signed-in
+        // tenant's credential and never signs anyone in, so it is finished here, apart from Connect.
+        val grant = (session?.getAttribute(GRANT_MARK_ATTRIBUTE) as? GrantMark)?.takeIf { state != null && it.state == state }
+        if (grant != null) {
+            session.removeAttribute(GRANT_MARK_ATTRIBUTE)
+            return finishGrant(grant, session.getAttribute(TENANT_ATTRIBUTE) as? UUID, code, error, verifier, response)
         }
         // Set only by a signed-out authorize: this callback is a new connection, part of the funnel.
         val funnel = session?.getAttribute(FUNNEL_ATTRIBUTE) as? FunnelMark
@@ -177,6 +224,24 @@ class OAuthController(
         response.sendRedirect("/")
     }
 
+    private fun finishGrant(grant: GrantMark, sessionTenant: UUID?, code: String?, error: String?, verifier: String?, response: HttpServletResponse) {
+        fun refuse(reason: String) = response.sendRedirect("/home?grant_error=$reason")
+        if (error != null) { log.info("grant: admin did not complete consent"); return refuse("cancelled") }
+        if (verifier == null || code == null || sessionTenant != grant.tenantId) {
+            log.warn("grant callback rejected: state mismatch, missing code or another session")
+            return refuse("failed")
+        }
+        val token = try { oauth.exchange(code, verifier) } catch (e: Exception) {
+            log.warn("grant exchange failed: {}", e.javaClass.simpleName); return refuse("failed")
+        }
+        val extended = try { provisioner.extendGrant(grant.tenantId, token) } catch (e: Exception) {
+            log.warn("grant could not be stored: {}", e.javaClass.simpleName); return refuse("failed")
+        }
+        if (!extended) return refuse("wrong_account")
+        val separator = if ("?" in grant.returnPath) "&" else "?"
+        response.sendRedirect("${grant.returnPath}${separator}granted=1")
+    }
+
     private fun refuse(response: HttpServletResponse, reason: ConnectError, funnel: FunnelMark?) {
         funnel?.let { analytics.record(FunnelEvent.CONSENT_FAILED, it.source, reason.code) }
         response.sendRedirect("/?connect_error=${reason.code}")
@@ -204,6 +269,11 @@ class OAuthController(
         companion object { private const val serialVersionUID = 1L }
     }
 
+    /** In the session from [grant] to its callback: this consent extends [tenantId]'s credential and returns to [returnPath]. */
+    data class GrantMark(val tenantId: UUID, val state: String, val returnPath: String) : Serializable {
+        companion object { private const val serialVersionUID = 1L }
+    }
+
     companion object {
         /** A [PendingConnects]: each started Connect's state and PKCE verifier. */
         const val PENDING_CONNECTS_ATTRIBUTE = "oauth_pending_connects"
@@ -214,6 +284,8 @@ class OAuthController(
         const val SIGNED_IN_AT_ATTRIBUTE = "signedInAt"
         /** A [FunnelMark], set by a signed-out authorize that is not a crawler. */
         const val FUNNEL_ATTRIBUTE = "funnel"
+        /** A [GrantMark], set by [grant] beside the pending state it belongs to. */
+        const val GRANT_MARK_ATTRIBUTE = "oauth_grant"
         /** Ten minutes: ample for one consent round trip, short enough that a flood drains fast. */
         const val PRE_AUTH_SESSION_TIMEOUT_SECONDS = 600
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")

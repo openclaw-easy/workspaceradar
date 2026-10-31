@@ -90,6 +90,27 @@ class GoogleOAuthServiceTest {
         assertThat(param("code_challenge_method")).isEqualTo("S256")
     }
 
+    @Test
+    fun `the grant url asks for the full scope set incrementally, for the signed-in account`() {
+        val url = service().grantUrl("state-abc-123", "challenge-xyz", "admin@example.com")
+
+        val encodedParams = UriComponentsBuilder.fromUriString(url).build(true).queryParams
+        fun param(name: String) = encodedParams.getFirst(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        assertThat(url).startsWith("https://accounts.google.com/o/oauth2/v2/auth?")
+        assertThat(param("scope")!!.split(" ")).containsExactlyElementsOf(OAuthScopes.WITH_ACTIONS)
+        assertThat(param("scope")).contains(OAuthScopes.DIRECTORY_WRITE)
+        assertThat(param("include_granted_scopes")).isEqualTo("true")
+        assertThat(param("login_hint")).isEqualTo("admin@example.com")
+        assertThat(param("access_type")).isEqualTo("offline")
+        assertThat(param("prompt")).isEqualTo("consent")
+        assertThat(param("state")).isEqualTo("state-abc-123")
+        assertThat(param("client_id")).isEqualTo("client-id-123")
+        assertThat(param("redirect_uri")).isEqualTo("https://app.example.com/oauth2/callback")
+        assertThat(param("response_type")).isEqualTo("code")
+        assertThat(param("code_challenge")).isEqualTo("challenge-xyz")
+        assertThat(param("code_challenge_method")).isEqualTo("S256")
+    }
+
     /** RFC 7636 Appendix B's own example pair, so the S256 derivation is checked against the spec. */
     @Test
     fun `the PKCE challenge is the S256 hash of the verifier, as RFC 7636 defines it`() {

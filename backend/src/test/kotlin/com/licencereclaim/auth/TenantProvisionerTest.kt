@@ -5,6 +5,7 @@ import com.licencereclaim.auth.OAuthTestFixtures.directoryUserBody
 import com.licencereclaim.auth.OAuthTestFixtures.fakeIdToken
 import com.licencereclaim.auth.OAuthTestFixtures.tokenResponseBody
 import com.licencereclaim.google.GoogleCustomerIdResolver
+import com.licencereclaim.agent.ActionRunner
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
@@ -34,7 +35,8 @@ class TenantProvisionerTest(
     private val oauthRevoker: GoogleOAuthService = mock<GoogleOAuthService>().also {
         whenever(it.revokeToken(any())).thenReturn(true)
     }
-    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines)
+    private val runner: ActionRunner = mock()
+    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines, runner)
 
     // A C-id-shaped default, not a domain -- the domain is the one thing this field must
     // never be (see the Task 16 fix report: a domain there 4xx's every real Directory/
@@ -102,7 +104,7 @@ class TenantProvisionerTest(
                 true
             }
         }
-        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker, routines)
+        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker, routines, runner)
         val tenant = concurrent.provision(token(googleCustomerId = "C-race", refreshToken = "1//original", adminEmail = "first@example.com"))
 
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -230,5 +232,63 @@ class TenantProvisionerTest(
         provisioner.provision(token(googleCustomerId = "C-routine-2", refreshToken = "1//again", adminEmail = "ADMIN@example.com"))
 
         assertThat(routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)!!.enabled).isTrue()
+    }
+
+    private fun grantToken(
+        googleCustomerId: String = "C-grant",
+        refreshToken: String? = "1//granted-refresh-token",
+        adminEmail: String = "admin@example.com",
+    ) = token(googleCustomerId = googleCustomerId, refreshToken = refreshToken, adminEmail = adminEmail)
+        .copy(accessToken = "ya29.grant-access", grantedScopes = OAuthScopes.WITH_ACTIONS)
+
+    @Test
+    fun `an incremental grant by the stored admin stores the widened scopes, revokes nothing and wakes the runner`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-grant", refreshToken = "1//first"))
+
+        val extended = provisioner.extendGrant(tenant.id, grantToken(adminEmail = "ADMIN@example.com"))
+
+        assertThat(extended).isTrue()
+        assertThat(credentials.grantedScopes(tenant.id)).containsExactlyInAnyOrderElementsOf(OAuthScopes.WITH_ACTIONS)
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//granted-refresh-token")
+        verify(oauthRevoker, never()).revokeToken(any())
+        verify(runner).runSoon(tenant.id)
+    }
+
+    @Test
+    fun `an incremental grant by another account is revoked and stores nothing`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-grant-2", refreshToken = "1//first"))
+
+        val extended = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-grant-2", adminEmail = "other@example.com"))
+
+        assertThat(extended).isFalse()
+        verify(oauthRevoker).revokeToken("1//granted-refresh-token")
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//first")
+        assertThat(credentials.adminEmail(tenant.id)).isEqualTo("admin@example.com")
+        assertThat(credentials.grantedScopes(tenant.id)).doesNotContain(OAuthScopes.DIRECTORY_WRITE)
+        verify(runner, never()).runSoon(any())
+    }
+
+    @Test
+    fun `an incremental grant from another customer is refused, revoking the access token when no refresh token came`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-grant-3", refreshToken = "1//first"))
+
+        val extended = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-someone-else", refreshToken = null))
+
+        assertThat(extended).isFalse()
+        verify(oauthRevoker).revokeToken("ya29.grant-access")
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//first")
+        verify(runner, never()).runSoon(any())
+    }
+
+    @Test
+    fun `an incremental grant with no refresh token adds its scopes to the stored credential`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-grant-4", refreshToken = "1//first"))
+
+        val extended = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-grant-4", refreshToken = null))
+
+        assertThat(extended).isTrue()
+        assertThat(credentials.refreshToken(tenant.id)).describedAs("the stored token is kept").isEqualTo("1//first")
+        assertThat(credentials.grantedScopes(tenant.id)).contains(OAuthScopes.DIRECTORY_WRITE)
+        verify(runner).runSoon(tenant.id)
     }
 }

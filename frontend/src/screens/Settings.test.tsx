@@ -31,6 +31,7 @@ import Settings from "./Settings";
 import { DELETE_CONTROL_LABEL } from "./DisconnectSection";
 import type { SessionDto } from "../api/types";
 import { billingDto, WithBilling } from "../test/billing";
+import { renderAt } from "../test/router";
 
 function emptyResponse(status: number): Response {
   return new Response(null, { status });
@@ -554,7 +555,8 @@ describe("Settings", () => {
     expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).startsWith("/api/v1/agent"))).toBe(false);
     unmount();
 
-    render(<Settings session={session({ agentEnabled: true, agentName: "Radar" })} jobId="job-1" />);
+    // The agent's settings read the address (the permission screen's return trip), so they need a router.
+    renderAt("/settings", <Settings session={session({ agentEnabled: true, agentName: "Radar" })} jobId="job-1" />);
     expect(await screen.findByRole("heading", { name: "What your agent emails you" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Names in emails" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Time zone" })).toBeVisible();

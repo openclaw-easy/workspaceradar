@@ -1,0 +1,288 @@
+/**
+ * The Actions tab of Activity (agent spec §5.3): every change the agent made in the domain, newest
+ * first, with what it did, to whom, who approved it, how Google answered, and, behind "Details",
+ * the two Google calls exactly as they were sent and answered (Rule 9). "Undo" appears only where
+ * the server says the action is `undoable`.
+ */
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  LinearProgress,
+  Link,
+  Paper,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from "@mui/material";
+import { useEffect, useState } from "react";
+import { Link as RouterLink } from "react-router";
+import { fetchJson } from "../api/client";
+import type { ActionCallDto, ActionDto } from "../api/types";
+import { formatShortDateTime } from "../format/date";
+import { actionOutcomeText, actionTitle } from "../lib/actions";
+import { visuallyHidden } from "../styles/visuallyHidden";
+import UndoButton, { type UndoSettled } from "./UndoButton";
+
+const API = "/api/v1/agent";
+const PAGE_SIZE = 50;
+
+type Load = { kind: "loading" } | { kind: "error" } | { kind: "ok"; items: ActionDto[]; more: boolean };
+
+export interface ActionsTabProps {
+  pollMs?: number;
+}
+
+export default function ActionsTab({ pollMs }: ActionsTabProps) {
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [page, setPage] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [detail, setDetail] = useState<ActionDto | null>(null);
+  const [message, setMessage] = useState<UndoSettled | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchJson<ActionDto[]>(`${API}/actions?page=${page}&size=${PAGE_SIZE}`).then((result) => {
+      if (cancelled) return;
+      setLoadingMore(false);
+      setLoad((previous) => {
+        if (result.kind !== "ok" || !result.value) return previous.kind === "ok" ? previous : { kind: "error" };
+        const before = previous.kind === "ok" && page > 0 ? previous.items : [];
+        return { kind: "ok", items: [...before, ...result.value], more: result.value.length === PAGE_SIZE };
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, attempt]);
+
+  if (load.kind === "loading") return <LinearProgress aria-label="Loading actions" />;
+  if (load.kind === "error") {
+    return (
+      <Alert
+        severity="error"
+        variant="outlined"
+        action={
+          <Button
+            color="inherit"
+            size="small"
+            onClick={() => {
+              setLoad({ kind: "loading" });
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </Button>
+        }
+      >
+        Actions didn't load.
+      </Alert>
+    );
+  }
+  if (load.items.length === 0) {
+    return (
+      <Typography component="p" sx={{ color: "text.secondary" }}>
+        Nothing done yet. When you approve a proposal, what I did and what Google answered show up here.
+      </Typography>
+    );
+  }
+
+  return (
+    <>
+      {message && (
+        <Alert severity={message.severity} variant="outlined" role="status" sx={{ mb: 1.5 }}>
+          {message.text}
+        </Alert>
+      )}
+      <TableContainer component={Paper} variant="outlined">
+        <Table size="small" aria-label="Changes your agent made">
+          <TableHead>
+            <TableRow>
+              <TableCell component="th" scope="col">What</TableCell>
+              <TableCell component="th" scope="col" sx={{ display: { xs: "none", md: "table-cell" } }}>Account</TableCell>
+              <TableCell component="th" scope="col">Outcome</TableCell>
+              <TableCell component="th" scope="col" sx={{ display: { xs: "none", md: "table-cell" } }}>Approved by</TableCell>
+              <TableCell component="th" scope="col" sx={{ display: { xs: "none", sm: "table-cell" } }}>When</TableCell>
+              <TableCell component="th" scope="col" align="right">
+                <Box component="span" sx={visuallyHidden}>
+                  Open
+                </Box>
+              </TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {load.items.map((a) => {
+              const outcome = actionOutcomeText(a);
+              return (
+                <TableRow key={a.id}>
+                  <TableCell>{actionTitle(a)}</TableCell>
+                  <TableCell sx={{ color: "text.secondary", overflowWrap: "anywhere", display: { xs: "none", md: "table-cell" } }}>
+                    {a.primaryEmail ?? "Not recorded"}
+                  </TableCell>
+                  <TableCell>
+                    <Chip size="small" variant="outlined" color={outcome.tone} label={outcome.label} />
+                    {outcome.detail && (
+                      <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 0.25, maxWidth: 280 }}>
+                        {outcome.detail}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell sx={{ overflowWrap: "anywhere", display: { xs: "none", md: "table-cell" } }}>{a.approvedBy ?? "Not recorded"}</TableCell>
+                  <TableCell sx={{ color: "text.secondary", whiteSpace: "nowrap", display: { xs: "none", sm: "table-cell" } }}>
+                    {formatShortDateTime(a.finishedAt ?? a.startedAt)}
+                  </TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                    <Button size="small" aria-label={`Details: ${actionTitle(a)}${a.primaryEmail ? `, ${a.primaryEmail}` : ""}`} onClick={() => setDetail(a)}>
+                      Details
+                    </Button>
+                    {a.undoable && (
+                      <UndoButton
+                        action={a}
+                        pollMs={pollMs}
+                        onSettled={(result) => {
+                          setMessage(result);
+                          setPage(0);
+                          setAttempt((n) => n + 1);
+                        }}
+                      />
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      {load.more && (
+        <Button
+          sx={{ mt: 1.5 }}
+          disabled={loadingMore}
+          onClick={() => {
+            setLoadingMore(true);
+            setPage((p) => p + 1);
+          }}
+        >
+          Show older actions
+        </Button>
+      )}
+      {detail && <DetailsDialog action={detail} onClose={() => setDetail(null)} />}
+    </>
+  );
+}
+
+type Detail = { kind: "loading" } | { kind: "error" } | { kind: "ok"; action: ActionDto };
+
+/** Raw JSON as it was recorded, indented; nothing recorded reads as such. */
+function pretty(value: unknown): string {
+  return value === null || value === undefined ? "None recorded" : JSON.stringify(value, null, 2);
+}
+
+function Call({ title, call }: { title: string; call: ActionCallDto | null }) {
+  return (
+    <Box component="section" aria-label={title} sx={{ mb: 2 }}>
+      <Typography variant="subtitle2" component="h3">
+        {title}
+      </Typography>
+      {call === null ? (
+        <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
+          Not made.
+        </Typography>
+      ) : (
+        <>
+          <Typography component="p" variant="body2" sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
+            {call.verb} {call.endpoint}
+          </Typography>
+          <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 0.5 }}>
+            {call.status === null ? "Google did not answer." : `Google answered ${call.status}.`}
+          </Typography>
+          <JsonBlock label={`${title}: what was sent`} value={call.request} />
+          <JsonBlock label={`${title}: what Google answered`} value={call.response} />
+        </>
+      )}
+    </Box>
+  );
+}
+
+function JsonBlock({ label, value }: { label: string; value: unknown }) {
+  return (
+    <Box
+      component="pre"
+      aria-label={label}
+      sx={{ m: 0, mb: 1, p: 1.5, borderRadius: 1, bgcolor: "action.hover", fontFamily: "monospace", fontSize: "0.8125rem", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+    >
+      {pretty(value)}
+    </Box>
+  );
+}
+
+/** One action with the two Google calls it made, as recorded, and who approved it. */
+function DetailsDialog({ action, onClose }: { action: ActionDto; onClose: () => void }) {
+  const [detail, setDetail] = useState<Detail>({ kind: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchJson<ActionDto>(`${API}/actions/${encodeURIComponent(action.id)}`).then((result) => {
+      if (cancelled) return;
+      setDetail(result.kind === "ok" && result.value ? { kind: "ok", action: result.value } : { kind: "error" });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [action.id]);
+
+  const outcome = actionOutcomeText(action);
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="activity-action-title">
+      <DialogTitle id="activity-action-title" sx={{ overflowWrap: "anywhere" }}>
+        {actionTitle(action)}
+        {action.primaryEmail ? `: ${action.primaryEmail}` : ""}
+      </DialogTitle>
+      <DialogContent dividers>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap", mb: 1.5 }}>
+          <Chip size="small" variant="outlined" color={outcome.tone} label={outcome.label} />
+          {outcome.detail && (
+            <Typography component="span" variant="body2">
+              {outcome.detail}
+            </Typography>
+          )}
+        </Stack>
+        <Typography component="p" variant="body2" sx={{ mb: 0.5 }}>
+          Approved by {action.approvedBy ?? "an admin (not recorded)"}
+          {action.approvedAt ? ` on ${formatShortDateTime(action.approvedAt)}` : ""}.
+        </Typography>
+        <Typography component="p" variant="body2" sx={{ mb: 2 }}>
+          <Link component={RouterLink} to="/activity?tab=proposals" onClick={onClose}>
+            See the proposal and why it was made
+          </Link>
+        </Typography>
+        {detail.kind === "loading" && <CircularProgress size={22} aria-label="Loading the details" />}
+        {detail.kind === "error" && (
+          <Alert severity="error" variant="outlined">
+            The details didn't load. Close and try again.
+          </Alert>
+        )}
+        {detail.kind === "ok" && (
+          <>
+            <Call title="Check before changing" call={detail.action.precheck} />
+            <Call title="The change" call={detail.action.write} />
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

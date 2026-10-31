@@ -1,0 +1,165 @@
+/**
+ * ActionsTab: every change the agent made, with Google's own words one click away.
+ */
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActionDto } from "../api/types";
+import { actionDto, proposalDto } from "../test/agent";
+import { jsonResponse } from "../test/billing";
+import { renderAt } from "../test/router";
+import { screen, waitFor, within } from "../test/render";
+import ActionsTab from "./ActionsTab";
+
+const LIST = "/api/v1/agent/actions?page=0&size=50";
+
+function renderTab() {
+  return renderAt("/activity?tab=actions", <ActionsTab pollMs={1} />);
+}
+
+const failed = actionDto({ id: "a2", outcome: "FAILED", reason: "HTTP_403", undoable: false, primaryEmail: "sam@example.com", approvedBy: "boss@example.com" });
+const undo = actionDto({ id: "a3", kind: "REASSIGN_LICENCE", monthlyMinor: null, currency: null, undoable: false, undoOfActionId: "a1" });
+
+type Routes = Record<string, () => Response>;
+function serve(routes: Routes) {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const hit = routes[String(input)];
+    return hit ? hit() : new Response(null, { status: 404 });
+  });
+}
+
+describe("ActionsTab", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lists what was done, to whom, how it ended, who approved it and when", async () => {
+    serve({ [LIST]: () => jsonResponse(200, [actionDto(), failed, undo]) });
+    renderTab();
+    const rows = (await screen.findAllByRole("row")).slice(1);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).getByText("Released the Business Standard licence")).toBeVisible();
+    expect(within(rows[0]).getByText("alex@example.com")).toBeVisible();
+    expect(within(rows[0]).getByText("Done")).toBeVisible();
+    expect(within(rows[0]).getByText("admin@example.com")).toBeVisible();
+    expect(within(rows[0]).getByText("30 Oct, 09:00 UTC")).toBeVisible();
+    expect(within(rows[1]).getByText("Failed")).toBeVisible();
+    expect(within(rows[1]).getByText("Google refused: permission denied. Nothing changed.")).toBeVisible();
+    expect(within(rows[1]).getByText("boss@example.com")).toBeVisible();
+    // An undo carries no figure and offers no undo of its own.
+    expect(within(rows[2]).getByText("Re-assigned the Business Standard licence (undo)")).toBeVisible();
+    expect(rows[2]).not.toHaveTextContent("0.00");
+    expect(within(rows[2]).queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("says what shows up here when nothing has been done", async () => {
+    serve({ [LIST]: () => jsonResponse(200, []) });
+    renderTab();
+    expect(await screen.findByText("Nothing done yet. When you approve a proposal, what I did and what Google answered show up here.")).toBeVisible();
+  });
+
+  it("offers a retry when the actions did not load", async () => {
+    serve({ [LIST]: () => new Response(null, { status: 500 }) });
+    renderTab();
+    expect(await screen.findByText("Actions didn't load.")).toBeVisible();
+    serve({ [LIST]: () => jsonResponse(200, [actionDto()]) });
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Released the Business Standard licence")).toBeVisible();
+  });
+
+  it("loads older actions when there are more than one page", async () => {
+    const page = Array.from({ length: 50 }, (_, i) => actionDto({ id: `n${i}`, proposalId: `p${i}`, undoable: false }));
+    serve({
+      [LIST]: () => jsonResponse(200, page),
+      "/api/v1/agent/actions?page=1&size=50": () => jsonResponse(200, [actionDto({ id: "old", skuName: "Business Plus", undoable: false })]),
+    });
+    renderTab();
+    await userEvent.click(await screen.findByRole("button", { name: "Show older actions" }));
+    expect(await screen.findByText("Released the Business Plus licence")).toBeVisible();
+    expect(screen.getAllByRole("row")).toHaveLength(52);
+    expect(screen.queryByRole("button", { name: "Show older actions" })).toBeNull();
+  });
+
+  describe("Details", () => {
+    const detailed = actionDto({
+      precheck: { endpoint: "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020027/user/alex@example.com", verb: "GET", request: null, status: 200, response: { userId: "alex@example.com", skuId: "1010020027" } },
+      write: { endpoint: "https://licensing.googleapis.com/apps/licensing/v1/product/Google-Apps/sku/1010020027/user/alex@example.com", verb: "DELETE", request: { reason: "idle" }, status: 204, response: null },
+    });
+
+    it("shows the two calls as recorded, the approval and a way to the proposal", async () => {
+      serve({ [LIST]: () => jsonResponse(200, [actionDto()]), "/api/v1/agent/actions/a1": () => jsonResponse(200, detailed) });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: "Details: Released the Business Standard licence, alex@example.com" }));
+      const dialog = await screen.findByRole("dialog", { name: "Released the Business Standard licence: alex@example.com" });
+      expect(await within(dialog).findByText(/^DELETE https:\/\/licensing\.googleapis\.com/)).toBeVisible();
+      expect(within(dialog).getByText("Google answered 204.")).toBeVisible();
+      expect(within(dialog).getByText("Google answered 200.")).toBeVisible();
+      const sent = within(dialog).getByLabelText("The change: what was sent");
+      expect(sent.textContent).toBe(JSON.stringify({ reason: "idle" }, null, 2));
+      expect(within(dialog).getByLabelText("The change: what Google answered")).toHaveTextContent("None recorded");
+      expect(within(dialog).getByLabelText("Check before changing: what Google answered").textContent).toBe(
+        JSON.stringify({ userId: "alex@example.com", skuId: "1010020027" }, null, 2),
+      );
+      expect(within(dialog).getByText("Approved by admin@example.com on 30 Oct, 09:00 UTC.")).toBeVisible();
+      expect(within(dialog).getByRole("link", { name: "See the proposal and why it was made" })).toHaveAttribute("href", "/activity?tab=proposals");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("says when a call was never made or got no answer", async () => {
+      const partial = actionDto({ outcome: "FAILED", reason: "UNREACHABLE", precheck: null, write: { endpoint: "e", verb: "DELETE", request: null, status: null, response: null } });
+      serve({ [LIST]: () => jsonResponse(200, [partial]), "/api/v1/agent/actions/a1": () => jsonResponse(200, partial) });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: /^Details/ }));
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByText("Not made.")).toBeVisible();
+      expect(within(dialog).getByText("Google did not answer.")).toBeVisible();
+    });
+
+    it("says when the details could not be loaded", async () => {
+      serve({ [LIST]: () => jsonResponse(200, [actionDto()]), "/api/v1/agent/actions/a1": () => new Response(null, { status: 500 }) });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: /^Details/ }));
+      expect(await screen.findByText("The details didn't load. Close and try again.")).toBeVisible();
+    });
+
+    it("does not know who approved it when the row does not say", async () => {
+      const unknown = actionDto({ approvedBy: null, approvedAt: null });
+      serve({ [LIST]: () => jsonResponse(200, [unknown]), "/api/v1/agent/actions/a1": () => jsonResponse(200, unknown) });
+      renderTab();
+      expect(await screen.findAllByText("Not recorded")).not.toHaveLength(0);
+      await userEvent.click(screen.getByRole("button", { name: /^Details/ }));
+      expect(await screen.findByText("Approved by an admin (not recorded).")).toBeVisible();
+    });
+  });
+
+  describe("Undo", () => {
+    it("undoes an action, reports how it ended and reads the list again", async () => {
+      let undone = false;
+      const row = (): ActionDto => actionDto({ undoable: !undone, undoneByActionId: undone ? "a9" : null });
+      serve({
+        [LIST]: () => jsonResponse(200, [row()]),
+        "/api/v1/agent/actions/a1/undo": () => {
+          undone = true;
+          return jsonResponse(200, {
+            proposal: proposalDto({ id: "u1", kind: "REASSIGN_LICENCE", state: "EXECUTED", latestAction: { id: "a9", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } }),
+            grantUrl: null,
+          });
+        },
+      });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: /^Undo: Released/ }));
+      const dialog = await screen.findByRole("dialog", { name: "Re-assign the Business Standard licence to alex@example.com?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Re-assign licence" }));
+      expect(await screen.findByText("Done. The licence is assigned again; Google confirmed it.")).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Undo: Released/ })).toBeNull());
+      expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === LIST)).toHaveLength(2);
+    });
+
+    it("says why an undo was refused and leaves the row as it was", async () => {
+      serve({ [LIST]: () => jsonResponse(200, [actionDto()]), "/api/v1/agent/actions/a1/undo": () => jsonResponse(409, { reason: "NOT_UNDOABLE" }) });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: /^Undo: Released/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      expect(await screen.findByText("This can't be undone any more: the window has passed or the seat changed since.")).toBeVisible();
+    });
+  });
+});

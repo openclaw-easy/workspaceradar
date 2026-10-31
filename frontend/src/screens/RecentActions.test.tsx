@@ -1,0 +1,150 @@
+/**
+ * RecentActions: what the agent did lately, on Home, with the way back. An undo is its own
+ * approval: it asks first, posts, waits for Google and says how it ended.
+ */
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actionDto, proposalDto } from "../test/agent";
+import { jsonResponse } from "../test/billing";
+import { renderAt } from "../test/router";
+import { screen, waitFor, within } from "../test/render";
+import RecentActions from "./RecentActions";
+
+const release = actionDto();
+const suspend = actionDto({
+  id: "a2",
+  proposalId: "p2",
+  kind: "SUSPEND_USER",
+  primaryEmail: "sam@example.com",
+  skuId: null,
+  skuName: null,
+  monthlyMinor: null,
+  currency: null,
+  undoable: true,
+});
+
+function renderRecent(actions = [release, suspend], onUndone = vi.fn(), pollMs = 1) {
+  return { onUndone, ...renderAt("/home", <RecentActions actions={actions} onUndone={onUndone} pollMs={pollMs} />) };
+}
+
+const undoCalls = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u).endsWith("/undo"));
+
+describe("RecentActions", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lists each action: what it did, to whom, how it ended and when", () => {
+    renderRecent([release, actionDto({ id: "a3", kind: "REASSIGN_LICENCE", monthlyMinor: null, currency: null, outcome: "FAILED", reason: "HTTP_403", undoable: false })]);
+    expect(screen.getByRole("heading", { name: "Done recently" })).toBeVisible();
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByText("Released the Business Standard licence")).toBeVisible();
+    expect(within(items[0]).getByText("alex@example.com")).toBeVisible();
+    expect(within(items[0]).getByText("Done")).toBeVisible();
+    expect(within(items[0]).getByText("30 Oct, 09:00 UTC")).toBeVisible();
+    // An undo carries no figure: nothing is shown for it, never a zero.
+    expect(within(items[1]).getByText("Re-assigned the Business Standard licence (undo)")).toBeVisible();
+    expect(within(items[1]).getByText("Failed")).toBeVisible();
+    expect(within(items[1]).getByText("Google refused: permission denied. Nothing changed.")).toBeVisible();
+    expect(within(items[1]).queryByRole("button", { name: /Undo/ })).toBeNull();
+    expect(items[1]).not.toHaveTextContent(/0\.00/);
+  });
+
+  it("links to every action", () => {
+    renderRecent();
+    expect(screen.getByRole("link", { name: "All actions" })).toHaveAttribute("href", "/activity?tab=actions");
+  });
+
+  it("asks before undoing a release, saying what comes back and that it is its own approval", async () => {
+    renderRecent();
+    await userEvent.click(screen.getByRole("button", { name: "Undo: Released the Business Standard licence, alex@example.com" }));
+    const dialog = await screen.findByRole("dialog", { name: "Re-assign the Business Standard licence to alex@example.com?" });
+    expect(within(dialog).getByText("This is its own approval and is logged like any other change.")).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(undoCalls()).toHaveLength(0);
+  });
+
+  it("undoes a release: posts it, waits for Google, reports and tells the caller", async () => {
+    const queued = proposalDto({ id: "u1", kind: "REASSIGN_LICENCE", state: "APPROVED", undoOfActionId: "a1" });
+    const done = proposalDto({
+      id: "u1",
+      kind: "REASSIGN_LICENCE",
+      state: "EXECUTED",
+      latestAction: { id: "a9", outcome: "DONE", reason: null, startedAt: "2026-10-31T09:00:00Z", finishedAt: "2026-10-31T09:00:01Z" },
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/v1/agent/actions/a1/undo") return jsonResponse(200, { proposal: queued, grantUrl: null });
+      if (url === "/api/v1/agent/proposals/u1") return jsonResponse(200, done);
+      return new Response(null, { status: 404 });
+    });
+    const { onUndone } = renderRecent();
+    await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+    expect(await screen.findByText("Done. The licence is assigned again; Google confirmed it.")).toBeVisible();
+    expect(undoCalls()[0][1]?.method).toBe("POST");
+    expect(onUndone).toHaveBeenCalledTimes(1);
+  });
+
+  it("undoes a suspension in the same way", async () => {
+    vi.mocked(fetch).mockImplementation(async () =>
+      jsonResponse(200, {
+        proposal: proposalDto({ id: "u2", kind: "UNSUSPEND_USER", state: "EXECUTED", latestAction: { id: "a8", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } }),
+        grantUrl: null,
+      }),
+    );
+    renderRecent();
+    await userEvent.click(screen.getByRole("button", { name: /^Undo: Suspended/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Unsuspend sam@example.com?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unsuspend account" }));
+    expect(await screen.findByText("Done. The account is unsuspended; Google confirmed it.")).toBeVisible();
+  });
+
+  it.each([
+    [409, { reason: "NOT_UNDOABLE" }, "This can't be undone any more: the window has passed or the seat changed since."],
+    [409, { reason: "ALREADY_PROPOSED" }, "An undo for this already exists. Look for it under Activity."],
+    [409, { reason: "ACTIONS_UNAVAILABLE" }, "Approvals arrive in the next release"],
+    [402, { reason: "PAID_FEATURE" }, "Part of WorkspaceRadar Paid."],
+    [500, {}, "That didn't save. Try again in a minute."],
+  ])("says why a refused undo (%i) did nothing", async (status, body, text) => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(status, body));
+    const { onUndone } = renderRecent();
+    await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Undo: Released/ })).toBeEnabled());
+    // A refusal can mean the list is stale, so Home is asked for again.
+    expect(onUndone).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the action could not be found when the server no longer has it", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 404 }));
+    renderRecent();
+    await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+    expect(await screen.findByText("That action could not be found.")).toBeVisible();
+  });
+
+  it("says it is still working when Google has not answered in time, and does not call it done", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/undo")) return jsonResponse(200, { proposal: proposalDto({ id: "u1", kind: "REASSIGN_LICENCE", state: "APPROVED" }), grantUrl: null });
+        return jsonResponse(200, proposalDto({ id: "u1", kind: "REASSIGN_LICENCE", state: "APPROVED" }));
+      });
+      renderRecent([release], vi.fn(), 1000);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+      await user.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      expect(await screen.findByRole("button", { name: /^Undo: Released/ })).toBeDisabled();
+      expect(screen.getByText("Undoing…")).toBeVisible();
+      await vi.advanceTimersByTimeAsync(91_000);
+      expect(await screen.findByText("Approved. Still working on it; it will show under Activity when done.")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -2,6 +2,7 @@
  * Home: the dashboard as it always was while the agent is off, and the agent's front page while
  * it is on. The session says which; the brief card and the agent's lead never show together.
  */
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavingsDto, ScanStatusDto, SessionDto } from "../api/types";
 import { homeDto, proposalDto } from "../test/agent";
@@ -54,10 +55,10 @@ const savings: SavingsDto = {
   lastLoginMisleadingCount: 0,
 };
 
-function serve() {
+function serve(actionsEnabled = false) {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);
-    if (url.startsWith("/api/v1/agent/home")) return jsonResponse(200, homeDto({ agentName: "Radar", proposals: [proposalDto({ id: "p9" })] }));
+    if (url.startsWith("/api/v1/agent/home")) return jsonResponse(200, homeDto({ agentName: "Radar", actionsEnabled, proposals: [proposalDto({ id: "p9" })] }));
     if (url === "/api/v1/scans/job-1/savings") return jsonResponse(200, savings);
     if (url === "/api/v1/scans/job-1/brief") return jsonResponse(200, { jobId: "job-1", writtenBy: "TEMPLATE", headline: "This week's brief", actions: [] });
     return new Response(null, { status: 404 });
@@ -110,5 +111,12 @@ describe("Home", () => {
   it("hands ?proposal= to the panel", async () => {
     renderHome(session({ agentEnabled: true, agentName: "Radar" }), "/home?proposal=p9");
     await waitFor(() => expect(document.activeElement).toHaveAttribute("id", "proposal-p9"));
+  });
+
+  it("gives the panel the plan the session declared, so an approval says what it does to the bill", async () => {
+    serve(true);
+    renderHome(session({ agentEnabled: true, agentName: "Radar", planType: "ANNUAL_COMMITMENT", renewalDate: "2027-03-01" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(await screen.findByText(/until renewal on 1 March 2027/)).toBeVisible();
   });
 });

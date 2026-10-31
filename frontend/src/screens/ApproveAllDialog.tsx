@@ -1,0 +1,70 @@
+/**
+ * The confirmation before many releases are approved at once (Rule 8): it lists exactly the
+ * releases it covers, with the figure each is worth, and passes exactly those ids on. Nothing is
+ * sent until the admin presses the one button that names the count. The total adds only the lines
+ * priced in the domain's currency: a figure in another currency is never converted (Rule 3).
+ */
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
+import { useId } from "react";
+import type { Currency, ProposalDto } from "../api/types";
+import { formatMoney } from "../format/money";
+import { figureText } from "../lib/agent";
+
+export interface ApproveAllDialogProps {
+  releases: ProposalDto[];
+  /** The domain's billing currency: the total counts the lines priced in it. */
+  currency: Currency;
+  busy: boolean;
+  onConfirm: (ids: string[]) => void;
+  onCancel: () => void;
+}
+
+const FRESH_CHECK =
+  "Each one is released only after a fresh check that the licence is still assigned. Anything that changed since the scan is skipped, not released.";
+
+const releasesOf = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;
+
+export default function ApproveAllDialog({ releases, currency, busy, onConfirm, onCancel }: ApproveAllDialogProps) {
+  const titleId = useId();
+  const n = releases.length;
+  const priced = releases.filter((p) => figureText(p) !== null && p.currency === currency);
+  const total = priced.reduce((sum, p) => sum + (p.monthlyMinor ?? 0), 0);
+  const estimate = priced.some((p) => p.provenance === "LIST_PRICE_ESTIMATE") ? " (estimate)" : "";
+
+  return (
+    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} fullWidth maxWidth="sm">
+      <DialogTitle id={titleId}>{n === 1 ? "Approve 1 release?" : `Approve all ${releasesOf(n)}?`}</DialogTitle>
+      <DialogContent>
+        <Typography component="ul" sx={{ pl: 2.5, m: 0, "& li + li": { mt: 1 } }}>
+          {releases.map((p) => (
+            <li key={p.id}>
+              <Typography component="span" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+                {p.primaryEmail ?? "An account"}
+              </Typography>
+              {" — "}
+              {p.skuName ?? "the licence"}
+              {" — "}
+              {figureText(p) ?? "No price known"}
+            </li>
+          ))}
+        </Typography>
+        {priced.length > 0 && (
+          <Typography component="p" sx={{ mt: 2, fontWeight: 500 }}>
+            Together: {formatMoney({ minorUnits: total, currency })} {currency} a month{estimate}, for the {releasesOf(priced.length)} priced in {currency}.
+          </Typography>
+        )}
+        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 2 }}>
+          {FRESH_CHECK}
+        </Typography>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={() => onConfirm(releases.map((p) => p.id))} disabled={busy}>
+          Release {n} {n === 1 ? "licence" : "licences"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

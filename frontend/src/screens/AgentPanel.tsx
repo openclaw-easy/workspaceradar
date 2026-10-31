@@ -17,14 +17,18 @@ import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } fro
 import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
-import type { HomeDto, ProposalDecision, ProposalDto, ScanStatus } from "../api/types";
+import type { HomeDto, PlanType, ProposalDecision, ProposalDto, ScanStatus } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
+import { useGrantNotice } from "../hooks/useGrantNotice";
+import { type ApproveResult, approveResultText, approveSeverity } from "../lib/actions";
 import { isLocked } from "../lib/billing";
 import { DECIDED_TEXT, figureText, planRealisable } from "../lib/agent";
 import { AgentLines, FindingChips } from "./AgentLines";
+import { useApproveAll } from "./ApproveAll";
 import BriefingSwitch from "./BriefingSwitch";
 import ProposalCard from "./ProposalCard";
+import RecentActions from "./RecentActions";
 
 export interface AgentPanelProps {
   /** The scan the dashboard shows; Home speaks from it. */
@@ -32,19 +36,31 @@ export interface AgentPanelProps {
   status: ScanStatus | null;
   /** `?proposal=`: the card to bring into view, e.g. from an email's link. */
   openProposalId?: string | null;
+  /** The plan the admin declared (`SessionDto`): the approve dialogs say what a release does to the bill on it. */
+  planType: PlanType;
+  renewalDate: string | null;
+  /** How often to ask whether Google has answered an approval, in ms. */
+  pollMs?: number;
 }
+
+/** What the admin reads after answering a proposal, and how it is flagged. */
+type Said = { text: string; severity: "success" | "warning" | "error" | "info" };
 
 type View = { kind: "ok"; home: HomeDto } | { kind: "off" } | { kind: "error" };
 
 /** The page size `/proposals` allows at most: enough to find one proposal by its link. */
 const LOOKUP_SIZE = 200;
 
-export default function AgentPanel({ jobId, status, openProposalId = null }: AgentPanelProps) {
+export default function AgentPanel({ jobId, status, openProposalId = null, planType, renewalDate, pollMs = 2000 }: AgentPanelProps) {
   const ready = jobId !== null && (status === "COMPLETE" || status === "PARTIAL");
   // Keyed by the job it was loaded for, so a new scan reads as loading during render.
   const [loaded, setLoaded] = useState<{ jobId: string; view: View } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [decided, setDecided] = useState<{ ids: string[]; last: ProposalDecision | null }>({ ids: [], last: null });
+  const [decided, setDecided] = useState<{ ids: string[]; last: Said | null }>({ ids: [], last: null });
+  // Approved proposals that are held (the permission, the rate limit, a stale scan): their card
+  // stays, since it says why and carries the button that fixes it, and Home no longer lists them.
+  const [held, setHeld] = useState<ProposalDto[]>([]);
+  const grantNotice = useGrantNotice();
 
   useEffect(() => {
     if (!ready || jobId === null) return;
@@ -95,15 +111,41 @@ export default function AgentPanel({ jobId, status, openProposalId = null }: Age
   }
 
   const home = view.home;
-  const onDecided = (id: string, decision: ProposalDecision) => {
-    setDecided((d) => ({ ids: [...d.ids, id], last: decision }));
-    setAttempt((n) => n + 1);
+  const refresh = () => setAttempt((n) => n + 1);
+  const onDecided = (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => {
+    refresh();
+    if (decision === "APPROVE" && result && result.holdReason !== null) {
+      setHeld((h) => (h.some((x) => x.id === p.id) ? h : [...h, p]));
+      return;
+    }
+    const said: Said =
+      decision === "APPROVE" && result
+        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result) }
+        : { text: DECIDED_TEXT[decision], severity: "success" };
+    setDecided((d) => ({ ids: [...d.ids, p.id], last: said }));
   };
 
   return (
     <Box component="section" aria-label={`What ${home.agentName} found`} sx={{ mb: 3 }}>
+      {grantNotice && (
+        <Alert severity={grantNotice.severity} variant="outlined" role="status" sx={{ mb: 2 }}>
+          {grantNotice.text}
+        </Alert>
+      )}
       <Lead home={home} />
-      <Proposals home={home} jobId={jobId} decided={decided} openProposalId={openProposalId} onDecided={onDecided} />
+      <Proposals
+        home={home}
+        jobId={jobId}
+        decided={decided}
+        held={held}
+        openProposalId={openProposalId}
+        planType={planType}
+        renewalDate={renewalDate}
+        pollMs={pollMs}
+        onDecided={onDecided}
+        onFinished={refresh}
+      />
+      {home.recentActions.length > 0 && <RecentActions actions={home.recentActions} onUndone={refresh} pollMs={pollMs} />}
       <AgentLines home={home} />
       <FindingChips counts={home.findingCounts} />
       <BriefingSwitch routine={home.routines.find((r) => r.kind === "WEEKLY_BRIEFING") ?? null} timeZone={home.timeZone} />
@@ -183,17 +225,35 @@ function Proposals({
   home,
   jobId,
   decided,
+  held,
   openProposalId,
+  planType,
+  renewalDate,
+  pollMs,
   onDecided,
+  onFinished,
 }: {
   home: HomeDto;
   jobId: string | null;
-  decided: { ids: string[]; last: ProposalDecision | null };
+  decided: { ids: string[]; last: Said | null };
+  held: ProposalDto[];
   openProposalId: string | null;
-  onDecided: (id: string, decision: ProposalDecision) => void;
+  planType: PlanType;
+  renewalDate: string | null;
+  pollMs: number;
+  onDecided: (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => void;
+  onFinished: () => void;
 }) {
   const { billing } = useBilling();
   const locked = isLocked(billing);
+  const approveAll = useApproveAll({
+    available: home.actionsEnabled && home.releaseCount >= 2,
+    releaseCount: home.releaseCount,
+    currency: home.currency,
+    locked,
+    pollMs,
+    onFinished,
+  });
   const onHome = openProposalId !== null && home.proposals.some((p) => p.id === openProposalId);
   const [linked, setLinked] = useState<{ id: string; state: LinkedProposal } | null>(null);
   const focusedFor = useRef<string | null>(null);
@@ -233,7 +293,8 @@ function Proposals({
     el.focus({ preventScroll: true });
   }, [openProposalId, targetShown]);
 
-  const shown = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id);
+  const listed = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id);
+  const shown = [...listed, ...held.filter((h) => !listed.some((p) => p.id === h.id) && h.id !== extra?.id)];
   const total =
     home.releaseCount > 0 && home.releaseMonthlyMinor !== null && home.number
       ? figureText({
@@ -250,10 +311,11 @@ function Proposals({
       jobId={jobId ?? undefined}
       actionsEnabled={home.actionsEnabled}
       locked={locked}
-      planType={home.number?.planType ?? "UNKNOWN"}
-      renewalDate={home.number?.renewalDate ?? null}
+      planType={planType}
+      renewalDate={renewalDate}
       canSuspend={home.canSuspend}
-      onDecided={onDecided}
+      pollMs={pollMs}
+      onDecided={(_id, decision, result) => onDecided(p, decision, result)}
     />
   );
 
@@ -263,12 +325,16 @@ function Proposals({
         <Typography id="agent-proposals-heading" variant="h3" component="h2">
           What I propose
         </Typography>
-        {home.proposalCount > shown.length + (extra ? 1 : 0) && (
-          <Link component={RouterLink} to="/activity?tab=proposals" variant="body2">
-            See all {home.proposalCount}
-          </Link>
-        )}
+        <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+          {approveAll.button}
+          {home.proposalCount > listed.length + (extra ? 1 : 0) && (
+            <Link component={RouterLink} to="/activity?tab=proposals" variant="body2">
+              See all {home.proposalCount}
+            </Link>
+          )}
+        </Stack>
       </Stack>
+      {approveAll.notices}
       {total && (
         <Typography component="p" variant="body2" sx={{ mt: 0.5, fontWeight: 500 }}>
           {home.releaseCount} {home.releaseCount === 1 ? "release" : "releases"}, worth {total}
@@ -280,8 +346,8 @@ function Proposals({
         </Typography>
       )}
       {decided.last && (
-        <Alert ref={statusRef} tabIndex={-1} severity="success" variant="outlined" role="status" sx={{ mt: 1.5, outline: "none" }}>
-          {DECIDED_TEXT[decided.last]}
+        <Alert ref={statusRef} tabIndex={-1} severity={decided.last.severity} variant="outlined" role="status" sx={{ mt: 1.5, outline: "none" }}>
+          {decided.last.text}
         </Alert>
       )}
       {linkedState.kind === "gone" && (

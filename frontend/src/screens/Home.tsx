@@ -27,7 +27,15 @@ export default function Home({ session, ...dashboard }: HomeProps) {
       heading={session.agentName ?? "Your agent"}
       overline={session.agentName ? "Your agent" : "Home"}
       showBrief={false}
-      agent={({ jobId, status }) => <AgentPanel jobId={jobId} status={status} openProposalId={openProposalId} />}
+      agent={({ jobId, status }) => (
+        <AgentPanel
+          jobId={jobId}
+          status={status}
+          openProposalId={openProposalId}
+          planType={session.planType}
+          renewalDate={session.renewalDate}
+        />
+      )}
     />
   );
 }

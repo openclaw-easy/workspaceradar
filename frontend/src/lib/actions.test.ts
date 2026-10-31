@@ -1,6 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { proposalDto } from "../test/agent";
-import { actionOutcomeText, actionTitle, approveEffectText, approveResultText, holdText, pollProposal, settled } from "./actions";
+import {
+  actionOutcomeText,
+  actionTitle,
+  approveAllSummary,
+  approveEffectText,
+  approveResultText,
+  approveSeverity,
+  grantNoticeOf,
+  holdText,
+  pollProposal,
+  proposalResult,
+  settled,
+  STILL_RUNNING,
+  undoPrompt,
+} from "./actions";
 
 describe("approve results", () => {
   it("says what happened in plain words, per kind", () => {
@@ -138,5 +152,56 @@ describe("approve results", () => {
     expect(await pollProposal("p1", { intervalMs: 1, timeoutMs: 1000, fetch: bad })).toBeNull();
     const offline = vi.fn().mockRejectedValue(new TypeError("offline"));
     expect(await pollProposal("p1", { intervalMs: 1, timeoutMs: 1000, fetch: offline })).toBeNull();
+  });
+});
+
+describe("the words around undo, approve-all and the permission screen", () => {
+  it("asks what an undo does, per kind", () => {
+    expect(undoPrompt({ kind: "RELEASE_LICENCE", skuName: "Business Standard", primaryEmail: "alex@example.com" })).toEqual({
+      question: "Re-assign the Business Standard licence to alex@example.com?",
+      confirm: "Re-assign licence",
+    });
+    expect(undoPrompt({ kind: "RELEASE_LICENCE", skuName: null, primaryEmail: null })).toEqual({
+      question: "Re-assign the licence to this account?",
+      confirm: "Re-assign licence",
+    });
+    expect(undoPrompt({ kind: "SUSPEND_USER", skuName: null, primaryEmail: "alex@example.com" })).toEqual({
+      question: "Unsuspend alex@example.com?",
+      confirm: "Unsuspend account",
+    });
+    expect(undoPrompt({ kind: "REVIEW", skuName: null, primaryEmail: null }).confirm).toBe("Undo");
+  });
+
+  it("flags only a confirmed change as success", () => {
+    expect(approveSeverity({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null })).toBe("success");
+    expect(approveSeverity({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: null })).toBe("error");
+    expect(approveSeverity({ state: "FAILED", holdReason: null, outcome: null, reason: null })).toBe("error");
+    expect(approveSeverity({ state: "APPROVED", holdReason: "RATE_LIMITED", outcome: null, reason: null })).toBe("warning");
+    expect(approveSeverity({ state: "EXECUTED", holdReason: null, outcome: "UNKNOWN_OUTCOME", reason: null })).toBe("warning");
+    expect(approveSeverity(STILL_RUNNING)).toBe("info");
+  });
+
+  it("reads a proposal's end from its state, hold and newest action", () => {
+    const latestAction = { id: "a1", outcome: "DONE" as const, reason: null, startedAt: "x", finishedAt: "y" };
+    expect(proposalResult(proposalDto({ state: "EXECUTED", latestAction }))).toEqual({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null });
+    expect(proposalResult(proposalDto({ state: "APPROVED", holdReason: "SCAN_STALE" }))).toEqual({ state: "APPROVED", holdReason: "SCAN_STALE", outcome: null, reason: null });
+  });
+
+  it("sums up an approve-all in counts, leaving out the zero ones that are not the headline", () => {
+    expect(approveAllSummary({ released: 3, skipped: 1, failed: 0, unconfirmed: 0, waiting: 0, running: 0 })).toBe("3 released, 1 skipped, 0 failed");
+    expect(approveAllSummary({ released: 1, skipped: 0, failed: 1, unconfirmed: 2, waiting: 1, running: 1 })).toBe(
+      "1 released, 0 skipped, 1 failed, 2 unconfirmed, 1 waiting, 1 still running",
+    );
+  });
+
+  it("says what each permission outcome means, and nothing for anything else", () => {
+    expect(grantNoticeOf("1", null)).toEqual({ severity: "success", text: "Permission granted. Waiting approvals are running now." });
+    expect(grantNoticeOf(null, "wrong_account")?.text).toBe("That was a different Google account. Grant the permission from the account that connected this domain.");
+    expect(grantNoticeOf(null, "cancelled")?.text).toBe("Google's permission screen was closed. Nothing changed.");
+    expect(grantNoticeOf(null, "failed")?.text).toBe("The permission could not be stored. Try again in a minute.");
+    expect(grantNoticeOf(null, "partial")?.text).toBe("Google stored the permission without the one to suspend users. Grant it again and leave every box ticked.");
+    expect(grantNoticeOf(null, "something_new")).toEqual({ severity: "error", text: "The permission could not be stored. Try again in a minute." });
+    expect(grantNoticeOf("0", null)).toBeNull();
+    expect(grantNoticeOf(null, null)).toBeNull();
   });
 });

@@ -166,6 +166,22 @@ export function approveResultText(r: ApproveResult, kind: ProposalKind): string 
   return `${proposalStateText(r.state)}.`;
 }
 
+/** What an approval is while Google has not yet answered. */
+export const STILL_RUNNING: ApproveResult = { state: "APPROVED", holdReason: null, outcome: null, reason: null };
+
+/** How a proposal ended (or that it is held), from its state, its hold and its newest action. */
+export function proposalResult(p: ProposalDto): ApproveResult {
+  return { state: p.state, holdReason: p.holdReason, outcome: p.latestAction?.outcome ?? null, reason: p.latestAction?.reason ?? null };
+}
+
+/** How an approval's outcome is flagged: only a confirmed change is green. */
+export function approveSeverity(r: ApproveResult): "success" | "warning" | "error" | "info" {
+  if (r.holdReason !== null || r.outcome === "UNKNOWN_OUTCOME") return "warning";
+  if (r.outcome === "DONE") return "success";
+  if (r.outcome === "FAILED" || r.state === "FAILED") return "error";
+  return "info";
+}
+
 /** An approved proposal has nothing more to wait for here: it ran, or it is held. */
 export function settled(p: Pick<ProposalDto, "state" | "holdReason">): boolean {
   return p.state !== "APPROVED" || p.holdReason !== null;
@@ -245,5 +261,54 @@ export async function pollProposal(id: string, opts: PollOptions): Promise<Propo
     }
     if (settled(proposal)) return proposal;
   }
+  return null;
+}
+
+/** The question the undo dialog asks, and the label of the button that answers it. */
+export function undoPrompt(a: Pick<ActionDto, "kind" | "skuName" | "primaryEmail">): { question: string; confirm: string } {
+  const who = a.primaryEmail ?? "this account";
+  switch (a.kind) {
+    case "RELEASE_LICENCE":
+      return { question: `Re-assign the ${a.skuName ? `${a.skuName} ` : ""}licence to ${who}?`, confirm: "Re-assign licence" };
+    case "SUSPEND_USER":
+      return { question: `Unsuspend ${who}?`, confirm: "Unsuspend account" };
+    default:
+      return { question: "Undo this?", confirm: "Undo" };
+  }
+}
+
+export interface ApproveAllCounts {
+  released: number;
+  skipped: number;
+  failed: number;
+  unconfirmed: number;
+  /** Approved but held (rate limit, stale scan): not yet run. */
+  waiting: number;
+  /** Approved and still being worked on when the wait ended. */
+  running: number;
+}
+
+/** "3 released, 1 skipped, 0 failed", then whatever else is not accounted for, when there is any. */
+export function approveAllSummary(c: ApproveAllCounts): string {
+  const parts = [`${c.released} released`, `${c.skipped} skipped`, `${c.failed} failed`];
+  if (c.unconfirmed > 0) parts.push(`${c.unconfirmed} unconfirmed`);
+  if (c.waiting > 0) parts.push(`${c.waiting} waiting`);
+  if (c.running > 0) parts.push(`${c.running} still running`);
+  return parts.join(", ");
+}
+
+const GRANT_FAILED = "The permission could not be stored. Try again in a minute.";
+
+const GRANT_ERROR: Record<string, string> = {
+  wrong_account: "That was a different Google account. Grant the permission from the account that connected this domain.",
+  cancelled: "Google's permission screen was closed. Nothing changed.",
+  failed: GRANT_FAILED,
+  partial: "Google stored the permission without the one to suspend users. Grant it again and leave every box ticked.",
+};
+
+/** What the permission screen's return trip (`?granted=1` / `?grant_error=`) tells the admin, or null when it says nothing. */
+export function grantNoticeOf(granted: string | null, error: string | null): { severity: "success" | "error"; text: string } | null {
+  if (error !== null) return { severity: "error", text: GRANT_ERROR[error] ?? GRANT_FAILED };
+  if (granted === "1") return { severity: "success", text: "Permission granted. Waiting approvals are running now." };
   return null;
 }

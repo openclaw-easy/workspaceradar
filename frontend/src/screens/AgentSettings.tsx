@@ -24,6 +24,7 @@ import {
   Button,
   FormControlLabel,
   IconButton,
+  Link,
   Skeleton,
   Snackbar,
   Stack,
@@ -63,6 +64,7 @@ import {
   routineUnavailableText,
   routineWhat,
 } from "../lib/agent";
+import { useGrantNotice } from "../hooks/useGrantNotice";
 import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
 import { PaidButton } from "./PaidFeature";
 import { visuallyHidden } from "../styles/visuallyHidden";
@@ -110,6 +112,7 @@ const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export default function AgentSettings({ adminEmail }: AgentSettingsProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const grantNotice = useGrantNotice();
 
   useEffect(() => {
     let cancelled = false;
@@ -153,7 +156,16 @@ export default function AgentSettings({ adminEmail }: AgentSettingsProps) {
       </Alert>
     );
   }
-  return <Loaded initial={load.value} adminEmail={adminEmail} />;
+  return (
+    <>
+      {grantNotice && (
+        <Alert severity={grantNotice.severity} variant="outlined" role="status">
+          {grantNotice.text}
+        </Alert>
+      )}
+      <Loaded initial={load.value} adminEmail={adminEmail} />
+    </>
+  );
 }
 
 function Loaded({ initial, adminEmail }: { initial: Loaded; adminEmail: string | null }) {
@@ -175,6 +187,7 @@ function Loaded({ initial, adminEmail }: { initial: Loaded; adminEmail: string |
         adminEmail={adminEmail}
         onChange={(r) => setRoutines((all) => all.map((x) => (x.kind === r.kind ? r : x)))}
       />
+      <ApprovedActions actionsEnabled={initial.settings.actionsEnabled} canSuspend={initial.settings.canSuspend} />
       <NamesInEmail initial={initial.settings.namesInEmail} />
       <TimeZone initial={timeZone} onSaved={(zone) => void zoneSaved(zone)} />
       <Preferences initial={initial.prefs} />
@@ -300,6 +313,39 @@ function RoutineRow({
         </Alert>
       )}
     </Box>
+  );
+}
+
+// ---- Approved actions ----
+
+/** Where Google's permission screen for suspending users starts, and where it returns to. */
+const GRANT_HERE = "/oauth2/grant?return=%2Fsettings";
+
+/**
+ * Whether the agent can act on an approval at all, and whether it holds Google's permission to
+ * suspend users. Both are facts the server states; nothing here changes them, and the permission
+ * is only ever granted on Google's own screen.
+ */
+function ApprovedActions({ actionsEnabled, canSuspend }: { actionsEnabled: boolean; canSuspend: boolean }) {
+  return (
+    <SettingsCard id="agent-actions-heading" title="Approved actions">
+      <Hint>Nothing changes in your domain until you approve that specific change. Each one is logged, with what Google answered.</Hint>
+      <Typography component="p" sx={{ fontWeight: 500 }}>
+        {actionsEnabled ? "Approved actions: on" : "Approved actions: not yet available in this deployment"}
+      </Typography>
+      {actionsEnabled && (
+        <Typography component="p" sx={{ mt: 1 }}>
+          {canSuspend ? (
+            "Permission to suspend users: granted"
+          ) : (
+            <>
+              Permission to suspend users: not yet. Google asks for it the first time you approve a suspension; you can also{" "}
+              <Link href={GRANT_HERE}>grant it now</Link>.
+            </>
+          )}
+        </Typography>
+      )}
+    </SettingsCard>
   );
 }
 

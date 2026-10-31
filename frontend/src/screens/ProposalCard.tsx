@@ -29,7 +29,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { ApprovalDto, DecisionRequestDto, PlanType, ProposalDecision, ProposalDto } from "../api/types";
-import { type ApproveResult, approveResultText, pollProposal, settled } from "../lib/actions";
+import { type ApproveResult, approveResultText, approveSeverity, pollProposal, proposalResult, settled, STILL_RUNNING } from "../lib/actions";
 import { APPROVALS_LATER, decisionErrorText, figureText, proposalTitle } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import ApproveDialog from "./ApproveDialog";
@@ -69,20 +69,6 @@ const CLOSED = new Set(["ALREADY_DECIDED", "EXPIRED", "NOT_FOUND"]);
 type Failure = { code: string; text: string } | null;
 
 type Approving = "idle" | "confirm" | "sending" | "polling" | { kind: "settled"; result: ApproveResult; grantUrl: string | null };
-
-const STILL_RUNNING: ApproveResult = { state: "APPROVED", holdReason: null, outcome: null, reason: null };
-
-function resultOf(p: ProposalDto): ApproveResult {
-  return { state: p.state, holdReason: p.holdReason, outcome: p.latestAction?.outcome ?? null, reason: p.latestAction?.reason ?? null };
-}
-
-/** How an approval's outcome is flagged: only a confirmed change is green. */
-function severityOf(r: ApproveResult): "success" | "warning" | "error" | "info" {
-  if (r.holdReason !== null || r.outcome === "UNKNOWN_OUTCOME") return "warning";
-  if (r.outcome === "DONE") return "success";
-  if (r.outcome === "FAILED" || r.state === "FAILED") return "error";
-  return "info";
-}
 
 export default function ProposalCard({
   proposal: p,
@@ -167,7 +153,7 @@ export default function ProposalCard({
       if (!mounted.current) return;
       if (polled) ended = polled;
     }
-    const outcome = settled(ended) ? resultOf(ended) : STILL_RUNNING;
+    const outcome = settled(ended) ? proposalResult(ended) : STILL_RUNNING;
     setApproving({ kind: "settled", result: outcome, grantUrl });
     onDecided(p.id, "APPROVE", outcome);
   }
@@ -317,7 +303,7 @@ export default function ProposalCard({
 
       {typeof approving === "object" && (
         <Alert
-          severity={severityOf(approving.result)}
+          severity={approveSeverity(approving.result)}
           variant="outlined"
           sx={{ mt: 1.5 }}
           role="alert"

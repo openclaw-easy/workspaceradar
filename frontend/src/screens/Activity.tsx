@@ -1,18 +1,21 @@
 /**
- * Activity (agent spec §5.3): what the agent did, so the admin never has to wonder. Three tabs,
- * kept in the address as `?tab=` so a link or a reload lands on the same one:
+ * Activity (agent spec §5.3): what the agent did, so the admin never has to wonder. Up to four
+ * tabs, kept in the address as `?tab=` so a link or a reload lands on the same one:
  *
  * - **Emails** (`messages`, the default): every email the agent queued, whether it went and, if
  *   not, why in plain words. "Read" opens it exactly as it was sent, text and all.
  * - **Proposals** (`proposals`): every proposal, the open ones first, answerable here as on Home;
  *   then the decided ones, with what became of each, who answered, when and why.
+ * - **Actions** (`actions`): every change made in the domain, with Google's answers and an undo
+ *   where there is one. Only while the deployment can make changes; otherwise the tab is not
+ *   there and its address reads as the emails tab.
  * - **History** (`history`): the scan history, the `History` screen as it always was.
  *
- * With the agent off there is nothing for the first two to show, so the page is `History` alone,
+ * With the agent off there is nothing for the first three to show, so the page is `History` alone,
  * exactly the page it was before the agent existed.
  *
- * Nothing here changes the domain (Rule 8): answering a proposal records the admin's answer, as on
- * Home, and approving stays off until execution ships.
+ * Only an approval changes the domain (Rule 8), after the admin's confirmation, as on Home;
+ * every other answer records what the admin decided.
  */
 import {
   Alert,
@@ -44,8 +47,10 @@ import { fetchJson } from "../api/client";
 import type { AgentSettingsDto, MessageDto, PlanType, ProposalDecision, ProposalDto, ProposalState, ScanStatus, SessionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
+import { type ApproveResult, approveResultText, approveSeverity } from "../lib/actions";
 import { DECIDED_TEXT, messageStatus, proposalStateText, proposalTitle, routineLabel } from "../lib/agent";
 import { isLocked } from "../lib/billing";
+import ActionsTab from "./ActionsTab";
 import History from "./History";
 import ProposalCard from "./ProposalCard";
 import { visuallyHidden } from "../styles/visuallyHidden";
@@ -54,13 +59,16 @@ export interface ActivityProps {
   session: SessionDto;
   /** The current scan's status, for the History tab's refetch. */
   scanStatus?: ScanStatus | null;
+  /** How often to ask whether Google has answered an approval or an undo, in ms. */
+  pollMs?: number;
 }
 
-type TabValue = "messages" | "proposals" | "history";
+type TabValue = "messages" | "proposals" | "actions" | "history";
 
 const TABS: Array<{ value: TabValue; label: string }> = [
   { value: "messages", label: "Emails" },
   { value: "proposals", label: "Proposals" },
+  { value: "actions", label: "Actions" },
   { value: "history", label: "History" },
 ];
 
@@ -70,14 +78,33 @@ const PAGE_SIZE = 50;
 const OPEN_SIZE = 200;
 const DECIDED_STATES: ProposalState[] = ["APPROVED", "EXECUTED", "FAILED", "SKIPPED_CHANGED", "DECLINED", "EXPIRED"];
 
-function tabOf(param: string | null): TabValue {
-  return TABS.some((t) => t.value === param) ? (param as TabValue) : "messages";
+/** The tab an address names, among those there are: Actions needs a deployment that can make changes. */
+function tabOf(param: string | null, actionsEnabled: boolean): TabValue {
+  return TABS.some((t) => t.value === param && (t.value !== "actions" || actionsEnabled)) ? (param as TabValue) : "messages";
 }
 
-export default function Activity({ session, scanStatus = null }: ActivityProps) {
+export default function Activity({ session, scanStatus = null, pollMs = 2000 }: ActivityProps) {
   const [params, setParams] = useSearchParams();
-  if (!session.agentEnabled) return <History scanStatus={scanStatus} />;
-  const tab = tabOf(params.get("tab"));
+  // Whether the Actions tab exists: null until the settings say. A failed read counts as off.
+  const [actionsEnabled, setActionsEnabled] = useState<boolean | null>(null);
+  const agentEnabled = session.agentEnabled;
+
+  useEffect(() => {
+    if (!agentEnabled) return;
+    let cancelled = false;
+    fetchJson<AgentSettingsDto>(`${API}/settings`).then((result) => {
+      if (!cancelled) setActionsEnabled(result.kind === "ok" && result.value ? result.value.actionsEnabled : false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentEnabled]);
+
+  if (!agentEnabled) return <History scanStatus={scanStatus} />;
+  const tab = tabOf(params.get("tab"), actionsEnabled === true);
+  const tabs = TABS.filter((t) => t.value !== "actions" || actionsEnabled === true);
+  // An address that names the Actions tab waits for the settings rather than flashing the emails.
+  const waitingForTab = params.get("tab") === "actions" && actionsEnabled === null;
 
   return (
     <Box component="main">
@@ -97,13 +124,15 @@ export default function Activity({ session, scanStatus = null }: ActivityProps) 
         allowScrollButtonsMobile
         sx={{ mb: { xs: 2.5, md: 3 }, borderBottom: 1, borderColor: "divider" }}
       >
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <Tab key={t.value} value={t.value} label={t.label} id={`activity-tab-${t.value}`} aria-controls={`activity-panel-${t.value}`} />
         ))}
       </Tabs>
       <Box role="tabpanel" id={`activity-panel-${tab}`} aria-labelledby={`activity-tab-${tab}`}>
-        {tab === "messages" && <Messages />}
-        {tab === "proposals" && <Proposals planType={session.planType} renewalDate={session.renewalDate} />}
+        {waitingForTab && <LinearProgress aria-label="Loading actions" />}
+        {!waitingForTab && tab === "messages" && <Messages />}
+        {tab === "proposals" && <Proposals planType={session.planType} renewalDate={session.renewalDate} pollMs={pollMs} />}
+        {tab === "actions" && <ActionsTab pollMs={pollMs} />}
         {tab === "history" && <History scanStatus={scanStatus} embedded />}
       </Box>
     </Box>
@@ -313,12 +342,17 @@ type ProposalsLoad =
 /** When a decided proposal was settled: its answer, or the day it expired unanswered. */
 const settledAt = (p: ProposalDto) => p.decidedAt ?? p.expiresAt;
 
-function Proposals({ planType, renewalDate }: { planType: PlanType; renewalDate: string | null }) {
+function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; renewalDate: string | null; pollMs: number }) {
   const { billing } = useBilling();
   const locked = isLocked(billing);
   const [load, setLoad] = useState<ProposalsLoad>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [last, setLast] = useState<ProposalDecision | null>(null);
+  const [last, setLast] = useState<{ text: string; severity: "success" | "warning" | "error" | "info" } | null>(null);
+  // Approved proposals that are held (the permission, the rate limit, a stale scan) keep their
+  // card, which says why and carries the button that fixes it; the list no longer holds them.
+  const [held, setHeld] = useState<ProposalDto[]>([]);
+  // Answered proposals whose card has done its job, until the list is read again without them.
+  const [answered, setAnswered] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -361,12 +395,24 @@ function Proposals({ planType, renewalDate }: { planType: PlanType; renewalDate:
     );
   }
 
-  const onDecided = (_id: string, decision: ProposalDecision) => {
-    setLast(decision);
+  const onDecided = (id: string, decision: ProposalDecision, result?: ApproveResult) => {
     setAttempt((n) => n + 1);
+    const p = load.open.find((x) => x.id === id);
+    if (decision === "APPROVE" && result && result.holdReason !== null) {
+      if (p) setHeld((h) => (h.some((x) => x.id === id) ? h : [...h, p]));
+      return;
+    }
+    setAnswered((ids) => [...ids, id]);
+    setLast(
+      decision === "APPROVE" && result && p
+        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result) }
+        : { text: DECIDED_TEXT[decision], severity: "success" },
+    );
   };
 
-  if (load.open.length === 0 && load.decided.length === 0) {
+  const waiting = [...load.open, ...held.filter((h) => !load.open.some((p) => p.id === h.id))].filter((p) => !answered.includes(p.id));
+
+  if (waiting.length === 0 && load.decided.length === 0 && last === null) {
     return (
       <Typography component="p" sx={{ color: "text.secondary" }}>
         Nothing proposed yet. After each scan I propose what's worth doing; it shows up here and on Home.
@@ -378,23 +424,23 @@ function Proposals({ planType, renewalDate }: { planType: PlanType; renewalDate:
     <Stack spacing={3.5}>
       <Box component="section" aria-labelledby="activity-open-heading">
         <Typography id="activity-open-heading" variant="h4" component="h2" sx={{ mb: 0.5 }}>
-          Waiting for you ({load.open.length})
+          Waiting for you ({waiting.length})
         </Typography>
         <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
           Nothing changes in your domain until you approve it. Snoozed proposals come back here when the snooze ends.
         </Typography>
         {last && (
-          <Alert severity="success" variant="outlined" role="status" sx={{ mb: 1.5 }}>
-            {DECIDED_TEXT[last]}
+          <Alert severity={last.severity} variant="outlined" role="status" sx={{ mb: 1.5 }}>
+            {last.text}
           </Alert>
         )}
-        {load.open.length === 0 ? (
+        {waiting.length === 0 ? (
           <Typography component="p" sx={{ color: "text.secondary" }}>
             Nothing open right now.
           </Typography>
         ) : (
           <Stack spacing={1.5}>
-            {load.open.map((p) => (
+            {waiting.map((p) => (
               <ProposalCard
                 key={p.id}
                 proposal={p}
@@ -403,6 +449,7 @@ function Proposals({ planType, renewalDate }: { planType: PlanType; renewalDate:
                 planType={planType}
                 renewalDate={renewalDate}
                 canSuspend={load.canSuspend}
+                pollMs={pollMs}
                 onDecided={onDecided}
               />
             ))}

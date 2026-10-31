@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSettingsDto, PreferenceDto, RoutineDto } from "../api/types";
 import { routineDto } from "../test/agent";
 import { billingDto, jsonResponse, WithBilling } from "../test/billing";
-import { render, screen, waitFor, within } from "../test/render";
+import { screen, waitFor, within } from "../test/render";
+import { renderAt } from "../test/router";
 import AgentSettings from "./AgentSettings";
 
 type Handler = (init?: RequestInit) => Response | Promise<Response>;
@@ -55,8 +56,9 @@ function serve(
   });
 }
 
-function renderSettings(opts: { locked?: boolean; refresh?: () => Promise<null> } = {}) {
-  return render(
+function renderSettings(opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string } = {}) {
+  return renderAt(
+    opts.path ?? "/settings",
     <WithBilling billing={opts.locked ? billingDto() : null} refresh={opts.refresh}>
       <AgentSettings adminEmail="admin@example.com" />
     </WithBilling>,
@@ -72,6 +74,69 @@ const routineGroup = (name: string) => screen.getByRole("group", { name });
 describe("AgentSettings", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
+
+  describe("Approved actions", () => {
+    it("says approvals are not available in this deployment, and offers no permission", async () => {
+      serve();
+      renderSettings();
+      expect(await screen.findByRole("heading", { name: "Approved actions" })).toBeVisible();
+      expect(screen.getByText("Approved actions: not yet available in this deployment")).toBeVisible();
+      expect(screen.queryByText(/Permission to suspend users/)).toBeNull();
+      expect(screen.queryByRole("link", { name: "grant it now" })).toBeNull();
+    });
+
+    it("says they are on, and that the permission to suspend users is granted", async () => {
+      serve({ settings: { ...SETTINGS, actionsEnabled: true, canSuspend: true } });
+      renderSettings();
+      expect(await screen.findByText("Approved actions: on")).toBeVisible();
+      expect(screen.getByText("Permission to suspend users: granted")).toBeVisible();
+      expect(screen.queryByRole("link", { name: "grant it now" })).toBeNull();
+    });
+
+    it("says when the permission is still to come, and links to Google's screen for it", async () => {
+      serve({ settings: { ...SETTINGS, actionsEnabled: true, canSuspend: false } });
+      renderSettings();
+      const line = await screen.findByText(/^Permission to suspend users: not yet\./);
+      expect(line).toHaveTextContent(
+        "Permission to suspend users: not yet. Google asks for it the first time you approve a suspension; you can also grant it now.",
+      );
+      expect(within(line).getByRole("link", { name: "grant it now" })).toHaveAttribute("href", "/oauth2/grant?return=%2Fsettings");
+    });
+
+    it("ignores the permission when actions are off, whatever the server says", async () => {
+      serve({ settings: { ...SETTINGS, actionsEnabled: false, canSuspend: true } });
+      renderSettings();
+      await screen.findByText("Approved actions: not yet available in this deployment");
+      expect(screen.queryByText(/granted/)).toBeNull();
+    });
+  });
+
+  describe("coming back from Google's permission screen", () => {
+    it("says the permission was granted, and that waiting approvals are running", async () => {
+      serve();
+      renderSettings({ path: "/settings?granted=1" });
+      expect(await screen.findByText("Permission granted. Waiting approvals are running now.")).toBeVisible();
+      expect(screen.getAllByText(/Permission granted/)).toHaveLength(1);
+    });
+
+    it.each([
+      ["wrong_account", "That was a different Google account. Grant the permission from the account that connected this domain."],
+      ["cancelled", "Google's permission screen was closed. Nothing changed."],
+      ["failed", "The permission could not be stored. Try again in a minute."],
+      ["partial", "Google stored the permission without the one to suspend users. Grant it again and leave every box ticked."],
+    ])("says what %s means", async (code, text) => {
+      serve();
+      renderSettings({ path: `/settings?grant_error=${code}` });
+      expect(await screen.findByText(text)).toBeVisible();
+    });
+
+    it("says nothing when the admin simply opens Settings", async () => {
+      serve();
+      renderSettings();
+      await screen.findByRole("heading", { name: "What your agent emails you" });
+      expect(screen.queryByText(/Permission granted/)).toBeNull();
+    });
+  });
 
   describe("Routines", () => {
     it("lists step 1's routines with a switch and what each sends, and nothing step 1 does not send", async () => {

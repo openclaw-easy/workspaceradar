@@ -6,7 +6,7 @@
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HomeDto, ProposalDto, ScanStatus } from "../api/types";
-import { homeDto, proposalDto, routineDto } from "../test/agent";
+import { actionDto, homeDto, proposalDto, routineDto } from "../test/agent";
 import { billingDto, jsonResponse, WithBilling } from "../test/billing";
 import { renderAt } from "../test/router";
 import { screen, waitFor, within } from "../test/render";
@@ -23,15 +23,18 @@ function serve(home: HomeDto | Response, extra: Handler = () => new Response(nul
 }
 
 function renderPanel(
-  props: Partial<{ jobId: string | null; status: ScanStatus | null; openProposalId: string | null; locked: boolean }> = {},
+  props: Partial<{ jobId: string | null; status: ScanStatus | null; openProposalId: string | null; locked: boolean; path: string }> = {},
 ) {
   return renderAt(
-    "/home",
+    props.path ?? "/home",
     <WithBilling billing={props.locked ? billingDto() : null}>
       <AgentPanel
         jobId={props.jobId === undefined ? "job-1" : props.jobId}
         status={props.status === undefined ? "COMPLETE" : props.status}
         openProposalId={props.openProposalId ?? null}
+        planType="FLEXIBLE"
+        renewalDate={null}
+        pollMs={1}
       />
     </WithBilling>,
   );
@@ -253,6 +256,338 @@ describe("AgentPanel", () => {
     await waitFor(() => expect(calls("/api/v1/agent/home")).toHaveLength(2));
     expect(screen.getByText("b@example.com")).toBeVisible();
     expect(screen.queryByText("What your agent found didn't load.")).toBeNull();
+  });
+
+  describe("approving", () => {
+    const action = { id: "a1", outcome: "DONE" as const, reason: null, startedAt: "2026-10-31T09:00:00Z", finishedAt: "2026-10-31T09:00:01Z" };
+    const two = () =>
+      homeDto({
+        actionsEnabled: true,
+        proposals: [proposalDto({ id: "a", primaryEmail: "a@example.com" }), proposalDto({ id: "b", primaryEmail: "b@example.com", monthlyMinor: 720 })],
+        proposalCount: 2,
+        releaseCount: 2,
+        releaseMonthlyMinor: 2160,
+      });
+    const approve = (proposal: ProposalDto, grantUrl: string | null = null) => jsonResponse(200, { proposal, grantUrl });
+
+    it("keeps a held card, with its explanation and the way forward, instead of dropping it", async () => {
+      const held = proposalDto({ id: "a", kind: "SUSPEND_USER", state: "APPROVED", holdReason: "SCOPE_REQUIRED", primaryEmail: "a@example.com" });
+      const grantUrl = "/oauth2/grant?return=%2Fhome%3Fproposal%3Da";
+      serve(
+        homeDto({ actionsEnabled: true, proposals: [proposalDto({ id: "a", kind: "SUSPEND_USER", primaryEmail: "a@example.com" })], proposalCount: 1, releaseCount: 0, releaseMonthlyMinor: null }),
+        (url) => (url.endsWith("/decision") ? approve(held, grantUrl) : new Response(null, { status: 404 })),
+      );
+      renderPanel();
+      const card = (await screen.findAllByRole("article"))[0];
+      await userEvent.click(within(card).getByRole("button", { name: "Approve" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Suspend account" }));
+      expect(await screen.findByText("Waiting for Google's permission to suspend users.")).toBeVisible();
+      // Home is asked again, and no longer lists the approved proposal; the card is still there.
+      serve(
+        homeDto({ actionsEnabled: true, proposals: [], proposalCount: 0, releaseCount: 0, releaseMonthlyMinor: null }),
+      );
+      await waitFor(() => expect(calls("/api/v1/agent/home")).toHaveLength(2));
+      await waitFor(() => expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", grantUrl));
+      expect(screen.getAllByRole("article")).toHaveLength(1);
+      expect(screen.queryByText("Nothing to propose right now.")).toBeNull();
+      expect(screen.queryByText("Approved.")).toBeNull();
+    });
+
+    it("says what came of a finished approval in the card's own words, not a bare 'Approved.'", async () => {
+      const done = proposalDto({ id: "a", state: "EXECUTED", latestAction: action });
+      serve(two(), (url) => (url.endsWith("/decision") ? approve(done) : new Response(null, { status: 404 })));
+      renderPanel();
+      const card = (await screen.findAllByRole("article"))[0];
+      await userEvent.click(within(card).getByRole("button", { name: "Approve" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release licence" }));
+      const status = await screen.findByText("Done. The licence is released; Google confirmed it.");
+      expect(status.closest('[role="status"]')).toHaveClass("MuiAlert-colorSuccess");
+      expect(screen.queryByText("Approved.")).toBeNull();
+      expect(screen.getAllByRole("article")).toHaveLength(1);
+    });
+
+    it("flags a failed approval as an error", async () => {
+      const failed = proposalDto({ id: "a", state: "FAILED", latestAction: { ...action, outcome: "FAILED", reason: "HTTP_503" } });
+      serve(two(), (url) => (url.endsWith("/decision") ? approve(failed) : new Response(null, { status: 404 })));
+      renderPanel();
+      await userEvent.click(within((await screen.findAllByRole("article"))[0]).getByRole("button", { name: "Approve" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release licence" }));
+      const status = await screen.findByText("Failed. Google refused (503). Nothing changed.");
+      expect(status.closest('[role="status"]')).toHaveClass("MuiAlert-colorError");
+    });
+
+    it("tells the dialog the plan the session declared", async () => {
+      serve(two());
+      renderAt(
+        "/home",
+        <WithBilling billing={null}>
+          <AgentPanel jobId="job-1" status="COMPLETE" planType="ANNUAL_COMMITMENT" renewalDate="2027-03-01" pollMs={1} />
+        </WithBilling>,
+      );
+      await userEvent.click(within((await screen.findAllByRole("article"))[0]).getByRole("button", { name: "Approve" }));
+      expect(await screen.findByText(/until renewal on 1 March 2027/)).toBeVisible();
+    });
+  });
+
+  describe("approve all", () => {
+    const withReleases = (over: Partial<HomeDto> = {}) =>
+      homeDto({
+        actionsEnabled: true,
+        proposals: [proposalDto({ id: "a", primaryEmail: "a@example.com" }), proposalDto({ id: "b", primaryEmail: "b@example.com", monthlyMinor: 720 })],
+        proposalCount: 3,
+        releaseCount: 2,
+        releaseMonthlyMinor: 2160,
+        ...over,
+      });
+    const open = [
+      proposalDto({ id: "a", primaryEmail: "a@example.com" }),
+      proposalDto({ id: "b", primaryEmail: "b@example.com", monthlyMinor: 720 }),
+      proposalDto({ id: "s", kind: "SUSPEND_USER", primaryEmail: "s@example.com", monthlyMinor: null, currency: null, realisable: "NONE" }),
+    ];
+    const running = (id: string) => proposalDto({ id, state: "APPROVED" });
+
+    it.each([
+      ["with two releases and actions on", withReleases(), true],
+      ["with one release only", withReleases({ releaseCount: 1 }), false],
+      ["with actions off", withReleases({ actionsEnabled: false }), false],
+    ])("the button is there only when it should be: %s", async (_name, home, shown) => {
+      serve(home);
+      renderPanel();
+      await screen.findByRole("heading", { name: "What I propose" });
+      const button = screen.queryByRole("button", { name: "Approve all 2 releases" });
+      if (shown) {
+        expect(button).toBeVisible();
+        // Beside "See all", not under it.
+        expect(button!.parentElement).toContainElement(screen.getByRole("link", { name: "See all 3" }));
+      } else expect(button).toBeNull();
+    });
+
+    it("is part of the paid plan on a free domain: it opens the plan and loads nothing", async () => {
+      serve(withReleases());
+      renderPanel({ locked: true });
+      expect(await screen.findByRole("button", { name: "Approve all 2 releases, part of WorkspaceRadar Paid" })).toBeVisible();
+      expect(calls("/api/v1/agent/proposals")).toHaveLength(0);
+    });
+
+    it("lists the open releases only, approves exactly those ids, waits, and counts what Google answered", async () => {
+      let polls = 0;
+      let approvedBody: unknown = null;
+      let letRunnerFinish: () => void = () => {};
+      const runnerBusy = new Promise<void>((resolve) => (letRunnerFinish = resolve));
+      serve(withReleases(), async (url, init) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        if (url === "/api/v1/agent/proposals/approve-all") {
+          approvedBody = JSON.parse(String(init?.body));
+          return jsonResponse(200, { approved: ["a", "b"], refused: [], grantUrl: null });
+        }
+        if (url === "/api/v1/agent/proposals?state=APPROVED&size=200") {
+          polls += 1;
+          if (polls === 1) await runnerBusy;
+          // Still running at the first look, finished at the second.
+          return jsonResponse(200, polls < 2 ? [running("a"), running("b")] : []);
+        }
+        if (url === "/api/v1/agent/actions?page=0&size=200") {
+          return jsonResponse(200, [
+            actionDto({ id: "x1", proposalId: "a", outcome: "DONE" }),
+            actionDto({ id: "x2", proposalId: "b", outcome: "SKIPPED_CHANGED", reason: "LICENCE_NOT_ASSIGNED" }),
+            // An older, failed attempt at the same proposal, and an action of another proposal: neither counts.
+            actionDto({ id: "x0", proposalId: "a", outcome: "FAILED" }),
+            actionDto({ id: "x3", proposalId: "zzz", outcome: "FAILED" }),
+          ]);
+        }
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      const dialog = await screen.findByRole("dialog", { name: "Approve all 2 releases?" });
+      expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+      expect(within(dialog).queryByText(/s@example.com/)).toBeNull();
+      expect(within(dialog).getByText("Together: 21.60 EUR a month, for the 2 releases priced in EUR.")).toBeVisible();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Release 2 licences" }));
+      expect(await screen.findByText(/Working through 2 releases/)).toBeVisible();
+      letRunnerFinish();
+      expect(await screen.findByText("1 released, 1 skipped, 0 failed.")).toBeVisible();
+      expect(approvedBody).toEqual({ ids: ["a", "b"] });
+      expect(screen.queryByText(/Working through/)).toBeNull();
+      // Home is asked for again once it has ended.
+      await waitFor(() => expect(calls("/api/v1/agent/home")).toHaveLength(2));
+      expect(polls).toBe(2);
+    });
+
+    it("also says what was refused, and what is held or unconfirmed, without calling it released", async () => {
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        if (url === "/api/v1/agent/proposals/approve-all") {
+          return jsonResponse(200, { approved: ["a", "b"], refused: [{ id: "c", reason: "ALREADY_DECIDED" }], grantUrl: null });
+        }
+        if (url === "/api/v1/agent/proposals?state=APPROVED&size=200") {
+          return jsonResponse(200, [proposalDto({ id: "b", state: "APPROVED", holdReason: "RATE_LIMITED" })]);
+        }
+        if (url === "/api/v1/agent/actions?page=0&size=200") return jsonResponse(200, [actionDto({ proposalId: "a", outcome: "UNKNOWN_OUTCOME" })]);
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      const text = await screen.findByText("0 released, 0 skipped, 0 failed, 1 unconfirmed, 1 waiting. 1 not approved: already decided.");
+      expect(text.closest('[role="status"]')).toHaveClass("MuiAlert-colorWarning");
+    });
+
+    it("offers the permission when the server asks for it", async () => {
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        if (url === "/api/v1/agent/proposals/approve-all") return jsonResponse(200, { approved: ["a"], refused: [], grantUrl: "/oauth2/grant?return=%2Fhome" });
+        if (url.startsWith("/api/v1/agent/proposals?state=APPROVED")) return jsonResponse(200, []);
+        if (url.startsWith("/api/v1/agent/actions")) return jsonResponse(200, [actionDto({ proposalId: "a" })]);
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      expect(await screen.findByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", "/oauth2/grant?return=%2Fhome");
+    });
+
+    it("reads a 402 as part of the paid plan, and a refusal of everything as nothing approved", async () => {
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        return jsonResponse(402, { reason: "PAID_FEATURE" });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      expect(await screen.findByText("Part of WorkspaceRadar Paid.")).toBeVisible();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(calls("/api/v1/agent/actions")).toHaveLength(0);
+
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        return jsonResponse(200, { approved: [], refused: [{ id: "a", reason: "ACTIONS_UNAVAILABLE" }, { id: "b", reason: "ACTIONS_UNAVAILABLE" }], grantUrl: null });
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      expect(await screen.findByText("Approvals arrive in the next release")).toBeVisible();
+    });
+
+    it("says nothing was approved when the request failed, and when every id was refused", async () => {
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        return new Response(null, { status: 500 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      expect(await screen.findByText("Nothing was approved. Try again in a minute.")).toBeVisible();
+
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        return jsonResponse(200, { approved: [], refused: [{ id: "a", reason: "EXPIRED" }, { id: "b", reason: "NEW_REASON" }], grantUrl: null });
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      expect(await screen.findByText("Nothing was approved. 2 not approved: expired, refused.")).toBeVisible();
+    });
+
+    it("says so when the releases do not load or are already gone, and sends nothing", async () => {
+      serve(withReleases(), () => new Response(null, { status: 500 }));
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      expect(await screen.findByText("The releases didn't load. Nothing was approved. Try again in a minute.")).toBeVisible();
+
+      serve(withReleases(), (url) => (url.startsWith("/api/v1/agent/proposals?state=PROPOSED") ? jsonResponse(200, [open[2]]) : new Response(null, { status: 500 })));
+      await userEvent.click(screen.getByRole("button", { name: "Approve all 2 releases" }));
+      expect(await screen.findByText("There is nothing to release any more.")).toBeVisible();
+      expect(calls("/api/v1/agent/proposals/approve-all")).toHaveLength(0);
+    });
+
+    it("cancelling the dialog sends nothing", async () => {
+      serve(withReleases(), (url) => (url.startsWith("/api/v1/agent/proposals?state=PROPOSED") ? jsonResponse(200, open) : new Response(null, { status: 404 })));
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(calls("/api/v1/agent/proposals/approve-all")).toHaveLength(0);
+    });
+
+    it("falls back to Activity when the actions could not be read afterwards", async () => {
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        if (url === "/api/v1/agent/proposals/approve-all") return jsonResponse(200, { approved: ["a", "b"], refused: [], grantUrl: null });
+        if (url.startsWith("/api/v1/agent/proposals?state=APPROVED")) return jsonResponse(200, []);
+        return new Response(null, { status: 500 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      expect(await screen.findByText("Approved 2 releases. What came of each will show under Activity.")).toBeVisible();
+    });
+
+    it("stops waiting when the panel goes away", async () => {
+      let resolvePoll: (r: Response) => void = () => {};
+      serve(withReleases(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        if (url === "/api/v1/agent/proposals/approve-all") return jsonResponse(200, { approved: ["a", "b"], refused: [], grantUrl: null });
+        if (url.startsWith("/api/v1/agent/proposals?state=APPROVED")) return new Promise<Response>((resolve) => (resolvePoll = resolve)) as unknown as Response;
+        return new Response(null, { status: 404 });
+      });
+      const { unmount } = renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all 2 releases" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release 2 licences" }));
+      await waitFor(() => expect(calls("/api/v1/agent/proposals?state=APPROVED")).toHaveLength(1));
+      unmount();
+      resolvePoll(jsonResponse(200, []));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls("/api/v1/agent/actions")).toHaveLength(0);
+    });
+  });
+
+  describe("done recently", () => {
+    it("is shown under the proposals when the agent has done something, and not otherwise", async () => {
+      serve(homeDto({ recentActions: [actionDto()] }));
+      renderPanel();
+      expect(await screen.findByRole("heading", { name: "Done recently" })).toBeVisible();
+      expect(screen.getByText("Released the Business Standard licence")).toBeVisible();
+    });
+
+    it("is absent with nothing done", async () => {
+      serve(homeDto());
+      renderPanel();
+      await screen.findByRole("heading", { name: "What I propose" });
+      expect(screen.queryByRole("heading", { name: "Done recently" })).toBeNull();
+    });
+
+    it("asks for Home again after an undo", async () => {
+      serve(homeDto({ recentActions: [actionDto()] }), (url) =>
+        url.endsWith("/undo")
+          ? jsonResponse(200, { proposal: proposalDto({ id: "u", kind: "REASSIGN_LICENCE", state: "EXECUTED", latestAction: { id: "z", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } }), grantUrl: null })
+          : new Response(null, { status: 404 }),
+      );
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: /^Undo: Released/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      expect(await screen.findByText("Done. The licence is assigned again; Google confirmed it.")).toBeVisible();
+      await waitFor(() => expect(calls("/api/v1/agent/home")).toHaveLength(2));
+    });
+  });
+
+  describe("coming back from Google's permission screen", () => {
+    it("says the permission was granted, once, and takes the parameter out of the address", async () => {
+      serve(homeDto());
+      renderPanel({ path: "/home?granted=1" });
+      expect(await screen.findByText("Permission granted. Waiting approvals are running now.")).toBeVisible();
+    });
+
+    it("says why it was not granted", async () => {
+      serve(homeDto());
+      renderPanel({ path: "/home?grant_error=wrong_account" });
+      expect(await screen.findByText("That was a different Google account. Grant the permission from the account that connected this domain.")).toBeVisible();
+    });
+
+    it("says nothing without the parameter", async () => {
+      serve(homeDto());
+      renderPanel();
+      await screen.findByRole("heading", { name: "What I propose" });
+      expect(screen.queryByText(/Permission granted/)).toBeNull();
+    });
   });
 
   describe("a proposal opened by its link", () => {

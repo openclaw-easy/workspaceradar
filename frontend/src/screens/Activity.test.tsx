@@ -5,7 +5,7 @@
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageDto, ProposalState, SessionDto } from "../api/types";
-import { proposalDto } from "../test/agent";
+import { actionDto, proposalDto } from "../test/agent";
 import { jsonResponse, WithBilling } from "../test/billing";
 import { renderAt } from "../test/router";
 import { screen, waitFor, within } from "../test/render";
@@ -63,7 +63,7 @@ function renderActivity(path = "/activity", over: Partial<SessionDto> = {}) {
   return renderAt(
     path,
     <WithBilling billing={null}>
-      <Activity session={session(over)} scanStatus="COMPLETE" />
+      <Activity session={session(over)} scanStatus="COMPLETE" pollMs={1} />
     </WithBilling>,
   );
 }
@@ -238,6 +238,96 @@ describe("Activity", () => {
     await user.click(screen.getByRole("tab", { name: "Proposals" }));
     expect(await screen.findByRole("heading", { name: "Release the Business Standard licence" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Proposals" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  describe("the Actions tab", () => {
+    const SETTINGS = "/api/v1/agent/settings";
+    const settingsWith = (actionsEnabled: boolean) => () =>
+      jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled, canSuspend: false });
+    const ACTIONS = "/api/v1/agent/actions?page=0&size=50";
+
+    it("is there while the deployment can make changes, and lists them", async () => {
+      serve({ [SETTINGS]: settingsWith(true), [ACTIONS]: () => jsonResponse(200, [actionDto()]) });
+      renderActivity("/activity?tab=actions");
+      expect(await screen.findByRole("tab", { name: "Actions" })).toHaveAttribute("aria-selected", "true");
+      expect(await screen.findByText("Released the Business Standard licence")).toBeVisible();
+    });
+
+    it("can be switched to from the tabs", async () => {
+      serve({
+        [SETTINGS]: settingsWith(true),
+        "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, []),
+        [ACTIONS]: () => jsonResponse(200, []),
+      });
+      renderActivity();
+      await userEvent.click(await screen.findByRole("tab", { name: "Actions" }));
+      expect(await screen.findByText(/Nothing done yet\./)).toBeVisible();
+    });
+
+    it("is hidden when actions are off, and its address reads as the emails tab", async () => {
+      serve({ "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, []) });
+      renderActivity("/activity?tab=actions");
+      expect(await screen.findByText(/No emails yet\./)).toBeVisible();
+      expect(screen.queryByRole("tab", { name: "Actions" })).toBeNull();
+      expect(screen.getByRole("tab", { name: "Emails" })).toHaveAttribute("aria-selected", "true");
+      expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).startsWith("/api/v1/agent/actions"))).toBe(false);
+    });
+
+    it("is hidden when the settings cannot be read", async () => {
+      serve({ [SETTINGS]: () => new Response(null, { status: 500 }), "/api/v1/agent/activity?page=0&size=50": () => jsonResponse(200, []) });
+      renderActivity("/activity?tab=actions");
+      expect(await screen.findByText(/No emails yet\./)).toBeVisible();
+      expect(screen.queryByRole("tab", { name: "Actions" })).toBeNull();
+    });
+  });
+
+  describe("approving on the proposals tab", () => {
+    const withActions = (extra: Routes): Routes => ({
+      "/api/v1/agent/settings": () => jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: true, canSuspend: false }),
+      ...extra,
+    });
+
+    it("says what came of the approval in the card's words, flagged by how it ended", async () => {
+      serve(
+        withActions({
+          [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),
+          "/api/v1/agent/proposals/p1/decision": () =>
+            jsonResponse(200, {
+              proposal: proposalDto({ state: "FAILED", latestAction: { id: "a1", outcome: "FAILED", reason: "HTTP_503", startedAt: "x", finishedAt: "y" } }),
+              grantUrl: null,
+            }),
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Release licence" }));
+      const text = await screen.findByText("Failed. Google refused (503). Nothing changed.");
+      expect(text.closest('[role="status"]')).toHaveClass("MuiAlert-colorError");
+      expect(screen.queryByText("Approved.")).toBeNull();
+    });
+
+    it("keeps a held proposal's card, with the reason and the button that fixes it", async () => {
+      const grantUrl = "/oauth2/grant?return=%2Fhome";
+      let list: unknown[] = [proposalDto({ kind: "SUSPEND_USER", skuId: null, skuName: null, monthlyMinor: null, currency: null, realisable: "NONE" })];
+      serve(
+        withActions({
+          [proposalsFor("PROPOSED")]: () => jsonResponse(200, list),
+          "/api/v1/agent/proposals/p1/decision": () => {
+            list = [];
+            return jsonResponse(200, { proposal: proposalDto({ kind: "SUSPEND_USER", state: "APPROVED", holdReason: "SCOPE_REQUIRED" }), grantUrl });
+          },
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Suspend account" }));
+      expect(await screen.findByText("Waiting for Google's permission to suspend users.")).toBeVisible();
+      // The list is read again and no longer has it; the card and its button stay.
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === proposalsFor("PROPOSED"))).toHaveLength(2));
+      expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", grantUrl);
+      expect(screen.getByRole("heading", { name: "Waiting for you (1)" })).toBeVisible();
+      expect(screen.queryByText("Approved.")).toBeNull();
+    });
   });
 
   it("an unknown tab reads as the emails tab", async () => {

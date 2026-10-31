@@ -147,6 +147,7 @@ describe("decisionErrorText", () => {
     expect(decisionErrorText("REASON_TOO_LONG")).toBe("Keep the reason under 200 characters.");
     expect(decisionErrorText("PAID_FEATURE")).toBe("Part of WorkspaceRadar Paid.");
     expect(decisionErrorText("NOT_UNDOABLE")).toBe("This can't be undone any more: the window has passed or the seat changed since.");
+    expect(decisionErrorText("ALREADY_PROPOSED")).toBe("An undo for this already exists. Look for it under Activity.");
     for (const r of ["NOT_A_REVIEW", "NOT_APPROVABLE", "SNOOZE_DAYS_OUT_OF_RANGE", "SOMETHING_NEW", null]) {
       looksFinished(decisionErrorText(r));
     }

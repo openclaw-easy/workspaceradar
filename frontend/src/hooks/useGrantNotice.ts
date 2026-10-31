@@ -1,0 +1,35 @@
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
+import { grantNoticeOf } from "../lib/actions";
+
+type Notice = NonNullable<ReturnType<typeof grantNoticeOf>>;
+
+/**
+ * What Google's permission screen sent the admin back with: `?granted=1` or `?grant_error=<code>`
+ * on Home or Settings. Returns the notice once, and takes both parameters out of the address
+ * (keeping any others, such as `?proposal=`) so a reload does not show it again.
+ */
+export function useGrantNotice(): Notice | null {
+  const [params, setParams] = useSearchParams();
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const fresh = grantNoticeOf(params.get("granted"), params.get("grant_error"));
+
+  // Keep what the address said once it has been taken out of it (derived while rendering, not in an effect).
+  if (fresh !== null && notice?.text !== fresh.text) setNotice(fresh);
+
+  const present = fresh !== null;
+  useEffect(() => {
+    if (!present) return;
+    setParams(
+      (current) => {
+        const rest = new URLSearchParams(current);
+        rest.delete("granted");
+        rest.delete("grant_error");
+        return rest;
+      },
+      { replace: true },
+    );
+  }, [present, setParams]);
+
+  return notice;
+}

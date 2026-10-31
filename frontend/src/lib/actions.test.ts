@@ -46,7 +46,7 @@ describe("approve results", () => {
       "Done. Google didn't answer at the time; the next scan showed the change landed.",
     );
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE" }, "SUSPEND_USER")).toBe(
-      "Done. The account is no longer in your domain, so the licence is no longer paid for; whether this change landed cannot be told.",
+      "Done. The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.",
     );
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" }, "RELEASE_LICENCE")).toBe(holdText("UNKNOWN_OUTCOME"));
     expect(approveResultText({ state: "DECLINED", holdReason: null, outcome: null, reason: null }, "RELEASE_LICENCE")).toBe("Declined.");
@@ -69,7 +69,7 @@ describe("approve results", () => {
     expect(actionOutcomeText({ outcome: "DONE", reason: "SETTLED_BY_SCAN_SEAT_GONE" })).toEqual({
       label: "Done",
       tone: "success",
-      detail: "The account is no longer in your domain, so the licence is no longer paid for; whether this change landed cannot be told.",
+      detail: "The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.",
     });
     expect(actionOutcomeText({ outcome: "FAILED", reason: "UNREACHABLE" })).toEqual({ label: "Failed", tone: "error", detail: "Google could not be reached. Nothing changed." });
     expect(actionOutcomeText({ outcome: "SKIPPED_CHANGED", reason: "ALREADY_SUSPENDED" })).toEqual({ label: "Skipped", tone: "default", detail: "The account was already suspended." });

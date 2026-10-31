@@ -430,6 +430,39 @@ class ActionRepositoryTest(
     }
 
     @Test
+    fun `an archived seat is not gone, and the unmatched hold lapses once the scan starts 14 days after the action`() {
+        val t = tenants.create("C-act-archived", "actarchived.test").id
+        val scan = job(t)
+        unmatched(t, scan, "sku-1")
+        fun unknownRelease(seatId: UUID, sku: String): Pair<UUID, UUID> {
+            val id = approved(t, seatId, sku)
+            val a = actions.claim(t, proposals.find(t, id)!!, "Google-Apps", "admin@t.test", now, now)!!
+            assertThat(actions.finish(t, a, null, null, ActionOutcome.UNKNOWN_OUTCOME, "NO_ANSWER", now)).isTrue()
+            assertThat(proposals.setHold(t, id, HoldReason.UNKNOWN_OUTCOME)).isTrue()
+            return id to a
+        }
+        // Archived after the release: still in the Directory (no verdict, as the calculator skips archived users), its licence measured absent.
+        val archivedSeat = seat(t)
+        jdbc.sql("update seat set archived = true where id = ?").param(archivedSeat).update()
+        val (archived, archivedRow) = unknownRelease(archivedSeat, "sku-2")
+        val held = seat(t).also { verdict(t, scan, it, suspended = false) }
+        val (ambiguous, ambiguousRow) = unknownRelease(held, "sku-1")
+
+        val bound = ActionRules.UNMATCHED_SKU_WAIT
+        assertThat(proposals.settleUnknown(t, scan, emptyList(), emptySet(), now.plus(bound).minusSeconds(1), now.plus(bound))).isEqualTo(1 to 0)
+        val archivedAction = actions.find(t, archivedRow)!!
+        assertThat(archivedAction.outcome to archivedAction.reason).describedAs("archived is not gone").isEqualTo(ActionOutcome.DONE to "SETTLED_BY_SCAN")
+        assertThat(ActionRules.undoable(archivedAction, laterOnSeat = false, now = now)).isTrue()
+        assertThat(proposals.find(t, archived)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(proposals.find(t, ambiguous)!!.holdReason).describedAs("still inside the bound").isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+
+        // A scan started past the bound, the unmatched evidence still there: settled from the measurement.
+        assertThat(proposals.settleUnknown(t, scan, emptyList(), emptySet(), now.plus(bound).plusSeconds(1), now.plus(Duration.ofDays(15)))).isEqualTo(1 to 0)
+        assertThat(proposals.find(t, ambiguous)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(actions.find(t, ambiguousRow)!!.reason).isEqualTo("SETTLED_BY_SCAN")
+    }
+
+    @Test
     fun `expire never lapses an APPROVED row with an unknown outcome, and holds one whose hold was lost so the scan settles it`() {
         val t = tenants.create("C-act-exp-unk", "actexpunk.test").id
         val lost = approved(t, seat(t))

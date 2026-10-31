@@ -220,8 +220,12 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         val states = jdbc.sql(
             """with judged as (
                  select p.id, m.measured,
-                   p.subject_id is not null and v.seat_id is null as seat_gone,
-                   p.kind in ('RELEASE_LICENCE', 'REASSIGN_LICENCE') and m.measured and not $LICENSED_IN_SCAN and $UNMATCHED_SKU_IN_SCAN as ambiguous,
+                   -- No verdict and not archived: gone from the Directory (an archived user is still there, with no verdict).
+                   p.subject_id is not null and v.seat_id is null
+                     and not exists (select 1 from seat s where s.tenant_id = p.tenant_id and s.id = p.subject_id and s.archived) as seat_gone,
+                   p.kind in ('RELEASE_LICENCE', 'REASSIGN_LICENCE') and m.measured and not $LICENSED_IN_SCAN and $UNMATCHED_SKU_IN_SCAN
+                     and exists (select 1 from action_evidence u where u.tenant_id = p.tenant_id and u.proposal_id = p.id
+                                 and u.outcome = 'UNKNOWN_OUTCOME' and u.finished_at > ?) as ambiguous,
                    case
                    when p.kind = 'RELEASE_LICENCE' and m.measured then not $LICENSED_IN_SCAN
                    when p.kind = 'REASSIGN_LICENCE' and m.measured then $LICENSED_IN_SCAN
@@ -259,7 +263,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                )
                select state from settled""",
         ).params(
-            jobId, jobId, jobId, jobId, resolvedFindingIds.toTypedArray(), jobId, tenantId, Timestamp.from(scanStartedAt),
+            jobId, jobId, Timestamp.from(scanStartedAt.minus(ActionRules.UNMATCHED_SKU_WAIT)),
+            jobId, jobId, resolvedFindingIds.toTypedArray(), jobId, tenantId, Timestamp.from(scanStartedAt),
             Timestamp.from(now), tenantId, keepOpen, keepOpen,
         ).query { rs, _ -> rs.getString("state") }.list()
         return states.count { it == ProposalState.EXECUTED.name } to states.count { it == ProposalState.FAILED.name }

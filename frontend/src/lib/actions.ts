@@ -95,7 +95,7 @@ function doneDetail(reason: string | null): string | null {
     case "SETTLED_BY_SCAN":
       return "Google didn't answer at the time; the next scan showed the change landed.";
     case "SETTLED_BY_SCAN_SEAT_GONE":
-      return "The account is no longer in your domain, so the licence is no longer paid for; whether this change landed cannot be told.";
+      return "The account is no longer in your domain, so there is nothing left to change; whether this change landed cannot be told.";
     default:
       return null;
   }

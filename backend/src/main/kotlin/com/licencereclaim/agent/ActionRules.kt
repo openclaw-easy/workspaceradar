@@ -28,6 +28,14 @@ object ActionRules {
      */
     val CLAIM_TIMEOUT: Duration = Duration.ofMinutes(30)
 
+    /**
+     * Ruling 26: a scan that left a Licensing assignment of a release's SKU unmatched (named no Directory user) does not
+     * settle that release from the licence being absent, but only while the scan started within this long of the unknown
+     * action's end. Licensing catches up with a rename within days; after this, an unrelated unmatched assignment of the
+     * same SKU would hold the release for ever, so the scan settles from what it measured.
+     */
+    val UNMATCHED_SKU_WAIT: Duration = Duration.ofDays(14)
+
     /** The reason on a DONE row settled by a scan in which the seat no longer appears (ruling 26): not undoable. */
     const val SETTLED_SEAT_GONE = "SETTLED_BY_SCAN_SEAT_GONE"
 

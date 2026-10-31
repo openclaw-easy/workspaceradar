@@ -9,7 +9,9 @@
 #   4. check-secret-sync.sh, the app's health, and the first lines the agent logs.
 # No secret value is printed, passed as an argument or written to a local file: each one goes from
 # the AWS CLI through a pipe into Secrets Manager, and from Secrets Manager over SSH stdin into .env.
-# Re-running is safe: every step is skipped when its result already exists.
+# Re-running is safe: every step is skipped when its result already exists. But the flag is always
+# written: a run without --actions sets AGENT_ACTIONS_ENABLED=false, so it also switches approved
+# actions off (which is also how to switch them off on purpose).
 #
 #   LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/turn-on-agent.sh              # the agent (step 1)
 #   LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/turn-on-agent.sh --actions    # later: approved actions (step 2)

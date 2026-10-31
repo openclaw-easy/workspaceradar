@@ -5,6 +5,48 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-10-31 (late): post-launch audit of agent step 2
+
+A fresh audit of the day's step 2 work (backend, frontend, docs, SEO surfaces), after actions went live. Rulings 27–32 in `docs/decisions/2026-10-31-agent-step2-rulings.md`.
+- **Fixed, the one that mattered live:** the Connect URL lacked `include_granted_scopes=true`, so every sign-in after the incremental grant stored a refresh token without `admin.directory.user`; suspensions would have been held `SCOPE_REQUIRED` again. Fixed (ruling 27).
+- Backend: proposals are kept while their action evidence is (ruling 28); the claim no longer aborts its transaction on a duplicate (29); an unexpected writer error is an unknown outcome, never a plain failure (30); the single-caller build guard covers the writer factory (31).
+- Frontend: a card being approved no longer vanishes on a refresh; action titles claim a change only when it was done; "Google didn't confirm"; no "approve again" for a failed proposal; the Reconnect link shows; polling stops on unmount; a failed older-page load no longer skips a page (32).
+- Docs and SEO: STATUS, CLAUDE.md, README, FEATURES, DATA-INVENTORY, GOOGLE-SETUP, OAUTH-VERIFICATION and the infra READMEs state the live state; the landing page, its JSON-LD, `llms.txt` and the guides describe the agent and approved actions (the Connect screen keeps "until you approve something, it only reads", true in both states).
+- **Open:** DPA Annex 1/2 do not list the agent's records or SES (owner's call); terms §4's paid list omits approved actions; the off-site descriptions (Wikidata, the open-data repo, directories) still describe the licence finder.
+
+## 2026-10-31 (evening): the agent and its actions switched on; no Google write yet
+
+The entry below ends with the owner's list; most of it was done the same day.
+
+- **Merged and deployed.** `agent-step-2` was fast-forward merged to master (84986d6) and
+  deployed (Deploy run 41206418475; V27, V28 and V29 applied; the image build first failed twice
+  on public.ecr.aws throttling, fixed by 1f1e431's fallback mirrors). The follow-ups branch
+  `agent-step-2-followups` (rulings 21–26: unknown outcomes never claimed again, an atomic reap,
+  settlement from what the scan measured, the evidence row relabelled on settlement, the rename
+  and archived-seat guards) merged as c5b2f45 and deployed (run 41214795442, green).
+- **Google.** `admin.directory.user` is on the consent screen of project `workspaceradar`; the
+  console files it as sensitive, not restricted (Rule 1 holds, no budget decision). The
+  justification for all five sensitive scopes is saved; the verification wizard lacks only the
+  demo video.
+- **SES.** `workspaceradar.com` verified in `eu-west-1` (Easy DKIM, the three CNAMEs added to
+  Route 53 with the owner's permission), and AWS moved the account out of the sandbox the same
+  hour (50,000 emails a day). IAM user `workspaceradar-agent`, limited to `ses:SendEmail` on the
+  domain identity.
+- **Switched on.** `infra/lightsail/turn-on-agent.sh` (77cffdf) puts the link key and the agent
+  user's access key into Secrets Manager, writes `.env` and restarts. The owner ran it:
+  `AGENT_ENABLED=true` live, agent name Radar, sender `radar@workspaceradar.com`. The first live
+  email, the sample briefing, arrived the same day. Then `turn-on-agent.sh --actions`:
+  `AGENT_ACTIONS_ENABLED=true` live. From the Settings link, the incremental grant of
+  `admin.directory.user` ran live on the owner's tenant (Google's "additional access" screen named
+  the one new scope) and was stored ("Permission to suspend users: granted").
+- **Not done:** no Google write (release or suspend) has run live, because the domain has no test
+  user; the contact form stays off (`CONTACT_ENABLED` is not touched by the script); AI stays off.
+- **Next (owner):** the demo video for the verification (`OAUTH-VERIFICATION.md` has the script,
+  including the incremental consent step), then the first live action against a test user
+  (`STATUS.md` §1 item 6).
+
+---
+
 ## 2026-10-31: the agent, step 2 (built, off)
 
 Step 2 of the agent ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md) §4, §5, §8,

@@ -4,7 +4,7 @@ lang: de
 type: TechArticle
 title: Ungenutzte Google Workspace Lizenzen finden
 description: Google Workspace Lizenzen finden, die niemand nutzt: warum die letzte Anmeldung nicht reicht, wie Sie Aktivität in der Admin-Konsole prüfen, und was zu tun ist.
-updated: 2026-10-16
+updated: 2026-10-31
 published: 2026-10-13
 alternate-en: /unused-google-workspace-licenses
 alternate-de: /de/ungenutzte-google-workspace-lizenzen
@@ -106,7 +106,7 @@ Zeit für die Zweifelsfälle.
 | Gesperrte Konten, die weiter kosten | Nicht hervorgehoben | Mit ihren Kosten aufgelistet |
 | Bezahlte, nicht zugewiesene Lizenzen | Summen selbst vergleichen | Gezählt, sobald Sie eingeben, wie viele Sie bezahlen |
 | Jahresvertrag oder flexibel | Ihre eigene Rechnung | Jede Ersparnis als „jetzt“ oder „zur Verlängerung“ markiert |
-| Änderungen an Ihrer Domain | Machen Sie selbst | Keine: es liest nur |
+| Änderungen an Ihrer Domain | Machen Sie selbst | Nur die Änderung, die Sie freigeben, jeweils mit Googles Antwort protokolliert; eine entzogene Lizenz lässt sich 14 Tage lang wieder zuweisen |
 | Kosten | Kostenlos | Der Scan ist kostenlos |
 
 Für ein kleines, stabiles Team reicht die Admin-Konsole. Ein Werkzeug lohnt sich, wenn es zu viele

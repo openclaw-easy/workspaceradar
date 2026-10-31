@@ -13,7 +13,8 @@ unrelated project). Done:
 - `workspaceradar.com` is verified in Search Console as a Domain property (TXT record
   `google-site-verification=…` at the apex in Route 53; keep it, or verification lapses).
 - The seven scopes are added. Google files the four admin scopes, including
-  `admin.reports.audit.readonly`, as **sensitive**; **none is restricted**, so Rule 1 holds.
+  `admin.reports.audit.readonly`, as **sensitive**; **none is restricted**, so Rule 1 holds. The
+  eighth, `admin.directory.user`, was added on 2026-10-31, also sensitive.
 - Web client "WorkspaceRadar" (`000000000000-exampleclientid.apps.googleusercontent.com`)
   with redirect URI `https://workspaceradar.com/oauth2/callback`. Its values are in Secrets
   Manager and on the instance (`sync-google-client.sh`, `check-secret-sync.sh` green), and
@@ -25,9 +26,13 @@ unrelated project). Done:
   `licenseAssignments.listForProduct` and `userUsageReport.get` all answered; the scan then
   stopped correctly on "no usage data", because the domain was a day old.
 
-**Still open:** a completed scan (rescan around 2026-10-09) and the rest of §4; then step 7,
-data-access verification (until then the unverified-app warning and the 100-user cap apply);
-then §3.
+**State on 2026-10-31:** the eighth scope, `admin.directory.user` (agent step 2), is on the
+consent screen; the console files it as sensitive, and the justification for all five sensitive
+scopes is saved. The step 7 wizard lacks only the demo video. Approved actions are on in
+production, and the incremental grant of that scope ran live on `workspaceradar.com`.
+
+**Still open:** a completed scan and the rest of §4; step 7's demo video and submission (until
+verification the unverified-app warning and the 100-user cap apply); then §3.
 
 ## 1. The Google Cloud project
 
@@ -74,7 +79,8 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
    before `AGENT_ACTIONS_ENABLED=true` (`OAUTH-VERIFICATION.md`). Google's list of restricted scopes
    (checked 2026-09-27) contains no `admin.*` scope, so it should be sensitive like the other four,
    but **confirm it in the console's scope picker**; a restricted answer would be a budget decision
-   (CLAUDE.md Rule 1), not a technical one.
+   (CLAUDE.md Rule 1), not a technical one. **Done 2026-10-31:** added in project `workspaceradar`;
+   the Data access page lists it under "Your sensitive scopes", and the restricted list is empty.
    The console may list `email` and `profile` by their long names
    (`https://www.googleapis.com/auth/userinfo.email`, `.../userinfo.profile`). They are the same
    scopes, and the code accepts both forms.

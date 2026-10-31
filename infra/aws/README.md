@@ -311,12 +311,13 @@ by email via SES and stores nothing. It is **off** until `ContactForwardTo` is s
    aws sesv2 get-email-identity --region eu-west-1 --email-identity workspaceradar.com \
      --query VerifiedForSendingStatus    # true once DNS has propagated
    ```
-2. **The recipient.** The account's SES is in the **sandbox** (checked 2026-10-05), which can only
-   send *to* verified addresses. The forwarding mailbox is already a verified identity in
-   `eu-west-1`, and the form only ever sends to it, so no production-access request is needed.
-   The sandbox limit is 200 emails a day; the app caps the form at 50 a day and 5 per address an
-   hour. A different mailbox must first be verified: `aws sesv2 create-email-identity
-   --email-identity <address>`, then click the link SES sends.
+   **Done 2026-10-31** for `workspaceradar.com` (verified; the change batch is
+   `infra/lightsail/ses-dkim-workspaceradar.json`).
+2. **The recipient.** The account's SES was in the **sandbox** until 2026-10-31 (checked
+   2026-10-05), which can only send *to* verified addresses; AWS granted production access on
+   2026-10-31 (50,000 emails a day), so any mailbox can receive the form now. The forwarding
+   mailbox is also a verified identity in `eu-west-1`. The app caps the form at 50 a day and 5
+   per address an hour.
 3. **Deploy** with `CONTACT_FORWARD_TO=<mailbox> ./deploy.sh <profile>`. The parameter is `NoEcho`,
    and the stack keeps it, so releases leave it on. The task role gets `ses:SendEmail` on the
    domain and that address only.
@@ -328,7 +329,9 @@ form".
 
 ## Turning on AI insights or the agent later
 
-Both are off (`AI_ENABLED`, `AGENT_ENABLED`). The task role is empty until then. To turn them on,
+Both are off in this template (`AI_ENABLED`, `AGENT_ENABLED`), and the task role is empty until
+then. (On the live Lightsail instance the agent and its actions are on since 2026-10-31; AI is
+off.) To turn them on,
 add to `TaskRole` in `template.yaml`:
 - **AI:** `bedrock-mantle:CreateInference` on `anthropic.claude-opus-5` in `eu-west-1`, then the
   zero-retention call and `AI_ENABLED=true` in the container's `Environment`, as the main README's

@@ -5,8 +5,9 @@
  */
 
 /**
- * What one scan checks (docs/FEATURES.md). Each claim is a feature that exists and is tested; no
- * figure appears here, not even an example (Rule 9: nothing has been scanned yet).
+ * What one scan checks, then what the agent does with it (docs/FEATURES.md, features 19 and 20).
+ * Each claim is a feature that exists and is tested; no figure appears here, not even an example
+ * (Rule 9: nothing has been scanned yet). index.html's featureList is this list, word for word.
  */
 export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
   {
@@ -37,6 +38,14 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
     title: "What you've already saved",
     text: "A weekly rescan shows what changed, and adds up the licences you removed as money saved.",
   },
+  {
+    title: "A weekly briefing",
+    text: "Switch it on and each Monday brings an email: the number, what changed, what the agent proposes and what to watch. Every email names the scan it comes from.",
+  },
+  {
+    title: "Changes you approve",
+    text: "Approve a proposal, or a listed set, and the app releases the licence or suspends the account after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days.",
+  },
 ];
 
 /**
@@ -46,8 +55,12 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
  */
 export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   {
+    q: "What does the AI agent do?",
+    a: "It watches your domain: a scan when you connect, then a rescan every week on the paid plan. It emails a briefing and proposes what to do, each proposal with its euro effect and when your plan lets you have it. Code computes every figure and decides what to propose; a language model may only reword the briefing's headline and opening sentences, and can change nothing.",
+  },
+  {
     q: "Does WorkspaceRadar remove licences?",
-    a: "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's response. You can undo a release for 14 days. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.",
+    a: "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's request and response. You can undo a release for 14 days. Approving is part of WorkspaceRadar Paid. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.",
   },
   {
     q: "How does it know a seat is idle?",
@@ -58,8 +71,12 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
     a: "No. It reads counts and dates per account, for example whether an account showed any Gmail activity on a sampled day, never the content of email, files, calendars or chats.",
   },
   {
+    q: "Which permission does acting need?",
+    a: "Releasing a licence uses the licence permission you grant when you connect. Suspending an account needs Google's permission to manage users, which WorkspaceRadar asks for only the first time you approve a suspension, never on the Connect screen.",
+  },
+  {
     q: "Can we save money on an annual plan?",
-    a: "Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. WorkspaceRadar then shows what you can release at renewal, and when.",
+    a: "Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. A licence released mid-term can go to a new hire, but the bill shrinks only at renewal. WorkspaceRadar then shows what you can release at renewal, and when.",
   },
   {
     q: "Where is our data kept?",
@@ -67,7 +84,7 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "What does it cost?",
-    a: "WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans, history, AI seats and exports.",
+    a: "WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans with the weekly briefing, approved actions, history, AI seats and exports.",
   },
 ];
 

@@ -22,10 +22,10 @@ are in `docs/legal/`, served live and final since 2026-10-05.*
 
 Requested in `auth/OAuthScopes.kt`. None is a restricted *content* scope (Gmail, Drive,
 Calendar), which `ArchitectureTest` enforces at build time. The original six are sensitive-tier.
-**`admin.reports.audit.readonly` (added with the growth features) is very likely sensitive, but
-this is not confirmed.** Google's list of restricted scopes, checked 2026-09-27
-(support.google.com/cloud/answer/13464325), contains no `admin.*` scope. The GCP console's scope
-picker is the final word, so check it there before launch.
+`admin.reports.audit.readonly` (added with the growth features) is sensitive too: the GCP console
+lists it so, checked 2026-10-05. So is `admin.directory.user` (the write scope, below), checked in
+the console on 2026-10-31, when it was added to the consent screen. Google's list of restricted
+scopes, checked 2026-09-27 (support.google.com/cloud/answer/13464325), contains no `admin.*` scope.
 
 | Scope | What it lets us read | Read-only? |
 |---|---|---|
@@ -37,8 +37,9 @@ picker is the final word, so check it there before launch.
 | `openid`, `email`, `profile` | The signing-in admin's identity | n/a |
 
 **About `apps.licensing`.** The permission Google shows is "view and manage", but the product
-never uses the manage half except for an approved action (agent step 2, built 2026-10-31, off until
-`AGENT_ACTIONS_ENABLED=true`). `google/HttpGoogleWorkspaceClient.kt` (scans) only issues `GET`
+never uses the manage half except for an approved action (agent step 2, built 2026-10-31, only
+with `AGENT_ACTIONS_ENABLED=true`, which is on in production since 2026-10-31; no Google write had
+run live by that evening). `google/HttpGoogleWorkspaceClient.kt` (scans) only issues `GET`
 requests. The mutating calls live in `google/write/` and are exactly three: `DELETE` a licence
 assignment (release), `POST` a licence assignment (re-assign, the undo of a release) and `PUT` a
 user's `suspended` flag. `ArchitectureTest` allow-lists exactly those and lets only
@@ -224,7 +225,7 @@ collected (Rule 4).
   `subscription_started` and `subscription_ended`, carrying tier and interval only.
 - **Contact form (`/contact`, `ContactController`): built, not live.** It is off unless
   `CONTACT_ENABLED=true` (`application.yml`; the deploy defaults it to false), and it needs SES
-  first (below). While off, the page renders but a message is refused as unavailable. When on:
+  (below), which is ready since 2026-10-31; the form itself has not been switched on. While off, the page renders but a message is refused as unavailable. When on:
   name, email address and message are **not stored**. They are forwarded at once via Amazon SES
   (eu-west-1) to the operator's mailbox (`contact.forward-to`, a deploy setting), with Reply-To
   set to the visitor. The visitor's IP address is held in memory by `ContactRateLimiter` for at
@@ -254,12 +255,15 @@ collected (Rule 4).
   addresses only if the tenant switched names in email on** (off by default, never in the sample
   briefing). Recipients: an admin who switched a routine on, and once per domain the connecting
   admin, who receives the one sample briefing after their first own scan without switching
-  anything on (it carries an unsubscribe link; spec §3.6). **Not used live:** the agent is off,
-  like AI, and the contact form is off. (The change digest, which also used SES, was deleted on
+  anything on (it carries an unsubscribe link; spec §3.6). **Used live since 2026-10-31** for the
+  agent (on in production; the first email, the sample briefing, went to the owner's own domain);
+  the contact form is still off. (The change digest, which also used SES, was deleted on
   2026-10-28.)
-- **Neither Bedrock nor SES is reachable from the live instance:** a Lightsail instance has no IAM
-  role, and no AWS credentials are on it. Each one needs a scoped access key added to `.env`
-  first (`infra/lightsail/README.md`).
+- **Bedrock is not reachable from the live instance:** a Lightsail instance has no IAM role, and
+  the only AWS credentials on it (since 2026-10-31) are the access key of the IAM user
+  `workspaceradar-agent`, limited to `ses:SendEmail` on the `workspaceradar.com` identity
+  (`infra/lightsail/turn-on-agent.sh`). Bedrock would need its action added first
+  (`infra/lightsail/README.md`).
 - **Google Analytics 4: anonymous server-side funnel events** (since 2026-10-05,
   `analytics/`). Off unless `GA4_MEASUREMENT_ID` and `GA4_API_SECRET` are both set.
   The server posts to the Measurement Protocol's EU endpoint (`region1.google-analytics.com`,
@@ -310,7 +314,8 @@ collected (Rule 4).
   - Its AWS role (OIDC, `bootstrap.yaml`) can only read and set the instance's firewall, to open
     SSH to the runner for the length of a deploy. It cannot read a secret.
   - GitHub is therefore a party with potential access to production. Name it in the access
-    section of the DPA (Annex 2) if a lawyer considers it relevant.
+    section of the DPA (Annex 2) if the operator considers it relevant (no lawyer review is
+    planned: the owner's decision of 2026-10-31).
 - **Nobody else.** Checked, not assumed:
   - The frontend's runtime dependencies are React plus MUI and Emotion. None of them loads
     anything from a network: the icons are bundled SVG and the fonts are self-hosted. The only
@@ -341,4 +346,5 @@ collected (Rule 4).
    the operator follows the runbook.
 4. **GitHub can reach production** through the deploy key (§4). The legal pages say only the
    operator has access and that SSH is open only to the operator's address; a deploy opens it to
-   GitHub's runner for its duration. A lawyer should decide whether that needs naming.
+   GitHub's runner for its duration. Whether that needs naming is the operator's call (no lawyer
+   review is planned).

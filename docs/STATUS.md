@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-31 (agent step 2, approved actions, built on branch `agent-step-2`, ships dark; agent step 1 merged and deployed dark on 2026-10-28; V27 drops the last digest columns) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-10-31, evening (agent step 2, approved actions, and its follow-ups merged and deployed; the agent and its actions switched on in production the same evening; SES verified and out of the sandbox; no Google write has run live yet) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -26,19 +26,24 @@ This file is the **current state**. What happened each day, and why, is in
 - **Deploy:** push a `v*` tag, or *Actions → Deploy → Run workflow* on `master`; both deploy to
   Lightsail over SSH. By hand: `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/deploy.sh`.
   Migrations after V13 must be expand-only (`README.md`, "Database migrations and rolling deploys").
-- **Agent step 1: built 2026-10-28, ships dark** (`AGENT_ENABLED=false` by default; off, no agent
-  feature runs; the navigation is renamed (Home, People, Activity) and the change-digest email no
-  longer exists). Spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`, plan
+- **Agent step 1: built 2026-10-28, deployed dark the same day, on in production since
+  2026-10-31** (`AGENT_ENABLED=true` on the instance, agent name Radar, sender
+  `radar@workspaceradar.com`; the code default stays `false`: off, no agent feature runs; either
+  way the navigation is renamed (Home, People, Activity) and the change-digest email no longer
+  exists). Spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`, plan
   `docs/superpowers/plans/2026-10-28-agent-step1.md`, feature 19 in [`FEATURES.md`](FEATURES.md),
   rulings in `docs/decisions/2026-10-28-agent-step1-rulings.md`. Findings, proposals, routines,
   the weekly and sample briefing by email (SES), Home, Activity, the agent's Settings, Postgres
   sessions. Migrations V24
   (agent core), V25 (contract: the change digest dropped), V26 (Spring Session), V27 (contract: the
-  two digest tenant columns dropped, 2026-10-31). Turning it on is
-  the owner's list in §1 item 6 and README "Deploying the agent". Steps 3–4 (email replies,
-  conversation) are not built.
-- **Agent step 2: built 2026-10-31, ships dark** (`AGENT_ACTIONS_ENABLED=false`, which needs
-  `AGENT_ENABLED=true`). Plan `docs/superpowers/plans/2026-10-31-agent-step2-actions.md`, feature 20
+  two digest tenant columns dropped, 2026-10-31). The owner turned it on with
+  `infra/lightsail/turn-on-agent.sh` (§1 item 5); the first email, the sample briefing, arrived on
+  2026-10-31. Steps 3–4 (email replies, conversation) are not built.
+- **Agent step 2: built 2026-10-31, merged and deployed the same day, on in production since that
+  evening** (`AGENT_ACTIONS_ENABLED=true` on the instance, which needs `AGENT_ENABLED=true`; the
+  code default stays `false`). Branch `agent-step-2` was fast-forward merged to master (84986d6)
+  and deployed (Deploy run 41206418475; V27, V28 and V29 applied); the follow-ups (rulings 21–26,
+  branch `agent-step-2-followups`) merged as c5b2f45 and deployed (run 41214795442, green). Plan `docs/superpowers/plans/2026-10-31-agent-step2-actions.md`, feature 20
   in [`FEATURES.md`](FEATURES.md), rulings in `docs/decisions/2026-10-31-agent-step2-rulings.md`.
   Approving a proposal (paid) now runs it: `ActionExecutor` checks the approval, the scan's age,
   a fresh read of the seat and the scope, then writes; the only Google writes are in
@@ -46,9 +51,9 @@ This file is the **current state**. What happened each day, and why, is in
   is an `action_evidence` row with Google's calls verbatim; undo, approve all, Done recently, the
   Activity Actions tab; `admin.directory.user` requested incrementally (`/oauth2/grant`) for
   suspensions only. Migrations **V28** (contract-marked unique index on `agent_proposal`) and
-  **V29** (`action_evidence`; `agent_proposal.hold_reason`, `undo_of_action_id`). **Not deployed:**
-  V27 (on master) still awaits the owner's Deploy click, and this branch is not merged. **No
-  Google write has ever run live** (§3).
+  **V29** (`action_evidence`; `agent_proposal.hold_reason`, `undo_of_action_id`). The incremental
+  grant of `admin.directory.user` was made live on the owner's tenant on 2026-10-31 and stored.
+  **No Google write has ever run live** (§3): the domain has no test user to act on.
 - **Built and deployed:** the V1 (Batches 1–3), the four growth features (AI seats, history with
   weekly rescans, renewal planner, Security screen), AI insights Phase 1, the savings report PDF,
   the change digest email (deleted 2026-10-28 with agent step 1; the agent's `CHANGES` routine
@@ -56,9 +61,11 @@ This file is the **current state**. What happened each day, and why, is in
   banked, paid-but-unassigned seats, mail forwarded outside the domain, edition fit, shared role
   mailboxes), the legal pages, Impressum and contact form, and GA4 analytics (server-side funnel
   events plus a consent banner on the start page). [`FEATURES.md`](FEATURES.md) has what each does.
-- **Switched off on purpose:** AI insights (`AI_ENABLED=false`; the instance has no AWS
-  credentials), the agent (`AGENT_ENABLED=false`), its actions (`AGENT_ACTIONS_ENABLED=false`) and the contact form (the first and last need SES, not set up). With AI off,
-  the dashboard brief is the template, which is complete on its own.
+- **Switched off on purpose:** AI insights (`AI_ENABLED=false`; the instance's only AWS
+  credentials, since 2026-10-31, are the IAM user `workspaceradar-agent`'s, limited to
+  `ses:SendEmail`) and the contact form (`CONTACT_ENABLED=false`; SES is ready since 2026-10-31,
+  but `turn-on-agent.sh` does not touch the form and it has not been switched on). With AI off,
+  the dashboard brief and the agent's briefing are the template, which is complete on its own.
 - **Billing (Stripe Managed Payments): built, deployed dark.** Spec
   `docs/superpowers/specs/2026-10-10-billing-design.md`, plan `docs/superpowers/plans/2026-10-10-billing.md`.
   Free: one full scan every 30 days; WorkspaceRadar Paid (EUR 5 / 15 a month, EUR 50 / 150 a year,
@@ -70,9 +77,13 @@ This file is the **current state**. What happened each day, and why, is in
   `BILLING_ENABLED=true`. The owner skipped Stripe test mode (2026-10-10); the test-mode objects
   from the spec's section 10 still exist there, unused. **Stripe has never been verified live.**
   **Next (owner):** see section 1, item 4.
-- **Google:** GCP project `workspaceradar`; seven scopes, none restricted
-  (`admin.reports.audit.readonly` confirmed sensitive in the console on 2026-10-05); consent screen
-  **In production, unverified** (warning screen, 100-user cap); branding verified. The **first
+- **Google:** GCP project `workspaceradar`; seven scopes asked at connect, plus the write scope
+  `admin.directory.user` (asked incrementally, for a suspension only) on the consent screen since
+  2026-10-31: eight in all, none restricted (`admin.reports.audit.readonly` confirmed sensitive in
+  the console on 2026-10-05, `admin.directory.user` on 2026-10-31); consent screen
+  **In production, unverified** (warning screen, 100-user cap); branding verified. The data-access
+  verification has the justification for all five sensitive scopes saved and lacks only the demo
+  video (§1 item 2). The **first
   live OAuth round trip** ran on 2026-10-05 against the owner's domain: directory, licensing and
   Reports all answered, and the scan stopped correctly on "no usage data" (the domain was a day
   old). **No live scan has completed yet.**
@@ -85,8 +96,9 @@ This file is the **current state**. What happened each day, and why, is in
   annual and undeclared tenants at the annual ones (the lower figure). Changing the declared plan
   reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
   stay unpriced until an admin enters a rate.
-- **Tests (2026-10-31, on `agent-step-2`):** backend **1,576**, frontend **846** (53 files), both green with the 80%
-  coverage gates. CI runs the same on every push.
+- **Tests (2026-10-31, counted on `agent-step-2` before the follow-ups, which added more):** backend
+  **1,576**, frontend **846** (53 files), both green with the 80% coverage gates. CI runs the same
+  on every push; it was green on c5b2f45's deploy.
 - **2026-10-10 audit fixes** are merged and **deployed** (`30ba5ec`, CI and the deploy's smoke
   test green; `progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
   received no longer counts as use.
@@ -105,6 +117,10 @@ This file is the **current state**. What happened each day, and why, is in
    bills on **19 Oct**.
 2. **The demo video and Google's verification** (`OAUTH-VERIFICATION.md` has the scope
    justifications and the video script). Removes the unverified-app warning and the 100-user cap.
+   Since 2026-10-31 the "Prepare for verification" wizard lacks only the **demo video** (YouTube
+   link): the write scope is on the consent screen and every justification is saved (item 6).
+   Record it with the incremental consent step, paste the link on the Data access page, then
+   Confirm in the Verification Center.
 3. **The Marketplace listing** (`GOOGLE-SETUP.md`): needs the verified app, the listing copy and
    the three legal URLs, which exist.
 4. **Billing, remaining live-mode steps** (README, "Deploying billing"). Not done yet:
@@ -117,69 +133,63 @@ This file is the **current state**. What happened each day, and why, is in
      and refund;
    - `BILLING_ENABLED=true` on or after 2026-11-15.
    Sessions live in Postgres (Spring Session JDBC, V26), so a deploy no longer signs admins out.
-5. **SES**, if the contact form or the agent should go on: verify the domain in SES, give the
-   instance a scoped IAM user's keys, then `CONTACT_ENABLED` / `AGENT_ENABLED`
-   (`infra/lightsail/README.md`, "Common tasks"). **Started 2026-10-31:** the `workspaceradar.com`
-   identity exists in SES `eu-west-1` with Easy DKIM; its three `_domainkey` CNAMEs still have to
-   go into the Route 53 zone `Z0EXAMPLEHOSTEDZONE0` (the change batch is in
-   `infra/lightsail/ses-dkim-workspaceradar.json`:
-   `aws route53 change-resource-record-sets --hosted-zone-id Z0EXAMPLEHOSTEDZONE0 --change-batch file://infra/lightsail/ses-dkim-workspaceradar.json`),
-   then `VerifiedForSendingStatus` turns true. **Both done 2026-10-31:** DKIM verified (the records went
-   in with the owner's permission) and AWS moved the account out of the sandbox the same hour (case
-   CASE_ID; 50,000 emails a day). The IAM user `workspaceradar-agent` exists, scoped to
-   `ses:SendEmail` on the domain identity. What remains needs the owner's shell (Secrets Manager
-   writes and SSH): one run of `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/turn-on-agent.sh`
-   generates the link key, the user's access key, writes `.env` and restarts; `--actions` later
-   turns step 2 on. Defaults: `AGENT_NAME=Radar`, `AGENT_FROM=radar@workspaceradar.com`.
-   **The owner ran it on 2026-10-31: the agent is LIVE** (`AGENT_ENABLED=true`, name Radar, sender
-   `radar@workspaceradar.com`; secrets in sync; Home shows the agent panel with a REVIEW proposal;
-   the weekly briefing routine is on for `admin@workspaceradar.com`). **Actions on the same evening**
+5. ~~**SES** and switching the agent on.~~ **Done 2026-10-31.** The `workspaceradar.com` identity
+   in SES `eu-west-1` is verified (Easy DKIM; the three `_domainkey` CNAMEs went into the Route 53
+   zone `Z0EXAMPLEHOSTEDZONE0` with the owner's permission, change batch
+   `infra/lightsail/ses-dkim-workspaceradar.json`), and AWS moved the account out of the sandbox
+   the same hour (50,000 emails a day). The IAM user `workspaceradar-agent`
+   is scoped to `ses:SendEmail` on the domain identity. The owner ran
+   `LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/turn-on-agent.sh` (link key and the user's
+   access key into Secrets Manager, then `.env` and a restart): **the agent is LIVE**
+   (`AGENT_ENABLED=true`, name Radar, sender `radar@workspaceradar.com`; secrets in sync; Home
+   shows the agent panel with a REVIEW proposal; the sample briefing arrived; the weekly briefing
+   routine is on for `admin@workspaceradar.com`). **Actions on the same evening**
    (`turn-on-agent.sh --actions`): Settings shows "Approved actions: on", and the incremental grant
    of `admin.directory.user` was made live from the Settings link (Google's "additional access"
    screen listed the one new scope; back on Settings: "Permission granted", "Permission to suspend
-   users: granted"). Not yet done: a real Google write (item 6, the first live action needs a seat
-   the agent would propose for; the owner chose not to add a paid test user yet).
-6. **Turning on the agent and its actions (owner; spec §11, steps 1 and 2).** Nothing here is code:
-   - **The agent's name.** Choose it; it goes in `AGENT_NAME` and is the sender's display name and
-     the signature on every email (the frontend reads it from the server, no rebuild).
-   - **SES:** verify the domain (Easy DKIM, `infra/aws/README.md` "Contact form" step 1) and the
-     sender address (`AGENT_FROM`, e.g. `radar@workspaceradar.com`) in `eu-west-1`, and **request
-     production access**: in the sandbox SES sends only to verified addresses, so no customer's
-     admin would receive a briefing.
-   - **IAM:** one user scoped to `ses:SendEmail` on that identity (and `bedrock-mantle:CreateInference`
-     on `anthropic.claude-opus-5` if AI wording goes on), its keys in `.env` as `AWS_*`.
-   - **Bedrock zero data retention**, if `AI_ENABLED=true` (README, "Deploying AI insights"). The
-     briefing's model input has no names (`BriefingPrivacyTest`); ZDR is a hard precondition for
-     step 4 (conversation), where names reach a prompt.
-   - **The `AGENT_*` variables:** `AGENT_ENABLED`, `AGENT_FROM`, `AGENT_NAME`, `AGENT_LINK_KEY`
-     (`put-secret.sh`, then `sync-agent-key.sh`), `APP_BASE_URL` (already set); the compose file
-     passes them through from `.env` (README, "Deploying the agent").
+   users: granted"). Not yet done: a real Google write (item 6; the first live action needs a seat
+   the agent would propose for, and the owner chose not to add a paid test user yet). The
+   **contact form** stays off: SES is ready, but it needs `CONTACT_ENABLED=true` and
+   `CONTACT_FORWARD_TO` in `.env` and a restart (`infra/lightsail/README.md`, "Common tasks"),
+   which `turn-on-agent.sh` does not do.
+6. **Turning on the agent and its actions (owner; spec §11, steps 1 and 2): done 2026-10-31,
+   except the first live action.**
+   - ~~**The agent's name**, **SES** (domain, sender, production access), **IAM**, **the `AGENT_*`
+     variables**.~~ **Done 2026-10-31** (item 5): `AGENT_NAME=Radar`,
+     `AGENT_FROM=radar@workspaceradar.com`, the IAM user `workspaceradar-agent`, `AGENT_LINK_KEY`
+     in Secrets Manager and `.env`, `AGENT_ENABLED=true`.
+   - **Bedrock zero data retention**, only if `AI_ENABLED=true` is wanted (README, "Deploying AI
+     insights"); not done, AI stays off. The briefing's model input has no names
+     (`BriefingPrivacyTest`); ZDR is a hard precondition for step 4 (conversation), where names
+     reach a prompt. The agent user's policy would also need `bedrock-mantle:CreateInference`.
    - **Legal:** the privacy policy and terms describe the agent's emails and records since
-     2026-10-28; the DPA does not list them yet. A lawyer's review covers them with the rest.
-   - **Legal, 2026-10-31:** the privacy policy (scope table, retention row), terms §1, support and
-     the DPA were reworded for step 2: they state the approval promise, the write scope, the
-     logging and the 365-day retention, true with actions off and on. Still not lawyer-reviewed.
-   - **Approved actions (step 2, `AGENT_ACTIONS_ENABLED`, 2026-10-31).** Order matters. Merge
-     `agent-step-2` and deploy first (V27 on master also still awaits the owner's Deploy click), then:
+     2026-10-28. On 2026-10-31 the privacy policy (scope table, retention row), terms §1, support
+     and the DPA were reworded for step 2: they state the approval promise, the write scope, the
+     logging and the 365-day retention, true with actions off and on. Not lawyer-reviewed (the
+     owner decided on 2026-10-31 there will be no lawyer review). **Still open, now that both
+     flags are on:** the DPA's Annex 1 does not list the agent's records (`agent_*`,
+     `agent_message`) or `action_evidence`, and Annex 2 does not mention SES for the agent's
+     emails (`docs/legal/README.md`, which asked for this before `AGENT_ENABLED=true`).
+   - **Approved actions (step 2, `AGENT_ACTIONS_ENABLED`, 2026-10-31):**
+     - ~~*Merge and deploy.*~~ **Done 2026-10-31:** 84986d6 (Deploy run 41206418475, V27–V29
+       applied), then the follow-ups c5b2f45 (run 41214795442).
      - ~~*Rule 1 check first:* confirm that Google files `admin.directory.user` as sensitive, not
        restricted.~~ **Done 2026-10-31:** the console's Data access page sorts it under "Your
        sensitive scopes"; the restricted list stays empty. No budget decision.
      - ~~*The consent screen:* add `https://www.googleapis.com/auth/admin.directory.user`.~~ **Done
        2026-10-31** in project `workspaceradar`, with the justification for all five sensitive
        scopes saved on the same page ("Data access changes saved").
-     - *The verification submission:* the "Prepare for verification" wizard now lacks only the
-       **demo video** (YouTube link). Re-record it with the incremental consent step
-       (`OAUTH-VERIFICATION.md`: approve a suspension, see Google's consent screen, land back on
-       the proposal), paste the link on the Data access page, then Confirm in the Verification
-       Center. The scopes asked at connect are unchanged.
+     - *The verification submission:* lacks only the **demo video** (item 2). Record it with the
+       incremental consent step (`OAUTH-VERIFICATION.md`: approve a suspension, see Google's
+       consent screen, land back on the proposal). The scopes asked at connect are unchanged.
      - ~~*The open-data repo* mirrors `llms.txt`.~~ **Corrected 2026-10-31:** it never did; the
        "read-only" claim lived in the llms-txt-hub listing,
        reworded to the approval promise the same day (a8446c7).
-     - *Then* `AGENT_ACTIONS_ENABLED=true` in the instance's `.env` (only after `AGENT_ENABLED=true`)
-       and restart (README "Deploying the agent", step 9).
+     - ~~*Then* `AGENT_ACTIONS_ENABLED=true`.~~ **Done 2026-10-31** (`turn-on-agent.sh --actions`),
+       before the demo video; the incremental grant was made live and stored (item 5).
      - *The first live action:* on the owner's own domain, against a test user, ideally after the
        first completed live scan (item 1). Check the `action_evidence` row and the Activity
-       Actions tab, then undo it.
+       Actions tab, then undo it. **Not done:** the domain has no test user yet.
 7. ~~Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`.~~
    **Done 2026-10-31:** V27 (`-- contract-migration:`) drops both; d7f2d95 was live and read
    neither, so `deploy.sh`'s rollback image is safe against the new schema.
@@ -199,7 +209,8 @@ This file is the **current state**. What happened each day, and why, is in
 - The seeded prices **checked against a real invoice**, annual and Flexible. (Google's Flexible
   EUR prices were read off the pricing page by a person on 2026-10-10 and are seeded.)
 - A TMview/USPTO trademark search for "WorkspaceRadar".
-- A lawyer's review of the legal pages, and how long contact messages are kept.
+- How long contact messages are kept (the legal pages are not lawyer-reviewed, and will not be:
+  the owner's decision of 2026-10-31).
 - Whether to turn on AI insights. If yes: zero data retention, then `AI_ENABLED=true`
   (README, "Deploying AI insights"), then the live checks in §3.
 - Dependabot: the backend and frontend minor/patch groups were merged and deployed on
@@ -214,12 +225,13 @@ This file is the **current state**. What happened each day, and why, is in
   `writtenBy: AI`; account retention mode `none` accepted for Opus 5; the forced-tool response
   shape (`stop_reason` is `tool_use`, the input parses); credential lookup within the 8 s timeout
   (mainly matters after a move back to ECS; Lightsail uses static keys).
-- **SES** (the agent's emails, the contact form) has never sent a message.
+- ~~**SES** has never sent a message.~~ **Sent 2026-10-31:** the agent's sample briefing arrived
+  at the owner's domain. The contact form has never sent one (it is off).
 - **A completed scan** against real Google (§1 step 1).
 - **A real Google write.** The three writes (`DELETE` and `POST` on `apps/licensing/v1`, `PUT` of
   `suspended` on the Directory API) and the two precondition reads have run only against
-  MockWebServer contract tests; the incremental consent round trip (`/oauth2/grant`) has run only
-  against test doubles (§1 item 6).
+  MockWebServer contract tests (§1 item 6). The incremental consent round trip (`/oauth2/grant`)
+  did run live on 2026-10-31 on the owner's tenant, and the grant is stored.
 - **Stripe**: no live product, price, portal, webhook or checkout exists yet; the webhook, the
   Checkout round trip and the portal have run only against test doubles (§1 step 4).
 

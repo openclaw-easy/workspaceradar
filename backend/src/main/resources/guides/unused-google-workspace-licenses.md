@@ -4,7 +4,7 @@ lang: en-GB
 type: TechArticle
 title: How to find unused Google Workspace licenses
 description: Find the Google Workspace licenses you pay for and nobody uses: why last sign-in isn't enough, how to check activity in the Admin console, and what to do next.
-updated: 2026-10-16
+updated: 2026-10-31
 published: 2026-10-13
 alternate-en: /unused-google-workspace-licenses
 alternate-de: /de/ungenutzte-google-workspace-lizenzen
@@ -112,7 +112,7 @@ is a month or two before renewal, with time to check the doubtful cases.
 | Suspended accounts that still cost | Not flagged | Listed with their cost |
 | Licenses paid for but not assigned | Compare totals yourself | Counted, once you enter how many you pay for |
 | Annual vs Flexible | Your calculation | Each saving marked "now" or "at renewal" |
-| Changes to your domain | You make them | Only what you approve, one proposal at a time, each logged with Google's answer |
+| Changes to your domain | You make them | Only the change you approve, each logged with Google's answer; a release can be undone for 14 days |
 | Cost | Free | The scan is free |
 
 The Admin console is enough for a small, stable team. A tool earns its place when there are too

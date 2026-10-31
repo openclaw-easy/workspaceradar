@@ -23,15 +23,17 @@
 > [docs/STATUS.md](docs/STATUS.md) is where to pick up work; [docs/IDEA.md](docs/IDEA.md) is the
 > research record.
 >
-> **Agent steps 1 and 2 built (2026-10-28, 2026-10-31), behind `AGENT_ENABLED` and `AGENT_ACTIONS_ENABLED`; steps 3–4 pending (spec §11).** The
+> **Agent steps 1 and 2 built (2026-10-28, 2026-10-31), behind `AGENT_ENABLED` and `AGENT_ACTIONS_ENABLED`, both on in production since 2026-10-31; steps 3–4 pending (spec §11).** The
 > product is reshaped around an agent ([agent spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md)):
 > findings, proposals (executable once an admin approves one, when actions are on), routines, the weekly briefing email (Amazon
 > SES; Bedrock may reword it), Home, Activity and the agent's Settings, and sessions in Postgres.
-> `AGENT_ENABLED=false` by default: off, no agent feature runs; the navigation is renamed (Home,
-> People, Activity) and the change-digest email no longer exists. It stays off until the owner's
-> list in [docs/STATUS.md](docs/STATUS.md) §1 is done. The change digest email was deleted the same day;
-> the agent's `CHANGES` routine replaces it. Step 2 (approved actions) is built and ships dark
-> (`AGENT_ACTIONS_ENABLED=false`); step 3 (email replies) and step 4 (conversation) are not built:
+> `AGENT_ENABLED=false` by default in the code: off, no agent feature runs; either way the navigation is renamed (Home,
+> People, Activity) and the change-digest email no longer exists. **In production both flags are on
+> since 2026-10-31** (agent "Radar", sender `radar@workspaceradar.com`, SES out of the sandbox; the
+> write scope's incremental grant was made live on the owner's tenant), but **no Google write has
+> run live yet** (no test user on the domain); see [docs/STATUS.md](docs/STATUS.md) §0–§1. The change digest email was deleted on 2026-10-28;
+> the agent's `CHANGES` routine replaces it. Step 2 (approved actions) is built, merged and deployed
+> (`AGENT_ACTIONS_ENABLED`, also `false` by default in the code); step 3 (email replies) and step 4 (conversation) are not built:
 > **the only Google writes live in `google/write/` (release, re-assign, set suspended), each run only
 > for an approved proposal by `ActionExecutor`, recorded in `action_evidence`; `ArchitectureTest`
 > allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),

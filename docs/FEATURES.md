@@ -55,7 +55,7 @@ evidence endpoint showing the API responses behind every figure.
 | 10 | Tenant provisioning, encrypted credentials | AES-GCM refresh tokens (key from the environment); no token value in any log |
 | 11 | Scan repositories | Tenant scoping in the repository layer; **cross-tenant isolation test** (A's scan id as tenant B returns nothing) |
 | 12 | Evidence capture and pruning | Every Google request/response in `scan_evidence`, pruned at 30 days; a verdict traces back to the exact response (Rule 9) |
-| 13 | HTTP Google client, read-only guard | Directory, Licensing and Reports, paginated with jittered backoff; one contract suite for fake and HTTP clients; `ArchitectureTest` fails the build if any path can reach a mutating Google endpoint |
+| 13 | HTTP Google client, read-only guard | Directory, Licensing and Reports, paginated with jittered backoff; one contract suite for fake and HTTP clients; `ArchitectureTest` fails the build if any path can reach a mutating Google endpoint (since 2026-10-31, except the three allow-listed calls in `google/write/`, feature 20 of Batch 4) |
 | 14 | Stage 1: roster scan | Seats and licences priced at `ROSTER_READY`, before any dormancy work, so a real number appears first (zero friction) |
 | 15 | Stage 2: dormancy scan | Snapshot resolution, sampling, verdicts; `COMPLETE` / `PARTIAL` / `FAILED`. All-empty reports are `FAILED`, **never** a domain of dormant seats |
 | 16 | Google OAuth | Authorization-code flow, tenant provisioning, silent refresh; a test pins the requested scope set — no restricted scope (Rule 1) |
@@ -132,8 +132,8 @@ price) at more of the Workspace bill.
 | 16 | Shared mailboxes on paid seats | Built 2026-10-05 | Role addresses on a paid seat that a free Group or alias would serve |
 | 17 | AI insights, Phase 1 | Built 2026-09-28; **the AI wording is off at launch** | Per-seat "why", at-risk and never-used seats, and the dashboard action brief ([spec](superpowers/specs/2026-09-27-ai-insights-phase1-design.md)) |
 | 18 | Billing (WorkspaceRadar Paid) | Built 2026-10-10, dark | The number stays free; the paid plan unlocks scans any time, rescans, history, AI seats and exports ([spec](superpowers/specs/2026-10-10-billing-design.md)) |
-| 19 | The agent, step 1 | Built 2026-10-28, **off** (`AGENT_ENABLED=false`) | Findings, proposals, routines and the weekly briefing email; Home, Activity and the agent's Settings; nothing executes in step 1 ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md)) |
-| 20 | The agent, step 2 (approved actions) | Built 2026-10-31, **off** (`AGENT_ACTIONS_ENABLED=false`) | Release a licence or suspend a user on the admin's approval, with a fresh check, Google's calls kept verbatim, undo, approve all, the write scope requested incrementally |
+| 19 | The agent, step 1 | Built 2026-10-28, **on in production since 2026-10-31** (`AGENT_ENABLED`, `false` by default in the code) | Findings, proposals, routines and the weekly briefing email; Home, Activity and the agent's Settings; nothing executes in step 1 ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md)) |
+| 20 | The agent, step 2 (approved actions) | Built 2026-10-31, **on in production since 2026-10-31** (`AGENT_ACTIONS_ENABLED`, `false` by default in the code); no Google write has run live yet | Release a licence or suspend a user on the admin's approval, with a fresh check, Google's calls kept verbatim, undo, approve all, the write scope requested incrementally |
 
 ### 1. AI seat utilisation
 
@@ -308,7 +308,7 @@ and opens the Stripe portal; locked features show one short card with Upgrade; t
 idempotent and re-fetch the subscription. Off until `BILLING_ENABLED=true` and
 `BILLING_CHARGES_FROM` (spec `superpowers/specs/2026-10-10-billing-design.md`).
 
-### 19. The agent, step 1 — built, off
+### 19. The agent, step 1 — built, on since 2026-10-31
 
 The product becomes an agent for the Workspace admin: it watches the domain, briefs by email,
 proposes actions with their euro effect, and acts only on explicit approval (step 2). Step 1
@@ -357,13 +357,15 @@ builds everything except the acting ([spec](superpowers/specs/2026-10-28-workspa
   - The `Message-ID` is stored on every message but not yet sent as a header (step 3, for reply
     matching).
 
-### 20. The agent, step 2 — approved actions, built, off
+### 20. The agent, step 2 — approved actions, built, on since 2026-10-31
 
 The agent acts, and only on the admin's explicit approval of that specific change. The app now
 releases a licence or suspends a user, after a fresh read of the seat, and keeps Google's
 request and answer verbatim ([spec](superpowers/specs/2026-10-28-workspace-agent-design.md) §4, §5;
 rulings in [decisions/2026-10-31-agent-step2-rulings.md](decisions/2026-10-31-agent-step2-rulings.md)).
-Off until `AGENT_ACTIONS_ENABLED=true` (which needs `AGENT_ENABLED=true`).
+Off until `AGENT_ACTIONS_ENABLED=true` (which needs `AGENT_ENABLED=true`); both are on in production
+since 2026-10-31, and the write scope's incremental grant ran live on the owner's tenant, but no
+Google write has run live yet (no test user on the domain).
 
 - **Delivers:**
   - *Execution* (`agent/ActionExecutor`): Approve on a proposal stores the approval and returns;
@@ -435,7 +437,7 @@ Off until `AGENT_ACTIONS_ENABLED=true` (which needs `AGENT_ENABLED=true`).
 - **Public pages:** crawlable landing copy in `frontend/index.html` identical to the Connect
   screen (`landing.test.tsx`), FAQ and JSON-LD structured data, `llms.txt` and `llms-full.txt` (LlmsController), robots and a generated sitemap (SitemapController)
   (`57534c1`, `747bf8f`); legal pages, DPA and Impressum from `docs/legal/`; a contact form at
-  `/contact` (off until SES is set up).
+  `/contact` (off; SES is ready since 2026-10-31, but the form has not been switched on).
 - **Funnel analytics** (2026-10-05/06, `340d7b3`, `2af25be`, `511274a`):
   - *Server side:* nine anonymous funnel events (landing view, connect click, consent ok/failed,
     first scan ok/failed, checkout started, subscription started/ended with tier and interval

@@ -9,16 +9,16 @@
     <meta name="theme-color" content="#4F46E5" />
     <link rel="canonical" href="https://workspaceradar.com/" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Unused Google Workspace licenses, priced in euros — WorkspaceRadar</title>
+    <title>AI agent for unused Google Workspace licenses — WorkspaceRadar</title>
     <meta
       name="description"
-      content="Find Google Workspace licenses nobody uses: idle seats by Reports API activity, not last sign-in, in euros. Reads only, today; acts only on your approval."
+      content="Free: find unused Google Workspace licenses by Reports API activity, not last sign-in, priced in euros. An AI agent proposes; you approve each change."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Find the Google Workspace licences you pay for and nobody uses" />
+    <meta property="og:title" content="WorkspaceRadar: an AI agent that finds the Google Workspace licences nobody uses" />
     <meta
       property="og:description"
-      content="Idle seats, unassigned licences, an oversized plan and shared mailboxes on paid seats, judged by real Workspace activity and priced per licence. Reads only, today; acts only on your approval."
+      content="An AI agent for the Google Workspace admin. It finds idle seats, unassigned licences, an oversized plan and shared mailboxes on paid seats, judged by real Workspace activity and priced per licence, then proposes what to do. Nothing changes without your approval of that specific change."
     />
     <meta property="og:url" content="https://workspaceradar.com/" />
     <meta property="og:site_name" content="WorkspaceRadar" />
@@ -55,7 +55,7 @@
               "height": 512
             },
             "image": "https://workspaceradar.com/og-image.jpg",
-            "description": "WorkspaceRadar finds the Google Workspace (formerly G Suite) licences an organisation pays for and nobody uses, judged by Admin SDK Reports API activity rather than last sign-in, and prices each one in euros. Reads only, today; acts only on your approval.",
+            "description": "WorkspaceRadar is an AI agent for the Google Workspace (formerly G Suite) admin. It finds the licences an organisation pays for and nobody uses, judged by Admin SDK Reports API activity rather than last sign-in, prices each one in euros, briefs the admin by email and proposes what to do. It changes nothing without the admin's explicit approval of that specific change, and logs each change with Google's response.",
             "email": "contact@workspaceradar.com",
             "founder": {
               "@type": "Person",
@@ -83,7 +83,8 @@
               "Google Workspace licensing",
               "Google Workspace pricing",
               "Google Admin SDK Reports API",
-              "SaaS licence reclamation"
+              "SaaS licence reclamation",
+              "Google Workspace administration"
             ]
           },
           {
@@ -91,7 +92,7 @@
             "@id": "https://workspaceradar.com/#website",
             "url": "https://workspaceradar.com/",
             "name": "WorkspaceRadar",
-            "description": "Find the Google Workspace licences you pay for and nobody uses, and what they cost.",
+            "description": "An AI agent that finds the Google Workspace licences you pay for and nobody uses, and what they cost.",
             "inLanguage": [
               "en-GB",
               "de"
@@ -104,7 +105,7 @@
             "@type": "WebPage",
             "@id": "https://workspaceradar.com/#webpage",
             "url": "https://workspaceradar.com/",
-            "name": "Unused Google Workspace licenses, priced in euros — WorkspaceRadar",
+            "name": "AI agent for unused Google Workspace licenses — WorkspaceRadar",
             "inLanguage": "en-GB",
             "isPartOf": {
               "@id": "https://workspaceradar.com/#website"
@@ -112,7 +113,7 @@
             "about": {
               "@id": "https://workspaceradar.com/#app"
             },
-            "dateModified": "2026-10-16",
+            "dateModified": "2026-10-31",
             "speakable": {
               "@type": "SpeakableSpecification",
               "cssSelector": [
@@ -134,7 +135,7 @@
               "en-GB",
               "de"
             ],
-            "description": "Finds Google Workspace (formerly G Suite) licences you pay for and nobody uses: idle seats judged by Admin SDK Reports API activity rather than last sign-in, paid but unassigned licences, a Business edition bigger than the domain needs, and shared role mailboxes on paid seats, each priced per licence. Also flags admins without 2-step verification and mail forwarded outside the domain. Reads only, today; acts only on your approval.",
+            "description": "An AI agent for the Google Workspace (formerly G Suite) admin. It finds licences you pay for and nobody uses: idle seats judged by Admin SDK Reports API activity rather than last sign-in, paid but unassigned licences, a Business edition bigger than the domain needs, and shared role mailboxes on paid seats, each priced per licence, and flags admins without 2-step verification and mail forwarded outside the domain. Finding the number is free, one full scan every 30 days. On the paid plan it rescans weekly, emails a weekly briefing, and acts on approval: the admin approves a proposal and the app releases the licence or suspends the account after a fresh check of the seat, keeps Google's request and response, and can undo it. Nothing changes without the admin's explicit approval of that specific change.",
             "featureList": [
               "Idle seats: Licences held by people who haven't used Gmail, Drive or Chat for months, including suspended accounts that still hold one.",
               "Paid but unassigned licences: Seats on your invoice that sit on no one. Enter the number you pay for, and see what the empty ones cost.",
@@ -142,9 +143,11 @@
               "Shared mailboxes on paid seats: info@ and office@ inboxes that receive mail but never create a file: a free Google Group or an alias does the same job.",
               "Unused Gemini add-ons: Paid Gemini add-on licences that show no Gemini activity in Workspace apps.",
               "Security gaps: Admin accounts without 2-step verification, accounts with weak passwords, and mail forwarded to addresses outside your domain.",
-              "What you've already saved: A weekly rescan shows what changed, and adds up the licences you removed as money saved."
+              "What you've already saved: A weekly rescan shows what changed, and adds up the licences you removed as money saved.",
+              "A weekly briefing: Switch it on and each Monday brings an email: the number, what changed, what the agent proposes and what to watch. Every email names the scan it comes from.",
+              "Changes you approve: Approve a proposal, or a listed set, and the app releases the licence or suspends the account after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days."
             ],
-            "keywords": "Google Workspace cost, reduce Google Workspace cost, Google Workspace license audit, unused Google Workspace licenses, Google Workspace license management, Lizenzmanagement",
+            "keywords": "Google Workspace cost, reduce Google Workspace cost, Google Workspace license audit, unused Google Workspace licenses, inactive Google Workspace users, Google Workspace license management, Google Workspace AI agent, Lizenzmanagement",
             "publisher": {
               "@id": "https://workspaceradar.com/#organization"
             }
@@ -158,10 +161,18 @@
             "mainEntity": [
               {
                 "@type": "Question",
+                "name": "What does the AI agent do?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "It watches your domain: a scan when you connect, then a rescan every week on the paid plan. It emails a briefing and proposes what to do, each proposal with its euro effect and when your plan lets you have it. Code computes every figure and decides what to propose; a language model may only reword the briefing's headline and opening sentences, and can change nothing."
+                }
+              },
+              {
+                "@type": "Question",
                 "name": "Does WorkspaceRadar remove licences?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's response. You can undo a release for 14 days. Where approvals are not switched on, releasing a licence stays something you do in the Admin console."
+                  "text": "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's request and response. You can undo a release for 14 days. Approving is part of WorkspaceRadar Paid. Where approvals are not switched on, releasing a licence stays something you do in the Admin console."
                 }
               },
               {
@@ -182,10 +193,18 @@
               },
               {
                 "@type": "Question",
+                "name": "Which permission does acting need?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Releasing a licence uses the licence permission you grant when you connect. Suspending an account needs Google's permission to manage users, which WorkspaceRadar asks for only the first time you approve a suspension, never on the Connect screen."
+                }
+              },
+              {
+                "@type": "Question",
                 "name": "Can we save money on an annual plan?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. WorkspaceRadar then shows what you can release at renewal, and when."
+                  "text": "Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. A licence released mid-term can go to a new hire, but the bill shrinks only at renewal. WorkspaceRadar then shows what you can release at renewal, and when."
                 }
               },
               {
@@ -201,7 +220,7 @@
                 "name": "What does it cost?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans, history, AI seats and exports."
+                  "text": "WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans with the weekly briefing, approved actions, history, AI seats and exports."
                 }
               }
             ]
@@ -314,6 +333,12 @@
         <h3>What you've already saved</h3>
         <p>A weekly rescan shows what changed, and adds up the licences you removed as money saved.</p>
 
+        <h3>A weekly briefing</h3>
+        <p>Switch it on and each Monday brings an email: the number, what changed, what the agent proposes and what to watch. Every email names the scan it comes from.</p>
+
+        <h3>Changes you approve</h3>
+        <p>Approve a proposal, or a listed set, and the app releases the licence or suspends the account after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days.</p>
+
         <h2>Can't I just use the Admin console?</h2>
 
         <p>
@@ -355,8 +380,11 @@
 
         <h2>Questions</h2>
 
+        <h3>What does the AI agent do?</h3>
+        <p>It watches your domain: a scan when you connect, then a rescan every week on the paid plan. It emails a briefing and proposes what to do, each proposal with its euro effect and when your plan lets you have it. Code computes every figure and decides what to propose; a language model may only reword the briefing's headline and opening sentences, and can change nothing.</p>
+
         <h3>Does WorkspaceRadar remove licences?</h3>
-        <p>Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's response. You can undo a release for 14 days. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.</p>
+        <p>Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's request and response. You can undo a release for 14 days. Approving is part of WorkspaceRadar Paid. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.</p>
 
         <h3>How does it know a seat is idle?</h3>
         <p>From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, read on four report dates across the last 90 days. A seat is idle when every sampled date shows no activity; a recent sign-in alone doesn't count as use.</p>
@@ -364,14 +392,17 @@
         <h3>Does it read our email or files?</h3>
         <p>No. It reads counts and dates per account, for example whether an account showed any Gmail activity on a sampled day, never the content of email, files, calendars or chats.</p>
 
+        <h3>Which permission does acting need?</h3>
+        <p>Releasing a licence uses the licence permission you grant when you connect. Suspending an account needs Google's permission to manage users, which WorkspaceRadar asks for only the first time you approve a suspension, never on the Connect screen.</p>
+
         <h3>Can we save money on an annual plan?</h3>
-        <p>Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. WorkspaceRadar then shows what you can release at renewal, and when.</p>
+        <p>Usually not until renewal: on an annual or multi-year commitment, licences can't be reduced mid-term. A licence released mid-term can go to a new hire, but the bill shrinks only at renewal. WorkspaceRadar then shows what you can release at renewal, and when.</p>
 
         <h3>Where is our data kept?</h3>
         <p>In the EU, in Ireland (AWS eu-west-1). Scan history is kept for 12 months, your two latest scans always, and disconnecting deletes all your Workspace data at once.</p>
 
         <h3>What does it cost?</h3>
-        <p>WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans, history, AI seats and exports.</p>
+        <p>WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans with the weekly briefing, approved actions, history, AI seats and exports.</p>
 
         <nav class="guide-links" aria-label="Guides">
           <a href="/google-workspace-pricing">Google Workspace pricing in euros</a>

@@ -5,8 +5,9 @@ Drafted 2026-10-05 for the Verification Center of GCP project `workspaceradar`
 Google call changes in `HttpGoogleWorkspaceClient.kt`, re-check this file.
 
 **Branding: verified and published 2026-10-05** (consent screen shows WorkspaceRadar's name and
-links). **Data access: not submitted yet**; it needs the demo video below, which needs a
-completed scan. The first live connect (2026-10-05, `admin@workspaceradar.com`) reached every API,
+links). **Data access: not submitted yet.** Since 2026-10-31 all five sensitive scopes, including
+`admin.directory.user`, are on the consent screen with the justifications below saved, and the
+"Prepare for verification" wizard lacks only the demo video below, which needs a completed scan. The first live connect (2026-10-05, `admin@workspaceradar.com`) reached every API,
 but the domain was a day old, so the scan stopped on "no usage data". The rescan is due around
 2026-10-09; record the video after it.
 
@@ -24,8 +25,9 @@ licence (the undo), and set a user's `suspended` flag. Data is fetched only when
 administrator starts a scan or the weekly rescan runs.
 
 Sections 1–4 below are what the app asks for at connect (unchanged). The fifth,
-`admin.directory.user`, is requested later and only when needed, and is submitted together with
-them once approved actions go on (`AGENT_ACTIONS_ENABLED`).
+`admin.directory.user`, is requested later and only when needed; it is submitted together with
+them (on the consent screen, justification saved, 2026-10-31). Approved actions
+(`AGENT_ACTIONS_ENABLED`) are on in production since 2026-10-31, ahead of the verification.
 
 **`admin.directory.user.readonly`**
 > WorkspaceRadar lists the users of the administrator's own domain (Directory API `users.list`,

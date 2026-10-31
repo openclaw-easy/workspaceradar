@@ -212,10 +212,10 @@ class Guide private constructor(
         /** The one call to action: the home page, which explains the permissions before Google's screen does. */
         private fun cta(locale: GuideLocale): String = if (locale == GuideLocale.DE) {
             "<p><a class=\"cta\" href=\"/\">Ungenutzte Lizenzen kostenlos finden</a></p>\n" +
-                "<p class=\"hint\">WorkspaceRadar liest heute nur, handelt künftig nur mit Ihrer Freigabe und fragt weder nach E-Mail noch nach Karte.</p>\n"
+                "<p class=\"hint\">WorkspaceRadar ändert nichts ohne Ihre Freigabe der einzelnen Änderung und fragt weder nach E-Mail noch nach Karte.</p>\n"
         } else {
             "<p><a class=\"cta\" href=\"/\">Find your unused licenses, free</a></p>\n" +
-                "<p class=\"hint\">WorkspaceRadar reads today and will act only on your approval, and asks for no email and no card.</p>\n"
+                "<p class=\"hint\">WorkspaceRadar changes nothing without your approval of that specific change, and asks for no email and no card.</p>\n"
         }
     }
 }

@@ -3,7 +3,7 @@
 **Status: final since 2026-10-05 and served live** at https://workspaceradar.com (no draft
 banner, indexable). Written 2026-09-27; still **not legal advice and not reviewed by a lawyer**.
 The owner filled the open choices with conservative defaults so Google's OAuth verification can
-start; each is listed in "Filled by default on 2026-10-05" below for a lawyer to confirm.
+start; each is listed in "Filled by default on 2026-10-05" below.
 `LegalPagesApiTest` fails if any page becomes a draft again. The Google Workspace Marketplace
 requires a Terms of service URL, a Privacy policy URL and a Support URL; these are those pages,
 plus a Data Processing Agreement, which an EU business customer needs because the app processes
@@ -56,9 +56,10 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   agent reshapes the product and its emails reach people. Each passage says "when the agent is
   switched on" where that matters, and the read-only claims said "today the app only reads" until 2026-10-31.
   Facts from DATA-INVENTORY §2–§4. **Not done:** the DPA (Annex 1's categories and Annex 2's SES
-  use) does not list the agent's records yet; update it, and announce SES as a use of the existing
-  AWS sub-processor if a lawyer considers that a change, before `AGENT_ENABLED=true`. When step 2
-  ships a Google write, privacy §3 and terms §1 change again ("actions you approve").
+  use) does not list the agent's records yet. The agent was switched on in production on
+  2026-10-31 with this still open (STATUS §1 item 6): update Annex 1 and 2, and decide whether SES
+  is announced as a use of the existing AWS sub-processor (the owner's call; no lawyer review is
+  planned). Privacy §3 and terms §1 already state the approved actions (next bullet).
 - **2026-10-31 (agent step 2): the read-only claims became the approval promise.** Privacy §3
   (licensing paragraph; the `admin.directory.user` write-scope row, requested only on the first
   approved suspension; the sentence that the agent carries out a proposal only on approval) and §4
@@ -69,7 +70,7 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   `AGENT_ACTIONS_ENABLED` off and on. Not lawyer-reviewed (STATUS §2). **Not done:** DPA Annex 1
   and 2 still do not list the action records.
 
-## Filled by default on 2026-10-05 (a lawyer should confirm each)
+## Filled by default on 2026-10-05 (not lawyer-reviewed; no review is planned, owner decision 2026-10-31)
 
 Owner's decisions: operator Max Mustermann, sole trader, home address in Erlangen; contact, privacy
 and support email `contact@workspaceradar.com`; no phone number (the contact form is the § 5 DDG
@@ -97,7 +98,7 @@ Erlangen. The rest are defaults the owner allowed:
 | Audit costs | each party its own; the Controller pays its auditor |
 | VAT id | section removed from the Impressum (none known); add it back if one is issued |
 | Support response time | two working days |
-| The agent's emails (2026-10-28) | off until an administrator switches a routine on, to their own sign-in address; one sample briefing to the connecting administrator after their first scan, naming nobody, with an unsubscribe link (a legitimate-interest call a lawyer should confirm); unsubscribe switches every routine for that address off |
+| The agent's emails (2026-10-28) | off until an administrator switches a routine on, to their own sign-in address; one sample briefing to the connecting administrator after their first scan, naming nobody, with an unsubscribe link (a legitimate-interest call); unsubscribe switches every routine for that address off |
 | Names in the agent's emails (2026-10-28) | **off by default**; an administrator may switch them on in Settings, recorded with who and when |
 | The agent's records (2026-10-28) | findings kept 12 months after they resolve, decided proposals 12 months after the decision, an email's text 30 days and its record 12 months, rules until deleted; every proposal decided by the customer, none carried out in step 1 |
 | Sessions (2026-10-28) | stored in the database (no longer in memory), still at most 12 hours after sign-in |
@@ -112,17 +113,17 @@ and the visitor's IP address is held in memory for at most an hour for rate limi
 
 **Open: it is off** (`CONTACT_ENABLED=false`): the page renders, but a message is refused as
 unavailable. Turning it on needs a verified SES sender identity in eu-west-1 and a scoped access
-key in `.env` (the Lightsail instance has no AWS credentials; `infra/lightsail/README.md`). Until
-then, email is the only working contact channel, so § 5 DDG's second channel rests on a form that
-does not send. Either turn it on or have a lawyer confirm email alone is acceptable.
+key in `.env`. Both exist since 2026-10-31 (the agent's SES domain identity and the send-only key
+of `workspaceradar-agent`; `infra/lightsail/README.md`), so what is left is `CONTACT_ENABLED=true`
+and `CONTACT_FORWARD_TO`. Until then, email is the only working contact channel, so § 5 DDG's
+second channel rests on a form that does not send.
 
-A lawyer should also confirm the legal basis stated in privacy policy §4 (Art. 6(1)(f), and (b)
-for pre-contract questions).
+The legal basis stated in privacy policy §4 is Art. 6(1)(f), and (b) for pre-contract questions.
 
-## Legal choices a lawyer must confirm (pre-launch audit, 2026-10-02)
+## Legal choices made in the pre-launch audit (2026-10-02)
 
 The audit found places where the drafts were inconsistent or incomplete. Where the fix was a
-legal choice, the most conservative consistent text was written. A lawyer must confirm each:
+legal choice, the most conservative consistent text was written:
 
 1. **Controller split for administrators.** Privacy policy §2 and DPA Annex 1 now agree: the
    administrator's **sign-in identity** (the sign-in email, held in the session and as the
@@ -166,7 +167,4 @@ legal choice, the most conservative consistent text was written. A lawyer must c
 
 ## Still to do
 
-- A lawyer's review of the defaults above and the six audit choices. It's cheap for a
-  fixed-scope review of a few short documents. Rule 7 says no legal spend before the first
-  customer, so decide when.
 - The contact form (above).

@@ -4,7 +4,7 @@ lang: en-GB
 type: TechArticle
 title: Microsoft 365 license optimization: find unused licenses
 description: Find Microsoft 365 licenses nobody uses: the Active users report, last sign-in in Entra ID, shared mailboxes, and when removing a license lowers the bill.
-updated: 2026-10-16
+updated: 2026-10-31
 published: 2026-10-13
 ---
 
@@ -129,8 +129,9 @@ and otherwise takes effect at renewal.
 Not up to 50 GB. A license is needed for a larger mailbox, an archive or a litigation hold.
 
 **Is there a tool that does this for Google Workspace?**
-Yes: [WorkspaceRadar](/) does it for Google Workspace, using activity in Gmail, Drive and Chat rather
-than last sign-in, and prices each idle seat. The manual method for Google Workspace is in
+Yes: [WorkspaceRadar](/) does it for Google Workspace. It is an AI agent that judges each seat by
+activity in Gmail, Drive and Chat rather than last sign-in, prices each idle seat, and releases a
+license only when you approve that specific change. The manual method for Google Workspace is in
 [How to find unused Google Workspace licenses](/unused-google-workspace-licenses).
 
 Sources: Microsoft Learn,

@@ -15,7 +15,7 @@ stays in the repo for a move back (below).
 | Automatic snapshots | Instance and disk, daily at 03:00 UTC; Lightsail keeps the last **7** | ~$0.30–0.80 |
 | Route 53 zones | `workspaceradar.com`, `workspace-radar.com` | $1 |
 | Domains | Both, $16/year each, auto-renew | ~$2.70 |
-| Secrets Manager `licence-reclamation/app` | The off-instance copy of `LR_TOKEN_KEY`, the Google client values, the two GA4 values and the four billing values | $0.40 |
+| Secrets Manager `licence-reclamation/app` | The off-instance copy of `LR_TOKEN_KEY`, the Google client values, the two GA4 values, the four billing values and, since 2026-10-31, `AGENT_LINK_KEY` and the IAM user `workspaceradar-agent`'s access key (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) | $0.40 |
 
 Total: roughly **€15 a month**, domains included.
 
@@ -125,8 +125,9 @@ Each deploy means about a minute of 502s while the app starts.
   environment set those two switches too, so the charges date can be set before any key exists.
   Then `./check-secret-sync.sh`.
 - **Contact form, the agent or AI:** a Lightsail instance has no IAM role.
-  1. Create an IAM user limited to `ses:SendEmail` on the verified domain (plus the forwarding
-     address while SES is in the sandbox), or the Bedrock action for AI.
+  1. Create an IAM user limited to `ses:SendEmail` on the verified domain, or the Bedrock action
+     for AI. (The account is out of the SES sandbox since 2026-10-31, so the forwarding address
+     needs no grant of its own.)
   2. Put its keys in `.env` as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`. The compose file
      passes them through.
   3. Then set `CONTACT_ENABLED=true` and `CONTACT_FORWARD_TO`, and run `docker compose up -d app`.
@@ -135,7 +136,13 @@ Each deploy means about a minute of 502s while the app starts.
      into Secrets Manager with `put-secret.sh` before `sync-agent-key.sh` copies it into `.env`.
   4. Verify the domain in SES first (`infra/aws/README.md`, "Contact form", step 1).
 
-  **Not set up yet.**
+  **The agent: set up 2026-10-31.** `workspaceradar.com` is verified in SES `eu-west-1` and the
+  account is out of the sandbox; the IAM user `workspaceradar-agent` holds `ses:SendEmail` on that
+  identity only. `LIGHTSAIL_HOST=203.0.113.10 ./turn-on-agent.sh` did steps 1–3 for the agent in
+  one run (the link key and the user's access key into Secrets Manager, then `.env`,
+  `AGENT_ENABLED=true` and a restart), and `--actions` added `AGENT_ACTIONS_ENABLED=true` the same
+  evening. **The contact form and AI are not set up:** `CONTACT_ENABLED` is still false (the script
+  does not set it), and the agent user has no Bedrock action.
 - **Alerts** (Lightsail, since 2026-10-05): they email the owner's alarm address (the Lightsail
   email contact, which must be verified once) when they fire and again when they clear.
   - `workspaceradar-status-check-failed`: the instance's status check fails for 10 minutes. A
@@ -206,8 +213,8 @@ matches.
 
   When you add a setting to the app, add it to both. Settings deliberately set on only one side
   are listed, with a reason, at the top of the test.
-- **`check-secret-sync.sh`** compares `LR_TOKEN_KEY`, the Google client and the two Stripe secrets
-  between `.env` and Secrets Manager, by fingerprint only (no value is printed). Every customer's refresh token is
+- **`check-secret-sync.sh`** compares `LR_TOKEN_KEY`, the Google client, the two Stripe secrets and
+  `AGENT_LINK_KEY` between `.env` and Secrets Manager, by fingerprint only (no value is printed). Every customer's refresh token is
   encrypted with that key, so if the copies drift, the move back makes every customer reconnect.
   **Rule:** change a secret in Secrets Manager first, then in `.env`, then run the check.
 

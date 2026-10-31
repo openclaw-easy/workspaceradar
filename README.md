@@ -8,8 +8,9 @@ packages keep the old name.
 A self-serve Google Workspace Marketplace app that finds genuinely inactive licences and shows
 the admin the exact euro savings from removing them. Since 2026-10-28 it is being reshaped into
 an AI agent for the Workspace admin that watches the domain, briefs by email, proposes actions
-with their euro effect and acts only on explicit approval; step 1 is built and off by default
-("Deploying the agent" below). See `CLAUDE.md` for the product contract,
+with their euro effect and acts only on explicit approval; steps 1 and 2 (approved actions) are
+built, off by default in the code, and switched on in production since 2026-10-31 ("Deploying the
+agent" below). See `CLAUDE.md` for the product contract,
 `docs/superpowers/specs/2026-09-21-licence-reclamation-design.md` for the technical design and
 `docs/superpowers/specs/2026-10-28-workspace-agent-design.md` for the agent.
 
@@ -99,7 +100,7 @@ only under the `dev` profile (`application-dev.yml`), which `./gradlew bootRun` 
 | `AGENT_SWEEP_INTERVAL_MS` | `900000` | How often `RoutineScheduler` looks for due routines. |
 | `AGENT_ACTION_SWEEP_INTERVAL_MS` | `60000` | How often `ActionRunner` looks for approvals that have not run (recovery after a restart, holds that may have cleared) and reaps a claim left running for over 10 minutes as `UNKNOWN_OUTCOME`. The compose file does not pass it through; add it there to change it. Only runs when `AGENT_ACTIONS_ENABLED=true`. |
 | `APP_BASE_URL` | *(empty)* | Where the app is served (`https://…`), for the links in the agent's emails, and where Stripe sends the payer back (Checkout success and cancel, and the billing portal return). |
-| `CONTACT_ENABLED` | `false` | The contact form at `/contact`. Off: the page renders, but a message is refused as unavailable. On: `AWS_REGION` must be `eu-west-1` and the two below must be set, or the app refuses to start. Not switched on live yet (needs SES). |
+| `CONTACT_ENABLED` | `false` | The contact form at `/contact`. Off: the page renders, but a message is refused as unavailable. On: `AWS_REGION` must be `eu-west-1` and the two below must be set, or the app refuses to start. Not switched on live yet; SES is ready since 2026-10-31 (domain verified, out of the sandbox). |
 | `CONTACT_FROM` | *(empty)* | The sender. Must be a verified SES identity in `eu-west-1`. |
 | `CONTACT_FORWARD_TO` | *(empty)* | The operator's mailbox the messages are forwarded to. Never stored, never committed. |
 | `GA4_MEASUREMENT_ID` | *(empty)* | Server-side funnel events to Google Analytics 4 (Measurement Protocol, `analytics/`): anonymous, no script, no cookie. Off unless both this and `GA4_API_SECRET` are set. |
@@ -196,8 +197,12 @@ refuses to start on a changed checksum.
 
 Agent step 1 ([spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md) §11) ships dark.
 Off, no agent feature runs; the navigation is renamed (Home, People, Activity) and the change-digest
-email no longer exists. To switch it on (*owner* steps are never done by
-Claude):
+email no longer exists. **Live state:** steps 1–8 below were done on 2026-10-31 (the owner ran
+`infra/lightsail/turn-on-agent.sh`, which does step 3's keys and steps 4, 5 and 7 in one run, for
+the IAM user `workspaceradar-agent` made beforehand; name Radar, sender
+`radar@workspaceradar.com`; the sample briefing arrived), and step 9's flag the same evening
+(`turn-on-agent.sh --actions`); see step 9 for what is still open. To switch it on (*owner* steps
+are never done by Claude):
 
 1. *Owner:* choose the agent's name.
 2. *Owner:* SES in `eu-west-1`: verify the domain (Easy DKIM; `infra/aws/README.md`, "Contact
@@ -248,6 +253,12 @@ Claude):
       the consent round trip, and check `oauth_credential` now lists the new scope.
    5. Rollback is the flag: set it back to `false` and restart. Approvals that have not
       run are not executed while it is off, and nothing is written.
+
+   **Live state, 2026-10-31:** 9.2 and 9.3 are done (V28 and V29 deployed with 84986d6;
+   `AGENT_ACTIONS_ENABLED=true`). Of 9.1, the scope is on the consent screen (filed sensitive) and
+   in the verification submission, but the demo video is not recorded yet; the flag went on before
+   it. The incremental grant ran live on the owner's tenant and is stored. 9.4 is not done: the
+   domain has no test user, so no Google write has run live.
 
 ### Deploying billing
 
@@ -385,6 +396,11 @@ Seven scopes, zero restricted content scopes:
 
 The URL now also carries `code_challenge=...&code_challenge_method=S256` (PKCE,
 `GoogleOAuthService`), added after the capture above.
+
+An eighth scope, `https://www.googleapis.com/auth/admin.directory.user` (agent step 2,
+`OAuthScopes.DIRECTORY_WRITE`), is never in this URL: it is asked incrementally through
+`/oauth2/grant` the first time an admin approves a suspension. It is on the consent screen since
+2026-10-31, and the console files it as sensitive, not restricted.
 
 Plus `access_type=offline` and `prompt=consent`, both present. No Gmail/Drive/Calendar *content*
 scope anywhere in the URL — this is what keeps the product out of Google's annual CASA

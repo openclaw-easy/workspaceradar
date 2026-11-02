@@ -32,7 +32,7 @@ Stripe object (the billing version of Rule 9).
 | Connect, scan, savings number, seat list, evidence drawer, brief | ✓ | ✓ |
 | Renewal planner, Security (forwarding, shared mailboxes), edition fit, unassigned seats, price overrides, currency, plan type | ✓ | ✓ |
 | Scans | one **completed** scan per rolling 30 days | any time (existing rate limits) |
-| Weekly rescans and the change digest | – | ✓ |
+| Weekly rescans with the weekly briefing, approved actions | – | ✓ |
 | History (screen, never-used trend, savings banked card) | – | ✓ |
 | AI seats view | – | ✓ |
 | Exports: seat CSV, renewal-plan CSV, savings report PDF | – | ✓ |
@@ -42,7 +42,8 @@ Stripe object (the billing version of Rule 9).
   `SCHEDULED` ones).
 - "Savings banked" needs two scans, so it is paid by construction; it sits with History.
 - A free tenant sees a locked feature as a short card ("Part of WorkspaceRadar Paid: weekly
-  rescans, history, AI seats and exports. €5 a month for your domain.") with one Upgrade
+  rescans with the weekly briefing, approved actions, history, AI seats and exports. €5 a month
+  for your domain.") with one Upgrade
   button. Never a modal, never on the Connect screen (`Connect.test.tsx` keeps asserting that).
 
 ## 3. Prices and tiers
@@ -66,6 +67,9 @@ All EUR, tax behaviour as Managed Payments requires, product tax code `txcd_1010
   differs from the subscription's, the subscription item's price is switched with
   `proration_behavior=none`: the current period keeps its price, the next invoice uses the new
   one. Applies both ways (a shrinking domain gets cheaper too).
+- The Plan card states it: "From {date}: €15 a month, 26 licensed users." Stripe's price is already
+  the next period's by then, so `billing_account.period_price_lookup_key` (V30) keeps what this
+  period was billed at, and moves on with a new subscription or a new period end (2026-11-02).
 
 ## 4. Architecture
 
@@ -107,6 +111,11 @@ the primary domain (as the customer's name, so the receipt says which domain it 
 - Otherwise paid when the account's `status` is `active`, `trialing` or `past_due`
   (`past_due` = Stripe is still retrying the card), **or** `canceled` with
   `current_period_end` in the future.
+- Stripe keeps `current_period_end` on a cancelled subscription whether or not that period was paid,
+  and a failed renewal has already moved it a whole period on. So an end over money is stored as
+  ended: `cancellation_details.reason` `payment_failed` or `payment_disputed` stores `ended_at`, and
+  anything that was `incomplete`, `past_due`, `unpaid` or `paused` when it was cancelled stores the time
+  we saw it end (2026-11-02). A stored `canceled` is final.
 - Free for `unpaid`, `incomplete`, `incomplete_expired`, `canceled` past the period end, or no
   account.
 - `BILLING_COMP_CUSTOMER_IDS` (comma-separated Google customer ids): always paid. For the
@@ -121,7 +130,7 @@ the primary domain (as the customer's name, so the receipt says which domain it 
   "nextFreeScanAt": … }` for a free tenant whose last completed manual scan is under 30 days
   old. Checked before the existing rate limits.
 - **Weekly rescans:** `TenantRepository.dueForMonitoring` stays as is; `MonitoringScheduler`
-  skips tenants that are not paid, so the digest stops with them.
+  skips tenants that are not paid, so the briefing's rescans stop with them.
 - The frontend reads `GET /api/v1/billing` (below) once per session view and renders locked
   cards; the 402 is the backstop, not the UX.
 
@@ -130,7 +139,7 @@ the primary domain (as the customer's name, so the receipt says which domain it 
 | Endpoint | Auth | Does |
 |---|---|---|
 | `GET /api/v1/billing` | session | `{ enabled, paid, tier, licensedUsers, status, interval, currentPeriodEnd, cancelAtPeriodEnd, nextFreeScanAt, prices }` |
-| `POST /api/v1/billing/checkout` `{ interval: MONTH \| YEAR }` | session | Creates a Checkout Session (`mode=subscription`, `managed_payments[enabled]=true`, the tier's price, `client_reference_id` = Google customer id, success/cancel back to Settings) and returns its URL. 409 `{ reason }`: `ALREADY_PAID` (a paid status), `SUBSCRIPTION_NEEDS_ATTENTION` (a live but unpaid subscription: `unpaid`, `incomplete`, `paused`; Settings shows Manage subscription so the card is fixed in the portal, never a second plan), `NO_SCAN_YET`. |
+| `POST /api/v1/billing/checkout` `{ interval: MONTH \| YEAR }` | session | Creates a Checkout Session (`mode=subscription`, `managed_payments[enabled]=true`, the tier's price, `client_reference_id` = Google customer id, success/cancel back to Settings) and returns its URL. 409 `{ reason }`: `ALREADY_PAID` (a paid status), `SUBSCRIPTION_NEEDS_ATTENTION` (`unpaid` or `paused`, fixed in the portal; or `incomplete` with no open session, or one Stripe still lists after its session was expired, which clears within 23 hours; never a second plan), `NO_SCAN_YET`. An `incomplete` with an open session is a declined card: the same price returns that session, another expires it first (2026-11-02). |
 | `POST /api/v1/billing/manage` | session | Returns the URL where the payer manages the subscription (§4.6). |
 | `POST /stripe/webhook` | Stripe signature | §4.5 |
 
@@ -148,6 +157,10 @@ Events: `checkout.session.completed`, `customer.subscription.created`, `.updated
 3. **Re-fetch the subscription from Stripe** and store that, rather than trusting the event's
    snapshot. Events can arrive out of order; the fetched object is current by definition.
 4. 200. Any failure → 500, so Stripe retries (it does for 3 days).
+
+Stripe stops after those 3 days, so a daily sweep (`RetentionScheduler.refreshStaleSubscriptions`)
+re-fetches every subscription stored as live whose `current_period_end` has passed (2026-11-02). When
+the stored subscription ends, a paying one Stripe still holds for that customer takes its place.
 
 A checkout completes in the browser before the webhook may arrive, so the success page polls
 `GET /api/v1/billing` for a few seconds and also triggers a direct sync of that Checkout
@@ -170,6 +183,12 @@ since the server picks the tier.
   active subscription, set `cancel_at_period_end=true` at Stripe. The admin is leaving; billing
   them further would be over-charging. The disconnect dialog says so: "Your paid plan ends on
   {date}; you won't be charged again."
+- `past_due` and `unpaid` are cancelled at once instead (`DELETE /v1/subscriptions/{id}`), even if
+  already set to end: left live, Stripe could still collect the open invoice after that promise. The
+  dialog says "ends now". `incomplete` is left alone: Stripe lets it change only its metadata and
+  default source, it can't charge by itself, and it expires within 23 hours. An open Checkout Session is
+  expired, so a tab left open can't start a subscription for a domain that has gone. One subscription
+  refusing doesn't stop the others (2026-11-02).
 - **Every** live subscription of the domain's Stripe customer is set to end, asked of Stripe, not
   only the stored one: a lost webhook leaves none stored, and two tabs that both paid leave one
   unstored (final review, 2026-10-10). A second live subscription is logged as a warning when it
@@ -194,11 +213,14 @@ since the server picks the tier.
 ## 6. Configuration and secrets
 
 `BILLING_ENABLED`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_COMP_CUSTOMER_IDS`.
-When enabled, startup fails if a key is missing, or if Stripe answers with a wrong price set: a
+When enabled, startup fails if a key is not set, or if Stripe answers with a wrong price set: a
 lookup key missing, or one not in EUR, not every 1 month/year, not tax-inclusive, or not exactly
-500 / 5000 / 1500 / 15000 minor units (as `ContactProperties.requireComplete` does). Stripe not
-answering at all (network, timeout, 5xx) is logged instead; the app starts and resolves the prices
-on first use, asking again at most once a minute (final review, 2026-10-10). Keys go to Secrets Manager `licence-reclamation/app`
+500 / 5000 / 1500 / 15000 minor units (as `ContactProperties.requireComplete` does). A call that fails
+does not stop the app: it resolves the prices on first use, asking again at most once a minute (final
+review, 2026-10-10). Stripe not answering at all is logged as a warning. **A key Stripe refuses (401,
+403) is one of those failures, not a startup failure** (corrected 2026-11-02): it is logged at ERROR
+with the status, the app serves and paying domains keep their plan, and nobody can check out until
+it is fixed. Keys go to Secrets Manager `licence-reclamation/app`
 first, then `.env` on the instance via a `sync-billing.sh` modelled on `sync-analytics.sh`, and
 `docker-compose.yml` passes them through. Test-mode keys locally; live keys only on the server.
 

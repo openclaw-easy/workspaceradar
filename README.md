@@ -292,8 +292,9 @@ in this order; *owner* steps are never done by Claude:
 checkout on the owner's domain (the owner skipped test mode). The live objects were created in the
 Dashboard: Stripe's Shell is read-only in live mode and the CLI's live key can only read.
 `infra/lightsail/set-stripe-live.sh` does the secret part of step 6 with hidden prompts, and checks the
-key against the live prices before storing anything, because the app refuses to start if Stripe
-rejects them. Step 7 is due on or after 2026-11-15.
+key against the live prices before storing anything: wrong prices stop the app starting, and a key
+Stripe refuses leaves it running with an ERROR in the log and nobody able to check out. Step 7 is due
+on or after 2026-11-15.
 
 ## Frontend
 

@@ -80,8 +80,8 @@ It reads Google's sign-in audit log, which needs the audit permission. If it was
 connected, reconnect and allow it. We keep only the domain mail is forwarded to, never the address.
 
 **How do I stop the weekly scan?**
-Turn it off on the History screen. After that, the app contacts Google only when you start a
-scan.
+Turn it off on the History screen. After that, the app contacts Google for your domain only when
+you sign in, when you start a scan, when a change you approved runs, and when the domain is disconnected.
 
 **How do I delete everything?**
 Go to **Settings → Disconnect this domain**. The app withdraws its access at Google and deletes

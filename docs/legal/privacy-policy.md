@@ -10,11 +10,13 @@ and controller-role text revised 2026-10-02 after the pre-launch audit; see docs
 Billing (Link, Stripe's checkout service, as merchant of record, the subscription record, the billing funnel events) added for the paid plan; facts from DATA-INVENTORY §2-§4.
 The agent (step 1, 2026-10-28): §3's licensing paragraph, §4's agent paragraph and the SES row in §6, from
 DATA-INVENTORY §2-§4 (agent_* tables, spring_session*). Written ahead of switching it on; on in production since 2026-10-31; see docs/legal/README.md.
+Revised 2026-11-02 after the review: the warning before deletion for inactivity and the paid exception (§2, §4, §5,
+§6, §10), Google writes in §6, weekly rescans as a paid feature (§4), the wr_app cookie (§7), SSH during a deployment (§8).
 -->
 
 # Privacy Policy
 
-**{{PRODUCT_NAME}}** · Last updated: 28 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 2 November 2026
 
 This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
 domain, what we keep, for how long, and who sees it.
@@ -27,8 +29,10 @@ domain, what we keep, for how long, and who sees it.
 ## 2. Two kinds of data, two roles
 
 - **The administrator's sign-in identity.** This is the email address of the administrator who
-  signs in with Google, which we use to sign them in and to know who connected the domain. We
-  decide why we use it, so for this data **we are the controller**.
+  signs in with Google, which we use to sign them in, to know who connected the domain, and to
+  tell the administrator who connected it about a personal data breach or before the domain is
+  deleted for inactivity (section 5). We decide why we use it, so for this data **we are the
+  controller**.
 - **Data about the people in your Workspace domain.** This is their directory details and usage
   timestamps (section 3). Your organisation decides to have it analysed, so **your organisation
   is the controller and we process it on your organisation's behalf**, under our [Data Processing
@@ -66,7 +70,7 @@ if any other part of our code makes a changing request to Google.
 | Data | Why we keep it | How long |
 |---|---|---|
 | Your domain's Google customer id and primary domain; the plan type, renewal date and billing currency you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
-| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly rescans are on, the weekly rescan | Until you disconnect, or 12 months without use (section 5) |
+| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly rescans are on, the weekly rescan; to carry out a change you approved; to warn that administrator before the deletion in section 5 | Until you disconnect, or 12 months without use (section 5) |
 | Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | 12 months, except that your two most recent completed scans are always kept. A person's directory details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
@@ -98,10 +102,13 @@ the decision, the rest until you disconnect. The emails are sent through Amazon 
 The sign-in session that keeps you signed in is stored in our database, and ends at the latest 12
 hours after you signed in (section 7).
 
-**Weekly rescans.** Weekly rescans are on by default. The app rescans your domain once a
-week so it can show what changed. You can turn it off on the History screen, and then no request
-reaches Google unless you start one. If nobody from your organisation opens the app for 90 days,
-weekly scans pause on their own, and they resume the next time someone opens it.
+**Weekly rescans.** Weekly rescans are a paid feature (see the [Terms of Service](/terms),
+section 4). The setting is on by default, and it takes effect while your domain is on the paid
+plan, or before charges start: the app then rescans your domain once a week so it can show what
+changed. You can turn it off on the History screen. With it off, or on the free plan, the app
+contacts Google for your domain only when you sign in, when you start a scan, when a change you
+approved runs, and when the domain is disconnected. If nobody from your organisation opens the app for 90
+days, weekly scans pause on their own, and they resume the next time someone opens it.
 
 **Contact form.** The form asks only for your name, email address and message, and you choose
 what to write. We use them only to answer you; the legal basis is our legitimate interest in
@@ -122,8 +129,11 @@ already paid, so you are not charged again. The subscription record in section 4
 data and no personal data) is kept for that purpose, and deleted automatically 30 days after the
 subscription has ended unless you have connected again.
 
-After 12 months with nobody from your organisation opening the app, we do the same
-automatically. Because we do not collect a contact address, we cannot warn you beforehand.
+**Inactivity.** After 12 months with nobody from your organisation opening the app, we do the same
+automatically, unless your domain has a paid subscription running. About 30 days beforehand we
+send one email to the administrator who connected the domain, at the address they sign in with;
+signing in once before the date in that email keeps everything. If the email cannot be sent, we
+keep trying, and the deletion goes ahead at most 30 days late.
 
 **Backups.** Deletion removes your data from our live database at once. Copies remain in our
 encrypted database backups for **up to 7 days** until those backups are overwritten; they cannot
@@ -139,13 +149,14 @@ taken.
 | Provider | What for | Where |
 |---|---|---|
 | Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting the app, its database, backups and logs | EU, Ireland (AWS region `eu-west-1`) |
-| Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message; and, when the agent is on, delivering its emails: the recipient's address and the email itself | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message; when the agent is on, delivering its emails: the recipient's address and the email itself; and delivering the notice before a domain is deleted for inactivity: the connecting administrator's address and the domain name | EU, Ireland (eu-west-1) |
 | Google Ireland Limited (Google Workspace, under Google's Cloud Data Processing Addendum) | Our mailbox, where contact-form messages and emails to us arrive and from which we reply | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps from our server, with no personal data; and, only if you accept the cookie banner on the start page, measuring how visitors use that page (see "Visit statistics" below) | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Link, Stripe's checkout service, as merchant of record under Stripe's Managed Payments (named at checkout and on your receipt) | Selling and billing {{PRODUCT_NAME}} Paid. Stripe collects your payment details and billing email itself; we never see them. We send Stripe only your Google customer id and your domain name | The EU and Stripe's data centres outside it. Transfers outside the EU are covered by the safeguards described in Stripe's privacy policy |
 
-We contact Google only to make the read requests in section 3, using your domain's own
-permission, and to send the visit statistics below. We do not sell data. We do not use it for
+We contact Google only to sign you in; to make the read requests and, on your approval, the
+changes in section 3, using your domain's own permission; to withdraw that permission when the
+domain is disconnected; and to send the visit statistics below. We do not sell data. We do not use it for
 advertising. Our fonts and icons are served from our own site. Unless you accept Google Analytics
 on the start page (below), opening our pages makes your browser contact no other company, and
 inside the app it never does. The CSV files you export are downloaded by you and sent to no one else.
@@ -176,10 +187,17 @@ your browser's local storage (`wr-analytics-consent`), which is strictly necessa
 
 ## 7. Cookies
 
-The app sets **one cookie**, `__Host-SESSION`, which keeps you signed in. It is strictly
-necessary and contains only a random identifier. The sign-in it refers to ends when you sign
-out, or 12 hours after you signed in, whichever comes first;
-your browser deletes the cookie itself when you close it. There are no advertising cookies. Only
+The app sets **two cookies**. We treat both as strictly necessary, and your browser deletes both
+itself when you close it.
+
+- `__Host-SESSION` keeps you signed in. It contains only a random identifier. The sign-in it
+  refers to ends when you sign out, or 12 hours after you signed in, whichever comes first.
+- `wr_app` is a marker that holds only the value `1`, no identifier. It is used to hide the start
+  page's public text before the first paint, so a signed-in browser goes straight to the app. It is
+  set when a signed-in browser opens the start page or an app screen, and removed when a signed-out
+  one does.
+
+There are no advertising cookies. Only
 if you accept Google Analytics on the start page are its two cookies, `_ga` and `_ga_<id>`, set
 (section 6); without that consent there are no analytics or third-party cookies.
 
@@ -195,7 +213,8 @@ if you accept Google Analytics on the start page are its two cookies, `_ga` and 
 - Every database query for your data is scoped to your domain.
 - Only {{LEGAL_ENTITY_NAME}}, the operator, can access the production systems, with personal
   credentials and SSH keys; the server accepts SSH connections only from the operator's own
-  network address.
+  network address and, for the length of a deployment, from the operator's automated deployment
+  job, which uses its own key and only installs and restarts the software.
 
 ## 9. Google API Services User Data Policy
 
@@ -231,7 +250,8 @@ administrator first. We will help them respond.
 
 **Legal basis** (for the administrator's sign-in identity, where we are the controller):
 Art. 6(1)(b) GDPR, performance of the contract with your organisation, and Art. 6(1)(f) GDPR,
-our legitimate interest in knowing who connected a domain.
+our legitimate interest in knowing who connected a domain and in telling them before we delete
+it.
 
 ## 11. Changes
 

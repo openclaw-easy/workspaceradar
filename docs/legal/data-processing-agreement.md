@@ -8,21 +8,25 @@ responses, logs, final snapshot); the legal choices made then are listed in docs
 Revised 2026-10-31 when the agent and its approved actions went live: Annex 1 lists the agent's
 records, the action evidence and the agent's emails; Annex 3 names Amazon SES as a service of the
 existing AWS sub-processor (no new sub-processor). Facts from DATA-INVENTORY §2-§4 and privacy §4.
+Revised 2026-11-02 after the review: §1 and §2 state the approved changes (Annex 2 already did), §7's contact,
+the paid exception and the warning before deletion for inactivity, SSH during a deployment (Annex 2).
 -->
 
 # Data Processing Agreement
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-5 October 2026, last updated 31 October 2026. It forms part of the Terms of Service.
+5 October 2026, last updated 2 November 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 
 - **Subject matter and purpose.** The Processor analyses the Controller's Google Workspace domain
   to identify licences that appear unused, estimate their cost, and show account security facts
-  and change over time.
-- **Nature.** Automated reading of Google APIs, storage and computation. The Processor makes no
-  changes in the Controller's domain.
+  and change over time. Its agent briefs the Controller's administrators by email, proposes
+  actions, and carries out those an administrator approves.
+- **Nature.** Automated reading of Google APIs, storage and computation, and, only on an
+  administrator's approval of that specific change, releasing or re-assigning a licence or
+  suspending or unsuspending a user (Annex 2).
 - **Duration.** Until the Controller disconnects the domain, or the Terms end.
 - **Data and data subjects.** Categories of personal data and data subjects: Annex 1.
 
@@ -31,8 +35,9 @@ Between the customer who accepts the Terms of Service ("**Controller**") and
 The Processor processes personal data only on the Controller's documented instructions,
 including with regard to transfers of personal data to a third country or an international
 organisation. These are
-the Terms of Service, this agreement, and the Controller's use of the app's settings (for
-example, turning weekly rescans on or off). The exception is where Union or Member State law
+the Terms of Service, this agreement, the Controller's use of the app's settings (for
+example, turning weekly rescans on or off), and an administrator's approval of a specific change.
+The exception is where Union or Member State law
 requires otherwise, in which case the Processor informs the Controller first unless the law
 forbids that. If the Processor believes an instruction infringes data protection law, it tells
 the Controller.
@@ -68,8 +73,7 @@ The Processor helps the Controller, taking the nature of the processing into acc
 The Processor notifies the Controller without undue delay, and at the latest within
 48 hours, after becoming aware of a personal data breach. The notice
 includes the information required by Art. 33(3) GDPR as far as it is available. The notice goes
-to the email address of the administrator who connected the domain, the only contact the
-Processor holds.
+to the email address of the administrator who connected the domain.
 
 ## 8. Deletion or return at the end
 
@@ -120,8 +124,9 @@ proposals or approved an action, and which one receives the agent's emails.
 
 **Not covered by this agreement:** the administrator's sign-in identity (the email address the
 administrator signs in with, held in the sign-in session and as the connecting administrator of
-the domain). The Processor uses it as its own controller to sign the administrator in and to
-know who connected the domain, as described in the Privacy Policy, section 2.
+the domain). The Processor uses it as its own controller to sign the administrator in, to
+know who connected the domain and to send that administrator the notices in §7 and in the Privacy
+Policy, section 5, as described in the Privacy Policy, section 2.
 
 | Data | Retention |
 |---|---|
@@ -134,7 +139,7 @@ know who connected the domain, as described in the Privacy Policy, section 2.
 | The agent's findings (a situation noticed about a user, such as a licence nobody used, tied to the user's account record in the scan, with its cost where it has one), its proposals (what it suggests doing, with who decided it, when, and any reason the administrator typed) and the rules an administrator gives it (for example "never propose anything for this person"), with who added them | Findings 12 months after they are resolved; decided proposals 12 months after the decision; rules until deleted or disconnect |
 | Actions carried out on an administrator's approval of that specific change (releasing a licence, re-assigning it, suspending or unsuspending a user): the user, the licence, who approved it and when, the outcome, and Google's request and response for the check and the change, verbatim (the user's Google id, email address and suspended status, or the licence assignment) | 12 months after the action finished |
 | The agent's emails: the recipient's address, the email's text and its delivery record. Users are named in an email only if an administrator switched names on | The text 30 days; the record 12 months |
-| The Controller's encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app. A declared price, with its administrator's email, is also deleted when the Controller changes the billing currency |
+| The Controller's encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app, unless a paid subscription is running (Privacy Policy, section 5). A declared price, with its administrator's email, is also deleted when the Controller changes the billing currency |
 | Database backups containing any of the above | 7 days after the data left the live database |
 | A copy of the database made only when moving or shutting down the hosting (a final snapshot or an export) | Deleted by the Processor within 7 days |
 | Technical logs (record ids, error codes, error types, and for some errors an error message and code location; no personal data by design. A failed scan is logged with its error type and location only, and the database is set not to put data values in its error messages) | 30 days |
@@ -175,14 +180,15 @@ the content of email, files, calendars, chats or AI prompts.
 - **Availability.** Automated daily snapshots of the database disk, kept 7 days.
 - **Organisational measures.** The Processor is a sole trader. Only the Processor
   personally can access production, read logs or restore backups, using personal credentials and
-  SSH keys; the server accepts SSH only from the Processor's own network address. No staff or
-  contractors have access. A suspected incident is investigated at once and notified under §7.
+  SSH keys; the server accepts SSH only from the Processor's own network address and, for the
+  length of a deployment, from the Processor's automated deployment job, which uses its own key
+  and only installs and restarts the software. No staff or contractors have access. A suspected incident is investigated at once and notified under §7.
 
 ## Annex 3: Sub-processors
 
 | Sub-processor | Service | Location |
 |---|---|---|
-| Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting, database, backups and logs; delivery of the agent's emails (Amazon SES) | EU, Ireland (`eu-west-1`) |
+| Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting, database, backups and logs; delivery of the agent's emails and of the notice before a domain is deleted for inactivity (Amazon SES) | EU, Ireland (`eu-west-1`) |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.
 GitHub hosts the Processor's source code and build pipeline and receives no personal data of the

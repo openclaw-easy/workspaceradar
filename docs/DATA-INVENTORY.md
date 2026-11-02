@@ -9,7 +9,8 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived from `backend/src/main/resources/db/migration/` (V1–V29) and the classes named below;
+*Derived from `backend/src/main/resources/db/migration/` (V1–V29, V40) and the classes named below;
+re-checked 2026-11-02 after the review (V40 `tenant.abandon_warned_at`, the warning before deletion, the `wr_app` cookie, the `.env` row, Google writes in §4);
 re-checked 2026-10-31 for agent step 2 (V28 a unique index, V29 `action_evidence` and two `agent_proposal` columns) and V27 (the two digest tenant columns dropped), and 2026-10-28 for agent step 1 (V24 agent core, V25 the change digest dropped, V26
 sessions in Postgres); before that, last checked against the code on 2026-10-06, after the GA4 funnel and consent-banner changes
 (`340d7b3`, `2af25be`, `511274a`, `55eb902`) and the paid-seat, forwarding and edition features
@@ -56,8 +57,8 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 
 | Table | Personal data in it | Why |
 |---|---|---|
-| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on; when an admin last opened the app (`last_admin_seen_at`, §3); for the agent (V24): the declared time zone, when the one sample briefing was sent, and whether the agent's emails may name people (`names_in_email`, off by default) with **who switched it and when** (`names_in_email_set_by`, an admin's email) | Identify the connected Workspace domain |
-| `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`; bound to its tenant as associated data, with a key id so the key can be rotated)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (on by default; the admin turns it off on the History screen, `tenant.monitoring_enabled`) |
+| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on; when an admin last opened the app (`last_admin_seen_at`, §3) and when the one warning before the deletion for inactivity went out (`abandon_warned_at`, V40); for the agent (V24): the declared time zone, when the one sample briefing was sent, and whether the agent's emails may name people (`names_in_email`, off by default) with **who switched it and when** (`names_in_email_set_by`, an admin's email) | Identify the connected Workspace domain |
+| `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`; bound to its tenant as associated data, with a key id so the key can be rotated)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (the setting is on by default, the admin turns it off on the History screen, `tenant.monitoring_enabled`; a free domain gets no rescan once charges apply, `MonitoringScheduler`); run an approved change; warn the connecting admin before the deletion for inactivity (§3) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, account creation time, **last sign-in time** | The roster being judged |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
 | `seat_activity` | Per user, per sampled date, per signal: **when they last used that app** | The dormancy evidence (Rule 2). The shared-role-mailbox view (feature 16) and the banked-savings total on History are computed from this and the other stored scan data at read time; neither has a table of its own |
@@ -109,8 +110,11 @@ session and nothing else. Its cookie is `__Host-SESSION`, `HttpOnly`, `Secure` a
 `SameSite=Lax` (`application.yml`; Lax because Strict would drop the cookie on the redirect back
 from Google and refuse every sign-in). It holds only a random session id, and it has no
 `Max-Age`, so the browser drops it when it closes; after logout or expiry it still sits in the
-browser until then but points at nothing. It is the **only** cookie the app itself sets, and it is
-strictly necessary. The only other browser state: the visitor's consent choice in `localStorage`
+browser until then but points at nothing. It is strictly necessary. The app sets **one other
+cookie**, `wr_app` (`config/SecurityHeadersFilter.kt`): a readable marker holding only `1`, no
+identifier, set when a signed-in browser opens `/` or an app screen and removed when a signed-out one does, with no
+`Max-Age`, so that the inline script in `frontend/index.html` can hide the landing copy before first
+paint. The only other browser state: the visitor's consent choice in `localStorage`
 (`wr-analytics-consent`), and Google Analytics' `_ga`/`_ga_*` cookies, set by Google's script on
 the start page only after Accept (§4).
 API responses carry `Cache-Control: no-store`, so no seat list, CSV or PDF is kept in a browser
@@ -132,7 +136,7 @@ stack and its database were deleted the same day, final snapshot included.
 | Daily automatic snapshots (instance and disk) | Everything in §2, as of that day | **7 days:** Lightsail keeps the last 7 daily snapshots and deletes older ones itself. Disk snapshots are encrypted |
 | App container memory | A scan's data while it runs | Gone on restart or redeploy |
 | System journal (container logs) | See below | **30 days** (`MaxRetentionSec=30day`) |
-| `/opt/workspaceradar/.env` on the encrypted disk, `chmod 600` | None. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `LR_TOKEN_KEY` (the key that encrypts refresh tokens), and `GA4_MEASUREMENT_ID` and `GA4_API_SECRET` (`sync-analytics.sh`). A copy of all but the database credentials stays in Secrets Manager (`licence-reclamation/app`) | Readable by the instance's admin user only |
+| `/opt/workspaceradar/.env` on the encrypted disk, `chmod 600` | None, apart from the Google customer ids of any complimentary or preview domains. The database credentials; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `LR_TOKEN_KEY` (the key that encrypts refresh tokens), with `LR_TOKEN_KEY_ID` and `LR_RETIRED_TOKEN_KEYS` after a rotation; `GA4_MEASUREMENT_ID` and `GA4_API_SECRET` (`sync-analytics.sh`); `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_COMP_CUSTOMER_IDS`, `BILLING_PREVIEW_CUSTOMER_IDS` (`sync-billing.sh`); `AGENT_LINK_KEY` and the access key `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` of the IAM user `workspaceradar-agent` (`turn-on-agent.sh`); and plain settings such as `APP_IMAGE`, the domain names and the `AGENT_*`, `BILLING_*` and `CONTACT_*` switches. A copy of the secrets, all but the database credentials and any retired keys, stays in Secrets Manager (`licence-reclamation/app`) | Readable by the instance's admin user only |
 | Caddy (TLS) | Passes traffic through; TLS ends here, HTTP redirects to HTTPS | **No access log** (Caddy writes none unless configured). Its error log has IP addresses and request headers filtered out (`Caddyfile`) |
 | Docker and containerd data, and the swap file, all on the encrypted disk (`/opt/workspaceradar/{docker,containerd,swapfile}`) | Container configs and specs hold the resolved secrets (`.env` values). Swap can hold any paged-out memory, customer data included | Moved off the system disk on 2026-10-05. A grep of the system disk for `LR_TOKEN_KEY` found nothing. Docker and containerd refuse to start without the disk |
 
@@ -164,7 +168,7 @@ operator's own address. They carry metric values only. The health check requests
 | `scan_evidence` (raw responses) | **30 days**, or until disconnect, whichever is sooner | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
 | A scan and everything it stored (`seat_licence`, `seat_activity`, `dormancy_verdict`, `savings_line`, `ai_*`, `*hygiene*`, `forwarding_scan`, `mail_forwarding`, `edition_scan`) | **12 months.** Each tenant's two latest COMPLETE scans, its newest scan and any scan in flight are kept however old | `RetentionScheduler.pruneExpiredHistory`, `ScanJobRepository.pruneHistory`, `HISTORY_RETENTION = 365 days` |
 | `seat` (a person's email, org unit, last sign-in) | Until no kept scan refers to them **and** no scan has seen them for 12 months | `SeatRepository.pruneUnreferenced` |
-| Everything else in §2 (except `billing_account` and `stripe_event`, below) | **Until the admin disconnects, or 12 months after an admin last opened the app** | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days` |
+| Everything else in §2 (except `billing_account` and `stripe_event`, below) | **Until the admin disconnects, or 12 months after an admin last opened the app**, unless a paid subscription is running; up to 30 days later if the warning could not be sent (below) | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days`, `ABANDON_NOTICE = 30 days` |
 | `billing_account` | Kept through a disconnect on purpose, so a running subscription is ended and never charged again; **deleted 30 days after the subscription has ended** if the domain is not connected (owner decision 2026-10-10) | `BillingService.tenantDisconnected`; `RetentionScheduler.cancelOrphanedSubscriptions`; `RetentionScheduler.pruneEndedBillingAccounts` |
 | `stripe_event` | **30 days** | `RetentionScheduler.pruneStripeEvents`, `STRIPE_EVENT_RETENTION = 30 days` |
 | `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
@@ -204,8 +208,19 @@ Admin console themselves, because Google didn't confirm it.
 on every `GET /api/v1/session`, which every app load and sign-in makes. After 90 days without
 one, weekly monitoring pauses (`MonitoringScheduler`, `monitoring.idle-pause`) and resumes on
 the next visit. After 12 months the domain is disconnected through the same `DisconnectService`
-the admin's own button uses. There is no warning beforehand, because no contact address is
-collected (Rule 4).
+the admin's own button uses.
+
+**The warning and the exception (since 2026-11-02).** 30 days before that, `scan/AbandonWarning.kt`
+sends one email through SES to the connecting admin, at `oauth_credential.admin_email`, naming the
+domain and the date, and records `tenant.abandon_warned_at` once SES accepted it. A deletion needs
+both the 12 months and 30 days since the warning. Opening the app clears the warning. A failed send
+is retried at each daily sweep; with no warning sent (SES failing, no mail sender, no credential),
+the deletion goes ahead 13 months after the last visit, so retention does not depend on SES. A domain
+with a paid subscription (`billing_account.status` in `EntitlementRules.PAID_STATUSES`, or `canceled`
+with its paid period still running) is neither warned nor deleted, because `last_admin_seen_at` moves
+only when someone opens the app, and an admin who pays and reads the emails need never do that;
+paying also clears an earlier warning, so a payer who stops later is warned afresh. The 90-day pause
+of weekly monitoring has no such exception.
 
 ---
 
@@ -213,8 +228,10 @@ collected (Rule 4).
 
 - **Amazon Web Services, `eu-west-1`: hosting.** The database, the app container, logs and
   secrets (§2.1). This is the one sub-processor that holds everything.
-- **Google.** Only the read calls in §1, made with the tenant's own OAuth token. Google is the
-  data source, not a recipient of anything we store. Separately, Google Analytics receives the
+- **Google.** Only sign-in, the read calls in §1 and, on an admin's approval of that specific change,
+  the three writes in §1, made with the tenant's own OAuth token, and revoking that token on
+  disconnect. Google is the data source. What a write sends Google is limited to the change itself
+  (the user or licence named in the request). Separately, Google Analytics receives the
   anonymous funnel events and, with consent, the start-page measurement below.
 - **Stripe (Managed Payments, merchant of record): billing.** When an admin upgrades, the app sends
   Stripe the Google customer id (`client_reference_id` and metadata) and the primary domain (as the
@@ -255,7 +272,9 @@ collected (Rule 4).
   addresses only if the tenant switched names in email on** (off by default, never in the sample
   briefing). Recipients: an admin who switched a routine on, and once per domain the connecting
   admin, who receives the one sample briefing after their first own scan without switching
-  anything on (it carries an unsubscribe link; spec §3.6). **Used live since 2026-10-31** for the
+  anything on (it carries an unsubscribe link; spec §3.6). Separately, whichever of the agent or the
+  contact form is on, the one warning before the deletion for inactivity (§3) goes to the connecting
+  admin: their address and the domain name, no seat data. **Used live since 2026-10-31** for the
   agent (on in production; the first email, the sample briefing, went to the owner's own domain);
   the contact form is still off. (The change digest, which also used SES, was deleted on
   2026-10-28.)
@@ -313,9 +332,8 @@ collected (Rule 4).
     read data or logs, and it doesn't call Google.
   - Its AWS role (OIDC, `bootstrap.yaml`) can only read and set the instance's firewall, to open
     SSH to the runner for the length of a deploy. It cannot read a secret.
-  - GitHub is therefore a party with potential access to production. Name it in the access
-    section of the DPA (Annex 2) if the operator considers it relevant (no lawyer review is
-    planned: the owner's decision of 2026-10-31).
+  - GitHub is therefore a party with potential access to production. The DPA (Annex 2) and privacy
+    §8 name the automated deployment job and its own key; Annex 3 says why GitHub is not a sub-processor.
 - **Nobody else.** Checked, not assumed:
   - The frontend's runtime dependencies are React plus MUI and Emotion. None of them loads
     anything from a network: the icons are bundled SVG and the fonts are self-hosted. The only
@@ -345,6 +363,5 @@ collected (Rule 4).
 3. **A final snapshot or export has no automatic expiry** (§3). The 7-day promise holds only if
    the operator follows the runbook.
 4. **GitHub can reach production** through the deploy key (§4). The legal pages say only the
-   operator has access and that SSH is open only to the operator's address; a deploy opens it to
-   GitHub's runner for its duration. Whether that needs naming is the operator's call (no lawyer
-   review is planned).
+   operator has access, and name the automated deployment job's SSH access for the length of a
+   deployment (since 2026-11-02); they don't name GitHub, which receives no customer data.

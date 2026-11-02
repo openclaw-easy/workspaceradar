@@ -167,7 +167,7 @@ class RoutineFlowTest : AgentTestBase() {
 
         val email = mail.sent.single()
         assertThat(email.subject).startsWith("Your weekly briefing for routine-number.test: ")
-            .contains("916.90 EUR a month on 60 seats nobody has used in 90 days")
+            .contains("916.90 EUR a month on 60 seats: 55 unused in 90 days, 5 suspended")
         val proposalLines = email.text.lines().filter { "https://app.test/p/" in it }
         assertThat(proposalLines).hasSize(BriefingFactsBuilder.MAX_PROPOSALS)
         // 58 releases and 55 suspensions are open; the email lists the five biggest and says so.

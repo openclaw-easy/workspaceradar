@@ -21,6 +21,15 @@ class InsightPricing(
     private val engine: PricingEngine,
     private val calendar: BusinessCalendar,
 ) {
+    /** One (seat, SKU) pair each, through the same engine, whether or not any scan still lists it. */
+    fun priced(tenant: Tenant, seatSkus: Collection<Pair<UUID, String>>): Map<Pair<UUID, String>, PricedLicence> {
+        if (seatSkus.isEmpty()) return emptyMap()
+        val asOf = calendar.today()
+        val overrides = prices.overrides(tenant.id)
+        val listPrices = prices.listPrices(tenant.currency, tenant.planType, asOf)
+        return seatSkus.distinct().associateWith { (seat, sku) -> engine.price(seat, sku, tenant.currency, overrides, listPrices, asOf) }
+    }
+
     fun licences(tenant: Tenant, jobId: UUID, seatIds: Set<UUID>): Map<UUID, List<PricedLicence>> {
         if (seatIds.isEmpty()) return emptyMap()
         val asOf = calendar.today()

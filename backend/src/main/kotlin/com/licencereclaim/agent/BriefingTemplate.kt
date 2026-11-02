@@ -182,7 +182,7 @@ object BriefingEmail {
                             Realisable.UNKNOWN_PLAN -> ", if you're on the Flexible plan"
                             else -> ""
                         }
-                        " (${MoneyText.grouped(it)} ${f.currency} a month$timing)"
+                        " (${MoneyText.grouped(it)} ${p.currency ?: f.currency} a month$timing)"
                     } ?: ""
                     lines += "• $label${p.description}$figure" to links.proposal(p.id)
                 }

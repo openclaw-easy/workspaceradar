@@ -26,6 +26,8 @@ data class BriefingProposal(
     val realisable: Realisable,
     val daysInactive: Int?,
     val description: String,
+    /** The figure's own currency: a row kept across a currency change is never labelled in the new one. Null only in a message queued before this field, or with no figure. */
+    val currency: Currency? = null,
 )
 
 data class BriefingChanges(
@@ -154,7 +156,7 @@ object BriefingFactsBuilder {
             .map { p ->
                 val days = (i.openFindings.firstOrNull { it.id in p.findingIds }?.details?.get("daysInactive") as? Number)?.toInt()
                 val sku = p.skuId?.let { i.skuNames[it] }
-                BriefingProposal(p.id, p.kind, sku, p.monthlyMinor, p.realisable, days, describe(p.kind, sku, days))
+                BriefingProposal(p.id, p.kind, sku, p.monthlyMinor, p.realisable, days, describe(p.kind, sku, days), p.currency)
             }
         return BriefingFacts(
             primaryDomain = i.primaryDomain,

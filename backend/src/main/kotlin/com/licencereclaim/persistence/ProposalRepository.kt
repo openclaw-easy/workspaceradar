@@ -235,6 +235,23 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                  and not exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id)""",
         ).param(Timestamp.from(cutoff)).update()
 
+    /** Every PROPOSED release, whatever its expiry or snooze: what [com.licencereclaim.agent.OpenProposalFigures] keeps true. */
+    fun openReleases(tenantId: UUID): List<Proposal> =
+        jdbc.sql("$SELECT where tenant_id = ? and state = 'PROPOSED' and kind = 'RELEASE_LICENCE' and subject_id is not null and sku_id is not null order by created_at, id")
+            .param(tenantId).query { rs, _ -> map(rs) }.list()
+
+    /** Rewrites what a PROPOSED row says of its money. Never a decided one: an approval keeps what was approved. */
+    fun rewriteOpenFigure(
+        tenantId: UUID, id: UUID, monthlyMinor: Long?, currency: Currency?, provenance: PriceProvenance?, realisable: Realisable, explanation: String,
+    ): Boolean =
+        jdbc.sql("update agent_proposal set monthly_minor = ?, currency = ?, provenance = ?, realisable = ?, explanation = ? where tenant_id = ? and id = ? and state = 'PROPOSED'")
+            .params(monthlyMinor, currency?.name, provenance?.name, realisable.name, explanation, tenantId, id).update() > 0
+
+    /** Withdraws one PROPOSED row: skipped, not declined, so a later scan may propose it again. */
+    fun skipOpen(tenantId: UUID, id: UUID, now: Instant): Boolean =
+        jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ? where tenant_id = ? and id = ? and state = 'PROPOSED'")
+            .params(Timestamp.from(now), tenantId, id).update() > 0
+
     /** Records or clears why an APPROVED proposal is waiting; false when it is not this tenant's APPROVED row. */
     fun setHold(tenantId: UUID, id: UUID, reason: HoldReason?): Boolean =
         jdbc.sql("update agent_proposal set hold_reason = ? where tenant_id = ? and id = ? and state = 'APPROVED'")

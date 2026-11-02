@@ -60,6 +60,8 @@ class SavingsRecomputeService(
     private val aiSeats: AiSeatRepository,
     private val tenants: TenantRepository,
     private val calendar: BusinessCalendar,
+    /** What repeats these figures elsewhere: the agent's open proposals. */
+    private val figuresChanged: List<FiguresChangedListener> = emptyList(),
 ) {
 
     /**
@@ -85,6 +87,7 @@ class SavingsRecomputeService(
         if (price.currency != tenant.currency) throw PriceCurrencyMismatchException(price.currency, tenant.currency)
         prices.upsertOverride(tenant.id, skuId, price, declaredBy)
         recomputeCurrent(tenant, calendar.today())
+        tell(tenant.id)
     }
 
     /**
@@ -97,6 +100,7 @@ class SavingsRecomputeService(
         val tenant = lockedTenant(tenantId)
         prices.deleteOverride(tenant.id, skuId)
         recomputeCurrent(tenant, calendar.today())
+        tell(tenant.id)
     }
 
     /**
@@ -123,6 +127,7 @@ class SavingsRecomputeService(
         tenants.updateCurrency(tenant.id, currency)
         prices.deleteOverridesNotIn(tenant.id, currency)
         repriceAll(tenant.copy(currency = currency), calendar.today())
+        tell(tenant.id)
         return null
     }
 
@@ -142,8 +147,9 @@ class SavingsRecomputeService(
     fun changePlan(tenantId: UUID, planType: PlanType, renewalDate: LocalDate?) {
         val tenant = lockedTenant(tenantId)
         tenants.updatePlan(tenant.id, planType, renewalDate)
-        if (planType == tenant.planType) return
-        repriceAll(tenant.copy(planType = planType), calendar.today())
+        // A new date alone reprices nothing, but an open proposal's sentence names it.
+        if (planType != tenant.planType) repriceAll(tenant.copy(planType = planType), calendar.today())
+        tell(tenant.id)
     }
 
     /**
@@ -155,7 +161,10 @@ class SavingsRecomputeService(
     @Transactional
     fun repriceAllKept(tenantId: UUID) {
         repriceAll(lockedTenant(tenantId), calendar.today())
+        tell(tenantId)
     }
+
+    private fun tell(tenantId: UUID) = figuresChanged.forEach { it.figuresChanged(tenantId) }
 
     private fun repriceAll(tenant: Tenant, asOf: LocalDate) {
         jobs.repriceableIds(tenant.id).forEach { recompute(tenant, it, asOf) }

@@ -36,6 +36,7 @@ class AgentScanHook(
     private val contexts: ProposalContexts,
     private val calendar: BusinessCalendar,
     private val runner: ActionRunner,
+    private val figures: OpenProposalFigures,
     /** Routines hook in here (Task 10) without this class knowing them. */
     private val listeners: List<Listener> = emptyList(),
 ) : ScanFinishedListener {
@@ -61,7 +62,9 @@ class AgentScanHook(
         val today = calendar.today()
 
         val result = jobs.inTenantLock(tenantId) {
-            val inputs = loader.load(tenant, job)
+            // Read under the lock: a plan or currency change that landed since must not be overwritten by what this scan read first.
+            val locked = tenants.find(tenantId) ?: tenant
+            val inputs = loader.load(locked, job)
             val candidates = FindingProducers.produce(inputs)
             // A seat judged DEGRADED this scan cannot resolve its own findings: the scan could not see enough.
             val degradedSeats = inputs.verdicts.filter { it.confidence == Confidence.DEGRADED }.map { it.seatId }.toSet()
@@ -81,13 +84,15 @@ class AgentScanHook(
             proposals.skipReleasesOfLicencesGone(tenantId, job.id, now)
             job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
             val ctx = contexts.build(
-                tenant, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
+                locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
                 now = now, today = today,
             )
             // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.
             proposals.skipProposedOnSeats(tenantId, ctx.adminSeats + setOfNotNull(ctx.connectedAdminSeat) + ctx.activeSeats + ctx.degradedSeats, now)
+            // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
+            figures.refresh(tenantId)
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             AfterScanResult(rec.created, rec.resolved, proposed)
         }

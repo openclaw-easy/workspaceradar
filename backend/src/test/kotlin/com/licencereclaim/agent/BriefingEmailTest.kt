@@ -133,6 +133,13 @@ class BriefingEmailTest {
     }
 
     @Test
+    fun `a figure carries its own currency, whatever the tenant's is now`() {
+        val p = BriefingFixtures.proposal().copy(currency = com.licencereclaim.money.Currency.EUR)
+        val usd = BriefingFixtures.priced(currency = com.licencereclaim.money.Currency.USD).copy(proposals = listOf(p), openProposalCount = 1)
+        assertThat(render(usd).text).contains("(13.80 EUR a month, at renewal)").doesNotContain("13.80 USD")
+    }
+
+    @Test
     fun `a label is escaped in the html`() {
         val f = BriefingFixtures.proposeOnly()
         val mail = render(f, mapOf(f.proposals.first().id to "<b>Seat</b>"))

@@ -41,8 +41,17 @@ class StripeSdkGatewayTest {
     private fun priceJson(id: String, key: String, amount: Long, interval: String) =
         """{"id":"$id","object":"price","active":true,"currency":"eur","lookup_key":"$key","unit_amount":$amount,"type":"recurring","recurring":{"interval":"$interval","interval_count":1},"tax_behavior":"inclusive"}"""
 
-    private fun subscriptionJson(status: String = "active", cancel: Boolean = false, cancelAt: Long? = null) =
+    private fun subscriptionJson(
+        status: String = "active",
+        cancel: Boolean = false,
+        cancelAt: Long? = null,
+        endedAt: Long? = null,
+        canceledAt: Long? = null,
+        reason: String? = null,
+    ) =
         """{"id":"sub_1","object":"subscription","customer":"cus_1","status":"$status","cancel_at_period_end":$cancel,"cancel_at":$cancelAt,
+            "canceled_at":$canceledAt,"ended_at":$endedAt,
+            "cancellation_details":{"comment":null,"feedback":null,"reason":${reason?.let { "\"$it\"" }}},
             "metadata":{"google_customer_id":"C0abc"},
             "items":{"object":"list","has_more":false,"url":"/v1/subscription_items?subscription=sub_1",
               "data":[{"id":"si_1","object":"subscription_item","current_period_end":1794182400,
@@ -128,6 +137,43 @@ class StripeSdkGatewayTest {
         server.enqueue(json(subscriptionJson(cancel = false, cancelAt = 1794182400 + 30 * 86_400)))
 
         assertThat(gateway.subscription("sub_1")!!.cancelAtPeriodEnd).isFalse()
+    }
+
+    /**
+     * A failed renewal: Stripe had already moved current_period_end a whole period on, and nothing
+     * was paid for it. Keeping that date would be up to a free year (review, 2026-11-02).
+     */
+    @Test
+    fun `a subscription Stripe ended over a failed or disputed payment ended when Stripe says, not at the unpaid period's end`() {
+        val endedAt = 1794182400L - 300 * 86_400
+        for (reason in listOf("payment_failed", "payment_disputed")) {
+            server.enqueue(json(subscriptionJson("canceled", endedAt = endedAt, canceledAt = endedAt, reason = reason)))
+            assertThat(gateway.subscription("sub_1").currentPeriodEnd).describedAs(reason).isEqualTo(Instant.ofEpochSecond(endedAt))
+        }
+    }
+
+    @Test
+    fun `a subscription cancelled on request keeps the period end Stripe holds`() {
+        val endedAt = 1794182400L - 10 * 86_400
+        server.enqueue(json(subscriptionJson("canceled", endedAt = endedAt, canceledAt = endedAt, reason = "cancellation_requested")))
+        assertThat(gateway.subscription("sub_1").currentPeriodEnd).isEqualTo(Instant.parse("2026-11-09T00:00:00Z"))
+    }
+
+    @Test
+    fun `cancelling now is a DELETE of the subscription, with no prorating or final invoice asked for`() {
+        server.enqueue(json(subscriptionJson("canceled", endedAt = 1794182300, canceledAt = 1794182300, reason = "cancellation_requested")))
+        gateway.cancelNow("sub_1")
+        val request = server.takeRequest()
+        assertThat(request.method).isEqualTo("DELETE")
+        assertThat(request.path).isEqualTo("/v1/subscriptions/sub_1")
+        assertThat(request.body.readUtf8()).isEmpty()
+    }
+
+    @Test
+    fun `live subscriptions are asked for at Stripe's page maximum, so a customer's tenth is not missed`() {
+        server.enqueue(json("""{"object":"list","url":"/v1/subscriptions","has_more":false,"data":[]}"""))
+        gateway.liveSubscriptions("cus_1")
+        assertThat(decoded(server.takeRequest().path!!)).contains("limit=100")
     }
 
     @Test

@@ -94,7 +94,7 @@ class StripeSdkGateway(
 
     override fun liveSubscriptions(customerId: String): List<StripeSubscription> =
         client.v1().subscriptions().list(
-            SubscriptionListParams.builder().setCustomer(customerId).setStatus(SubscriptionListParams.Status.ALL).build(),
+            SubscriptionListParams.builder().setCustomer(customerId).setStatus(SubscriptionListParams.Status.ALL).setLimit(100L).build(),
         ).data.filter { it.status in EntitlementRules.LIVE_STATUSES }.map { it.toStripeSubscription() }
 
     /** Line items are not on a listed session unless expanded; the price inside carries the lookup key. */
@@ -116,6 +116,10 @@ class StripeSdkGateway(
 
     override fun cancelAtPeriodEnd(subscriptionId: String) {
         client.v1().subscriptions().update(subscriptionId, SubscriptionUpdateParams.builder().setCancelAtPeriodEnd(true).build())
+    }
+
+    override fun cancelNow(subscriptionId: String) {
+        client.v1().subscriptions().cancel(subscriptionId)
     }
 
     override fun switchPrice(subscriptionItemId: String, priceId: String) {
@@ -144,8 +148,16 @@ private fun Price.toStripePrice() = StripePrice(
     taxBehavior = taxBehavior,
 )
 
+/**
+ * Stripe's reasons for ending a subscription over money. A failed renewal already moved the item's
+ * current_period_end a whole period on, and nothing was paid for that period.
+ * https://docs.stripe.com/api/subscriptions/object?query=cancellation_details
+ */
+private val UNPAID_END_REASONS = setOf("payment_failed", "payment_disputed")
+
 private fun Subscription.toStripeSubscription(): StripeSubscription {
     val item = items?.data?.singleOrNull()
+    val endedUnpaid = status == "canceled" && cancellationDetails?.reason in UNPAID_END_REASONS
     return StripeSubscription(
         id = id,
         customerId = customer,
@@ -153,7 +165,7 @@ private fun Subscription.toStripeSubscription(): StripeSubscription {
         itemId = item?.id,
         priceId = item?.price?.id,
         priceLookupKey = item?.price?.lookupKey,
-        currentPeriodEnd = item?.currentPeriodEnd?.let(Instant::ofEpochSecond),
+        currentPeriodEnd = ((if (endedUnpaid) endedAt ?: canceledAt else null) ?: item?.currentPeriodEnd)?.let(Instant::ofEpochSecond),
         // Stripe's customer portal ends a subscription by setting cancel_at to the period end and leaves
         // cancel_at_period_end false (live, 2026-11-02). A later cancel_at still bills once more: not ending.
         cancelAtPeriodEnd = cancelAtPeriodEnd == true ||

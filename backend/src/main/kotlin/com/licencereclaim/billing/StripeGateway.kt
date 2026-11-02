@@ -23,6 +23,9 @@ interface StripeGateway {
     fun expireCheckoutSession(sessionId: String)
     fun cancelAtPeriodEnd(subscriptionId: String)
 
+    /** `DELETE /v1/subscriptions/{id}`: ends it now, and Stripe stops collecting its open invoices. */
+    fun cancelNow(subscriptionId: String)
+
     /** Switches the item's price with `proration_behavior=none` (spec §3). */
     fun switchPrice(subscriptionItemId: String, priceId: String)
 
@@ -49,6 +52,7 @@ private object UnconfiguredStripeGateway : StripeGateway {
     override fun openCheckoutSession(customerId: String): StripeCheckoutSession? = no()
     override fun expireCheckoutSession(sessionId: String): Unit = no()
     override fun cancelAtPeriodEnd(subscriptionId: String): Unit = no()
+    override fun cancelNow(subscriptionId: String): Unit = no()
     override fun switchPrice(subscriptionItemId: String, priceId: String): Unit = no()
     override fun portalSession(stripeCustomerId: String, returnUrl: String): String = no()
 }

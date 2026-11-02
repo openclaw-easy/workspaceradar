@@ -44,6 +44,7 @@ ask() { # prompt, pattern, variable name
   exit 1
 }
 
+key="" hook="" # set by ask(), through printf -v
 ask 'Paste the Stripe key (rk_live_...), then Enter.' '^rk_live_[A-Za-z0-9]{10,}$' key
 echo "Key received." >&2
 ask 'Paste the webhook signing secret (whsec_...), then Enter.' '^whsec_[A-Za-z0-9]{10,}$' hook

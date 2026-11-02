@@ -11,6 +11,8 @@ import { figureText, realisableOn } from "../lib/agent";
 
 export interface ApproveAllDialogProps {
   releases: ProposalDto[];
+  /** More are open than one approval takes: the dialog says these, not "all". */
+  more?: boolean;
   /** The domain's billing currency: the total counts the lines priced in it. */
   currency: Currency;
   /** The plan declared now: every figure and the total say when it lets the admin have them (CLAUDE.md §6 risk 1). */
@@ -25,7 +27,7 @@ const FRESH_CHECK =
 
 const releasesOf = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;
 
-export default function ApproveAllDialog({ releases, currency, planType, busy, onConfirm, onCancel }: ApproveAllDialogProps) {
+export default function ApproveAllDialog({ releases, more = false, currency, planType, busy, onConfirm, onCancel }: ApproveAllDialogProps) {
   const titleId = useId();
   const contentId = useId();
   const n = releases.length;
@@ -40,7 +42,7 @@ export default function ApproveAllDialog({ releases, currency, planType, busy, o
 
   return (
     <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} aria-describedby={contentId} fullWidth maxWidth="sm">
-      <DialogTitle id={titleId}>{n === 1 ? "Approve 1 release?" : `Approve all ${releasesOf(n)}?`}</DialogTitle>
+      <DialogTitle id={titleId}>{n === 1 ? "Approve 1 release?" : more ? `Approve these ${releasesOf(n)}?` : `Approve all ${releasesOf(n)}?`}</DialogTitle>
       <DialogContent id={contentId}>
         <Typography component="ul" sx={{ pl: 2.5, m: 0, "& li + li": { mt: 1 } }}>
           {releases.map((p) => (
@@ -55,6 +57,11 @@ export default function ApproveAllDialog({ releases, currency, planType, busy, o
             </li>
           ))}
         </Typography>
+        {more && (
+          <Typography component="p" sx={{ mt: 2 }}>
+            More are open than fit in one approval. Approve these, then come back for the rest.
+          </Typography>
+        )}
         {priced.length > 0 && (
           <Typography component="p" sx={{ mt: 2, fontWeight: 500 }}>
             Together: {total}, for the {releasesOf(priced.length)} priced in {currency}.

@@ -83,6 +83,11 @@ describe("ApproveAllDialog", () => {
     expect(screen.getByRole("button", { name: "Release 3 licences" })).toBeDisabled();
   });
 
+  it("is described by what it lists and says", () => {
+    renderDialog();
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/alex@example.com/);
+  });
+
   it("reads right for a single release", () => {
     renderDialog({ releases: [releases[0]] });
     expect(screen.getByRole("dialog", { name: "Approve 1 release?" })).toBeVisible();

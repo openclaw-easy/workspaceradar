@@ -512,6 +512,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             .groupBy({ it.first }, { it.second })
             .mapValues { it.value.toSet() }
 
+    /** Whether [jobId] holds the whole usage window, the condition [neverUsedSeatSkus] claims "never used" on. */
+    fun usageEvidenceComplete(tenantId: UUID, jobId: UUID): Boolean =
+        jdbc.sql("select $EVIDENCE_COMPLETE from scan_job j where j.tenant_id = ? and j.id = ?").params(tenantId, jobId)
+            .query { rs, _ -> rs.getBoolean(1) }.optional().orElse(false)
+
     fun latestJobIdForSeat(tenantId: UUID, seatId: UUID): UUID? =
         jdbc.sql(
             """select dv.scan_job_id

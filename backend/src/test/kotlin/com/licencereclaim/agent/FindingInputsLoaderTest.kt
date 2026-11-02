@@ -52,4 +52,10 @@ class FindingInputsLoaderTest {
         // No AI holders: nothing to ask about, so a read with no activity call still sees the kind.
         assertThat(kinds(ai = aiRead.copy(activityFetched = null))).isEmpty()
     }
+
+    @Test
+    fun `incomplete usage evidence keeps the never-used findings, and only those`() {
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, aiRead, edition(10 * gb, false), usageEvidenceComplete = false))
+            .containsExactly(FindingKind.NEVER_USED_LICENCE)
+    }
 }

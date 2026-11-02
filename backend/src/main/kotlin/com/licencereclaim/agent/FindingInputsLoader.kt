@@ -87,7 +87,9 @@ class FindingInputsLoader(
         val previousVerdicts = previous?.let { results.verdicts(tenant.id, it.id) }
         val currentSeatIds = verdicts.map { it.seatId }.toSet()
         val previousSeatIds = previousVerdicts?.map { it.seatId }?.toSet()
-        val departed = previousSeatIds.orEmpty() - currentSeatIds
+        // An archived user keeps its Directory entry and gets no verdict: not seen in the verdicts is not gone (ruling 59).
+        val archivedSeatIds = seats.archivedIds(tenant.id)
+        val departed = previousSeatIds.orEmpty() - currentSeatIds - archivedSeatIds
         val released = if (previous == null || departed.isEmpty()) emptyMap() else {
             results.savingsLines(tenant.id, previous.id).filter { it.seatId in departed }.groupBy { it.seatId }.mapValues { (_, ls) ->
                 val priced = ls.filter { it.monthlyAmount != null }
@@ -120,7 +122,9 @@ class FindingInputsLoader(
             releasedLicenceValueBySeat = released,
             previousAdminSeatIds = previousAdminSeatIds,
             previousForwardingSeatIds = previousForwardingSeatIds,
-            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second),
+            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id)),
+            archivedSeatIds = archivedSeatIds,
+            seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
         )
     }
 
@@ -128,13 +132,17 @@ class FindingInputsLoader(
         /**
          * The kinds this scan could not see (spec §2.1: not seen is not gone). The edition is
          * unseen when the scan recorded no assessment or could not judge it (storage or Vault
-         * unknown: `NOT_JUDGED`); a judged FITS_CURRENT or NOT_APPLICABLE does resolve.
+         * unknown: `NOT_JUDGED`); a judged FITS_CURRENT or NOT_APPLICABLE does resolve. "Never used"
+         * is claimed only on complete usage evidence, so a scan without it finds none and can resolve none.
          */
-        fun unavailableKinds(hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?): Set<FindingKind> = buildSet {
+        fun unavailableKinds(
+            hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?, usageEvidenceComplete: Boolean = true,
+        ): Set<FindingKind> = buildSet {
             if (!hygieneFetched) addAll(FindingKind.HYGIENE_KINDS)
             if (!forwardingFetched) add(FindingKind.MAIL_FORWARDED_OUTSIDE)
             if (aiScan == null || !aiScan.assignmentsFetched || aiScan.activityFetched == false) add(FindingKind.UNUSED_AI_ADDON)
             if (edition == null || edition.state == EditionFitState.NOT_JUDGED) add(FindingKind.EDITION_OVERSIZED)
+            if (!usageEvidenceComplete) add(FindingKind.NEVER_USED_LICENCE)
         }
     }
 

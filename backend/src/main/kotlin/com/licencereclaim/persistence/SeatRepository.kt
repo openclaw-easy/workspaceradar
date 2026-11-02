@@ -66,6 +66,16 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
             .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }
             .list().toMap()
 
+    /** Seats the Directory last listed as archived. */
+    fun archivedIds(tenantId: UUID): Set<UUID> =
+        jdbc.sql("select id from seat where tenant_id = ? and archived").param(tenantId)
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) }.list().toSet()
+
+    /** Seats first seen before [instant]. */
+    fun firstSeenBefore(tenantId: UUID, instant: Instant): Set<UUID> =
+        jdbc.sql("select id from seat where tenant_id = ? and first_seen_at < ?").params(tenantId, Timestamp.from(instant))
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) }.list().toSet()
+
     /** Seats the Directory last said hold an admin role (`isAdmin` or `isDelegatedAdmin`). A Directory fact: no scan stage can lose it. */
     fun adminSeatIds(tenantId: UUID): Set<UUID> =
         jdbc.sql("select id from seat where tenant_id = ? and is_admin").param(tenantId).query(UUID::class.java).list().toSet()

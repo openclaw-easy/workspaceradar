@@ -64,6 +64,10 @@ data class FindingInputs(
      * their open findings stay open ([AgentScanHook]), since "not seen" is not "gone".
      */
     val unavailableKinds: Set<FindingKind>,
+    /** Seats the Directory lists as archived: still there, with no verdict, so neither gone nor, when they come back, new. */
+    val archivedSeatIds: Set<UUID> = emptySet(),
+    /** Seats first seen before the previous finished scan started: one with no verdict in it was there and not judged (archived), so it is not new now. */
+    val seenBeforePreviousScan: Set<UUID> = emptySet(),
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -115,10 +119,10 @@ object FindingProducers {
             }
         }
         i.previousSeatIds?.let { previous ->
-            for (seat in (i.currentSeatIds - previous).sorted()) {
+            for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
             }
-            for (seat in (previous - i.currentSeatIds).sorted()) {
+            for (seat in (previous - i.currentSeatIds - i.archivedSeatIds).sorted()) {
                 val cost = i.releasedLicenceValueBySeat[seat]
                 add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, cost?.monthlyMinor, cost?.monthlyMinor?.let { i.currency }, cost?.provenance, Confidence.HIGH))
             }

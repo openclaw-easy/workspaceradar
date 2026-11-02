@@ -207,4 +207,18 @@ class FindingProducersTest {
         assertThat(found.single { it.kind == FindingKind.NEVER_USED_LICENCE }.skuId).isEqualTo("sku1")
         assertThat(found.single { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }.details["destinationDomain"]).isEqualTo("gmail.com")
     }
+
+    @Test
+    fun `an archived seat is not reported gone, nor a seat known before the last scan reported new`() {
+        val gone = java.util.UUID.randomUUID()
+        val archived = java.util.UUID.randomUUID()
+        val back = java.util.UUID.randomUUID()
+        val fresh = java.util.UUID.randomUUID()
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(back, DormancyState.ACTIVE), verdict(fresh, DormancyState.ACTIVE)), previousSeatIds = setOf(gone, archived))
+                .copy(archivedSeatIds = setOf(archived), seenBeforePreviousScan = setOf(gone, archived, back)),
+        )
+        assertThat(found.filter { it.kind == FindingKind.USER_GONE }.map { it.subjectId }).containsExactly(gone)
+        assertThat(found.filter { it.kind == FindingKind.NEW_USER }.map { it.subjectId }).containsExactly(fresh)
+    }
 }

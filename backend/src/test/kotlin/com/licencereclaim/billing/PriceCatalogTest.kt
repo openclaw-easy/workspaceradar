@@ -1,8 +1,15 @@
 package com.licencereclaim.billing
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.stripe.exception.AuthenticationException
+import com.stripe.exception.PermissionException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.time.Duration
 
@@ -67,6 +74,50 @@ class PriceCatalogTest {
         catalog.clock = Clock.offset(Clock.systemUTC(), PriceCatalog.RETRY_AFTER.plusSeconds(1))
         assertThat(catalog.price("wr_small_month").id).isEqualTo("price_small_month")
         assertThat(catalog.all).hasSize(4)
+    }
+
+    /** Delegates to the fake, but its price lookup fails as told. */
+    private class RefusingGateway(private val failure: Exception) : StripeGateway by FakeStripeGateway() {
+        override fun prices(lookupKeys: List<String>): List<StripePrice> = throw failure
+    }
+
+    private fun logsOf(block: () -> Unit): List<ILoggingEvent> {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(PriceCatalog::class.java) as Logger
+        logger.addAppender(appender)
+        try { block() } finally { logger.detachAppender(appender) }
+        return appender.list.toList()
+    }
+
+    /** It is not "could not reach Stripe": nobody can check out until the key is fixed, so it is logged as an error. */
+    @Test
+    fun `a key Stripe refuses doesn't stop the app, and is logged at ERROR with Stripe's status`() {
+        val refused = AuthenticationException("Invalid API Key provided", "req_1", "api_key_invalid", 401)
+        lateinit var catalog: PriceCatalog
+
+        val logged = logsOf { catalog = PriceCatalog(props(), RefusingGateway(refused)) }
+
+        val error = logged.single { it.level == Level.ERROR }.formattedMessage
+        assertThat(error).contains("401")
+        assertThat(error).doesNotContain("could not reach")
+        assertThat(catalog.all).isEmpty()
+    }
+
+    @Test
+    fun `a restricted key missing the permission is logged the same way, with its 403`() {
+        val forbidden = PermissionException("The provided key does not have the required permissions", "req_2", "permission_denied", 403)
+
+        val logged = logsOf { PriceCatalog(props(), RefusingGateway(forbidden)) }
+
+        assertThat(logged.single { it.level == Level.ERROR }.formattedMessage).contains("403")
+    }
+
+    @Test
+    fun `no answer at all stays a warning that Stripe could not be reached`() {
+        val logged = logsOf { PriceCatalog(props(), RefusingGateway(IllegalStateException("connection reset"))) }
+
+        assertThat(logged.filter { it.level == Level.ERROR }).isEmpty()
+        assertThat(logged.single { it.level == Level.WARN }.formattedMessage).contains("could not reach Stripe")
     }
 
     @Test

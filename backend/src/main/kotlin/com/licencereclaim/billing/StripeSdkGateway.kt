@@ -154,7 +154,10 @@ private fun Subscription.toStripeSubscription(): StripeSubscription {
         priceId = item?.price?.id,
         priceLookupKey = item?.price?.lookupKey,
         currentPeriodEnd = item?.currentPeriodEnd?.let(Instant::ofEpochSecond),
-        cancelAtPeriodEnd = cancelAtPeriodEnd == true,
+        // Stripe's customer portal ends a subscription by setting cancel_at to the period end and leaves
+        // cancel_at_period_end false (live, 2026-11-02). A later cancel_at still bills once more: not ending.
+        cancelAtPeriodEnd = cancelAtPeriodEnd == true ||
+            cancelAt?.let { at -> item?.currentPeriodEnd?.let { end -> at <= end } } == true,
         googleCustomerId = metadata?.get(StripeGateway.METADATA_KEY),
     )
 }

@@ -41,8 +41,8 @@ class StripeSdkGatewayTest {
     private fun priceJson(id: String, key: String, amount: Long, interval: String) =
         """{"id":"$id","object":"price","active":true,"currency":"eur","lookup_key":"$key","unit_amount":$amount,"type":"recurring","recurring":{"interval":"$interval","interval_count":1},"tax_behavior":"inclusive"}"""
 
-    private fun subscriptionJson(status: String = "active", cancel: Boolean = false) =
-        """{"id":"sub_1","object":"subscription","customer":"cus_1","status":"$status","cancel_at_period_end":$cancel,
+    private fun subscriptionJson(status: String = "active", cancel: Boolean = false, cancelAt: Long? = null) =
+        """{"id":"sub_1","object":"subscription","customer":"cus_1","status":"$status","cancel_at_period_end":$cancel,"cancel_at":$cancelAt,
             "metadata":{"google_customer_id":"C0abc"},
             "items":{"object":"list","has_more":false,"url":"/v1/subscription_items?subscription=sub_1",
               "data":[{"id":"si_1","object":"subscription_item","current_period_end":1794182400,
@@ -113,6 +113,21 @@ class StripeSdkGatewayTest {
             StripeSubscription("sub_1", "cus_1", "active", "si_1", "price_sm", "wr_small_month", Instant.parse("2026-11-09T00:00:00Z"), false, "C0abc"),
         )
         assertThat(server.takeRequest().path).isEqualTo("/v1/subscriptions/sub_1")
+    }
+
+    /** Seen live on 2026-11-02: Stripe's customer portal sets cancel_at and leaves cancel_at_period_end false. */
+    @Test
+    fun `a subscription the customer portal set to end with its period reads as ending`() {
+        server.enqueue(json(subscriptionJson(cancel = false, cancelAt = 1794182400)))
+
+        assertThat(gateway.subscription("sub_1")!!.cancelAtPeriodEnd).isTrue()
+    }
+
+    @Test
+    fun `a subscription set to end after this period still bills once more, so it does not read as ending`() {
+        server.enqueue(json(subscriptionJson(cancel = false, cancelAt = 1794182400 + 30 * 86_400)))
+
+        assertThat(gateway.subscription("sub_1")!!.cancelAtPeriodEnd).isFalse()
     }
 
     @Test

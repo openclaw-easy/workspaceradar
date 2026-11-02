@@ -67,6 +67,38 @@ describe("AgentPanel", () => {
     expect(calls("/api/v1/agent/home")[0][0]).toBe("/api/v1/agent/home?jobId=job-1");
   });
 
+  // A partial scan judged fewer seats, and a briefing with parts leads with something else: Home must say so too.
+  const NOTE = "I could not judge 3 seats on this scan, so what I say here may change after the next one.";
+
+  it("says what a partial scan could not judge, under a lead that does not", async () => {
+    serve(homeDto({ coverageNote: NOTE }));
+    renderPanel();
+    expect(await screen.findByText(NOTE)).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2, name: "Four seats are idle" })).toBeVisible();
+  });
+
+  it("says it once when the lead is already that sentence", async () => {
+    const lead = { headline: "I could not judge 3 seats on this scan", text: NOTE, writtenBy: "TEMPLATE" as const };
+    serve(homeDto({ coverageNote: NOTE, lead }));
+    renderPanel();
+    expect(await screen.findAllByText(NOTE)).toHaveLength(1);
+  });
+
+  it("says it once when the lead contains that sentence among others", async () => {
+    const text = `Four seats are idle. ${NOTE}`;
+    serve(homeDto({ coverageNote: NOTE, lead: { headline: "Idle seats", text, writtenBy: "AI" } }));
+    renderPanel();
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it("adds nothing when the scan judged every seat", async () => {
+    serve(homeDto({ coverageNote: null }));
+    renderPanel();
+    await screen.findByRole("heading", { level: 2, name: "Four seats are idle" });
+    expect(screen.queryByText(/could not judge|incomplete evidence/)).toBeNull();
+  });
+
   it("shows the lead from the DTO, and figures from DTO fields, never from the text", async () => {
     serve(
       homeDto({
@@ -534,6 +566,7 @@ describe("AgentPanel", () => {
 
       serve(withReleases(), (url) => {
         if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        if (url !== "/api/v1/agent/proposals/approve-all") return new Response(null, { status: 404 });
         return jsonResponse(200, { approved: [], refused: [{ id: "a", reason: "ACTIONS_UNAVAILABLE" }, { id: "b", reason: "ACTIONS_UNAVAILABLE" }], grantUrl: null });
       });
       await userEvent.click(screen.getByRole("button", { name: "Approve all releases" }));
@@ -710,6 +743,7 @@ describe("AgentPanel", () => {
 
       serve(withReleases(), (url) => {
         if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, open);
+        if (url !== "/api/v1/agent/proposals/approve-all") return new Response(null, { status: 404 });
         return jsonResponse(200, { approved: [], refused: [{ id: "a", reason: "EXPIRED" }, { id: "b", reason: "NEW_REASON" }], grantUrl: null });
       });
       await userEvent.click(screen.getByRole("button", { name: "Approve all releases" }));
@@ -1055,8 +1089,8 @@ describe("AgentPanel", () => {
     });
 
     it("shows the next run of a briefing already on, and switches it off", async () => {
-      serve(homeDto({ routines: [routineDto({ enabled: true, recipient: "admin@example.com", nextRunAt: "2026-11-02T07:00:00Z" })] }), () =>
-        jsonResponse(200, routineDto({ enabled: false })),
+      serve(homeDto({ routines: [routineDto({ enabled: true, recipient: "admin@example.com", nextRunAt: "2026-11-02T07:00:00Z" })] }), (_url, init) =>
+        init?.method ? jsonResponse(200, routineDto({ enabled: false })) : new Response(null, { status: 404 }),
       );
       renderPanel();
       // 07:00 UTC is 08:00 in Berlin, the tenant's zone, whatever zone the browser is in.

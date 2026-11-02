@@ -104,6 +104,7 @@ export function homeDto(over: Partial<HomeDto> = {}): HomeDto {
       renewalDate: null,
       thresholdDays: 90,
     },
+    coverageNote: null,
     proposals: [proposalDto()],
     proposalCount: 1,
     releaseCount: 1,

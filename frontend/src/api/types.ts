@@ -923,6 +923,8 @@ export interface HomeDto {
   /** Null when there is no finished scan, or it has no savings figure to speak from. */
   lead: LeadDto | null;
   number: NumberDto | null;
+  /** How much of the domain this scan could not judge, in code's words; null when it judged every seat. */
+  coverageNote: string | null;
   /** The top proposals, as the email lists them; `/proposals` pages the rest. */
   proposals: ProposalDto[];
   /** Every open proposal, not only the ones in `proposals`. */

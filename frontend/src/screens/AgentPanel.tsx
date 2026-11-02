@@ -219,7 +219,9 @@ function Lead({ home }: { home: HomeDto }) {
   // Seats the figure leaves out because no price is known for their licence: said, never hidden.
   const unpriced = n && n.unpricedCount > 0 ? ` (${n.unpricedCount} unpriced)` : "";
   const chip = [seats, figure].filter(Boolean).join(" · ") + (seats ? unpriced : "");
-  if (!home.lead && !chip && !home.scanOn && !home.stale) return null;
+  // A partial scan judged fewer seats. With nothing else to say the lead is this sentence already; never twice.
+  const coverageNote = home.coverageNote && !home.lead?.text.includes(home.coverageNote) ? home.coverageNote : null;
+  if (!home.lead && !chip && !home.scanOn && !home.stale && !coverageNote) return null;
 
   return (
     <Card
@@ -247,6 +249,11 @@ function Lead({ home }: { home: HomeDto }) {
           </Typography>
         )}
       </Stack>
+      {coverageNote && (
+        <Typography component="p" variant="body2" sx={{ mt: 1, maxWidth: "75ch" }}>
+          {coverageNote}
+        </Typography>
+      )}
       {home.lead?.writtenBy === "AI" && (
         <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.75 }}>
           The words are AI's; every figure is counted from your scan.

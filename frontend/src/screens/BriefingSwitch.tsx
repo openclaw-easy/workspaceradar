@@ -89,10 +89,18 @@ export default function BriefingSwitch({ routine: initial, timeZone }: { routine
   }
 
   const paidGate = locked && !routine.enabled;
+  const notAvailable = routine.available ? null : (routineNotice(routine.unavailableReason) ?? { ...UNSAVED, text: "Not available right now." });
   // Off and not available: the switch is disabled, so the reason is said beside it. Switching
   // off is always allowed, whatever the reason.
-  const blocked = !routine.enabled && !routine.available ? (routineNotice(routine.unavailableReason) ?? { ...UNSAVED, text: "Not available right now." }) : null;
-  const when = routine.enabled ? nextRunText(routine, timeZone) : null;
+  const blocked = routine.enabled ? null : notAvailable;
+  // On and not available: nothing goes until it is, so nothing here may read as if it will.
+  const paused: SwitchNotice | null =
+    routine.enabled && notAvailable
+      ? routine.unavailableReason === "PAID_FEATURE"
+        ? { ...notAvailable, text: `Nothing is being sent: the weekly briefing is part of ${PAID_PLAN_NAME}. It picks up again when you subscribe.` }
+        : notAvailable
+      : null;
+  const when = routine.enabled && !paused ? nextRunText(routine, timeZone) : null;
   const to = routine.recipient ? `, to ${routine.recipient}` : "";
 
   return (
@@ -120,13 +128,13 @@ export default function BriefingSwitch({ routine: initial, timeZone }: { routine
           <Typography component="p" variant="body2" sx={{ color: "text.secondary" }}>
             {when ? `${when}${to}` : "One email a week: the number, what changed and what I propose."}
           </Typography>
-          {blocked && !paidGate && (
-            <Typography component="p" variant="body2" sx={{ mt: 0.5, color: blocked.severity === "warning" ? "warning.main" : "text.primary" }}>
-              <NoticeText notice={blocked} />
+          {(blocked ?? paused) && !paidGate && (
+            <Typography component="p" variant="body2" sx={{ mt: 0.5, color: (blocked ?? paused)!.severity === "warning" ? "warning.main" : "text.primary" }}>
+              <NoticeText notice={(blocked ?? paused)!} />
             </Typography>
           )}
         </Box>
-        {paidGate && <PaidButton label="Turn on" variant="outlined" size="small" />}
+        {locked && <PaidButton label={routine.enabled ? "Subscribe" : "Turn on"} variant="outlined" size="small" />}
       </Stack>
       {failure && (
         <Alert severity={failure.severity} variant="outlined" sx={{ mt: 1 }} role="alert">

@@ -97,6 +97,14 @@ class MonitoringScheduler(
             null
         }
 
+    /**
+     * Whether a scheduled scan of this tenant is running or would start at the next sweep. A paid tenant whose scan is
+     * old for no lasting reason, such as a plan just renewed, is about to have a fresh one.
+     */
+    fun rescanIsComing(tenantId: UUID, now: Instant): Boolean =
+        jobs.inFlight(tenantId) != null ||
+            tenantId in tenants.dueForMonitoring(now.minus(interval), now.minus(transientRetry), now.minus(idlePause))
+
     /** When the next scheduled scan becomes due for a tenant whose latest scan started at [lastStartedAt]. */
     fun nextDueAfter(lastStartedAt: Instant): Instant = lastStartedAt.plus(interval)
 

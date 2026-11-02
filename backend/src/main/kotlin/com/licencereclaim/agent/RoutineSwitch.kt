@@ -72,10 +72,11 @@ class RoutineSwitch(
         val on = routine?.enabled == true
         val local = LocalDateTime.ofInstant(now, tenant.timeZone)
         val lastPeriod = routine?.lastPeriod
-        val due = on && RoutineClock.isDue(kind, local, lastPeriod, tenant.renewalDate)
+        // Not available means the scheduler sends nothing, however due: no time may be promised.
+        val due = on && reason == null && RoutineClock.isDue(kind, local, lastPeriod, tenant.renewalDate)
         val soon = due && hasScan
         val next = when {
-            !on -> null
+            !on || reason != null -> null
             soon -> now.plus(Duration.ofMillis(props.sweepIntervalMs))
             due -> null // waiting for the first finished scan
             else -> RoutineClock.nextPeriodAfter(kind, local, lastPeriod, tenant.renewalDate)?.atZone(tenant.timeZone)?.toInstant()

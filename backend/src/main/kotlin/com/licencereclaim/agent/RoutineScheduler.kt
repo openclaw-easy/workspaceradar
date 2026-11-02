@@ -5,6 +5,7 @@ import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.Routine
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.MonitoringScheduler
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -27,6 +28,7 @@ class RoutineScheduler(
     private val composer: BriefingComposer,
     /** Routines are paid (spec §2.4); only the sample briefing is free. */
     private val entitlement: Entitlement = Entitlement.EVERYONE,
+    private val monitoring: MonitoringScheduler? = null,
 ) {
     private val log = LoggerFactory.getLogger(RoutineScheduler::class.java)
 
@@ -57,7 +59,11 @@ class RoutineScheduler(
         if (!entitlement.isPaid(tenant)) return false
         val job = jobs.latestFinished(tenant.id) ?: return false
         val period = RoutineClock.periodKey(routine.kind, local, tenant.renewalDate) ?: return false
-        val stale = routine.kind == RoutineKind.WEEKLY_BRIEFING && job.startedAt?.isBefore(now.minus(STALE_AFTER)) != false
+        val stale = job.startedAt?.isBefore(now.minus(STALE_AFTER)) != false
+        // No routine but the weekly briefing has a notice to send instead, and none speaks money from an old scan: left due until a fresh one.
+        if (stale && routine.kind != RoutineKind.WEEKLY_BRIEFING) return false
+        // A fresh scan is on its way (a plan just renewed): the briefing waits for it, rather than saying rescans have paused.
+        if (stale && monitoring?.rescanIsComing(tenant.id, now) == true) return false
         // A stale scan's figures are not this week's news: one notice per stale scan, then silence until a fresh one.
         val result = if (stale) composer.composePaused(tenant, job, routine.recipient)
         else composer.compose(tenant, job, routine.kind, period, routine.recipient, sample = false)
@@ -71,7 +77,7 @@ class RoutineScheduler(
     }
 
     companion object {
-        /** A weekly briefing speaks only from a scan this recent; weekly rescans run every 7 days. */
+        /** A routine speaks only from a scan this recent; weekly rescans run every 7 days. */
         val STALE_AFTER: java.time.Duration = java.time.Duration.ofDays(14)
         val SCHEDULED = listOf(RoutineKind.WEEKLY_BRIEFING, RoutineKind.MONTHLY_SAVINGS_STATEMENT, RoutineKind.RENEWAL_COUNTDOWN)
     }

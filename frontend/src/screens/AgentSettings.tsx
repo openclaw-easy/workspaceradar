@@ -11,7 +11,7 @@
  *
  * Billing: switching a routine on is paid, switching one off never is (`AgentController.setRoutine`).
  * So a free domain sees the paid plan's button where an off routine's switch would be, and keeps
- * the switch of any routine that is already on.
+ * the switch of any routine that is already on, which says nothing is being sent and offers the plan.
  *
  * Nothing here touches the Workspace (Rule 8): every write is a fact about how the agent behaves.
  */
@@ -227,6 +227,12 @@ function Routines({
 
 /** What a routine is doing now, in one sentence. */
 function routineStatus(r: RoutineDto, timeZone: string): string {
+  if (r.enabled && !r.available) {
+    // On and not available: nothing goes until it is, so nothing here may read as if it will.
+    return r.unavailableReason === "PAID_FEATURE"
+      ? `On, but nothing is being sent: this is part of ${PAID_PLAN_NAME}. It picks up again when you subscribe.`
+      : `On, but nothing is being sent. ${routineUnavailableText(r.unavailableReason)}`;
+  }
   if (r.enabled) {
     const when =
       nextRunText(r, timeZone) ??
@@ -305,7 +311,7 @@ function RoutineRow({
             {routineStatus(routine, timeZone)}
           </Typography>
         </Box>
-        {locked && !routine.enabled && <PaidButton label="Turn on" variant="outlined" size="small" />}
+        {locked && <PaidButton label={routine.enabled ? "Subscribe" : "Turn on"} variant="outlined" size="small" />}
       </Stack>
       {failure && (
         <Alert severity={failure.paid ? "info" : "error"} variant="outlined" role="alert" sx={{ mt: 1 }}>

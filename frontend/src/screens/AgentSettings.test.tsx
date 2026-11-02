@@ -171,6 +171,21 @@ describe("AgentSettings", () => {
       expect(within(routineGroup("Change emails")).getByRole("switch", { name: "Change emails" })).toBeChecked();
     });
 
+    it("a routine that is on while the plan has lapsed says nothing is being sent, and offers the plan", async () => {
+      serve({
+        routines: [
+          routineDto({ kind: "WEEKLY_BRIEFING", enabled: true, recipient: "admin@example.com", available: false, unavailableReason: "PAID_FEATURE" }),
+          routineDto({ kind: "CHANGES" }),
+        ],
+      });
+      renderSettings({ locked: true });
+      const weekly = await screen.findByRole("group", { name: "Weekly briefing" });
+      expect(within(weekly).getByRole("switch", { name: "Weekly briefing" })).toBeEnabled();
+      expect(within(weekly).getByText("On, but nothing is being sent: this is part of WorkspaceRadar Paid. It picks up again when you subscribe.")).toBeVisible();
+      expect(within(weekly).getByRole("button", { name: "Subscribe, part of WorkspaceRadar Paid" })).toBeVisible();
+      expect(within(weekly).queryByText(/Scheduled|First briefing|Next:/)).toBeNull();
+    });
+
     it("switching one on says when the first email goes, and to whom", async () => {
       serve(
         {},

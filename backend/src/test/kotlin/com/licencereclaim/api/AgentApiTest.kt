@@ -128,7 +128,7 @@ class AgentApiTest : AgentTestBase() {
         val facts = composer.factsFor(tenant, jobs.find(tenantId, jobId)!!, sample = false)!!
         val template = BriefingTemplate.write(facts)
         assertThat(home["lead"]["headline"].asText()).isEqualTo(template.headline)
-            .contains("916.90 EUR a month on 60 seats nobody has used in 90 days")
+            .contains("916.90 EUR a month on 60 seats: 55 unused in 90 days, 5 suspended")
         assertThat(home["lead"]["text"].asText()).startsWith("You're paying 916.90 EUR a month")
         assertThat(home["lead"]["writtenBy"].asText()).isEqualTo("TEMPLATE")
         // The top 5 are the email's top 5, biggest figure first.
@@ -586,6 +586,23 @@ class AgentApiTest : AgentTestBase() {
         val unpaid = RoutineSwitch(props, routineRepo, jobs, { false }, Clock.systemUTC())
         assertThat(unpaid.statuses(tenant).map { it.unavailableReason }.toSet()).containsExactly("PAID_FEATURE")
         assertThat(unpaid.set(tenant, RoutineKind.CHANGES, true, "a@x.test")).isEqualTo(SwitchResult.Refused("PAID_FEATURE"))
+    }
+
+    @Test
+    fun `a routine left on after the plan lapsed promises no email`() {
+        val (tenantId, _) = scanned("lapsed")
+        routineRepo.set(tenantId, RoutineKind.WEEKLY_BRIEFING, true, "admin@x.test", "admin@x.test", Instant.now())
+        val tenant = tenants.find(tenantId)!!
+        val at = Clock.fixed(Instant.parse("2026-12-07T08:00:00Z"), ZoneOffset.UTC)
+        val paid = RoutineSwitch(props, routineRepo, jobs, Entitlement.EVERYONE, at).statuses(tenant).single { it.kind == RoutineKind.WEEKLY_BRIEFING }
+        assertThat(paid.firstSendSoon).describedAs("the control: on a paid plan it is due").isTrue()
+
+        val lapsed = RoutineSwitch(props, routineRepo, jobs, { false }, at).statuses(tenant).single { it.kind == RoutineKind.WEEKLY_BRIEFING }
+
+        assertThat(lapsed.enabled).isTrue()
+        assertThat(lapsed.unavailableReason).isEqualTo("PAID_FEATURE")
+        assertThat(lapsed.firstSendSoon).isFalse()
+        assertThat(lapsed.nextRunAt).isNull()
     }
 
     // ---- activity ----

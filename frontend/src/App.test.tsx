@@ -247,10 +247,11 @@ describe("App", () => {
     await waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1"),
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(screen.getByText(/reading your directory/i)).toBeVisible();
+    // Polling starts in App, before Home's lazy chunk has loaded, so under load the copy isn't there
+    // yet: it has to be waited for, not read once (flaked 1 full run in 6 with B12 in place, because
+    // `getByText` doesn't wait however long `asyncUtilTimeout` is). Inside `waitFor`, so a node
+    // swapped out between finding it and asserting on it is looked up again.
+    await waitFor(() => expect(screen.getByText(/reading your directory/i)).toBeVisible());
 
     const statusCalls = vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/scans/job-1");
     expect(statusCalls).toHaveLength(1);

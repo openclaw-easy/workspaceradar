@@ -134,11 +134,12 @@ export default function PlanSection({
       return;
     }
     setBusy(false);
-    const refused = result.kind === "error" && result.status === 409 ? REFUSAL_COPY[result.reason ?? ""] : undefined;
+    const reason = result.kind === "error" && result.status === 409 ? (result.reason ?? "") : "";
+    const refused = REFUSAL_COPY[reason];
     if (refused) {
       // The server knows more than this page did: show the plan as it is now, and why.
       const fresh = await refresh();
-      setError(result.reason === "SUBSCRIPTION_NEEDS_ATTENTION" && fresh?.status === "incomplete" ? STILL_OPEN_COPY : refused);
+      setError(reason === "SUBSCRIPTION_NEEDS_ATTENTION" && fresh?.status === "incomplete" ? STILL_OPEN_COPY : refused);
       return;
     }
     setError(failure);

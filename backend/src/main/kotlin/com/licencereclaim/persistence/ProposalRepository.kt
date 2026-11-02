@@ -199,6 +199,27 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         ).param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
 
     /**
+    /**
+     * A dormancy finding is per user, so it outlives a licence removed outside the app: an open release of a licence this scan
+     * ([jobId]) no longer lists on the seat offers a saving that is gone. Skipped, unless the scan left an assignment of that
+     * SKU unmatched: Licensing may still name the seat's old address, so absent proves nothing (ruling 26). An approved one
+     * is left to the executor, whose read finds the licence gone.
+     */
+    fun skipReleasesOfLicencesGone(tenantId: UUID, jobId: UUID, now: Instant): Int =
+        jdbc.sql(
+            """update agent_proposal p set state = 'SKIPPED_CHANGED', decided_at = ?
+               where p.tenant_id = ? and p.state = 'PROPOSED' and p.kind = 'RELEASE_LICENCE' and p.sku_id is not null and p.subject_id is not null
+                 and not $LICENSED_IN_SCAN and not $UNMATCHED_SKU_IN_SCAN""",
+        ).params(Timestamp.from(now), tenantId, jobId, jobId).update()
+
+    /** Open releases and suspensions on [seatIds] that the newest scan rules out: skipped, not declined, so a later scan may propose them again. */
+    fun skipProposedOnSeats(tenantId: UUID, seatIds: Set<UUID>, now: Instant): Int =
+        if (seatIds.isEmpty()) 0
+        else jdbc.sql(
+            """update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ?
+               where tenant_id = ? and state = 'PROPOSED' and kind in ('RELEASE_LICENCE', 'SUSPEND_USER') and subject_id = any(?)""",
+        ).params(Timestamp.from(now), tenantId, seatIds.toTypedArray()).update()
+
      * A finished scan ([jobId], started at [scanStartedAt]) settles the approvals whose write Google never confirmed
      * (spec §4.3): EXECUTED when the scan shows the write landed, else FAILED, so the admin may approve it again.
      * What "landed" means is read from what the write changes, as this scan measured it (ruling 23):

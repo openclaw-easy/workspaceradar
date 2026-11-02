@@ -116,6 +116,13 @@ describe("approve results", () => {
     expect(approveResultText({ state: "SKIPPED_CHANGED", holdReason: null, outcome: "SKIPPED_CHANGED", reason: "PRODUCT_UNKNOWN" }, "RELEASE_LICENCE")).toBe(
       "Skipped: I could not tell which Google product the licence belongs to. Nothing changed.",
     );
+    // The eligibility a newer scan or the fresh read took away, and an address that moved.
+    expect(detail("SKIPPED_CHANGED", "SEAT_IS_ADMIN")).toBe("The account now holds an admin role.");
+    expect(detail("SKIPPED_CHANGED", "USER_IS_ADMIN")).toBe("The account holds an admin role.");
+    expect(detail("SKIPPED_CHANGED", "SEAT_IS_CONNECTED_ADMIN")).toBe("This is the account connected to the app.");
+    expect(detail("SKIPPED_CHANGED", "SEAT_ACTIVE")).toBe("The account has been active since.");
+    expect(detail("SKIPPED_CHANGED", "SEAT_NOT_JUDGED")).toBe("The latest scan could not judge this account.");
+    expect(detail("SKIPPED_CHANGED", "USER_ADDRESS_CHANGED")).toBe("The account's address has changed, so it may not be the same person.");
     expect(detail("SKIPPED_CHANGED", null)).toBe("The situation had already changed by the time it ran.");
     expect(detail("SKIPPED_CHANGED", "constructor")).toBe("The situation had already changed by the time it ran.");
     // A 5xx or a run that died is an unknown outcome: Google may have answered, it did not confirm.

@@ -6,6 +6,8 @@ import com.licencereclaim.dormancy.DormancyVerdict
 import com.licencereclaim.hygiene.SeatHygiene
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.FindingRepository
+import com.licencereclaim.persistence.HygieneRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanResultRepository
@@ -29,7 +31,15 @@ class ProposalContexts(
     private val credentials: CredentialRepository,
     private val seats: SeatRepository,
     private val results: ScanResultRepository,
+    private val findings: FindingRepository,
+    private val hygiene: HygieneRepository,
 ) {
+    /** The context of a scan that has already been reconciled, from stored rows alone: a proposal the admin makes, and the check at the moment of acting. */
+    fun forFinishedScan(tenant: Tenant, job: ScanJob, now: Instant, today: LocalDate): ProposalContext {
+        val hygieneSeats = if (hygiene.scan(tenant.id, job.id)?.fetched == true) hygiene.seats(tenant.id, job.id) else emptyList()
+        return build(tenant, job, findings.open(tenant.id), results.verdicts(tenant.id, job.id), hygieneSeats, now, today)
+    }
+
     fun build(
         tenant: Tenant, job: ScanJob, findings: List<Finding>, verdicts: List<DormancyVerdict>, hygiene: List<SeatHygiene>,
         now: Instant, today: LocalDate,

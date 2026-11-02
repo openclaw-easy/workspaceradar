@@ -18,8 +18,10 @@ data class ActionDto(
     val skuId: String?, val skuName: String?, val monthlyMinor: Long?, val currency: Currency?,
     val outcome: ActionOutcome, val reason: String?, val approvedBy: String?, val approvedAt: Instant?,
     val startedAt: Instant, val finishedAt: Instant?, val undoable: Boolean, val undoOfActionId: UUID?, val undoneByActionId: UUID?,
-    /** The two calls only on `GET /actions/{id}`; the list sends null. */
+    /** The calls only on `GET /actions/{id}`; the list sends null. */
     val precheck: ActionCallDto?, val write: ActionCallDto?,
+    /** The Directory read before a licence write: the user, by Google's id. Null on an action with none. */
+    val identity: ActionCallDto? = null,
 )
 
 /** An approval's answer: the proposal as it now stands, and where to send the admin to grant a missing scope (else null). */

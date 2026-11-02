@@ -557,9 +557,7 @@ class AgentController(
             return rows.map { a ->
                 val p = figures[a.proposalId]
                 // Only a done action with an inverse can be undone; the seat query is skipped for the rest.
-                val later = if (a.outcome == ActionOutcome.DONE && ActionRules.inverseKind(a.kind) != null) {
-                    a.subjectId?.let { actions.laterActionOnSeat(tenantId, it, a.startedAt, a.id) } ?: true
-                } else true
+                val later = if (a.outcome == ActionOutcome.DONE && ActionRules.inverseKind(a.kind) != null) actions.laterActionBlocksUndo(tenantId, a) else true
                 ActionDto(
                     id = a.id, proposalId = a.proposalId, kind = a.kind, seatId = a.subjectId, primaryEmail = a.subjectId?.let(emails::get),
                     skuId = a.skuId, skuName = a.skuId?.let { skuNames[it] }, monthlyMinor = p?.monthlyMinor, currency = p?.currency,
@@ -570,6 +568,7 @@ class AgentController(
                     write = if (withCalls) a.write?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                 )
             }
+                    identity = if (withCalls) a.identity?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
         }
     }
 

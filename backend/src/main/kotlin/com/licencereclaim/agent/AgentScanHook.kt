@@ -2,6 +2,7 @@ package com.licencereclaim.agent
 
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJob
@@ -31,6 +32,7 @@ class AgentScanHook(
     private val loader: FindingInputsLoader,
     private val findings: FindingRepository,
     private val proposals: ProposalRepository,
+    private val actions: ActionRepository,
     private val contexts: ProposalContexts,
     private val calendar: BusinessCalendar,
     private val runner: ActionRunner,
@@ -76,10 +78,16 @@ class AgentScanHook(
             val keptOpenIds = findings.open(tenantId).filter { it.key in keepOpen }.map { it.id }.toSet()
             job.startedAt?.let { started -> proposals.settleUnknown(tenantId, job.id, rec.resolved, keptOpenIds, started, now) }
             proposals.skipWhoseFindingResolved(tenantId, rec.resolved, now)
+            proposals.skipReleasesOfLicencesGone(tenantId, job.id, now)
+            job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
             val ctx = contexts.build(
                 tenant, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
                 now = now, today = today,
             )
+            // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
+            // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
+            // An approval that waits is judged by the executor, in the run below.
+            proposals.skipProposedOnSeats(tenantId, ctx.adminSeats + setOfNotNull(ctx.connectedAdminSeat) + ctx.activeSeats + ctx.degradedSeats, now)
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             AfterScanResult(rec.created, rec.resolved, proposed)
         }

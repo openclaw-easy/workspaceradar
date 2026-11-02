@@ -265,6 +265,12 @@ class ActionRepositoryTest(
         assertThat(actions.laterActionOnSeat(t, s1, startOf(u1), u1)).describedAs("the running row still counts").isTrue()
         assertThat(actions.laterActionOnSeat(t, s1, startOf(d1), r1)).describedAs("the unknown row alone qualifies").isTrue()
 
+        // laterActionOnLicence: the same rows, on that one SKU only (each row here has its own).
+        val skuOf = { id: UUID -> actions.find(t, id)!!.skuId }
+        assertThat(actions.laterActionOnLicence(t, s1, skuOf(u1), startOf(d1), d1)).describedAs("the unknown row, on its own SKU").isTrue()
+        assertThat(actions.laterActionOnLicence(t, s1, skuOf(d1), startOf(d1), d1)).describedAs("later rows are on other SKUs").isFalse()
+        assertThat(actions.laterActionBlocksUndo(t, actions.find(t, d1)!!)).describedAs("a release counts only its own licence").isFalse()
+
         // countSince: DONE, FAILED, UNKNOWN and RUNNING attempts, never SKIPPED_CHANGED.
         assertThat(actions.countSince(t, now.minus(Duration.ofDays(30)))).isEqualTo(8)
         assertThat(actions.countSince(t, startOf(u1))).describedAs("u1, r1 and d2; the bound is inclusive").isEqualTo(3)
@@ -452,7 +458,7 @@ class ActionRepositoryTest(
         assertThat(proposals.settleUnknown(t, scan, emptyList(), emptySet(), now.plus(bound).minusSeconds(1), now.plus(bound))).isEqualTo(1 to 0)
         val archivedAction = actions.find(t, archivedRow)!!
         assertThat(archivedAction.outcome to archivedAction.reason).describedAs("archived is not gone").isEqualTo(ActionOutcome.DONE to "SETTLED_BY_SCAN")
-        assertThat(ActionRules.undoable(archivedAction, laterOnSeat = false, now = now)).isTrue()
+        assertThat(ActionRules.undoable(archivedAction, laterAction = false, now = now)).isTrue()
         assertThat(proposals.find(t, archived)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(proposals.find(t, ambiguous)!!.holdReason).describedAs("still inside the bound").isEqualTo(HoldReason.UNKNOWN_OUTCOME)
 

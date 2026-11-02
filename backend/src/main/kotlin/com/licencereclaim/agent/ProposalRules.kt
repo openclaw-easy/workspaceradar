@@ -58,14 +58,24 @@ object ProposalRules {
      */
     fun seatBlocker(seat: UUID, kind: ProposalKind, c: ProposalContext, adminCreated: Boolean = false): Blocker? {
         require(kind == ProposalKind.RELEASE_LICENCE || kind == ProposalKind.SUSPEND_USER) { "only releases and suspensions are judged per seat" }
-        if (seat in c.adminSeats) return Blocker.ADMIN_SEAT
-        if (seat == c.connectedAdminSeat) return Blocker.CONNECTED_ADMIN
-        if (seat in c.activeSeats) return Blocker.ACTIVE
-        if (seat in c.degradedSeats) return Blocker.DEGRADED
+        writeBlocker(seat, c)?.let { return it }
         if (!adminCreated && seat in c.ignoredSeats) return Blocker.IGNORED
         if (idleFindings(seat, kind, c, adminCreated).isEmpty()) return Blocker.NOT_IDLE
         if (kind == ProposalKind.SUSPEND_USER && seat in c.suspendedSeats) return Blocker.ALREADY_SUSPENDED
         return null
+    }
+
+    /**
+     * The part of [seatBlocker] no request of the admin overrides, and that a later scan can change: it is judged when a
+     * proposal is made, again by every scan (which withdraws what no longer passes) and again at the moment of acting
+     * ([ActionExecutor]), so a seat made an admin, or that a scan could not judge, after the approval is never written to.
+     */
+    fun writeBlocker(seat: UUID, c: ProposalContext): Blocker? = when {
+        seat in c.adminSeats -> Blocker.ADMIN_SEAT
+        seat == c.connectedAdminSeat -> Blocker.CONNECTED_ADMIN
+        seat in c.activeSeats -> Blocker.ACTIVE
+        seat in c.degradedSeats -> Blocker.DEGRADED
+        else -> null
     }
 
     /** The seat's open HIGH-confidence findings that make it idle for [kind]. */

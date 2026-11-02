@@ -307,6 +307,7 @@ function DetailsDialog({ action, onClose }: { action: ActionDto; onClose: () => 
         )}
         {detail.kind === "ok" && (
           <>
+            {detail.action.identity && <Call title="Who the account is now" call={detail.action.identity} />}
             <Call title="Check before changing" call={detail.action.precheck} />
             <Call title="The change" call={detail.action.write} />
           </>

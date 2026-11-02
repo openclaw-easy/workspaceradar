@@ -4,7 +4,6 @@ import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.FindingRepository
-import com.licencereclaim.persistence.HygieneRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -53,7 +52,6 @@ class ProposalDecisionService(
     private val prefs: AgentPreferenceRepository,
     private val seats: SeatRepository,
     private val results: ScanResultRepository,
-    private val hygiene: HygieneRepository,
     private val contexts: ProposalContexts,
     private val entitlement: Entitlement,
     private val runner: ActionRunner,
@@ -129,11 +127,7 @@ class ProposalDecisionService(
         val seat = seats.find(tenant.id, seatId) ?: return ProposalOutcome.NotFound
         val job = jobs.latestFinished(tenant.id) ?: return ProposalOutcome.Refused(NO_SCAN)
         val now = clock.instant()
-        val hygieneSeats = if (hygiene.scan(tenant.id, job.id)?.fetched == true) hygiene.seats(tenant.id, job.id) else emptyList()
-        val ctx = contexts.build(
-            tenant, job, findings.open(tenant.id), results.verdicts(tenant.id, job.id), hygieneSeats,
-            now = now, today = today(tenant, now),
-        )
+        val ctx = contexts.forFinishedScan(tenant, job, now, today(tenant, now))
         if (ProposalRules.seatBlocker(seat.id, kind, ctx, adminCreated = true) != null) return ProposalOutcome.Refused(NOT_ELIGIBLE)
         if (skuId != null && skuId !in results.seatLicenceSkus(tenant.id, job.id)[seat.id].orEmpty()) return ProposalOutcome.Refused(NOT_ELIGIBLE)
         val idle = ProposalRules.idleFindings(seat.id, kind, ctx, adminCreated = true)
@@ -232,7 +226,7 @@ class ProposalDecisionService(
             val a = actions.find(tenant.id, actionId) ?: return@inTenantLock ApproveOutcome.NotFound
             if (!props.actionsEnabled) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
             val now = clock.instant()
-            val later = a.subjectId?.let { actions.laterActionOnSeat(tenant.id, it, a.startedAt, a.id) } ?: true
+            val later = actions.laterActionBlocksUndo(tenant.id, a)
             if (!ActionRules.undoable(a, later, now)) return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)
             val inverse = ActionRules.inverseKind(a.kind) ?: return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)
             val seat = a.subjectId?.let { seats.find(tenant.id, it) } ?: return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)

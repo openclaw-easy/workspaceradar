@@ -86,6 +86,13 @@ const SKIPPED_WHEN_LOOKED: Record<string, string> = {
   SEAT_GONE: "the account no longer exists",
   FINDING_RESOLVED: "the situation had already changed",
   PRODUCT_UNKNOWN: "I could not tell which Google product the licence belongs to",
+  SEAT_IS_ADMIN: "the account now holds an admin role",
+  USER_IS_ADMIN: "the account holds an admin role",
+  SEAT_IS_CONNECTED_ADMIN: "this is the account connected to the app",
+  SEAT_ACTIVE: "the account has been active since",
+  SEAT_NOT_JUDGED: "the latest scan could not judge this account",
+  SEAT_NOT_ELIGIBLE: "the account no longer qualifies",
+  USER_ADDRESS_CHANGED: "the account's address has changed, so it may not be the same person",
 };
 
 function skippedClause(reason: string | null): string | null {

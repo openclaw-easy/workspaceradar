@@ -31,4 +31,8 @@ data class ActionRecord(
     val undoOfActionId: UUID?,
     val startedAt: Instant,
     val finishedAt: Instant?,
+    /** The Directory read before a licence write ([ActionRules.freshUser]); null when the action made none. */
+    val identity: RecordedCall? = null,
+    /** When a scan first showed a suspended seat unsuspended again: from then on undoing this suspension would reverse someone else's. */
+    val undoClosedAt: Instant? = null,
 )

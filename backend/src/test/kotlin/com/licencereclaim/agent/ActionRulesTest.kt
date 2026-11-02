@@ -65,17 +65,17 @@ class ActionRulesTest {
     @Test
     fun `a release is undoable for 14 days, a suspension while nothing later touched the seat, a failure never`() {
         val release = done(ProposalKind.RELEASE_LICENCE, now.minus(Duration.ofDays(13)))
-        assertThat(ActionRules.undoable(release, laterOnSeat = false, now = now)).isTrue()
-        assertThat(ActionRules.undoable(release.copy(finishedAt = now.minus(Duration.ofDays(15))), laterOnSeat = false, now = now)).isFalse()
-        assertThat(ActionRules.undoable(release, laterOnSeat = true, now = now)).isFalse()
+        assertThat(ActionRules.undoable(release, laterAction = false, now = now)).isTrue()
+        assertThat(ActionRules.undoable(release.copy(finishedAt = now.minus(Duration.ofDays(15))), laterAction = false, now = now)).isFalse()
+        assertThat(ActionRules.undoable(release, laterAction = true, now = now)).isFalse()
         val suspend = done(ProposalKind.SUSPEND_USER, now.minus(Duration.ofDays(40)))
-        assertThat(ActionRules.undoable(suspend, laterOnSeat = false, now = now)).isTrue()
-        assertThat(ActionRules.undoable(suspend.copy(outcome = ActionOutcome.FAILED), laterOnSeat = false, now = now)).isFalse()
-        assertThat(ActionRules.undoable(done(ProposalKind.REASSIGN_LICENCE, now), laterOnSeat = false, now = now)).isFalse()
+        assertThat(ActionRules.undoable(suspend, laterAction = false, now = now)).isTrue()
+        assertThat(ActionRules.undoable(suspend.copy(outcome = ActionOutcome.FAILED), laterAction = false, now = now)).isFalse()
+        assertThat(ActionRules.undoable(done(ProposalKind.REASSIGN_LICENCE, now), laterAction = false, now = now)).isFalse()
         // Settled by a scan that no longer saw the account: nothing to put a licence back on, and whether the write landed is unknown.
-        assertThat(ActionRules.undoable(release.copy(reason = ActionRules.SETTLED_SEAT_GONE), laterOnSeat = false, now = now)).isFalse()
-        assertThat(ActionRules.undoable(suspend.copy(reason = ActionRules.SETTLED_SEAT_GONE), laterOnSeat = false, now = now)).isFalse()
-        assertThat(ActionRules.undoable(release.copy(reason = "SETTLED_BY_SCAN"), laterOnSeat = false, now = now)).describedAs("seen landed by a scan").isTrue()
+        assertThat(ActionRules.undoable(release.copy(reason = ActionRules.SETTLED_SEAT_GONE), laterAction = false, now = now)).isFalse()
+        assertThat(ActionRules.undoable(suspend.copy(reason = ActionRules.SETTLED_SEAT_GONE), laterAction = false, now = now)).isFalse()
+        assertThat(ActionRules.undoable(release.copy(reason = "SETTLED_BY_SCAN"), laterAction = false, now = now)).describedAs("seen landed by a scan").isTrue()
     }
 
     @Test
@@ -86,5 +86,69 @@ class ActionRulesTest {
         assertThat(ActionRules.notSentReason(null)).isEqualTo("UNREACHABLE")
         assertThat(ActionRules.notSentReason("not json")).isEqualTo("UNREACHABLE")
         assertThat(ActionRules.notSentReason("""{"error":{"code":401}}""")).isEqualTo("UNREACHABLE")
+    }
+
+    private fun userBody(email: String? = "a@x.test", isAdmin: Boolean? = false, delegated: Boolean? = false) = buildList {
+        add("\"id\":\"g\""); add("\"suspended\":false")
+        email?.let { add("\"primaryEmail\":\"$it\"") }
+        isAdmin?.let { add("\"isAdmin\":$it") }
+        delegated?.let { add("\"isDelegatedAdmin\":$it") }
+    }.joinToString(",", "{", "}")
+
+    @Test
+    fun `the fresh read refuses an admin, on either flag, for a release or a suspension`() {
+        for (kind in listOf(ProposalKind.RELEASE_LICENCE, ProposalKind.SUSPEND_USER)) {
+            assertThat(ActionRules.freshUser(kind, 200, userBody(), null)).isEqualTo(ActionRules.FreshUser.FINE)
+            assertThat(ActionRules.freshUser(kind, 200, userBody(isAdmin = true), null)).isEqualTo(ActionRules.FreshUser.ADMIN)
+            assertThat(ActionRules.freshUser(kind, 200, userBody(delegated = true), null)).isEqualTo(ActionRules.FreshUser.ADMIN)
+            assertThat(ActionRules.freshUser(kind, 200, userBody(isAdmin = true, delegated = null), null)).describedAs("one yes is enough").isEqualTo(ActionRules.FreshUser.ADMIN)
+        }
+    }
+
+    @Test
+    fun `the fresh read takes "not an admin" only from Google saying no to both flags`() {
+        val r = { b: String -> ActionRules.freshUser(ProposalKind.SUSPEND_USER, 200, b, null) }
+        assertThat(r(userBody(isAdmin = null))).isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        assertThat(r(userBody(delegated = null))).isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        assertThat(r(userBody(isAdmin = null, delegated = null))).isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        assertThat(r("""{"isAdmin":"false","isDelegatedAdmin":false}""")).describedAs("not a boolean").isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        assertThat(r("""{"raw":"<html>"}""")).isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        assertThat(r("[]")).isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        assertThat(r("not json")).isEqualTo(ActionRules.FreshUser.UNREADABLE)
+    }
+
+    @Test
+    fun `the fresh read compares the address a licence call would use, ignoring case, and only then`() {
+        val r = { b: String, e: String? -> ActionRules.freshUser(ProposalKind.RELEASE_LICENCE, 200, b, e) }
+        assertThat(r(userBody(email = "Jane@X.test"), "jane@x.test")).isEqualTo(ActionRules.FreshUser.FINE)
+        assertThat(r(userBody(email = "new@x.test"), "jane@x.test")).isEqualTo(ActionRules.FreshUser.ADDRESS_CHANGED)
+        assertThat(r(userBody(email = null), "jane@x.test")).isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        assertThat(r(userBody(email = "new@x.test"), null)).describedAs("a call by Google id is about the same person whatever the address").isEqualTo(ActionRules.FreshUser.FINE)
+    }
+
+    @Test
+    fun `the fresh read does not refuse an undo for an admin role, but a re-assign still needs the same address`() {
+        assertThat(ActionRules.freshUser(ProposalKind.UNSUSPEND_USER, 200, userBody(isAdmin = true), null)).isEqualTo(ActionRules.FreshUser.FINE)
+        assertThat(ActionRules.freshUser(ProposalKind.REASSIGN_LICENCE, 200, userBody(isAdmin = true), "a@x.test")).isEqualTo(ActionRules.FreshUser.FINE)
+        assertThat(ActionRules.freshUser(ProposalKind.REASSIGN_LICENCE, 200, userBody(email = "b@x.test"), "a@x.test")).isEqualTo(ActionRules.FreshUser.ADDRESS_CHANGED)
+    }
+
+    @Test
+    fun `the fresh read's status decides first`() {
+        assertThat(ActionRules.freshUser(ProposalKind.SUSPEND_USER, 404, "{}", null)).isEqualTo(ActionRules.FreshUser.GONE)
+        for (status in listOf(null, 403, 500, 503)) {
+            assertThat(ActionRules.freshUser(ProposalKind.SUSPEND_USER, status, userBody(), null)).describedAs("$status").isEqualTo(ActionRules.FreshUser.UNREADABLE)
+        }
+    }
+
+    @Test
+    fun `a suspension whose undo was closed by a scan is not undoable, and every blocker has its own skip reason`() {
+        val suspend = done(ProposalKind.SUSPEND_USER, now.minus(Duration.ofDays(40)))
+        assertThat(ActionRules.undoable(suspend.copy(undoClosedAt = now.minus(Duration.ofDays(1))), laterAction = false, now = now)).isFalse()
+        assertThat(ActionRules.skipReason(ProposalRules.Blocker.ADMIN_SEAT)).isEqualTo("SEAT_IS_ADMIN")
+        assertThat(ActionRules.skipReason(ProposalRules.Blocker.CONNECTED_ADMIN)).isEqualTo("SEAT_IS_CONNECTED_ADMIN")
+        assertThat(ActionRules.skipReason(ProposalRules.Blocker.ACTIVE)).isEqualTo("SEAT_ACTIVE")
+        assertThat(ActionRules.skipReason(ProposalRules.Blocker.DEGRADED)).isEqualTo("SEAT_NOT_JUDGED")
+        assertThat(ActionRules.skipReason(ProposalRules.Blocker.IGNORED)).isEqualTo("SEAT_NOT_ELIGIBLE")
     }
 }

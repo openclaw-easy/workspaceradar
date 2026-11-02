@@ -78,7 +78,7 @@ object FixtureDomain {
      */
     private class NonAccountsSignal(val daysAgo: Long, val isCount: Boolean = false)
 
-    private class Seat(
+    private data class Seat(
         val id: String,
         val sku: String,
         val suspended: Boolean = false,
@@ -133,6 +133,12 @@ object FixtureDomain {
     ): FakeGoogleWorkspaceClient {
         require((extraSkus.keys + withoutLicence.map { it.first } + renamedInLicensing).all { id -> seats.any { it.id == id } }) { "not fixture seats" }
         return build(seats, partialDates, extraSkus = extraSkus, withoutLicence = withoutLicence, renamedInLicensing = renamedInLicensing)
+    }
+
+    /** The same domain with these fixture seat ids suspended in the Directory. */
+    fun clientWithSuspended(ids: Set<String>): FakeGoogleWorkspaceClient {
+        require(ids.all { id -> seats.any { it.id == id } }) { "not fixture seats: $ids" }
+        return build(seats.map { if (it.id in ids) it.copy(suspended = true) else it }, emptySet())
     }
 
     /** The same domain, with these report dates flagged as only partly landed. */

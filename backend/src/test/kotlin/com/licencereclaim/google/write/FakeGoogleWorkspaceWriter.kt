@@ -3,9 +3,13 @@ package com.licencereclaim.google.write
 import com.licencereclaim.agent.Transport
 import java.util.concurrent.CopyOnWriteArrayList
 
+/** A Directory `users.get` body as Google sends it under the writer's field mask. */
+fun user(id: String, email: String = "$id@fixture.example", suspended: Boolean = false, isAdmin: Boolean = false, isDelegatedAdmin: Boolean = false) =
+    """{"id":"$id","primaryEmail":"$email","suspended":$suspended,"isAdmin":$isAdmin,"isDelegatedAdmin":$isDelegatedAdmin}"""
+
 /**
  * Scripted answers per (verb, endpoint); records every call. The default script: every licence
- * is assigned (GET 200), every user unsuspended, every write 200.
+ * is assigned (GET 200), every user unsuspended and no admin, every write 200.
  */
 class FakeGoogleWorkspaceWriter : GoogleWorkspaceWriter {
     data class Scripted(val status: Int?, val body: String?, val transport: Transport = Transport.ANSWERED)
@@ -26,11 +30,12 @@ class FakeGoogleWorkspaceWriter : GoogleWorkspaceWriter {
 
     override fun getLicenceAssignment(productId: String, skuId: String, userEmail: String) =
         call("licensing.licenseAssignments.get", "GET", mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail), Scripted(200, """{"skuId":"$skuId","userId":"$userEmail"}"""))
-    override fun getUser(userId: String) = call("directory.users.get", "GET", mapOf("userId" to userId), Scripted(200, """{"id":"$userId","suspended":false}"""))
+    /** Google's `users.get` answer under the writer's field mask: both admin flags are always sent. The address is FixtureDomain's. */
+    override fun getUser(userId: String) = call("directory.users.get", "GET", mapOf("userId" to userId), Scripted(200, user(userId)))
     override fun releaseLicence(productId: String, skuId: String, userEmail: String) =
         call("licensing.licenseAssignments.delete", "DELETE", mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail), Scripted(200, """{"raw":""}"""))
     override fun reassignLicence(productId: String, skuId: String, userEmail: String) =
         call("licensing.licenseAssignments.insert", "POST", mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail), Scripted(200, """{"skuId":"$skuId","userId":"$userEmail"}"""))
     override fun setSuspended(userId: String, suspended: Boolean) =
-        call("directory.users.update", "PUT", mapOf("userId" to userId, "suspended" to suspended), Scripted(200, """{"id":"$userId","suspended":$suspended}"""))
+        call("directory.users.update", "PUT", mapOf("userId" to userId, "suspended" to suspended), Scripted(200, """{"id":"$userId","primaryEmail":"$userId@fixture.example","suspended":$suspended}"""))
 }

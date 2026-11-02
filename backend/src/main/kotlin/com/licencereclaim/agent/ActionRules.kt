@@ -19,11 +19,11 @@ object ActionRules {
     /**
      * A RUNNING claim older than this belongs to a process that died: reaped as UNKNOWN_OUTCOME.
      * It must outlast any live execution, or the sweep reaps a call still waiting for Google.
-     * The writer's worst case: two calls (the read, then the write), each at most 3 attempts; an
-     * attempt is a token refresh and the request, each at most a 5 s connect plus a 30 s read
-     * timeout (70 s); between attempts the longest wait is the writer's 30 s `Retry-After` cap
-     * (its backoff is under 3 s). Per call 3 × 70 + 2 × 30 = 270 s; per execution 540 s, 9
-     * minutes. 30 minutes is more than three times that, so only a dead process is reaped.
+     * The writer's worst case: three calls (the Directory read, the licence read, the write),
+     * each at most 3 attempts; an attempt is a token refresh and the request, each at most a 5 s
+     * connect plus a 30 s read timeout (70 s); between attempts the longest wait is the writer's
+     * 30 s `Retry-After` cap (its backoff is under 3 s). Per call 3 × 70 + 2 × 30 = 270 s; per
+     * execution 810 s, 13.5 minutes. 30 minutes is more than twice that, so only a dead process is reaped.
      * The writer's own test recomputes this from the constants and fails if it drifts.
      */
     val CLAIM_TIMEOUT: Duration = Duration.ofMinutes(30)
@@ -40,6 +40,15 @@ object ActionRules {
     const val SETTLED_SEAT_GONE = "SETTLED_BY_SCAN_SEAT_GONE"
 
     private val json = ObjectMapper()
+
+    /** The reason on the SKIPPED_CHANGED row of a seat the newest scan rules out ([ProposalRules.writeBlocker]). */
+    fun skipReason(blocker: ProposalRules.Blocker): String = when (blocker) {
+        ProposalRules.Blocker.ADMIN_SEAT -> "SEAT_IS_ADMIN"
+        ProposalRules.Blocker.CONNECTED_ADMIN -> "SEAT_IS_CONNECTED_ADMIN"
+        ProposalRules.Blocker.ACTIVE -> "SEAT_ACTIVE"
+        ProposalRules.Blocker.DEGRADED -> "SEAT_NOT_JUDGED"
+        else -> "SEAT_NOT_ELIGIBLE"
+    }
 
     /**
      * What a write's transport and status make of the action. A 2xx is done. Any 4xx is a refusal
@@ -70,6 +79,43 @@ object ActionRules {
             null
         }
         return if (error == "GoogleCredentialRejectedException") "CREDENTIAL_REJECTED" else "UNREACHABLE"
+    }
+
+    /** What the fresh Directory read says about the person a write is for. */
+    enum class FreshUser {
+        /** The user is there, and nothing here stands in the way. */
+        FINE,
+        /** 404: the account no longer exists. */
+        GONE,
+        /** The address the licence call would use now names someone else, or the same person under a new address: not what was approved. */
+        ADDRESS_CHANGED,
+        /** The user holds an admin role since the last scan (spec §4.2). */
+        ADMIN,
+        /** The read did not answer the question: any other status, or a body without the fields. Nothing is written. */
+        UNREADABLE,
+    }
+
+    /**
+     * Judges the Directory read (`users.get`) before a write. [expectedEmail] is the address a licence call would use; null
+     * for a call addressed by the immutable Google id, where a changed address does not matter. An undo is not refused for
+     * an admin role: it puts back what this app changed. "Not an admin" needs Google to have said no to both flags, as the
+     * roster reads them: when in doubt nothing is written.
+     */
+    fun freshUser(kind: ProposalKind, status: Int?, body: String?, expectedEmail: String?): FreshUser {
+        if (status == 404) return FreshUser.GONE
+        if (status != 200) return FreshUser.UNREADABLE
+        val user = try { json.readTree(body ?: return FreshUser.UNREADABLE) } catch (e: Exception) { return FreshUser.UNREADABLE }
+        if (user == null || !user.isObject) return FreshUser.UNREADABLE
+        if (expectedEmail != null) {
+            val email = user.get("primaryEmail")?.takeIf { it.isTextual }?.textValue() ?: return FreshUser.UNREADABLE
+            if (!email.trim().equals(expectedEmail.trim(), ignoreCase = true)) return FreshUser.ADDRESS_CHANGED
+        }
+        if (kind == ProposalKind.RELEASE_LICENCE || kind == ProposalKind.SUSPEND_USER) {
+            val flags = listOf("isAdmin", "isDelegatedAdmin").map { user.get(it)?.takeIf { f -> f.isBoolean }?.booleanValue() }
+            if (flags.any { it == true }) return FreshUser.ADMIN
+            if (flags.any { it == null }) return FreshUser.UNREADABLE
+        }
+        return FreshUser.FINE
     }
 
     /**
@@ -106,12 +152,15 @@ object ActionRules {
     fun needsDirectoryWrite(kind: ProposalKind): Boolean = kind == ProposalKind.SUSPEND_USER || kind == ProposalKind.UNSUSPEND_USER
 
     /**
-     * Spec §4.4: a done release is undoable for [UNDO_WINDOW]; a done suspension while no later
-     * action touched the seat. Nothing else is undoable, nothing that was not DONE, and nothing
-     * settled DONE only because the seat was gone ([SETTLED_SEAT_GONE]).
+     * Spec §4.4: a done release is undoable for [UNDO_WINDOW] while no later action touched that licence; a done suspension
+     * while no later action touched the seat and no scan has shown the seat unsuspended since ([ActionRecord.undoClosedAt]:
+     * someone unsuspended it, so a suspension there now is theirs, not this app's). Nothing else is undoable, nothing that
+     * was not DONE, and nothing settled DONE only because the seat was gone ([SETTLED_SEAT_GONE]).
+     * [laterAction] is [com.licencereclaim.persistence.ActionRepository.laterActionBlocksUndo], which knows the difference.
      */
-    fun undoable(action: ActionRecord, laterOnSeat: Boolean, now: Instant): Boolean {
-        if (action.outcome != ActionOutcome.DONE || laterOnSeat || inverseKind(action.kind) == null) return false
+    fun undoable(action: ActionRecord, laterAction: Boolean, now: Instant): Boolean {
+        if (action.outcome != ActionOutcome.DONE || laterAction || inverseKind(action.kind) == null) return false
+        if (action.undoClosedAt != null) return false
         // Settled by a scan that no longer saw the account: whether the write landed cannot be told, and there is no one to undo it on.
         if (action.reason == SETTLED_SEAT_GONE) return false
         val finished = action.finishedAt ?: return false

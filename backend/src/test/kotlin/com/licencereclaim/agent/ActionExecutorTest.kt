@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.auth.OAuthScopes
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.write.FakeGoogleWorkspaceWriter.Scripted
+import com.licencereclaim.google.write.user
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
@@ -19,6 +20,7 @@ class ActionExecutorTest : ActionsTestBase() {
     @Autowired lateinit var findings: FindingRepository
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var runner: ActionRunner
+    @Autowired lateinit var decisions: ProposalDecisionService
 
     private fun scanned(tag: String, scopes: List<String> = OAuthScopes.SENSITIVE): Pair<UUID, UUID> {
         seedPrices()
@@ -51,13 +53,17 @@ class ActionExecutorTest : ActionsTestBase() {
         val record = executor.execute(tenants.find(t)!!, p.id)!!
         assertThat(record.outcome).isEqualTo(ActionOutcome.DONE)
         assertThat(writer.calls.map { it.verb to it.endpoint }).containsExactly(
-            "GET" to "licensing.licenseAssignments.get", "DELETE" to "licensing.licenseAssignments.delete",
+            "GET" to "directory.users.get", "GET" to "licensing.licenseAssignments.get", "DELETE" to "licensing.licenseAssignments.delete",
         )
-        assertThat(writer.calls[1].requestJson).contains("\"userId\":\"$email\"").contains("\"skuId\":\"${p.skuId}\"")
+        assertThat(writer.calls[0].requestJson).contains("\"userId\":\"${googleIdOf(t, p.subjectId!!)}\"")
+        assertThat(writer.calls[2].requestJson).contains("\"userId\":\"$email\"").contains("\"skuId\":\"${p.skuId}\"")
         assertThat(record.productId).isEqualTo(results.licenceProductId(t, job, p.subjectId, p.skuId!!))
         assertThat(record.approvedBy).isEqualTo("admin@x.test")
         assertThat(record.approvedAt).isEqualTo(p.decidedAt)
         assertThat(record.write?.status).isEqualTo(200)
+        assertThat(record.identity?.endpoint).describedAs("both reads are on the row").isEqualTo("directory.users.get")
+        assertThat(record.identity?.responseJson).contains(email)
+        assertThat(record.precheck?.endpoint).isEqualTo("licensing.licenseAssignments.get")
         assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
         assertThat(findings.byIds(t, p.findingIds).all { it.open }).describedAs("an action never touches a finding; the next scan does").isTrue()
     }
@@ -198,7 +204,7 @@ class ActionExecutorTest : ActionsTestBase() {
         assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
         val row = actions.latestForProposal(t, p.id)!!
         assertThat(row.outcome to row.reason).isEqualTo(ActionOutcome.DONE to ActionRules.SETTLED_SEAT_GONE)
-        assertThat(ActionRules.undoable(row, laterOnSeat = false, now = Instant.now())).isFalse()
+        assertThat(ActionRules.undoable(row, laterAction = false, now = Instant.now())).isFalse()
     }
 
     @Test
@@ -348,7 +354,7 @@ class ActionExecutorTest : ActionsTestBase() {
     fun `a user already suspended is skipped`() {
         val (t, _) = scanned("susp", OAuthScopes.WITH_ACTIONS)
         val p = approve(t, openSuspend(t))
-        writer.answer("GET", "directory.users.get", Scripted(200, """{"id":"x","suspended":true}"""))
+        writer.answer("GET", "directory.users.get", Scripted(200, user("x", suspended = true)))
         val record = executor.execute(tenants.find(t)!!, p.id)!!
         assertThat(record.outcome).isEqualTo(ActionOutcome.SKIPPED_CHANGED)
         assertThat(record.reason).isEqualTo("ALREADY_SUSPENDED")
@@ -483,5 +489,328 @@ class ActionExecutorTest : ActionsTestBase() {
         assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXPIRED)
         assertThat(proposals.openKeys(t)).doesNotContain(p.key)
         assertThat(writer.calls).isEmpty()
+    }
+
+    // ---- eligibility judged again at the moment of acting (spec §4.2) ----
+
+    @Test
+    fun `a scan that shows the seat is now an admin withdraws its open proposals, and a later scan may propose them again`() {
+        val (t, _) = scanned("nowadmin", OAuthScopes.WITH_ACTIONS)
+        val p = openSuspend(t)
+        rescan(t, FixtureDomain.clientWith(admins = setOf("bs-dormant-1")))
+        val after = proposals.find(t, p.id)!!
+        assertThat(after.state).describedAs("skipped, not declined: no cool-down").isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(writer.writes).isEmpty()
+    }
+
+    @Test
+    fun `an approval that waits is not written when the newest scan shows the seat is now an admin`() {
+        val (t, job) = scanned("waitadmin", OAuthScopes.WITH_ACTIONS)
+        val p = approve(t, openSuspend(t))
+        // Held by a stale scan, so it is still waiting when the scan that shows the role lands.
+        jobs.backdateStartedAt(job, Instant.now().minus(ActionRules.MAX_SCAN_AGE).minusSeconds(60))
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        rescan(t, FixtureDomain.clientWith(admins = setOf("bs-dormant-1"), hygieneReadable = false))
+        val row = actions.latestForProposal(t, p.id)!!
+        assertThat(row.outcome to row.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "SEAT_IS_ADMIN")
+        assertThat(writer.calls).describedAs("not even a read").isEmpty()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+    }
+
+    @Test
+    fun `an approval that waits is not written when the newest scan could not judge the seat`() {
+        val (t, job) = scanned("waitdeg")
+        val p = approve(t, openRelease(t))
+        jobs.backdateStartedAt(job, Instant.now().minus(ActionRules.MAX_SCAN_AGE).minusSeconds(60))
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        val rescanned = rescan(t, FixtureDomain.clientWithPartialDates(FixtureDomain.sampleDates.toSet()))
+        assertThat(results.verdicts(t, rescanned.id).first { it.seatId == p.subjectId }.confidence).isEqualTo(com.licencereclaim.dormancy.Confidence.DEGRADED)
+        assertThat(actions.latestForProposal(t, p.id)!!.reason).isEqualTo("SEAT_NOT_JUDGED")
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a scan that could not judge the seat withdraws its open proposals, and a full scan proposes them again`() {
+        val (t, _) = scanned("deg")
+        val p = openRelease(t)
+        rescan(t, FixtureDomain.clientWithPartialDates(FixtureDomain.sampleDates.toSet()))
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        rescan(t, FixtureDomain.client)
+        assertThat(openRelease(t).id).describedAs("a new row: nothing was declined").isNotEqualTo(p.id)
+    }
+
+    @Test
+    fun `a suspension is not written to the connected admin once the roster says that is who the seat is`() {
+        val (t, job) = scanned("connected", OAuthScopes.WITH_ACTIONS)
+        val p = approve(t, openSuspend(t))
+        jobs.backdateStartedAt(job, Instant.now().minus(ActionRules.MAX_SCAN_AGE).minusSeconds(60))
+        assertThat(executor.execute(tenants.find(t)!!, p.id)).isNull()
+        credentials.save(t, emailOf(t, p.subjectId!!), "refresh-other", OAuthScopes.WITH_ACTIONS)
+        rescan(t, FixtureDomain.client)
+        assertThat(actions.latestForProposal(t, p.id)!!.reason).isEqualTo("SEAT_IS_CONNECTED_ADMIN")
+        assertThat(writer.calls).isEmpty()
+    }
+
+    // ---- the fresh read before a write ----
+
+    @Test
+    fun `a suspension is refused when the fresh read shows an admin role the last scan could not`() {
+        for ((tag, body) in listOf("super" to user("x", isAdmin = true), "deleg" to user("x", isDelegatedAdmin = true))) {
+            writer.reset()
+            val (t, _) = scanned("fresh-$tag", OAuthScopes.WITH_ACTIONS)
+            val p = approve(t, openSuspend(t))
+            writer.answer("GET", "directory.users.get", Scripted(200, body))
+            val record = executor.execute(tenants.find(t)!!, p.id)!!
+            assertThat(record.outcome to record.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "USER_IS_ADMIN")
+            assertThat(record.precheck?.responseJson).describedAs("the read that refused is the evidence").contains("sAdmin")
+            assertThat(writer.writes).isEmpty()
+        }
+    }
+
+    @Test
+    fun `a release is refused when the fresh read shows an admin role, and the licence is not even read`() {
+        val (t, _) = scanned("freshrel")
+        val p = approve(t, openRelease(t))
+        writer.answer("GET", "directory.users.get", Scripted(200, user(googleIdOf(t, p.subjectId!!), isAdmin = true)))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome to record.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "USER_IS_ADMIN")
+        assertThat(record.identity).isNotNull()
+        assertThat(record.precheck).isNull()
+        assertThat(writer.calls.map { it.endpoint }).containsExactly("directory.users.get")
+    }
+
+    @Test
+    fun `an address reused by someone else is not written to, and neither is a user renamed since the scan`() {
+        val (t, _) = scanned("reused")
+        val p = approve(t, openRelease(t, "bs-dormant-0@"))
+        // The id the seat holds now answers to another address: jane left, and a new jane has the old one.
+        writer.answer("GET", "directory.users.get", Scripted(200, user(googleIdOf(t, p.subjectId!!), email = "renamed@fixture.example")))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome to record.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "USER_ADDRESS_CHANGED")
+        assertThat(writer.calls.map { it.endpoint }).containsExactly("directory.users.get")
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+    }
+
+    @Test
+    fun `a user deleted since the scan is skipped before the licence is read at that address`() {
+        val (t, _) = scanned("deleted")
+        val p = approve(t, openRelease(t))
+        writer.answer("GET", "directory.users.get", Scripted(404, """{"error":{"code":404,"message":"Resource Not Found: userKey"}}"""))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome to record.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "USER_GONE")
+        assertThat(record.identity?.status).isEqualTo(404)
+        assertThat(writer.calls.map { it.endpoint }).containsExactly("directory.users.get")
+    }
+
+    @Test
+    fun `a Directory read that does not name the admin flags or the address writes nothing`() {
+        val (t, _) = scanned("noflags", OAuthScopes.WITH_ACTIONS)
+        val suspend = approve(t, openSuspend(t))
+        val release = approve(t, openRelease(t))
+        writer.answer("GET", "directory.users.get", Scripted(200, """{"id":"x","suspended":false}"""), Scripted(200, """{"id":"x","suspended":false}"""))
+        for (p in listOf(suspend, release)) {
+            val record = executor.execute(tenants.find(t)!!, p.id)!!
+            assertThat(record.outcome to record.reason).isEqualTo(ActionOutcome.FAILED to "PRECHECK_HTTP_200")
+        }
+        assertThat(writer.writes).isEmpty()
+    }
+
+    @Test
+    fun `a Directory read that never left, or a 5xx, fails the release before the licence is read`() {
+        val (t, _) = scanned("identfail")
+        val a = approve(t, openRelease(t, "bs-dormant-0@"))
+        val b = approve(t, openRelease(t, "bs-dormant-2@"))
+        writer.answer("GET", "directory.users.get", Scripted(null, """{"error":"GoogleCredentialRejectedException"}""", Transport.NOT_SENT), Scripted(503, "{}"))
+        val first = executor.execute(tenants.find(t)!!, a.id)!!
+        assertThat(first.outcome to first.reason).isEqualTo(ActionOutcome.FAILED to "PRECHECK_CREDENTIAL_REJECTED")
+        assertThat(first.identity).isNotNull()
+        val second = executor.execute(tenants.find(t)!!, b.id)!!
+        assertThat(second.outcome to second.reason).isEqualTo(ActionOutcome.FAILED to "PRECHECK_HTTP_503")
+        assertThat(writer.calls.map { it.endpoint }).containsOnly("directory.users.get")
+    }
+
+    // ---- recording what Google said ----
+
+    @Test
+    fun `a body jsonb refuses still leaves Google's answer recorded, and the row is not left RUNNING`() {
+        val (t, _) = scanned("json")
+        val p = approve(t, openRelease(t))
+        writer.answer("GET", "licensing.licenseAssignments.get", Scripted(404, "404 Not Found"))
+        val row = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(row.outcome to row.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "LICENCE_NOT_ASSIGNED")
+        assertThat(row.precheck?.responseJson).contains("404 Not Found")
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+    }
+
+    @Test
+    fun `a write whose answer jsonb refuses is still DONE with the answer kept, and a NUL inside it does not lose it`() {
+        val (t, _) = scanned("jsonwrite")
+        val p = approve(t, openRelease(t))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(200, "gone\u0000 for good"))
+        val row = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(row.outcome).isEqualTo(ActionOutcome.DONE)
+        assertThat(row.write?.responseJson).contains("gone for good")
+    }
+
+    // ---- undo ----
+
+    @Test
+    fun `an undo runs on a stale scan, since it rests on no finding and a lapsed domain has no rescans`() {
+        val (t, job) = scanned("undostale")
+        val tenant = tenants.find(t)!!
+        val done = executor.execute(tenant, approve(t, openRelease(t)).id)!!
+        jobs.backdateStartedAt(job, Instant.now().minus(ActionRules.MAX_SCAN_AGE).minusSeconds(60))
+        writer.reset()
+        writer.answer("GET", "licensing.licenseAssignments.get", Scripted(404, """{"error":{"code":404}}"""))
+        val r = decisions.undo(tenant, done.id, "admin@exec-undostale.test") as ApproveOutcome.Approved
+        val u = proposals.find(t, r.proposalId)!!
+        assertThat(u.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(u.holdReason).isNull()
+        assertThat(writer.writes.map { it.verb }).containsExactly("POST")
+    }
+
+    @Test
+    fun `an undo of a suspension is not refused for an admin role, and an undo of a release needs the same person at the address`() {
+        val (t, _) = scanned("undoadmin", OAuthScopes.WITH_ACTIONS)
+        val tenant = tenants.find(t)!!
+        val by = "admin@exec-undoadmin.test"
+        val suspended = executor.execute(tenant, approve(t, openSuspend(t, "bs-dormant-1@")).id)!!
+        val released = executor.execute(tenant, approve(t, openRelease(t, "bs-dormant-0@")).id)!!
+        writer.reset()
+        writer.answer("GET", "directory.users.get", Scripted(200, user("x", suspended = true, isAdmin = true)))
+        val unsuspend = decisions.undo(tenant, suspended.id, by) as ApproveOutcome.Approved
+        assertThat(actions.latestForProposal(t, unsuspend.proposalId)!!.outcome).isEqualTo(ActionOutcome.DONE)
+
+        writer.reset()
+        writer.answer("GET", "directory.users.get", Scripted(200, user("x", email = "someone-else@fixture.example")))
+        val reassign = decisions.undo(tenant, released.id, by) as ApproveOutcome.Approved
+        val row = actions.latestForProposal(t, reassign.proposalId)!!
+        assertThat(row.outcome to row.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "USER_ADDRESS_CHANGED")
+        assertThat(writer.writes).isEmpty()
+    }
+
+    @Test
+    fun `a release stays undoable after a later suspension and after the release of another licence, not after a later action on its own licence`() {
+        seedPrices()
+        val tenant = tenants.create("C-exec-twoundo", "exec-twoundo.test")
+        val by = "admin@exec-twoundo.test"
+        credentials.save(tenant.id, by, "refresh-twoundo", OAuthScopes.WITH_ACTIONS)
+        val t = tenant.id
+        rescan(t, FixtureDomain.clientWithLicences(extraSkus = mapOf("bs-dormant-0" to FixtureDomain.SKU_PLUS)))
+        val seat = seatIdByEmailPrefix(t, "bs-dormant-0@")
+        val releases = proposals.open(t, Instant.now(), FixtureDomain.TODAY).filter { it.subjectId == seat && it.kind == ProposalKind.RELEASE_LICENCE }
+        val first = executor.execute(tenant, approve(t, releases[0]).id)!!
+        val second = executor.execute(tenant, approve(t, releases[1]).id)!!
+        val suspension = executor.execute(tenant, approve(t, proposals.open(t, Instant.now(), FixtureDomain.TODAY).first { it.subjectId == seat && it.kind == ProposalKind.SUSPEND_USER }).id)!!
+        assertThat(listOf(first, second, suspension).map { it.outcome }).containsOnly(ActionOutcome.DONE)
+        assertThat(actions.laterActionBlocksUndo(t, first)).isFalse()
+        assertThat(actions.laterActionBlocksUndo(t, second)).isFalse()
+        assertThat(actions.laterActionBlocksUndo(t, suspension)).isFalse()
+        writer.answer("GET", "licensing.licenseAssignments.get", Scripted(404, """{"error":{"code":404}}"""))
+        assertThat(decisions.undo(tenant, first.id, by)).isInstanceOf(ApproveOutcome.Approved::class.java)
+        val undone = actions.find(t, first.id)!!
+        assertThat(actions.laterActionBlocksUndo(t, undone)).describedAs("its own licence went back").isTrue()
+        assertThat(actions.laterActionBlocksUndo(t, suspension)).describedAs("the undo touched the seat").isTrue()
+    }
+
+    @Test
+    fun `a suspension's undo closes for good once a later scan shows the seat unsuspended, whatever the seat's state afterwards`() {
+        val (t, _) = scanned("undoclosed", OAuthScopes.WITH_ACTIONS)
+        val tenant = tenants.find(t)!!
+        val by = "admin@exec-undoclosed.test"
+        val p = approve(t, openSuspend(t, "bs-dormant-1@"))
+        val done = executor.execute(tenant, p.id)!!
+        // The fixture still lists the user unsuspended: as if someone unsuspended them in the console after our write.
+        assertThat(ActionRules.undoable(done, actions.laterActionBlocksUndo(t, done), Instant.now())).isTrue()
+        rescan(t, FixtureDomain.client)
+        val closed = actions.find(t, done.id)!!
+        assertThat(closed.undoClosedAt).isNotNull()
+        assertThat(ActionRules.undoable(closed, actions.laterActionBlocksUndo(t, closed), Instant.now())).isFalse()
+        // Day 100: security suspends the user, and scans see it suspended. Undo must not reverse that.
+        rescan(t, FixtureDomain.clientWithSuspended(setOf("bs-dormant-1")))
+        assertThat(ActionRules.undoable(actions.find(t, done.id)!!, false, Instant.now())).isFalse()
+        assertThat(decisions.undo(tenant, done.id, by)).isEqualTo(ApproveOutcome.Refused(ProposalDecisionService.NOT_UNDOABLE))
+    }
+
+    @Test
+    fun `a scan already running when the suspension finished does not close its undo`() {
+        val (t, _) = scanned("undoearly", OAuthScopes.WITH_ACTIONS)
+        val done = executor.execute(tenants.find(t)!!, approve(t, openSuspend(t, "bs-dormant-1@")).id)!!
+        jdbc.sql("update action_evidence set finished_at = now() + interval '1 hour' where id = ?").param(done.id).update()
+        rescan(t, FixtureDomain.client)
+        assertThat(actions.find(t, done.id)!!.undoClosedAt).isNull()
+    }
+
+    // ---- a licence gone, approvals taken back ----
+
+    @Test
+    fun `a licence gone from the scan withdraws its open release, unless the scan left its SKU unmatched`() {
+        val (t, _) = scanned("licgone")
+        val gone = openRelease(t, "bs-dormant-0@")
+        rescan(t, FixtureDomain.clientWithLicences(withoutLicence = setOf("bs-dormant-0" to FixtureDomain.SKU_STANDARD)))
+        assertThat(proposals.find(t, gone.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+
+        val (u, _) = scanned("licrenamed")
+        val renamed = openRelease(u, "bs-dormant-0@")
+        rescan(u, FixtureDomain.clientWithLicences(renamedInLicensing = setOf("bs-dormant-0")))
+        assertThat(proposals.find(u, renamed.id)!!.state).describedAs("Licensing may still name the old address (ruling 26)").isEqualTo(ProposalState.PROPOSED)
+    }
+
+    @Test
+    fun `leave this seat alone stops a held approval, which never runs when the hold clears`() {
+        val (t, _) = scanned("ignseat")
+        val tenant = tenants.find(t)!!
+        val p = approve(t, openSuspend(t))
+        assertThat(executor.execute(tenant, p.id)).isNull()
+        assertThat(proposals.find(t, p.id)!!.holdReason).isEqualTo(HoldReason.SCOPE_REQUIRED)
+        assertThat(decisions.addPreference(tenant, PreferenceKind.IGNORE_SEAT, p.subjectId.toString(), "on parental leave", "admin@x.test")).isNotNull()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.DECLINED)
+        credentials.addScopes(t, listOf(OAuthScopes.DIRECTORY_WRITE))
+        assertThat(executor.execute(tenant, p.id)).isNull()
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `leave this org unit alone and ignore this kind withdraw held approvals too`() {
+        val (t, _) = scanned("ignou")
+        val tenant = tenants.find(t)!!
+        val p = approve(t, openSuspend(t))
+        executor.execute(tenant, p.id)
+        assertThat(decisions.addPreference(tenant, PreferenceKind.IGNORE_OU, "/", null, "admin@x.test")).isNotNull()
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.DECLINED)
+
+        val (u, _) = scanned("ignkind")
+        val q = approve(u, openSuspend(u))
+        executor.execute(tenants.find(u)!!, q.id)
+        assertThat(decisions.addPreference(tenants.find(u)!!, PreferenceKind.IGNORE_KIND, FindingKind.DORMANT_SEAT.name, null, "admin@x.test")).isNotNull()
+        assertThat(proposals.find(u, q.id)!!.state).isEqualTo(ProposalState.DECLINED)
+    }
+
+    @Test
+    fun `an ignore that races a running claim leaves that call alone, and the proposal ends from Google's answer`() {
+        val (t, _) = scanned("ignrace")
+        val tenant = tenants.find(t)!!
+        val p = approve(t, openRelease(t))
+        // The preference lands while the write is on the wire: the claim was first, so this one runs (it was approved), and only this one.
+        writer.onCall = { call ->
+            if (call.verb == "DELETE") assertThat(decisions.addPreference(tenant, PreferenceKind.IGNORE_SEAT, p.subjectId.toString(), null, "admin@x.test")).isNotNull()
+        }
+        val record = executor.execute(tenant, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.DONE)
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(writer.writes).hasSize(1)
+    }
+
+    @Test
+    fun `an unknown outcome and a running claim cannot be withdrawn`() {
+        val (t, _) = scanned("nowithdraw")
+        val tenant = tenants.find(t)!!
+        val unknown = approve(t, openRelease(t, "bs-dormant-0@"))
+        unknownReleases(t, unknown)
+        assertThat(proposals.withdrawApproval(t, unknown.id, "a", DecisionChannel.APP, null, Instant.now())).isFalse()
+        val running = approve(t, openRelease(t, "bs-dormant-2@"))
+        assertThat(actions.claim(t, running, "Google-Apps", "a", running.decidedAt, Instant.now())).isNotNull()
+        assertThat(proposals.withdrawApproval(t, running.id, "a", DecisionChannel.APP, null, Instant.now())).isFalse()
+        assertThat(executor.execute(tenant, running.id)).isNull()
     }
 }

@@ -16,7 +16,7 @@ import java.util.UUID
 data class ReapedClaim(val tenantId: UUID, val proposalId: UUID, val held: Boolean)
 
 /**
- * `action_evidence` (spec §2.3): the claim on an approval, then the two Google calls verbatim. The
+ * `action_evidence` (spec §2.3): the claim on an approval, then the Google calls verbatim. The
  * jsonb columns take a String cast with `?::jsonb` (Postgres keeps the content, normalising whitespace and key order); the writer already guarantees valid JSON
  * (the writer in `google/write/` wraps a non-JSON body as `{"raw": ...}`).
  */
@@ -37,17 +37,19 @@ class ActionRepository(private val jdbc: JdbcClient) {
         ).params(UUID.randomUUID(), tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now))
             .query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
 
-    fun finish(tenantId: UUID, id: UUID, precheck: RecordedCall?, write: RecordedCall?, outcome: ActionOutcome, reason: String?, now: Instant): Boolean {
+    fun finish(tenantId: UUID, id: UUID, precheck: RecordedCall?, write: RecordedCall?, outcome: ActionOutcome, reason: String?, now: Instant, identity: RecordedCall? = null): Boolean {
         require(outcome != ActionOutcome.RUNNING) { "finish ends a claim; it cannot leave it RUNNING" }
         return jdbc.sql(
             """update action_evidence set
                  precheck_endpoint = ?, precheck_verb = ?, precheck_request = ?::jsonb, precheck_status = ?, precheck_response = ?::jsonb,
                  write_endpoint = ?, write_verb = ?, write_request = ?::jsonb, write_status = ?, write_response = ?::jsonb,
+                 identity_endpoint = ?, identity_verb = ?, identity_request = ?::jsonb, identity_status = ?, identity_response = ?::jsonb,
                  outcome = ?, reason = ?, finished_at = ?
                where tenant_id = ? and id = ? and outcome = 'RUNNING'""",
         ).params(
             precheck?.endpoint, precheck?.verb, precheck?.requestJson, precheck?.status, precheck?.responseJson,
             write?.endpoint, write?.verb, write?.requestJson, write?.status, write?.responseJson,
+            identity?.endpoint, identity?.verb, identity?.requestJson, identity?.status, identity?.responseJson,
             outcome.name, reason?.take(200), Timestamp.from(now), tenantId, id,
         ).update() > 0
     }
@@ -92,12 +94,41 @@ class ActionRepository(private val jdbc: JdbcClient) {
         jdbc.sql("select count(*) from action_evidence where tenant_id = ? and started_at >= ? and outcome in ('RUNNING', 'DONE', 'FAILED', 'UNKNOWN_OUTCOME')")
             .params(tenantId, Timestamp.from(since)).query(Int::class.java).single()
 
-    /** Whether any other action on [seatId] finished DONE or UNKNOWN after [after]: an undo would then not restore what the admin saw. */
+    /** Whether any other action on [seatId] started after [after] and is running, done or of unknown outcome. */
     fun laterActionOnSeat(tenantId: UUID, seatId: UUID, after: Instant, excluding: UUID): Boolean =
         jdbc.sql(
             """select exists (select 1 from action_evidence where tenant_id = ? and subject_id = ? and id <> ?
                  and started_at > ? and outcome in ('RUNNING', 'DONE', 'UNKNOWN_OUTCOME'))""",
         ).params(tenantId, seatId, excluding, Timestamp.from(after)).query(Boolean::class.java).single()
+
+    /** The same, for actions on that one licence of the seat. */
+    fun laterActionOnLicence(tenantId: UUID, seatId: UUID, skuId: String?, after: Instant, excluding: UUID): Boolean =
+        jdbc.sql(
+            """select exists (select 1 from action_evidence where tenant_id = ? and subject_id = ? and sku_id is not distinct from ? and id <> ?
+                 and started_at > ? and outcome in ('RUNNING', 'DONE', 'UNKNOWN_OUTCOME'))""",
+        ).params(tenantId, seatId, skuId, excluding, Timestamp.from(after)).query(Boolean::class.java).single()
+
+    /**
+     * Whether a later action stands in the way of undoing [a], so the undo would not restore what the admin saw. For a release,
+     * only on the same SKU: a suspension, or the release of another licence on the seat, does not touch the licence going back
+     * (spec §4.4). For a suspension, anything on the seat. An action with no subject has nothing to undo on.
+     */
+    fun laterActionBlocksUndo(tenantId: UUID, a: ActionRecord): Boolean {
+        val seat = a.subjectId ?: return true
+        return if (a.kind == ProposalKind.RELEASE_LICENCE) laterActionOnLicence(tenantId, seat, a.skuId, a.startedAt, a.id)
+        else laterActionOnSeat(tenantId, seat, a.startedAt, a.id)
+    }
+
+    /**
+     * Closes the undo of every done suspension this scan shows unsuspended again (ruling 41). Only a scan that started after
+     * the suspension finished: an earlier one may have read the seat before the write. Returns how many.
+     */
+    fun closeUndoOfUnsuspended(tenantId: UUID, jobId: UUID, scanStartedAt: Instant, now: Instant): Int =
+        jdbc.sql(
+            """update action_evidence a set undo_closed_at = ?
+               where a.tenant_id = ? and a.kind = 'SUSPEND_USER' and a.outcome = 'DONE' and a.undo_closed_at is null and a.finished_at < ?
+                 and exists (select 1 from dormancy_verdict v where v.tenant_id = a.tenant_id and v.scan_job_id = ? and v.seat_id = a.subject_id and not v.suspended)""",
+        ).params(Timestamp.from(now), tenantId, Timestamp.from(scanStartedAt), jobId).update()
 
     /** Whether any attempt on [proposalId] ended UNKNOWN_OUTCOME: its write may have left, so it is never sent again (spec §4.3). */
     fun hasUnknownOutcome(tenantId: UUID, proposalId: UUID): Boolean =
@@ -153,12 +184,15 @@ class ActionRepository(private val jdbc: JdbcClient) {
         undoOfActionId = rs.getObject("undo_of_action_id", UUID::class.java),
         startedAt = rs.getTimestamp("started_at").toInstant(),
         finishedAt = rs.getTimestamp("finished_at")?.toInstant(),
+        identity = call(rs, "identity"),
+        undoClosedAt = rs.getTimestamp("undo_closed_at")?.toInstant(),
     )
 
     private companion object {
         const val SELECT = """select id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id,
             precheck_endpoint, precheck_verb, precheck_request, precheck_status, precheck_response,
             write_endpoint, write_verb, write_request, write_status, write_response,
-            outcome, reason, approved_by, approved_at, undo_of_action_id, started_at, finished_at from action_evidence"""
+            identity_endpoint, identity_verb, identity_request, identity_status, identity_response,
+            outcome, reason, approved_by, approved_at, undo_of_action_id, started_at, finished_at, undo_closed_at from action_evidence"""
     }
 }

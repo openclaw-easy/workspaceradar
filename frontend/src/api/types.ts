@@ -874,6 +874,8 @@ export interface ActionDto {
   /** Only from `GET /actions/{id}`. */
   precheck: ActionCallDto | null;
   write: ActionCallDto | null;
+  /** The Directory read before a licence write: the user, by Google's id. Absent on an action with none. */
+  identity?: ActionCallDto | null;
 }
 
 /** `POST /proposals/{id}/decision` with APPROVE: the proposal as it now stands, and where to grant a missing scope. */

@@ -21,7 +21,10 @@
 	# One URL per page (audit 2026-10-16): the homepage is `/`, never `/index.html`, and no page has
 	# a trailing slash. Both used to answer (200 and 404) instead of redirecting to the one address.
 	redir /index.html / permanent
-	@trailingSlash path_regexp trail ^(/.+)/$
+	# The first character after the slash is a safe one, and no backslash or control character follows:
+	# a browser reads `/\host` or `/<tab>/host` as another site, so a looser pattern is an open redirect
+	# (tests/caddyfile_test.sh).
+	@trailingSlash path_regexp trail ^(/[A-Za-z0-9._~-][^\\\x00-\x1f]*)/$
 	redir @trailingSlash {re.trail.1} permanent
 	# Spring trusts X-Forwarded-* from private addresses (server.forward-headers-strategy=native),
 	# which the Docker network is, so the app sees the visitor's address and https.

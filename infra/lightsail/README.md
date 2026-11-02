@@ -92,9 +92,12 @@ The workflow (`.github/workflows/deploy.yml`):
 `deploy.sh` does the following:
 1. builds the committed tree for `linux/amd64`, and ships it over SSH (`docker save | docker load`);
 2. copies `docker-compose.yml` and the `Caddyfile`;
-3. **pulls newer Postgres and Caddy images**;
-4. restarts, and waits up to 5 minutes for the health check. **If the new release isn't healthy,
-   the previous image is put back.**
+3. **pulls newer Postgres and Caddy images**. If that fails, the deploy stops here: nothing restarted,
+   and `.env` still names the running image (the new compose file and Caddyfile are already copied,
+   and take effect on the next `up` or reload);
+4. names the new image in `.env`, restarts, and waits up to 5 minutes for the health check. **If the
+   restart fails or the new release isn't healthy, the previous image is put back**, without a pull,
+   so a throttled registry can't block the way back;
 5. once healthy, reloads Caddy so a changed `Caddyfile` takes effect (`up` alone doesn't: it's a
    bind mount). An invalid one is refused, the running config keeps serving, and the deploy fails.
 
@@ -126,7 +129,19 @@ Each deploy means about a minute of 502s while the app starts.
   only as a pair) and restarts the app. `BILLING_CHARGES_FROM=…` and `BILLING_ENABLED=…` in its
   environment set those two switches too, so the charges date can be set before any key exists.
   Then `./check-secret-sync.sh`.
-- **Contact form, the agent or AI:** a Lightsail instance has no IAM role.
+- **Turn on the contact form.** SES and the send-only key are in place since 2026-10-31, so this is
+  the whole job. Put the operator's mailbox in `MAILBOX` (a deploy setting, so never written in this
+  repository), and run from this machine. It restarts the app, about a minute of 502s:
+  ```sh
+  MAILBOX='<the mailbox messages go to>'
+  ssh -i ~/.ssh/workspaceradar-lightsail ubuntu@203.0.113.10 "cd /opt/workspaceradar && sed -i '/^CONTACT_ENABLED=/d;/^CONTACT_FORWARD_TO=/d' .env && printf 'CONTACT_ENABLED=true\nCONTACT_FORWARD_TO=%s\n' '$MAILBOX' >> .env && docker compose up -d app"
+  ```
+  Then wait for `https://workspaceradar.com/actuator/health/liveness` to say `UP`, send one message
+  through https://workspaceradar.com/contact, and check it reaches the mailbox. A startup failure
+  naming `contact.forward-to` means the value has no `@`. To turn it off, run the same line with
+  `CONTACT_ENABLED=false`. Then remove "not live" from `docs/legal/README.md` and
+  `docs/DATA-INVENTORY.md` §4: the legal pages already describe the form.
+- **Contact form, the agent or AI from scratch:** a Lightsail instance has no IAM role.
   1. Create an IAM user limited to `ses:SendEmail` on the verified domain, or the Bedrock action
      for AI. (The account is out of the SES sandbox since 2026-10-31, so the forwarding address
      needs no grant of its own.)
@@ -215,8 +230,8 @@ matches.
 
   When you add a setting to the app, add it to both. Settings deliberately set on only one side
   are listed, with a reason, at the top of the test.
-- **`check-secret-sync.sh`** compares `LR_TOKEN_KEY`, the Google client, the two Stripe secrets and
-  `AGENT_LINK_KEY` between `.env` and Secrets Manager, by fingerprint only (no value is printed). Every customer's refresh token is
+- **`check-secret-sync.sh`** compares `LR_TOKEN_KEY`, the Google client, the two Stripe secrets,
+  `AGENT_LINK_KEY` and the `workspaceradar-agent` access key between `.env` and Secrets Manager, by fingerprint only (no value is printed). Every customer's refresh token is
   encrypted with that key, so if the copies drift, the move back makes every customer reconnect.
   **Rule:** change a secret in Secrets Manager first, then in `.env`, then run the check.
 

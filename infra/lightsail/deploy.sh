@@ -5,8 +5,9 @@
 #
 # Builds the image for linux/amd64 (what the instance runs), ships it over SSH with docker save/load
 # (no registry, no AWS credentials on the instance), copies the compose file and Caddyfile, pulls
-# newer Postgres and Caddy images, and restarts the stack. If the new release doesn't report healthy
-# within 5 minutes, the previous image is put back. Keeps the 3 newest app images.
+# newer Postgres and Caddy images, and restarts the stack. If a pull fails nothing restarts; if the
+# restart fails or the new release doesn't report healthy within 5 minutes, the previous image is
+# put back. Keeps the 3 newest app images. Failure paths: tests/deploy_test.sh.
 # Refuses a working tree with uncommitted changes unless ALLOW_DIRTY=1.
 # Needs /opt/workspaceradar/.env on the instance first (init-env.sh).
 set -euo pipefail
@@ -52,7 +53,9 @@ docker save "$IMAGE" | gzip | "${SSH[@]}" 'gunzip | docker load'
 echo "==> Copying the compose file and Caddyfile"
 scp "${SSH_OPTS[@]}" -q "$HERE/docker-compose.yml" "$HERE/Caddyfile" "ubuntu@$LIGHTSAIL_HOST:$DIR/"
 
-PREVIOUS="$("${SSH[@]}" "grep -m1 '^APP_IMAGE=' $DIR/.env | cut -d= -f2-" || true)"
+# No `|| true`: if this can't be read, stop now, while nothing has restarted. Going on would leave a
+# failed release with nothing to roll back to. A first deploy reads empty, and that's not a failure.
+PREVIOUS="$("${SSH[@]}" "grep -m1 '^APP_IMAGE=' $DIR/.env | cut -d= -f2-")"
 # Tells the search engines that share IndexNow (Bing, Yandex, Naver, Seznam) which public URLs may
 # have changed: every URL in the live sitemap, keyed by frontend/public/indexnow-key.txt, which the
 # site serves at /indexnow-key.txt (audit 2026-10-16, C1: Bing had indexed nothing). Best effort:
@@ -69,10 +72,18 @@ index_now() {
     || echo "IndexNow: ping failed, the deploy is unaffected" >&2
 }
 
+# Before .env changes, so a throttled registry leaves .env naming the image that is running; the next
+# `up -d`, by anyone, must never start an image no health check has seen. APP_IMAGE on the command
+# line only because compose reads the whole file, and on a first deploy .env doesn't name one yet.
+pull_base_images() { # <image>
+  "${SSH[@]}" "cd $DIR && APP_IMAGE='$1' docker compose pull --quiet db caddy"
+}
+# No pull in here: a rollback must not depend on the registry that may just have failed.
 start() { # <image>
-  "${SSH[@]}" "cd $DIR && sed -i '/^APP_IMAGE=/d' .env && echo 'APP_IMAGE=$1' >> .env && docker compose pull --quiet db caddy && docker compose up -d --remove-orphans"
+  "${SSH[@]}" "cd $DIR && sed -i '/^APP_IMAGE=/d' .env && echo 'APP_IMAGE=$1' >> .env && docker compose up -d --remove-orphans"
 }
 healthy() {
+  echo "==> Waiting for the app to report healthy"
   for _ in $(seq 1 60); do
     if "${SSH[@]}" "cd $DIR && docker compose exec -T caddy wget -qO- http://app:8080/actuator/health/liveness" 2>/dev/null | grep -q '"UP"'; then
       return 0
@@ -82,11 +93,15 @@ healthy() {
   return 1
 }
 
-echo "==> Starting $IMAGE (previous: ${PREVIOUS:-none})"
-start "$IMAGE"
+echo "==> Pulling newer Postgres and Caddy images"
+if ! pull_base_images "$IMAGE"; then
+  echo "Could not pull the Postgres and Caddy images. Nothing restarted, and .env still names ${PREVIOUS:-no image}." >&2
+  exit 1
+fi
 
-echo "==> Waiting for the app to report healthy"
-if healthy; then
+echo "==> Starting $IMAGE (previous: ${PREVIOUS:-none})"
+# Both inside this `if`, so set -e can't end the script on a failed `up` before the rollback below.
+if start "$IMAGE" && healthy; then
   echo "UP"
   # The Caddyfile is a bind mount, so `up` doesn't restart Caddy when only that file changed. A
   # reload applies it. Done after the health check, so a failure here never skips the rollback
@@ -102,11 +117,18 @@ if healthy; then
   exit 0
 fi
 
-echo "$IMAGE did not become healthy within 5 minutes." >&2
+echo "$IMAGE did not start, or did not become healthy within 5 minutes." >&2
 if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$IMAGE" ]]; then
   echo "==> Rolling back to $PREVIOUS" >&2
-  start "$PREVIOUS"
-  if healthy; then echo "Rolled back: $PREVIOUS is live again." >&2; else echo "The rollback is not healthy either." >&2; fi
+  if ! start "$PREVIOUS"; then
+    echo "The rollback failed: docker compose up failed for $PREVIOUS." >&2
+  elif healthy; then
+    echo "Rolled back: $PREVIOUS is live again." >&2
+  else
+    echo "The rollback is not healthy either." >&2
+  fi
+else
+  echo "No earlier image to roll back to; .env still names $IMAGE." >&2
 fi
 echo "Logs: ssh ubuntu@$LIGHTSAIL_HOST 'cd $DIR && docker compose logs app --tail 100'" >&2
 exit 1

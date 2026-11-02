@@ -11,13 +11,15 @@ import type {
   ActionDto,
   HoldReason,
   PlanType,
+  ProposalDecision,
   ProposalDto,
   ProposalKind,
   ProposalState,
 } from "../api/types";
+import { fetchJson, type FetchResult } from "../api/client";
 import { formatLongDate } from "../format/date";
 import { formatMoney } from "../format/money";
-import { proposalStateText } from "./agent";
+import { DECIDED_TEXT, proposalStateText, SIGN_IN_AGAIN_TEXT } from "./agent";
 
 /** What an approval came to: the proposal's state, its hold, and the newest action's outcome. */
 export type ApproveResult = {
@@ -230,6 +232,121 @@ export function proposalResult(p: ProposalDto): ApproveResult {
   return { state: p.state, holdReason: p.holdReason, outcome: p.latestAction?.outcome ?? null, reason: p.latestAction?.reason ?? null };
 }
 
+/**
+ * A `SCOPE_REQUIRED` hold stays on the row until the runner next looks at it, so just after the
+ * permission was granted (`canSuspend`) it no longer says anything true: no one is waiting for
+ * Google's permission any more, and "Allow in Google" would send the admin back for nothing.
+ */
+function scopeHoldIsOver(p: Pick<ProposalDto, "holdReason">, canSuspend: boolean): boolean {
+  return p.holdReason === "SCOPE_REQUIRED" && canSuspend;
+}
+
+/** What an approval read back from the server stands at, on a screen that knows whether the permission is held. */
+export function approvedResult(p: ProposalDto, canSuspend: boolean): ApproveResult {
+  return scopeHoldIsOver(p, canSuspend) ? STILL_RUNNING : proposalResult(p);
+}
+
+/** Whether there is anything more to wait for on an approval opened again, rather than just approved. */
+export function settledOnReturn(p: ProposalDto, canSuspend: boolean): boolean {
+  return settled(p) && !scopeHoldIsOver(p, canSuspend);
+}
+
+/** Where to grant the missing permission and come back to this proposal: the same address the server gives (`AgentController.grantUrl`). */
+export function grantUrlFor(proposalId: string): string {
+  return `/oauth2/grant?return=${encodeURIComponent(`/home?proposal=${proposalId}`)}`;
+}
+
+/** Trying the permission again, from a return trip that says it failed: back to the same proposal, or to Home. */
+export function grantRetryUrl(proposalId: string | null): string {
+  return proposalId === null ? `/oauth2/grant?return=${encodeURIComponent("/home")}` : grantUrlFor(proposalId);
+}
+
+/**
+ * A write that may have landed though the answer doesn't say so: no answer at all, a 5xx from
+ * anywhere on the way, or a 2xx whose body can't be read. The server may have committed it, so
+ * saying "nothing was approved" would be a claim this browser can't make (Rule 8).
+ */
+export function outcomeUnknown(result: FetchResult<unknown>): boolean {
+  if (result.kind === "ok") return true;
+  return result.kind === "error" && (result.status === 0 || result.status >= 500 || (result.status >= 200 && result.status < 300));
+}
+
+export const SIGNED_OUT_NOT_APPROVED = "Your session has ended, so nothing was approved. Reload the page to sign in again.";
+export const SIGNED_OUT_NOT_SAVED = "Your session has ended, so nothing was saved. Reload the page to sign in again.";
+export const CHECKING_APPROVAL = "I couldn't confirm that. Checking whether it went through.";
+export const NOT_APPROVED_AFTER_CHECK = "That didn't go through, so nothing was approved. Try again.";
+export const APPROVAL_UNCONFIRMED = "I couldn't confirm whether that was approved. Check under Activity before you approve it again.";
+export const UNDO_UNCONFIRMED = "I couldn't confirm whether the undo went through. Check under Activity before you try again.";
+
+const WITHDRAWN_TEXT = "Approval withdrawn. That change won't run.";
+export const WITHDRAW_TOO_LATE = "It's too late to withdraw this: the change has already started.";
+
+/** What withdrawing an approval came to. A refusal or an unclear answer is settled by reading the proposal again. */
+export type WithdrawOutcome =
+  | { kind: "withdrawn" }
+  /** Refused, or unclear, and the proposal has moved on: it ran, it is running, or it can no longer be stopped. */
+  | { kind: "tooLate"; proposal: ProposalDto }
+  | { kind: "failed"; text: string; signIn?: boolean; severity: "warning" | "error" | "info" };
+
+function withdrawFailed(text: string, severity: "warning" | "error" | "info" = "error", signIn?: boolean): WithdrawOutcome {
+  return { kind: "failed", text, severity, ...(signIn ? { signIn } : {}) };
+}
+
+/**
+ * Takes back an approval that is only waiting (ruling 36): `DECLINE` on the row, under the tenant
+ * lock the action's claim also takes, so one of the two wins whole. Never says withdrawn unless the
+ * server did, or a read afterwards shows it.
+ */
+export async function withdrawApproval(id: string): Promise<WithdrawOutcome> {
+  const url = `/api/v1/agent/proposals/${encodeURIComponent(id)}`;
+  const result = await fetchJson<void>(`${url}/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decision: "DECLINE" }),
+  });
+  if (result.kind === "ok") return { kind: "withdrawn" };
+  if (result.kind === "unauthenticated") return withdrawFailed(SIGNED_OUT_NOT_SAVED, "warning");
+  if (result.kind === "notFound") return withdrawFailed("This proposal is no longer there.", "info");
+  if (result.kind === "error" && result.reason === "SIGN_IN_AGAIN") return withdrawFailed(SIGN_IN_AGAIN_TEXT, "warning", true);
+  const refused = result.kind === "error" && result.status === 409;
+  if (!refused && !outcomeUnknown(result)) return withdrawFailed("That didn't save. Try again in a minute.");
+
+  const fresh = await fetchJson<ProposalDto>(url);
+  if (fresh.kind !== "ok" || !fresh.value) return withdrawFailed("I couldn't confirm the withdrawal. Check under Activity whether it is still waiting.", "warning");
+  if (fresh.value.state === "DECLINED") return { kind: "withdrawn" };
+  if (fresh.value.state === "APPROVED" && fresh.value.withdrawable === true) {
+    return withdrawFailed("I couldn't confirm the withdrawal, and it is still approved. Try again.", "warning");
+  }
+  return { kind: "tooLate", proposal: fresh.value };
+}
+
+/** What a screen says after a proposal was answered, and the one thing to do about it. `about` names the seat, since several can stand together. */
+export type Said = {
+  id: string;
+  text: string;
+  severity: "success" | "warning" | "error" | "info";
+  about: string | null;
+  link?: { href: string; label: string } | null;
+};
+
+/** The result a withdrawal hands up: not a hold, and not an approval's outcome. */
+export const WITHDRAWN: ApproveResult = { state: "DECLINED", holdReason: null, outcome: null, reason: null };
+
+/** An approval that is still pending keeps its card, which says why and carries what can be done about it. */
+export function keepsCard(decision: ProposalDecision, result: ApproveResult | undefined): boolean {
+  return decision === "APPROVE" && result !== undefined && (result.holdReason !== null || result.state === "APPROVED");
+}
+
+/** What the admin reads once a card is gone. A result that is not a hold never needs the grant link (that is a hold), so only "Reconnect" can come of it. */
+export function saidOf(p: Pick<ProposalDto, "id" | "kind" | "primaryEmail">, decision: ProposalDecision, result?: ApproveResult): Said {
+  const about = p.primaryEmail;
+  if (decision === "DECLINE" && result === WITHDRAWN) return { id: p.id, text: WITHDRAWN_TEXT, severity: "success", about };
+  if (decision === "APPROVE" && result) {
+    return { id: p.id, text: approveResultText(result, p.kind), severity: approveSeverity(result), about, link: approveResultLink(result, null) };
+  }
+  return { id: p.id, text: DECIDED_TEXT[decision], severity: "success", about };
+}
+
 /** How an approval's outcome is flagged: only a confirmed change is green. */
 export function approveSeverity(r: ApproveResult): "success" | "warning" | "error" | "info" {
   if (r.holdReason !== null || r.outcome === "UNKNOWN_OUTCOME") return "warning";
@@ -295,6 +412,8 @@ export interface PollOptions {
   fetch?: typeof fetch;
   /** Aborted when whoever asked is gone (the card unmounted): the poll ends at once, with null. */
   signal?: AbortSignal;
+  /** When there is nothing more to wait for; `settled` unless the caller knows better. */
+  done?: (p: ProposalDto) => boolean;
 }
 
 /** Waits `ms`, or less when `signal` aborts first. */
@@ -333,7 +452,7 @@ export async function pollProposal(id: string, opts: PollOptions): Promise<Propo
     } catch {
       return null;
     }
-    if (settled(proposal)) return proposal;
+    if ((opts.done ?? settled)(proposal)) return proposal;
   }
   return null;
 }
@@ -381,8 +500,10 @@ const GRANT_ERROR: Record<string, string> = {
 };
 
 /** What the permission screen's return trip (`?granted=1` / `?grant_error=`) tells the admin, or null when it says nothing. */
+export const APPROVALS_RUNNING_NOW = "Waiting approvals are running now.";
+
 export function grantNoticeOf(granted: string | null, error: string | null): { severity: "success" | "error"; text: string } | null {
   if (error !== null) return { severity: "error", text: GRANT_ERROR[error] ?? GRANT_FAILED };
-  if (granted === "1") return { severity: "success", text: "Permission granted. Waiting approvals are running now." };
+  if (granted === "1") return { severity: "success", text: "Permission granted." };
   return null;
 }

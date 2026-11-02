@@ -21,15 +21,27 @@ import type { HomeDto, PlanType, ProposalDecision, ProposalDto, ScanStatus } fro
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
 import { useGrantNotice } from "../hooks/useGrantNotice";
-import { type ApproveResult, approveResultLink, approveResultText, approveSeverity } from "../lib/actions";
+import {
+  APPROVALS_RUNNING_NOW,
+  type ApproveResult,
+  approveResultLink,
+  approveResultText,
+  approveSeverity,
+  grantRetryUrl,
+  keepsCard,
+  proposalResult,
+  type Said,
+  saidOf,
+} from "../lib/actions";
 import { isLocked } from "../lib/billing";
-import { DECIDED_TEXT, figureText, planRealisable } from "../lib/agent";
+import { figureText, planRealisable } from "../lib/agent";
 import { wrappingChip } from "../styles/wrappingChip";
 import { AgentLines, FindingChips } from "./AgentLines";
 import { useApproveAll } from "./ApproveAll";
 import BriefingSwitch from "./BriefingSwitch";
 import ProposalCard from "./ProposalCard";
 import RecentActions from "./RecentActions";
+import SaidList from "./SaidList";
 
 export interface AgentPanelProps {
   /** The scan the dashboard shows; Home speaks from it. */
@@ -44,20 +56,23 @@ export interface AgentPanelProps {
   pollMs?: number;
 }
 
-/** What the admin reads after answering a proposal, how it is flagged, and the one thing to do about it. */
-type Said = { text: string; severity: "success" | "warning" | "error" | "info"; link?: { href: string; label: string } | null };
-
 type View = { kind: "ok"; home: HomeDto } | { kind: "off" } | { kind: "error" };
 
-/** The page size `/proposals` allows at most: enough to find one proposal by its link. */
-const LOOKUP_SIZE = 200;
+/** The page size `/proposals` allows at most. */
+const APPROVED_SIZE = 200;
+/** Approvals shown before "Show all": a bulk approval can leave dozens waiting on the daily rate. */
+const APPROVED_SHOWN = 10;
+
+/** The approvals still pending against the domain (Rule 8): read every time Home is, since `HomeDto` lists only open proposals. */
+type Approved = { items: ProposalDto[]; failed: boolean };
 
 export default function AgentPanel({ jobId, status, openProposalId = null, planType, renewalDate, pollMs = 2000 }: AgentPanelProps) {
   const ready = jobId !== null && (status === "COMPLETE" || status === "PARTIAL");
   // Keyed by the job it was loaded for, so a new scan reads as loading during render.
   const [loaded, setLoaded] = useState<{ jobId: string; view: View } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [decided, setDecided] = useState<{ ids: string[]; last: Said | null }>({ ids: [], last: null });
+  const [decided, setDecided] = useState<{ ids: string[]; said: Said[] }>({ ids: [], said: [] });
+  const [approved, setApproved] = useState<Approved>({ items: [], failed: false });
   // Cards Home no longer lists but that still have something to say, from a copy of their
   // proposal: one being approved (no longer open, so a refresh drops it, while it waits for
   // Google), and one held (the permission, the rate limit, a stale scan), whose card says why and
@@ -77,6 +92,14 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
         if (view.kind === "error" && previous?.jobId === jobId && previous.view.kind === "ok") return previous;
         return { jobId, view };
       });
+    });
+    fetchJson<ProposalDto[]>(`/api/v1/agent/proposals?state=APPROVED&page=0&size=${APPROVED_SIZE}`).then((result) => {
+      if (cancelled) return;
+      if (result.kind === "ok" && result.value) setApproved({ items: result.value.filter((p) => p.state === "APPROVED"), failed: false });
+      // A 404 is the agent being off, which the panel shows by showing nothing.
+      else if (result.kind === "notFound") setApproved({ items: [], failed: false });
+      // Keep what is on screen; only never having read them is worth saying so.
+      else setApproved((a) => ({ items: a.items, failed: true }));
     });
     return () => {
       cancelled = true;
@@ -120,24 +143,36 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
   const onApproving = (p: ProposalDto, active: boolean) => (active ? keep(p) : release(p.id));
   const onDecided = (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => {
     refresh();
-    if (decision === "APPROVE" && result && result.holdReason !== null) {
-      keep(p);
+    if (keepsCard(decision, result)) {
+      // A card read as approved stands in `approved`; only one that was open needs a copy to stay.
+      if (p.state === "PROPOSED") keep(p);
       return;
     }
     release(p.id);
-    // A result that is not a hold never needs the grant link (that is a hold), so only "Reconnect" can come of it.
-    const said: Said =
-      decision === "APPROVE" && result
-        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result), link: approveResultLink(result, null) }
-        : { text: DECIDED_TEXT[decision], severity: "success" };
-    setDecided((d) => ({ ids: [...d.ids, p.id], last: said }));
+    const said = saidOf(p, decision, result);
+    setDecided((d) => ({ ids: [...d.ids, p.id], said: [...d.said.filter((x) => x.id !== p.id), said] }));
   };
+  // Worth saying only if something can actually run on it: a hold for the rate, or a stale scan, still waits.
+  const canRunNow = approved.items.some((p) => p.holdReason === null || p.holdReason === "SCOPE_REQUIRED");
 
   return (
     <Box component="section" aria-label={`What ${home.agentName} found`} sx={{ mb: 3 }}>
       {grantNotice && (
-        <Alert severity={grantNotice.severity} variant="outlined" role="status" sx={{ mb: 2 }}>
+        <Alert
+          severity={grantNotice.severity}
+          variant="outlined"
+          role="status"
+          sx={{ mb: 2 }}
+          action={
+            grantNotice.severity === "error" ? (
+              <Button color="inherit" size="small" href={grantRetryUrl(openProposalId)}>
+                Allow in Google
+              </Button>
+            ) : undefined
+          }
+        >
           {grantNotice.text}
+          {grantNotice.severity === "success" && canRunNow ? ` ${APPROVALS_RUNNING_NOW}` : ""}
         </Alert>
       )}
       <Lead home={home} />
@@ -146,6 +181,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
         jobId={jobId}
         decided={decided}
         kept={kept}
+        approved={approved}
         openProposalId={openProposalId}
         planType={planType}
         renewalDate={renewalDate}
@@ -228,13 +264,39 @@ function Lead({ home }: { home: HomeDto }) {
   );
 }
 
-type LinkedProposal = { kind: "idle" } | { kind: "found"; proposal: ProposalDto } | { kind: "gone" };
+/**
+ * What `?proposal=` turned out to be: a card to show (open, or approved and pending), an outcome to
+ * state (it ran), no longer anything to act on, or a read that failed, which says nothing about it.
+ */
+type LinkedProposal =
+  | { kind: "idle" }
+  | { kind: "found"; proposal: ProposalDto }
+  | { kind: "ended"; proposal: ProposalDto }
+  | { kind: "gone" }
+  | { kind: "unread" };
+
+function linkedFrom(p: ProposalDto, now: number): LinkedProposal {
+  switch (p.state) {
+    case "PROPOSED": {
+      const asleep = p.snoozedUntil !== null && new Date(p.snoozedUntil).getTime() > now;
+      return asleep || new Date(p.expiresAt).getTime() <= now ? { kind: "gone" } : { kind: "found", proposal: p };
+    }
+    case "APPROVED":
+      return { kind: "found", proposal: p };
+    case "DECLINED":
+    case "EXPIRED":
+      return { kind: "gone" };
+    default:
+      return { kind: "ended", proposal: p };
+  }
+}
 
 function Proposals({
   home,
   jobId,
   decided,
   kept,
+  approved,
   openProposalId,
   planType,
   renewalDate,
@@ -245,8 +307,9 @@ function Proposals({
 }: {
   home: HomeDto;
   jobId: string | null;
-  decided: { ids: string[]; last: Said | null };
+  decided: { ids: string[]; said: Said[] };
   kept: ProposalDto[];
+  approved: Approved;
   openProposalId: string | null;
   planType: PlanType;
   renewalDate: string | null;
@@ -258,7 +321,7 @@ function Proposals({
   const { billing } = useBilling();
   const locked = isLocked(billing);
   const approveAll = useApproveAll({
-    available: home.actionsEnabled && home.releaseCount >= 2,
+    available: home.actionsEnabled && home.openReleaseCount >= 2,
     currency: home.currency,
     planType,
     locked,
@@ -268,21 +331,17 @@ function Proposals({
   const onHome = openProposalId !== null && home.proposals.some((p) => p.id === openProposalId);
   const [linked, setLinked] = useState<{ id: string; state: LinkedProposal } | null>(null);
   const focusedFor = useRef<string | null>(null);
-  const statusRef = useRef<HTMLDivElement>(null);
+  const [showAllApproved, setShowAllApproved] = useState(false);
 
-  // The card that had focus is gone once answered: focus moves to what happened, not to <body>.
-  useEffect(() => {
-    if (decided.ids.length > 0) statusRef.current?.focus();
-  }, [decided.ids.length]);
-
-  // A proposal not among Home's top ones: look it up among every open proposal, once.
+  // A proposal not among Home's top ones: read it by its id, once.
   useEffect(() => {
     if (openProposalId === null || onHome) return;
     let cancelled = false;
-    fetchJson<ProposalDto[]>(`/api/v1/agent/proposals?state=PROPOSED&size=${LOOKUP_SIZE}`).then((result) => {
+    fetchJson<ProposalDto>(`/api/v1/agent/proposals/${encodeURIComponent(openProposalId)}`).then((result) => {
       if (cancelled) return;
-      const found = result.kind === "ok" ? result.value.find((p) => p.id === openProposalId) : undefined;
-      setLinked({ id: openProposalId, state: found ? { kind: "found", proposal: found } : { kind: "gone" } });
+      const state: LinkedProposal =
+        result.kind === "ok" && result.value ? linkedFrom(result.value, Date.now()) : result.kind === "notFound" ? { kind: "gone" } : { kind: "unread" };
+      setLinked({ id: openProposalId, state });
     });
     return () => {
       cancelled = true;
@@ -306,6 +365,8 @@ function Proposals({
 
   const listed = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id);
   const shown = [...listed, ...kept.filter((k) => !listed.some((p) => p.id === k.id) && k.id !== extra?.id)];
+  // A card with a copy of its own already says all this, and holds a poll that must not be remounted.
+  const pending = approved.items.filter((p) => !decided.ids.includes(p.id) && !kept.some((k) => k.id === p.id) && p.id !== extra?.id);
   const total =
     home.releaseCount > 0 && home.releaseMonthlyMinor !== null && home.number
       ? figureText({
@@ -315,10 +376,12 @@ function Proposals({
           provenance: home.releaseEstimated ? "LIST_PRICE_ESTIMATE" : "ADMIN_DECLARED",
         })
       : null;
-  const card = (p: ProposalDto) => (
+  const card = (p: ProposalDto, opened = false) => (
     <ProposalCard
-      key={p.id}
+      // Keyed on the hold for a pending card, since it opens on what it stands at: a new hold is a new reading.
+      key={p.state === "APPROVED" ? `${p.id}:${p.holdReason}` : p.id}
       proposal={p}
+      resume={opened}
       jobId={jobId ?? undefined}
       actionsEnabled={home.actionsEnabled}
       locked={locked}
@@ -331,7 +394,37 @@ function Proposals({
     />
   );
 
+  const pendingShown = showAllApproved ? pending : pending.slice(0, APPROVED_SHOWN);
+
   return (
+    <>
+    {(pending.length > 0 || approved.failed) && (
+      <Box component="section" aria-labelledby="agent-approved-heading" sx={{ mb: 3 }}>
+        <Typography id="agent-approved-heading" variant="h3" component="h2">
+          Approved, not finished
+        </Typography>
+        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
+          You approved these and they have not finished. You can withdraw one until its change starts.
+        </Typography>
+        {approved.failed && (
+          <Alert severity="warning" variant="outlined" role="status" sx={{ mt: 1.5 }}>
+            Your approved changes didn't load, so some may be missing here. They are listed under{" "}
+            <Link component={RouterLink} to="/activity?tab=proposals">
+              Activity
+            </Link>
+            .
+          </Alert>
+        )}
+        <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+          {pendingShown.map((p) => card(p))}
+        </Stack>
+        {pending.length > pendingShown.length && (
+          <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAllApproved(true)}>
+            Show all {pending.length}
+          </Button>
+        )}
+      </Box>
+    )}
     <Box component="section" aria-labelledby="agent-proposals-heading" sx={{ mb: 3 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap" }}>
         <Typography id="agent-proposals-heading" variant="h3" component="h2">
@@ -357,28 +450,16 @@ function Proposals({
           Nothing changes in your domain until you approve it.
         </Typography>
       )}
-      {decided.last && (
-        <Alert
-          ref={statusRef}
-          tabIndex={-1}
-          severity={decided.last.severity}
-          variant="outlined"
-          role="status"
-          sx={{ mt: 1.5, outline: "none" }}
-          action={
-            decided.last.link ? (
-              <Button color="inherit" size="small" href={decided.last.link.href}>
-                {decided.last.link.label}
-              </Button>
-            ) : undefined
-          }
-        >
-          {decided.last.text}
-        </Alert>
-      )}
+      <SaidList said={decided.said} sx={{ mt: 1.5 }} />
+      {linkedState.kind === "ended" && <EndedLink proposal={linkedState.proposal} />}
       {linkedState.kind === "gone" && (
         <Alert severity="info" variant="outlined" sx={{ mt: 1.5 }}>
           That proposal is no longer open: it was decided, snoozed or has expired.
+        </Alert>
+      )}
+      {linkedState.kind === "unread" && (
+        <Alert severity="warning" variant="outlined" role="status" sx={{ mt: 1.5 }}>
+          That proposal didn't load. Reload the page, or look for it under Activity.
         </Alert>
       )}
       <Stack spacing={1.5} sx={{ mt: 1.5 }}>
@@ -387,10 +468,10 @@ function Proposals({
             <Typography component="p" variant="body2" sx={{ fontWeight: 600, mb: 0.75 }}>
               The proposal you opened:
             </Typography>
-            {card(extra)}
+            {card(extra, extra.state === "APPROVED")}
           </Box>
         )}
-        {shown.map(card)}
+        {shown.map((p) => card(p))}
         {shown.length === 0 && !extra && (
           <Typography component="p" sx={{ color: "text.secondary" }}>
             Nothing to propose right now.
@@ -398,5 +479,34 @@ function Proposals({
         )}
       </Stack>
     </Box>
+    </>
+  );
+}
+
+/** A linked proposal that has run: what came of it, since no card can say so any more. */
+function EndedLink({ proposal }: { proposal: ProposalDto }) {
+  const result = proposalResult(proposal);
+  const link = approveResultLink(result, null);
+  return (
+    <Alert
+      severity={approveSeverity(result)}
+      variant="outlined"
+      role="status"
+      sx={{ mt: 1.5 }}
+      action={
+        link ? (
+          <Button color="inherit" size="small" href={link.href}>
+            {link.label}
+          </Button>
+        ) : undefined
+      }
+    >
+      {proposal.primaryEmail && (
+        <Box component="span" sx={{ display: "block", fontWeight: 600, overflowWrap: "anywhere" }}>
+          {proposal.primaryEmail}
+        </Box>
+      )}
+      {approveResultText(result, proposal.kind)}
+    </Alert>
   );
 }

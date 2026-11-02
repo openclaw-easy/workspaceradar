@@ -255,16 +255,200 @@ describe("ProposalCard", () => {
     expect(screen.getByRole("button", { name: "Snooze 7 days" })).toBeDisabled();
   });
 
-  it("says when an approval's proposal is gone, or the service gave no answer", async () => {
+  it("says when an approval's proposal is gone", async () => {
     answerApproval(new Response(null, { status: 404 }));
-    const { unmount } = renderCard({}, { actionsEnabled: true });
-    await approveAndConfirm();
-    expect(await screen.findByText("This proposal is no longer open.")).toBeVisible();
-    unmount();
-    answerApproval(new Response(null, { status: 204 }));
     renderCard({}, { actionsEnabled: true });
     await approveAndConfirm();
-    expect(await screen.findByText("That didn't save. Try again in a minute.")).toBeVisible();
+    expect(await screen.findByText("This proposal is no longer open.")).toBeVisible();
+  });
+
+  describe("an approval whose answer is unclear", () => {
+    const ran = proposalDto({ state: "EXECUTED", latestAction: action() });
+
+    it.each([
+      ["a 502", () => Promise.resolve(new Response(null, { status: 502 }))],
+      ["no answer at all", () => Promise.reject(new TypeError("offline"))],
+      ["a 200 with no body", () => Promise.resolve(new Response(null, { status: 204 }))],
+    ])("after %s it reads the proposal: it landed, so it goes on to the outcome", async (_name, answer) => {
+      vi.mocked(fetch).mockImplementation((input) => (String(input).endsWith("/decision") ? answer() : Promise.resolve(jsonResponse(200, ran))));
+      const { onDecided, onApproving } = renderCard({}, { actionsEnabled: true });
+      await approveAndConfirm();
+      expect(await screen.findByText("Done. The licence is released; Google confirmed it.")).toBeVisible();
+      expect(screen.queryByText(/nothing was approved/i)).toBeNull();
+      expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", expect.objectContaining({ state: "EXECUTED", outcome: "DONE" }));
+      expect(onApproving).not.toHaveBeenCalledWith("p1", false);
+    });
+
+    it("says it is checking while it does", async () => {
+      let answerRead: (r: Response) => void = () => {};
+      const read = new Promise<Response>((resolve) => (answerRead = resolve));
+      vi.mocked(fetch).mockImplementation((input) => (String(input).endsWith("/decision") ? Promise.resolve(new Response(null, { status: 502 })) : read));
+      renderCard({}, { actionsEnabled: true });
+      await approveAndConfirm();
+      expect(await screen.findByText("I couldn't confirm that. Checking whether it went through.")).toBeVisible();
+      expect(screen.getByRole("progressbar", { name: "Asking Google" })).toBeVisible();
+      answerRead(jsonResponse(200, ran));
+      expect(await screen.findByText("Done. The licence is released; Google confirmed it.")).toBeVisible();
+    });
+
+    it("it did not land: says so and the card is open again", async () => {
+      vi.mocked(fetch).mockImplementation((input) =>
+        Promise.resolve(String(input).endsWith("/decision") ? new Response(null, { status: 503 }) : jsonResponse(200, proposalDto())),
+      );
+      const { onApproving, onDecided } = renderCard({}, { actionsEnabled: true });
+      await approveAndConfirm();
+      expect(await screen.findByText("That didn't go through, so nothing was approved. Try again.")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+      expect(onApproving).toHaveBeenLastCalledWith("p1", false);
+      expect(onDecided).not.toHaveBeenCalled();
+    });
+
+    it("the proposal can't be read either: says it doesn't know, never that nothing was approved", async () => {
+      vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response(null, { status: 502 })));
+      const { onApproving } = renderCard({}, { actionsEnabled: true });
+      await approveAndConfirm();
+      const text = await screen.findByText("I couldn't confirm whether that was approved. Check under Activity before you approve it again.");
+      expect(text.closest('[role="alert"]')).toHaveClass("MuiAlert-colorWarning");
+      expect(screen.queryByText(/nothing was approved/i)).toBeNull();
+      // The caller keeps the card: it may be approved, so a list read again could drop it.
+      expect(onApproving).not.toHaveBeenCalledWith("p1", false);
+    });
+  });
+
+  it("a session that has ended says so, not 'try again in a minute'", async () => {
+    answerApproval(new Response(null, { status: 401 }));
+    const { unmount } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Your session has ended, so nothing was approved. Reload the page to sign in again.")).toBeVisible();
+    unmount();
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 401 }));
+    renderCard();
+    await userEvent.click(screen.getByRole("button", { name: "Snooze 7 days" }));
+    expect(await screen.findByText("Your session has ended, so nothing was saved. Reload the page to sign in again.")).toBeVisible();
+  });
+
+  it("another admin connected: the sentence and a link to sign in, on an approval or any other answer", async () => {
+    answerApproval(jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
+    const { unmount } = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    unmount();
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
+    renderCard();
+    await userEvent.click(screen.getByRole("button", { name: "Snooze 7 days" }));
+    expect(await screen.findByRole("link", { name: "Sign in again" })).toBeVisible();
+  });
+
+  it("a 402 on approving offers the upgrade and reads the plan again", async () => {
+    answerApproval(jsonResponse(402, { reason: "PAID_FEATURE" }));
+    const refresh = vi.fn(async () => null);
+    const openPlan = vi.fn();
+    render(
+      <WithBilling billing={null} refresh={refresh} openPlan={openPlan}>
+        <ProposalCard proposal={proposalDto()} actionsEnabled locked={false} planType="FLEXIBLE" renewalDate={null} canSuspend={false} pollMs={1} onDecided={vi.fn()} />
+      </WithBilling>,
+    );
+    await approveAndConfirm();
+    expect(await screen.findByText("Part of WorkspaceRadar Paid.")).toBeVisible();
+    expect(refresh).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(openPlan).toHaveBeenCalledOnce();
+  });
+
+  describe("focus", () => {
+    it("moves to the card once the approval is confirmed: the dialog and its opener are gone", async () => {
+      answerApproval({ proposal: proposalDto({ state: "APPROVED", holdReason: "RATE_LIMITED" }), grantUrl: null });
+      renderCard({}, { actionsEnabled: true });
+      await approveAndConfirm();
+      await screen.findByText(/I make at most 50 changes a day/);
+      await waitFor(() => expect(screen.getByRole("article")).toHaveFocus());
+    });
+
+    it("moves to the card when a decline is cancelled", async () => {
+      renderCard();
+      await userEvent.click(screen.getByRole("button", { name: "Not this one" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("article")).toHaveFocus();
+    });
+
+    it("the confirm dialog is described by what it says will happen", async () => {
+      renderCard({}, { actionsEnabled: true });
+      await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+      expect(await screen.findByRole("dialog")).toHaveAccessibleDescription(/The Business Standard licence is removed from alex@example.com/);
+    });
+  });
+
+  describe("an approved proposal opened again", () => {
+    const pending = (over: Partial<ProposalDto> = {}) => ({ state: "APPROVED" as const, holdReason: "RATE_LIMITED" as const, ...over });
+
+    it("says where it stands, offers no answers, and asks nothing of the server", () => {
+      renderCard(pending(), { actionsEnabled: true });
+      expect(screen.getByText(/I make at most 50 changes a day/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Not this one" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Withdraw approval, alex@example.com" })).toBeVisible();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("offers no Withdraw when the server says it can't be stopped", () => {
+      renderCard(pending({ withdrawable: false }));
+      expect(screen.queryByRole("button", { name: /Withdraw approval/ })).toBeNull();
+    });
+
+    it("withdraws, and hands up the withdrawal", async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+      const { onDecided } = renderCard(pending());
+      await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
+      await waitFor(() => expect(onDecided).toHaveBeenCalledWith("p1", "DECLINE", { state: "DECLINED", holdReason: null, outcome: null, reason: null }));
+      expect(decisionCall().body).toEqual({ decision: "DECLINE" });
+    });
+
+    it("a refused withdrawal says it is too late and goes on to the outcome", async () => {
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input).endsWith("/decision")
+          ? jsonResponse(409, { reason: "ALREADY_DECIDED" })
+          : jsonResponse(200, proposalDto({ state: "APPROVED", holdReason: "UNKNOWN_OUTCOME", withdrawable: false })),
+      );
+      const { onDecided } = renderCard(pending());
+      await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
+      expect(await screen.findByText("It's too late to withdraw this: the change has already started.")).toBeVisible();
+      expect(await screen.findByText("Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Withdraw approval/ })).toBeNull();
+      expect(onDecided).toHaveBeenCalledWith("p1", "APPROVE", expect.objectContaining({ holdReason: "UNKNOWN_OUTCOME" }));
+    });
+
+    it("a withdrawal whose answer is unclear never says withdrawn unless a read shows it", async () => {
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input).endsWith("/decision") ? new Response(null, { status: 502 }) : jsonResponse(200, proposalDto(pending({ withdrawable: true }))),
+      );
+      const { onDecided, unmount } = renderCard(pending());
+      await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
+      expect(await screen.findByText("I couldn't confirm the withdrawal, and it is still approved. Try again.")).toBeVisible();
+      expect(onDecided).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: /Withdraw approval/ })).toBeEnabled();
+      unmount();
+
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input).endsWith("/decision") ? new Response(null, { status: 502 }) : jsonResponse(200, proposalDto({ state: "DECLINED" })),
+      );
+      const second = renderCard(pending());
+      await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
+      await waitFor(() => expect(second.onDecided).toHaveBeenCalledWith("p1", "DECLINE", expect.objectContaining({ state: "DECLINED" })));
+      second.unmount();
+
+      vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 502 }));
+      renderCard(pending());
+      await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
+      expect(await screen.findByText("I couldn't confirm the withdrawal. Check under Activity whether it is still waiting.")).toBeVisible();
+    });
+
+    it("a replaced admin's withdrawal links to signing in", async () => {
+      vi.mocked(fetch).mockImplementation(async () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
+      renderCard(pending());
+      await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
+      expect(await screen.findByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    });
   });
 
   it("declines with the admin's reason", async () => {

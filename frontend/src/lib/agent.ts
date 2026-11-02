@@ -395,6 +395,15 @@ export function proposalStateText(state: ProposalState): string {
   return PROPOSAL_STATE[state];
 }
 
+/**
+ * What became of a proposal, for a row that may have been approved first. An approval that
+ * expired while waiting was answered, so "without an answer" would be false beside who approved it.
+ */
+export function proposalOutcomeText(p: Pick<ProposalDto, "state" | "decidedBy" | "decidedAt">): string {
+  if (p.state === "EXPIRED" && (p.decidedBy !== null || p.decidedAt !== null)) return "Approved, but it expired before it could run";
+  return proposalStateText(p.state);
+}
+
 /** Why `POST /proposals` (the People table's Propose menu) made nothing, in plain words. */
 export function proposalCreateErrorText(reason: string | null | undefined): string {
   switch (reason) {

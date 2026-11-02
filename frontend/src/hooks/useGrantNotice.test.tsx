@@ -13,7 +13,7 @@ describe("useGrantNotice", () => {
   it("returns the notice for ?granted=1 and takes the parameter out of the address, leaving the others", async () => {
     const { result } = render("/home?proposal=p1&granted=1");
     await waitFor(() => expect(result.current.search).toBe("?proposal=p1"));
-    expect(result.current.notice).toEqual({ severity: "success", text: "Permission granted. Waiting approvals are running now." });
+    expect(result.current.notice).toEqual({ severity: "success", text: "Permission granted." });
   });
 
   it("keeps the notice once the parameter is gone: it is shown once, not on every render", async () => {

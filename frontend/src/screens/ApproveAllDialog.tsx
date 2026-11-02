@@ -27,6 +27,7 @@ const releasesOf = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;
 
 export default function ApproveAllDialog({ releases, currency, planType, busy, onConfirm, onCancel }: ApproveAllDialogProps) {
   const titleId = useId();
+  const contentId = useId();
   const n = releases.length;
   const figureOf = (p: ProposalDto) => figureText({ ...p, realisable: realisableOn(p, planType) });
   const priced = releases.filter((p) => figureOf(p) !== null && p.currency === currency);
@@ -38,9 +39,9 @@ export default function ApproveAllDialog({ releases, currency, planType, busy, o
   });
 
   return (
-    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} fullWidth maxWidth="sm">
+    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} aria-describedby={contentId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId}>{n === 1 ? "Approve 1 release?" : `Approve all ${releasesOf(n)}?`}</DialogTitle>
-      <DialogContent>
+      <DialogContent id={contentId}>
         <Typography component="ul" sx={{ pl: 2.5, m: 0, "& li + li": { mt: 1 } }}>
           {releases.map((p) => (
             <li key={p.id}>

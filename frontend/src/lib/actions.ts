@@ -319,6 +319,9 @@ export async function withdrawApproval(id: string): Promise<WithdrawOutcome> {
   if (fresh.value.state === "APPROVED" && fresh.value.withdrawable === true) {
     return withdrawFailed("I couldn't confirm the withdrawal, and it is still approved. Try again.", "warning");
   }
+  // Not stopped, but not started either: "too late, it has started" would be false of these.
+  if (fresh.value.state === "EXPIRED") return withdrawFailed("It expired before it ran, so nothing will change.", "info");
+  if (fresh.value.state === "PROPOSED") return withdrawFailed("This is no longer approved: it is open again. Reload the page to answer it.", "info");
   return { kind: "tooLate", proposal: fresh.value };
 }
 

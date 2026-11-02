@@ -443,6 +443,19 @@ describe("ProposalCard", () => {
       expect(await screen.findByText("I couldn't confirm the withdrawal. Check under Activity whether it is still waiting.")).toBeVisible();
     });
 
+    it.each([
+      ["EXPIRED" as const, "It expired before it ran, so nothing will change."],
+      ["PROPOSED" as const, "This is no longer approved: it is open again. Reload the page to answer it."],
+    ])("a refused withdrawal of a row now %s doesn't say the change started", async (state, text) => {
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input).endsWith("/decision") ? jsonResponse(409, { reason: "ALREADY_DECIDED" }) : jsonResponse(200, proposalDto({ state, withdrawable: false })),
+      );
+      renderCard(pending());
+      await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.queryByText(/too late/)).toBeNull();
+    });
+
     it("a replaced admin's withdrawal links to signing in", async () => {
       vi.mocked(fetch).mockImplementation(async () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
       renderCard(pending());

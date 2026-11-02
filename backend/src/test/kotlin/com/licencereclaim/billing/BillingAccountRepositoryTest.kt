@@ -57,7 +57,7 @@ class BillingAccountRepositoryTest : PostgresTestBase() {
         assertThat(accounts.find("C01")!!.periodPriceLookupKey).isEqualTo("wr_business_year")
     }
 
-    /** A row from before V30 has no period price: the price it held until now is what the period was billed at. */
+    /** A row from before V33 has no period price: the price it held until now is what the period was billed at. */
     @Test
     fun `a row stored before the column existed takes its old price as the period's`() {
         accounts.storeSubscription("C01", sub(key = "wr_small_month"), t0)

@@ -68,7 +68,7 @@ All EUR, tax behaviour as Managed Payments requires, product tax code `txcd_1010
   `proration_behavior=none`: the current period keeps its price, the next invoice uses the new
   one. Applies both ways (a shrinking domain gets cheaper too).
 - The Plan card states it: "From {date}: €15 a month, 26 licensed users." Stripe's price is already
-  the next period's by then, so `billing_account.period_price_lookup_key` (V30) keeps what this
+  the next period's by then, so `billing_account.period_price_lookup_key` (V33) keeps what this
   period was billed at, and moves on with a new subscription or a new period end (2026-11-02).
 
 ## 4. Architecture

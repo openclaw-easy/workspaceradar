@@ -101,7 +101,7 @@ class BriefingEmailTest {
     @Test
     fun `the sample says why it came and how to get more`() {
         val mail = render(BriefingFixtures.priced().copy(sample = true))
-        assertThat(mail.text).contains("This is the one sample briefing I send after a first scan of example.test. To get it every week, switch it on in Settings.").contains("switch it on in Settings")
+        assertThat(mail.text).contains("This is the one sample briefing I send after a first scan of example.test. You can turn the weekly briefing on or off in Settings.").doesNotContain("switch it on")
     }
 
     @Test

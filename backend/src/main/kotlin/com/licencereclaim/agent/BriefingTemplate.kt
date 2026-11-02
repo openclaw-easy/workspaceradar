@@ -148,7 +148,7 @@ object BriefingEmail {
         }
         if (f.figureEstimated) lines += SavingsLabels.listPriceNote(f.planType) to null
         val why = if (f.sample) {
-            "This is the one sample briefing I send after a first scan of ${f.primaryDomain}. To get it every week, switch it on in Settings."
+            "This is the one sample briefing I send after a first scan of ${f.primaryDomain}. You can turn the weekly briefing on or off in Settings."
         } else {
             "You're getting this because " + when (routine) {
                 RoutineKind.WEEKLY_BRIEFING -> "the weekly briefing"

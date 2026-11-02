@@ -274,7 +274,7 @@ describe("RecentActions", () => {
       vi.mocked(fetch).mockImplementation(async () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
       renderRecent([release]);
       await press();
-      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Signing in again makes you the connected admin in their place.")).toBeVisible();
       expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
     });
   });

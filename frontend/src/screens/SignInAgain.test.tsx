@@ -14,7 +14,7 @@ import { SaveNotice } from "./SettingsParts";
 import SkuPriceList from "./SkuPriceList";
 import { saveStateOf } from "../lib/saveState";
 
-const SENTENCE = "Another admin has connected this domain since you signed in. Sign in again to go on.";
+const SENTENCE = "Another admin has connected this domain since you signed in. Signing in again makes you the connected admin in their place.";
 
 async function expectSignInAgain() {
   expect(await screen.findByText(SENTENCE)).toBeVisible();

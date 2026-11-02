@@ -224,7 +224,7 @@ export function watchHref(kind: FindingKind): string | null {
 }
 
 /** Another admin has connected the domain since this session began (`CurrentAdminGuard`): every write answers this. */
-export const SIGN_IN_AGAIN_TEXT = "Another admin has connected this domain since you signed in. Sign in again to go on.";
+export const SIGN_IN_AGAIN_TEXT = "Another admin has connected this domain since you signed in. Signing in again makes you the connected admin in their place.";
 export const SIGN_IN_AGAIN_LABEL = "Sign in again";
 export const SIGN_IN_AGAIN_HREF = "/oauth2/authorize";
 

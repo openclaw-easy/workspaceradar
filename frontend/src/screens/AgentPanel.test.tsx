@@ -698,7 +698,7 @@ describe("AgentPanel", () => {
       refusing(() => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
       const { unmount } = renderPanel();
       await press();
-      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Signing in again makes you the connected admin in their place.")).toBeVisible();
       expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
       unmount();
 
@@ -1136,7 +1136,7 @@ describe("AgentPanel", () => {
       serve(homeDto(), () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
       renderPanel();
       await userEvent.click(await screen.findByRole("switch", { name: "Weekly briefing" }));
-      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Signing in again makes you the connected admin in their place.")).toBeVisible();
       expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
     });
 

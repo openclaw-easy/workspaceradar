@@ -242,7 +242,7 @@ describe("AgentSettings", () => {
       serve({}, { "PUT /api/v1/agent/routines/CHANGES": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }) });
       renderSettings();
       await userEvent.click(await screen.findByRole("switch", { name: "Change emails" }));
-      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Signing in again makes you the connected admin in their place.")).toBeVisible();
       expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
     });
 
@@ -358,7 +358,7 @@ describe("AgentSettings", () => {
       serve({ prefs: [pref()] }, { "DELETE /api/v1/agent/preferences/pref-1": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }) });
       renderSettings();
       await userEvent.click(await screen.findByRole("button", { name: "Stop following: Never propose for this seat, board@example.com" }));
-      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Signing in again makes you the connected admin in their place.")).toBeVisible();
       expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
     });
 

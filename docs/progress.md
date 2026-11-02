@@ -20,6 +20,10 @@ A dated record of what was done each day and why. For **where things stand now**
   does not claim "no further charge". No test double would have caught it: the fixtures were written
   from the same assumption as the code.
 - **Noted:** a refund alone does not end a paid plan. Refunding a customer also means cancelling.
+- **Open items cleared the same evening:** the sample briefing no longer says "switch it on" when the
+  routine is already on; ICANN verification, the Cloud data processing terms, Bing setup and one indexed
+  guide turned out to be already done, and the docs said otherwise. Found new: SaaSHub and Findly still
+  call the app read-only.
 
 ## 2026-11-02: demo video recorded, Google verification submitted
 

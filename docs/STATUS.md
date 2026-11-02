@@ -205,19 +205,29 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 2. Needs the owner (nothing here is code)
 
-- **SEO/GEO, from the audit of 2026-10-16** (`docs/SEO-GEO-AUDIT-2026-10-16.md`): Bing Webmaster
-  Tools (import the Search Console property, submit the sitemap; Bing had indexed nothing), request
-  indexing for `/support` and `/microsoft-365-license-optimization` in the Search Console UI, and
-  the remaining free directory profiles (AlternativeTo is queued; Capterra/GetApp, Crunchbase not
-  started). Findly and SaaSHub are live and in `sameAs` (seven entries, both copies, pinned by
-  `GuideTest` to `frontend/index.html`). Everything on-site from that audit shipped the same day.
+- **SEO/GEO, from the audit of 2026-10-16** (`docs/SEO-GEO-AUDIT-2026-10-16.md`), checked 2026-11-02:
+  Bing Webmaster Tools is set up (sitemap accepted, 14 URLs found; IndexNow 98 URLs submitted) but Bing
+  shows no indexed URLs yet: wait and re-check. `/microsoft-365-license-optimization` is indexed by
+  Google; indexing of `/support` was requested on 2026-11-02. Still open: the remaining free
+  directory profiles (AlternativeTo is queued; Capterra/GetApp, Crunchbase not started). Findly and
+  SaaSHub are live and in `sameAs` (seven entries, both copies, pinned by `GuideTest` to
+  `frontend/index.html`). Everything on-site from that audit shipped the same day.
+- **Off-site copy is out of date (owner, needs each site's login):** the SaaSHub and Findly listings
+  still say the app is read-only and never changes a licence, untrue since approved actions went
+  live. The Wikidata description is fine.
 
-- Confirm ICANN's domain verification email, and keep `LR_TOKEN_KEY` from Secrets Manager in a
-  password manager, if not done yet.
-- Accept Google's Cloud data processing terms in the Workspace Admin console.
-- The seeded prices **checked against a real invoice**, annual and Flexible. (Google's Flexible
-  EUR prices were read off the pricing page by a person on 2026-10-10 and are seeded.)
-- A TMview/USPTO trademark search for "WorkspaceRadar".
+- Keep `LR_TOKEN_KEY` from Secrets Manager in a password manager, if not done yet.
+- ~~ICANN's domain verification.~~ **Done:** reachability status DONE, domain active, auto-renewing
+  to 2027-10-05 (checked 2026-11-02).
+- ~~Google's Cloud data processing terms.~~ **Done:** accepted by `admin@workspaceradar.com` on
+  2026-10-05, per the Admin console.
+- The seeded prices **checked against a real invoice**: Business Starter Flexible matches (the Admin
+  console's ledger charged EUR 3.39 for 13 days of October and 0.54 for 2 of November, so 8.10 a
+  month; checked 2026-11-02, the ledger and not the PDF invoice, so VAT treatment is unchecked).
+  Annual rates and Standard and Plus are unchecked: the domain has neither.
+- A trademark search for "WorkspaceRadar": TMview shows no marks containing `WorkspaceRadar` or
+  `Workspace Radar` (2026-11-02). That is not clearance: exact-text only, no similar marks, and no
+  separate USPTO search.
 - How long contact messages are kept (the legal pages are not lawyer-reviewed, and will not be:
   the owner's decision of 2026-10-31).
 - Whether to turn on AI insights. If yes: zero data retention, then `AI_ENABLED=true`

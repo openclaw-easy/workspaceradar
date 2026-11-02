@@ -37,7 +37,8 @@ describe("ActionsTab", () => {
     const rows = (await screen.findAllByRole("row")).slice(1);
     expect(rows).toHaveLength(3);
     expect(within(rows[0]).getByText("Released the Business Standard licence")).toBeVisible();
-    expect(within(rows[0]).getByText("alex@example.com")).toBeVisible();
+    // Twice in the DOM: its own column, and the What cell for a phone; the width decides which shows.
+    expect(within(rows[0]).getAllByText("alex@example.com")).toHaveLength(2);
     expect(within(rows[0]).getByText("Done")).toBeVisible();
     expect(within(rows[0]).getByText("admin@example.com")).toBeVisible();
     expect(within(rows[0]).getByText("30 Oct, 09:00 UTC")).toBeVisible();
@@ -51,6 +52,19 @@ describe("ActionsTab", () => {
     expect(within(rows[2]).getByText("Re-assigned the Business Standard licence (undo)")).toBeVisible();
     expect(rows[2]).not.toHaveTextContent("0.00");
     expect(within(rows[2]).queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("on a phone the row still says whose account it is, and its buttons stack rather than run off the edge", async () => {
+    serve({ [LIST]: () => jsonResponse(200, [actionDto()]) });
+    renderTab();
+    const row = (await screen.findAllByRole("row"))[1];
+    const cells = within(row).getAllByRole("cell");
+    // The Account column goes below md, so the What cell carries the address there, and only there.
+    expect(within(cells[0]).getByText("alex@example.com")).toBeInTheDocument();
+    const buttons = within(row).getByRole("button", { name: /^Details/ }).parentElement as HTMLElement;
+    expect(getComputedStyle(buttons).display).toBe("flex");
+    // The hidden "Open" header is absolutely positioned: it must be placed inside the table's own scroll box, not the page's.
+    expect(getComputedStyle(row.closest(".MuiTableContainer-root") as HTMLElement).position).toBe("relative");
   });
 
   it("says what shows up here when nothing has been done", async () => {

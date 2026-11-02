@@ -148,7 +148,13 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
               const outcome = actionOutcomeText(a);
               return (
                 <TableRow key={a.id}>
-                  <TableCell>{actionTitle(a)}</TableCell>
+                  <TableCell>
+                    {actionTitle(a)}
+                    {/* The Account column goes on a phone: whose account it is must not go with it. */}
+                    <Typography component="span" variant="caption" sx={{ display: { xs: "block", md: "none" }, color: "text.secondary", overflowWrap: "anywhere" }}>
+                      {a.primaryEmail ?? "Not recorded"}
+                    </Typography>
+                  </TableCell>
                   <TableCell sx={{ color: "text.secondary", overflowWrap: "anywhere", display: { xs: "none", md: "table-cell" } }}>
                     {a.primaryEmail ?? "Not recorded"}
                   </TableCell>
@@ -164,7 +170,9 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
                   <TableCell sx={{ color: "text.secondary", whiteSpace: "nowrap", display: { xs: "none", sm: "table-cell" } }}>
                     {formatShortDateTime(a.finishedAt ?? a.startedAt)}
                   </TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                  <TableCell align="right">
+                    {/* Side by side they run off a phone's edge, Undo first, the one that matters most. */}
+                    <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, alignItems: "flex-end", justifyContent: "flex-end", whiteSpace: "nowrap" }}>
                     <Button size="small" aria-label={`Details: ${actionTitle(a)}${a.primaryEmail ? `, ${a.primaryEmail}` : ""}`} onClick={() => setDetail(a)}>
                       Details
                     </Button>
@@ -179,6 +187,7 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
                         }}
                       />
                     )}
+                    </Box>
                   </TableCell>
                 </TableRow>
               );

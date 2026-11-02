@@ -163,6 +163,7 @@ class AgentController(
                 stale = job?.startedAt?.isBefore(now.minus(RoutineScheduler.STALE_AFTER)) ?: false,
                 lead = if (job != null && facts != null) lead(tenant, job, facts) else null,
                 number = facts?.let(::number),
+                coverageNote = facts?.let(BriefingTemplate::coverageNote),
                 proposals = ctx.dtos(top),
                 proposalCount = open.size,
                 // Counted over the same proposals as the sum beside it, so "N releases, worth X" agree.
@@ -190,7 +191,7 @@ class AgentController(
      */
     private fun lead(tenant: Tenant, job: ScanJob, facts: BriefingFacts): LeadDto {
         val stored = briefings.storedOrTemplate(tenant, job, facts)
-        val part = LEAD_ORDER.firstOrNull { it in facts.parts() } ?: return LeadDto(stored.text.headline, NOTHING_TO_DO, stored.writtenBy)
+        val part = LEAD_ORDER.firstOrNull { it in facts.parts() } ?: return LeadDto(stored.text.headline, BriefingTemplate.coverageNote(facts) ?: NOTHING_TO_DO, stored.writtenBy)
         val text = stored.text.leads[part]
         val modelWrote = stored.writtenBy == WrittenBy.AI && text != null && part in BriefingTemplate.MODEL_PARTS
         return LeadDto(stored.text.headline, text ?: BriefingTemplate.lead(part, facts), if (modelWrote) WrittenBy.AI else WrittenBy.TEMPLATE)

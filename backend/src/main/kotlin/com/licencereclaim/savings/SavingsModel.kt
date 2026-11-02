@@ -31,4 +31,8 @@ data class SavingsSummary(
     val unknownSeatCount: Int,
     val activeSeatCount: Int,
     val byProvenance: Map<PriceProvenance, Money>,
+    /** Of [dormantSeatCount], those holding a licence: a dormant seat with none is real, and costs nothing. */
+    val licensedDormantSeatCount: Int = dormantSeatCount,
+    /** Of [suspendedDormantSeatCount], those holding a licence. */
+    val licensedSuspendedSeatCount: Int = suspendedDormantSeatCount,
 )

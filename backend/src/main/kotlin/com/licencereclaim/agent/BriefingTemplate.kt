@@ -15,17 +15,18 @@ object BriefingTemplate {
 
     fun write(f: BriefingFacts): BriefingText {
         val parts = f.parts()
-        if (parts.isEmpty()) return BriefingText(CLEAN_HEADLINE, emptyMap())
+        // A scan that could not judge every seat cannot say nothing needs attention (Rule 9).
+        val quiet = if (f.partlyJudged) partlyJudgedHeadline(f) else CLEAN_HEADLINE
+        if (parts.isEmpty()) return BriefingText(quiet, emptyMap())
         // Seats the admin has already asked me to ignore are not news: the headline moves on, the lead still gives the figure.
         val nag = !f.idle.empty && f.idle.count != f.idleIgnored
         val headline = when {
-            nag && f.idle.monthlyMinor != null ->
-                "${money(f.idle.monthlyMinor, f)} a month on ${seats(f.idle.count)} nobody has used in ${days(f.thresholdDays.toLong())}"
-            nag -> "${seats(f.idle.count)} nobody has used in ${days(f.thresholdDays.toLong())}"
+            nag && f.idle.monthlyMinor != null -> "${money(f.idle.monthlyMinor, f)} a month on ${idleInHeadline(f)}"
+            nag -> idleInHeadline(f)
             f.proposals.isNotEmpty() -> "${openProposals(f)} ${if (openProposals(f) == 1) "thing" else "things"} to decide"
             !f.changes.empty -> "What changed on ${f.primaryDomain}"
             !f.watch.empty -> "Worth keeping an eye on"
-            else -> CLEAN_HEADLINE
+            else -> quiet
         }
         return BriefingText(headline, parts.associateWith { lead(it, f) })
     }
@@ -33,8 +34,7 @@ object BriefingTemplate {
     fun lead(part: BriefingPart, f: BriefingFacts): String = when (part) {
         BriefingPart.NUMBER -> {
             val ignored = if (f.idleIgnored > 0) ", ${f.idleIgnored} of them you've asked me to ignore" else ""
-            val base = "You're paying " + (f.idle.monthlyMinor?.let { "${money(it, f)} a month" } ?: "for ${seats(f.idle.count)}") +
-                (if (f.idle.monthlyMinor != null) " for ${seats(f.idle.count)}" else "") + " with no activity in ${days(f.thresholdDays.toLong())}$ignored."
+            val base = "You're paying " + (f.idle.monthlyMinor?.let { "${money(it, f)} a month for " } ?: "for ") + idleInLead(f) + "$ignored."
             val unpriced = if (f.idle.unpricedCount > 0) " ${f.idle.unpricedCount} of them ${if (f.idle.unpricedCount == 1) "holds" else "hold"} a licence we could not price." else ""
             "$base$unpriced ${qualifier(f)}"
         }
@@ -100,6 +100,47 @@ object BriefingTemplate {
             },
         )
 
+    /**
+     * Said by code right under the scan's date, outside the model's words: how much of the domain this scan could not
+     * judge (the dashboard's "could not judge" and "judged on incomplete evidence"). Null when it judged every seat.
+     */
+    fun coverageNote(f: BriefingFacts): String? {
+        val coverage = when {
+            f.unknownSeats > 0 && f.degradedSeats > 0 ->
+                "I could not judge ${seats(f.unknownSeats)} on this scan and ${f.degradedSeats} more ${if (f.degradedSeats == 1) "is" else "are"} judged on incomplete evidence"
+            f.unknownSeats > 0 -> "I could not judge ${seats(f.unknownSeats)} on this scan"
+            f.degradedSeats > 0 -> "${seats(f.degradedSeats)} on this scan ${if (f.degradedSeats == 1) "is" else "are"} judged on incomplete evidence"
+            else -> return null
+        }
+        return "$coverage, so what I say here may change after the next one."
+    }
+
+    private fun partlyJudgedHeadline(f: BriefingFacts) =
+        if (f.unknownSeats > 0) "I could not judge ${seats(f.unknownSeats)} on this scan"
+        else "${seats(f.degradedSeats)} judged on incomplete evidence"
+
+    /**
+     * The seats behind the figure. A suspended seat counts as idle however recently it was used (the dormancy rules:
+     * suspended is already reclaimable), so "nobody has used" and "no activity" are said only of the others.
+     */
+    private fun idleInHeadline(f: BriefingFacts): String {
+        val inactive = f.idle.count - f.idleSuspended
+        return when {
+            f.idleSuspended == 0 -> "${seats(f.idle.count)} nobody has used in ${days(f.thresholdDays.toLong())}"
+            inactive == 0 -> "${f.idle.count} suspended ${if (f.idle.count == 1) "seat" else "seats"}"
+            else -> "${seats(f.idle.count)}: $inactive unused in ${days(f.thresholdDays.toLong())}, ${f.idleSuspended} suspended"
+        }
+    }
+
+    private fun idleInLead(f: BriefingFacts): String {
+        val inactive = f.idle.count - f.idleSuspended
+        return when {
+            f.idleSuspended == 0 -> "${seats(f.idle.count)} with no activity in ${days(f.thresholdDays.toLong())}"
+            inactive == 0 -> "${f.idle.count} suspended ${if (f.idle.count == 1) "seat" else "seats"}"
+            else -> "${seats(f.idle.count)}: $inactive with no activity in ${days(f.thresholdDays.toLong())} and ${f.idleSuspended} suspended"
+        }
+    }
+
     /** The dashboard's realisability wording, from the same labels (CLAUDE.md Risk 1). */
     fun qualifier(f: BriefingFacts): String = when (f.planType) {
         PlanType.FLEXIBLE -> "On the Flexible plan that saving starts the cycle after the licences are released."
@@ -129,6 +170,7 @@ object BriefingEmail {
         lines += text.headline to null
         // Fixed, outside the model's words: the reader must know how old the figures are.
         lines += scanLine(f.scanOn) to null
+        BriefingTemplate.coverageNote(f)?.let { lines += it to null }
         for (part in f.parts()) {
             lines += (text.leads[part] ?: BriefingTemplate.lead(part, f)) to null
             if (part == BriefingPart.PROPOSE) {

@@ -20,6 +20,10 @@ class BriefingTemplateTest {
         "number-word domain" to BriefingFixtures.domain("ten.example"),
         "changes only, digit domain" to BriefingFixtures.changesOnly().copy(primaryDomain = "acme24.com"),
         "one day threshold" to BriefingFixtures.priced().copy(thresholdDays = 1),
+        "unjudged seats only" to BriefingFixtures.empty().copy(unknownSeats = 3),
+        "unjudged and incomplete, with everything" to BriefingFixtures.everything().copy(unknownSeats = 3, degradedSeats = 2),
+        "some suspended" to BriefingFixtures.priced().copy(idleSuspended = 5),
+        "all suspended" to BriefingFixtures.priced().copy(idleSuspended = 60),
         "renewal in one day" to BriefingFixtures.everything().copy(watch = BriefingFixtures.everything().watch.copy(daysToRenewal = 1)),
     ) + PlanType.entries.flatMap { plan ->
         listOf(
@@ -143,5 +147,42 @@ class BriefingTemplateTest {
         assertThat(t.leads.getValue(BriefingPart.WATCH)).describedAs("missing from the model: the template's").isEqualTo(BriefingTemplate.lead(BriefingPart.WATCH, f))
         assertThat(t.leads.keys).isEqualTo(f.parts().toSet())
         assertThat(BriefingTemplate.complete(f.copy(idleIgnored = 0), model).leads.getValue(BriefingPart.NUMBER)).isEqualTo("Model number.")
+    }
+
+    @Test
+    fun `a scan that could not judge every seat never says nothing needs your attention`() {
+        val unjudged = BriefingFixtures.empty().copy(unknownSeats = 3)
+        assertThat(BriefingTemplate.write(unjudged).headline).isEqualTo("I could not judge 3 seats on this scan")
+        val incomplete = BriefingFixtures.empty().copy(degradedSeats = 1)
+        assertThat(BriefingTemplate.write(incomplete).headline).isEqualTo("1 seat judged on incomplete evidence")
+        // Every idle seat ignored, the other way to the clean headline.
+        val quiet = BriefingFixtures.priced().copy(idleIgnored = 60, unknownSeats = 1)
+        assertThat(BriefingTemplate.write(quiet).headline).isEqualTo("I could not judge 1 seat on this scan")
+    }
+
+    @Test
+    fun `the coverage note counts both, in one fixed sentence`() {
+        val tail = ", so what I say here may change after the next one."
+        val empty = BriefingFixtures.empty()
+        assertThat(BriefingTemplate.coverageNote(empty)).isNull()
+        assertThat(BriefingTemplate.coverageNote(empty.copy(unknownSeats = 1))).isEqualTo("I could not judge 1 seat on this scan$tail")
+        assertThat(BriefingTemplate.coverageNote(empty.copy(degradedSeats = 1))).isEqualTo("1 seat on this scan is judged on incomplete evidence$tail")
+        assertThat(BriefingTemplate.coverageNote(empty.copy(degradedSeats = 4))).isEqualTo("4 seats on this scan are judged on incomplete evidence$tail")
+        assertThat(BriefingTemplate.coverageNote(empty.copy(unknownSeats = 3, degradedSeats = 1)))
+            .isEqualTo("I could not judge 3 seats on this scan and 1 more is judged on incomplete evidence$tail")
+        assertThat(BriefingTemplate.coverageNote(empty.copy(unknownSeats = 3, degradedSeats = 2)))
+            .isEqualTo("I could not judge 3 seats on this scan and 2 more are judged on incomplete evidence$tail")
+    }
+
+    @Test
+    fun `suspended seats are worded apart, and no activity is not claimed of them`() {
+        val some = BriefingTemplate.write(BriefingFixtures.priced().copy(idleSuspended = 5))
+        assertThat(some.headline).isEqualTo("916.90 EUR a month on 60 seats: 55 unused in 90 days, 5 suspended")
+        assertThat(some.leads.getValue(BriefingPart.NUMBER)).startsWith("You're paying 916.90 EUR a month for 60 seats: 55 with no activity in 90 days and 5 suspended.")
+        val all = BriefingTemplate.write(BriefingFixtures.priced().copy(idleSuspended = 60))
+        assertThat(all.headline).isEqualTo("916.90 EUR a month on 60 suspended seats").doesNotContain("nobody")
+        assertThat(all.leads.getValue(BriefingPart.NUMBER)).startsWith("You're paying 916.90 EUR a month for 60 suspended seats.").doesNotContain("no activity")
+        val oneUnpriced = BriefingTemplate.write(BriefingFixtures.unpricedOnly().copy(idle = BriefingAmount(1, null, 1, false), idleSuspended = 1, idleIgnored = 1))
+        assertThat(oneUnpriced.leads.getValue(BriefingPart.NUMBER)).startsWith("You're paying for 1 suspended seat, 1 of them you've asked me to ignore.")
     }
 }

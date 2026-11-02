@@ -115,7 +115,7 @@ class BriefingFactsBuilderTest {
 
     @Test
     fun `an empty tenant has no parts`() {
-        val facts = BriefingFactsBuilder.build(inputs(summary = summary(null).copy(dormantSeatCount = 0, unpricedDormantSeatCount = 0), renewal = null))
+        val facts = BriefingFactsBuilder.build(inputs(summary = summary(null).copy(dormantSeatCount = 0, unpricedDormantSeatCount = 0, licensedDormantSeatCount = 0), renewal = null))
         assertThat(facts.parts()).isEmpty()
         assertThat(facts.idle).isEqualTo(BriefingAmount.NONE)
         assertThat(facts.figureEstimated).isFalse()
@@ -196,7 +196,7 @@ class BriefingFactsBuilderTest {
 
     @Test
     fun `idle falls back to the renewal figure when nothing is realisable now`() {
-        val s = summary(null).copy(realisableAtRenewal = Money(2000, Currency.EUR), dormantSeatCount = 3, unpricedDormantSeatCount = 0)
+        val s = summary(null).copy(realisableAtRenewal = Money(2000, Currency.EUR), dormantSeatCount = 3, licensedDormantSeatCount = 3, unpricedDormantSeatCount = 0)
         assertThat(BriefingFactsBuilder.build(inputs(summary = s)).idle).isEqualTo(BriefingAmount(3, 2000, 0, false))
     }
 
@@ -228,5 +228,123 @@ class BriefingFactsBuilderTest {
     fun `a past renewal date gives no countdown`() {
         val facts = BriefingFactsBuilder.build(inputs(renewal = today.minusDays(1)))
         assertThat(facts.watch.daysToRenewal).isNull()
+    }
+
+    // ---- "paying for" counts what holds a licence (ruling 58) ----
+
+    private fun verdict(state: DormancyState, suspended: Boolean = false) = com.licencereclaim.dormancy.DormancyVerdict(
+        UUID.randomUUID(), state, null, null, 90, null, Confidence.HIGH, suspended,
+    )
+
+    private fun licence(seat: UUID, minor: Long?) = com.licencereclaim.pricing.PricedLicence(
+        seat, "std", minor?.let { Money(it, Currency.EUR) }, if (minor == null) PriceProvenance.UNPRICED else PriceProvenance.LIST_PRICE_ESTIMATE,
+    )
+
+    private fun engine(vararg seats: Pair<com.licencereclaim.dormancy.DormancyVerdict, Long?>, noLicence: Int = 0): SavingsSummary {
+        val held = seats.map { (v, minor) -> com.licencereclaim.savings.SeatSavings(v, listOf(licence(v.seatId, minor))) }
+        val bare = List(noLicence) { com.licencereclaim.savings.SeatSavings(verdict(DormancyState.DORMANT), emptyList()) }
+        return com.licencereclaim.savings.SavingsEngine().summarise(held + bare, PlanType.FLEXIBLE, null, Currency.EUR)
+    }
+
+    @Test
+    fun `dormant seats holding no licence are not idle money, and no zero figure is spoken`() {
+        val f = BriefingFactsBuilder.build(inputs(summary = engine(noLicence = 3)))
+        assertThat(f.idle).isEqualTo(BriefingAmount.NONE)
+        assertThat(f.parts()).doesNotContain(BriefingPart.NUMBER)
+        assertThat(BriefingTemplate.write(f).headline).isEqualTo(BriefingTemplate.CLEAN_HEADLINE)
+    }
+
+    @Test
+    fun `the count is the seats that hold a licence, and the money is still the dashboard's`() {
+        val summary = engine(verdict(DormancyState.DORMANT) to 1380L, verdict(DormancyState.DORMANT) to 620L, noLicence = 4)
+        val f = BriefingFactsBuilder.build(inputs(summary = summary))
+        assertThat(f.idle.count).isEqualTo(2)
+        assertThat(f.idle.monthlyMinor).isEqualTo(summary.realisableNow!!.minorUnits).isEqualTo(2000L)
+    }
+
+    @Test
+    fun `suspended seats are counted apart, and only those holding a licence`() {
+        val summary = engine(
+            verdict(DormancyState.DORMANT) to 1380L, verdict(DormancyState.DORMANT, suspended = true) to 620L,
+        ).copy(suspendedDormantSeatCount = 5)
+        val f = BriefingFactsBuilder.build(inputs(summary = summary))
+        assertThat(f.idleSuspended).isEqualTo(1)
+    }
+
+    // ---- a scan that could not see everything ----
+
+    @Test
+    fun `seats the scan could not judge are in the facts, whatever the rest says`() {
+        val f = BriefingFactsBuilder.build(inputs(
+            summary = summary(null).copy(dormantSeatCount = 0, unpricedDormantSeatCount = 0, licensedDormantSeatCount = 0, unknownSeatCount = 3),
+        ).copy(degradedSeats = 2))
+        assertThat(f.unknownSeats).isEqualTo(3)
+        assertThat(f.degradedSeats).isEqualTo(2)
+        assertThat(f.partlyJudged).isTrue()
+        assertThat(f.parts()).isEmpty()
+    }
+
+    // ---- what the admin said to leave alone (ruling 57) ----
+
+    @Test
+    fun `an idle finding counts as ignored by its state, its seat or its kind, once`() {
+        val bySeat = finding(FindingKind.DORMANT_SEAT, 1380)
+        val byState = finding(FindingKind.SUSPENDED_STILL_LICENSED, 500, state = AdminState.SNOOZED)
+        val both = finding(FindingKind.DORMANT_SEAT, 900, state = AdminState.IGNORED)
+        val neither = finding(FindingKind.DORMANT_SEAT, 100)
+        val i = inputs(findings = listOf(bySeat, byState, both, neither)).copy(ignoredSeats = setOf(bySeat.subjectId!!, both.subjectId!!))
+        assertThat(BriefingFactsBuilder.build(i).idleIgnored).isEqualTo(3)
+        assertThat(BriefingFactsBuilder.build(inputs(findings = listOf(neither)).copy(ignoredKinds = setOf(FindingKind.DORMANT_SEAT))).idleIgnored).isEqualTo(1)
+    }
+
+    @Test
+    fun `an ignored dormant seat holding no licence is not counted against the seats that do`() {
+        val bare = finding(FindingKind.DORMANT_SEAT, details = mapOf("skuIds" to emptyList<String>()), state = AdminState.IGNORED)
+        assertThat(BriefingFactsBuilder.build(inputs(findings = listOf(bare))).idleIgnored).isZero()
+    }
+
+    @Test
+    fun `an ignored kind leaves the watch list and the changes`() {
+        val i = inputs(
+            findings = listOf(finding(FindingKind.ADMIN_ROLE), finding(FindingKind.NO_2SV)),
+            created = listOf(finding(FindingKind.NEW_USER), finding(FindingKind.USER_GONE), finding(FindingKind.ADMIN_ROLE, details = mapOf("newSinceLastScan" to true))),
+        ).copy(ignoredKinds = setOf(FindingKind.ADMIN_ROLE, FindingKind.NEW_USER))
+        val f = BriefingFactsBuilder.build(i)
+        assertThat(f.watch.adminRoles).isZero()
+        assertThat(f.watch.withoutTwoSv).isEqualTo(1)
+        assertThat(f.changes.newUsers).isZero()
+        assertThat(f.changes.newAdminRoles).isZero()
+        assertThat(f.changes.usersGone).isEqualTo(1)
+    }
+
+    @Test
+    fun `an ignored seat leaves the licence lines, and the domain's security counts stay true`() {
+        val risky = finding(FindingKind.AT_RISK_BEFORE_RENEWAL, 700)
+        val neverUsed = finding(FindingKind.NEVER_USED_LICENCE, 700).copy(subjectId = risky.subjectId)
+        val twoSv = finding(FindingKind.NO_2SV).copy(subjectId = risky.subjectId)
+        val admin = finding(FindingKind.ADMIN_ROLE).copy(subjectId = risky.subjectId)
+        val f = BriefingFactsBuilder.build(inputs(findings = listOf(risky, neverUsed, twoSv, admin)).copy(ignoredSeats = setOf(risky.subjectId!!)))
+        assertThat(f.watch.atRiskBeforeRenewal.empty).isTrue()
+        assertThat(f.watch.neverUsedInGrace).isZero()
+        assertThat(f.watch.withoutTwoSv).isEqualTo(1)
+        assertThat(f.watch.adminRoles).isEqualTo(1)
+    }
+
+    @Test
+    fun `an ignored seat drops out of the dormancy changes, an ignored dormant kind empties them`() {
+        val c = change().copy(returnedToActivity = listOf(seatB))
+        val bySeat = BriefingFactsBuilder.build(inputs(change = c).copy(ignoredSeats = setOf(seatA, seatB)))
+        assertThat(bySeat.changes.becameDormant.empty).isTrue()
+        assertThat(bySeat.changes.returnedToActivity).isZero()
+        val byKind = BriefingFactsBuilder.build(inputs(change = c).copy(ignoredKinds = setOf(FindingKind.DORMANT_SEAT)))
+        assertThat(byKind.changes.becameDormant.empty).isTrue()
+        assertThat(byKind.changes.released.count).describedAs("a released licence is a fact, not a nag").isEqualTo(1)
+    }
+
+    @Test
+    fun `a finding priced in a currency since replaced is unpriced, never summed`() {
+        val eur = finding(FindingKind.AT_RISK_BEFORE_RENEWAL, 700)
+        val i = inputs(findings = listOf(eur), summary = summary(null).copy(currency = Currency.USD))
+        assertThat(BriefingFactsBuilder.build(i).watch.atRiskBeforeRenewal).isEqualTo(BriefingAmount(1, null, 1, false))
     }
 }

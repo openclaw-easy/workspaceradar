@@ -43,6 +43,7 @@ class BriefingComposer(
     private val savings: SavingsReader,
     private val history: HistoryService,
     private val briefings: BriefingService,
+    private val contexts: ProposalContexts,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val tokens by lazy { AgentTokens(props.linkKey) }
@@ -88,7 +89,8 @@ class BriefingComposer(
     private fun result(id: UUID?): ComposeResult = id?.let { ComposeResult.Queued(it) } ?: ComposeResult.AlreadyQueued
 
     private fun inputsFor(tenant: Tenant, job: ScanJob, sample: Boolean): BriefingInputs? {
-        val summary = savings.read(tenant, job).summary ?: return null
+        val reading = savings.read(tenant, job)
+        val summary = reading.summary ?: return null
         val now = clock.instant()
         val today = now.atZone(tenant.timeZone).toLocalDate()
         return BriefingInputs(
@@ -108,6 +110,9 @@ class BriefingComposer(
             latestChange = history.history(tenant.id).latestChange?.takeIf { it.to.jobId == job.id },
             today = today,
             sample = sample,
+            degradedSeats = reading.judgedOnIncompleteEvidence,
+            ignoredSeats = contexts.ignoredSeats(tenant.id),
+            ignoredKinds = contexts.ignoredKinds(tenant.id),
         )
     }
 

@@ -45,6 +45,8 @@ data class HomeDto(
     /** Null when there is no finished scan, or it has no savings figure to speak from. */
     val lead: LeadDto?,
     val number: NumberDto?,
+    /** How much of the domain the scan could not judge, in the email's words; null when it judged every seat. */
+    val coverageNote: String? = null,
     /** The top [com.licencereclaim.agent.BriefingFactsBuilder.MAX_PROPOSALS], as the email lists them; `/proposals` pages the rest. */
     val proposals: List<ProposalDto>,
     /** Every open proposal, not only the ones in [proposals]. */

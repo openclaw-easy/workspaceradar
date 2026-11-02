@@ -121,6 +121,11 @@ data class BriefingInputs(
     val latestChange: ChangeSet?,
     val today: LocalDate,
     val sample: Boolean,
+    /** Seats judged on incomplete evidence; a seat the scan could not judge at all is in the summary's unknown count, not here. */
+    val degradedSeats: Int = 0,
+    /** Seats the admin said to leave alone, directly or by org unit ([ProposalContexts.ignoredSeats]). */
+    val ignoredSeats: Set<UUID> = emptySet(),
+    val ignoredKinds: Set<FindingKind> = emptySet(),
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -128,13 +133,19 @@ object BriefingFactsBuilder {
     const val MAX_PROPOSALS = 5
 
     fun build(i: BriefingInputs): BriefingFacts {
-        val open = i.openFindings.filter { it.adminState == AdminState.OPEN }
-        val idleIgnored = i.openFindings.count { it.kind in FindingKind.IDLE_KINDS && it.adminState != AdminState.OPEN }
+        // A seat rule covers what the seat's licence costs, as it covers releases and suspensions: a seat left alone can
+        // still lose its 2-step verification or gain an admin role, and the domain's counts of those stay true (ruling 57).
+        fun ignored(f: Finding) = f.adminState != AdminState.OPEN || f.kind in i.ignoredKinds ||
+            (f.kind in LICENCE_KINDS && f.subjectId in i.ignoredSeats)
+        val open = i.openFindings.filterNot(::ignored)
+        // Only what the figure counts: a dormant seat holding no licence is a finding too, and costs nothing.
+        val idleIgnored = i.openFindings.count { it.kind in FindingKind.IDLE_KINDS && it.holdsLicence && ignored(it) }
+        val created = i.createdThisScan.filterNot(::ignored)
         val listPrice = i.summary.byProvenance[PriceProvenance.LIST_PRICE_ESTIMATE]
         val change = i.latestChange
         // A changed threshold makes the two scans' verdicts incomparable: no dormancy transitions. Releases still stand.
-        val transitions = change?.takeIf { !it.thresholdChanged }
-        val dormantSeats = transitions?.becameDormant?.toSet().orEmpty()
+        val transitions = change?.takeIf { !it.thresholdChanged && FindingKind.DORMANT_SEAT !in i.ignoredKinds }
+        val dormantSeats = transitions?.becameDormant?.toSet().orEmpty() - i.ignoredSeats
         val dormantLines = transitions?.to?.costBySeatSku.orEmpty().filterKeys { (seat, _) -> seat in dormantSeats }
         val unpricedDormantSeats = dormantLines.filterValues { it.monthlyMinor == null }.keys.map { it.first }.toSet().size
         val ranked = i.openProposals
@@ -154,8 +165,9 @@ object BriefingFactsBuilder {
             previousScanOn = change?.from?.startedAt?.atZone(i.zone)?.toLocalDate(),
             thresholdDays = i.thresholdDays,
             idle = BriefingAmount(
-                count = i.summary.dormantSeatCount,
-                monthlyMinor = (i.summary.realisableNow ?: i.summary.realisableAtRenewal)?.minorUnits,
+                // "Paying for" counts only the seats that hold a licence; the money is the dashboard's whatever the count (ruling 9).
+                count = i.summary.licensedDormantSeatCount,
+                monthlyMinor = (i.summary.realisableNow ?: i.summary.realisableAtRenewal)?.minorUnits?.takeIf { i.summary.licensedDormantSeatCount > 0 },
                 unpricedCount = i.summary.unpricedDormantSeatCount,
                 estimated = (listPrice?.minorUnits ?: 0) > 0,
             ),
@@ -170,41 +182,54 @@ object BriefingFactsBuilder {
                     unpricedDormantSeats,
                     dormantLines.values.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 ),
-                returnedToActivity = transitions?.returnedToActivity?.size ?: 0,
+                returnedToActivity = transitions?.returnedToActivity?.count { it !in i.ignoredSeats } ?: 0,
                 released = BriefingAmount(
                     change?.released?.size ?: 0,
                     change?.released?.mapNotNull { it.monthlyMinor }?.takeIf { it.isNotEmpty() }?.sum(),
                     change?.released?.filter { it.monthlyMinor == null }?.map { it.seatId }?.toSet()?.size ?: 0,
                     change?.released?.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE } ?: false,
                 ),
-                newUsers = i.createdThisScan.count { it.kind == FindingKind.NEW_USER },
-                usersGone = i.createdThisScan.count { it.kind == FindingKind.USER_GONE },
+                newUsers = created.count { it.kind == FindingKind.NEW_USER },
+                usersGone = created.count { it.kind == FindingKind.USER_GONE },
                 // "New" only where the previous scan could see the situation and did not ([FindingProducers]):
                 // a finding row created now may only mean the first scan, or a first one that could read it.
-                newAdminRoles = i.createdThisScan.count { it.kind == FindingKind.ADMIN_ROLE && it.newSinceLastScan },
-                newOutsideForwarding = i.createdThisScan.count { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE && it.newSinceLastScan },
+                newAdminRoles = created.count { it.kind == FindingKind.ADMIN_ROLE && it.newSinceLastScan },
+                newOutsideForwarding = created.count { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE && it.newSinceLastScan },
             ),
             proposals = proposals,
             openProposalCount = ranked.size,
             watch = BriefingWatch(
-                atRiskBeforeRenewal = amount(open.filter { it.kind == FindingKind.AT_RISK_BEFORE_RENEWAL }),
+                atRiskBeforeRenewal = amount(open.filter { it.kind == FindingKind.AT_RISK_BEFORE_RENEWAL }, i.summary.currency),
                 neverUsedInGrace = open.count { it.kind == FindingKind.NEVER_USED_LICENCE },
                 withoutTwoSv = open.count { it.kind == FindingKind.NO_2SV },
                 adminRoles = open.count { it.kind == FindingKind.ADMIN_ROLE },
                 daysToRenewal = i.renewalDate?.let { java.time.temporal.ChronoUnit.DAYS.between(i.today, it) }?.takeIf { it >= 0 },
             ),
             sample = i.sample,
+            unknownSeats = i.summary.unknownSeatCount,
+            degradedSeats = i.degradedSeats,
+            idleSuspended = i.summary.licensedSuspendedSeatCount,
         )
     }
 
+    /** What a seat rule covers beside the idle pair: the watch list's licence lines. */
+    private val LICENCE_KINDS = FindingKind.IDLE_KINDS + setOf(FindingKind.NEVER_USED_LICENCE, FindingKind.AT_RISK_BEFORE_RENEWAL)
+
+    /** False only when the finding says it lists no licence. */
+    private val Finding.holdsLicence: Boolean get() = (details["skuIds"] as? List<*>)?.isNotEmpty() ?: true
+
     private val Finding.newSinceLastScan: Boolean get() = details["newSinceLastScan"] == true
 
-    private fun amount(fs: List<Finding>) = BriefingAmount(
-        count = fs.size,
-        monthlyMinor = fs.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
-        unpricedCount = fs.count { it.monthlyMinor == null },
-        estimated = fs.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
-    )
+    /** A finding keeps its scan's figure until the next scan, so one in another [currency] (declared since) is counted as unpriced, never summed. */
+    private fun amount(fs: List<Finding>, currency: Currency): BriefingAmount {
+        val priced = fs.filter { it.monthlyMinor != null && it.currency == currency }
+        return BriefingAmount(
+            count = fs.size,
+            monthlyMinor = priced.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor!! },
+            unpricedCount = fs.size - priced.size,
+            estimated = priced.any { it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
+        )
+    }
 
     /** "1 Business Standard seat, no activity for 94 days": never an address. */
     fun describe(kind: ProposalKind, skuName: String?, days: Int?): String = when (kind) {

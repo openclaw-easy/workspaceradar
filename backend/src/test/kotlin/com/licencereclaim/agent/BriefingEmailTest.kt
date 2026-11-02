@@ -30,6 +30,18 @@ class BriefingEmailTest {
     }
 
     @Test
+    fun `a scan that could not judge every seat says so right under its date, in a clean email too`() {
+        val f = BriefingFixtures.empty().copy(unknownSeats = 3)
+        val mail = render(f)
+        assertThat(mail.subject).isEqualTo("Your weekly briefing for example.test: I could not judge 3 seats on this scan")
+        assertThat(mail.text.lines().filter { it.isNotBlank() }.take(3)).containsExactly(
+            "I could not judge 3 seats on this scan", BriefingEmail.scanLine(f.scanOn), BriefingTemplate.coverageNote(f),
+        )
+        assertThat(mail.text).doesNotContain(BriefingTemplate.CLEAN_HEADLINE)
+        assertThat(render(BriefingFixtures.priced()).text).doesNotContain("may change after")
+    }
+
+    @Test
     fun `the paused notice says how old the scan is and how to restart, with the usual footer`() {
         val mail = BriefingEmail.pausedNotice("example.test", java.time.LocalDate.of(2026, 10, 5), links, "Radar", "admin@example.test")
         assertThat(mail.subject).isEqualTo("Weekly rescans are paused for example.test")

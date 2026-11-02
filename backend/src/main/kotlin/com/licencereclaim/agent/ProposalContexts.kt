@@ -55,8 +55,8 @@ class ProposalContexts(
             adminSeats = seats.adminSeatIds(tenant.id) + hygiene.filter { it.admin == true }.map { it.seatId } +
                 findings.filter { it.kind == FindingKind.ADMIN_ROLE && it.open }.mapNotNull { it.subjectId },
             connectedAdminSeat = adminEmail?.let { a -> emails.entries.firstOrNull { it.value.trim().lowercase() == a }?.key },
-            ignoredSeats = prefs.ignoredSeats(tenant.id) + ignoredByOu(tenant.id, prefs.ignoredOus(tenant.id)),
-            ignoredKinds = prefs.ignoredKinds(tenant.id),
+            ignoredSeats = ignoredSeats(tenant.id),
+            ignoredKinds = ignoredKinds(tenant.id),
             openProposalKeys = proposals.openKeys(tenant.id),
             recentlyDeclinedKeys = proposals.declinedKeysSince(tenant.id, now.minus(Duration.ofDays(ProposalRules.DECLINE_COOLDOWN_DAYS))),
             suspendedSeats = verdicts.filter { it.suspended }.map { it.seatId }.toSet(),
@@ -67,6 +67,11 @@ class ProposalContexts(
             today = today,
         )
     }
+
+    /** The seats the admin said to leave alone, by address or by org unit. The rules and the briefing read the same ones. */
+    fun ignoredSeats(tenantId: UUID): Set<UUID> = prefs.ignoredSeats(tenantId) + ignoredByOu(tenantId, prefs.ignoredOus(tenantId))
+
+    fun ignoredKinds(tenantId: UUID): Set<FindingKind> = prefs.ignoredKinds(tenantId)
 
     private fun ignoredByOu(tenantId: UUID, ous: Set<String>): Set<UUID> =
         if (ous.isEmpty()) emptySet() else seats.idsInOrgUnits(tenantId, ous)

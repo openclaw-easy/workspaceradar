@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -17,6 +18,8 @@ data class SavingsReading(
     val degradedVerdictCount: Int,
     val pricedAt: Instant?,
     val lastLoginMisleadingCount: Int,
+    /** Of [degradedVerdictCount], the seats that did get a verdict: the rest are in the summary's unknown count. */
+    val judgedOnIncompleteEvidence: Int = 0,
 )
 
 /**
@@ -50,6 +53,7 @@ class SavingsReader(
             degradedVerdictCount = degradedCount,
             pricedAt = results.maxPricedAt(tenant.id, job.id),
             lastLoginMisleadingCount = results.lastLoginMisleadingCount(tenant.id, job.id),
+            judgedOnIncompleteEvidence = verdicts.count { it.confidence == Confidence.DEGRADED && it.state != DormancyState.UNKNOWN },
         )
     }
 }

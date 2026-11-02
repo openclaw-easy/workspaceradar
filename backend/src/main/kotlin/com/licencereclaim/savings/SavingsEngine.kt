@@ -64,6 +64,8 @@ class SavingsEngine {
             unknownSeatCount = seats.count { it.verdict.state == DormancyState.UNKNOWN },
             activeSeatCount = seats.count { it.verdict.state == DormancyState.ACTIVE },
             byProvenance = byProvenance,
+            licensedDormantSeatCount = dormant.count { it.licences.isNotEmpty() },
+            licensedSuspendedSeatCount = dormant.count { it.verdict.suspended && it.licences.isNotEmpty() },
         )
     }
 }

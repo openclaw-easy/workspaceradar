@@ -48,6 +48,10 @@ services:
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
       LR_TOKEN_KEY: ${LR_TOKEN_KEY}
+      # Rotating the key (README.md, the configuration table): set these in .env with the new key, or
+      # every stored Google token becomes unreadable while the health check stays green.
+      LR_TOKEN_KEY_ID: ${LR_TOKEN_KEY_ID:-1}
+      LR_RETIRED_TOKEN_KEYS: ${LR_RETIRED_TOKEN_KEYS:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_REDIRECT_URI: https://${DOMAIN_NAME}/oauth2/callback
@@ -83,6 +87,8 @@ services:
       AGENT_FROM: ${AGENT_FROM:-}
       AGENT_NAME: ${AGENT_NAME:-}
       AGENT_LINK_KEY: ${AGENT_LINK_KEY:-}
+      AGENT_SWEEP_INTERVAL_MS: ${AGENT_SWEEP_INTERVAL_MS:-900000}
+      AGENT_ACTION_SWEEP_INTERVAL_MS: ${AGENT_ACTION_SWEEP_INTERVAL_MS:-60000}
       # A Lightsail instance has no IAM role: SES (and Bedrock, if AI is ever on) need a scoped
       # access key here. Empty while email and AI are off. On ECS the task role replaces these.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}

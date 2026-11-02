@@ -149,6 +149,14 @@ export const theme = createTheme({
         },
       },
     },
+    // A column header with no visible text is absolutely positioned (`styles/visuallyHidden.ts`).
+    // Without a positioned ancestor it lands outside the table's scroll box, and a table wider than
+    // a phone then made the whole page scroll sideways.
+    MuiTableContainer: {
+      styleOverrides: {
+        root: { position: "relative" },
+      },
+    },
     MuiTableCell: {
       styleOverrides: {
         head: { fontWeight: 600, color: slate[700], backgroundColor: slate[50] },

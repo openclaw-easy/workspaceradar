@@ -927,7 +927,10 @@ export interface HomeDto {
   proposals: ProposalDto[];
   /** Every open proposal, not only the ones in `proposals`. */
   proposalCount: number;
+  /** The open releases in the domain's currency, the ones `releaseMonthlyMinor` adds up. */
   releaseCount: number;
+  /** Every open release, in any currency or unpriced: what "Approve all releases" would list. */
+  openReleaseCount: number;
   /** The sum of the open release proposals' figures (in `currency` only); null when none carries one. */
   releaseMonthlyMinor: number | null;
   /** True when any line in `releaseMonthlyMinor` is a list-price estimate rather than a price the admin declared. */

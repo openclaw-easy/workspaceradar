@@ -164,7 +164,7 @@ class OAuthControllerTest {
         whenever(provisioner.extendGrant(tenantId, token)).thenReturn(GrantResult.PARTIAL)
         val response = MockHttpServletResponse()
         controller.callback("s1", "code", null, requestWithSession(session), response)
-        assertThat(response.redirectedUrl).isEqualTo("/home?grant_error=partial")
+        assertThat(response.redirectedUrl).describedAs("back to the proposal it was for").isEqualTo("/home?proposal=p1&grant_error=partial")
         verify(provisioner, never()).provision(any())
     }
 
@@ -196,6 +196,18 @@ class OAuthControllerTest {
         verify(provisioner, never()).provision(any())
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isEqualTo(tenantId)
         assertThat(grantMarks(session)).isNull()
+    }
+
+    @Test
+    fun `a cancelled grant for one proposal goes back to that proposal, where the permission can be tried again`() {
+        val tenantId = UUID.randomUUID()
+        val session = signedInSession(tenantId).apply {
+            setAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE, PendingConnects().apply { add("s1", "v1", java.time.Instant.now()) })
+            setAttribute(OAuthController.GRANT_MARKS_ATTRIBUTE, marks(OAuthController.GrantMark(tenantId, "s1", "/home?proposal=p1")))
+        }
+        val response = MockHttpServletResponse()
+        controller.callback("s1", null, "access_denied", requestWithSession(session), response)
+        assertThat(response.redirectedUrl).isEqualTo("/home?proposal=p1&grant_error=cancelled")
     }
 
     @Test

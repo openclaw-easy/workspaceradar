@@ -29,6 +29,7 @@ export function proposalDto(over: Partial<ProposalDto> = {}): ProposalDto {
     holdReason: null,
     latestAction: null,
     undoOfActionId: null,
+    withdrawable: over.state === "APPROVED" && over.holdReason !== "UNKNOWN_OUTCOME",
     ...over,
   };
 }
@@ -106,6 +107,7 @@ export function homeDto(over: Partial<HomeDto> = {}): HomeDto {
     proposals: [proposalDto()],
     proposalCount: 1,
     releaseCount: 1,
+    openReleaseCount: over.releaseCount ?? 1,
     releaseMonthlyMinor: 1440,
     releaseEstimated: false,
     currency: "EUR",

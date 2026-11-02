@@ -236,7 +236,9 @@ class OAuthController(
     }
 
     private fun finishGrant(grant: GrantMark, sessionTenant: UUID?, code: String?, error: String?, verifier: String?, response: HttpServletResponse) {
-        fun refuse(reason: String) = response.sendRedirect("/home?grant_error=$reason")
+        // Back where the grant was asked for, like a success: the proposal it was for can try again from there.
+        val separator = if ("?" in grant.returnPath) "&" else "?"
+        fun refuse(reason: String) = response.sendRedirect("${grant.returnPath}${separator}grant_error=$reason")
         if (error != null) { log.info("grant: admin did not complete consent"); return refuse("cancelled") }
         if (verifier == null || code == null || sessionTenant != grant.tenantId) {
             log.warn("grant callback rejected: state mismatch, missing code or another session")
@@ -253,7 +255,6 @@ class OAuthController(
             GrantResult.PARTIAL -> return refuse("partial")
             GrantResult.EXTENDED -> Unit
         }
-        val separator = if ("?" in grant.returnPath) "&" else "?"
         response.sendRedirect("${grant.returnPath}${separator}granted=1")
     }
 

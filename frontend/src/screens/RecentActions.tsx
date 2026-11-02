@@ -4,13 +4,14 @@
  * figure, so none is shown for it. "Undo" appears only where the server says the action is
  * `undoable`, and is its own approval (`UndoButton`).
  */
-import { Alert, Box, Button, Chip, Link, Stack, Typography } from "@mui/material";
-import { useState } from "react";
+import { Box, Chip, Link, Stack, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router";
 import type { ActionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { actionOutcomeText, actionTitle } from "../lib/actions";
-import UndoButton, { type UndoSettled } from "./UndoButton";
+import { useUndoing } from "../hooks/useUndoing";
+import SaidList from "./SaidList";
+import UndoButton from "./UndoButton";
 
 export interface RecentActionsProps {
   actions: ActionDto[];
@@ -20,7 +21,9 @@ export interface RecentActionsProps {
 }
 
 export default function RecentActions({ actions, onUndone, pollMs }: RecentActionsProps) {
-  const [message, setMessage] = useState<UndoSettled | null>(null);
+  const undo = useUndoing();
+  const rows = undo.withKept(actions);
+  if (rows.length === 0 && undo.said.length === 0) return null;
 
   return (
     <Box component="section" aria-labelledby="agent-recent-heading" sx={{ mb: 3 }}>
@@ -32,25 +35,9 @@ export default function RecentActions({ actions, onUndone, pollMs }: RecentActio
           All actions
         </Link>
       </Stack>
-      {message && (
-        <Alert
-          severity={message.severity}
-          variant="outlined"
-          role="status"
-          sx={{ mt: 1.5 }}
-          action={
-            message.link ? (
-              <Button color="inherit" size="small" href={message.link.href}>
-                {message.link.label}
-              </Button>
-            ) : undefined
-          }
-        >
-          {message.text}
-        </Alert>
-      )}
+      <SaidList said={undo.said} sx={{ mt: 1.5 }} />
       <Stack component="ul" spacing={1} sx={{ listStyle: "none", p: 0, m: 0, mt: 1.5 }}>
-        {actions.map((a) => {
+        {rows.map((a) => {
           const outcome = actionOutcomeText(a);
           return (
             <Stack
@@ -80,12 +67,13 @@ export default function RecentActions({ actions, onUndone, pollMs }: RecentActio
                 <Typography component="span" variant="caption" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
                   {formatShortDateTime(a.finishedAt ?? a.startedAt)}
                 </Typography>
-                {a.undoable && (
+                {undo.offers(a) && (
                   <UndoButton
                     action={a}
                     pollMs={pollMs}
+                    onStarted={() => undo.started(a)}
                     onSettled={(result) => {
-                      setMessage(result);
+                      undo.settled(a, result);
                       // Even a refusal can mean the list is out of date (the window passed): ask again.
                       onUndone();
                     }}

@@ -37,7 +37,8 @@ describe("ActionsTab", () => {
     const rows = (await screen.findAllByRole("row")).slice(1);
     expect(rows).toHaveLength(3);
     expect(within(rows[0]).getByText("Released the Business Standard licence")).toBeVisible();
-    expect(within(rows[0]).getByText("alex@example.com")).toBeVisible();
+    // Twice in the DOM: its own column, and the What cell for a phone; the width decides which shows.
+    expect(within(rows[0]).getAllByText("alex@example.com")).toHaveLength(2);
     expect(within(rows[0]).getByText("Done")).toBeVisible();
     expect(within(rows[0]).getByText("admin@example.com")).toBeVisible();
     expect(within(rows[0]).getByText("30 Oct, 09:00 UTC")).toBeVisible();
@@ -51,6 +52,19 @@ describe("ActionsTab", () => {
     expect(within(rows[2]).getByText("Re-assigned the Business Standard licence (undo)")).toBeVisible();
     expect(rows[2]).not.toHaveTextContent("0.00");
     expect(within(rows[2]).queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("on a phone the row still says whose account it is, and its buttons stack rather than run off the edge", async () => {
+    serve({ [LIST]: () => jsonResponse(200, [actionDto()]) });
+    renderTab();
+    const row = (await screen.findAllByRole("row"))[1];
+    const cells = within(row).getAllByRole("cell");
+    // The Account column goes below md, so the What cell carries the address there, and only there.
+    expect(within(cells[0]).getByText("alex@example.com")).toBeInTheDocument();
+    const buttons = within(row).getByRole("button", { name: /^Details/ }).parentElement as HTMLElement;
+    expect(getComputedStyle(buttons).display).toBe("flex");
+    // The hidden "Open" header is absolutely positioned: it must be placed inside the table's own scroll box, not the page's.
+    expect(getComputedStyle(row.closest(".MuiTableContainer-root") as HTMLElement).position).toBe("relative");
   });
 
   it("says what shows up here when nothing has been done", async () => {
@@ -197,6 +211,38 @@ describe("ActionsTab", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Unsuspend account" }));
       expect(await screen.findByText("Waiting for Google's permission to suspend users.")).toBeVisible();
       expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", "/oauth2/grant?return=%2Factivity");
+    });
+
+    it("a second undo goes on when the first one's reading of the list says it can't be undone any more", async () => {
+      let answerSecond: (r: Response) => void = () => {};
+      const second = new Promise<Response>((resolve) => (answerSecond = resolve));
+      const first = actionDto({ id: "a1", proposalId: "p1", primaryEmail: "one@example.com" });
+      const other = actionDto({ id: "a2", proposalId: "p2", primaryEmail: "two@example.com" });
+      let list = [first, other];
+      const running = (id: string) => proposalDto({ id, kind: "REASSIGN_LICENCE", state: "APPROVED" });
+      const ran = (id: string) => proposalDto({ id, kind: "REASSIGN_LICENCE", state: "EXECUTED", latestAction: { id: "z", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } });
+      serve({
+        [LIST]: () => jsonResponse(200, list),
+        "/api/v1/agent/actions/a1/undo": () => jsonResponse(200, { proposal: ran("u1"), grantUrl: null }),
+        "/api/v1/agent/actions/a2/undo": () => {
+          list = [{ ...first }, { ...other, undoable: false }];
+          return jsonResponse(200, { proposal: running("u2"), grantUrl: null });
+        },
+        "/api/v1/agent/proposals/u2": () => second as unknown as Response,
+      });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: /^Undo: .*two@example.com/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      await screen.findByText("Undoing…");
+
+      await userEvent.click(screen.getByRole("button", { name: /^Undo: .*one@example.com/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      await screen.findByText("Done. The licence is assigned again; Google confirmed it.");
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === LIST)).toHaveLength(2));
+
+      expect(screen.getByRole("button", { name: /^Undo: .*two@example.com/ })).toHaveTextContent("Undoing…");
+      answerSecond(jsonResponse(200, ran("u2")));
+      await waitFor(() => expect(screen.queryByText("Undoing…")).toBeNull());
     });
 
     it("says why an undo was refused and leaves the row as it was", async () => {

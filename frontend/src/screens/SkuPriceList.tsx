@@ -30,6 +30,8 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
+import { isSignInAgain } from "../lib/agent";
+import { SignInAgainAlert } from "./SignInAgain";
 import type { Money, PlanType, TenantPricesDto, TenantSkuPriceDto } from "../api/types";
 import { formatMoney } from "../format/money";
 import { shortLicenceName } from "../lib/licence";
@@ -198,6 +200,7 @@ const MAX_SEATS = 100_000;
 function SeatsDialog({ sku, onClose, onSaved }: { sku: TenantSkuPriceDto; onClose: () => void; onSaved: () => void }) {
   const [value, setValue] = useState(sku.committedSeats === null ? "" : String(sku.committedSeats));
   const [error, setError] = useState<string | null>(null);
+  const [replaced, setReplaced] = useState(false);
   const [busy, setBusy] = useState(false);
   const name = shortLicenceName(sku.skuName) ?? sku.skuId;
   const url = `/api/v1/tenant/commitments/${encodeURIComponent(sku.skuId)}`;
@@ -216,6 +219,7 @@ function SeatsDialog({ sku, onClose, onSaved }: { sku: TenantSkuPriceDto; onClos
     });
     setBusy(false);
     if (result.kind === "ok") onSaved();
+    else if (isSignInAgain(result)) setReplaced(true);
     else setError("We couldn't save that. Try again in a moment.");
   }
 
@@ -224,6 +228,7 @@ function SeatsDialog({ sku, onClose, onSaved }: { sku: TenantSkuPriceDto; onClos
     const result = await fetchJson<null>(url, { method: "DELETE" });
     setBusy(false);
     if (result.kind === "ok") onSaved();
+    else if (isSignInAgain(result)) setReplaced(true);
     else setError("We couldn't save that. Try again in a moment.");
   }
 
@@ -249,6 +254,7 @@ function SeatsDialog({ sku, onClose, onSaved }: { sku: TenantSkuPriceDto; onClos
           }}
           slotProps={{ htmlInput: { inputMode: "numeric" } }}
         />
+        {replaced && <SignInAgainAlert sx={{ mt: 1.5 }} />}
         {error && (
           <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
             {error}

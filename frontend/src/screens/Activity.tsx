@@ -47,12 +47,14 @@ import { fetchJson } from "../api/client";
 import type { AgentSettingsDto, MessageDto, PlanType, ProposalDecision, ProposalDto, ProposalState, ScanStatus, SessionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
-import { type ApproveResult, approveResultLink, approveResultText, approveSeverity } from "../lib/actions";
-import { DECIDED_TEXT, messageStatus, proposalStateText, proposalTitle, routineLabel } from "../lib/agent";
+import { type ApproveResult, approvedResult, approveResultLink, approveResultText, grantUrlFor, keepsCard, type Said, saidOf, WITHDRAW_TOO_LATE, type WithdrawOutcome, withdrawApproval, WITHDRAWN } from "../lib/actions";
+import { messageStatus, proposalOutcomeText, proposalTitle, routineLabel } from "../lib/agent";
 import { isLocked } from "../lib/billing";
 import ActionsTab from "./ActionsTab";
 import History from "./History";
 import ProposalCard from "./ProposalCard";
+import SaidList from "./SaidList";
+import { SignInAgainLink } from "./SignInAgain";
 import { visuallyHidden } from "../styles/visuallyHidden";
 
 export interface ActivityProps {
@@ -76,7 +78,11 @@ const API = "/api/v1/agent";
 const PAGE_SIZE = 50;
 /** As many open proposals as `/proposals` serves in one page. */
 const OPEN_SIZE = 200;
-const DECIDED_STATES: ProposalState[] = ["APPROVED", "EXECUTED", "FAILED", "SKIPPED_CHANGED", "DECLINED", "EXPIRED"];
+/** Approved first: each is still pending against the domain, so it gets the whole page `/proposals` serves. */
+const DECIDED_STATES: Array<{ state: ProposalState; size: number }> = [
+  { state: "APPROVED", size: OPEN_SIZE },
+  ...(["EXECUTED", "FAILED", "SKIPPED_CHANGED", "DECLINED", "EXPIRED"] as const).map((state) => ({ state, size: PAGE_SIZE })),
+];
 
 /** The tab an address names, among those there are: Actions needs a deployment that can make changes. */
 function tabOf(param: string | null, actionsEnabled: boolean): TabValue {
@@ -347,11 +353,7 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
   const locked = isLocked(billing);
   const [load, setLoad] = useState<ProposalsLoad>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [last, setLast] = useState<{
-    text: string;
-    severity: "success" | "warning" | "error" | "info";
-    link?: { href: string; label: string } | null;
-  } | null>(null);
+  const [said, setSaid] = useState<Said[]>([]);
   // Cards the open list no longer holds but that still have something to say, from a copy of
   // their proposal: one being approved (no longer open, so a reload drops it, while it waits for
   // Google), and one held (the permission, the rate limit, a stale scan), whose card says why and
@@ -365,11 +367,12 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
     Promise.all([
       fetchJson<ProposalDto[]>(`${API}/proposals?state=PROPOSED&page=0&size=${OPEN_SIZE}`),
       fetchJson<AgentSettingsDto>(`${API}/settings`),
-      ...DECIDED_STATES.map((s) => fetchJson<ProposalDto[]>(`${API}/proposals?state=${s}&page=0&size=${PAGE_SIZE}`)),
+      ...DECIDED_STATES.map(({ state, size }) => fetchJson<ProposalDto[]>(`${API}/proposals?state=${state}&page=0&size=${size}`)),
     ]).then(([open, settings, ...decided]) => {
       if (cancelled) return;
       setLoad((previous) => {
-        if (open.kind !== "ok" || !open.value || decided.some((d) => d.kind !== "ok" || !d.value)) {
+        // The settings say whether Approve can work: unread, "switched off" would be a guess, so the tab says it didn't load.
+        if (open.kind !== "ok" || !open.value || settings.kind !== "ok" || !settings.value || decided.some((d) => d.kind !== "ok" || !d.value)) {
           return previous.kind === "ok" ? previous : { kind: "error" };
         }
         const all = decided.flatMap((d) => (d.kind === "ok" ? ((d.value as ProposalDto[] | null) ?? []) : []));
@@ -378,8 +381,8 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
           kind: "ok",
           open: open.value as ProposalDto[],
           decided: all,
-          actionsEnabled: settings.kind === "ok" ? ((settings.value as AgentSettingsDto | null)?.actionsEnabled ?? false) : false,
-          canSuspend: settings.kind === "ok" ? ((settings.value as AgentSettingsDto | null)?.canSuspend ?? false) : false,
+          actionsEnabled: (settings.value as AgentSettingsDto).actionsEnabled,
+          canSuspend: (settings.value as AgentSettingsDto).canSuspend,
         };
       });
     });
@@ -405,23 +408,19 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
   const release = (id: string) => setKept((k) => k.filter((x) => x.id !== id));
   const onDecided = (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => {
     setAttempt((n) => n + 1);
-    if (decision === "APPROVE" && result && result.holdReason !== null) {
+    if (keepsCard(decision, result)) {
       keep(p);
       return;
     }
     release(p.id);
     setAnswered((ids) => [...ids, p.id]);
-    // A result that is not a hold never needs the grant link (that is a hold), so only "Reconnect" can come of it.
-    setLast(
-      decision === "APPROVE" && result
-        ? { text: approveResultText(result, p.kind), severity: approveSeverity(result), link: approveResultLink(result, null) }
-        : { text: DECIDED_TEXT[decision], severity: "success" },
-    );
+    const line = saidOf(p, decision, result);
+    setSaid((all) => [...all.filter((x) => x.id !== p.id), line]);
   };
 
   const waiting = [...load.open, ...kept.filter((k) => !load.open.some((p) => p.id === k.id))].filter((p) => !answered.includes(p.id));
 
-  if (waiting.length === 0 && load.decided.length === 0 && last === null) {
+  if (waiting.length === 0 && load.decided.length === 0 && said.length === 0) {
     return (
       <Typography component="p" sx={{ color: "text.secondary" }}>
         Nothing proposed yet. After each scan I propose what's worth doing; it shows up here and on Home.
@@ -438,23 +437,7 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
         <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
           Nothing changes in your domain until you approve it. Snoozed proposals come back here when the snooze ends.
         </Typography>
-        {last && (
-          <Alert
-            severity={last.severity}
-            variant="outlined"
-            role="status"
-            sx={{ mb: 1.5 }}
-            action={
-              last.link ? (
-                <Button color="inherit" size="small" href={last.link.href}>
-                  {last.link.label}
-                </Button>
-              ) : undefined
-            }
-          >
-            {last.text}
-          </Alert>
-        )}
+        <SaidList said={said} sx={{ mb: 1.5 }} />
         {waiting.length === 0 ? (
           <Typography component="p" sx={{ color: "text.secondary" }}>
             Nothing open right now.
@@ -495,7 +478,7 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
                 </TableRow>
               </TableHead>
               <TableBody>
-                {load.decided.map((p) => (
+                {load.decided.filter((p) => p.state !== "APPROVED" || (!kept.some((k) => k.id === p.id) && !answered.includes(p.id))).map((p) => (
                   <TableRow key={p.id}>
                     <TableCell>
                       {proposalTitle(p.kind, p.skuName)}
@@ -505,7 +488,20 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>{proposalStateText(p.state)}</TableCell>
+                    <TableCell>
+                      {proposalOutcomeText(p)}
+                      {p.state === "APPROVED" && (
+                        <PendingNote
+                          proposal={p}
+                          canSuspend={load.canSuspend}
+                          onChanged={(line) => {
+                            if (line) setSaid((all) => [...all.filter((x) => x.id !== line.id), line]);
+                            if (line?.severity === "success") setAnswered((ids) => [...ids, p.id]);
+                            setAttempt((n) => n + 1);
+                          }}
+                        />
+                      )}
+                    </TableCell>
                     <TableCell sx={{ overflowWrap: "anywhere" }}>{p.decidedBy ?? (p.state === "EXPIRED" ? "No one answered" : "Not recorded")}</TableCell>
                     <TableCell sx={{ whiteSpace: "nowrap", color: "text.secondary" }}>{formatShortDateTime(settledAt(p))}</TableCell>
                     <TableCell sx={{ color: p.declineReason ? "text.primary" : "text.secondary" }}>{p.declineReason ?? "None given"}</TableCell>
@@ -517,6 +513,52 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
         </Box>
       )}
     </Stack>
+  );
+}
+
+/** An approval still pending, in the decided table: why it waits, what fixes that, and the way to stop it. */
+function PendingNote({ proposal: p, canSuspend, onChanged }: { proposal: ProposalDto; canSuspend: boolean; onChanged: (line: Said | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Extract<WithdrawOutcome, { kind: "failed" }> | null>(null);
+  const result = approvedResult(p, canSuspend);
+  const link = approveResultLink(result, grantUrlFor(p.id));
+
+  async function withdraw() {
+    setBusy(true);
+    setFailure(null);
+    const outcome = await withdrawApproval(p.id);
+    setBusy(false);
+    if (outcome.kind === "failed") {
+      setFailure(outcome);
+      return;
+    }
+    if (outcome.kind === "tooLate") onChanged({ id: p.id, text: WITHDRAW_TOO_LATE, severity: "info", about: p.primaryEmail });
+    else onChanged(saidOf(p, "DECLINE", WITHDRAWN));
+  }
+
+  return (
+    <Box sx={{ mt: 0.25, maxWidth: 320 }}>
+      <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+        {approveResultText(result, p.kind)}
+      </Typography>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mt: 0.5 }}>
+        {link && (
+          <Button size="small" variant="outlined" href={link.href}>
+            {link.label}
+          </Button>
+        )}
+        {p.withdrawable === true && (
+          <Button size="small" variant="outlined" disabled={busy} aria-label={`Withdraw approval${p.primaryEmail ? `, ${p.primaryEmail}` : ""}`} onClick={() => void withdraw()}>
+            Withdraw approval
+          </Button>
+        )}
+      </Stack>
+      {failure && (
+        <Alert severity={failure.severity} variant="outlined" role="alert" sx={{ mt: 1 }} action={failure.signIn ? <SignInAgainLink /> : undefined}>
+          {failure.text}
+        </Alert>
+      )}
+    </Box>
   );
 }
 

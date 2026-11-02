@@ -10,11 +10,13 @@
 import { Alert, Button, LinearProgress } from "@mui/material";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { ActionDto, ApproveAllResponseDto, Currency, ProposalDto } from "../api/types";
-import { approveAllSummary } from "../lib/actions";
-import { ACTIONS_OFF_REFUSED, decisionErrorText } from "../lib/agent";
+import type { ActionDto, ApproveAllResponseDto, Currency, PlanType, ProposalDto } from "../api/types";
+import { useBilling } from "../hooks/useBilling";
+import { approveAllSummary, CHECKING_APPROVAL, NOT_APPROVED_AFTER_CHECK, outcomeUnknown, SIGNED_OUT_NOT_APPROVED } from "../lib/actions";
+import { ACTIONS_OFF_REFUSED, decisionErrorText, isSignInAgain, SIGN_IN_AGAIN_TEXT } from "../lib/agent";
 import ApproveAllDialog from "./ApproveAllDialog";
 import { PaidButton } from "./PaidFeature";
+import { SignInAgainLink } from "./SignInAgain";
 
 const API = "/api/v1/agent";
 /** As many rows as the endpoints serve in one page. */
@@ -25,20 +27,27 @@ const WAIT_MS = 180_000;
 type Phase =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "confirm" | "sending"; releases: ProposalDto[] }
+  | { kind: "confirm" | "sending"; releases: ProposalDto[]; more: boolean }
+  /** The answer was unclear; the proposals are being read to find out what happened. */
+  | { kind: "checking" }
   | { kind: "working"; count: number };
 
-type Notice = { severity: "success" | "warning" | "error" | "info"; text: string };
+type Notice = { severity: "success" | "warning" | "error" | "info"; text: string; action?: "signIn" | "upgrade" };
+
+/** Unknown whether any of them landed: the one thing it can't say is that nothing was approved. */
+const APPROVE_ALL_UNCONFIRMED = "I couldn't confirm whether these were approved. Check under Activity before you approve them again.";
 
 export interface ApproveAllOptions {
   /** Actions are on in this deployment and there are at least two open releases. */
   available: boolean;
   currency: Currency;
+  /** The plan declared now: what the dialog's figures say about when the money comes back. */
+  planType: PlanType;
   /** A free domain: approving is part of the paid plan. */
   locked: boolean;
   /** How often to ask whether the runner has finished, in ms. */
   pollMs: number;
-  /** Everything ended: the caller asks for Home again. */
+  /** Something changed: the caller asks for Home again. Called when the server took the approvals, and again when they have ended. */
   onFinished: () => void;
 }
 
@@ -58,12 +67,19 @@ function refusedText(refused: ApproveAllResponseDto["refused"]): string {
   return `${refused.length} not approved: ${reasons}.`;
 }
 
-export function useApproveAll({ available, currency, locked, pollMs, onFinished }: ApproveAllOptions): {
+export function useApproveAll({ available, currency, planType, locked, pollMs, onFinished }: ApproveAllOptions): {
   button: ReactNode;
   notices: ReactNode;
 } {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [notice, setNotice] = useState<Notice | null>(null);
+  const { refresh, openPlan } = useBilling();
+  // Where focus goes once the dialog and the button that opened it are out of reach.
+  const live = useRef<HTMLDivElement>(null);
+  const showing = phase.kind === "working" || phase.kind === "checking";
+  useEffect(() => {
+    if (showing || notice) live.current?.focus();
+  }, [showing, notice]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -79,7 +95,8 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
     if (!mounted.current) return;
     if (result.kind !== "ok" || !result.value) {
       setPhase({ kind: "idle" });
-      setNotice({ severity: "error", text: "The releases didn't load. Nothing was approved. Try again in a minute." });
+      if (result.kind === "unauthenticated") setNotice({ severity: "warning", text: SIGNED_OUT_NOT_APPROVED });
+      else setNotice({ severity: "error", text: "The releases didn't load. Nothing was approved. Try again in a minute." });
       return;
     }
     const releases = result.value.filter((p) => p.kind === "RELEASE_LICENCE");
@@ -88,7 +105,8 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
       setNotice({ severity: "info", text: "There is nothing to release any more." });
       return;
     }
-    setPhase({ kind: "confirm", releases });
+    // A full page may have more behind it; the dialog says so rather than "all".
+    setPhase({ kind: "confirm", releases, more: result.value.length === PAGE });
   }
 
   /** Waits until none of `ids` is still running (held ones count as stopped), or time is up. */
@@ -113,7 +131,7 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
   }
 
   async function confirm(ids: string[]) {
-    setPhase((p) => (p.kind === "confirm" ? { kind: "sending", releases: p.releases } : p));
+    setPhase((p) => (p.kind === "confirm" ? { ...p, kind: "sending" } : p));
     const result = await fetchJson<ApproveAllResponseDto>(`${API}/proposals/approve-all`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -121,9 +139,18 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
     });
     if (!mounted.current) return;
     if (result.kind !== "ok" || !result.value) {
+      if (outcomeUnknown(result)) {
+        await settleUnclear(ids);
+        return;
+      }
       setPhase({ kind: "idle" });
-      const code = result.kind === "error" && result.status === 402 ? "PAID_FEATURE" : result.kind === "notFound" ? "ACTIONS_UNAVAILABLE" : "";
-      setNotice({ severity: "error", text: code ? decisionErrorText(code) : "Nothing was approved. Try again in a minute." });
+      if (result.kind === "unauthenticated") setNotice({ severity: "warning", text: SIGNED_OUT_NOT_APPROVED });
+      else if (result.kind === "error" && isSignInAgain(result)) setNotice({ severity: "warning", text: SIGN_IN_AGAIN_TEXT, action: "signIn" });
+      else if (result.kind === "error" && result.status === 402) {
+        void refresh();
+        setNotice({ severity: "info", text: decisionErrorText("PAID_FEATURE"), action: "upgrade" });
+      } else if (result.kind === "notFound") setNotice({ severity: "error", text: decisionErrorText("ACTIONS_UNAVAILABLE") });
+      else setNotice({ severity: "error", text: "Nothing was approved. Try again in a minute." });
       return;
     }
     // `grantUrl` is ignored: only releases are sent, and a release never needs the suspend permission.
@@ -131,18 +158,51 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
     if (approved.length === 0) {
       setPhase({ kind: "idle" });
       const unavailable = refused.length > 0 && refused.every((r) => r.reason === "ACTIONS_UNAVAILABLE");
-      setNotice({ severity: "warning", text: unavailable ? ACTIONS_OFF_REFUSED : `Nothing was approved. ${refusedText(refused)}` });
+      // The guard outside the lock passed and the check inside it did not: the same refusal, and the same way out.
+      if (refused.some((r) => r.reason === "SIGN_IN_AGAIN")) setNotice({ severity: "warning", text: SIGN_IN_AGAIN_TEXT, action: "signIn" });
+      else setNotice({ severity: "warning", text: unavailable ? ACTIONS_OFF_REFUSED : `Nothing was approved. ${refusedText(refused)}` });
       onFinished();
       return;
     }
 
+    await follow(approved, refused.length > 0 ? ` ${refusedText(refused)}` : "");
+  }
+
+  /**
+   * The request failed in a way that says nothing (a 5xx, or no answer), and it may have landed. What
+   * is still open was not approved; what is not, was. Unreadable, it says it doesn't know.
+   */
+  async function settleUnclear(ids: string[]) {
+    setPhase({ kind: "checking" });
+    const fresh = await fetchJson<ProposalDto[]>(`${API}/proposals?state=PROPOSED&size=${PAGE}`);
+    if (!mounted.current) return;
+    if (fresh.kind !== "ok" || !fresh.value) {
+      setPhase({ kind: "idle" });
+      setNotice({ severity: "warning", text: APPROVE_ALL_UNCONFIRMED });
+      onFinished();
+      return;
+    }
+    const open = new Set(fresh.value.map((p) => p.id));
+    const approved = ids.filter((id) => !open.has(id));
+    if (approved.length === 0) {
+      setPhase({ kind: "idle" });
+      setNotice({ severity: "error", text: NOT_APPROVED_AFTER_CHECK });
+      onFinished();
+      return;
+    }
+    const left = ids.length - approved.length;
+    await follow(approved, left > 0 ? ` ${left} not approved.` : "");
+  }
+
+  /** The approvals are in: Home drops their cards now, and hears again when the runner has worked through them. */
+  async function follow(approved: string[], rest: string) {
     setPhase({ kind: "working", count: approved.length });
+    onFinished();
     const left = await waitForRuns(new Set(approved));
     if (!mounted.current) return;
     const actions = await fetchJson<ActionDto[]>(`${API}/actions?page=0&size=${PAGE}`);
     if (!mounted.current) return;
     setPhase({ kind: "idle" });
-    const rest = refused.length > 0 ? ` ${refusedText(refused)}` : "";
     if (actions.kind !== "ok" || !actions.value) {
       setNotice({ severity: "info", text: `Approved ${approved.length} releases. What came of each will show under Activity.${rest}` });
     } else {
@@ -161,7 +221,8 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
         running: left.running,
       };
       const clean = counts.failed + counts.unconfirmed + counts.waiting + counts.running === 0;
-      setNotice({ severity: clean ? "success" : "warning", text: `${approveAllSummary(counts)}.${rest}` });
+      // Green only for a change Google confirmed: nothing released, however cleanly, is not a success.
+      setNotice({ severity: !clean ? "warning" : counts.released > 0 ? "success" : "info", text: `${approveAllSummary(counts)}.${rest}` });
     }
     onFinished();
   }
@@ -180,21 +241,45 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
 
   const notices = (
     <>
+      {phase.kind === "checking" && (
+        <Alert ref={live} tabIndex={-1} severity="info" variant="outlined" role="status" sx={{ mt: 1.5, outline: "none" }}>
+          {CHECKING_APPROVAL}
+          <LinearProgress aria-label="Asking Google" sx={{ mt: 1 }} />
+        </Alert>
+      )}
       {phase.kind === "working" && (
-        <Alert severity="info" variant="outlined" role="status" sx={{ mt: 1.5 }}>
+        <Alert ref={live} tabIndex={-1} severity="info" variant="outlined" role="status" sx={{ mt: 1.5, outline: "none" }}>
           Working through {phase.count} {phase.count === 1 ? "release" : "releases"}…
           <LinearProgress aria-label="Asking Google" sx={{ mt: 1 }} />
         </Alert>
       )}
       {notice && (
-        <Alert severity={notice.severity} variant="outlined" role="status" sx={{ mt: 1.5 }}>
+        <Alert
+          ref={showing ? undefined : live}
+          tabIndex={-1}
+          severity={notice.severity}
+          variant="outlined"
+          role="status"
+          sx={{ mt: 1.5, outline: "none" }}
+          action={
+            notice.action === "signIn" ? (
+              <SignInAgainLink />
+            ) : notice.action === "upgrade" ? (
+              <Button color="inherit" size="small" onClick={openPlan}>
+                Upgrade
+              </Button>
+            ) : undefined
+          }
+        >
           {notice.text}
         </Alert>
       )}
       {(phase.kind === "confirm" || phase.kind === "sending") && (
         <ApproveAllDialog
           releases={phase.releases}
+          more={phase.more}
           currency={currency}
+          planType={planType}
           busy={phase.kind === "sending"}
           onConfirm={(ids) => void confirm(ids)}
           onCancel={() => setPhase({ kind: "idle" })}

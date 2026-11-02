@@ -192,6 +192,27 @@ describe("App", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("a session whose admin was replaced is told so on load, with the way to sign in, not 'reload to try again'", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }),
+    });
+
+    renderAt("/", <App />);
+
+    expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    expect(screen.queryByText(/we could not start a scan/i)).toBeNull();
+  });
+
   it("polls a scan once, not once from App and again from the Dashboard (B26)", async () => {
     mockFetchByUrl({
       "/api/v1/session": () =>
@@ -226,10 +247,11 @@ describe("App", () => {
     await waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1"),
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(screen.getByText(/reading your directory/i)).toBeVisible();
+    // Polling starts in App, before Home's lazy chunk has loaded, so under load the copy isn't there
+    // yet: it has to be waited for, not read once (flaked 1 full run in 6 with B12 in place, because
+    // `getByText` doesn't wait however long `asyncUtilTimeout` is). Inside `waitFor`, so a node
+    // swapped out between finding it and asserting on it is looked up again.
+    await waitFor(() => expect(screen.getByText(/reading your directory/i)).toBeVisible());
 
     const statusCalls = vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/scans/job-1");
     expect(statusCalls).toHaveLength(1);

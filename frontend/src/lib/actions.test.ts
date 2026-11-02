@@ -296,7 +296,7 @@ describe("the words around undo, approve-all and the permission screen", () => {
   });
 
   it("says what each permission outcome means, and nothing for anything else", () => {
-    expect(grantNoticeOf("1", null)).toEqual({ severity: "success", text: "Permission granted. Waiting approvals are running now." });
+    expect(grantNoticeOf("1", null)).toEqual({ severity: "success", text: "Permission granted." });
     expect(grantNoticeOf(null, "wrong_account")?.text).toBe("That was a different Google account. Grant the permission from the account that connected this domain.");
     expect(grantNoticeOf(null, "cancelled")?.text).toBe("Google's permission screen was closed. Nothing changed.");
     expect(grantNoticeOf(null, "failed")?.text).toBe("The permission could not be stored. Try again in a minute.");

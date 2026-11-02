@@ -125,6 +125,14 @@ export function planRealisable(planType: PlanType): Realisable {
   return planType === "FLEXIBLE" ? "NOW" : planType === "ANNUAL_COMMITMENT" ? "AT_RENEWAL" : "UNKNOWN_PLAN";
 }
 
+/**
+ * When a proposal's figure can be had, on the plan declared now. The row stored this when it was
+ * made, and the plan may have changed since; only "nothing to release" (`NONE`) is the row's own.
+ */
+export function realisableOn(p: Pick<ProposalDto, "realisable">, planType: PlanType): Realisable {
+  return p.realisable === "NONE" ? "NONE" : planRealisable(planType);
+}
+
 /** One "What changed" line, in the briefing template's words. */
 export function changeLabel(kind: ChangeLineKind, count: number): string {
   switch (kind) {
@@ -215,6 +223,16 @@ export function watchHref(kind: FindingKind): string | null {
   return findingHref(kind);
 }
 
+/** Another admin has connected the domain since this session began (`CurrentAdminGuard`): every write answers this. */
+export const SIGN_IN_AGAIN_TEXT = "Another admin has connected this domain since you signed in. Sign in again to go on.";
+export const SIGN_IN_AGAIN_LABEL = "Sign in again";
+export const SIGN_IN_AGAIN_HREF = "/oauth2/authorize";
+
+/** A write the guard refused: one sentence and one link, on every screen. */
+export function isSignInAgain(result: { kind: string; reason?: string }): boolean {
+  return result.kind === "error" && result.reason === "SIGN_IN_AGAIN";
+}
+
 /** A refused or rejected decision, in plain words. Unknown codes get the generic line. */
 export function decisionErrorText(reason: string | null | undefined): string {
   switch (reason) {
@@ -237,7 +255,7 @@ export function decisionErrorText(reason: string | null | undefined): string {
     case "NOT_UNDOABLE":
       return "This can't be undone any more: the window has passed or the seat changed since.";
     case "SIGN_IN_AGAIN":
-      return "Another admin has connected this domain since you signed in. Sign in again to go on.";
+      return SIGN_IN_AGAIN_TEXT;
     case "ALREADY_PROPOSED":
       return "An undo for this already exists. Look for it under Activity.";
     default:
@@ -375,6 +393,15 @@ const PROPOSAL_STATE: Record<ProposalState, string> = {
 /** What became of a proposal. */
 export function proposalStateText(state: ProposalState): string {
   return PROPOSAL_STATE[state];
+}
+
+/**
+ * What became of a proposal, for a row that may have been approved first. An approval that
+ * expired while waiting was answered, so "without an answer" would be false beside who approved it.
+ */
+export function proposalOutcomeText(p: Pick<ProposalDto, "state" | "decidedBy" | "decidedAt">): string {
+  if (p.state === "EXPIRED" && (p.decidedBy !== null || p.decidedAt !== null)) return "Approved, but it expired before it could run";
+  return proposalStateText(p.state);
 }
 
 /** Why `POST /proposals` (the People table's Propose menu) made nothing, in plain words. */

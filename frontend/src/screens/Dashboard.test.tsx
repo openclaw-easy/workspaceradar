@@ -323,6 +323,23 @@ describe("Dashboard", () => {
     expect(vi.mocked(fetch).mock.calls.map((call) => String(call[0]))).toEqual(["/api/v1/scans"]);
   });
 
+  it("a new scan refused because another admin connected says so and links to signing in", async () => {
+    mockFetchByUrl({
+      "/api/v1/scans": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }),
+    });
+    const poll = { data: statusDto({ status: "FAILED", errorCode: "SCAN_ABANDONED" }), error: null };
+
+    render(<Dashboard jobId="job-1" poll={poll} sessionCurrency="EUR" />);
+    fireEvent.click(screen.getByRole("button", { name: "Start a new scan" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText(/another admin has connected this domain/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    expect(screen.queryByText(/couldn't start a new scan/i)).toBeNull();
+  });
+
   it("offers a new scan from the timeout too, and polls again even when it is the same stuck job", async () => {
     // A job still running answers the start with a 409 naming itself. Following that same id
     // must still poll again: the poll for it stopped when the deadline fired.

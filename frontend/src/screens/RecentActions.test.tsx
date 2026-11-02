@@ -4,6 +4,8 @@
  */
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router";
+import type { ProposalDto } from "../api/types";
 import { actionDto, proposalDto } from "../test/agent";
 import { jsonResponse } from "../test/billing";
 import { renderAt } from "../test/router";
@@ -146,7 +148,7 @@ describe("RecentActions", () => {
     [409, { reason: "NOT_UNDOABLE" }, "This can't be undone any more: the window has passed or the seat changed since."],
     [409, { reason: "ALREADY_PROPOSED" }, "An undo for this already exists. Look for it under Activity."],
     [409, { reason: "ACTIONS_UNAVAILABLE" }, "Approved actions are switched off right now. Nothing was changed."],
-    [500, {}, "That didn't save. Try again in a minute."],
+    [429, {}, "That didn't save. Try again in a minute."],
   ])("says why a refused undo (%i) did nothing", async (status, body, text) => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(status, body));
     const { onUndone } = renderRecent();
@@ -186,5 +188,110 @@ describe("RecentActions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("an undo in flight when the list is read again", () => {
+    const undoProposal = (over: Partial<ProposalDto> = {}) => proposalDto({ id: "u", kind: "REASSIGN_LICENCE", state: "APPROVED", ...over });
+    const finished = undoProposal({ state: "EXECUTED", latestAction: { id: "z", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } });
+
+    function answering(poll: Promise<Response>) {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        if (String(input).endsWith("/undo")) return jsonResponse(200, { proposal: undoProposal(), grantUrl: null });
+        return poll;
+      });
+    }
+
+    it("keeps waiting and says how it ended, though the server no longer calls it undoable", async () => {
+      let answer: (r: Response) => void = () => {};
+      answering(new Promise<Response>((resolve) => (answer = resolve)));
+      const onUndone = vi.fn();
+      const { rerender } = renderAt("/home", <RecentActions actions={[release]} onUndone={onUndone} pollMs={1} />);
+      await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      expect(await screen.findByRole("button", { name: /^Undo: Released/ })).toHaveTextContent("Undoing…");
+
+      rerender(<MemoryRouter><RecentActions actions={[actionDto({ undoable: false })]} onUndone={onUndone} pollMs={1} /></MemoryRouter>);
+      expect(screen.getByRole("button", { name: /^Undo: Released/ })).toHaveTextContent("Undoing…");
+
+      answer(jsonResponse(200, finished));
+      expect(await screen.findByText("Done. The licence is assigned again; Google confirmed it.")).toBeVisible();
+      expect(onUndone).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the row too, when the undo's own row pushed it off the list", async () => {
+      let answer: (r: Response) => void = () => {};
+      answering(new Promise<Response>((resolve) => (answer = resolve)));
+      const onUndone = vi.fn();
+      const { rerender } = renderAt("/home", <RecentActions actions={[release]} onUndone={onUndone} pollMs={1} />);
+      await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      await screen.findByText("Undoing…");
+
+      rerender(<MemoryRouter><RecentActions actions={[suspend]} onUndone={onUndone} pollMs={1} /></MemoryRouter>);
+      expect(screen.getByText("Undoing…")).toBeVisible();
+      answer(jsonResponse(200, finished));
+      expect(await screen.findByText("Done. The licence is assigned again; Google confirmed it.")).toBeVisible();
+    });
+
+    it("hides the button once it has ended and the server says it can't be undone", async () => {
+      vi.mocked(fetch).mockImplementation(async (input) => jsonResponse(200, String(input).endsWith("/undo") ? { proposal: finished, grantUrl: null } : finished));
+      const onUndone = vi.fn();
+      const { rerender } = renderAt("/home", <RecentActions actions={[release]} onUndone={onUndone} pollMs={1} />);
+      await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      await screen.findByText("Done. The licence is assigned again; Google confirmed it.");
+      rerender(<MemoryRouter><RecentActions actions={[actionDto({ undoable: false })]} onUndone={onUndone} pollMs={1} /></MemoryRouter>);
+      expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    });
+  });
+
+  describe("an undo that didn't go through", () => {
+    const press = async () => {
+      await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+    };
+
+    it.each([
+      ["a 502", () => Promise.resolve(new Response(null, { status: 502 }))],
+      ["no answer", () => Promise.reject(new TypeError("offline"))],
+    ])("after %s it doesn't know, and says so rather than 'try again'", async (_name, answer) => {
+      vi.mocked(fetch).mockImplementation(answer);
+      const { onUndone } = renderRecent([release]);
+      await press();
+      const text = await screen.findByText("I couldn't confirm whether the undo went through. Check under Activity before you try again.");
+      expect(text.closest('[role="status"]')).toHaveClass("MuiAlert-colorWarning");
+      expect(onUndone).toHaveBeenCalled();
+    });
+
+    it("a session that ended says so", async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 401 }));
+      renderRecent([release]);
+      await press();
+      expect(await screen.findByText("Your session has ended, so nothing was saved. Reload the page to sign in again.")).toBeVisible();
+    });
+
+    it("another admin connected: the sentence and a link to sign in", async () => {
+      vi.mocked(fetch).mockImplementation(async () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
+      renderRecent([release]);
+      await press();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    });
+  });
+
+  it("keeps focus out of <body> while an undo runs, and moves it to what came of it", async () => {
+    let answer: (r: Response) => void = () => {};
+    const poll = new Promise<Response>((resolve) => (answer = resolve));
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).endsWith("/undo") ? jsonResponse(200, { proposal: proposalDto({ id: "u", kind: "REASSIGN_LICENCE", state: "APPROVED" }), grantUrl: null }) : poll,
+    );
+    renderRecent([release]);
+    await userEvent.click(screen.getByRole("button", { name: /^Undo: Released/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+    await screen.findByText("Undoing…");
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    answer(jsonResponse(200, proposalDto({ id: "u", kind: "REASSIGN_LICENCE", state: "EXECUTED", latestAction: { id: "z", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } })));
+    const text = await screen.findByText("Done. The licence is assigned again; Google confirmed it.");
+    await waitFor(() => expect(text.closest('[role="status"]')).toHaveFocus());
   });
 });

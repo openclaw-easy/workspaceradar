@@ -27,23 +27,38 @@ import {
   Typography,
 } from "@mui/material";
 import { useEffect, useId, useRef, useState } from "react";
-import { fetchJson } from "../api/client";
+import { fetchJson, type FetchResult } from "../api/client";
 import type { ApprovalDto, DecisionRequestDto, PlanType, ProposalDecision, ProposalDto } from "../api/types";
+import { useBilling } from "../hooks/useBilling";
 import {
+  APPROVAL_UNCONFIRMED,
   type ApproveResult,
+  approvedResult,
   approveResultLink,
   approveResultText,
   approveSeverity,
+  CHECKING_APPROVAL,
+  grantUrlFor,
+  NOT_APPROVED_AFTER_CHECK,
+  outcomeUnknown,
   pollProposal,
   proposalResult,
   settled,
+  settledOnReturn,
+  SIGNED_OUT_NOT_APPROVED,
+  SIGNED_OUT_NOT_SAVED,
   STILL_RUNNING,
+  WITHDRAW_TOO_LATE,
+  withdrawApproval,
+  WITHDRAWN,
 } from "../lib/actions";
-import { ACTIONS_OFF, decisionErrorText, figureText, proposalTitle } from "../lib/agent";
+import { ACTIONS_OFF, decisionErrorText, figureText, proposalTitle, realisableOn } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
+import { wrappingChip } from "../styles/wrappingChip";
 import ApproveDialog from "./ApproveDialog";
 import EvidenceDrawer from "./EvidenceDrawer";
 import { PaidButton } from "./PaidFeature";
+import { SignInAgainLink } from "./SignInAgain";
 
 export interface ProposalCardProps {
   proposal: ProposalDto;
@@ -58,11 +73,14 @@ export interface ProposalCardProps {
   renewalDate: string | null;
   /** The directory write scope is granted; false means a first suspension goes through Google's consent screen. */
   canSuspend: boolean;
+  /** The admin came back to this approval (from Google's permission screen, or a link): wait for how it ends. */
+  resume?: boolean;
   /** How often to ask whether Google has answered, in ms. */
   pollMs?: number;
   /**
    * The server took the answer; the caller drops the card and says what happened. For APPROVE,
-   * `result` is how it ended (or that it is held, or still running).
+   * `result` is how it ended (or that it is held, or still running). A withdrawn approval is
+   * DECLINE with `WITHDRAWN`.
    */
   onDecided: (id: string, decision: ProposalDecision, result?: ApproveResult) => void;
   /**
@@ -82,9 +100,32 @@ const MAX_REASON = 200;
 /** Answers a closed proposal no longer takes: decided elsewhere, expired, or gone. */
 const CLOSED = new Set(["ALREADY_DECIDED", "EXPIRED", "NOT_FOUND"]);
 
-type Failure = { code: string; text: string } | null;
+type Failure = { code: string; text: string; severity?: "warning" | "error" | "info" } | null;
 
-type Approving = "idle" | "confirm" | "sending" | "polling" | { kind: "settled"; result: ApproveResult; grantUrl: string | null };
+type Approving =
+  | "idle"
+  | "confirm"
+  | "sending"
+  /** The answer to the approval was unclear; the proposal is being read to find out what happened. */
+  | "checking"
+  | "polling"
+  | { kind: "settled"; result: ApproveResult; grantUrl: string | null; withdrawable: boolean };
+
+/** A proposal already approved opens on what it stands at, or (`resume`) on waiting for it. */
+function approvingFrom(p: ProposalDto, canSuspend: boolean, resume: boolean): Approving {
+  if (p.state !== "APPROVED") return "idle";
+  if (resume && !settledOnReturn(p, canSuspend)) return "polling";
+  return { kind: "settled", result: approvedResult(p, canSuspend), grantUrl: grantUrlFor(p.id), withdrawable: p.withdrawable === true };
+}
+
+/** Why a write was refused, for the words under the card. */
+function failureOf(result: FetchResult<unknown>, signedOut: string): Failure {
+  if (result.kind === "notFound") return { code: "NOT_FOUND", text: "This proposal is no longer open." };
+  if (result.kind === "unauthenticated") return { code: "SIGNED_OUT", text: signedOut, severity: "warning" };
+  const code = result.kind === "error" ? (result.status === 402 ? "PAID_FEATURE" : (result.reason ?? result.error ?? "")) : "";
+  const severity = code === "SIGN_IN_AGAIN" ? "warning" : code === "PAID_FEATURE" ? "info" : undefined;
+  return { code, text: decisionErrorText(code), ...(severity ? { severity } : {}) };
+}
 
 export default function ProposalCard({
   proposal: p,
@@ -94,18 +135,22 @@ export default function ProposalCard({
   planType,
   renewalDate,
   canSuspend,
+  resume = false,
   pollMs = 2000,
   onDecided,
   onApproving,
 }: ProposalCardProps) {
   const titleId = useId();
+  const { refresh, openPlan } = useBilling();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>(null);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
   const [never, setNever] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
-  const [approving, setApproving] = useState<Approving>("idle");
+  const [approving, setApproving] = useState<Approving>(() => approvingFrom(p, canSuspend, resume));
+  const [withdrawing, setWithdrawing] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   // The poll for Google's answer, ended when the card goes so it stops asking.
   const poll = useRef<AbortController | null>(null);
@@ -117,13 +162,33 @@ export default function ProposalCard({
     };
   }, []);
 
+  // The admin came back to an approval that may be running: wait for it as if they had just approved it.
+  useEffect(() => {
+    if (approvingFrom(p, canSuspend, resume) !== "polling") return;
+    const controller = new AbortController();
+    void waitForOutcome(p, grantUrlFor(p.id), (q) => settledOnReturn(q, canSuspend), controller);
+    return () => controller.abort();
+    // Only ever once per mount: a parent gives a card a new key when what it stands at changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The confirm dialog held focus and its opener is now disabled or gone: focus moves to the card, not to <body>.
+  const wasSending = useRef(false);
+  useEffect(() => {
+    if (wasSending.current && approving !== "sending") card.current?.focus({ preventScroll: true });
+    wasSending.current = approving === "sending";
+  }, [approving]);
+
   const title = proposalTitle(p.kind, p.skuName);
-  const figure = figureText(p);
+  const figure = figureText({ ...p, realisable: realisableOn(p, planType) });
   const isReview = p.kind === "REVIEW";
   const closed = failure !== null && CLOSED.has(failure.code);
-  const waiting = approving === "sending" || approving === "polling";
+  const waiting = approving === "sending" || approving === "checking" || approving === "polling";
   const done = typeof approving === "object";
+  // The buttons a card answers with are for an open proposal; an approved one only ever offers Withdraw.
+  const pending = done || p.state === "APPROVED";
   const disabled = busy || closed || waiting;
+  const canWithdraw = !withdrawing && (typeof approving === "object" ? approving.withdrawable : approving === "polling" && p.withdrawable === true);
 
   async function decide(body: DecisionRequestDto) {
     setBusy(true);
@@ -138,12 +203,22 @@ export default function ProposalCard({
       onDecided(p.id, body.decision);
       return;
     }
-    if (result.kind === "notFound") {
-      setFailure({ code: "NOT_FOUND", text: "This proposal is no longer open." });
-      return;
+    setFailure(failureOf(result, SIGNED_OUT_NOT_SAVED));
+  }
+
+  /** Waits until `from` has nothing more to wait for, then says how it ended. */
+  async function waitForOutcome(from: ProposalDto, grantUrl: string | null, isDone: (q: ProposalDto) => boolean, controller = new AbortController()) {
+    let ended = from;
+    if (!isDone(from)) {
+      setApproving("polling");
+      poll.current = controller;
+      const polled = await pollProposal(p.id, { intervalMs: pollMs, timeoutMs: POLL_TIMEOUT_MS, signal: controller.signal, done: isDone });
+      if (!mounted.current || controller.signal.aborted) return;
+      if (polled) ended = polled;
     }
-    const code = result.kind === "error" ? (result.reason ?? result.error ?? "") : "";
-    setFailure({ code, text: decisionErrorText(code) });
+    const outcome = isDone(ended) ? proposalResult(ended) : STILL_RUNNING;
+    setApproving({ kind: "settled", result: outcome, grantUrl, withdrawable: ended.withdrawable === true });
+    onDecided(p.id, "APPROVE", outcome);
   }
 
   async function sendApproval() {
@@ -156,29 +231,63 @@ export default function ProposalCard({
       body: JSON.stringify({ decision: "APPROVE" } satisfies DecisionRequestDto),
     });
     if (!mounted.current) return;
-    if (result.kind !== "ok" || !result.value) {
-      setApproving("idle");
-      onApproving?.(p.id, false);
-      if (result.kind === "notFound") {
-        setFailure({ code: "NOT_FOUND", text: "This proposal is no longer open." });
-        return;
-      }
-      const code = result.kind === "error" ? (result.status === 402 ? "PAID_FEATURE" : (result.reason ?? result.error ?? "")) : "";
-      setFailure({ code, text: decisionErrorText(code) });
+    if (result.kind === "ok" && result.value) {
+      await waitForOutcome(result.value.proposal, result.value.grantUrl, settled);
       return;
     }
-    const { proposal: approved, grantUrl } = result.value;
-    let ended = approved;
-    if (!settled(approved)) {
-      setApproving("polling");
-      poll.current = new AbortController();
-      const polled = await pollProposal(p.id, { intervalMs: pollMs, timeoutMs: POLL_TIMEOUT_MS, signal: poll.current.signal });
-      if (!mounted.current) return;
-      if (polled) ended = polled;
+    if (outcomeUnknown(result)) {
+      await checkUnclearApproval();
+      return;
     }
-    const outcome = settled(ended) ? proposalResult(ended) : STILL_RUNNING;
-    setApproving({ kind: "settled", result: outcome, grantUrl });
-    onDecided(p.id, "APPROVE", outcome);
+    setApproving("idle");
+    onApproving?.(p.id, false);
+    if (result.kind === "error" && result.status === 402) void refresh();
+    setFailure(failureOf(result, SIGNED_OUT_NOT_APPROVED));
+  }
+
+  /**
+   * The approval may have landed (a 5xx or no answer can follow a commit), so what the admin is
+   * told comes from reading the proposal, never from the failure. Unreadable, the card stays with
+   * a warning: pressing Approve again is safe, since the server refuses a second answer.
+   */
+  async function checkUnclearApproval() {
+    setApproving("checking");
+    const fresh = await fetchJson<ProposalDto>(`/api/v1/agent/proposals/${encodeURIComponent(p.id)}`);
+    if (!mounted.current) return;
+    if (fresh.kind !== "ok" || !fresh.value) {
+      setApproving("idle");
+      setFailure({ code: "UNCONFIRMED", text: APPROVAL_UNCONFIRMED, severity: "warning" });
+      return;
+    }
+    if (fresh.value.state === "PROPOSED") {
+      setApproving("idle");
+      onApproving?.(p.id, false);
+      setFailure({ code: "NOT_APPROVED", text: NOT_APPROVED_AFTER_CHECK });
+      return;
+    }
+    await waitForOutcome(fresh.value, grantUrlFor(p.id), settled);
+  }
+
+  async function withdraw() {
+    poll.current?.abort();
+    setWithdrawing(true);
+    setFailure(null);
+    card.current?.focus({ preventScroll: true });
+    const outcome = await withdrawApproval(p.id);
+    if (!mounted.current) return;
+    setWithdrawing(false);
+    if (outcome.kind === "withdrawn") {
+      onDecided(p.id, "DECLINE", WITHDRAWN);
+      return;
+    }
+    if (outcome.kind === "tooLate") {
+      setFailure({ code: "TOO_LATE", text: WITHDRAW_TOO_LATE, severity: "info" });
+      await waitForOutcome(outcome.proposal, typeof approving === "object" ? approving.grantUrl : grantUrlFor(p.id), settled);
+      return;
+    }
+    // Refused and nothing moved. A poll this interrupted has no answer to wait for now, so the card says where it stands.
+    setApproving((a) => (a === "polling" ? approvingFrom(p, canSuspend, false) : a));
+    setFailure({ code: outcome.signIn ? "SIGN_IN_AGAIN" : "WITHDRAW_FAILED", text: outcome.text, severity: outcome.severity });
   }
 
   function submitDecline() {
@@ -207,6 +316,7 @@ export default function ProposalCard({
 
   return (
     <Card
+      ref={card}
       component="article"
       id={`proposal-${p.id}`}
       aria-labelledby={titleId}
@@ -235,7 +345,7 @@ export default function ProposalCard({
             label={figure}
             color="primary"
             variant="outlined"
-            sx={{ alignSelf: { xs: "flex-start", sm: "auto" }, fontWeight: 600 }}
+            sx={{ ...wrappingChip, alignSelf: { xs: "flex-start", sm: "auto" }, fontWeight: 600 }}
             {...(p.provenance === "LIST_PRICE_ESTIMATE" ? { title: ESTIMATE_SOURCE } : {})}
           />
         )}
@@ -246,7 +356,13 @@ export default function ProposalCard({
 
       {waiting && <LinearProgress aria-label="Asking Google" sx={{ mt: 1.75 }} />}
 
-      {!declining && !done && (
+      {approving === "checking" && (
+        <Typography component="p" variant="body2" role="status" sx={{ mt: 1 }}>
+          {CHECKING_APPROVAL}
+        </Typography>
+      )}
+
+      {!declining && !pending && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.75, flexWrap: "wrap", alignItems: "center" }}>
           {isReview ? (
             <>
@@ -319,7 +435,15 @@ export default function ProposalCard({
             <Button type="submit" variant="contained" size="small" disabled={disabled}>
               Decline
             </Button>
-            <Button size="small" disabled={busy} onClick={() => setDeclining(false)}>
+            <Button
+              size="small"
+              disabled={busy}
+              onClick={() => {
+                // The form and its Cancel go: focus stays on the card, not <body>.
+                card.current?.focus({ preventScroll: true });
+                setDeclining(false);
+              }}
+            >
               Cancel
             </Button>
           </Stack>
@@ -331,7 +455,8 @@ export default function ProposalCard({
           severity={approveSeverity(approving.result)}
           variant="outlined"
           sx={{ mt: 1.5 }}
-          role="alert"
+          // Read back on opening the page, it isn't news; just answered, it is.
+          role={p.state === "APPROVED" ? "status" : "alert"}
           action={
             resultLink ? (
               <Button color="inherit" size="small" href={resultLink.href}>
@@ -344,8 +469,34 @@ export default function ProposalCard({
         </Alert>
       )}
 
+      {canWithdraw && (
+        <Button
+          variant="outlined"
+          size="small"
+          sx={{ mt: 1 }}
+          aria-label={`Withdraw approval${p.primaryEmail ? `, ${p.primaryEmail}` : ""}`}
+          onClick={() => void withdraw()}
+        >
+          Withdraw approval
+        </Button>
+      )}
+
       {failure && (
-        <Alert severity={closed ? "info" : "error"} variant="outlined" sx={{ mt: 1.5 }} role="alert">
+        <Alert
+          severity={failure.severity ?? (closed ? "info" : "error")}
+          variant="outlined"
+          sx={{ mt: 1.5 }}
+          role="alert"
+          action={
+            failure.code === "SIGN_IN_AGAIN" ? (
+              <SignInAgainLink />
+            ) : failure.code === "PAID_FEATURE" ? (
+              <Button color="inherit" size="small" onClick={openPlan}>
+                Upgrade
+              </Button>
+            ) : undefined
+          }
+        >
           {failure.text}
         </Alert>
       )}

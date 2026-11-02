@@ -33,7 +33,9 @@ import type { ActionCallDto, ActionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { actionOutcomeText, actionTitle } from "../lib/actions";
 import { visuallyHidden } from "../styles/visuallyHidden";
-import UndoButton, { type UndoSettled } from "./UndoButton";
+import { useUndoing } from "../hooks/useUndoing";
+import SaidList from "./SaidList";
+import UndoButton from "./UndoButton";
 
 const API = "/api/v1/agent";
 const PAGE_SIZE = 50;
@@ -51,7 +53,7 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
   const [detail, setDetail] = useState<ActionDto | null>(null);
-  const [message, setMessage] = useState<UndoSettled | null>(null);
+  const undo = useUndoing();
   // Which reading of the first page an older page belongs to: one that lands after a reload is dropped.
   const generation = useRef(0);
 
@@ -124,23 +126,7 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
 
   return (
     <>
-      {message && (
-        <Alert
-          severity={message.severity}
-          variant="outlined"
-          role="status"
-          sx={{ mb: 1.5 }}
-          action={
-            message.link ? (
-              <Button color="inherit" size="small" href={message.link.href}>
-                {message.link.label}
-              </Button>
-            ) : undefined
-          }
-        >
-          {message.text}
-        </Alert>
-      )}
+      <SaidList said={undo.said} sx={{ mb: 1.5 }} />
       <TableContainer component={Paper} variant="outlined">
         <Table size="small" aria-label="Changes your agent made">
           <TableHead>
@@ -158,11 +144,17 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
             </TableRow>
           </TableHead>
           <TableBody>
-            {load.items.map((a) => {
+            {undo.withKept(load.items).map((a) => {
               const outcome = actionOutcomeText(a);
               return (
                 <TableRow key={a.id}>
-                  <TableCell>{actionTitle(a)}</TableCell>
+                  <TableCell>
+                    {actionTitle(a)}
+                    {/* The Account column goes on a phone: whose account it is must not go with it. */}
+                    <Typography component="span" variant="caption" sx={{ display: { xs: "block", md: "none" }, color: "text.secondary", overflowWrap: "anywhere" }}>
+                      {a.primaryEmail ?? "Not recorded"}
+                    </Typography>
+                  </TableCell>
                   <TableCell sx={{ color: "text.secondary", overflowWrap: "anywhere", display: { xs: "none", md: "table-cell" } }}>
                     {a.primaryEmail ?? "Not recorded"}
                   </TableCell>
@@ -178,20 +170,24 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
                   <TableCell sx={{ color: "text.secondary", whiteSpace: "nowrap", display: { xs: "none", sm: "table-cell" } }}>
                     {formatShortDateTime(a.finishedAt ?? a.startedAt)}
                   </TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                  <TableCell align="right">
+                    {/* Side by side they run off a phone's edge, Undo first, the one that matters most. */}
+                    <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, alignItems: "flex-end", justifyContent: "flex-end", whiteSpace: "nowrap" }}>
                     <Button size="small" aria-label={`Details: ${actionTitle(a)}${a.primaryEmail ? `, ${a.primaryEmail}` : ""}`} onClick={() => setDetail(a)}>
                       Details
                     </Button>
-                    {a.undoable && (
+                    {undo.offers(a) && (
                       <UndoButton
                         action={a}
                         pollMs={pollMs}
+                        onStarted={() => undo.started(a)}
                         onSettled={(result) => {
-                          setMessage(result);
+                          undo.settled(a, result);
                           setAttempt((n) => n + 1);
                         }}
                       />
                     )}
+                    </Box>
                   </TableCell>
                 </TableRow>
               );

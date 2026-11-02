@@ -4,7 +4,7 @@
  */
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MessageDto, ProposalState, SessionDto } from "../api/types";
+import type { MessageDto, ProposalDto, ProposalState, SessionDto } from "../api/types";
 import { actionDto, proposalDto } from "../test/agent";
 import { jsonResponse, WithBilling } from "../test/billing";
 import { renderAt } from "../test/router";
@@ -57,7 +57,7 @@ function serve(routes: Routes) {
   });
 }
 
-const proposalsFor = (state: ProposalState) => `/api/v1/agent/proposals?state=${state}&page=0&size=${state === "PROPOSED" ? 200 : 50}`;
+const proposalsFor = (state: ProposalState) => `/api/v1/agent/proposals?state=${state}&page=0&size=${state === "PROPOSED" || state === "APPROVED" ? 200 : 50}`;
 
 function renderActivity(path = "/activity", over: Partial<SessionDto> = {}) {
   return renderAt(
@@ -379,6 +379,85 @@ describe("Activity", () => {
       expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", grantUrl);
       expect(screen.getByRole("heading", { name: "Waiting for you (1)" })).toBeVisible();
       expect(screen.queryByText("Approved.")).toBeNull();
+    });
+  });
+
+  describe("an approval still pending, in the decided table", () => {
+    const withActions = (routes: Routes): Routes => ({
+      "/api/v1/agent/settings": () => jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: true, canSuspend: false }),
+      ...routes,
+    });
+    const approved = (over: Partial<ProposalDto> = {}) =>
+      proposalDto({ id: "h", kind: "SUSPEND_USER", skuId: null, skuName: null, monthlyMinor: null, currency: null, realisable: "NONE", primaryEmail: "h@example.com", state: "APPROVED", holdReason: "SCOPE_REQUIRED", decidedBy: "admin@example.com", decidedAt: "2026-10-30T09:00:00Z", ...over });
+
+    it("says why it waits, links to the permission and can be withdrawn", async () => {
+      let list = [approved()];
+      serve(
+        withActions({
+          [proposalsFor("APPROVED")]: () => jsonResponse(200, list),
+          "/api/v1/agent/proposals/h/decision": () => {
+            list = [];
+            return new Response(null, { status: 204 });
+          },
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      const row = (await screen.findByText("h@example.com")).closest("tr") as HTMLElement;
+      expect(within(row).getByText("Waiting for Google's permission to suspend users.")).toBeVisible();
+      expect(within(row).getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", "/oauth2/grant?return=%2Fhome%3Fproposal%3Dh");
+      await userEvent.click(within(row).getByRole("button", { name: "Withdraw approval, h@example.com" }));
+      expect(await screen.findByText("Approval withdrawn. That change won't run.")).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole("button", { name: /Withdraw approval/ })).toBeNull());
+    });
+
+    it("too late to withdraw says so plainly", async () => {
+      serve(
+        withActions({
+          [proposalsFor("APPROVED")]: () => jsonResponse(200, [approved({ holdReason: "RATE_LIMITED" })]),
+          "/api/v1/agent/proposals/h/decision": () => jsonResponse(409, { reason: "ALREADY_DECIDED" }),
+          "/api/v1/agent/proposals/h": () => jsonResponse(200, approved({ holdReason: null, withdrawable: false })),
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      await userEvent.click(await screen.findByRole("button", { name: "Withdraw approval, h@example.com" }));
+      expect(await screen.findByText("It's too late to withdraw this: the change has already started.")).toBeVisible();
+      expect(screen.queryByText(/Approval withdrawn/)).toBeNull();
+    });
+
+    it("a withdrawal refused for another admin links to signing in", async () => {
+      serve(
+        withActions({
+          [proposalsFor("APPROVED")]: () => jsonResponse(200, [approved({ holdReason: "RATE_LIMITED" })]),
+          "/api/v1/agent/proposals/h/decision": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }),
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      await userEvent.click(await screen.findByRole("button", { name: "Withdraw approval, h@example.com" }));
+      expect(await screen.findByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    });
+
+    it("an unknown outcome says so, with nothing to press", async () => {
+      serve(withActions({ [proposalsFor("APPROVED")]: () => jsonResponse(200, [approved({ holdReason: "UNKNOWN_OUTCOME", withdrawable: false })]) }));
+      renderActivity("/activity?tab=proposals");
+      expect(await screen.findByText("Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Withdraw approval/ })).toBeNull();
+    });
+
+    it("an approval that expired while waiting doesn't read as unanswered", async () => {
+      serve(withActions({ [proposalsFor("EXPIRED")]: () => jsonResponse(200, [approved({ state: "EXPIRED", holdReason: null, withdrawable: false })]) }));
+      renderActivity("/activity?tab=proposals");
+      expect(await screen.findByText("Approved, but it expired before it could run")).toBeVisible();
+      expect(screen.queryByText("Expired without an answer")).toBeNull();
+    });
+
+    it("settings that can't be read don't read as actions switched off", async () => {
+      serve({
+        "/api/v1/agent/settings": () => new Response(null, { status: 500 }),
+        [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),
+      });
+      renderActivity("/activity?tab=proposals");
+      expect(await screen.findByText("Proposals didn't load.")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     });
   });
 

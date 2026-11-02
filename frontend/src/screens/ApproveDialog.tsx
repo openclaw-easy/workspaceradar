@@ -34,10 +34,11 @@ const SCOPE_NOTE =
 
 export default function ApproveDialog({ proposal: p, planType, renewalDate, canSuspend, busy, onConfirm, onCancel }: ApproveDialogProps) {
   const titleId = useId();
+  const contentId = useId();
   return (
-    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} fullWidth maxWidth="sm">
+    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} aria-describedby={contentId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId}>{proposalTitle(p.kind, p.skuName)}?</DialogTitle>
-      <DialogContent>
+      <DialogContent id={contentId}>
         {p.primaryEmail && (
           <Typography component="p" sx={{ fontWeight: 600, overflowWrap: "anywhere", mb: 1 }}>
             {p.primaryEmail}

@@ -32,13 +32,17 @@ class BillingAccountRepository(private val jdbc: JdbcClient) {
      * Stores [subscription] as fetched from Stripe at [fetchedAt]. A fetch older than the stored one
      * changes nothing and returns false: two webhooks handled at once can finish in either order,
      * and the later fetch is the truer one (spec §4.5, "the fetched object is current by definition").
+     *
+     * A new subscription or a new period end starts a period at the price Stripe now holds; any other
+     * store keeps the price the period began with, so a switch for the next renewal doesn't read as
+     * this period's price.
      */
     fun storeSubscription(googleCustomerId: String, subscription: StripeSubscription, fetchedAt: Instant): Boolean =
         jdbc.sql(
             """insert into billing_account as b
                  (google_customer_id, stripe_customer_id, stripe_subscription_id, status, price_lookup_key,
-                  current_period_end, cancel_at_period_end, stripe_synced_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?)
+                  current_period_end, cancel_at_period_end, stripe_synced_at, period_price_lookup_key)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?)
                on conflict (google_customer_id) do update set
                  stripe_customer_id = excluded.stripe_customer_id,
                  stripe_subscription_id = excluded.stripe_subscription_id,
@@ -46,12 +50,18 @@ class BillingAccountRepository(private val jdbc: JdbcClient) {
                  price_lookup_key = excluded.price_lookup_key,
                  current_period_end = excluded.current_period_end,
                  cancel_at_period_end = excluded.cancel_at_period_end,
-                 stripe_synced_at = excluded.stripe_synced_at
+                 stripe_synced_at = excluded.stripe_synced_at,
+                 period_price_lookup_key = case
+                   when b.stripe_subscription_id is distinct from excluded.stripe_subscription_id
+                     or b.current_period_end is distinct from excluded.current_period_end
+                   then excluded.price_lookup_key
+                   else coalesce(b.period_price_lookup_key, b.price_lookup_key, excluded.price_lookup_key)
+                 end
                where b.stripe_synced_at <= excluded.stripe_synced_at""",
         ).params(
             googleCustomerId, subscription.customerId, subscription.id, subscription.status,
             subscription.priceLookupKey, subscription.currentPeriodEnd?.let(Timestamp::from),
-            subscription.cancelAtPeriodEnd, Timestamp.from(fetchedAt),
+            subscription.cancelAtPeriodEnd, Timestamp.from(fetchedAt), subscription.priceLookupKey,
         ).update() > 0
 
     /** Records a webhook's event id; false when it was already recorded (a redelivery). */
@@ -111,11 +121,13 @@ class BillingAccountRepository(private val jdbc: JdbcClient) {
         currentPeriodEnd = rs.getTimestamp("current_period_end")?.toInstant(),
         cancelAtPeriodEnd = rs.getBoolean("cancel_at_period_end"),
         stripeSyncedAt = rs.getTimestamp("stripe_synced_at").toInstant(),
+        periodPriceLookupKey = rs.getString("period_price_lookup_key"),
     )
 
     companion object {
         private const val SELECT = """select google_customer_id, stripe_customer_id, stripe_subscription_id, status,
-                                     price_lookup_key, current_period_end, cancel_at_period_end, stripe_synced_at
+                                     price_lookup_key, current_period_end, cancel_at_period_end, stripe_synced_at,
+                                     period_price_lookup_key
                               from billing_account"""
 
         /** How long an ended, disconnected account is kept after its last paid day (Task 9). */

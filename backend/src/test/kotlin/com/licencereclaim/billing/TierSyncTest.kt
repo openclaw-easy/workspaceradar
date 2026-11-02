@@ -1,5 +1,6 @@
 package com.licencereclaim.billing
 
+import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.persistence.ScanStatus
 import org.assertj.core.api.Assertions.assertThat
@@ -17,6 +18,71 @@ class TierSyncTest : BillingTestBase() {
 
         assertThat(stripe.priceSwitches).containsExactly(sub.itemId!! to "price_business_month")
         assertThat(accounts.find(tenant.googleCustomerId)!!.priceLookupKey).isEqualTo("wr_business_month")
+    }
+
+    /** Terms §4: "the new price applies from your next renewal; the period already paid keeps its price." */
+    @Test
+    fun `after the switch the plan still states this period's price, and the new one from the renewal, with why`() {
+        val (tenant, _) = tenantWithScan("grewshown", licensedUsers = 26)
+        val sub = subscribe(tenant.googleCustomerId, lookupKey = "wr_small_month")
+
+        billing.syncTier(tenant.id)
+        val dto = billing.status(tenants.find(tenant.id)!!).toDto()
+
+        assertThat(dto.subscribedTier).isEqualTo(Tier.SMALL)
+        assertThat(dto.subscribedAmount!!.minorUnits).isEqualTo(500)
+        val next = dto.nextPrice!!
+        assertThat(next.from).isEqualTo(sub.currentPeriodEnd)
+        assertThat(next.amount.minorUnits).isEqualTo(1500)
+        assertThat(next.licensedUsers).isEqualTo(26)
+    }
+
+    @Test
+    fun `a domain that shrinks is told the cheaper price too`() {
+        val (tenant, _) = tenantWithScan("shrankshown", licensedUsers = 25)
+        subscribe(tenant.googleCustomerId, lookupKey = "wr_business_year")
+
+        billing.syncTier(tenant.id)
+        val dto = billing.status(tenants.find(tenant.id)!!).toDto()
+
+        assertThat(dto.subscribedAmount!!.minorUnits).isEqualTo(15000)
+        assertThat(dto.nextPrice!!.amount.minorUnits).isEqualTo(5000)
+    }
+
+    @Test
+    fun `no new price is stated once the renewal has come, while nothing is switched, or for a plan set to end`() {
+        val (renewed, _) = tenantWithScan("renewedshown", licensedUsers = 26)
+        val sub = subscribe(renewed.googleCustomerId, lookupKey = "wr_small_month")
+        billing.syncTier(renewed.id)
+        stripe.setSubscription(stripe.subscriptions.getValue(sub.id).copy(currentPeriodEnd = sub.currentPeriodEnd!!.plusSeconds(30 * 86_400)))
+        billing.syncSubscription(sub.id, renewed.googleCustomerId)
+        val afterRenewal = billing.status(tenants.find(renewed.id)!!).toDto()
+        assertThat(afterRenewal.nextPrice).isNull()
+        assertThat(afterRenewal.subscribedAmount!!.minorUnits).isEqualTo(1500)
+
+        val (same, _) = tenantWithScan("sameshown", licensedUsers = 3)
+        subscribe(same.googleCustomerId, lookupKey = "wr_small_month")
+        assertThat(billing.status(tenants.find(same.id)!!).toDto().nextPrice).isNull()
+
+        val (ending, _) = tenantWithScan("endingshown", licensedUsers = 26)
+        val endingSub = subscribe(ending.googleCustomerId, lookupKey = "wr_small_month")
+        billing.syncTier(ending.id)
+        stripe.setSubscription(stripe.subscriptions.getValue(endingSub.id).copy(cancelAtPeriodEnd = true))
+        billing.syncSubscription(endingSub.id, ending.googleCustomerId)
+        assertThat(billing.status(tenants.find(ending.id)!!).toDto().nextPrice).isNull()
+    }
+
+    @Test
+    fun `the count is named only while the latest scan explains the new price`() {
+        val (tenant, _) = tenantWithScan("nolongerexplained", licensedUsers = 26)
+        subscribe(tenant.googleCustomerId, lookupKey = "wr_small_month")
+        billing.syncTier(tenant.id)
+        seedFinishedScan(jdbc, tenant.id, licensedUsers = 3)
+
+        val dto = billing.status(tenants.find(tenant.id)!!).toDto()
+
+        assertThat(dto.nextPrice!!.amount.minorUnits).isEqualTo(1500)
+        assertThat(dto.nextPrice!!.licensedUsers).isNull()
     }
 
     @Test

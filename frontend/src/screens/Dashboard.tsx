@@ -38,6 +38,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { fetchJson, startScan, type StartScanOutcome } from "../api/client";
+import { SignInAgainAlert } from "./SignInAgain";
 import type { Currency, SavingsDto, ScanStatus } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
@@ -198,13 +199,13 @@ function Dashboard({
   if (creationFailure) {
     return (
       <DashboardFrame {...frame}>
-        <Alert severity="error" variant="outlined">
+        {creationFailure.kind === "signInAgain" ? <SignInAgainAlert /> : <Alert severity="error" variant="outlined">
           {creationFailure.kind === "rateLimited"
             ? scanLimitNotice("daily", creationFailure.retryAfterSeconds)
             : creationFailure.kind === "freeScanUsed"
               ? freeScanUsedText(creationFailure.nextFreeScanAt)
               : "We could not start a scan. Reload the page to try again."}
-        </Alert>
+        </Alert>}
       </DashboardFrame>
     );
   }
@@ -419,6 +420,7 @@ function RestartNotice({ state, onUpgrade }: { state: RestartState; onUpgrade: (
       </Alert>
     );
   }
+  if (state.kind === "signInAgain") return <SignInAgainAlert sx={{ mt: 1.5 }} />;
   if (state.kind === "failed") {
     return (
       <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>

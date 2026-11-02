@@ -19,6 +19,8 @@
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
+import { isSignInAgain } from "../lib/agent";
+import { SignInAgainAlert } from "./SignInAgain";
 import type { BillingDto, BillingInterval, BillingTier, CheckoutRequestDto, RedirectDto } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
@@ -84,6 +86,7 @@ export default function PlanSection({
   const [billingInterval, setBillingInterval] = useState<BillingInterval>("MONTH");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [replaced, setReplaced] = useState(false);
 
   useEffect(clearCheckoutParams, []);
 
@@ -128,12 +131,17 @@ export default function PlanSection({
   async function goTo(path: string, init: RequestInit, failure: string) {
     setBusy(true);
     setError(null);
+    setReplaced(false);
     const result = await fetchJson<RedirectDto>(path, init);
     if (result.kind === "ok" && result.value?.url) {
       navigate(result.value.url);
       return;
     }
     setBusy(false);
+    if (isSignInAgain(result)) {
+      setReplaced(true);
+      return;
+    }
     const reason = result.kind === "error" && result.status === 409 ? (result.reason ?? "") : "";
     const refused = REFUSAL_COPY[reason];
     if (refused) {
@@ -195,6 +203,7 @@ export default function PlanSection({
             onManage={manage}
           />
         )}
+        {replaced && <SignInAgainAlert sx={{ mt: 2 }} />}
         {error && (
           <Alert severity="error" variant="outlined" sx={{ mt: 2 }}>
             {error}

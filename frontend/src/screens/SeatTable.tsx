@@ -84,7 +84,8 @@ import { useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
 import type { CreateProposalRequestDto, Currency, DormancyState, ProposalDto, SeatDto, SeatPageDto } from "../api/types";
-import { proposalCreateErrorText } from "../lib/agent";
+import { isSignInAgain, proposalCreateErrorText, SIGN_IN_AGAIN_TEXT } from "../lib/agent";
+import { SignInAgainLink } from "./SignInAgain";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import { formatRelativeDays, formatShortDate, formatShortDateTime } from "../format/date";
 import { formatMoneyOrDash } from "../format/money";
@@ -109,7 +110,7 @@ export interface SeatTableProps {
 }
 
 /** What a proposal from the menu came to: made (with its id, for Home's link), or why not. */
-type Proposed = { ok: true; id: string } | { ok: false; text: string };
+type Proposed = { ok: true; id: string } | { ok: false; text: string; signIn?: boolean };
 
 /**
  * One row's Propose menu. A release per licence the seat holds, then a suspension; the server
@@ -138,6 +139,7 @@ function ProposeMenu({
     });
     setBusy(false);
     if (result.kind === "ok" && result.value) onProposed({ ok: true, id: result.value.id });
+    else if (isSignInAgain(result)) onProposed({ ok: false, text: SIGN_IN_AGAIN_TEXT, signIn: true });
     else onProposed({ ok: false, text: proposalCreateErrorText(result.kind === "error" ? result.reason : undefined) });
   }
 
@@ -448,6 +450,8 @@ function SeatTable({ page, currency, onSelectSeat, agentEnabled = false }: SeatT
               <Button color="inherit" size="small" component={RouterLink} to={`/home?proposal=${encodeURIComponent(proposed.id)}`}>
                 Open Home
               </Button>
+            ) : proposed?.signIn ? (
+              <SignInAgainLink />
             ) : undefined
           }
         />

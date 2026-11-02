@@ -192,6 +192,27 @@ describe("App", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("a session whose admin was replaced is told so on load, with the way to sign in, not 'reload to try again'", async () => {
+    mockFetchByUrl({
+      "/api/v1/session": () =>
+        jsonResponse(200, {
+          tenantId: "tenant-1",
+          adminEmail: "admin@example.com",
+          primaryDomain: "example.com",
+          currency: "EUR",
+          planType: "FLEXIBLE",
+          renewalDate: null,
+        }),
+      "/api/v1/scans": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }),
+    });
+
+    renderAt("/", <App />);
+
+    expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    expect(screen.queryByText(/we could not start a scan/i)).toBeNull();
+  });
+
   it("polls a scan once, not once from App and again from the Dashboard (B26)", async () => {
     mockFetchByUrl({
       "/api/v1/session": () =>

@@ -468,6 +468,15 @@ describe("SeatTable's Propose menu", () => {
     ]);
   });
 
+  it("says so and links to signing in when another admin has connected the domain", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    const { user, menu } = await openMenu();
+    await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
+    expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+  });
+
   it("posts the release it was asked for, and says where the proposal is", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(201, proposalDto({ id: "p9" })));
     renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);

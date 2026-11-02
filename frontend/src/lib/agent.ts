@@ -215,6 +215,16 @@ export function watchHref(kind: FindingKind): string | null {
   return findingHref(kind);
 }
 
+/** Another admin has connected the domain since this session began (`CurrentAdminGuard`): every write answers this. */
+export const SIGN_IN_AGAIN_TEXT = "Another admin has connected this domain since you signed in. Sign in again to go on.";
+export const SIGN_IN_AGAIN_LABEL = "Sign in again";
+export const SIGN_IN_AGAIN_HREF = "/oauth2/authorize";
+
+/** A write the guard refused: one sentence and one link, on every screen. */
+export function isSignInAgain(result: { kind: string; reason?: string }): boolean {
+  return result.kind === "error" && result.reason === "SIGN_IN_AGAIN";
+}
+
 /** A refused or rejected decision, in plain words. Unknown codes get the generic line. */
 export function decisionErrorText(reason: string | null | undefined): string {
   switch (reason) {
@@ -237,7 +247,7 @@ export function decisionErrorText(reason: string | null | undefined): string {
     case "NOT_UNDOABLE":
       return "This can't be undone any more: the window has passed or the seat changed since.";
     case "SIGN_IN_AGAIN":
-      return "Another admin has connected this domain since you signed in. Sign in again to go on.";
+      return SIGN_IN_AGAIN_TEXT;
     case "ALREADY_PROPOSED":
       return "An undo for this already exists. Look for it under Activity.";
     default:

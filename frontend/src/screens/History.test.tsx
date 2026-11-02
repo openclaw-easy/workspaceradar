@@ -293,6 +293,18 @@ describe("History", () => {
     expect(screen.getByText(/we couldn't save that/i)).toBeVisible();
   });
 
+  it("puts the switch back and says to sign in when another admin has connected the domain", async () => {
+    await renderWith(jsonResponse(200, history({})));
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
+    const toggle = screen.getByRole("switch", { name: /rescan every 7 days/i });
+    await userEvent.setup().click(toggle);
+
+    expect(toggle).toBeChecked();
+    expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+    expect(screen.queryByText(/we couldn't save that/i)).toBeNull();
+  });
+
   it.each([
     [401, /session expired/i],
     [500, /couldn't load your scan history/i],

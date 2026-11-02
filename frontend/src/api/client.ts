@@ -154,6 +154,8 @@ export function scanJobFrom(result: FetchResult<{ jobId: string }>): string | nu
 export type StartScanOutcome =
   | { kind: "started"; jobId: string }
   | { kind: "rateLimited"; retryAfterSeconds: number | null }
+  /** Another admin has connected the domain since this session began: only signing in helps. */
+  | { kind: "signInAgain" }
   | { kind: "freeScanUsed"; nextFreeScanAt: string | null; latestJobId: string | null }
   | { kind: "failed" };
 
@@ -180,5 +182,6 @@ export async function startScan(request: ScanCreateRequestDto): Promise<StartSca
   if (result.kind === "error" && result.status === 429) {
     return { kind: "rateLimited", retryAfterSeconds: result.retryAfterSeconds ?? null };
   }
+  if (result.kind === "error" && result.reason === "SIGN_IN_AGAIN") return { kind: "signInAgain" };
   return { kind: "failed" };
 }

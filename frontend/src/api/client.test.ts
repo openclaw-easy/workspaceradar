@@ -153,6 +153,16 @@ describe("fetchJson", () => {
 
 });
 
+describe("startScan, refused for a replaced admin", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says so: a reload would only be refused again", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
+    expect(await startScan({})).toEqual({ kind: "signInAgain" });
+  });
+});
+
 describe("startScan", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());

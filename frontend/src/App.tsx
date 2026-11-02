@@ -29,6 +29,7 @@ import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
 import type { SessionDto } from "./api/types";
 import { BillingProvider } from "./hooks/BillingProvider";
 import { useScanPoll } from "./hooks/useScanPoll";
+import { SignInAgainAlert } from "./screens/SignInAgain";
 import { freeScanUsedText } from "./lib/billing";
 import { scanLimitNotice, PRODUCT_NAME } from "./lib/copy";
 import Connect from "./screens/Connect";
@@ -278,7 +279,7 @@ function App() {
   if (jobCreationFailure) {
     return (
       <NoticePage>
-        <Alert severity="error" variant="outlined">
+        {jobCreationFailure.kind === "signInAgain" ? <SignInAgainAlert /> : <Alert severity="error" variant="outlined">
           {/* A reload would only send the same request into the same 429. This start carries no
               `force`, so only the daily cap can refuse it. */}
           {jobCreationFailure.kind === "rateLimited"
@@ -286,7 +287,7 @@ function App() {
             : jobCreationFailure.kind === "freeScanUsed"
               ? freeScanUsedText(jobCreationFailure.nextFreeScanAt)
               : "We could not start a scan. Reload the page to try again."}
-        </Alert>
+        </Alert>}
       </NoticePage>
     );
   }

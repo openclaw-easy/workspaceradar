@@ -31,6 +31,8 @@ import { Alert, Box, Button, Card, CardContent, Link, Stack, Typography } from "
 import { alpha } from "@mui/material/styles";
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
+import { isSignInAgain } from "../lib/agent";
+import { SignInAgainAlert } from "./SignInAgain";
 import type { DisconnectResultDto } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
@@ -43,6 +45,7 @@ type Phase =
   | { kind: "pending" }
   | { kind: "done"; revokedAtGoogle: boolean }
   | { kind: "expired" }
+  | { kind: "replaced" }
   | { kind: "error" };
 
 export interface DisconnectOutcome {
@@ -80,6 +83,8 @@ function DisconnectSection({ primaryDomain, onDisconnected }: DisconnectSectionP
       onDisconnected?.({ revokedAtGoogle: result.value.revokedAtGoogle });
     } else if (result.kind === "unauthenticated") {
       setPhase({ kind: "expired" });
+    } else if (isSignInAgain(result)) {
+      setPhase({ kind: "replaced" });
     } else {
       setPhase({ kind: "error" });
     }
@@ -173,6 +178,8 @@ function DisconnectSection({ primaryDomain, onDisconnected }: DisconnectSectionP
         {phase.kind === "done" && (
           <DisconnectedNotice primaryDomain={primaryDomain} revokedAtGoogle={phase.revokedAtGoogle} />
         )}
+
+        {phase.kind === "replaced" && <SignInAgainAlert />}
 
         {phase.kind === "expired" && (
           <Alert severity="warning" variant="outlined">

@@ -7,6 +7,7 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import { Alert, Card, CardContent, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 import type { SaveState } from "../lib/saveState";
+import { SignInAgainAlert } from "./SignInAgain";
 
 export function SaveNotice({ state }: { state: SaveState }) {
   if (state === "saved") {
@@ -40,6 +41,7 @@ export function SaveNotice({ state }: { state: SaveState }) {
       </Alert>
     );
   }
+  if (state === "replaced") return <SignInAgainAlert />;
   if (state === "scanRunning") {
     return (
       <Alert severity="info" variant="outlined">

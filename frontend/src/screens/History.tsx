@@ -17,6 +17,8 @@
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
+import { isSignInAgain } from "../lib/agent";
+import { SignInAgainAlert } from "./SignInAgain";
 import type { HistoryDto, Money, ReleasedLicenceDto, ScanStatus, SeatRefDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import { formatLongDate, formatShortDate } from "../format/date";
@@ -158,11 +160,11 @@ function HistoryView({ history }: { history: HistoryDto }) {
 function MonitoringSwitch({ history }: { history: HistoryDto }) {
   const [enabled, setEnabled] = useState(history.monitoringEnabled);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"replaced" | "error" | null>(null);
 
   async function toggle(next: boolean) {
     setSaving(true);
-    setFailed(false);
+    setFailed(null);
     setEnabled(next);
     const result = await fetchJson<null>("/api/v1/tenant/monitoring", {
       method: "PUT",
@@ -174,7 +176,7 @@ function MonitoringSwitch({ history }: { history: HistoryDto }) {
       // Put the switch back where the server still has it. A switch that shows a state the
       // server never saved is exactly the kind of quiet lie this product avoids.
       setEnabled(!next);
-      setFailed(true);
+      setFailed(isSignInAgain(result) ? "replaced" : "error");
     }
   }
 
@@ -191,7 +193,8 @@ function MonitoringSwitch({ history }: { history: HistoryDto }) {
             : "We rescan with the access you already granted, read only, and never while another scan is running."
           : "Off. Nothing is scanned unless you start it."}
       </Typography>
-      {failed && (
+      {failed === "replaced" && <SignInAgainAlert sx={{ mt: 1.5 }} />}
+      {failed === "error" && (
         <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
           We couldn't save that. The switch shows what is still in effect.
         </Alert>

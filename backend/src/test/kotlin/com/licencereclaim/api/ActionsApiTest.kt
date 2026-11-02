@@ -97,7 +97,8 @@ class ActionsApiTest : ActionsTestBase() {
     @Test
     fun `the grant endpoint answers 401 to an anonymous request, and sends a signed-in one to Google, never the SPA`() {
         val anon = mockMvc.get("/oauth2/grant?return=%2Fhome%3Fproposal%3Dp1").andReturn().response
-        assertThat(anon.status).isEqualTo(401)
+        assertThat(anon.status).isEqualTo(302)
+        assertThat(anon.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
         assertThat(anon.forwardedUrl).isNull()
 
         val (tenantId, _) = scanned("grant")

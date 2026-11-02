@@ -88,7 +88,7 @@ class OAuthControllerTest {
         whenever(oauth.grantUrl(any(), any(), eq("admin@example.com"))).thenReturn("https://accounts.google.com/o/oauth2/v2/auth?scope=full&include_granted_scopes=true")
         val anon = MockHttpServletResponse()
         controller.grant("/home?proposal=p1", MockHttpServletRequest(), anon)
-        assertThat(anon.status).isEqualTo(401)
+        assertThat(anon.redirectedUrl).describedAs("a page left open past the session's life lands on Connect, never a blank 401").isEqualTo("/?connect_error=invalid_state")
 
         val off = OAuthController(oauth, provisioner, actionsEnabled = { false })
         val offResponse = MockHttpServletResponse()

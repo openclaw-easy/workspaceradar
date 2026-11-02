@@ -130,9 +130,11 @@ class OAuthController(
     @GetMapping("/oauth2/grant")
     fun grant(@RequestParam(name = "return", required = false) returnPath: String?, request: HttpServletRequest, response: HttpServletResponse) {
         if (!actionsEnabled()) { response.status = 404; return }
-        val tenantId = request.tenantId() ?: run { response.status = 401; return }
+        // Followed from a page left open past the session's life, or an old email: a bare 401 is a blank page, so back to Connect, which says why.
+        val expired = { refuse(response, ConnectError.INVALID_STATE, null) }
+        val tenantId = request.tenantId() ?: return expired()
         val session = request.getSession(false)!!
-        val adminEmail = request.adminEmail() ?: credentials?.adminEmail(tenantId) ?: run { response.status = 401; return }
+        val adminEmail = request.adminEmail() ?: credentials?.adminEmail(tenantId) ?: return expired()
         val state = UUID.randomUUID().toString()
         val verifier = GoogleOAuthService.newCodeVerifier()
         val pending = (session.getAttribute(PENDING_CONNECTS_ATTRIBUTE) as? PendingConnects) ?: PendingConnects()

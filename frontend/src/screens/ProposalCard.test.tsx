@@ -401,7 +401,7 @@ describe("ProposalCard", () => {
       const { onDecided } = renderCard(pending());
       await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
       await waitFor(() => expect(onDecided).toHaveBeenCalledWith("p1", "DECLINE", { state: "DECLINED", holdReason: null, outcome: null, reason: null }));
-      expect(decisionCall().body).toEqual({ decision: "DECLINE" });
+      expect(decisionCall().body).toEqual({ decision: "DECLINE", reason: "Approval withdrawn" });
     });
 
     it("a refused withdrawal says it is too late and goes on to the outcome", async () => {

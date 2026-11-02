@@ -158,7 +158,9 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
     if (approved.length === 0) {
       setPhase({ kind: "idle" });
       const unavailable = refused.length > 0 && refused.every((r) => r.reason === "ACTIONS_UNAVAILABLE");
-      setNotice({ severity: "warning", text: unavailable ? ACTIONS_OFF_REFUSED : `Nothing was approved. ${refusedText(refused)}` });
+      // The guard outside the lock passed and the check inside it did not: the same refusal, and the same way out.
+      if (refused.some((r) => r.reason === "SIGN_IN_AGAIN")) setNotice({ severity: "warning", text: SIGN_IN_AGAIN_TEXT, action: "signIn" });
+      else setNotice({ severity: "warning", text: unavailable ? ACTIONS_OFF_REFUSED : `Nothing was approved. ${refusedText(refused)}` });
       onFinished();
       return;
     }

@@ -669,6 +669,12 @@ describe("AgentPanel", () => {
       expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
       unmount();
 
+      refusing(() => jsonResponse(200, { approved: [], refused: [{ id: "a", reason: "SIGN_IN_AGAIN" }, { id: "b", reason: "SIGN_IN_AGAIN" }], grantUrl: null }));
+      const insideTheLock = renderPanel();
+      await press();
+      expect(await screen.findByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+      insideTheLock.unmount();
+
       refusing(() => new Response(null, { status: 401 }));
       const second = renderPanel();
       await press();
@@ -971,7 +977,7 @@ describe("AgentPanel", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Withdraw approval, s@example.com" }));
       const text = await screen.findByText("Approval withdrawn. That change won't run.");
       expect(text.closest('[role="status"]')).toHaveClass("MuiAlert-colorSuccess");
-      expect(body).toEqual({ decision: "DECLINE" });
+      expect(body).toEqual({ decision: "DECLINE", reason: "Approval withdrawn" });
       await waitFor(() => expect(calls("/api/v1/agent/home")).toHaveLength(2));
       expect(screen.queryByRole("article", { name: "Suspend the account" })).toBeNull();
       expect(screen.queryByRole("heading", { name: "Approved, not finished" })).toBeNull();

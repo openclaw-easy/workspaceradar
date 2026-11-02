@@ -279,6 +279,7 @@ export const APPROVAL_UNCONFIRMED = "I couldn't confirm whether that was approve
 export const UNDO_UNCONFIRMED = "I couldn't confirm whether the undo went through. Check under Activity before you try again.";
 
 const WITHDRAWN_TEXT = "Approval withdrawn. That change won't run.";
+const WITHDRAWN_REASON = "Approval withdrawn";
 export const WITHDRAW_TOO_LATE = "It's too late to withdraw this: the change has already started.";
 
 /** What withdrawing an approval came to. A refusal or an unclear answer is settled by reading the proposal again. */
@@ -302,7 +303,8 @@ export async function withdrawApproval(id: string): Promise<WithdrawOutcome> {
   const result = await fetchJson<void>(`${url}/decision`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ decision: "DECLINE" }),
+    // Recorded as the row's reason, so Activity shows this was taken back, not an ordinary decline (Rule 8: traceable).
+    body: JSON.stringify({ decision: "DECLINE", reason: WITHDRAWN_REASON }),
   });
   if (result.kind === "ok") return { kind: "withdrawn" };
   if (result.kind === "unauthenticated") return withdrawFailed(SIGNED_OUT_NOT_SAVED, "warning");

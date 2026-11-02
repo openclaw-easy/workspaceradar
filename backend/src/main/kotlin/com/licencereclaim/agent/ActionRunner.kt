@@ -2,6 +2,7 @@ package com.licencereclaim.agent
 
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.ScanJobRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.core.task.TaskExecutor
@@ -23,6 +24,7 @@ class ActionRunner(
     private val executor: ActionExecutor,
     private val proposals: ProposalRepository,
     private val actions: ActionRepository,
+    private val jobs: ScanJobRepository,
     @Qualifier(ActionConfig.BEAN_NAME) private val pool: TaskExecutor,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -56,13 +58,19 @@ class ActionRunner(
     /**
      * Marks every claim older than [ActionRules.CLAIM_TIMEOUT] at [now] UNKNOWN_OUTCOME and holds its proposal, both in the
      * one statement of [ActionRepository.reapStaleClaims], so a reaper that dies midway leaves nothing to run again. Returns how many.
+     *
+     * Under the tenant lock, as the claim is: a claim reads that nothing is unknown, then inserts, and a reap landing between the
+     * two frees the unique slot the insert relies on, so a write that may have landed would go out again (ruling 78).
      */
     fun reap(now: Instant): Int {
-        val reaped = actions.reapStaleClaims(now.minus(ActionRules.CLAIM_TIMEOUT), now)
-        reaped.forEach { (tenantId, proposalId, held) ->
-            if (held) log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown and held", tenantId, proposalId)
-            else log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown (the proposal had left APPROVED, nothing to hold)", tenantId, proposalId)
+        val olderThan = now.minus(ActionRules.CLAIM_TIMEOUT)
+        return actions.tenantsWithStaleClaims(olderThan).sumOf { tenant ->
+            val reaped = jobs.inTenantLock(tenant) { actions.reapStaleClaims(tenant, olderThan, now) }
+            reaped.forEach { (tenantId, proposalId, held) ->
+                if (held) log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown and held", tenantId, proposalId)
+                else log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown (the proposal had left APPROVED, nothing to hold)", tenantId, proposalId)
+            }
+            reaped.size
         }
-        return reaped.size
     }
 }

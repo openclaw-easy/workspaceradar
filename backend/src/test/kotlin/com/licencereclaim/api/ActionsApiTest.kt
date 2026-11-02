@@ -133,7 +133,7 @@ class ActionsApiTest : ActionsTestBase() {
         val first = releaseOf(t, seatIdByEmailPrefix(t, "bs-dormant-0@"))["id"].asText()
         val second = releaseOf(t, seatIdByEmailPrefix(t, "bs-dormant-2@"))["id"].asText()
         val seen = mutableListOf<Pair<Boolean, Int>>()
-        val stub = object : ActionRunner(props, executor, proposalRepo, actionRepo, SyncTaskExecutor()) {
+        val stub = object : ActionRunner(props, executor, proposalRepo, actionRepo, jobs, SyncTaskExecutor()) {
             override fun runSoon(tenantId: UUID) {
                 // Another thread takes its own connection, so it sees only what is committed.
                 val pool = Executors.newSingleThreadExecutor()

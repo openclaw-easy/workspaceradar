@@ -6,11 +6,16 @@ import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.ProposalRepository
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.task.TaskExecutor
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 class ActionRunnerTest : ActionsTestBase() {
     @Autowired lateinit var proposals: ProposalRepository
@@ -60,12 +65,34 @@ class ActionRunnerTest : ActionsTestBase() {
         assertThat(writer.calls).isEmpty()
     }
 
+    /**
+     * A claim reads the row, then inserts, under the tenant lock. A reap landing between the two frees the unique slot the
+     * insert relies on after the read saw no unknown outcome, and a write that may have landed is sent again. Seen once for
+     * real: two DELETEs of one licence with a sweep beside `ActionExecutorTest`. So the reap takes the same lock.
+     */
+    @Test
+    fun `a reap waits for the tenant lock, so it can never land inside a claim`() {
+        val (t, p) = approvedRelease("locked")
+        val id = actions.claim(t, p, "Google-Apps", "admin@x.test", p.decidedAt, Instant.now().minus(ActionRules.CLAIM_TIMEOUT).minusSeconds(60))!!
+        val lockHeld = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = CompletableFuture.runAsync { jobs.inTenantLock(t) { lockHeld.countDown(); release.await(30, TimeUnit.SECONDS) } }
+        lockHeld.await(10, TimeUnit.SECONDS)
+        val reap = CompletableFuture.supplyAsync { runner.reap(Instant.now()) }
+        assertThatThrownBy { reap.get(1, TimeUnit.SECONDS) }.isInstanceOf(TimeoutException::class.java)
+        assertThat(actions.find(t, id)!!.outcome).describedAs("nothing changes under a claim").isEqualTo(ActionOutcome.RUNNING)
+        release.countDown()
+        holder.get(10, TimeUnit.SECONDS)
+        assertThat(reap.get(10, TimeUnit.SECONDS)).isEqualTo(1)
+        assertThat(actions.find(t, id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+    }
+
     @Test
     fun `the sweep queues each tenant on the action thread and executes nothing itself`() {
         val (t, p) = approvedRelease("queued")
         val queued = mutableListOf<Runnable>()
         val recording = TaskExecutor { queued += it }
-        val sweeping = ActionRunner(props, executor, proposals, actions, recording)
+        val sweeping = ActionRunner(props, executor, proposals, actions, jobs, recording)
         val tenantsQueued = sweeping.runDue()
         assertThat(tenantsQueued).isGreaterThanOrEqualTo(1)
         assertThat(queued).hasSize(tenantsQueued)

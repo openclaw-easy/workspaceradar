@@ -48,6 +48,10 @@ abstract class PostgresTestBase {
             registry.add("licencereclaim.token-key") { java.util.Base64.getEncoder().encodeToString(ByteArray(32)) }
             // application.yml has no default for it (audit B17); no test sends anyone to Google.
             registry.add("licencereclaim.oauth.redirect-uri") { "http://localhost/oauth2/callback" }
+            // The scheduled action sweep OFF for the suite (a day away). Every cached context with actions on has one, all
+            // over this one database, and it runs a test's approvals on its own thread beside the test: "the 51st action"
+            // once saw 25 of its 50, the sweep having run the rest. Tests that want a sweep call `runDue` themselves.
+            registry.add("agent.action-sweep-interval-ms") { "86400000" }
             // Startup list-price seeding OFF for the suite. Two reasons, both about honesty of
             // test results rather than convenience: this base class truncates every table after
             // each test, so seeded rows would exist for some tests and not others depending on

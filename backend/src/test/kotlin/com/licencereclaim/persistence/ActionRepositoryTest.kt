@@ -85,7 +85,9 @@ class ActionRepositoryTest(
         val p = proposals.find(a, approved(a, seat(a)))!!
         val claim = actions.claim(a, p, null, null, null, now.minus(Duration.ofMinutes(11)))!!
         assertThat(actions.find(b, claim)).isNull()
-        val reaped = actions.reapStaleClaims(now.minus(Duration.ofMinutes(10)), now)
+        assertThat(actions.tenantsWithStaleClaims(now.minus(Duration.ofMinutes(10)))).containsExactly(a)
+        assertThat(actions.reapStaleClaims(b, now.minus(Duration.ofMinutes(10)), now)).describedAs("another tenant's reap touches nothing here").isEmpty()
+        val reaped = actions.reapStaleClaims(a, now.minus(Duration.ofMinutes(10)), now)
         assertThat(reaped).containsExactly(ReapedClaim(a, p.id, held = true))
         assertThat(actions.find(a, claim)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
         assertThat(actions.find(a, claim)!!.reason).isEqualTo("CLAIM_TIMED_OUT")
@@ -103,7 +105,7 @@ class ActionRepositoryTest(
         // A proposal no longer APPROVED keeps its state and gains no hold; its row is still reaped.
         jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED' where id = ?").param(moved.id).update()
 
-        val reaped = actions.reapStaleClaims(now.minus(Duration.ofMinutes(10)), now)
+        val reaped = actions.reapStaleClaims(t, now.minus(Duration.ofMinutes(10)), now)
 
         assertThat(reaped).describedAs("only a proposal still APPROVED is held, and the result says which")
             .containsExactlyInAnyOrder(ReapedClaim(t, stale.id, held = true), ReapedClaim(t, moved.id, held = false))

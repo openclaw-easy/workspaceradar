@@ -13,6 +13,9 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
 
 class ActionExecutorTest : ActionsTestBase() {
     @Autowired lateinit var proposals: ProposalRepository
@@ -386,6 +389,26 @@ class ActionExecutorTest : ActionsTestBase() {
         val waiting = proposals.find(t, open[ActionRules.MAX_PER_DAY].id)!!
         assertThat(waiting.state).isEqualTo(ProposalState.APPROVED)
         assertThat(waiting.holdReason).isEqualTo(HoldReason.RATE_LIMITED)
+    }
+
+    @Test
+    fun `two runners at once share the 50, stop at exactly 50, and write no seat twice`() {
+        val (t, _) = scanned("rate2")
+        val open = proposals.open(t, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.RELEASE_LICENCE }
+        assertThat(open.size).isGreaterThan(ActionRules.MAX_PER_DAY)
+        open.forEach { approve(t, it) }
+        val start = CyclicBarrier(2)
+        val runners = List(2) { CompletableFuture.supplyAsync { start.await(); executor.runPending(t) } }
+        val ran = runners.flatMap { it.get(120, TimeUnit.SECONDS) }
+        assertThat(ran).describedAs("each runner sees only its share; together they do the 50").hasSize(ActionRules.MAX_PER_DAY)
+        assertThat(ran.map { it.outcome }).containsOnly(ActionOutcome.DONE)
+        assertThat(actions.countSince(t, Instant.now().minusSeconds(3600))).isEqualTo(ActionRules.MAX_PER_DAY)
+        assertThat(ran.map { it.proposalId }).doesNotHaveDuplicates()
+        assertThat(writer.writes).hasSize(ActionRules.MAX_PER_DAY)
+        assertThat(writer.writes.map { it.requestJson }).doesNotHaveDuplicates()
+        val rest = open.map { proposals.find(t, it.id)!! }.filter { it.state == ProposalState.APPROVED }
+        assertThat(rest).hasSize(open.size - ActionRules.MAX_PER_DAY)
+        assertThat(rest.map { it.holdReason }).containsOnly(HoldReason.RATE_LIMITED)
     }
 
     @Test

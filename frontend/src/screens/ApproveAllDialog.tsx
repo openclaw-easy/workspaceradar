@@ -6,13 +6,15 @@
  */
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { useId } from "react";
-import type { Currency, ProposalDto, Realisable } from "../api/types";
-import { figureText } from "../lib/agent";
+import type { Currency, PlanType, ProposalDto } from "../api/types";
+import { figureText, realisableOn } from "../lib/agent";
 
 export interface ApproveAllDialogProps {
   releases: ProposalDto[];
   /** The domain's billing currency: the total counts the lines priced in it. */
   currency: Currency;
+  /** The plan declared now: every figure and the total say when it lets the admin have them (CLAUDE.md §6 risk 1). */
+  planType: PlanType;
   busy: boolean;
   onConfirm: (ids: string[]) => void;
   onCancel: () => void;
@@ -21,35 +23,19 @@ export interface ApproveAllDialogProps {
 const FRESH_CHECK =
   "Each one is released only after a fresh check that the licence is still assigned. Anything that changed since the scan is skipped, not released.";
 
-const WHEN: Realisable[] = ["NOW", "AT_RENEWAL", "UNKNOWN_PLAN"];
-
-/**
- * The total, qualified like each line (CLAUDE.md §6 risk 1): lines that differ in when the plan
- * lets the admin have the saving get a total each, so a figure realisable only at renewal is never
- * added into one that reads as money saved now. "now" is said only when there is more than one.
- */
-function totalsOf(priced: ProposalDto[], currency: Currency): string {
-  const groups = WHEN.map((realisable) => priced.filter((p) => p.realisable === realisable)).filter((g) => g.length > 0);
-  return groups
-    .map((group) => {
-      const text = figureText({
-        monthlyMinor: group.reduce((sum, p) => sum + (p.monthlyMinor ?? 0), 0),
-        currency,
-        realisable: group[0].realisable,
-        provenance: group.some((p) => p.provenance === "LIST_PRICE_ESTIMATE") ? "LIST_PRICE_ESTIMATE" : "ADMIN_DECLARED",
-      }) as string;
-      return groups.length > 1 && group[0].realisable === "NOW" ? text.replace(" a month", " a month now") : text;
-    })
-    .join("; ");
-}
-
 const releasesOf = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;
 
-export default function ApproveAllDialog({ releases, currency, busy, onConfirm, onCancel }: ApproveAllDialogProps) {
+export default function ApproveAllDialog({ releases, currency, planType, busy, onConfirm, onCancel }: ApproveAllDialogProps) {
   const titleId = useId();
   const n = releases.length;
-  const priced = releases.filter((p) => figureText(p) !== null && p.currency === currency);
-  const totals = totalsOf(priced, currency);
+  const figureOf = (p: ProposalDto) => figureText({ ...p, realisable: realisableOn(p, planType) });
+  const priced = releases.filter((p) => figureOf(p) !== null && p.currency === currency);
+  const total = figureText({
+    monthlyMinor: priced.reduce((sum, p) => sum + (p.monthlyMinor ?? 0), 0),
+    currency,
+    realisable: realisableOn({ realisable: "NOW" }, planType),
+    provenance: priced.some((p) => p.provenance === "LIST_PRICE_ESTIMATE") ? "LIST_PRICE_ESTIMATE" : "ADMIN_DECLARED",
+  });
 
   return (
     <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} fullWidth maxWidth="sm">
@@ -64,13 +50,13 @@ export default function ApproveAllDialog({ releases, currency, busy, onConfirm, 
               {" — "}
               {p.skuName ?? "the licence"}
               {" — "}
-              {figureText(p) ?? "No price known"}
+              {figureOf(p) ?? "No price known"}
             </li>
           ))}
         </Typography>
         {priced.length > 0 && (
           <Typography component="p" sx={{ mt: 2, fontWeight: 500 }}>
-            Together: {totals}, for the {releasesOf(priced.length)} priced in {currency}.
+            Together: {total}, for the {releasesOf(priced.length)} priced in {currency}.
           </Typography>
         )}
         <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 2 }}>

@@ -125,6 +125,14 @@ export function planRealisable(planType: PlanType): Realisable {
   return planType === "FLEXIBLE" ? "NOW" : planType === "ANNUAL_COMMITMENT" ? "AT_RENEWAL" : "UNKNOWN_PLAN";
 }
 
+/**
+ * When a proposal's figure can be had, on the plan declared now. The row stored this when it was
+ * made, and the plan may have changed since; only "nothing to release" (`NONE`) is the row's own.
+ */
+export function realisableOn(p: Pick<ProposalDto, "realisable">, planType: PlanType): Realisable {
+  return p.realisable === "NONE" ? "NONE" : planRealisable(planType);
+}
+
 /** One "What changed" line, in the briefing template's words. */
 export function changeLabel(kind: ChangeLineKind, count: number): string {
   switch (kind) {

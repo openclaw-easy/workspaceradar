@@ -81,11 +81,26 @@ describe("ProposalCard", () => {
   });
 
   it("says when the saving can be had, and when it is an estimate", () => {
-    const { unmount } = renderCard({ realisable: "AT_RENEWAL" });
+    const { unmount } = renderCard({ realisable: "AT_RENEWAL" }, { planType: "ANNUAL_COMMITMENT" });
     expect(screen.getByText("14.40 EUR a month at renewal")).toBeVisible();
     unmount();
-    renderCard({ realisable: "UNKNOWN_PLAN", provenance: "LIST_PRICE_ESTIMATE" });
+    renderCard({ realisable: "UNKNOWN_PLAN", provenance: "LIST_PRICE_ESTIMATE" }, { planType: "UNKNOWN" });
     expect(screen.getByText("14.40 EUR a month, if you're on the Flexible plan (estimate)")).toBeVisible();
+  });
+
+  it("reads the figure from the plan declared now, not the one the row was made under", () => {
+    const { unmount } = renderCard({ realisable: "NOW" }, { planType: "ANNUAL_COMMITMENT" });
+    expect(screen.getByText("14.40 EUR a month at renewal")).toBeVisible();
+    unmount();
+    renderCard({ realisable: "AT_RENEWAL" }, { planType: "FLEXIBLE" });
+    expect(screen.getByText("14.40 EUR a month")).toBeVisible();
+    expect(screen.queryByText(/at renewal/)).toBeNull();
+  });
+
+  it("wraps its figure rather than cutting off the qualifier on a phone", () => {
+    renderCard({ realisable: "UNKNOWN_PLAN", provenance: "LIST_PRICE_ESTIMATE" }, { planType: "UNKNOWN" });
+    const label = screen.getByText("14.40 EUR a month, if you're on the Flexible plan (estimate)");
+    expect(getComputedStyle(label).whiteSpace).toBe("normal");
   });
 
   it("shows no figure when the proposal has none", () => {

@@ -10,7 +10,7 @@
 import { Alert, Button, LinearProgress } from "@mui/material";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { ActionDto, ApproveAllResponseDto, Currency, ProposalDto } from "../api/types";
+import type { ActionDto, ApproveAllResponseDto, Currency, PlanType, ProposalDto } from "../api/types";
 import { approveAllSummary } from "../lib/actions";
 import { ACTIONS_OFF_REFUSED, decisionErrorText } from "../lib/agent";
 import ApproveAllDialog from "./ApproveAllDialog";
@@ -34,6 +34,8 @@ export interface ApproveAllOptions {
   /** Actions are on in this deployment and there are at least two open releases. */
   available: boolean;
   currency: Currency;
+  /** The plan declared now: what the dialog's figures say about when the money comes back. */
+  planType: PlanType;
   /** A free domain: approving is part of the paid plan. */
   locked: boolean;
   /** How often to ask whether the runner has finished, in ms. */
@@ -58,7 +60,7 @@ function refusedText(refused: ApproveAllResponseDto["refused"]): string {
   return `${refused.length} not approved: ${reasons}.`;
 }
 
-export function useApproveAll({ available, currency, locked, pollMs, onFinished }: ApproveAllOptions): {
+export function useApproveAll({ available, currency, planType, locked, pollMs, onFinished }: ApproveAllOptions): {
   button: ReactNode;
   notices: ReactNode;
 } {
@@ -195,6 +197,7 @@ export function useApproveAll({ available, currency, locked, pollMs, onFinished 
         <ApproveAllDialog
           releases={phase.releases}
           currency={currency}
+          planType={planType}
           busy={phase.kind === "sending"}
           onConfirm={(ids) => void confirm(ids)}
           onCancel={() => setPhase({ kind: "idle" })}

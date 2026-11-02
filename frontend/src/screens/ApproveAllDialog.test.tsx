@@ -13,7 +13,7 @@ const releases = [
 function renderDialog(over: Partial<Parameters<typeof ApproveAllDialog>[0]> = {}) {
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
-  render(<ApproveAllDialog releases={releases} currency="EUR" busy={false} onConfirm={onConfirm} onCancel={onCancel} {...over} />);
+  render(<ApproveAllDialog releases={releases} currency="EUR" planType="FLEXIBLE" busy={false} onConfirm={onConfirm} onCancel={onCancel} {...over} />);
   return { onConfirm, onCancel };
 }
 
@@ -27,26 +27,27 @@ describe("ApproveAllDialog", () => {
     expect(items[0]).toHaveTextContent("Business Standard");
     expect(items[0]).toHaveTextContent("14.40 EUR a month");
     expect(items[1]).toHaveTextContent("Business Starter");
-    expect(items[1]).toHaveTextContent("7.20 EUR a month at renewal (estimate)");
+    expect(items[1]).toHaveTextContent("7.20 EUR a month (estimate)");
     // No price is said so, never shown as zero.
     expect(items[2]).toHaveTextContent("No price known");
     expect(items[2]).not.toHaveTextContent("0.00");
-    expect(screen.getByText("Together: 14.40 EUR a month now; 7.20 EUR a month at renewal (estimate), for the 2 releases priced in EUR.")).toBeVisible();
+    expect(screen.getByText("Together: 21.60 EUR a month (estimate), for the 2 releases priced in EUR.")).toBeVisible();
   });
 
-  it("never adds a figure that lands at renewal into one that reads as saved now", () => {
+  it("on an annual plan every line and the total read at renewal, whatever the row stored when it was made", () => {
     renderDialog({
-      releases: [
-        proposalDto({ id: "a", monthlyMinor: 1000, realisable: "AT_RENEWAL" }),
-        proposalDto({ id: "b", monthlyMinor: 500, realisable: "AT_RENEWAL" }),
-      ],
+      planType: "ANNUAL_COMMITMENT",
+      releases: [proposalDto({ id: "a", monthlyMinor: 1000, realisable: "NOW" }), proposalDto({ id: "b", monthlyMinor: 500, realisable: "AT_RENEWAL" })],
     });
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("10.00 EUR a month at renewal");
+    expect(items[1]).toHaveTextContent("5.00 EUR a month at renewal");
     expect(screen.getByText("Together: 15.00 EUR a month at renewal, for the 2 releases priced in EUR.")).toBeVisible();
-    expect(screen.queryByText(/Together: 15\.00 EUR a month,/)).toBeNull();
+    expect(screen.queryByText(/ a month now/)).toBeNull();
   });
 
-  it("qualifies the total of an unknown plan like its lines", () => {
-    renderDialog({ releases: [proposalDto({ id: "a", monthlyMinor: 1000, realisable: "UNKNOWN_PLAN" })] });
+  it("on an unknown plan the total is qualified like its lines", () => {
+    renderDialog({ planType: "UNKNOWN", releases: [proposalDto({ id: "a", monthlyMinor: 1000, realisable: "NOW" })] });
     expect(screen.getByText("Together: 10.00 EUR a month, if you're on the Flexible plan, for the 1 release priced in EUR.")).toBeVisible();
   });
 

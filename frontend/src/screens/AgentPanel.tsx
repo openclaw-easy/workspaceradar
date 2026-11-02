@@ -24,6 +24,7 @@ import { useGrantNotice } from "../hooks/useGrantNotice";
 import { type ApproveResult, approveResultLink, approveResultText, approveSeverity } from "../lib/actions";
 import { isLocked } from "../lib/billing";
 import { DECIDED_TEXT, figureText, planRealisable } from "../lib/agent";
+import { wrappingChip } from "../styles/wrappingChip";
 import { AgentLines, FindingChips } from "./AgentLines";
 import { useApproveAll } from "./ApproveAll";
 import BriefingSwitch from "./BriefingSwitch";
@@ -200,7 +201,7 @@ function Lead({ home }: { home: HomeDto }) {
         </>
       )}
       <Stack direction="row" spacing={1} useFlexGap sx={{ mt: home.lead ? 1.5 : 0, flexWrap: "wrap", alignItems: "center" }}>
-        {chip && <Chip size="small" color="primary" label={chip} sx={{ fontWeight: 600 }} />}
+        {chip && <Chip size="small" color="primary" label={chip} sx={{ ...wrappingChip, fontWeight: 600 }} />}
         {home.lead && (
           <Chip size="small" variant="outlined" label={home.lead.writtenBy === "AI" ? "Written by AI" : "Summary"} />
         )}
@@ -259,6 +260,7 @@ function Proposals({
   const approveAll = useApproveAll({
     available: home.actionsEnabled && home.releaseCount >= 2,
     currency: home.currency,
+    planType,
     locked,
     pollMs,
     onFinished,

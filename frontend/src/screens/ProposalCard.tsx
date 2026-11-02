@@ -39,8 +39,9 @@ import {
   settled,
   STILL_RUNNING,
 } from "../lib/actions";
-import { ACTIONS_OFF, decisionErrorText, figureText, proposalTitle } from "../lib/agent";
+import { ACTIONS_OFF, decisionErrorText, figureText, proposalTitle, realisableOn } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
+import { wrappingChip } from "../styles/wrappingChip";
 import ApproveDialog from "./ApproveDialog";
 import EvidenceDrawer from "./EvidenceDrawer";
 import { PaidButton } from "./PaidFeature";
@@ -118,7 +119,7 @@ export default function ProposalCard({
   }, []);
 
   const title = proposalTitle(p.kind, p.skuName);
-  const figure = figureText(p);
+  const figure = figureText({ ...p, realisable: realisableOn(p, planType) });
   const isReview = p.kind === "REVIEW";
   const closed = failure !== null && CLOSED.has(failure.code);
   const waiting = approving === "sending" || approving === "polling";
@@ -235,7 +236,7 @@ export default function ProposalCard({
             label={figure}
             color="primary"
             variant="outlined"
-            sx={{ alignSelf: { xs: "flex-start", sm: "auto" }, fontWeight: 600 }}
+            sx={{ ...wrappingChip, alignSelf: { xs: "flex-start", sm: "auto" }, fontWeight: 600 }}
             {...(p.provenance === "LIST_PRICE_ESTIMATE" ? { title: ESTIMATE_SOURCE } : {})}
           />
         )}

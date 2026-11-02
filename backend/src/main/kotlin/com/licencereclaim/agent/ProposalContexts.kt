@@ -40,9 +40,9 @@ class ProposalContexts(
             findings = findings,
             planType = tenant.planType,
             renewalDate = tenant.renewalDate,
-            // This scan's roles, plus any role a still-open finding records: a scan that could not
-            // read the hygiene report keeps those findings open, and must not lose the protection.
-            adminSeats = hygiene.filter { it.admin == true }.map { it.seatId }.toSet() +
+            // The Directory's own flags (the roster, which every finished scan has read), this scan's roles, and any role
+            // a still-open finding records: a scan that could not read the hygiene report must not lose the protection.
+            adminSeats = seats.adminSeatIds(tenant.id) + hygiene.filter { it.admin == true }.map { it.seatId } +
                 findings.filter { it.kind == FindingKind.ADMIN_ROLE && it.open }.mapNotNull { it.subjectId },
             connectedAdminSeat = adminEmail?.let { a -> emails.entries.firstOrNull { it.value.trim().lowercase() == a }?.key },
             ignoredSeats = prefs.ignoredSeats(tenant.id) + ignoredByOu(tenant.id, prefs.ignoredOus(tenant.id)),

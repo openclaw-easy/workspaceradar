@@ -37,20 +37,22 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
         if (users.isNotEmpty()) {
             jdbcTemplate.batchUpdate(
                 """insert into seat (id, tenant_id, google_user_id, primary_email, suspended,
-                                     archived, org_unit_path, creation_time, last_login_time)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     archived, org_unit_path, creation_time, last_login_time, is_admin)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    on conflict (tenant_id, google_user_id) do update set
                      primary_email = excluded.primary_email,
                      suspended = excluded.suspended,
                      archived = excluded.archived,
                      org_unit_path = excluded.org_unit_path,
                      last_login_time = excluded.last_login_time,
+                     -- A roster that named neither flag does not un-protect a seat a previous one saw as an admin.
+                     is_admin = coalesce(excluded.is_admin, seat.is_admin),
                      last_seen_at = now()""",
                 users.map { user ->
                     arrayOf<Any?>(
                         ReclamationCalculator.seatIdFor(tenantId, user.id), tenantId, user.id, user.primaryEmail,
                         user.suspended, user.archived, user.orgUnitPath,
-                        Timestamp.from(user.creationTime), user.lastLoginTime?.let(Timestamp::from),
+                        Timestamp.from(user.creationTime), user.lastLoginTime?.let(Timestamp::from), user.isAdmin,
                     )
                 },
             )
@@ -63,6 +65,10 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
         jdbc.sql("select id, primary_email from seat where tenant_id = ?").param(tenantId)
             .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }
             .list().toMap()
+
+    /** Seats the Directory last said hold an admin role (`isAdmin` or `isDelegatedAdmin`). A Directory fact: no scan stage can lose it. */
+    fun adminSeatIds(tenantId: UUID): Set<UUID> =
+        jdbc.sql("select id from seat where tenant_id = ? and is_admin").param(tenantId).query(UUID::class.java).list().toSet()
 
     /** Seats in any of these org units or below them. */
     fun idsInOrgUnits(tenantId: UUID, paths: Set<String>): Set<UUID> =

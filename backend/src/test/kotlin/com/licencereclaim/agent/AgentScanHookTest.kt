@@ -25,6 +25,16 @@ class AgentScanHookTest : AgentTestBase() {
         composer.factsFor(tenants.find(tenantId)!!, job, sample = false)!!
 
     @Test
+    fun `with the hygiene report unreadable a dormant admin still gets no release or suspension, on the Directory's own flag`() {
+        seedPrices()
+        val tenant = tenants.create("C-hook-adminflag", "hook-adminflag.test")
+        scan(tenant.id, FixtureDomain.clientWith(admins = setOf("bs-dormant-0"), hygieneReadable = false))
+        val seat = seatIdByEmailPrefix(tenant.id, "bs-dormant-0@")
+        assertThat(openProposals(tenant.id).filter { it.subjectId == seat && it.kind != ProposalKind.REVIEW }).isEmpty()
+        assertThat(openProposals(tenant.id).any { it.kind == ProposalKind.RELEASE_LICENCE }).describedAs("others still get one").isTrue()
+    }
+
+    @Test
     fun `the fixture domain yields its 60 dormant seats as findings and priced releases as proposals`() {
         val (tenantId, _) = runFixtureScan("hook")
         val open = findings.open(tenantId)

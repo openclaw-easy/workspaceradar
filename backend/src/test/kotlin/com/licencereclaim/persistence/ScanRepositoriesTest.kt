@@ -40,6 +40,17 @@ class ScanRepositoriesTest(
     }
 
     @Test
+    fun `the Directory's admin flag is kept on the seat, Google's no lifts it, silence does not`() {
+        val tenant = tenants.create("C-isadmin", "isadmin.test")
+        val ids = seats.upsertAll(tenant.id, listOf(user("u1").copy(isAdmin = true), user("u2")))
+        assertThat(seats.adminSeatIds(tenant.id)).containsExactly(ids.getValue("u1"))
+        seats.upsertAll(tenant.id, listOf(user("u1"), user("u2").copy(isAdmin = true)))
+        assertThat(seats.adminSeatIds(tenant.id)).describedAs("a roster naming neither flag does not un-protect u1").containsExactlyInAnyOrder(ids.getValue("u1"), ids.getValue("u2"))
+        seats.upsertAll(tenant.id, listOf(user("u1").copy(isAdmin = false)))
+        assertThat(seats.adminSeatIds(tenant.id)).containsExactly(ids.getValue("u2"))
+    }
+
+    @Test
     fun `a seat id is the deterministic id the calculator derives`() {
         val tenant = tenants.create("C-det", "det.test")
         val ids = seats.upsertAll(tenant.id, listOf(user("u-stable")))

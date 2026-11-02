@@ -22,6 +22,8 @@ data class QueuedMessage(
     val recipient: String, val messageId: String, val subject: String, val factsJson: String,
     val renderedText: String, val renderedHtml: String, val writtenBy: WrittenBy, val proposalIds: List<UUID>,
     val sample: Boolean, val createdAt: Instant, val attempts: Int, val sentAt: Instant?, val lastError: String?,
+    /** The body names seats: the names-in-email setting was on when it was queued, and it had lines to name. */
+    val namesSeats: Boolean = false,
 )
 
 /**
@@ -35,17 +37,17 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
     fun enqueue(
         tenantId: UUID, routineKind: RoutineKind, periodKey: String, scanJobId: UUID?, recipient: String,
         messageId: String, subject: String, facts: BriefingFacts, text: String, html: String,
-        writtenBy: WrittenBy, proposalIds: List<UUID>, sample: Boolean,
+        writtenBy: WrittenBy, proposalIds: List<UUID>, sample: Boolean, namesSeats: Boolean = false,
     ): UUID? {
         val id = UUID.randomUUID()
         val written = jdbc.sql(
             """insert into agent_message (id, tenant_id, routine_kind, period_key, scan_job_id, recipient, message_id, subject,
-                 facts, rendered_text, rendered_html, written_by, proposal_ids, sample)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+                 facts, rendered_text, rendered_html, written_by, proposal_ids, sample, names_seats)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
                on conflict (tenant_id, routine_kind, period_key) do nothing""",
         ).params(
             id, tenantId, routineKind.name, periodKey, scanJobId, recipient, messageId, subject,
-            mapper.writeValueAsString(facts), text, html, writtenBy.name, proposalIds.toTypedArray(), sample,
+            mapper.writeValueAsString(facts), text, html, writtenBy.name, proposalIds.toTypedArray(), sample, namesSeats,
         ).update()
         return if (written > 0) id else null
     }
@@ -78,6 +80,12 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
             .params(providerMessageId, id).update()
     }
 
+    /** The template's version of a row about to be sent, naming no seat: what it holds stays what went out. */
+    fun replaceBody(id: UUID, subject: String, text: String, html: String) {
+        jdbc.sql("update agent_message set subject = ?, rendered_text = ?, rendered_html = ?, written_by = ?, names_seats = false where id = ?")
+            .params(subject, text, html, WrittenBy.TEMPLATE.name, id).update()
+    }
+
     fun markFailed(id: UUID, error: String) {
         jdbc.sql("update agent_message set last_error = ? where id = ?").params(error.take(500), id).update()
     }
@@ -96,7 +104,7 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
     fun page(tenantId: UUID, page: Int, size: Int): List<QueuedMessage> =
         jdbc.sql(
             """select id, tenant_id, routine_kind, period_key, scan_job_id, recipient, message_id, subject, facts,
-                      '' as rendered_text, '' as rendered_html, written_by, proposal_ids, sample, created_at, attempts, sent_at, last_error
+                      '' as rendered_text, '' as rendered_html, written_by, proposal_ids, sample, created_at, attempts, sent_at, last_error, names_seats
                from agent_message where tenant_id = ? order by created_at desc, id limit ? offset ?""",
         ).params(tenantId, size, page.toLong() * size).query { rs, _ -> map(rs, bodies = false) }.list()
 
@@ -134,5 +142,6 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
         attempts = rs.getInt("attempts"),
         sentAt = rs.getTimestamp("sent_at")?.toInstant(),
         lastError = rs.getString("last_error"),
+        namesSeats = rs.getBoolean("names_seats"),
     )
 }

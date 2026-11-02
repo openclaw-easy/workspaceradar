@@ -47,7 +47,8 @@ class BriefingEmailTest {
         assertThat(mail.subject).isEqualTo("Weekly rescans are paused for example.test")
         assertThat(mail.text).contains(
             "The latest scan of example.test is from 5 October 2026. Weekly rescans pause after 90 days without a visit to the app, " +
-                "or when they are switched off in Settings. Open the app to run a scan, and I'll pick the weekly briefing up from the next one.",
+                "when they are switched off on the History page, or when Google stops accepting the connection. " +
+                "Open the app to run a scan, and I'll pick the weekly briefing up from the next one.",
         ).contains("Stop these emails: https://app.test/unsub/abc").doesNotContain("--")
         assertThat(mail.headers["List-Unsubscribe"]).isEqualTo("<https://app.test/unsub/abc>")
     }

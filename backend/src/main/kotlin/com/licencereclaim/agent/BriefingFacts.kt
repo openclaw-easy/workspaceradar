@@ -93,11 +93,12 @@ data class BriefingFacts(
 
     /**
      * What the model writes from, and what its cached words are keyed on: everything but the
-     * proposal list, the open proposal count and the ignored count. Those move with every decision the admin makes, so
-     * keying the model's text on them would call the model again for each click. The PROPOSE lead
-     * and the ignored clause are the template's, added by code ([BriefingTemplate.complete]).
+     * proposal list, the open proposal count and the ignored count, which move with every decision the admin makes, the
+     * days to renewal, which move every day, and whether this is the sample. Keying the model's text on them would call the
+     * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
+     * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)

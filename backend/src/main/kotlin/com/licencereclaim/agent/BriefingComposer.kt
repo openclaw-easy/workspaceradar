@@ -1,9 +1,11 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.insight.WrittenBy
+import com.licencereclaim.mail.OutgoingEmail
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.QueuedMessage
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.SeatRepository
@@ -58,14 +60,21 @@ class BriefingComposer(
         val inputs = inputsFor(tenant, job, sample) ?: return ComposeResult.NothingToSay
         val facts = BriefingFactsBuilder.build(inputs)
         val stored = briefings.textFor(tenant, job, facts)
-        val email = BriefingEmail.render(facts, stored.text, labels(tenant, inputs, facts, sample), links(tenant, to), props.agentName, to, routine)
+        val labels = labels(tenant, inputs, facts, sample)
+        val email = BriefingEmail.render(facts, stored.text, labels, links(tenant.id, to), props.agentName, to, routine)
         return result(
             messages.enqueue(
                 tenantId = tenant.id, routineKind = routine, periodKey = periodKey, scanJobId = job.id, recipient = to,
                 messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
-                writtenBy = stored.writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample,
+                writtenBy = stored.writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample, namesSeats = labels.isNotEmpty(),
             ),
         )
+    }
+
+    /** [row]'s email again, from its frozen facts, in the template's words and naming no seat: for the sender, when what was frozen no longer holds. */
+    fun renderAgain(row: QueuedMessage): OutgoingEmail {
+        val facts = messages.parseFacts(row)
+        return BriefingEmail.render(facts, BriefingTemplate.write(facts), emptyMap(), links(row.tenantId, row.recipient), props.agentName, row.recipient, row.routineKind)
     }
 
     /**
@@ -76,7 +85,7 @@ class BriefingComposer(
     fun composePaused(tenant: Tenant, job: ScanJob, recipient: String): ComposeResult {
         val to = recipient.trim().lowercase()
         val facts = factsFor(tenant, job, sample = false) ?: return ComposeResult.NothingToSay
-        val email = BriefingEmail.pausedNotice(tenant.primaryDomain, facts.scanOn, links(tenant, to), props.agentName, to)
+        val email = BriefingEmail.pausedNotice(tenant.primaryDomain, facts.scanOn, links(tenant.id, to), props.agentName, to)
         return result(
             messages.enqueue(
                 tenantId = tenant.id, routineKind = RoutineKind.WEEKLY_BRIEFING, periodKey = pausedPeriod(job.id), scanJobId = job.id,
@@ -124,12 +133,12 @@ class BriefingComposer(
         return facts.proposals.mapNotNull { p -> subjects[p.id]?.let(emails::get)?.let { p.id to it } }.toMap()
     }
 
-    private fun links(tenant: Tenant, recipient: String): BriefingEmail.Links {
+    private fun links(tenantId: UUID, recipient: String): BriefingEmail.Links {
         val base = props.appBaseUrl.trimEnd('/')
         return BriefingEmail.Links(
             home = "$base/home",
             proposal = { id -> "$base/p/$id" },
-            unsubscribe = unsubscribeUrl(tenant.id, recipient),
+            unsubscribe = unsubscribeUrl(tenantId, recipient),
             settings = "$base/settings",
         )
     }

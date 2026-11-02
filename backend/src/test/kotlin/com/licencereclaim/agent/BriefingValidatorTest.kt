@@ -62,7 +62,7 @@ class BriefingValidatorTest {
     }
 
     @Test fun `rejects a line break, which would reach the email's subject`() {
-        assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.", "Idle seats\nBcc: x@evil.test".replace("x@evil.test", "x"))).isEqualTo(RejectReason.BLANK_OR_BROKEN)
+        assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.", "Idle seats\nBcc: x")).isEqualTo(RejectReason.BLANK_OR_BROKEN)
         assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.", "Idle seats\r")).isEqualTo(RejectReason.BLANK_OR_BROKEN)
         assertThat(withLead(annual, "60 seats\ncost 916.90 EUR a month.")).isEqualTo(RejectReason.BLANK_OR_BROKEN)
     }
@@ -83,6 +83,14 @@ class BriefingValidatorTest {
         assertThat(withLead(partial, "3 of the seats could not be judged; 60 cost 916.90 EUR a month.")).isNull()
         assertThat(withLead(annual.copy(degradedSeats = 7), "7 seats rest on incomplete data; 60 cost 916.90 EUR a month.")).isNull()
         assertThat(withLead(annual.copy(idleSuspended = 5), "5 are suspended and 55 unused; 60 cost 916.90 EUR a month.")).isNull()
+    }
+
+    @Test fun `a count of days to renewal is not the model's to give`() {
+        val f = BriefingFixtures.everything()
+        assertThat(BriefingValidator.validate(f, BriefingText("Idle seats", mapOf(
+            BriefingPart.NUMBER to "60 seats cost 916.90 EUR a month; 2 could not be priced.", BriefingPart.CHANGES to "Some changes.",
+            BriefingPart.WATCH to "Renewal in 40 days.",
+        )))).isEqualTo(RejectReason.UNKNOWN_NUMBER)
     }
 
     @Test fun `rejects an email`() = assertThat(withLead(annual, "Ask bob@example.test about 60 seats.")).isEqualTo(RejectReason.EMAIL)

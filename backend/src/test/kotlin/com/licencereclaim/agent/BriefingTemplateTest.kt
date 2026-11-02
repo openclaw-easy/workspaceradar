@@ -185,4 +185,20 @@ class BriefingTemplateTest {
         val oneUnpriced = BriefingTemplate.write(BriefingFixtures.unpricedOnly().copy(idle = BriefingAmount(1, null, 1, false), idleSuspended = 1, idleIgnored = 1))
         assertThat(oneUnpriced.leads.getValue(BriefingPart.NUMBER)).startsWith("You're paying for 1 suspended seat, 1 of them you've asked me to ignore.")
     }
+
+    @Test
+    fun `the countdown is code's, after the model's watch lead, so old words never give an old count`() {
+        val f = BriefingFixtures.everything()
+        val model = BriefingText("A headline", mapOf(BriefingPart.WATCH to "Model watch."))
+        assertThat(BriefingTemplate.complete(f, model).leads.getValue(BriefingPart.WATCH)).isEqualTo("Model watch. Renewal in 40 days.")
+        assertThat(BriefingTemplate.complete(f.copy(watch = f.watch.copy(daysToRenewal = null)), model).leads.getValue(BriefingPart.WATCH)).isEqualTo("Model watch.")
+    }
+
+    @Test
+    fun `tomorrow's facts and a sample's are the same to the model`() {
+        val today = BriefingFixtures.everything()
+        val tomorrow = today.copy(watch = today.watch.copy(daysToRenewal = 39), sample = true)
+        assertThat(tomorrow.stable()).isEqualTo(today.stable())
+        assertThat(tomorrow.stable().hash()).isEqualTo(today.stable().hash())
+    }
 }

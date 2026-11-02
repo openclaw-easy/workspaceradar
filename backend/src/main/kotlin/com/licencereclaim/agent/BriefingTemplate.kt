@@ -70,7 +70,7 @@ object BriefingTemplate {
                 w.withoutTwoSv.takeIf { it > 0 }?.let { "$it ${if (it == 1) "account" else "accounts"} without 2-step verification" },
                 w.adminRoles.takeIf { it > 0 }?.let { "$it admin ${if (it == 1) "role" else "roles"}" },
             )
-            "Worth watching: " + bits.joinToString(", ") + (w.daysToRenewal?.let { ". Renewal in ${days(it)}" } ?: "") + "."
+            "Worth watching: " + bits.joinToString(", ") + "." + (renewalNote(f)?.let { " $it" } ?: "")
         }
     }
 
@@ -81,10 +81,13 @@ object BriefingTemplate {
     fun ignoredNote(f: BriefingFacts): String? =
         if (f.idleIgnored > 0) "You've asked me to ignore ${f.idleIgnored} of them." else null
 
+    /** Said after the WATCH lead by code, never by the model, whose words are kept for days: "Renewal in 40 days." */
+    fun renewalNote(f: BriefingFacts): String? = f.watch.daysToRenewal?.let { "Renewal in ${days(it)}." }
+
     /**
      * The full text for [f] from model words written for [f]'s [BriefingFacts.stable] facts: the
      * model's headline and NUMBER, CHANGES and WATCH leads, the ignored note after the NUMBER lead,
-     * and the template's PROPOSE lead, so its count always matches the proposals listed. A part the
+     * the countdown after the WATCH lead, and the template's PROPOSE lead, so its count always matches the proposals listed. A part the
      * model's text lacks gets the template's lead.
      */
     fun complete(f: BriefingFacts, model: BriefingText): BriefingText =
@@ -95,6 +98,7 @@ object BriefingTemplate {
                 when {
                     written == null -> lead(part, f)
                     part == BriefingPart.NUMBER -> listOfNotNull(written, ignoredNote(f)).joinToString(" ")
+                    part == BriefingPart.WATCH -> listOfNotNull(written, renewalNote(f)).joinToString(" ")
                     else -> written
                 }
             },
@@ -214,7 +218,8 @@ object BriefingEmail {
         val lines = listOf<Pair<String, String?>>(
             pausedSubject(domain) to null,
             "The latest scan of $domain is from ${scanOn.format(SavingsLabels.longDate)}. Weekly rescans pause after 90 days without a visit to the app, " +
-                "or when they are switched off in Settings. Open the app to run a scan, and I'll pick the weekly briefing up from the next one." to null,
+                "when they are switched off on the History page, or when Google stops accepting the connection. " +
+                "Open the app to run a scan, and I'll pick the weekly briefing up from the next one." to null,
         )
         val why = "You're getting this because the weekly briefing is on for $domain."
         return assemble(lines, why, links, agentName, recipient, pausedSubject(domain))

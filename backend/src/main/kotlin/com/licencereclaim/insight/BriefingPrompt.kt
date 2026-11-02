@@ -24,7 +24,7 @@ object BriefingPrompt {
         The parts:
         - NUMBER: what the idle seats cost a month, and when that saving can be realised under their plan (the facts carry "planType", "realisableAtRenewalOnly" and "idle"). If "idle.unpricedCount" is above 0, say how many seats the money figure leaves out. "idleSuspended" of the seats are suspended: say so, and do not say nobody has used them.
         - CHANGES: what changed since the previous scan, as counts only, from "changes".
-        - WATCH: things to keep an eye on, stated as plain facts without alarm: seats likely unused by renewal, licences never used, accounts without 2-step verification, admin roles, days to renewal.
+        - WATCH: things to keep an eye on, stated as plain facts without alarm: seats likely unused by renewal, licences never used, accounts without 2-step verification, admin roles. Code adds how many days remain to renewal; do not count them yourself.
         Headline: a plain, specific summary of at most ${BriefingValidator.HEADLINE_MAX} characters. Not a hook, not a question. Each lead is at most ${BriefingValidator.LEAD_MAX} characters.
         Hard rules:
         - Use only the numbers in the facts. Write them as digits, never as words, and never compute, round, convert or invent one.

@@ -281,6 +281,7 @@ class RoutineFlowTest : AgentTestBase() {
         switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
         val old = scan(tenantId)
         jobs.backdateStartedAt(old.id, mondayAt0700InBerlin.minus(Duration.ofDays(20)))
+        tenants.setMonitoring(tenantId, false) // or no notice: a rescan would be on its way
 
         assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
         val notice = rows(tenantId).single()
@@ -303,6 +304,115 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(14)))).isEqualTo(1)
         assertThat(rows(tenantId).last()["period_key"]).isEqualTo("2026-W47")
         assertThat(rows(tenantId).last()["subject"] as String).startsWith("Your weekly briefing for ")
+    }
+
+    @Test
+    fun `a stale scan with a rescan coming sends no paused notice, and the briefing follows the fresh scan`() {
+        val tenantId = connected("renewed")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofDays(60)))
+
+        // The plan just came back: monitoring has it due at its next sweep. Nothing goes, and the period stays due.
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isZero()
+        assertThat(rows(tenantId)).isEmpty()
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.lastPeriod).isNull()
+
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(rows(tenantId).single()["subject"] as String).startsWith("Your weekly briefing for ")
+    }
+
+    @Test
+    fun `a monthly statement speaks no money from an old scan, and waits for a fresh one`() {
+        val tenantId = connected("stale-month")
+        switchOn(tenantId, RoutineKind.MONTHLY_SAVINGS_STATEMENT)
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofDays(200)))
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isZero()
+        assertThat(rows(tenantId)).isEmpty()
+
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+    }
+
+    @Test
+    fun `no sample to an address that stopped these emails`() {
+        val tenantId = connected("opted-out")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        assertThat(rows(tenantId).filter { it["sample"] == true }).isEmpty()
+        routines.disableAllFor(tenantId, admin(tenantId))
+
+        scan(tenantId)
+        sender.sendDue()
+
+        assertThat(rows(tenantId).filter { it["sample"] == true }).isEmpty()
+        assertThat(mail.sent).isEmpty()
+        assertThat(tenants.find(tenantId)!!.sampleBriefingSentAt).isNull()
+    }
+
+    @Test
+    fun `a sample waiting to go is stopped by a routine switched on meanwhile`() {
+        val tenantId = connected("sample-then-on")
+        scan(tenantId)
+        assertThat(rows(tenantId).filter { it["sample"] == true }).hasSize(1)
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+
+        sender.sendDue()
+
+        assertThat(mail.sent).isEmpty()
+        assertThat(rows(tenantId).single()["last_error"]).isEqualTo("RECIPIENT_CHANGED")
+    }
+
+    @Test
+    fun `names switched off before the send are out of the email and of what the row keeps`() {
+        val tenantId = connected("names-off")
+        tenants.setNamesInEmail(tenantId, true, admin(tenantId))
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        scheduler.runDue(mondayAt0700InBerlin)
+        val queued = rows(tenantId, RoutineKind.WEEKLY_BRIEFING).single()
+        assertThat(queued["names_seats"]).isEqualTo(true)
+        assertThat(queued["rendered_text"] as String).contains("@fixture.example")
+
+        tenants.setNamesInEmail(tenantId, false, admin(tenantId))
+        assertThat(sender.sendDue()).isEqualTo(1)
+
+        val email = mail.sent.single()
+        assertThat(email.text).doesNotContain("@fixture.example").contains("113 proposals are waiting")
+        assertThat(email.html).doesNotContain("@fixture.example")
+        val row = rows(tenantId, RoutineKind.WEEKLY_BRIEFING).single()
+        assertThat(row["rendered_text"]).isEqualTo(email.text)
+        assertThat(row["rendered_html"]).isEqualTo(email.html)
+        assertThat(row["written_by"]).isEqualTo("TEMPLATE")
+        assertThat(row["names_seats"]).isEqualTo(false)
+        assertThat(row["sent_at"]).isNotNull()
+    }
+
+    @Test
+    fun `a message queued with no names keeps its words whatever the setting says`() {
+        val tenantId = connected("names-never")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        scheduler.runDue(mondayAt0700InBerlin)
+        jdbc.sql("update agent_message set rendered_text = 'the words as queued' where tenant_id = ?").param(tenantId).update()
+
+        assertThat(sender.sendDue()).isEqualTo(1)
+
+        assertThat(mail.sent.single().text).isEqualTo("the words as queued")
+    }
+
+    @Test
+    fun `a frozen subject with a line break goes out as the template's, never as it was`() {
+        val tenantId = connected("bad-subject")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        scheduler.runDue(mondayAt0700InBerlin)
+        jdbc.sql("update agent_message set subject = ? where tenant_id = ?").params("Your weekly briefing: Idle\r\nBcc: x", tenantId).update()
+
+        assertThat(sender.sendDue()).isEqualTo(1)
+
+        assertThat(mail.sent.single().subject).startsWith("Your weekly briefing for routine-bad-subject.test: ").doesNotContain("\n").doesNotContain("Bcc")
     }
 
     @Test

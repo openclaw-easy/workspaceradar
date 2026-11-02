@@ -1,11 +1,13 @@
 package com.licencereclaim.agent
 
+import com.licencereclaim.insight.TextChecks
 import com.licencereclaim.mail.MailSendFailed
 import com.licencereclaim.mail.MailSender
 import com.licencereclaim.mail.OutgoingEmail
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.QueuedMessage
+import com.licencereclaim.persistence.TenantRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.scheduling.annotation.Scheduled
@@ -17,8 +19,13 @@ import java.time.Duration
  * accepting a message and [AgentMessageRepository.markSent] can send it twice, which is accepted.
  *
  * Consent is checked again at send time, not only when queued: a routine switched off, or now
- * addressed to someone else, stops a message already waiting. The sample needs no routine; it is
- * once-only and carries its own unsubscribe link.
+ * addressed to someone else, stops a message already waiting. The sample needs no routine, and is
+ * stopped by one: whoever switched a routine on or off meanwhile has stated what they want.
+ *
+ * What was frozen when queued is judged again too: a message that names seats loses the names when
+ * the admin has since switched them off, and a subject that is blank or broken across lines (model
+ * words queued before the validator refused them) is never sent. Either way the message is rendered
+ * again from its frozen facts by the template, which needs no model, and the row keeps what was sent.
  */
 @Component
 class AgentMessageSender(
@@ -26,6 +33,7 @@ class AgentMessageSender(
     private val messages: AgentMessageRepository,
     private val routines: AgentRoutineRepository,
     private val composer: BriefingComposer,
+    private val tenants: TenantRepository,
     private val mailSender: ObjectProvider<MailSender>,
 ) {
     private val log = LoggerFactory.getLogger(AgentMessageSender::class.java)
@@ -44,15 +52,16 @@ class AgentMessageSender(
     }
 
     private fun sendOne(sender: MailSender, row: QueuedMessage): Boolean = try {
-        if (!row.sample && !stillWanted(row)) {
+        if (if (row.sample) routines.list(row.tenantId).isNotEmpty() else !stillWanted(row)) {
             messages.markSkipped(row.id, "RECIPIENT_CHANGED")
             false
         } else {
+            val body = if (mustRenderAgain(row)) composer.renderAgain(row).also { messages.replaceBody(row.id, it.subject, it.text, it.html) } else null
             val email = OutgoingEmail(
                 to = row.recipient,
-                subject = row.subject,
-                text = row.renderedText,
-                html = row.renderedHtml,
+                subject = body?.subject ?: row.subject,
+                text = body?.text ?: row.renderedText,
+                html = body?.html ?: row.renderedHtml,
                 headers = mapOf(
                     "List-Unsubscribe" to "<${composer.unsubscribeUrl(row.tenantId, row.recipient)}>",
                     "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click",
@@ -70,6 +79,12 @@ class AgentMessageSender(
         log.warn("agent message {} for tenant {} failed on attempt {}: {} at {}", row.id, row.tenantId, row.attempts, reason, e.stackTrace.firstOrNull())
         messages.markFailed(row.id, reason)
         false
+    }
+
+    private fun mustRenderAgain(row: QueuedMessage): Boolean {
+        if (row.periodKey == row.scanJobId?.let(BriefingComposer::pausedPeriod)) return false // fixed text, built from the domain alone
+        val namesSwitchedOff = row.namesSeats && tenants.find(row.tenantId)?.namesInEmail != true
+        return namesSwitchedOff || row.subject.isBlank() || TextChecks.hasLineBreak(row.subject)
     }
 
     private fun stillWanted(row: QueuedMessage): Boolean {

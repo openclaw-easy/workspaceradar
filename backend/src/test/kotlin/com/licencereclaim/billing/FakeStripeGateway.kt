@@ -20,6 +20,19 @@ class FakeStripeGateway : StripeGateway {
     val portalRequests = mutableListOf<String>()
     val subscriptionFetches = mutableListOf<String>()
     val expiredSessions = mutableListOf<String>()
+    val cancelledNow = mutableListOf<String>()
+
+    /** The incomplete subscription a declined card left behind on an open session. */
+    private val declined = mutableMapOf<String, String>()
+
+    /** These subscriptions refuse to be cancelled, while the rest of Stripe answers. */
+    val refusesCancel = mutableSetOf<String>()
+
+    /** Expiring a session leaves its incomplete subscription live: never seen, but Stripe documents no timing. */
+    @Volatile var expiryLeavesSubscription = false
+
+    /** Only the listing fails, the rest of Stripe answers. */
+    @Volatile var failLiveSubscriptions: () -> Boolean = { false }
     @Volatile var failing = false
     private var seq = 0
 
@@ -27,9 +40,13 @@ class FakeStripeGateway : StripeGateway {
 
     fun reset() {
         listOf(prices, subscriptions, sessions).forEach { it.clear() }
-        listOf(customersCreated, checkoutRequests, cancelled, priceSwitches, portalRequests, subscriptionFetches, expiredSessions).forEach { it.clear() }
+        listOf(customersCreated, checkoutRequests, cancelled, cancelledNow, priceSwitches, portalRequests, subscriptionFetches, expiredSessions).forEach { it.clear() }
+        declined.clear()
+        refusesCancel.clear()
         DEFAULT_PRICES.forEach { prices[it.lookupKey] = it }
         failing = false
+        expiryLeavesSubscription = false
+        failLiveSubscriptions = { false }
     }
 
     private fun up() { if (failing) throw IllegalStateException("fake Stripe is unavailable") }
@@ -56,20 +73,39 @@ class FakeStripeGateway : StripeGateway {
     }
 
     override fun liveSubscriptions(customerId: String): List<StripeSubscription> {
-        up(); return subscriptions.values.filter { it.customerId == customerId && it.status in EntitlementRules.LIVE_STATUSES }.reversed()
+        up()
+        if (failLiveSubscriptions()) throw IllegalStateException("fake Stripe can't list subscriptions")
+        return subscriptions.values.filter { it.customerId == customerId && it.status in EntitlementRules.LIVE_STATUSES }.reversed()
     }
 
     override fun openCheckoutSession(customerId: String): StripeCheckoutSession? {
         up(); return sessions.values.lastOrNull { it.customerId == customerId && it.subscriptionId == null && it.id !in expiredSessions }
     }
 
+    /**
+     * Stripe: expire the session "if you want to cancel the session's subscription"
+     * (docs.stripe.com/billing/subscriptions/overview). Which final status it then reads is not
+     * documented; canceled is the harder case for this app, since it keeps a period end in the future.
+     */
     override fun expireCheckoutSession(sessionId: String) {
         up(); expiredSessions += sessionId
+        if (expiryLeavesSubscription) return
+        declined.remove(sessionId)?.let { id -> subscriptions[id] = subscriptions.getValue(id).copy(status = "canceled") }
     }
 
     override fun cancelAtPeriodEnd(subscriptionId: String) {
-        up(); cancelled += subscriptionId
+        up()
+        if (subscriptionId in refusesCancel) throw IllegalStateException("fake Stripe refuses $subscriptionId")
+        cancelled += subscriptionId
         subscriptions[subscriptionId] = subscriptions.getValue(subscriptionId).copy(cancelAtPeriodEnd = true)
+    }
+
+    /** As Stripe's own example answer shows: status canceled, and the item's current_period_end stays in the future. */
+    override fun cancelNow(subscriptionId: String) {
+        up()
+        if (subscriptionId in refusesCancel) throw IllegalStateException("fake Stripe refuses $subscriptionId")
+        cancelledNow += subscriptionId
+        subscriptions[subscriptionId] = subscriptions.getValue(subscriptionId).copy(status = "canceled")
     }
 
     override fun switchPrice(subscriptionItemId: String, priceId: String) {
@@ -100,6 +136,16 @@ class FakeStripeGateway : StripeGateway {
 
     /** Stripe's state of an existing subscription changes (a later event will be about this). */
     fun setSubscription(subscription: StripeSubscription) { subscriptions[subscription.id] = subscription }
+
+    /**
+     * A card declined inside Checkout: the session stays open, and an incomplete subscription now
+     * exists for it (docs.stripe.com/billing/subscriptions/overview, "the session's subscription").
+     */
+    fun declineCheckout(sessionId: String, lookupKey: String = "wr_small_month"): StripeSubscription {
+        val session = sessions.getValue(sessionId)
+        return putSubscription(session.customerId!!, session.clientReferenceId, status = "incomplete", lookupKey = lookupKey)
+            .also { declined[sessionId] = it.id }
+    }
 
     fun completeCheckout(sessionId: String, subscription: StripeSubscription) {
         sessions[sessionId] = sessions.getValue(sessionId).copy(subscriptionId = subscription.id)

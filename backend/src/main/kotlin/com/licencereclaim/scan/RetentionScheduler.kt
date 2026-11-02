@@ -104,6 +104,13 @@ class RetentionScheduler(
         if (ended > 0) log.info("set {} subscription(s) of disconnected domains to end", ended)
     }
 
+    /** Webhooks Stripe gave up on: a subscription stored as live whose period has passed is asked about. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun refreshStaleSubscriptions() {
+        val refreshed = billing.refreshStaleSubscriptions(Instant.now())
+        if (refreshed > 0) log.info("refreshed {} subscription(s) whose period had passed", refreshed)
+    }
+
     /** Webhook event ids only make redeliveries idempotent; Stripe retries for 3 days. */
     @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun pruneStripeEvents() {

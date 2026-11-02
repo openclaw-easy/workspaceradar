@@ -119,6 +119,67 @@ class StripeWebhookTest : BillingTestBase() {
     }
 
     @Test
+    fun `when the stored one of two live subscriptions ends, the survivor is stored and the domain stays paid`() {
+        val (tenant, _) = tenantWithScan("survivor", licensedUsers = 3)
+        val stored = subscribe(tenant.googleCustomerId)
+        val survivor = stripe.putSubscription("cus_C-survivor", tenant.googleCustomerId)
+        stripe.setSubscription(stored.copy(status = "canceled", currentPeriodEnd = Instant.now().minusSeconds(60)))
+
+        deliver(subscriptionEvent("evt_stored_end", "customer.subscription.deleted", stored.id)).andExpect { status { isOk() } }
+
+        val row = accounts.find(tenant.googleCustomerId)!!
+        assertThat(row.stripeSubscriptionId).isEqualTo(survivor.id)
+        assertThat(row.status).isEqualTo("active")
+        assertThat(billing.isPaid(tenants.find(tenant.id)!!)).isTrue()
+        assertThat(analytics.events.map { it.event }).doesNotContain(FunnelEvent.SUBSCRIPTION_ENDED)
+    }
+
+    @Test
+    fun `if Stripe can't say whether another subscription survives, the end is not stored and Stripe's retry decides`() {
+        val (tenant, _) = tenantWithScan("survivordown", licensedUsers = 3)
+        val stored = subscribe(tenant.googleCustomerId)
+        val survivor = stripe.putSubscription("cus_C-survivordown", tenant.googleCustomerId)
+        stripe.setSubscription(stored.copy(status = "canceled", currentPeriodEnd = Instant.now().minusSeconds(60)))
+        val failingOnList = java.util.concurrent.atomic.AtomicBoolean(true)
+        stripe.failLiveSubscriptions = { failingOnList.get() }
+        val payload = subscriptionEvent("evt_stored_down", "customer.subscription.deleted", stored.id)
+
+        deliver(payload).andExpect { status { isInternalServerError() } }
+        assertThat(accounts.find(tenant.googleCustomerId)!!.status).isEqualTo("active")
+
+        failingOnList.set(false)
+        deliver(payload).andExpect { status { isOk() } }
+        assertThat(accounts.find(tenant.googleCustomerId)!!.stripeSubscriptionId).isEqualTo(survivor.id)
+    }
+
+    @Test
+    fun `a survivor that isn't paying doesn't replace an ended one still paid to its period's end`() {
+        val (tenant, _) = tenantWithScan("noreplace", licensedUsers = 3)
+        val stored = subscribe(tenant.googleCustomerId)
+        stripe.putSubscription("cus_C-noreplace", tenant.googleCustomerId, status = "incomplete")
+        stripe.setSubscription(stored.copy(status = "canceled"))
+
+        deliver(subscriptionEvent("evt_noreplace", "customer.subscription.deleted", stored.id)).andExpect { status { isOk() } }
+
+        val row = accounts.find(tenant.googleCustomerId)!!
+        assertThat(row.stripeSubscriptionId).isEqualTo(stored.id)
+        assertThat(row.status).isEqualTo("canceled")
+        assertThat(billing.isPaid(tenants.find(tenant.id)!!)).isTrue()
+    }
+
+    @Test
+    fun `a new incomplete subscription's news never turns a paying domain free`() {
+        val (tenant, _) = tenantWithScan("keepspaying", licensedUsers = 3)
+        val paying = subscribe(tenant.googleCustomerId)
+        val incomplete = stripe.putSubscription("cus_C-keepspaying", tenant.googleCustomerId, status = "incomplete")
+
+        deliver(subscriptionEvent("evt_second", "customer.subscription.created", incomplete.id)).andExpect { status { isOk() } }
+
+        assertThat(accounts.find(tenant.googleCustomerId)!!.stripeSubscriptionId).isEqualTo(paying.id)
+        assertThat(billing.isPaid(tenants.find(tenant.id)!!)).isTrue()
+    }
+
+    @Test
     fun `a subscription that ends is counted as ended, once`() {
         val (tenant, _) = tenantWithScan("ending", licensedUsers = 3)
         val sub = subscribe(tenant.googleCustomerId)

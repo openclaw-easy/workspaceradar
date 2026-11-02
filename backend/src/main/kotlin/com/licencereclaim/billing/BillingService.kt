@@ -32,33 +32,68 @@ class BillingService(
     private val log = LoggerFactory.getLogger(BillingService::class.java)
 
     /**
-     * Spec §4.7: the admin is leaving, so billing them further would be over-charging. Every live
-     * subscription Stripe holds for the domain's customer is set to end with the period already
-     * paid, not only the stored one: a lost webhook leaves none stored, and two tabs that both paid
-     * leave one unstored. Throws on a Stripe failure; the caller logs it, and [cancelOrphans] retries.
+     * Spec §4.7: the admin is leaving, so billing them further would be over-charging. A checkout tab
+     * left open is expired, and every live subscription Stripe holds for the domain's customer is
+     * ended, not only the stored one: a lost webhook leaves none stored, and two tabs that both paid
+     * leave one unstored. Throws if Stripe can't list them; the caller logs it, and [cancelOrphans] retries.
      */
     override fun tenantDisconnected(googleCustomerId: String) {
         if (!props.stripeConfigured) return
         val account = accounts.find(googleCustomerId) ?: return
+        expireOpenCheckout(account)
         val ended = endLiveSubscriptions(account)
-        if (ended > 0) log.info("{} subscription(s) of a disconnected domain set to end with their period", ended)
+        if (ended > 0) log.info("{} subscription(s) of a disconnected domain set to end", ended)
+    }
+
+    /** So a checkout tab left open can't start a subscription for a domain that has gone. Never throws. */
+    private fun expireOpenCheckout(account: BillingAccount) {
+        try {
+            gateway.openCheckoutSession(account.stripeCustomerId)?.let { gateway.expireCheckoutSession(it.id) }
+        } catch (e: Exception) {
+            log.warn("could not expire the open checkout of Stripe customer {}; the orphan sweep retries", account.stripeCustomerId, e)
+        }
     }
 
     /**
-     * Sets every live subscription of [account]'s Stripe customer that is not already ending to end
-     * with its period, and stores what Stripe then says. Returns how many it set to end now.
+     * Ends every live subscription of [account]'s Stripe customer and stores what Stripe then says.
+     * Returns how many it ended or set to end now. One that refuses is logged, and the others still go.
+     *
+     * - Overdue or unpaid: cancelled now, even if already set to end. Set to end with its period it
+     *   would stay live and Stripe could still collect the open invoice after "you won't be charged
+     *   again"; cancelling stops that. Stored first, so [store] knows that period was never paid.
+     * - Incomplete: left alone. Stripe lets only its metadata and default_source change, it can't
+     *   charge by itself, and it expires within 23 hours.
+     * - Any other: set to end with the period already paid, unless it already is.
      */
     private fun endLiveSubscriptions(account: BillingAccount): Int {
         val live = gateway.liveSubscriptions(account.stripeCustomerId)
-        val toEnd = live.filterNot { it.cancelAtPeriodEnd }
-        toEnd.forEach { gateway.cancelAtPeriodEnd(it.id) }
+        val ended = live.count { subscription ->
+            try {
+                when {
+                    subscription.status == "incomplete" -> false
+                    subscription.status in EntitlementRules.OVERDUE_STATUSES -> {
+                        store(subscription, account.googleCustomerId)
+                        gateway.cancelNow(subscription.id)
+                        true
+                    }
+                    subscription.cancelAtPeriodEnd -> false
+                    else -> {
+                        gateway.cancelAtPeriodEnd(subscription.id)
+                        true
+                    }
+                }
+            } catch (e: Exception) {
+                log.warn("could not end subscription {} of a disconnected domain; the orphan sweep retries", subscription.id, e)
+                false
+            }
+        }
         // A stored one Stripe no longer lists as live has ended: refresh it, so the row can be pruned.
         account.stripeSubscriptionId
             ?.takeIf { stored -> account.status in EntitlementRules.LIVE_STATUSES && live.none { it.id == stored } }
             ?.let { syncSubscription(it, account.googleCustomerId) }
         // Oldest first, so the row ends up holding the newest.
         live.reversed().forEach { syncSubscription(it.id, account.googleCustomerId) }
-        return toEnd.size
+        return ended
     }
 
     /**
@@ -69,10 +104,30 @@ class BillingService(
         if (!props.stripeConfigured) return 0
         return accounts.ofGoneDomains().sumOf { account ->
             try {
+                expireOpenCheckout(account)
                 endLiveSubscriptions(account)
             } catch (e: Exception) {
                 log.warn("could not end the subscriptions of Stripe customer {} of a disconnected domain; next sweep retries", account.stripeCustomerId, e)
                 0
+            }
+        }
+    }
+
+    /**
+     * Asks Stripe about every subscription stored as live whose period has already passed. Normally
+     * a webhook moved it on, but Stripe stops retrying a webhook after three days, and the entitlement
+     * never looks at the period end of an active subscription, so a lost `deleted` would be paid for
+     * ever. Stripe unreachable changes nothing: when in doubt the domain stays paid. Returns how many
+     * it refreshed; one failure doesn't stop the rest.
+     */
+    fun refreshStaleSubscriptions(now: Instant): Int {
+        if (!props.stripeConfigured) return 0
+        return accounts.liveWithPeriodBefore(now).count { account ->
+            try {
+                syncSubscription(account.stripeSubscriptionId!!, account.googleCustomerId) != null
+            } catch (e: Exception) {
+                log.warn("could not refresh subscription {}; next sweep retries", account.stripeSubscriptionId, e)
+                false
             }
         }
     }
@@ -157,8 +212,15 @@ class BillingService(
     /**
      * A Stripe Checkout Session for the tier the latest scan implies (spec §4.4). The stored
      * subscription is re-fetched first: a payer whose webhook was lost is found paid and not sold a
-     * second plan. Only a paid status answers [CheckoutOutcome.AlreadyPaid]; a live but unpaid one
-     * answers [CheckoutOutcome.NeedsAttention], and Settings offers the portal to fix the card.
+     * second plan. Only a paid status answers [CheckoutOutcome.AlreadyPaid]. `unpaid` and `paused`
+     * answer [CheckoutOutcome.NeedsAttention], and Settings offers the portal to fix the card.
+     *
+     * `incomplete` is what a card declined inside Checkout leaves: Stripe lets it change only its
+     * metadata and default_source, so the portal can't help. The way out is the session it came from.
+     * The same price goes back to that session, where the same subscription is paid. Another price
+     * expires it, which is Stripe's documented way to cancel the session's subscription, and only
+     * once Stripe no longer lists it is another sold. With no open session it could be a payment
+     * still processing, so nothing is sold until Stripe has settled it, within 23 hours.
      */
     fun startCheckout(tenant: Tenant, interval: BillingInterval, now: Instant = Instant.now()): CheckoutOutcome {
         if (!active(tenant, now)) return CheckoutOutcome.Unavailable
@@ -168,23 +230,32 @@ class BillingService(
         val lookupKey = LookupKeys.of(Tier.forLicensedUsers(users), interval)
         // A customer may already have paid (webhooks lost, tab closed) or have a session open (double
         // click, two tabs): ask Stripe before selling again, or two live subscriptions could bill one customer.
-        // A live subscription that isn't paid (unpaid, incomplete, paused) is fixed in the portal,
-        // where the card can be changed; a second one would bill the customer twice once it is.
+        // Unpaid or paused is fixed in the portal, where the card can be changed; a second subscription
+        // would bill the customer twice once it is.
         accounts.find(tenant.googleCustomerId)?.let { existing ->
             val live = gateway.liveSubscriptions(existing.stripeCustomerId)
             live.firstOrNull { it.status in EntitlementRules.PAID_STATUSES }?.let {
                 store(it, tenant.googleCustomerId)
                 return CheckoutOutcome.AlreadyPaid
             }
-            live.firstOrNull()?.let {
+            live.firstOrNull { it.status != "incomplete" }?.let {
                 store(it, tenant.googleCustomerId)
                 return CheckoutOutcome.NeedsAttention
             }
+            val incomplete = live.firstOrNull()?.also { store(it, tenant.googleCustomerId) }
             // An open session is reused only at the price wanted now: the admin may have switched to
             // yearly, or the latest scan moved the domain to another tier. Any other is expired first.
-            gateway.openCheckoutSession(existing.stripeCustomerId)?.let { open ->
-                if (open.priceLookupKey == lookupKey && open.url != null) return CheckoutOutcome.Redirect(open.url)
-                gateway.expireCheckoutSession(open.id)
+            val open = gateway.openCheckoutSession(existing.stripeCustomerId)
+            if (open?.priceLookupKey == lookupKey && open.url != null) return CheckoutOutcome.Redirect(open.url)
+            open?.let { gateway.expireCheckoutSession(it.id) }
+            if (incomplete != null) {
+                if (open == null) return CheckoutOutcome.NeedsAttention
+                val after = gateway.liveSubscriptions(existing.stripeCustomerId)
+                after.firstOrNull { it.status in EntitlementRules.PAID_STATUSES }?.let {
+                    store(it, tenant.googleCustomerId)
+                    return CheckoutOutcome.AlreadyPaid
+                }
+                if (after.isNotEmpty()) return CheckoutOutcome.NeedsAttention
             }
         }
         val account = accounts.find(tenant.googleCustomerId)
@@ -228,30 +299,52 @@ class BillingService(
      * Fetches [subscriptionId] from Stripe and stores what Stripe says now (spec §4.5 step 3): never
      * an event's snapshot. The domain is found by its Stripe customer, then the subscription's
      * metadata, then [googleCustomerIdHint]. An old subscription's late news never replaces a newer
-     * live one. Records `subscription_started` / `subscription_ended` on a real transition.
+     * live one, and when the stored one ends, a paying one Stripe still holds takes its place. Records
+     * `subscription_started` / `subscription_ended` on a real transition.
      */
     fun syncSubscription(subscriptionId: String, googleCustomerIdHint: String?): BillingAccount? {
         return store(gateway.subscription(subscriptionId), googleCustomerIdHint)
     }
 
-    private fun store(subscription: StripeSubscription, googleCustomerIdHint: String?): BillingAccount? {
+    private fun store(fetched: StripeSubscription, googleCustomerIdHint: String?): BillingAccount? {
         // Taken after the fetch, on the same clock as createIfAbsent's stamp, so a fresh row never outranks it.
         val fetchedAt = Instant.now()
-        val googleCustomerId = accounts.findByStripeCustomer(subscription.customerId)?.googleCustomerId
-            ?: subscription.googleCustomerId
+        val googleCustomerId = accounts.findByStripeCustomer(fetched.customerId)?.googleCustomerId
+            ?: fetched.googleCustomerId
             ?: googleCustomerIdHint
         if (googleCustomerId == null) {
-            log.warn("Stripe subscription {} belongs to no known domain; ignored", subscription.id)
+            log.warn("Stripe subscription {} belongs to no known domain; ignored", fetched.id)
             return null
         }
         val before = accounts.find(googleCustomerId)
-        val replacesLiveOne = before?.stripeSubscriptionId != null && before.stripeSubscriptionId != subscription.id &&
+        val sameSubscription = before?.stripeSubscriptionId == fetched.id
+        // Canceled is final at Stripe, and below it may hold an earlier end than Stripe's: keep it.
+        if (sameSubscription && before?.status == "canceled") return before
+        // Stripe keeps a future period end on a cancelled subscription. If that period was never paid
+        // (a declined first payment, an overdue renewal), there is nothing left to run on.
+        val endedUnpaid = sameSubscription && fetched.status == "canceled" && before?.status in EntitlementRules.PERIOD_UNPAID_STATUSES
+        val subscription = if (endedUnpaid) fetched.copy(currentPeriodEnd = fetchedAt) else fetched
+        if (sameSubscription && before?.status in EntitlementRules.LIVE_STATUSES && subscription.status !in EntitlementRules.LIVE_STATUSES) {
+            // Asked before anything is written: a Stripe failure here leaves the row, and the caller retries.
+            val survivor = gateway.liveSubscriptions(subscription.customerId)
+                .firstOrNull { it.id != subscription.id && it.status in EntitlementRules.PAID_STATUSES }
+            if (survivor != null) {
+                log.info("subscription {} ended; the domain keeps paying on {}", subscription.id, survivor.id)
+                accounts.storeSubscription(googleCustomerId, survivor, Instant.now())
+                return accounts.find(googleCustomerId)
+            }
+        }
+        val replacesLiveOne = before?.stripeSubscriptionId != null && !sameSubscription &&
             before.status in EntitlementRules.LIVE_STATUSES
         if (replacesLiveOne && subscription.status !in EntitlementRules.LIVE_STATUSES) {
             log.info("ignored ended subscription {}: domain has a newer live one", subscription.id)
             return before
         }
-        if (replacesLiveOne) {
+        if (replacesLiveOne && before?.status in EntitlementRules.PAID_STATUSES && subscription.status !in EntitlementRules.PAID_STATUSES) {
+            log.info("ignored unpaid subscription {}: domain is paying on {}", subscription.id, before?.stripeSubscriptionId)
+            return before
+        }
+        if (replacesLiveOne && before?.status != "incomplete") {
             // Two tabs that both paid, or a lost webhook: one customer billed twice. The owner refunds one.
             log.warn(
                 "Stripe customer {} has a second live subscription {} besides {}; one should be refunded",

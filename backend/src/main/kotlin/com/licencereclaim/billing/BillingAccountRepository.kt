@@ -86,6 +86,15 @@ class BillingAccountRepository(private val jdbc: JdbcClient) {
                order by google_customer_id""",
         ).param(Timestamp.from(cutoff)).query(::map).list()
 
+    /** Accounts stored as holding a live subscription whose period ended before [cutoff]: a webhook may be lost. */
+    fun liveWithPeriodBefore(cutoff: Instant): List<BillingAccount> =
+        jdbc.sql(
+            """$SELECT where stripe_subscription_id is not null
+                 and status in (${EntitlementRules.LIVE_STATUSES.joinToString { "'$it'" }})
+                 and current_period_end < ?
+               order by google_customer_id""",
+        ).param(Timestamp.from(cutoff)).query(::map).list()
+
     /** Deletes the account, unless its domain has reconnected meanwhile. True when it was deleted. */
     fun deleteOfGoneDomain(googleCustomerId: String): Boolean =
         jdbc.sql(

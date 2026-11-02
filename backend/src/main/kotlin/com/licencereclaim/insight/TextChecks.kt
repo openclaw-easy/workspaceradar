@@ -24,6 +24,18 @@ object TextChecks {
             "\\bannual(ised|ized)? (saving|cost|spend|total|amount)s?\\b",
         RegexOption.IGNORE_CASE,
     )
+    /** Any other period: a monthly figure beside one of these reads as that much a week, a quarter or a day. */
+    val OTHER_PERIOD = Regex(
+        "\\b(a|per|each|every) (week|wk|quarter|qtr|day)\\b|/ ?(week|wk|quarter|qtr|day)\\b|\\b(weekly|quarterly|daily)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** Saying there is nothing to see. A scan that could not judge every seat cannot know that. */
+    val ALL_CLEAR = Regex(
+        "\\bnothing (needs|requires|to (do|decide|report|worry))\\b|\\ball (clear|good|fine|well)\\b|\\bno action\\b|\\beverything (is|looks|'s)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A line break of any kind: the headline becomes the email's subject, which must stay one line. */
+    val LINE_BREAK = Regex("[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]")
     /** A currency symbol, ISO code or name. Only the tenant's own may appear: we never convert. */
     const val MARKER =
         "(?:€|\\$|£|¥|₹|\\b(?:EUR|USD|GBP|CHF|JPY|AUD|CAD|NZD|SEK|NOK|DKK|PLN|CZK|HUF|INR|CNY|euros?|dollars?|pounds?)\\b)"
@@ -58,6 +70,12 @@ object TextChecks {
     fun promisesNow(s: String) = NOW.containsMatchIn(s)
 
     fun saysPerYear(s: String) = PER_YEAR.containsMatchIn(s)
+
+    fun saysOtherPeriod(s: String) = OTHER_PERIOD.containsMatchIn(s)
+
+    fun saysAllClear(s: String) = ALL_CLEAR.containsMatchIn(s)
+
+    fun hasLineBreak(s: String) = LINE_BREAK.containsMatchIn(s)
 
     /** Whether [s] names any currency but [own]. */
     fun foreignCurrency(s: String, own: Currency) = CURRENCY.findAll(s).any { currencyOf(it.value) != own }

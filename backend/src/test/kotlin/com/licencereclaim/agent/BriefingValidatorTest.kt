@@ -56,6 +56,35 @@ class BriefingValidatorTest {
         assertThat(BriefingValidator.validate(f, BriefingTemplate.write(f.stable()))).isNull()
     }
 
+    @Test fun `rejects a blank headline or a blank lead`() {
+        assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.", "   ")).isEqualTo(RejectReason.BLANK_OR_BROKEN)
+        assertThat(withLead(annual, "  ")).isEqualTo(RejectReason.BLANK_OR_BROKEN)
+    }
+
+    @Test fun `rejects a line break, which would reach the email's subject`() {
+        assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.", "Idle seats\nBcc: x@evil.test".replace("x@evil.test", "x"))).isEqualTo(RejectReason.BLANK_OR_BROKEN)
+        assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.", "Idle seats\r")).isEqualTo(RejectReason.BLANK_OR_BROKEN)
+        assertThat(withLead(annual, "60 seats\ncost 916.90 EUR a month.")).isEqualTo(RejectReason.BLANK_OR_BROKEN)
+    }
+
+    @Test fun `every figure is monthly, so a week, a quarter or a day is rejected like a year`() {
+        for (period in listOf("per week", "a week", "each week", "/week", "weekly", "per quarter", "a quarter", "quarterly", "per day", "a day", "daily")) {
+            assertThat(withLead(flexible, "You are paying 916.90 EUR $period for 60 seats.")).describedAs(period).isEqualTo(RejectReason.NOT_MONTHLY)
+        }
+        assertThat(withLead(flexible, "You are paying 916.90 EUR a month for 60 seats.")).isNull()
+    }
+
+    @Test fun `with seats it could not judge, the model may not call it all clear`() {
+        val partial = annual.copy(unknownSeats = 3)
+        for (claim in listOf("Nothing needs your attention", "All clear", "All clear this week", "Nothing to do", "Everything looks fine", "No action needed")) {
+            assertThat(withLead(partial, "60 seats cost 916.90 EUR a month.", claim)).describedAs(claim).isEqualTo(RejectReason.CLAIMS_ALL_CLEAR)
+        }
+        assertThat(withLead(annual, "60 seats cost 916.90 EUR a month.", "Nothing needs your attention")).isNull()
+        assertThat(withLead(partial, "3 of the seats could not be judged; 60 cost 916.90 EUR a month.")).isNull()
+        assertThat(withLead(annual.copy(degradedSeats = 7), "7 seats rest on incomplete data; 60 cost 916.90 EUR a month.")).isNull()
+        assertThat(withLead(annual.copy(idleSuspended = 5), "5 are suspended and 55 unused; 60 cost 916.90 EUR a month.")).isNull()
+    }
+
     @Test fun `rejects an email`() = assertThat(withLead(annual, "Ask bob@example.test about 60 seats.")).isEqualTo(RejectReason.EMAIL)
 
     @Test fun `rejects a number word`() = assertThat(withLead(annual, "Sixty seats are idle.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)

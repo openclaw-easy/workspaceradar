@@ -77,8 +77,17 @@ data class BriefingFacts(
     val openProposalCount: Int,
     val watch: BriefingWatch,
     val sample: Boolean,
+    /** Seats the scan could not judge (the dashboard's "could not judge"): in no figure. */
+    val unknownSeats: Int = 0,
+    /** Seats judged, but on incomplete evidence. Never one of [unknownSeats], so the two add up. */
+    val degradedSeats: Int = 0,
+    /** Of [idle], the seats that are suspended: idle because of that, whether or not anyone used them lately. */
+    val idleSuspended: Int = 0,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
+
+    /** The scan left seats unjudged or judged on incomplete evidence: nothing may be called clear. */
+    val partlyJudged: Boolean get() = unknownSeats > 0 || degradedSeats > 0
 
     /**
      * What the model writes from, and what its cached words are keyed on: everything but the

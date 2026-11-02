@@ -63,7 +63,7 @@ enum class WrittenBy { AI, TEMPLATE }
 fun interface BriefWriter { fun write(facts: BriefFacts): BriefText }
 
 /** Why [BriefValidator] rejected a model-written [BriefText]; any rejection falls back to the template. */
-enum class RejectReason { UNKNOWN_ID, MISSING_ID, DUPLICATE_ID, TOO_LONG, UNKNOWN_NUMBER, EMAIL, PROMISES_NOW, WRONG_CURRENCY, NOT_MONTHLY, UNPRICED_NOT_SAID }
+enum class RejectReason { UNKNOWN_ID, MISSING_ID, DUPLICATE_ID, TOO_LONG, UNKNOWN_NUMBER, EMAIL, PROMISES_NOW, WRONG_CURRENCY, NOT_MONTHLY, UNPRICED_NOT_SAID, BLANK_OR_BROKEN, CLAIMS_ALL_CLEAR }
 
 /** Everything [BriefFactsBuilder] needs to build and rank one tenant's brief. */
 data class BriefInputs(

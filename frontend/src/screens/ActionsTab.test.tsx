@@ -199,6 +199,38 @@ describe("ActionsTab", () => {
       expect(screen.getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", "/oauth2/grant?return=%2Factivity");
     });
 
+    it("a second undo goes on when the first one's reading of the list says it can't be undone any more", async () => {
+      let answerSecond: (r: Response) => void = () => {};
+      const second = new Promise<Response>((resolve) => (answerSecond = resolve));
+      const first = actionDto({ id: "a1", proposalId: "p1", primaryEmail: "one@example.com" });
+      const other = actionDto({ id: "a2", proposalId: "p2", primaryEmail: "two@example.com" });
+      let list = [first, other];
+      const running = (id: string) => proposalDto({ id, kind: "REASSIGN_LICENCE", state: "APPROVED" });
+      const ran = (id: string) => proposalDto({ id, kind: "REASSIGN_LICENCE", state: "EXECUTED", latestAction: { id: "z", outcome: "DONE", reason: null, startedAt: "x", finishedAt: "y" } });
+      serve({
+        [LIST]: () => jsonResponse(200, list),
+        "/api/v1/agent/actions/a1/undo": () => jsonResponse(200, { proposal: ran("u1"), grantUrl: null }),
+        "/api/v1/agent/actions/a2/undo": () => {
+          list = [{ ...first }, { ...other, undoable: false }];
+          return jsonResponse(200, { proposal: running("u2"), grantUrl: null });
+        },
+        "/api/v1/agent/proposals/u2": () => second as unknown as Response,
+      });
+      renderTab();
+      await userEvent.click(await screen.findByRole("button", { name: /^Undo: .*two@example.com/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      await screen.findByText("Undoing…");
+
+      await userEvent.click(screen.getByRole("button", { name: /^Undo: .*one@example.com/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Re-assign licence" }));
+      await screen.findByText("Done. The licence is assigned again; Google confirmed it.");
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u) === LIST)).toHaveLength(2));
+
+      expect(screen.getByRole("button", { name: /^Undo: .*two@example.com/ })).toHaveTextContent("Undoing…");
+      answerSecond(jsonResponse(200, ran("u2")));
+      await waitFor(() => expect(screen.queryByText("Undoing…")).toBeNull());
+    });
+
     it("says why an undo was refused and leaves the row as it was", async () => {
       serve({ [LIST]: () => jsonResponse(200, [actionDto()]), "/api/v1/agent/actions/a1/undo": () => jsonResponse(409, { reason: "NOT_UNDOABLE" }) });
       renderTab();

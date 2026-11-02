@@ -190,7 +190,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
         onApproving={onApproving}
         onFinished={refresh}
       />
-      {home.recentActions.length > 0 && <RecentActions actions={home.recentActions} onUndone={refresh} pollMs={pollMs} />}
+      <RecentActions actions={home.recentActions} onUndone={refresh} pollMs={pollMs} />
       <AgentLines home={home} />
       <FindingChips counts={home.findingCounts} />
       <BriefingSwitch routine={home.routines.find((r) => r.kind === "WEEKLY_BRIEFING") ?? null} timeZone={home.timeZone} />

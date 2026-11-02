@@ -264,9 +264,26 @@ Checkout Session with `managed_payments[enabled]=true` was created, then expired
 - Prices are **tax-inclusive**: €5 is what the admin pays (owner: "do not over-charge").
 - Managed Payments turns on Adaptive Pricing: a payer outside the euro area sees a converted
   local price at checkout; we still charge and record EUR.
-- **Not created yet, on purpose:** the webhook endpoint (`/stripe/webhook` doesn't exist until the
-  code ships; a registered endpoint answering 404 makes Stripe send failure emails), and every
-  live-mode object. Live mode repeats this table once test mode works end to end.
+- **Test mode has no webhook endpoint:** the owner skipped test mode. Live mode came next:
+
+**Live mode, created 2026-11-02 in the Dashboard** (also in Secrets Manager as `STRIPE_LIVE_CATALOG`):
+
+| Object | Id (live mode) |
+|---|---|
+| Product WorkspaceRadar Small (`metadata.tier=SMALL`, tax code `txcd_10103001`) | `prod_EXAMPLE0000000012` |
+| Product WorkspaceRadar Business (`metadata.tier=BUSINESS`, same tax code) | `prod_EXAMPLE0000000013` |
+| `wr_small_month` €5.00 | `price_EXAMPLE0000000006` |
+| `wr_small_year` €50.00 | `price_EXAMPLE0000000007` |
+| `wr_business_month` €15.00 | `price_EXAMPLE0000000008` |
+| `wr_business_year` €150.00 | `price_EXAMPLE0000000009` |
+| Customer portal configuration (default) | `bpc_EXAMPLE0000000000` |
+| Webhook `https://workspaceradar.com/stripe/webhook`, API `2026-09-30.endive`, the four events | `we_EXAMPLE0000000000` |
+
+Differences from test mode: the portal keeps Stripe's default cancellation reasons, and its Terms
+and Privacy links come from the business details. The restricted key `workspaceradar-production`
+holds Customers, Checkout Sessions, Subscriptions and Customer Portal write, and Prices read.
+- **Ending a subscription:** the portal sets `cancel_at` to the period end and leaves
+  `cancel_at_period_end` false (seen live, 2026-11-02). The app treats either as ending.
 - **Dashboard only (owner):** branding (icon on the Desktop as `workspaceradar-stripe-icon.png`,
   colours `#4F46E5` / `#7C3AED`), Checkout settings → terms and privacy links, and the support
   email in business details (Stripe escalates Link support cases to it).

@@ -5,6 +5,22 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-02: billing live for the owner's domain, proven with a real EUR 5 checkout
+
+- **Set up in the Dashboard:** the two products, four prices, customer portal, webhook, and the Terms,
+  Privacy and Support links. Each read back through the API. IDs in spec §10 and in Secrets Manager.
+- **Secrets:** the owner stored the key and webhook secret with the new
+  `infra/lightsail/set-stripe-live.sh`. It checks the key first, since a key Stripe rejects would stop
+  the app starting.
+- **The test:** real checkout, webhook, app showing Paid, portal, refund, cancellation. The domain stays
+  Paid until 2026-12-02, then drops to free.
+- **A real bug it found:** the portal cancels with `cancel_at`, leaving `cancel_at_period_end` false, so
+  the app said "Renews on" after a cancellation. No wrong charge, since Stripe does end the subscription,
+  but a false statement on a billing page. Fixed, with a guard so a `cancel_at` after the current period
+  does not claim "no further charge". No test double would have caught it: the fixtures were written
+  from the same assumption as the code.
+- **Noted:** a refund alone does not end a paid plan. Refunding a customer also means cancelling.
+
 ## 2026-11-02: demo video recorded, Google verification submitted
 
 - **Submitted.** Verification Center now says "Your app's data access is under review"; branding was

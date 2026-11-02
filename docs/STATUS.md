@@ -66,7 +66,7 @@ This file is the **current state**. What happened each day, and why, is in
   `ses:SendEmail`) and the contact form (`CONTACT_ENABLED=false`; SES is ready since 2026-10-31,
   but `turn-on-agent.sh` does not touch the form and it has not been switched on). With AI off,
   the dashboard brief and the agent's briefing are the template, which is complete on its own.
-- **Billing (Stripe Managed Payments): built, deployed dark.** Spec
+- **Billing (Stripe Managed Payments): live for the owner's domain only since 2026-11-02; on for everyone from 2026-11-15, once `BILLING_ENABLED=true`.** Spec
   `docs/superpowers/specs/2026-10-10-billing-design.md`, plan `docs/superpowers/plans/2026-10-10-billing.md`.
   Free: one full scan every 30 days; WorkspaceRadar Paid (EUR 5 / 15 a month, EUR 50 / 150 a year,
   by size) unlocks scans any time, weekly rescans, history, AI seats and exports. Link is the
@@ -75,8 +75,8 @@ This file is the **current state**. What happened each day, and why, is in
   404 (no secret yet). `BILLING_CHARGES_FROM=2026-11-15` is set on the instance, so the in-app
   notice banner runs from 2026-10-10; no charge is possible before 2026-11-15, and only once
   `BILLING_ENABLED=true`. The owner skipped Stripe test mode (2026-10-10); the test-mode objects
-  from the spec's section 10 still exist there, unused. **Stripe has never been verified live.**
-  **Next (owner):** see section 1, item 4.
+  from the spec's section 10 still exist there, unused. **Verified live on 2026-11-02** with one real
+  EUR 5 checkout on the owner's domain (§1 item 4).
 - **Google:** GCP project `workspaceradar`; seven scopes asked at connect, plus the write scope
   `admin.directory.user` (asked incrementally, for a suspension only) on the consent screen since
   2026-10-31: eight in all, none restricted (`admin.reports.audit.readonly` confirmed sensitive in
@@ -131,15 +131,16 @@ This file is the **current state**. What happened each day, and why, is in
    Marketplace listing (item 3), and the Workspace subscription decision.
 3. **The Marketplace listing** (`GOOGLE-SETUP.md`): needs the verified app, the listing copy and
    the three legal URLs, which exist.
-4. **Billing, remaining live-mode steps** (README, "Deploying billing"). Not done yet:
-   - create the live products, prices, customer portal and webhook through the API with the
-     owner's live restricted key: the Stripe CLI's live key is read-only (`more_permissions_required`
-     on `POST /v1/products --live`), and its live mode also hangs;
-   - the owner stores that key with `put-secret.sh`, then `sync-billing.sh`; check the prices
-     resolve right after;
-   - one real EUR 5 checkout on the owner's domain (`BILLING_PREVIEW_CUSTOMER_IDS`), then cancel
-     and refund;
-   - `BILLING_ENABLED=true` on or after 2026-11-15.
+4. **Billing: one switch left.** On or after 2026-11-15, run
+   `BILLING_ENABLED=true LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/sync-billing.sh`, and empty
+   `BILLING_PREVIEW_CUSTOMER_IDS` if it is no longer wanted. Until then only the owner's domain can buy.
+   **Done 2026-11-02:** the live products, prices, customer portal, webhook and business details
+   (spec §10, IDs also in Secrets Manager as `STRIPE_LIVE_CATALOG`); the key, webhook secret and
+   preview list stored by the owner with `infra/lightsail/set-stripe-live.sh`; one real EUR 5 checkout
+   on the owner's domain, refunded, and the subscription cancelled from the portal (it ends
+   2026-12-02, no further charge; the domain then drops to free).
+   **Found by that test:** the portal cancels by setting `cancel_at` and leaves `cancel_at_period_end`
+   false, so the app said "Renews on" for a cancelled subscription. Fixed in `StripeSdkGateway`.
    Sessions live in Postgres (Spring Session JDBC, V26), so a deploy no longer signs admins out.
 5. ~~**SES** and switching the agent on.~~ **Done 2026-10-31.** The `workspaceradar.com` identity
    in SES `eu-west-1` is verified (Easy DKIM; the three `_domainkey` CNAMEs went into the Route 53
@@ -241,8 +242,9 @@ This file is the **current state**. What happened each day, and why, is in
   `suspended` on the Directory API) and the two precondition reads have run only against
   MockWebServer contract tests (§1 item 6). The incremental consent round trip (`/oauth2/grant`)
   did run live on 2026-10-31 on the owner's tenant, and the grant is stored.
-- **Stripe**: no live product, price, portal, webhook or checkout exists yet; the webhook, the
-  Checkout round trip and the portal have run only against test doubles (§1 step 4).
+- ~~**Stripe**: nothing live yet.~~ **Done 2026-11-02:** a real checkout, webhook delivery, portal
+  cancellation and refund ran live on the owner's domain (§1 item 4). Not yet seen live: a renewal, a
+  failed payment, a tier change at renewal, and a customer other than the owner.
 
 Known and accepted: the History screen's never-used line appears only once a second scan exists
 (the dashboard brief shows the same seats from the first scan).

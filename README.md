@@ -288,6 +288,13 @@ in this order; *owner* steps are never done by Claude:
 7. On or after the charges date: `BILLING_ENABLED=true LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/sync-billing.sh`.
    Setting it earlier changes nothing until `BILLING_CHARGES_FROM`.
 
+**Live state, 2026-11-02:** steps 1, 2 and 6 are done, and 3–5 were replaced by one real EUR 5
+checkout on the owner's domain (the owner skipped test mode). The live objects were created in the
+Dashboard: Stripe's Shell is read-only in live mode and the CLI's live key can only read.
+`infra/lightsail/set-stripe-live.sh` does the secret part of step 6 with hidden prompts, and checks the
+key against the live prices before storing anything, because the app refuses to start if Stripe
+rejects them. Step 7 is due on or after 2026-11-15.
+
 ## Frontend
 
 ```

@@ -117,7 +117,9 @@ Each deploy means about a minute of 502s while the app starts.
   1. Put `GA4_MEASUREMENT_ID` (`G-…`) and `GA4_API_SECRET` (GA4 → Admin → Data streams → the web
      stream → Measurement Protocol API secrets) into the Secrets Manager secret `licence-reclamation/app`.
   2. Run `LIGHTSAIL_HOST=203.0.113.10 ./sync-analytics.sh`. Without both values the app sends nothing.
-- **Billing (Stripe):** see `README.md`, "Deploying billing". In short: `put-secret.sh NAME` puts
+- **Billing (Stripe):** see `README.md`, "Deploying billing". To set or replace the live key and
+  webhook secret, run `./set-stripe-live.sh` (hidden prompts; checks the key before storing it). In
+  short: `put-secret.sh NAME` puts
   one value into Secrets Manager (from stdin, never printed), then `sync-billing.sh` copies
   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_COMP_CUSTOMER_IDS` and
   `BILLING_PREVIEW_CUSTOMER_IDS` into `.env` (whichever Secrets Manager holds; the two Stripe keys

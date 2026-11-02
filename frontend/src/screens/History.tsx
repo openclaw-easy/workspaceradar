@@ -93,7 +93,7 @@ function History({ scanStatus, embedded = false }: HistoryProps) {
 
   let content: ReactNode;
   if (locked || load.kind === "locked") {
-    content = <LockedFeatureCard title="History, weekly rescans and the change email" />;
+    content = <LockedFeatureCard title="History, weekly rescans and the weekly briefing" />;
   } else if (load.kind === "loading") {
     content = <LinearProgress aria-label="Loading history" />;
   } else if (load.kind === "unauthenticated") {

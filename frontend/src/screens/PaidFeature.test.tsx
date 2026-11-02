@@ -14,7 +14,7 @@ describe("PaidFeature", () => {
     );
     expect(screen.getByRole("heading", { name: "History" })).toBeVisible();
     expect(
-      screen.getByText("Part of WorkspaceRadar Paid: weekly rescans, history, AI seats and exports. €15 a month for your domain."),
+      screen.getByText("Part of WorkspaceRadar Paid: weekly rescans with the weekly briefing, approved actions, history, AI seats and exports. €15 a month for your domain."),
     ).toBeVisible();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));

@@ -24,7 +24,7 @@ describe("billing copy", () => {
 
   it("names the paid plan at the domain's own monthly price", () => {
     expect(paidFeatureLine(billingDto())).toBe(
-      "Part of WorkspaceRadar Paid: weekly rescans, history, AI seats and exports. €5 a month for your domain.",
+      "Part of WorkspaceRadar Paid: weekly rescans with the weekly briefing, approved actions, history, AI seats and exports. €5 a month for your domain.",
     );
     expect(paidFeatureLine(billingDto({ tier: "BUSINESS" }))).toContain("€15 a month for your domain.");
     expect(paidFeatureLine(null)).toContain("€5 a month for your domain.");

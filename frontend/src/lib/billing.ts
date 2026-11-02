@@ -31,7 +31,7 @@ export function amountText(money: Money): string {
 /** The locked card's one line (spec §2), at the domain's own monthly price. */
 export function paidFeatureLine(billing: BillingDto | null): string {
   const monthly = billing ? priceOf(billing, billing.tier ?? "SMALL", "MONTH") : null;
-  return `Part of ${PAID_PLAN_NAME}: weekly rescans, history, AI seats and exports. ${monthly ? amountText(monthly) : "€5"} a month for your domain.`;
+  return `Part of ${PAID_PLAN_NAME}: weekly rescans with the weekly briefing, approved actions, history, AI seats and exports. ${monthly ? amountText(monthly) : "€5"} a month for your domain.`;
 }
 
 /** Spec §5: "Your next free scan is on 9 November. Paid scans any time." */

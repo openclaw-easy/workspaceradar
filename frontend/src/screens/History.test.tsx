@@ -331,7 +331,7 @@ describe("History", () => {
         <History />
       </WithBilling>,
     );
-    expect(screen.getByRole("heading", { name: "History, weekly rescans and the change email" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "History, weekly rescans and the weekly briefing" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Upgrade" })).toBeVisible();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -346,7 +346,7 @@ describe("History", () => {
         </WithBilling>,
       );
     });
-    expect(screen.getByRole("heading", { name: "History, weekly rescans and the change email" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "History, weekly rescans and the weekly briefing" })).toBeVisible();
     expect(screen.queryByText(/couldn't load/i)).toBeNull();
     expect(refresh).toHaveBeenCalledOnce();
   });

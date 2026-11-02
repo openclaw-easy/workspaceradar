@@ -177,6 +177,16 @@ describe("DisconnectSection", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/session has expired/i);
   });
 
+  it("tells a domain with an overdue payment its plan ends now, since that period was never paid", async () => {
+    render(
+      <WithBilling billing={billingDto({ paid: true, status: "past_due", currentPeriodEnd: "2026-11-09T00:00:00Z" })}>
+        <DisconnectSection primaryDomain="example.com" />
+      </WithBilling>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /disconnect this domain/i }));
+    expect(screen.getByText("Your paid plan ends now; you won't be charged again.")).toBeVisible();
+  });
+
   it("tells a paying domain its plan ends with the period paid and is not charged again", async () => {
     render(
       <WithBilling billing={billingDto({ paid: true, status: "active", currentPeriodEnd: "2026-11-09T00:00:00Z" })}>

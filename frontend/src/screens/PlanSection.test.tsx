@@ -71,6 +71,9 @@ describe("PlanSection", () => {
     );
 
     expect(screen.getByText(/18 licensed users, so Small/)).toBeVisible();
+    expect(
+      screen.getByText(/adds scans any time, weekly rescans with the weekly briefing, approved actions, history, AI seats and exports\./),
+    ).toBeVisible();
     expect(screen.getByText("Your next free scan is on 9 November 2026. Paid scans any time.")).toBeVisible();
     expect(screen.getByLabelText("Monthly: €5 a month")).toBeChecked();
     await userEvent.click(screen.getByLabelText("Yearly: €50 a year"));
@@ -129,6 +132,88 @@ describe("PlanSection", () => {
       </WithBilling>,
     );
     expect(screen.getByText("Ends on 9 November 2026; no further charge.")).toBeVisible();
+  });
+
+  it("states what the current period costs", () => {
+    render(
+      <WithBilling billing={{ ...PAID, subscribedAmount: { minorUnits: 5000, currency: "EUR" }, interval: "YEAR" }}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByText("WorkspaceRadar Paid, Small, €50 a year.")).toBeVisible();
+  });
+
+  it("before a size change takes effect, says when the new price starts and why", () => {
+    render(
+      <WithBilling
+        billing={{
+          ...PAID,
+          tier: "BUSINESS",
+          licensedUsers: 26,
+          subscribedAmount: { minorUnits: 500, currency: "EUR" },
+          nextPrice: { from: "2026-11-09T00:00:00Z", amount: { minorUnits: 1500, currency: "EUR" }, licensedUsers: 26 },
+        }}
+      >
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByText("WorkspaceRadar Paid, Small, €5 a month.")).toBeVisible();
+    expect(screen.getByText("From 9 November 2026: €15 a month, 26 licensed users.")).toBeVisible();
+  });
+
+  it("names the new price alone when the latest scan no longer explains it", () => {
+    render(
+      <WithBilling
+        billing={{ ...PAID, nextPrice: { from: "2026-11-09T00:00:00Z", amount: { minorUnits: 1500, currency: "EUR" }, licensedUsers: null } }}
+      >
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByText("From 9 November 2026: €15 a month.")).toBeVisible();
+  });
+
+  it("shows no new price when none is coming", () => {
+    render(
+      <WithBilling billing={PAID}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.queryByText(/^From /)).toBeNull();
+  });
+
+  it("promises no further charge only when no overdue invoice can still be collected", () => {
+    render(
+      <WithBilling billing={{ ...PAID, status: "past_due", cancelAtPeriodEnd: true }}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByText("Ends on 9 November 2026.")).toBeVisible();
+    expect(screen.queryByText(/no further charge/)).toBeNull();
+  });
+
+  it("after a declined card, offers Upgrade to try again and sends nobody to a portal that can't help", () => {
+    render(
+      <WithBilling billing={billingDto({ status: "incomplete", subscribedTier: "SMALL", interval: "MONTH" })}>
+        <PlanSection />
+      </WithBilling>,
+    );
+    expect(screen.getByText("The last payment didn't go through, so the paid plan isn't active. Choose Upgrade to try again.")).toBeVisible();
+    expect(screen.queryByText(/card can be updated/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Upgrade" })).toBeEnabled();
+  });
+
+  it("a refused checkout while a payment attempt is still open says to wait, not to update the card", async () => {
+    const incomplete = billingDto({ status: "incomplete" });
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "SUBSCRIPTION_NEEDS_ATTENTION" }));
+    render(
+      <BillingContext.Provider value={{ billing: billingDto(), refresh: async () => incomplete, openPlan: () => {} }}>
+        <PlanSection navigate={vi.fn()} />
+      </BillingContext.Provider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(
+      await screen.findByText("An earlier payment attempt is still open at Stripe, so a new one can't start yet. It clears within a day; try again then."),
+    ).toBeVisible();
   });
 
   it("names complimentary access, and warns while Stripe retries a failed payment", () => {

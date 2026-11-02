@@ -234,14 +234,16 @@ class RetentionSchedulerTest(
     }
 
     @Test
-    fun `a domain no admin has opened for 12 months is disconnected, and only that one`() {
+    fun `a domain no admin has opened is disconnected once its warning has run out, and only that one`() {
         doReturn(true).whenever(oauth).revoke(any())
         val abandoned = connectedTenant("abandoned")
         scan(abandoned, daysAgo = 8)
         tenants.backdateAdminSeen(abandoned, now.minus(Duration.ofDays(366)))
+        tenants.markAbandonWarned(abandoned, now.minus(Duration.ofDays(31)))
         val active = connectedTenant("still-used")
         scan(active, daysAgo = 8)
         tenants.backdateAdminSeen(active, now.minus(Duration.ofDays(364)))
+        tenants.markAbandonWarned(active, now.minus(Duration.ofDays(31)))
 
         scheduler.disconnectAbandonedTenants()
 
@@ -251,6 +253,21 @@ class RetentionSchedulerTest(
         verify(oauth).revoke(abandoned)
         assertThat(tenants.find(active)).isNotNull()
         verify(oauth, never()).revoke(active)
+    }
+
+    /** This context has no mail sender, so nobody can be warned: the deletion waits 30 days, then goes. */
+    @Test
+    fun `with no way to send the warning, a domain goes 30 days after the 12 months`() {
+        doReturn(true).whenever(oauth).revoke(any())
+        val waits = connectedTenant("no-mail-waits")
+        tenants.backdateAdminSeen(waits, now.minus(Duration.ofDays(394)))
+        val goes = connectedTenant("no-mail-goes")
+        tenants.backdateAdminSeen(goes, now.minus(Duration.ofDays(396)))
+
+        scheduler.disconnectAbandonedTenants()
+
+        assertThat(tenants.find(waits)).isNotNull()
+        assertThat(tenants.find(goes)).isNull()
     }
 
     private fun orphanSeat(tenantId: UUID, tag: String, lastSeenDaysAgo: Long): UUID {

@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentPreferenceRepository
+import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJobRepository
@@ -57,6 +58,7 @@ class ProposalDecisionService(
     private val runner: ActionRunner,
     private val actions: ActionRepository,
     private val executor: ActionExecutor,
+    private val credentials: CredentialRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     /** [snoozeDays] and [reason] are already validated by the caller. */
@@ -68,7 +70,7 @@ class ProposalDecisionService(
             // An approval is followed by a run, which must start after this transaction commits: see [approve].
             ProposalDecision.APPROVE -> throw IllegalArgumentException("an approval goes through approve()")
             ProposalDecision.DECLINE -> {
-                val declined = proposals.decide(tenant.id, id, ProposalState.DECLINED, by, DecisionChannel.APP, reason, null, now)
+                val declined = declineOrWithdraw(tenant, id, by, reason, now)
                 if (declined && never) learnNever(tenant, p, reason, by, now)
                 declined
             }
@@ -95,25 +97,48 @@ class ProposalDecisionService(
         val seat = p.subjectId
         if (p.kind == ProposalKind.REVIEW) {
             p.findingIds.forEach { findings.setAdminState(tenant.id, it, AdminState.IGNORED, null, reason) }
-        } else if (seat != null) {
+        } else if (seat != null && seatAction(p)) {
             prefs.add(tenant.id, PreferenceKind.IGNORE_SEAT, seat.toString(), reason, by)
             withdrawSeat(tenant, seat, reason, by, now)
         }
     }
 
-    /** Adds a preference; for a seat, also withdraws its open release and suspension proposals. Null on a duplicate. */
+    /**
+     * Adds a preference, and withdraws what it says to leave alone: every open release or suspension on the seat, or on the
+     * seats in the org unit; for a kind of finding, every proposal resting on one (a review too, since that kind is what it
+     * asks about). An approval that is only waiting goes as well: "leave this alone" must hold for it, or it would run when
+     * the hold clears. What was already claimed runs. Null on a duplicate.
+     */
     fun addPreference(tenant: Tenant, kind: PreferenceKind, value: String, reason: String?, by: String?): Preference? {
         jobs.lockTenant(tenant.id)
         val stored = prefs.add(tenant.id, kind, value, reason, by) ?: return null
-        if (kind == PreferenceKind.IGNORE_SEAT) withdrawSeat(tenant, UUID.fromString(value), reason, by, clock.instant())
+        val now = clock.instant()
+        when (kind) {
+            PreferenceKind.IGNORE_SEAT -> withdrawSeat(tenant, UUID.fromString(value), reason, by, now)
+            PreferenceKind.IGNORE_OU -> withdraw(tenant, proposals.openForSeats(tenant.id, seats.idsInOrgUnits(tenant.id, setOf(value))).filter(::seatAction), reason, by, now)
+            PreferenceKind.IGNORE_KIND -> {
+                val ofKind = findings.open(tenant.id).filter { it.kind.name == value }.map { it.id }.toSet()
+                withdraw(tenant, proposals.openRestingOn(tenant.id, ofKind), reason, by, now)
+            }
+        }
         return stored
     }
 
     private fun withdrawSeat(tenant: Tenant, seat: UUID, reason: String?, by: String?, now: Instant) {
-        proposals.openForSeat(tenant.id, seat)
-            .filter { it.state == ProposalState.PROPOSED && (it.kind == ProposalKind.RELEASE_LICENCE || it.kind == ProposalKind.SUSPEND_USER) }
-            .forEach { proposals.decide(tenant.id, it.id, ProposalState.DECLINED, by, DecisionChannel.APP, reason, null, now) }
+        withdraw(tenant, proposals.openForSeat(tenant.id, seat).filter(::seatAction), reason, by, now)
     }
+
+    /** Only a release or a suspension: an undo the admin clicked, or a review of the seat, is not what a seat preference is about. */
+    private fun seatAction(p: Proposal) = p.kind == ProposalKind.RELEASE_LICENCE || p.kind == ProposalKind.SUSPEND_USER
+
+    private fun withdraw(tenant: Tenant, rows: List<Proposal>, reason: String?, by: String?, now: Instant) {
+        rows.forEach { declineOrWithdraw(tenant, it.id, by, reason, now) }
+    }
+
+    /** An open proposal is declined; an approval is taken back if it is only waiting ([ProposalRepository.withdrawApproval]). The caller holds the tenant lock. */
+    private fun declineOrWithdraw(tenant: Tenant, id: UUID, by: String?, reason: String?, now: Instant): Boolean =
+        proposals.decide(tenant.id, id, ProposalState.DECLINED, by, DecisionChannel.APP, reason, null, now) ||
+            proposals.withdrawApproval(tenant.id, id, by, DecisionChannel.APP, reason, now)
 
     /**
      * A release ([skuId] required) or a suspension the admin asks for. Judged by the rules' own
@@ -167,6 +192,7 @@ class ProposalDecisionService(
             val p = proposals.find(tenant.id, id) ?: return@inTenantLock ApproveOutcome.NotFound
             if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
             if (!props.actionsEnabled) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
+            if (replaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
             val now = clock.instant()
             if (p.state != ProposalState.PROPOSED) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
             if (!p.expiresAt.isAfter(now)) return@inTenantLock ApproveOutcome.Refused(EXPIRED)
@@ -195,12 +221,14 @@ class ProposalDecisionService(
         var grant = false
         jobs.inTenantLock(tenant.id) {
             val now = clock.instant()
+            val stale = replaced(tenant, by)
             ids.distinct().forEachIndexed { i, id ->
                 val p = proposals.find(tenant.id, id)
                 when {
                     p == null -> refused += id to NOT_FOUND
                     p.kind == ProposalKind.REVIEW -> refused += id to NOT_APPROVABLE
                     !props.actionsEnabled -> refused += id to ACTIONS_UNAVAILABLE
+                    stale -> refused += id to SIGN_IN_AGAIN
                     p.state != ProposalState.PROPOSED -> refused += id to ALREADY_DECIDED
                     !p.expiresAt.isAfter(now) -> refused += id to EXPIRED
                     proposals.decide(tenant.id, id, ProposalState.APPROVED, by, DecisionChannel.APP, null, null, now.plus(i.toLong(), ChronoUnit.MICROS)) -> {
@@ -225,6 +253,7 @@ class ProposalDecisionService(
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
             val a = actions.find(tenant.id, actionId) ?: return@inTenantLock ApproveOutcome.NotFound
             if (!props.actionsEnabled) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
+            if (replaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
             val now = clock.instant()
             val later = actions.laterActionBlocksUndo(tenant.id, a)
             if (!ActionRules.undoable(a, later, now)) return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)
@@ -243,6 +272,16 @@ class ProposalDecisionService(
         return stored
     }
 
+    /**
+     * Under the tenant lock, which the credential swap also takes: the request's gate ([com.licencereclaim.api.CurrentAdminGuard])
+     * checked the session outside it, and another admin's connect can land between that check and this approval. An approval
+     * stored after the swap would run on the new admin's grant.
+     */
+    private fun replaced(tenant: Tenant, by: String?): Boolean {
+        val current = credentials.adminEmail(tenant.id) ?: return false
+        return by != null && !by.trim().equals(current.trim(), ignoreCase = true)
+    }
+
     private fun needsGrant(tenant: Tenant, kind: ProposalKind) = ActionRules.needsDirectoryWrite(kind) && !executor.canSuspend(tenant.id)
 
     private fun today(tenant: Tenant, now: Instant): LocalDate = now.atZone(tenant.timeZone).toLocalDate()
@@ -259,5 +298,6 @@ class ProposalDecisionService(
         const val NOT_APPROVABLE = "NOT_APPROVABLE"
         const val NOT_UNDOABLE = "NOT_UNDOABLE"
         const val NOT_FOUND = "NOT_FOUND"
+        const val SIGN_IN_AGAIN = "SIGN_IN_AGAIN"
     }
 }

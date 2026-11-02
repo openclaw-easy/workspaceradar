@@ -987,6 +987,8 @@ export interface ProposalDto {
   latestAction: ActionSummaryDto | null;
   /** Set on an undo proposal: the action it reverses. */
   undoOfActionId: string | null;
+  /** An approval that is only waiting: DECLINE takes it back. No call is under way, and none may have left. */
+  withdrawable?: boolean;
 }
 
 /** One line of "what changed": `ChangeLineDto.KINDS`. */
@@ -1117,7 +1119,8 @@ export type DecisionRefusal =
   | "REASON_TOO_LONG"
   | "SNOOZE_DAYS_OUT_OF_RANGE"
   | "PAID_FEATURE"
-  | "NOT_UNDOABLE";
+  | "NOT_UNDOABLE"
+  | "SIGN_IN_AGAIN";
 
 /**
  * Why `PUT /routines/{kind}` refused to switch a routine on (409 `{reason}`, `RoutineSwitch`). A

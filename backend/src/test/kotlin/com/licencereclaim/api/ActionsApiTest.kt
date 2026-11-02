@@ -59,7 +59,7 @@ class ActionsApiTest : ActionsTestBase() {
     private fun scanned(tag: String): Pair<UUID, UUID> {
         seedPrices()
         val tenant = tenants.create("C-actions-api-$tag", "actions-api-$tag.test")
-        credentials.save(tenant.id, "Admin@actions-api-$tag.test", "refresh-$tag", listOf("scope"))
+        credentials.save(tenant.id, "Admin@agent.test", "refresh-$tag", listOf("scope"))
         val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
         return tenant.id to job.id
     }
@@ -95,7 +95,7 @@ class ActionsApiTest : ActionsTestBase() {
         allProposals(tenantId).single { it["seatId"].asText() == seatId.toString() && it["kind"].asText() == "RELEASE_LICENCE" }
 
     @Test
-    fun `the grant endpoint answers 401 to an anonymous request, and sends a signed-in one to Google, never the SPA`() {
+    fun `the grant link with an expired session goes back to Connect, which says why, and a signed-in one goes to Google, never the SPA`() {
         val anon = mockMvc.get("/oauth2/grant?return=%2Fhome%3Fproposal%3Dp1").andReturn().response
         assertThat(anon.status).isEqualTo(302)
         assertThat(anon.redirectedUrl).isEqualTo("/?connect_error=invalid_state")
@@ -167,7 +167,7 @@ class ActionsApiTest : ActionsTestBase() {
     }
 
     private fun decisionService(entitlement: Entitlement) = ProposalDecisionService(
-        props, jobs, proposalRepo, findingRepo, prefs, seats, results, hygiene, contexts, entitlement, runner, actionRepo, executor,
+        props, jobs, proposalRepo, findingRepo, prefs, seats, results, contexts, entitlement, runner, actionRepo, executor, credentials,
     )
 
     /** The test contexts run with billing off, so the Spring Entitlement says everyone is paid: the free tenant is a service built with one that does not. */

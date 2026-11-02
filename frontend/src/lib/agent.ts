@@ -236,6 +236,8 @@ export function decisionErrorText(reason: string | null | undefined): string {
       return `Part of ${PAID_PLAN_NAME}.`;
     case "NOT_UNDOABLE":
       return "This can't be undone any more: the window has passed or the seat changed since.";
+    case "SIGN_IN_AGAIN":
+      return "Another admin has connected this domain since you signed in. Sign in again to go on.";
     case "ALREADY_PROPOSED":
       return "An undo for this already exists. Look for it under Activity.";
     default:

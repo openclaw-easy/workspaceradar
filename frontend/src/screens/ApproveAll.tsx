@@ -48,6 +48,7 @@ const REFUSED: Record<string, string> = {
   NOT_FOUND: "no longer open",
   NOT_APPROVABLE: "not something to approve",
   ACTIONS_UNAVAILABLE: "approved actions are switched off",
+  SIGN_IN_AGAIN: "another admin has connected this domain; sign in again",
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

@@ -51,7 +51,7 @@ class AgentApiTest : AgentTestBase() {
     private val base = "/api/v1/agent"
 
     /** The fixture scan, with the connected admin's credential saved first so the sample briefing is queued. */
-    private fun scanned(tag: String, adminEmail: String = "Admin@api-$tag.test"): Pair<UUID, UUID> {
+    private fun scanned(tag: String, adminEmail: String = "Admin@agent.test"): Pair<UUID, UUID> {
         seedPrices()
         val tenant = tenants.create("C-agent-api-$tag", "api-$tag.test")
         credentials.save(tenant.id, adminEmail, "refresh-$tag", listOf("scope"))
@@ -61,7 +61,8 @@ class AgentApiTest : AgentTestBase() {
 
     private fun json(body: String): JsonNode = objectMapper.readTree(body)
 
-    private fun MockHttpServletRequestDsl.admin(tenantId: UUID, email: String? = "admin@agent.test") {
+    /** Signed in as the admin whose credential the tenant holds, unless a test says otherwise: anyone else's writes are refused (ruling 37). */
+    private fun MockHttpServletRequestDsl.admin(tenantId: UUID, email: String? = credentials.adminEmail(tenantId) ?: "admin@agent.test") {
         signedIn(tenantId)
         if (email != null) sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, email)
     }
@@ -165,7 +166,8 @@ class AgentApiTest : AgentTestBase() {
     @Test
     fun `home flags a scan older than 14 days as stale`() {
         val (tenantId, jobId) = scanned("home-stale")
-        jobs.backdateStartedAt(jobId, Instant.now().minus(Duration.ofDays(20)))
+        // Twenty of the tenant's calendar days, not 20 x 24 hours: across a clock change those differ for an hour each night.
+        jobs.backdateStartedAt(jobId, Instant.now().atZone(tenants.find(tenantId)!!.timeZone).minusDays(20).toInstant())
         mockMvc.get("$base/home") { admin(tenantId) }.andExpect {
             status { isOk() }
             jsonPath("$.stale") { value(true) }
@@ -497,7 +499,7 @@ class AgentApiTest : AgentTestBase() {
 
     @Test
     fun `switching the weekly briefing on needs the signed-in admin's address, and GET shows it on`() {
-        val (tenantId, _) = scanned("routine")
+        val (tenantId, _) = scanned("routine", adminEmail = "Finance.Admin@API-routine.test")
         fun put(kind: String, body: String, email: String?) = mockMvc.put("$base/routines/$kind") {
             admin(tenantId, email)
             contentType = MediaType.APPLICATION_JSON
@@ -524,7 +526,7 @@ class AgentApiTest : AgentTestBase() {
         }
         assertThat(routineRepo.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.recipient).describedAs("kept for later").isEqualTo("finance.admin@api-routine.test")
         put("CHANGES", """{"enabled":false}""", null).andExpect { status { isOk() }; jsonPath("$.enabled") { value(false) } }
-        put("NOT_A_ROUTINE", """{"enabled":true}""", "a@b.test").andExpect { status { isBadRequest() } }
+        put("NOT_A_ROUTINE", """{"enabled":true}""", "Finance.Admin@API-routine.test").andExpect { status { isBadRequest() } }
     }
 
     @Test
@@ -590,7 +592,7 @@ class AgentApiTest : AgentTestBase() {
 
     @Test
     fun `activity lists the sample briefing without its body, and one message with it`() {
-        val (tenantId, _) = scanned("activity")
+        val (tenantId, _) = scanned("activity", adminEmail = "Admin@api-activity.test")
         val list = getJson(tenantId, "$base/activity")
         val sample = list.single()
         assertThat(sample["sample"].asBoolean()).isTrue()

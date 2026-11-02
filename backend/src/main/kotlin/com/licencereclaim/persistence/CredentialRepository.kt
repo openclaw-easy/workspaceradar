@@ -60,6 +60,24 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
         return if (previousAdmin != null && previousToken != null) DisplacedGrant(previousAdmin, previousToken) else null
     }
 
+    /**
+     * An incremental grant lands on the credential [adminEmail] already holds: the check and the write under the same row
+     * lock as [replace], so another admin's connect cannot slip between them. Checked outside it, the old admin's grant could
+     * overwrite the new admin's, with the new one never revoked and still authorised at Google; or the write scope could be
+     * recorded on a credential that never got it. False, and nothing stored, when the credential is no longer theirs.
+     * [refreshToken] null: a repeat consent came back without one, so the scopes are added to the stored token, which Google
+     * has widened. The token it displaces is the same account's and is not revoked: Google revokes per account and client,
+     * so that would kill the new one too.
+     */
+    @Transactional
+    fun extendIfHeldBy(tenantId: UUID, adminEmail: String, refreshToken: String?, scopes: List<String>): Boolean {
+        jdbc.sql("select id from tenant where id = ? for update").param(tenantId).query { _, _ -> Unit }.list()
+        val current = adminEmail(tenantId) ?: return false
+        if (!current.equals(adminEmail, ignoreCase = true)) return false
+        if (refreshToken != null) save(tenantId, adminEmail, refreshToken, scopes) else addScopes(tenantId, scopes)
+        return true
+    }
+
     /** The scopes Google granted this tenant's credential, as stored at connect or by an incremental grant. */
     fun grantedScopes(tenantId: UUID): List<String> =
         jdbc.sql("select granted_scopes from oauth_credential where tenant_id = ?").param(tenantId)

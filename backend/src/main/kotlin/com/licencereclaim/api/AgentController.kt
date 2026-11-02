@@ -540,6 +540,8 @@ class AgentController(
                     snoozedUntil = p.snoozedUntil, decidedAt = p.decidedAt, decidedBy = p.decidedBy, declineReason = p.declineReason,
                     holdReason = p.holdReason, latestAction = latest[p.id]?.let { ActionSummaryDto(it.id, it.outcome, it.reason, it.startedAt, it.finishedAt) },
                     undoOfActionId = p.undoOfActionId,
+                    withdrawable = p.state == ProposalState.APPROVED && p.holdReason != HoldReason.UNKNOWN_OUTCOME &&
+                        latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
                 )
             }
         }
@@ -566,9 +568,9 @@ class AgentController(
                     undoOfActionId = a.undoOfActionId, undoneByActionId = undoneBy[a.id],
                     precheck = if (withCalls) a.precheck?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                     write = if (withCalls) a.write?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
+                    identity = if (withCalls) a.identity?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                 )
             }
-                    identity = if (withCalls) a.identity?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
         }
     }
 

@@ -29,6 +29,8 @@ class TenantProvisionerTest(
     @Autowired val credentials: CredentialRepository,
     @Autowired val jdbc: JdbcClient,
     @Autowired val routines: AgentRoutineRepository,
+    @Autowired val jobs: com.licencereclaim.persistence.ScanJobRepository,
+    @Autowired val proposals: com.licencereclaim.persistence.ProposalRepository,
 ) : PostgresTestBase() {
 
     // Never the Spring bean: its revoke would reach real Google.
@@ -36,7 +38,7 @@ class TenantProvisionerTest(
         whenever(it.revokeToken(any())).thenReturn(true)
     }
     private val runner: ActionRunner = mock()
-    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines, runner)
+    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines, runner, jobs, proposals)
 
     // A C-id-shaped default, not a domain -- the domain is the one thing this field must
     // never be (see the Task 16 fix report: a domain there 4xx's every real Directory/
@@ -104,7 +106,7 @@ class TenantProvisionerTest(
                 true
             }
         }
-        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker, routines, runner)
+        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker, routines, runner, jobs, proposals)
         val tenant = concurrent.provision(token(googleCustomerId = "C-race", refreshToken = "1//original", adminEmail = "first@example.com"))
 
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -335,5 +337,59 @@ class TenantProvisionerTest(
         assertThat(credentials.grantedScopes(tenant.id)).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES)
         verify(oauthRevoker, never()).revokeToken(any())
         verify(runner, never()).runSoon(any())
+    }
+
+    /**
+     * The interleaving the check outside the lock allowed: the admin's grant is past the old check when another admin connects.
+     * Now the check is the write: the incremental grant finds the credential is no longer theirs, stores nothing, and its
+     * token is revoked; the new admin's grant is untouched.
+     */
+    @Test
+    fun `an incremental grant that lost the race to another admin's connect overwrites nothing`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-ext-race", refreshToken = "1//first", adminEmail = "first@example.com"))
+        val credentialsBetween = provisioner.provision(token(googleCustomerId = "C-ext-race", refreshToken = "1//second", adminEmail = "second@example.com"))
+        assertThat(credentialsBetween.id).isEqualTo(tenant.id)
+
+        assertThat(credentials.extendIfHeldBy(tenant.id, "first@example.com", "1//first-widened", OAuthScopes.WITH_ACTIONS)).isFalse()
+        assertThat(credentials.extendIfHeldBy(tenant.id, "first@example.com", null, OAuthScopes.WITH_ACTIONS)).isFalse()
+
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//second")
+        assertThat(credentials.adminEmail(tenant.id)).isEqualTo("second@example.com")
+        assertThat(OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenant.id))).describedAs("never told it holds a scope it was not given").isFalse()
+
+        val result = provisioner.extendGrant(tenant.id, token(googleCustomerId = "C-ext-race", refreshToken = "1//first-widened", adminEmail = "first@example.com").copy(grantedScopes = OAuthScopes.WITH_ACTIONS))
+        assertThat(result).isEqualTo(GrantResult.REFUSED)
+        verify(oauthRevoker).revokeToken("1//first-widened")
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//second")
+    }
+
+    @Test
+    fun `an incremental grant by the holder lands, with a token or without, and revokes nothing`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-ext-own", refreshToken = "1//first", adminEmail = "first@example.com"))
+        val widened = token(googleCustomerId = "C-ext-own", refreshToken = "1//wider", adminEmail = "First@Example.com").copy(grantedScopes = OAuthScopes.WITH_ACTIONS)
+        assertThat(provisioner.extendGrant(tenant.id, widened)).isEqualTo(GrantResult.EXTENDED)
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//wider")
+        verify(oauthRevoker, never()).revokeToken(any())
+
+        val other = provisioner.provision(token(googleCustomerId = "C-ext-own2", refreshToken = "1//kept", adminEmail = "first@other.example"))
+        val noToken = token(googleCustomerId = "C-ext-own2", refreshToken = null, adminEmail = "first@other.example").copy(grantedScopes = OAuthScopes.WITH_ACTIONS)
+        assertThat(provisioner.extendGrant(other.id, noToken)).isEqualTo(GrantResult.EXTENDED)
+        assertThat(credentials.refreshToken(other.id)).isEqualTo("1//kept")
+        assertThat(OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(other.id))).isTrue()
+    }
+
+    @Test
+    fun `a replaced grant that no longer decrypts still returns the old admin's approvals`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-undecrypt", refreshToken = "1//first", adminEmail = "first@example.com"))
+        val id = java.util.UUID.randomUUID()
+        jdbc.sql(
+            """insert into agent_proposal (id, tenant_id, kind, subject_type, proposal_key, finding_ids, realisable, explanation, created_at, expires_at, created_via, state, decided_at, decided_by, decided_via, hold_reason)
+               values (?, ?, 'SUSPEND_USER', 'DOMAIN', 'k', '{}', 'NONE', 'x', now(), now() + interval '1 day', 'RULES', 'APPROVED', now(), 'first@example.com', 'APP', 'SCOPE_REQUIRED')""",
+        ).params(id, tenant.id).update()
+        val underUnknownKey = TokenCipher("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", currentKeyId = 9).encrypt("1//first", tenant.id)
+        jdbc.sql("update oauth_credential set refresh_token_encrypted = ? where tenant_id = ?").params(underUnknownKey, tenant.id).update()
+
+        provisioner.provision(token(googleCustomerId = "C-undecrypt", refreshToken = "1//second", adminEmail = "second@example.com"))
+        assertThat(proposals.find(tenant.id, id)!!.state).isEqualTo(com.licencereclaim.agent.ProposalState.PROPOSED)
     }
 }

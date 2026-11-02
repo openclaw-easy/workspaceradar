@@ -3,10 +3,13 @@ package com.licencereclaim.auth
 import com.licencereclaim.agent.ActionRunner
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -33,6 +36,11 @@ import java.util.UUID
  * themselves in Settings. (In step 1 every recipient is an admin who connected; a confirmed
  * finance contact, when one exists, will need its own rule.)
  *
+ * **Approvals follow the grant they were given on.** An approval that waits (for a scope, a fresh scan, the daily rate)
+ * must not run on another admin's grant. So in the transaction that swaps the credential, under the tenant lock the
+ * executor claims under, approvals made by anyone but the new admin go back to being proposals for them to decide. In one
+ * transaction, because the action sweep runs every minute and would otherwise find those approvals with the new grant.
+ *
  * A repeat consent can, in principle, come back with no refresh token (Google issuing one is
  * not contractually guaranteed even with `access_type=offline&prompt=consent`) -- when that
  * happens the previously stored token is left in place rather than being overwritten with
@@ -45,6 +53,8 @@ class TenantProvisioner(
     private val oauth: GoogleOAuthService,
     private val routines: AgentRoutineRepository,
     private val runner: ActionRunner,
+    private val jobs: ScanJobRepository,
+    private val proposals: ProposalRepository,
 ) {
     private val log = LoggerFactory.getLogger(TenantProvisioner::class.java)
 
@@ -56,7 +66,16 @@ class TenantProvisioner(
             // Swapped under a per-tenant lock, revoked after it commits (2026-10-10 audit): see
             // CredentialRepository.replace. Two admins connecting at once each displace a
             // different grant, so neither is left orphaned at Google.
-            val displaced = credentials.replace(tenant.id, token.adminEmail, refreshToken, token.grantedScopes)
+            val displaced = jobs.inTenantLock(tenant.id) {
+                // Read here: replace reports no displaced grant when the old token cannot be decrypted, and the admin has still changed.
+                val previousAdmin = credentials.adminEmail(tenant.id)
+                val replaced = credentials.replace(tenant.id, token.adminEmail, refreshToken, token.grantedScopes)
+                if (previousAdmin != null && !previousAdmin.equals(token.adminEmail, ignoreCase = true)) {
+                    val returned = proposals.returnApprovalsOfReplacedAdmin(tenant.id, token.adminEmail, Instant.now())
+                    if (returned > 0) log.info("tenant {}: {} waiting approval(s) returned to the new admin", tenant.id, returned)
+                }
+                replaced
+            }
             if (displaced != null && !displaced.adminEmail.equals(token.adminEmail, ignoreCase = true)) {
                 val revoked = oauth.revokeToken(displaced.refreshToken)
                 log.info("tenant {}: grant replaced by another admin; previous grant revokedAtGoogle={}", tenant.id, revoked)
@@ -86,19 +105,17 @@ class TenantProvisioner(
      *
      * Google's granular consent lets the admin untick the one new scope: what was granted is stored
      * either way, and the result says whether the write scope is among it ([GrantResult.PARTIAL] if not).
-     * The runner is woken only for [GrantResult.EXTENDED].
+     * The runner is woken only for [GrantResult.EXTENDED]. Whose credential it is, is decided under the same lock as the write
+     * ([CredentialRepository.extendIfHeldBy]): the checks before it are only the early answer.
      */
     fun extendGrant(tenantId: UUID, token: TokenResponse): GrantResult {
         val tenant = tenants.find(tenantId)
-        val currentAdmin = credentials.adminEmail(tenantId)
-        if (tenant == null || tenant.googleCustomerId != token.googleCustomerId || currentAdmin == null || !currentAdmin.equals(token.adminEmail, ignoreCase = true)) {
+        val sameCustomer = tenant != null && tenant.googleCustomerId == token.googleCustomerId
+        if (!sameCustomer || !credentials.extendIfHeldBy(tenantId, token.adminEmail, token.refreshToken, token.grantedScopes)) {
             val revoked = if (credentials.holdsGrantFor(token.adminEmail)) false else oauth.revokeToken(token.refreshToken ?: token.accessToken)
             log.warn("tenant {}: grant by another account refused; revokedAtGoogle={}", tenantId, revoked)
             return GrantResult.REFUSED
         }
-        val refreshToken = token.refreshToken
-        if (refreshToken != null) credentials.replace(tenantId, token.adminEmail, refreshToken, token.grantedScopes)
-        else credentials.addScopes(tenantId, token.grantedScopes)
         log.info("tenant {}: credential extended to {} scope(s)", tenantId, token.grantedScopes.size)
         if (!OAuthScopes.hasDirectoryWrite(token.grantedScopes)) {
             log.warn("tenant {}: grant did not include the directory write scope", tenantId)

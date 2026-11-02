@@ -116,6 +116,8 @@ data class ProposalDto(
     val latestAction: ActionSummaryDto?,
     /** For an undo: the action it reverses. */
     val undoOfActionId: UUID?,
+    /** An APPROVED proposal that is only waiting (held, or queued and not yet claimed): DECLINE takes it back. No call is under way, and none may have left. */
+    val withdrawable: Boolean = false,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */

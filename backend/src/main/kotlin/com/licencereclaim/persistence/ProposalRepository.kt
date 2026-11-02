@@ -21,7 +21,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-/** `agent_proposal` (spec §2.2). One PROPOSED/APPROVED row per key; a decision is made once, from PROPOSED only. */
+/** `agent_proposal` (spec §2.2). One PROPOSED/APPROVED row per key; a decision is made once, from PROPOSED, and only [withdrawApproval] or [returnApprovalsOfReplacedAdmin] take back an approval. */
 @Repository
 class ProposalRepository(private val jdbc: JdbcClient) {
 
@@ -72,6 +72,18 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? and subject_id = ? and state in ('PROPOSED', 'APPROVED') order by created_at, id")
             .params(tenantId, seatId).query { rs, _ -> map(rs) }.list()
 
+    /** PROPOSED and APPROVED rows about any of [seatIds], whatever their expiry or snooze. */
+    fun openForSeats(tenantId: UUID, seatIds: Set<UUID>): List<Proposal> =
+        if (seatIds.isEmpty()) emptyList()
+        else jdbc.sql("$SELECT where tenant_id = ? and subject_id = any(?) and state in ('PROPOSED', 'APPROVED') order by created_at, id")
+            .params(tenantId, seatIds.toTypedArray()).query { rs, _ -> map(rs) }.list()
+
+    /** PROPOSED and APPROVED rows resting on any of [findingIds], whatever their expiry or snooze. */
+    fun openRestingOn(tenantId: UUID, findingIds: Set<UUID>): List<Proposal> =
+        if (findingIds.isEmpty()) emptyList()
+        else jdbc.sql("$SELECT where tenant_id = ? and finding_ids && ? and state in ('PROPOSED', 'APPROVED') order by created_at, id")
+            .params(tenantId, findingIds.toTypedArray()).query { rs, _ -> map(rs) }.list()
+
     fun openKeys(tenantId: UUID): Set<String> =
         jdbc.sql("select proposal_key from agent_proposal where tenant_id = ? and state in ('PROPOSED', 'APPROVED')").param(tenantId)
             .query { rs, _ -> rs.getString("proposal_key") }.list().toSet()
@@ -100,6 +112,36 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                where tenant_id = ? and id = ? and state = 'PROPOSED' and expires_at > ?""",
         ).params(state.name, Timestamp.from(now), by, via.name, reason?.take(200), until, tenantId, id, Timestamp.from(now)).update() > 0
     }
+
+    /**
+     * Takes back an approval that is only waiting: held for a scope, the rate or a stale scan, or queued and not yet claimed.
+     * False when a call may be under way or may have left: a RUNNING claim, or an unknown outcome, which only the next scan
+     * ends. The caller holds the tenant lock, as a claim does, so one of the two wins whole: a row claimed first is refused
+     * here and runs; a row withdrawn first is no longer APPROVED when the claim reads it (ruling 36).
+     */
+    fun withdrawApproval(tenantId: UUID, id: UUID, by: String?, via: DecisionChannel, reason: String?, now: Instant): Boolean =
+        jdbc.sql(
+            """update agent_proposal p set state = 'DECLINED', decided_at = ?, decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = null, hold_reason = null
+               where tenant_id = ? and id = ? and $EXPIRABLE_APPROVED""",
+        ).params(Timestamp.from(now), by, via.name, reason?.take(200), tenantId, id).update() > 0
+
+    /**
+     * Another admin's grant replaced the one these approvals were given on (ruling 38). Every approval that is only waiting and
+     * was decided by anyone but [newAdmin] goes back to PROPOSED with its decision cleared, for the new admin to decide; an
+     * undo, which has no life as an open proposal, is skipped instead, and its action stays undoable. A RUNNING claim or an
+     * unknown outcome is left: that call was made on the old grant, and the scan settles it. The caller holds the tenant lock,
+     * in the transaction that swaps the credential. Returns how many.
+     */
+    fun returnApprovalsOfReplacedAdmin(tenantId: UUID, newAdmin: String, now: Instant): Int =
+        jdbc.sql(
+            """update agent_proposal p set
+                 state = case when undo_of_action_id is null then 'PROPOSED' else 'SKIPPED_CHANGED' end,
+                 decided_at = case when undo_of_action_id is null then null else ?::timestamptz end,
+                 decided_by = case when undo_of_action_id is null then null else decided_by end,
+                 decided_via = case when undo_of_action_id is null then null else decided_via end,
+                 decline_reason = null, snoozed_until = null, hold_reason = null
+               where tenant_id = ? and lower(trim(coalesce(decided_by, ''))) <> lower(trim(?)) and $EXPIRABLE_APPROVED""",
+        ).params(Timestamp.from(now), tenantId, newAdmin).update()
 
     /**
      * Hides a PROPOSED row until [until]; the state stays PROPOSED. The expiry moves to at least
@@ -158,6 +200,27 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), USER_GONE_REVIEW_KEYS).update()
 
     /**
+     * A dormancy finding is per user, so it outlives a licence removed outside the app: an open release of a licence this scan
+     * ([jobId]) no longer lists on the seat offers a saving that is gone. Skipped, unless the scan left an assignment of that
+     * SKU unmatched: Licensing may still name the seat's old address, so absent proves nothing (ruling 26). An approved one
+     * is left to the executor, whose read finds the licence gone.
+     */
+    fun skipReleasesOfLicencesGone(tenantId: UUID, jobId: UUID, now: Instant): Int =
+        jdbc.sql(
+            """update agent_proposal p set state = 'SKIPPED_CHANGED', decided_at = ?
+               where p.tenant_id = ? and p.state = 'PROPOSED' and p.kind = 'RELEASE_LICENCE' and p.sku_id is not null and p.subject_id is not null
+                 and not $LICENSED_IN_SCAN and not $UNMATCHED_SKU_IN_SCAN""",
+        ).params(Timestamp.from(now), tenantId, jobId, jobId).update()
+
+    /** Open releases and suspensions on [seatIds] that the newest scan rules out: skipped, not declined, so a later scan may propose them again. */
+    fun skipProposedOnSeats(tenantId: UUID, seatIds: Set<UUID>, now: Instant): Int =
+        if (seatIds.isEmpty()) 0
+        else jdbc.sql(
+            """update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ?
+               where tenant_id = ? and state = 'PROPOSED' and kind in ('RELEASE_LICENCE', 'SUSPEND_USER') and subject_id = any(?)""",
+        ).params(Timestamp.from(now), tenantId, seatIds.toTypedArray()).update()
+
+    /**
      * Retention: deletes proposals decided before [cutoff], in every state but PROPOSED and
      * APPROVED. An expiry records no decision time, so an EXPIRED row is dated by when it expired.
      * Not while an action row still points at it: `action_evidence` cascades from its proposal, and
@@ -199,27 +262,6 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         ).param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
 
     /**
-    /**
-     * A dormancy finding is per user, so it outlives a licence removed outside the app: an open release of a licence this scan
-     * ([jobId]) no longer lists on the seat offers a saving that is gone. Skipped, unless the scan left an assignment of that
-     * SKU unmatched: Licensing may still name the seat's old address, so absent proves nothing (ruling 26). An approved one
-     * is left to the executor, whose read finds the licence gone.
-     */
-    fun skipReleasesOfLicencesGone(tenantId: UUID, jobId: UUID, now: Instant): Int =
-        jdbc.sql(
-            """update agent_proposal p set state = 'SKIPPED_CHANGED', decided_at = ?
-               where p.tenant_id = ? and p.state = 'PROPOSED' and p.kind = 'RELEASE_LICENCE' and p.sku_id is not null and p.subject_id is not null
-                 and not $LICENSED_IN_SCAN and not $UNMATCHED_SKU_IN_SCAN""",
-        ).params(Timestamp.from(now), tenantId, jobId, jobId).update()
-
-    /** Open releases and suspensions on [seatIds] that the newest scan rules out: skipped, not declined, so a later scan may propose them again. */
-    fun skipProposedOnSeats(tenantId: UUID, seatIds: Set<UUID>, now: Instant): Int =
-        if (seatIds.isEmpty()) 0
-        else jdbc.sql(
-            """update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ?
-               where tenant_id = ? and state = 'PROPOSED' and kind in ('RELEASE_LICENCE', 'SUSPEND_USER') and subject_id = any(?)""",
-        ).params(Timestamp.from(now), tenantId, seatIds.toTypedArray()).update()
-
      * A finished scan ([jobId], started at [scanStartedAt]) settles the approvals whose write Google never confirmed
      * (spec §4.3): EXECUTED when the scan shows the write landed, else FAILED, so the admin may approve it again.
      * What "landed" means is read from what the write changes, as this scan measured it (ruling 23):

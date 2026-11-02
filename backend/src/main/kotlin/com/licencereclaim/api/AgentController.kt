@@ -167,6 +167,7 @@ class AgentController(
                 proposalCount = open.size,
                 // Counted over the same proposals as the sum beside it, so "N releases, worth X" agree.
                 releaseCount = summed.size,
+                openReleaseCount = releases.size,
                 // In the tenant's currency only: a proposal made before a currency change keeps its own figure.
                 releaseMonthlyMinor = summed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 releaseEstimated = summed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },

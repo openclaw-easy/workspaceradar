@@ -147,6 +147,7 @@ class AgentApiTest : AgentTestBase() {
         jdbc.sql("update agent_proposal set currency = 'GBP' where id = ?").param(moved["id"]).update()
         val home = getJson(tenantId, "$base/home")
         assertThat(home["releaseCount"].asInt()).isEqualTo(57)
+        assertThat(home["openReleaseCount"].asInt()).describedAs("every open release, which is what approve-all would list").isEqualTo(58)
         assertThat(home["releaseMonthlyMinor"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR - (moved["monthly_minor"] as Number).toLong())
     }
 

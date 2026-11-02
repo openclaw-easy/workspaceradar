@@ -50,6 +50,8 @@ data class HomeDto(
     /** Every open proposal, not only the ones in [proposals]. */
     val proposalCount: Int,
     val releaseCount: Int,
+    /** Every open release, in any currency or unpriced: what "Approve all releases" would list, so the button shows for it. */
+    val openReleaseCount: Int,
     /** The sum of the open release proposals' figures; null when none carries one. */
     val releaseMonthlyMinor: Long?,
     /** True when any line in [releaseMonthlyMinor] is a list-price estimate rather than a price the admin declared. */

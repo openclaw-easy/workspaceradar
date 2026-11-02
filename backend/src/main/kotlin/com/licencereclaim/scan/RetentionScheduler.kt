@@ -47,6 +47,7 @@ class RetentionScheduler(
     private val findings: FindingRepository,
     private val proposals: ProposalRepository,
     private val actions: ActionRepository,
+    private val abandonWarning: AbandonWarning,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -74,10 +75,23 @@ class RetentionScheduler(
     /**
      * The same revoke-then-delete as the admin's own Disconnect, so there is one deletion path,
      * not two. One tenant failing never stops the sweep for the rest.
+     *
+     * Since 2026-11-02 the connecting admin gets one email first ([AbandonWarning]), [ABANDON_NOTICE]
+     * ahead, and a domain with a paid subscription is left alone: `last_admin_seen_at` moves only when
+     * someone opens the app, so an admin who pays and reads the emails looked abandoned. A warning
+     * that can't be sent postpones the deletion by at most [ABANDON_NOTICE], so the retention
+     * the privacy policy promises doesn't depend on SES.
      */
     @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun disconnectAbandonedTenants() {
-        tenants.abandonedSince(Instant.now().minus(ABANDONED_AFTER)).forEach { tenantId ->
+        val now = Instant.now()
+        tenants.forgetAbandonWarningsOfPayers()
+        abandonWarning.sendDue(now, now.minus(ABANDONED_AFTER.minus(ABANDON_NOTICE)))
+        tenants.abandonedSince(
+            seenBefore = now.minus(ABANDONED_AFTER),
+            warnedBefore = now.minus(ABANDON_NOTICE),
+            unwarnedSeenBefore = now.minus(ABANDONED_AFTER.plus(ABANDON_NOTICE)),
+        ).forEach { tenantId ->
             try {
                 val result = disconnect.disconnect(tenantId)
                 log.info("disconnected abandoned tenant {}: revokedAtGoogle={}", tenantId, result.revokedAtGoogle)
@@ -178,6 +192,9 @@ class RetentionScheduler(
 
         /** No admin has opened the app for this long: the domain is disconnected. */
         val ABANDONED_AFTER: Duration = Duration.ofDays(365)
+
+        /** How long before that the connecting admin is warned, and the least notice a warning gives. */
+        val ABANDON_NOTICE: Duration = Duration.ofDays(30)
 
         /** Once a day is often enough for a 30-day retention window -- this is a background
          *  hygiene sweep, not a latency-sensitive path. */

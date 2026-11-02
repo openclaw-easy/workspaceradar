@@ -32,7 +32,7 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
 - **Hosting facts** were re-checked 2026-10-05 against the live Lightsail setup
   (`infra/lightsail/`, DATA-INVENTORY §2.1): AWS `eu-west-1` (Ireland), the database on an
   encrypted attached disk with no public port, daily snapshots kept 7 days, container logs in
-  the journal for 30 days, one cookie (`__Host-SESSION`), and backups that outlive deletion by up
+  the journal for 30 days, two cookies (`__Host-SESSION` and the marker `wr_app`), and backups that outlive deletion by up
   to 7 days (privacy policy §5, DPA §8). Re-check them whenever the hosting changes.
 - **Retention text** follows `docs/decisions/2026-09-27-scan-history-retention.md`, decided and
   built on 2026-09-27.
@@ -71,6 +71,13 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   change; every change is logged with Google's response. The wording is true with
   `AGENT_ACTIONS_ENABLED` off and on. Not lawyer-reviewed (STATUS §2). DPA Annex 1 and 2 list
   the action records since 2026-10-31 (bullet above).
+- **2026-11-02 (review): the pages caught up with the code.** DPA §1 and §2 state the approved
+  changes. Privacy §6 and the support page count the approved changes among the times the app
+  contacts Google. Privacy §4 says weekly rescans are paid. Privacy §7 names `wr_app`. Privacy §8 and
+  DPA Annex 2 name the deployment job's SSH. The Connect screen and `index.html` list every usage,
+  directory and audit fact privacy §3 lists. **New behaviour, written with the code
+  (`scan/AbandonWarning.kt`, `RetentionScheduler`):** one email to the connecting administrator 30
+  days before the deletion for inactivity, and no such deletion while a paid subscription runs.
 
 ## Filled by default on 2026-10-05 (not lawyer-reviewed; no review is planned, owner decision 2026-10-31)
 
@@ -104,6 +111,8 @@ Erlangen. The rest are defaults the owner allowed:
 | Names in the agent's emails (2026-10-28) | **off by default**; an administrator may switch them on in Settings, recorded with who and when |
 | The agent's records (2026-10-28) | findings kept 12 months after they resolve, decided proposals 12 months after the decision, an email's text 30 days and its record 12 months, rules until deleted; every proposal decided by the customer, none carried out in step 1 |
 | Sessions (2026-10-28) | stored in the database (no longer in memory), still at most 12 hours after sign-in |
+| The warning before deletion for inactivity (2026-11-02) | to the connecting administrator's sign-in address, on the controller side (privacy §2), under Art. 6(1)(b) and (f); no unsubscribe link, since it is a one-off notice about the service |
+| The `wr_app` cookie (2026-11-02) | described as strictly necessary with the session cookie, no consent asked: it holds no identifier, exists only for signed-in browsers and only decides whether the start page's text is shown |
 
 ## The contact form (built 2026-10-05, not live)
 

@@ -110,6 +110,9 @@ Both steps below are recommendations.
     older than a year, which option B would have pruned anyway.
   - **Tradeoff to weigh:** there is no email capture (Rule 4), so we can't warn anyone before
     it happens. The privacy policy has to state it plainly instead.
+    **Amended 2026-11-02:** that was wrong. The connecting admin's address is on
+    `oauth_credential`, and SES has been live since 2026-10-31. One email now goes 30 days ahead,
+    and a domain with a paid subscription is not deleted this way (`scan/AbandonWarning.kt`).
 
 ---
 

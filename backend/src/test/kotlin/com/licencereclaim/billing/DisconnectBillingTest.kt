@@ -243,15 +243,27 @@ class DisconnectBillingTest : BillingTestBase() {
     }
 
     @Test
-    fun `the abandoned-domain sweep ends the subscription too`() {
+    fun `the abandoned-domain sweep ends a live subscription that is not being paid`() {
         val (tenant, _) = tenantWithScan("abandonedpayer", licensedUsers = 3)
-        val sub = subscribe(tenant.googleCustomerId)
-        tenants.backdateAdminSeen(tenant.id, Instant.now().minus(Duration.ofDays(366)))
+        val sub = subscribe(tenant.googleCustomerId, status = "paused")
+        tenants.backdateAdminSeen(tenant.id, Instant.now().minus(Duration.ofDays(396)))
 
         retention.disconnectAbandonedTenants()
 
         assertThat(tenants.find(tenant.id)).isNull()
         assertThat(stripe.cancelled).containsExactly(sub.id)
+    }
+
+    @Test
+    fun `the abandoned-domain sweep leaves a paying domain alone`() {
+        val (tenant, _) = tenantWithScan("stillpaying", licensedUsers = 3)
+        subscribe(tenant.googleCustomerId)
+        tenants.backdateAdminSeen(tenant.id, Instant.now().minus(Duration.ofDays(800)))
+
+        retention.disconnectAbandonedTenants()
+
+        assertThat(tenants.find(tenant.id)).isNotNull()
+        assertThat(stripe.cancelled).isEmpty()
     }
 
     @Test

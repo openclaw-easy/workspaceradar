@@ -1,5 +1,6 @@
 package com.licencereclaim.persistence
 
+import com.licencereclaim.billing.EntitlementRules
 import com.licencereclaim.money.Currency
 import com.licencereclaim.savings.PlanType
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -27,6 +28,9 @@ data class Tenant(
     /** Whether emails may name a seat (spec §3.7). Off: proposal buttons open the app. */
     val namesInEmail: Boolean = false,
 )
+
+/** A tenant the abandoned-domain sweep is about to warn. */
+data class AbandonCandidate(val id: UUID, val primaryDomain: String, val lastAdminSeenAt: Instant)
 
 @Repository
 class TenantRepository(private val jdbc: JdbcClient) {
@@ -77,9 +81,9 @@ class TenantRepository(private val jdbc: JdbcClient) {
     )
 
     /** An admin opened the app: restarts the idle clock that pauses monitoring and, after a
-     *  year, disconnects the domain. */
+     *  year, disconnects the domain, and cancels any warning already sent about that. */
     fun markAdminSeen(tenantId: UUID) {
-        jdbc.sql("update tenant set last_admin_seen_at = now() where id = ?").param(tenantId).update()
+        jdbc.sql("update tenant set last_admin_seen_at = now(), abandon_warned_at = null where id = ?").param(tenantId).update()
     }
 
     /** Test support only: ages the idle clock without waiting months. */
@@ -140,10 +144,42 @@ class TenantRepository(private val jdbc: JdbcClient) {
         ).params(Timestamp.from(adminSeenAfter), Timestamp.from(lastStartedBefore), Timestamp.from(transientFailureBefore))
             .query(UUID::class.java).list()
 
-    /** Tenants no admin has opened the app for since [before]: retention disconnects them. */
-    fun abandonedSince(before: Instant): List<UUID> =
-        jdbc.sql("select id from tenant where last_admin_seen_at < ? order by last_admin_seen_at")
-            .param(Timestamp.from(before)).query(UUID::class.java).list()
+    /**
+     * Tenants retention disconnects: no admin since [seenBefore], no paid subscription, and warned
+     * at least until [warnedBefore]. One that could not be warned goes once [unwarnedSeenBefore] has
+     * passed too, so a mail failure can only postpone a deletion, never cancel it.
+     */
+    fun abandonedSince(seenBefore: Instant, warnedBefore: Instant, unwarnedSeenBefore: Instant): List<UUID> =
+        jdbc.sql(
+            """select id from tenant t
+               where not $HAS_PAID_SUBSCRIPTION
+                 and ((t.abandon_warned_at is not null and t.last_admin_seen_at < ? and t.abandon_warned_at < ?)
+                      or (t.abandon_warned_at is null and t.last_admin_seen_at < ?))
+               order by t.last_admin_seen_at""",
+        ).params(Timestamp.from(seenBefore), Timestamp.from(warnedBefore), Timestamp.from(unwarnedSeenBefore))
+            .query(UUID::class.java).list()
+
+    /** Tenants idle since [seenBefore], with no paid subscription, not warned yet. Longest idle first. */
+    fun dueForAbandonWarning(seenBefore: Instant): List<AbandonCandidate> =
+        jdbc.sql(
+            """select id, primary_domain, last_admin_seen_at from tenant t
+               where not $HAS_PAID_SUBSCRIPTION and t.abandon_warned_at is null and t.last_admin_seen_at < ?
+               order by t.last_admin_seen_at""",
+        ).param(Timestamp.from(seenBefore)).query { rs, _ ->
+            AbandonCandidate(rs.getObject("id", UUID::class.java), rs.getString("primary_domain"), rs.getTimestamp("last_admin_seen_at").toInstant())
+        }.list()
+
+    fun markAbandonWarned(tenantId: UUID, at: Instant) {
+        jdbc.sql("update tenant set abandon_warned_at = ? where id = ?").params(Timestamp.from(at), tenantId).update()
+    }
+
+    /**
+     * A warning stops counting once the domain pays: otherwise a payer who stops, years later,
+     * would be deleted on the strength of a reminder they got long ago.
+     */
+    fun forgetAbandonWarningsOfPayers() {
+        jdbc.sql("update tenant t set abandon_warned_at = null where t.abandon_warned_at is not null and $HAS_PAID_SUBSCRIPTION").update()
+    }
 
     /**
      * Deletes the tenant and -- through `on delete cascade` on every tenant-scoped table -- every
@@ -161,6 +197,12 @@ class TenantRepository(private val jdbc: JdbcClient) {
     companion object {
         /** Failure codes unrelated to the Google grant; see [dueForMonitoring]. */
         val TRANSIENT_FAILURES = listOf("SCAN_REJECTED", "SCAN_ERROR", "SCAN_ABANDONED")
+
+        /** The domain is paying right now, by the rule of [EntitlementRules.isPaid]; `t` is the tenant. */
+        private val HAS_PAID_SUBSCRIPTION =
+            """exists (select 1 from billing_account b where b.google_customer_id = t.google_customer_id
+                       and (b.status in (${EntitlementRules.PAID_STATUSES.joinToString { "'$it'" }})
+                            or (b.status = 'canceled' and b.current_period_end > now())))"""
 
         private const val SELECT = """select id, google_customer_id, primary_domain, currency,
                                      plan_type, renewal_date, monitoring_enabled, last_admin_seen_at,

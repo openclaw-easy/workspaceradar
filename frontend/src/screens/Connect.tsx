@@ -78,12 +78,12 @@ const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
 const GOOGLE_VERIFIED = false;
 
 const SCOPES = [
-  "See your users and which org unit they sit in",
-  "See per-account usage counts for Gmail, Drive and Chat, and your domain's total storage",
+  "See your users, which org unit they sit in, when they last signed in, and who is an administrator",
+  "See per-account usage counts for Gmail, Drive and Chat, each account's security facts (2-step verification, admin roles, third-party apps, password strength, less secure access), and your domain's total storage",
   "See which licence each user holds",
   // The audit logs: when people used Gemini (never what they asked it), and who turned on
-  // forwarding outside the domain (only the destination's domain is kept).
-  "See whether Gemini add-ons are used, and whether any account forwards mail outside your domain",
+  // forwarding outside the domain (only the destination's domain is kept), and Vault (yes or no).
+  "See whether Gemini add-ons are used, whether any account forwards mail outside your domain, and whether anyone used Google Vault",
 ];
 
 /** What each `connect_error` reason from the OAuth callback means to the admin. Nothing was connected in any of them. */

@@ -93,6 +93,10 @@ jobs:
         run: infra/lightsail/tests/ssh_access_test.sh
       - name: sync-billing.sh waits until the app has come back
         run: infra/lightsail/tests/sync_billing_test.sh
+      - name: A failed pull, restart or health check leaves production on a known image
+        run: infra/lightsail/tests/deploy_test.sh
+      - name: The trailing-slash redirect stays on the site
+        run: infra/lightsail/tests/caddyfile_test.sh
 
   image:
     name: Production image builds

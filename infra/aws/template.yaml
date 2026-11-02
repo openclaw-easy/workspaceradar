@@ -346,6 +346,12 @@ Resources:
             - { Name: AGENT_FROM, Value: "" }
             - { Name: AGENT_NAME, Value: "" }
             - { Name: AGENT_LINK_KEY, Value: "" }
+            - { Name: AGENT_SWEEP_INTERVAL_MS, Value: "900000" }
+            - { Name: AGENT_ACTION_SWEEP_INTERVAL_MS, Value: "60000" }
+            # Rotating LR_TOKEN_KEY (main README): raise the id with the new key, and move the retired
+            # keys to Secrets, as the link key above: they decrypt every older stored token.
+            - { Name: LR_TOKEN_KEY_ID, Value: "1" }
+            - { Name: LR_RETIRED_TOKEN_KEYS, Value: "" }
           Secrets:
             - { Name: DB_USER, ValueFrom: !Sub "${DatabaseSecret}:username::" }
             - { Name: DB_PASSWORD, ValueFrom: !Sub "${DatabaseSecret}:password::" }

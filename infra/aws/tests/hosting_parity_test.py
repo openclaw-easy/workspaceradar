@@ -7,8 +7,10 @@ missing privacy guard. This fails the build first.
 
 Checks:
   1. Both pass the app the same environment variable names (minus the documented exceptions).
-  2. Both pass every setting application.yml requires (a ${NAME} with no default, plus
-     LR_TOKEN_KEY, whose empty default makes startup fail).
+  2. Both pass every setting application.yml reads (any ${NAME}, with or without a default), minus
+     the documented exceptions. A default that happens to work today still can't be changed on the
+     host otherwise: LR_TOKEN_KEY_ID and LR_RETIRED_TOKEN_KEYS never reached the container, so a key
+     rotation made every stored token unreadable while health stayed green.
   3. Both database URLs keep logServerErrorDetail=false (no stored values in error messages).
   4. Lightsail gives the app at least 90 s to stop (a 20 s web drain plus 60 s for running scans);
      Docker's 10 s default stranded running scans for ~35 minutes. ECS has StopTimeout: 120.
@@ -36,8 +38,8 @@ ONLY_LIGHTSAIL = {
 }
 ONLY_ECS: set = set()
 
-# Required although application.yml gives it an empty default: TokenCipher refuses an empty key.
-ALSO_REQUIRED = {"LR_TOKEN_KEY"}
+# Settings application.yml reads that neither host passes, each with the reason. Empty today.
+NOT_PASSED: set = set()
 
 
 class CfnLoader(yaml.SafeLoader):
@@ -70,9 +72,9 @@ def ecs_env(template):
 
 
 def required_settings():
-    text = APPLICATION_YML.read_text()
-    # ${NAME} with no ':' default: the app refuses to start without it.
-    return set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)\}", text)) | ALSO_REQUIRED
+    """Every ${NAME} or ${NAME:default} in application.yml, comments aside."""
+    text = "\n".join(line.split(" #")[0] for line in APPLICATION_YML.read_text().splitlines() if not line.lstrip().startswith("#"))
+    return set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)(?::[^}]*)?\}", text)) - NOT_PASSED
 
 
 def text_of(value):
@@ -92,7 +94,7 @@ def problems(lightsail, ecs, required):
         found.append(f"{name} is set in the ECS template but not on Lightsail")
     for host, env in (("Lightsail", lightsail), ("ECS", ecs)):
         for name in sorted(required - set(env)):
-            found.append(f"{host} doesn't pass {name}, which the app needs to start")
+            found.append(f"{host} doesn't pass {name}, which application.yml reads")
         if "logServerErrorDetail=false" not in text_of(env.get("DB_URL", "")):
             found.append(f"{host}'s DB_URL lacks logServerErrorDetail=false")
     return found
@@ -107,7 +109,7 @@ def main():
     broken = dict(lightsail)
     broken.pop("GOOGLE_REDIRECT_URI")
     assert problems(broken, ecs, required), "the parity check cannot fail"
-    assert required >= {"DB_URL", "GOOGLE_REDIRECT_URI", "LR_TOKEN_KEY"}, f"required settings misread: {required}"
+    assert required >= {"DB_URL", "GOOGLE_REDIRECT_URI", "LR_TOKEN_KEY", "LR_TOKEN_KEY_ID", "LR_RETIRED_TOKEN_KEYS"}, f"settings misread: {required}"
 
     found = problems(lightsail, ecs, required)
     compose = yaml.safe_load(COMPOSE.read_text())
@@ -120,7 +122,7 @@ def main():
     if found:
         return 1
     print(f"ok   - Lightsail and ECS pass the app the same {len(set(lightsail) - ONLY_LIGHTSAIL)} settings")
-    print(f"ok   - both pass all {len(required)} required settings, and keep logServerErrorDetail=false")
+    print(f"ok   - both pass all {len(required)} settings application.yml reads, and keep logServerErrorDetail=false")
     return 0
 
 

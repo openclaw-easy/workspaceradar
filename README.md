@@ -256,9 +256,13 @@ are never done by Claude):
 
    **Live state, 2026-10-31:** 9.2 and 9.3 are done (V28 and V29 deployed with 84986d6;
    `AGENT_ACTIONS_ENABLED=true`). Of 9.1, the scope is on the consent screen (filed sensitive) and
-   in the verification submission, but the demo video is not recorded yet; the flag went on before
-   it. The incremental grant ran live on the owner's tenant and is stored. 9.4 is not done: the
-   domain has no test user, so no Google write has run live.
+   in the verification submission; the flag went on before the demo video. The incremental grant
+   ran live on the owner's tenant and is stored. 9.4 is not done: the domain has no test user, so
+   no Google write has run live.
+
+   **Update, 2026-11-02:** the video is recorded and the verification submitted, under review
+   (`docs/OAUTH-VERIFICATION.md`). It shows the incremental consent from Settings, not from an
+   approved suspension, since nothing on the domain can be proposed yet.
 
 ### Deploying billing
 
@@ -365,8 +369,8 @@ against a live backend in this pass — no manual browser click-through was perf
 
 **The first live Google OAuth round trip ran on 2026-10-05**, on the owner's own Workspace
 domain: connect, Directory, Licensing and Reports were all reached. The scan then stopped
-correctly on "no usage data", since the domain was one day old. **No live scan has completed
-yet**; a rescan is due around 2026-10-09.
+correctly on "no usage data", since the domain was one day old. **A live scan has since finished**
+(seen 2026-11-02: the scan of 2 November, partial, one active seat).
 
 ## The OAuth entry point (verified on the wire)
 
@@ -519,10 +523,11 @@ Items marked closed are kept for the decisions they record, and so their numbers
    - **`force: true`** opts out entirely: an admin who has just corrected a licence assignment
      in the Admin console wants to see that change, not the answer from six minutes ago.
 
-5. **No live scan has completed yet.** The OAuth round trip itself ran live on 2026-10-05
-   (connect, token exchange, Directory, Licensing and Reports), but the only domain connected
-   was a day old and had no usage data, so the scan stopped there by design. See "Driving the
-   whole path" above for what was exercised instead.
+5. **A live scan has finished only on the owner's one-user domain.** The OAuth round trip ran live
+   on 2026-10-05 (connect, token exchange, Directory, Licensing and Reports), but the domain was a
+   day old, so that scan stopped by design. By 2026-11-02 a scan had finished, partial, with one
+   active seat, so no dormant seat has been measured live. See "Driving the whole path" above for
+   what was exercised instead.
 
 6. **Closed 2026-10-05: the Gemini activity scope is classified.** The Google Cloud console
    lists `admin.reports.audit.readonly` as sensitive, not restricted, so Rule 1 doesn't apply.

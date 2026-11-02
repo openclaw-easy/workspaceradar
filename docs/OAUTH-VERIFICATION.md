@@ -5,11 +5,9 @@ Drafted 2026-10-05 for the Verification Center of GCP project `workspaceradar`
 Google call changes in `HttpGoogleWorkspaceClient.kt`, re-check this file.
 
 **Branding: verified and published 2026-10-05** (consent screen shows WorkspaceRadar's name and
-links). **Data access: not submitted yet.** Since 2026-10-31 all five sensitive scopes, including
-`admin.directory.user`, are on the consent screen with the justifications below saved, and the
-"Prepare for verification" wizard lacks only the demo video below, which needs a completed scan. The first live connect (2026-10-05, `admin@workspaceradar.com`) reached every API,
-but the domain was a day old, so the scan stopped on "no usage data". The rescan is due around
-2026-10-09; record the video after it.
+links). **Data access: submitted 2026-11-02, under review.** All five sensitive scopes, including
+`admin.directory.user`, are on the consent screen with their justifications saved. Video, unlisted:
+https://www.youtube.com/watch?v=VIDEO_ID_REMOVED ("As recorded" below).
 
 **Order Google enforces:** branding verification first (Branding → "Verify branding"), then data
 access. Branding review reads the home page and privacy policy, so the legal pages must be out of
@@ -102,6 +100,47 @@ bar** on the consent screen, then each sensitive scope being used in the app.
    the Admin console and the Activity screen's **Actions** tab listing Google's request and
    response. Then press **Undo** and show the user active again.
 7. Show Settings → disconnect, to show the grant is revoked.
+
+### As recorded and submitted (2026-11-02)
+
+3:13, 1080p, English narration and captions, browser area only. Unlisted on the owner's ViralMint
+channel, because `admin@workspaceradar.com` has no YouTube channel. The script above is what was
+planned; this is what the video contains.
+
+- **Shown:** the landing page and Connect; Google's account chooser (other accounts blurred); the
+  unverified-app warning; the consent screen and, later, the "wants additional access" screen for
+  `admin.directory.user` alone, each with the client ID enlarged; Home, People, AI seats, Security
+  and Activity from the scan of 2 November; Settings, with "Permission to suspend users" going from
+  "not yet" to "granted"; the Disconnect section, not confirmed.
+- **Not shown, against the script:**
+  - Step 4, a scan running: the screens show a finished scan.
+  - Step 5: a user flagged inactive (the only user is the active admin), and the edition-fit result.
+  - Step 5: a forwarding warning. Security shows that nobody turned forwarding on.
+  - Step 6: a real suspension, the Admin console, Google's request and response, and Undo. The
+    incremental consent was started from Settings, because a suspension needs a non-admin seat
+    dormant for at least 30 days and the domain has one user, its admin. No Google write has run.
+  - Step 7: confirming Disconnect, which would delete the domain's data. The narration says what it does.
+- **Edited:** the opening was filmed separately and joined to the main take, the two consent screens
+  are held as freeze frames so they can be read, waits are cut, and the extension's debugging bar and
+  the tab strip are cropped out. The grant was revoked and granted again for the recording.
+
+**Additional info sent with the submission:**
+> The demo domain has a single admin account. The app only proposes a suspension for a non-admin
+> account that has been dormant for the admin's threshold (30 days at least), so the video shows the
+> incremental consent and grant for admin.directory.user, and no live suspension runs. We can provide
+> a further recording on request.
+
+**Questionnaire:** "No" to personal, internal, development and WordPress Gmail SMTP use; both
+acknowledgements ticked, with the owner's approval (the requirements, and CASA if restricted scopes
+are ever requested; none are).
+
+**If Google asks for more:** add a test user now (about €0.27 a day on Flexible), so the seat is old
+enough from early December at the lowest threshold, 30 days. A scan at that threshold must then have
+complete usage reports: a suspension proposal needs a HIGH-confidence dormant finding, and the scans
+so far are partial. Then film the approved suspension, the Admin console, the Activity **Actions**
+tab and Undo, as in step 6. That would be the first live Google write. Sooner, and without
+`admin.directory.user`: suspending the test user by hand raises a release proposal straight away,
+which films a licence release and Undo through `apps.licensing`.
 
 ## Other fields
 

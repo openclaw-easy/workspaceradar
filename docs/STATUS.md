@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-10-31, evening (agent step 2, approved actions, and its follow-ups merged and deployed; the agent and its actions switched on in production the same evening; SES verified and out of the sandbox; no Google write has run live yet) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-11-02 (Google's data-access verification submitted, under review; the agent and its approved actions have been on in production since 2026-10-31; no Google write has run live yet) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -82,11 +82,13 @@ This file is the **current state**. What happened each day, and why, is in
   2026-10-31: eight in all, none restricted (`admin.reports.audit.readonly` confirmed sensitive in
   the console on 2026-10-05, `admin.directory.user` on 2026-10-31); consent screen
   **In production, unverified** (warning screen, 100-user cap); branding verified. The data-access
-  verification has the justification for all five sensitive scopes saved and lacks only the demo
-  video (§1 item 2). The **first
+  verification was **submitted on 2026-11-02 and is under review** (§1 item 2). The **first
   live OAuth round trip** ran on 2026-10-05 against the owner's domain: directory, licensing and
   Reports all answered, and the scan stopped correctly on "no usage data" (the domain was a day
-  old). **No live scan has completed yet.**
+  old). **A live scan has since finished:** on 2026-11-02 Home showed "the scan of 2 November 2026"
+  (0 of 1 idle seats, 8.10 EUR a month) and People a partial scan, measured 29 Oct (some usage
+  reports missing or incomplete, no verdict depending on them). No dormant seat has been measured
+  live: the domain has one user, its admin.
 - **Legal pages:** final since 2026-10-05, not lawyer-reviewed (defaults listed in
   `docs/legal/README.md`). Served at `/privacy`, `/terms`, `/support`, `/dpa`, `/impressum`.
 - **Prices:** `sku_price` is seeded for Business Starter, Standard and Plus in EUR, at both of
@@ -105,7 +107,9 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 1. Next, in order
 
-1. **The first completed live scan.** Rescanned 2026-10-10: still stopped on "no usage data",
+1. ~~**The first completed live scan.**~~ **Done by 2026-11-02:** Home shows the scan of 2 November,
+   partial (§0). A dormant seat with a figure has still not been measured live. History: rescanned
+   2026-10-10: still stopped on "no usage data",
    correctly. Google returned rows for 5–7 Oct, but every date carries a `PARTIAL_DATA_AVAILABLE`
    warning for Gmail ("not available right now"), and a partly landed date is not data. The
    domain is five days old; retry in a few days. The same scan's raw evidence answered the
@@ -115,12 +119,16 @@ This file is the **current state**. What happened each day, and why, is in
    (`progress.md`, 2026-10-10 "first live Reports answer"). Optional: one or two unused trial
    users, so the demo shows a dormant seat with a figure; remove them before the Workspace trial
    bills on **19 Oct**.
-2. **The demo video and Google's verification** (`OAUTH-VERIFICATION.md` has the scope
-   justifications and the video script). Removes the unverified-app warning and the 100-user cap.
-   Since 2026-10-31 the "Prepare for verification" wizard lacks only the **demo video** (YouTube
-   link): the write scope is on the consent screen and every justification is saved (item 6).
-   Record it with the incremental consent step, paste the link on the Data access page, then
-   Confirm in the Verification Center.
+2. **Google's verification: submitted 2026-11-02, under review.** Verification Center: "Your app's
+   data access is under review". Approval removes the unverified-app warning and the 100-user cap.
+   Video, unlisted, on the owner's ViralMint channel because `admin@` has no YouTube channel:
+   https://www.youtube.com/watch?v=VIDEO_ID_REMOVED. What it shows and leaves out is in `OAUTH-VERIFICATION.md`.
+   **Next:** watch `owner@example.com` and `contact@workspaceradar.com` for Google's reply. It
+   may ask to see a real suspension: that needs a test user at least 30 days old (the lowest
+   threshold), so early December at the earliest if one is added now, and a scan with complete
+   usage reports, since the proposal needs a HIGH-confidence finding and scans so far are partial
+   (`OAUTH-VERIFICATION.md`). After approval: the
+   Marketplace listing (item 3), and the Workspace subscription decision.
 3. **The Marketplace listing** (`GOOGLE-SETUP.md`): needs the verified app, the listing copy and
    the three legal URLs, which exist.
 4. **Billing, remaining live-mode steps** (README, "Deploying billing"). Not done yet:
@@ -179,16 +187,16 @@ This file is the **current state**. What happened each day, and why, is in
      - ~~*The consent screen:* add `https://www.googleapis.com/auth/admin.directory.user`.~~ **Done
        2026-10-31** in project `workspaceradar`, with the justification for all five sensitive
        scopes saved on the same page ("Data access changes saved").
-     - *The verification submission:* lacks only the **demo video** (item 2). Record it with the
-       incremental consent step (`OAUTH-VERIFICATION.md`: approve a suspension, see Google's
-       consent screen, land back on the proposal). The scopes asked at connect are unchanged.
+     - ~~*The verification submission.*~~ **Submitted 2026-11-02** (item 2). The video shows the
+       incremental consent from Settings, not from an approved suspension: nothing on the domain
+       can be proposed yet. The scopes asked at connect are unchanged.
      - ~~*The open-data repo* mirrors `llms.txt`.~~ **Corrected 2026-10-31:** it never did; the
        "read-only" claim lived in the llms-txt-hub listing,
        reworded to the approval promise the same day (a8446c7).
      - ~~*Then* `AGENT_ACTIONS_ENABLED=true`.~~ **Done 2026-10-31** (`turn-on-agent.sh --actions`),
-       before the demo video; the incremental grant was made live and stored (item 5).
-     - *The first live action:* on the owner's own domain, against a test user, ideally after the
-       first completed live scan (item 1). Check the `action_evidence` row and the Activity
+       before the demo video; the incremental grant was made live and stored (item 5). For the
+       video on 2026-11-02 the grant was revoked and granted again on camera; it is stored.
+     - *The first live action:* on the owner's own domain, against a test user. Check the `action_evidence` row and the Activity
        Actions tab, then undo it. **Not done:** the domain has no test user yet.
 7. ~~Next release: contract migration dropping `tenant.digest_recipient` / `tenant.digest_opted_in_at`.~~
    **Done 2026-10-31:** V27 (`-- contract-migration:`) drops both; d7f2d95 was live and read
@@ -227,7 +235,8 @@ This file is the **current state**. What happened each day, and why, is in
   (mainly matters after a move back to ECS; Lightsail uses static keys).
 - ~~**SES** has never sent a message.~~ **Sent 2026-10-31:** the agent's sample briefing arrived
   at the owner's domain. The contact form has never sent one (it is off).
-- **A completed scan** against real Google (§1 step 1).
+- ~~**A completed scan** against real Google.~~ **Done by 2026-11-02**, partial (§0). A dormant seat
+  with a figure has not been measured live.
 - **A real Google write.** The three writes (`DELETE` and `POST` on `apps/licensing/v1`, `PUT` of
   `suspended` on the Directory API) and the two precondition reads have run only against
   MockWebServer contract tests (§1 item 6). The incremental consent round trip (`/oauth2/grant`)

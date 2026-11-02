@@ -5,6 +5,24 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-02: demo video recorded, Google verification submitted
+
+- **Submitted.** Verification Center now says "Your app's data access is under review"; branding was
+  already verified. Unlisted video on the owner's ViralMint channel: https://www.youtube.com/watch?v=VIDEO_ID_REMOVED.
+  What it shows and what it leaves out against the script: `OAUTH-VERIFICATION.md`, "As recorded and
+  submitted".
+- **No live suspension in the video.** A suspension needs a non-admin seat dormant for at least 30
+  days, and the domain has one user, its admin. The note sent with the submission says so and offers
+  a further recording. No Google write has run. The incremental consent was filmed from Settings
+  after revoking the app's grant at myaccount.google.com; the grant was given again on camera and is
+  stored.
+- **A live scan has finished:** Home shows the scan of 2 November, partial, with one active seat. The
+  docs still said none had; corrected in STATUS, README, GOOGLE-SETUP and CLAUDE.md.
+- **Recording notes.** The extension's tab group breaks if its tab or group is moved to another
+  window, so the capture used the main window, resized, cropped below the tab strip. A terminal
+  overlapping Chrome ended up in the first take and was cut; the opening was filmed again. Narration
+  is edge-tts (Microsoft's service, the script only). The owner has not yet confirmed listening to it.
+
 ## 2026-10-31 (late): post-launch audit of agent step 2
 
 A fresh audit of the day's step 2 work (backend, frontend, docs, SEO surfaces), after actions went live. Rulings 27–32 in `docs/decisions/2026-10-31-agent-step2-rulings.md`.

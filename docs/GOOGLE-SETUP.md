@@ -28,11 +28,14 @@ unrelated project). Done:
 
 **State on 2026-10-31:** the eighth scope, `admin.directory.user` (agent step 2), is on the
 consent screen; the console files it as sensitive, and the justification for all five sensitive
-scopes is saved. The step 7 wizard lacks only the demo video. Approved actions are on in
-production, and the incremental grant of that scope ran live on `workspaceradar.com`.
+scopes is saved. Approved actions are on in production, and the incremental grant of that scope
+ran live on `workspaceradar.com`.
 
-**Still open:** a completed scan and the rest of §4; step 7's demo video and submission (until
-verification the unverified-app warning and the 100-user cap apply); then §3.
+**State on 2026-11-02:** step 7 is **submitted and under review**, with the demo video
+(`OAUTH-VERIFICATION.md`, "As recorded and submitted"). A live scan has finished (partial).
+
+**Still open:** Google's answer (until then the unverified-app warning and the 100-user cap apply);
+the rest of §4; then §3.
 
 ## 1. The Google Cloud project
 

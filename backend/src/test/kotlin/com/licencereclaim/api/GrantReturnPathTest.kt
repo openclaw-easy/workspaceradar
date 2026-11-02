@@ -29,7 +29,7 @@ import java.net.http.HttpResponse
 import java.time.Instant
 import java.util.Base64
 
-/** THROWAWAY review probe on real Tomcat: what the grant's `return` becomes in the Location header. */
+/** On real Tomcat, the one thing MockMvc cannot show: what the grant's `return` becomes in the Location header. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(
     properties = [
@@ -38,7 +38,7 @@ import java.util.Base64
     ],
 )
 @org.springframework.context.annotation.Import(com.licencereclaim.agent.RecordingMailConfig::class)
-class ReviewProbeRedirectTest : PostgresTestBase() {
+class GrantReturnPathTest : PostgresTestBase() {
     @LocalServerPort var port: Int = 0
     @Autowired lateinit var repo: SessionRepository<out Session>
     @Autowired lateinit var tenants: TenantRepository

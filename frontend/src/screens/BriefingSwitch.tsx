@@ -11,7 +11,7 @@ import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
 import type { RoutineDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
-import { nextRunText } from "../lib/agent";
+import { nextRunText, SIGN_IN_AGAIN_HREF, SIGN_IN_AGAIN_LABEL, SIGN_IN_AGAIN_TEXT } from "../lib/agent";
 import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
 import { PaidButton } from "./PaidFeature";
 
@@ -21,6 +21,8 @@ interface SwitchNotice {
   severity: "info" | "warning" | "error";
   /** Settings, when the fix is a renewal date declared there. */
   settings: boolean;
+  /** The way to sign in, when another admin has connected the domain since this session began. */
+  signIn?: boolean;
 }
 
 const UNSAVED: SwitchNotice = { text: "That didn't save. Try again in a minute.", severity: "error", settings: false };
@@ -44,6 +46,8 @@ function routineNotice(reason: string | null | undefined): SwitchNotice | null {
 /** Why switching failed: the 402's paid line, a 409's reason, or the generic line. */
 function switchFailureText(status: number, reason: string | undefined): SwitchNotice {
   if (status === 402) return routineNotice("PAID_FEATURE")!;
+  // The guard refuses every write by a replaced admin, switching off too (ruling 37), so not "to turn this on".
+  if (reason === "SIGN_IN_AGAIN") return { text: SIGN_IN_AGAIN_TEXT, severity: "warning", settings: false, signIn: true };
   return routineNotice(reason) ?? UNSAVED;
 }
 
@@ -51,6 +55,12 @@ function NoticeText({ notice }: { notice: SwitchNotice }) {
   return (
     <>
       {notice.text}
+      {notice.signIn && (
+        <>
+          {" "}
+          <Link href={SIGN_IN_AGAIN_HREF}>{SIGN_IN_AGAIN_LABEL}</Link>
+        </>
+      )}
       {notice.settings && (
         <>
           {" "}

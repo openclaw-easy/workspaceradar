@@ -63,6 +63,8 @@ import {
   routineLabel,
   routineUnavailableText,
   routineWhat,
+  isSignInAgain,
+  SIGN_IN_AGAIN_TEXT,
 } from "../lib/agent";
 import { useGrantNotice } from "../hooks/useGrantNotice";
 import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
@@ -70,6 +72,7 @@ import { PaidButton } from "./PaidFeature";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import { type SaveState, saveStateOf } from "../lib/saveState";
 import { Hint, SaveNotice, SettingsCard } from "./SettingsParts";
+import { SignInAgainLink } from "./SignInAgain";
 
 export interface AgentSettingsProps {
   /** Where a routine switched on will send: the signed-in admin, as `RoutineSwitch` records it. */
@@ -249,7 +252,7 @@ function RoutineRow({
   const { billing, refresh } = useBilling();
   const locked = isLocked(billing);
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<{ text: string; paid: boolean } | null>(null);
+  const [failure, setFailure] = useState<{ text: string; paid: boolean; signIn?: boolean } | null>(null);
   const label = routineLabel(routine.kind);
   const unavailable = !routine.available && routine.unavailableReason !== "PAID_FEATURE";
 
@@ -269,6 +272,8 @@ function RoutineRow({
     if (result.kind === "error" && result.status === 402) {
       void refresh();
       setFailure({ text: `${label} is part of ${PAID_PLAN_NAME}.`, paid: true });
+    } else if (result.kind === "error" && isSignInAgain(result)) {
+      setFailure({ text: SIGN_IN_AGAIN_TEXT, paid: false, signIn: true });
     } else if (result.kind === "unauthenticated") {
       setFailure({ text: "Your session has ended, so nothing was saved. Reload the page to sign in again.", paid: false });
     } else {
@@ -308,7 +313,13 @@ function RoutineRow({
         {locked && !routine.enabled && <PaidButton label="Turn on" variant="outlined" size="small" />}
       </Stack>
       {failure && (
-        <Alert severity={failure.paid ? "info" : "error"} variant="outlined" role="alert" sx={{ mt: 1 }}>
+        <Alert
+          severity={failure.paid ? "info" : failure.signIn ? "warning" : "error"}
+          variant="outlined"
+          role="alert"
+          sx={{ mt: 1 }}
+          action={failure.signIn ? <SignInAgainLink /> : undefined}
+        >
           {failure.text}
         </Alert>
       )}
@@ -491,7 +502,7 @@ async function postPreference(body: PreferenceRequestDto): Promise<FetchResult<P
 function Preferences({ initial }: { initial: PreferenceDto[] }) {
   const [prefs, setPrefs] = useState(initial);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ text: string; undo: PreferenceDto | null } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; undo: PreferenceDto | null; signIn?: boolean } | null>(null);
 
   async function takeBack(p: PreferenceDto) {
     setBusyId(p.id);
@@ -501,7 +512,8 @@ function Preferences({ initial }: { initial: PreferenceDto[] }) {
     if (result.kind === "ok" || result.kind === "notFound") {
       setPrefs((all) => all.filter((x) => x.id !== p.id));
       setNotice({ text: takenBackText(p), undo: p });
-    } else setNotice({ text: UNSAVED, undo: null });
+    } else if (result.kind === "error" && isSignInAgain(result)) setNotice({ text: SIGN_IN_AGAIN_TEXT, undo: null, signIn: true });
+    else setNotice({ text: UNSAVED, undo: null });
   }
 
   async function undo(p: PreferenceDto) {
@@ -509,6 +521,7 @@ function Preferences({ initial }: { initial: PreferenceDto[] }) {
     const result = await postPreference({ kind: p.kind, value: p.value, reason: p.reason });
     if (result.kind === "ok") setPrefs((all) => [...all, result.value]);
     else if (result.kind === "error" && result.reason === "ALREADY_SET") return;
+    else if (result.kind === "error" && isSignInAgain(result)) setNotice({ text: SIGN_IN_AGAIN_TEXT, undo: null, signIn: true });
     else setNotice({ text: "The rule couldn't be put back. Add it again below.", undo: null });
   }
 
@@ -589,6 +602,8 @@ function Preferences({ initial }: { initial: PreferenceDto[] }) {
             <Button color="inherit" size="small" onClick={() => void undo(notice.undo!)}>
               Undo
             </Button>
+          ) : notice?.signIn ? (
+            <SignInAgainLink />
           ) : undefined
         }
       />

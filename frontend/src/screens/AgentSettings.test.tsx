@@ -112,10 +112,10 @@ describe("AgentSettings", () => {
   });
 
   describe("coming back from Google's permission screen", () => {
-    it("says the permission was granted, and that waiting approvals are running", async () => {
+    it("says the permission was granted, and claims nothing about approvals it hasn't read", async () => {
       serve();
       renderSettings({ path: "/settings?granted=1" });
-      expect(await screen.findByText("Permission granted. Waiting approvals are running now.")).toBeVisible();
+      expect(await screen.findByText("Permission granted.")).toBeVisible();
       expect(screen.getAllByText(/Permission granted/)).toHaveLength(1);
     });
 
@@ -227,7 +227,8 @@ describe("AgentSettings", () => {
       serve({}, { "PUT /api/v1/agent/routines/CHANGES": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }) });
       renderSettings();
       await userEvent.click(await screen.findByRole("switch", { name: "Change emails" }));
-      expect(await screen.findByText("Sign in again to turn this on: we need to know where to send it.")).toBeVisible();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
     });
 
     it("switching one off says it is off", async () => {
@@ -336,6 +337,14 @@ describe("AgentSettings", () => {
       serve();
       renderSettings();
       expect(await screen.findByText(/Nothing yet\./)).toBeVisible();
+    });
+
+    it("a rule that can't be taken back because another admin connected says so, with the link", async () => {
+      serve({ prefs: [pref()] }, { "DELETE /api/v1/agent/preferences/pref-1": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }) });
+      renderSettings();
+      await userEvent.click(await screen.findByRole("button", { name: "Stop following: Never propose for this seat, board@example.com" }));
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
     });
 
     it("takes a rule back, and Undo puts it back as it was", async () => {

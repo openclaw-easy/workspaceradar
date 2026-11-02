@@ -912,7 +912,9 @@ describe("AgentPanel", () => {
         return new Response(null, { status: 404 });
       });
       renderPanel({ openProposalId: "s" });
-      expect(await screen.findByText(/I make at most 50 changes a day/)).toBeVisible();
+      // Its two reads land in either order, and the card moves when the second does: wait for the one it ends on.
+      expect(await screen.findByText("The proposal you opened:")).toBeVisible();
+      expect(screen.getByText(/I make at most 50 changes a day/)).toBeVisible();
       expect(screen.getAllByRole("article")).toHaveLength(1);
     });
   });
@@ -1094,7 +1096,8 @@ describe("AgentPanel", () => {
       serve(homeDto(), () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
       renderPanel();
       await userEvent.click(await screen.findByRole("switch", { name: "Weekly briefing" }));
-      expect(await screen.findByText("Sign in again to turn this on: we need to know where to send it.")).toBeVisible();
+      expect(await screen.findByText("Another admin has connected this domain since you signed in. Sign in again to go on.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
     });
 
     it.each([
@@ -1123,7 +1126,6 @@ describe("AgentPanel", () => {
     });
 
     it.each([
-      ["SIGN_IN_AGAIN", "Sign in again to turn this on: we need to know where to send it.", false],
       ["NO_RENEWAL_DATE", "Add your renewal date in Settings to get the countdown.", true],
       ["RENEWAL_DATE_PASSED", "Your renewal date has passed. Update it in Settings.", true],
       ["PAID_FEATURE", "The weekly briefing is part of WorkspaceRadar Paid.", false],

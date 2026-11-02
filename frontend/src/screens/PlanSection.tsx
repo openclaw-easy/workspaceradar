@@ -12,8 +12,10 @@
  *
  * The subscription button says "Manage subscription": Settings allows exactly one removal-worded
  * control (Settings.test.tsx), and cancelling happens on Stripe's page, not here. A free domain
- * still gets it whenever a subscription exists (`status` set): an unpaid or incomplete one is fixed
- * there, and the checkout refuses to sell a second (409 SUBSCRIPTION_NEEDS_ATTENTION).
+ * still gets it whenever a subscription exists (`status` set): an unpaid or paused one is fixed
+ * there, and the checkout refuses to sell a second (409 SUBSCRIPTION_NEEDS_ATTENTION). An incomplete
+ * one is not: Stripe lets it change only its metadata and default source. After a declined card,
+ * Upgrade goes back to the Checkout it came from.
  */
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
@@ -62,11 +64,15 @@ const REFUSAL_COPY: Record<string, string> = {
     "This domain already has a subscription waiting on a payment. Update the card under Manage subscription rather than buying a second plan.",
 };
 
+/** The same refusal, while an earlier payment attempt is still open at Stripe: nothing to fix, only to wait. */
+const STILL_OPEN_COPY =
+  "An earlier payment attempt is still open at Stripe, so a new one can't start yet. It clears within a day; try again then.";
+
 /** Stripe statuses of a subscription that has finally ended. */
 const ENDED = new Set(["canceled", "incomplete_expired"]);
 
-/** Stripe statuses of a subscription that exists but is not paid, so its card needs fixing. */
-const NEEDS_PAYMENT = new Set(["unpaid", "incomplete", "paused"]);
+/** Stripe statuses of a subscription that exists but is not paid, so its card needs fixing in the portal. */
+const NEEDS_PAYMENT = new Set(["unpaid", "paused"]);
 
 export default function PlanSection({
   navigate = (url) => window.location.assign(url),
@@ -128,11 +134,12 @@ export default function PlanSection({
       return;
     }
     setBusy(false);
-    const refused = result.kind === "error" && result.status === 409 ? REFUSAL_COPY[result.reason ?? ""] : undefined;
+    const reason = result.kind === "error" && result.status === 409 ? (result.reason ?? "") : "";
+    const refused = REFUSAL_COPY[reason];
     if (refused) {
       // The server knows more than this page did: show the plan as it is now, and why.
-      await refresh();
-      setError(refused);
+      const fresh = await refresh();
+      setError(reason === "SUBSCRIPTION_NEEDS_ATTENTION" && fresh?.status === "incomplete" ? STILL_OPEN_COPY : refused);
       return;
     }
     setError(failure);
@@ -228,6 +235,11 @@ function FreePlan({
           subscription.
         </Alert>
       )}
+      {billing.status === "incomplete" && (
+        <Alert severity="warning" variant="outlined">
+          The last payment didn&apos;t go through, so the paid plan isn&apos;t active. Choose Upgrade to try again.
+        </Alert>
+      )}
       {billing.status !== null && (
         <Box>
           <Button variant="outlined" onClick={onManage} disabled={busy}>
@@ -248,7 +260,8 @@ function FreePlan({
       ) : (
         <>
           <Typography component="p">
-            {PAID_PLAN_NAME} adds scans any time, weekly rescans with the change email, history, AI seats and exports.{" "}
+            {PAID_PLAN_NAME} adds scans any time, weekly rescans with the weekly briefing, approved actions, history, AI seats
+            and exports.{" "}
             {tierReason(licensedUsers, tier)}.
           </Typography>
           <RadioGroup
@@ -285,13 +298,29 @@ function PaidPlan({ billing, busy, onManage }: { billing: BillingDto; busy: bool
   const tier = billing.subscribedTier;
   const end = billing.currentPeriodEnd ? formatLongDate(billing.currentPeriodEnd.slice(0, 10)) : null;
   const ending = billing.cancelAtPeriodEnd || billing.status === "canceled";
+  const per = billing.interval === "YEAR" ? "a year" : "a month";
+  const { nextPrice } = billing;
+  // While overdue, Stripe may still collect the open invoice, whatever the plan is set to do after it.
+  const endingText = billing.status === "past_due" ? `Ends on ${end}.` : `Ends on ${end}; no further charge.`;
   return (
     <Stack spacing={1.5} sx={{ maxWidth: 560 }}>
       <Typography component="p">
         {PAID_PLAN_NAME}
-        {tier ? `, ${TIER_NAME[tier]}` : ""}, {billing.interval === "YEAR" ? "billed yearly" : "billed monthly"}.
+        {tier ? `, ${TIER_NAME[tier]}` : ""},{" "}
+        {billing.subscribedAmount
+          ? `${amountText(billing.subscribedAmount)} ${per}`
+          : billing.interval === "YEAR"
+            ? "billed yearly"
+            : "billed monthly"}
+        .
       </Typography>
-      {end && <Typography component="p">{ending ? `Ends on ${end}; no further charge.` : `Renews on ${end}.`}</Typography>}
+      {end && <Typography component="p">{ending ? endingText : `Renews on ${end}.`}</Typography>}
+      {nextPrice && (
+        <Typography component="p">
+          From {formatLongDate(nextPrice.from.slice(0, 10))}: {amountText(nextPrice.amount)} {per}
+          {nextPrice.licensedUsers === null ? "" : `, ${nextPrice.licensedUsers} licensed ${nextPrice.licensedUsers === 1 ? "user" : "users"}`}.
+        </Typography>
+      )}
       {billing.status === "past_due" && (
         <Alert severity="warning" variant="outlined">
           The last payment didn&apos;t go through. Stripe is retrying it; the card can be updated under Manage

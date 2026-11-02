@@ -38,6 +38,124 @@ class DisconnectBillingTest : BillingTestBase() {
         assertThat(kept.status).isEqualTo("active")
     }
 
+    /** Set to end with its period, it would stay live and Stripe could still collect the open invoice. */
+    @Test
+    fun `disconnecting while a payment is overdue cancels now, so a retry can't charge after the promise`() {
+        val (tenant, _) = tenantWithScan("overdue", licensedUsers = 3)
+        val pastDue = subscribe(tenant.googleCustomerId, status = "past_due")
+
+        disconnect(tenant.id)
+
+        assertThat(stripe.cancelledNow).containsExactly(pastDue.id)
+        assertThat(stripe.cancelled).isEmpty()
+        assertThat(accounts.find(tenant.googleCustomerId)!!.status).isEqualTo("canceled")
+    }
+
+    @Test
+    fun `an overdue subscription already set to end is still cancelled now`() {
+        val (tenant, _) = tenantWithScan("overdueending", licensedUsers = 3)
+        val pastDue = subscribe(tenant.googleCustomerId, status = "past_due", cancelAtPeriodEnd = true)
+
+        disconnect(tenant.id)
+
+        assertThat(stripe.cancelledNow).containsExactly(pastDue.id)
+    }
+
+    @Test
+    fun `an unpaid subscription is cancelled now too`() {
+        val (tenant, _) = tenantWithScan("unpaidgone", licensedUsers = 3)
+        val unpaid = subscribe(tenant.googleCustomerId, status = "unpaid")
+
+        disconnect(tenant.id)
+
+        assertThat(stripe.cancelledNow).containsExactly(unpaid.id)
+    }
+
+    /** Stripe keeps the unpaid period's end on the cancelled subscription; nobody paid for that time. */
+    @Test
+    fun `coming back after an overdue subscription was cancelled finds the domain free, not paid to the unpaid period's end`() {
+        val (tenant, _) = tenantWithScan("overdueback", licensedUsers = 3)
+        val pastDue = subscribe(tenant.googleCustomerId, status = "past_due")
+        disconnect(tenant.id)
+        assertThat(stripe.subscriptions.getValue(pastDue.id).currentPeriodEnd).isAfter(Instant.now())
+
+        val again = tenants.create(tenant.googleCustomerId, "overdueback.test")
+
+        assertThat(billing.isPaid(again)).isFalse()
+    }
+
+    @Test
+    fun `an overdue subscription the stored row still calls active is treated as overdue`() {
+        val (tenant, _) = tenantWithScan("overduestale", licensedUsers = 3)
+        val sub = subscribe(tenant.googleCustomerId, status = "active")
+        stripe.setSubscription(sub.copy(status = "past_due")) // the event never arrived
+
+        disconnect(tenant.id)
+        val again = tenants.create(tenant.googleCustomerId, "overduestale.test")
+
+        assertThat(stripe.cancelledNow).containsExactly(sub.id)
+        assertThat(billing.isPaid(again)).isFalse()
+    }
+
+    /** Stripe: an incomplete subscription "can only have metadata and default_source updated". */
+    @Test
+    fun `an incomplete subscription is not updated at all, and doesn't stop an older active one being ended`() {
+        val (tenant, _) = tenantWithScan("incompleteleft", licensedUsers = 3)
+        val active = subscribe(tenant.googleCustomerId)
+        val incomplete = stripe.putSubscription("cus_C-incompleteleft", tenant.googleCustomerId, status = "incomplete")
+
+        disconnect(tenant.id)
+
+        assertThat(stripe.cancelled).containsExactly(active.id)
+        assertThat(stripe.cancelledNow).isEmpty()
+        assertThat(stripe.cancelled).doesNotContain(incomplete.id)
+    }
+
+    @Test
+    fun `one subscription Stripe refuses to change doesn't stop the others, and the sweep retries it`() {
+        val (tenant, _) = tenantWithScan("onerefused", licensedUsers = 3)
+        val other = subscribe(tenant.googleCustomerId)
+        val refused = stripe.putSubscription("cus_C-onerefused", tenant.googleCustomerId) // the newest, so asked about first
+        stripe.refusesCancel += refused.id
+
+        disconnect(tenant.id)
+        assertThat(stripe.cancelled).containsExactly(other.id)
+
+        stripe.refusesCancel.clear()
+        assertThat(billing.cancelOrphans()).isEqualTo(1)
+        assertThat(stripe.cancelled).containsExactlyInAnyOrder(other.id, refused.id)
+    }
+
+    @Test
+    fun `a checkout tab left open can't be paid after the disconnect`() {
+        val (tenant, _) = tenantWithScan("opentab", licensedUsers = 3)
+        accounts.createIfAbsent(tenant.googleCustomerId, "cus_opentab", Instant.now().minusSeconds(60))
+        stripe.sessions["cs_test_tab"] = StripeCheckoutSession(
+            "cs_test_tab", "https://checkout.stripe.test/cs_test_tab", tenant.googleCustomerId, "cus_opentab", null, "wr_small_month",
+        )
+
+        disconnect(tenant.id)
+
+        assertThat(stripe.expiredSessions).containsExactly("cs_test_tab")
+    }
+
+    @Test
+    fun `a checkout tab Stripe couldn't expire at the disconnect is expired by the sweep`() {
+        val (tenant, _) = tenantWithScan("opentabdown", licensedUsers = 3)
+        accounts.createIfAbsent(tenant.googleCustomerId, "cus_opentabdown", Instant.now().minusSeconds(60))
+        stripe.sessions["cs_test_tabdown"] = StripeCheckoutSession(
+            "cs_test_tabdown", "https://checkout.stripe.test/cs_test_tabdown", tenant.googleCustomerId, "cus_opentabdown", null, "wr_small_month",
+        )
+        stripe.failing = true
+        disconnect(tenant.id)
+        stripe.failing = false
+        assertThat(stripe.expiredSessions).isEmpty()
+
+        billing.cancelOrphans()
+
+        assertThat(stripe.expiredSessions).containsExactly("cs_test_tabdown")
+    }
+
     @Test
     fun `reconnecting before the period ends finds the plan still paid`() {
         val (tenant, _) = tenantWithScan("comeback", licensedUsers = 3)

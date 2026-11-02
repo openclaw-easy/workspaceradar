@@ -170,6 +170,85 @@ class BillingCheckoutApiTest : BillingTestBase() {
     }
 
     @Test
+    fun `a declined card goes back to the same open session, so the admin can pay and no second subscription starts`() {
+        val (tenant, _) = tenantWithScan("declined", licensedUsers = 3)
+        val first = objectMapper.readTree(checkout(tenant.id, "MONTH").andExpect { status { isOk() } }.andReturn().response.contentAsString)["url"].asText()
+        val incomplete = stripe.declineCheckout(stripe.sessions.values.single().id)
+
+        val again = objectMapper.readTree(checkout(tenant.id, "MONTH").andExpect { status { isOk() } }.andReturn().response.contentAsString)["url"].asText()
+
+        assertThat(again).isEqualTo(first)
+        assertThat(stripe.checkoutRequests).hasSize(1)
+        assertThat(stripe.expiredSessions).isEmpty()
+        assertThat(accounts.find(tenant.googleCustomerId)!!.stripeSubscriptionId).isEqualTo(incomplete.id)
+        assertThat(billing.isPaid(tenants.find(tenant.id)!!)).isFalse()
+    }
+
+    @Test
+    fun `after a declined card, choosing yearly expires the session, which ends its incomplete subscription, before selling yearly`() {
+        val (tenant, _) = tenantWithScan("declinedyearly", licensedUsers = 3)
+        checkout(tenant.id, "MONTH").andExpect { status { isOk() } }
+        val session = stripe.sessions.values.single()
+        val incomplete = stripe.declineCheckout(session.id)
+
+        checkout(tenant.id, "YEAR").andExpect { status { isOk() } }
+
+        assertThat(stripe.expiredSessions).containsExactly(session.id)
+        assertThat(stripe.checkoutRequests.map { it.priceId }).containsExactly("price_small_month", "price_small_year")
+        assertThat(stripe.liveSubscriptions(session.customerId!!).map { it.id }).doesNotContain(incomplete.id)
+    }
+
+    @Test
+    fun `if the incomplete subscription outlives its expired session, nothing more is sold until it has gone`() {
+        val (tenant, _) = tenantWithScan("slowexpiry", licensedUsers = 3)
+        checkout(tenant.id, "MONTH").andExpect { status { isOk() } }
+        stripe.declineCheckout(stripe.sessions.values.single().id)
+        stripe.expiryLeavesSubscription = true
+
+        checkout(tenant.id, "YEAR").andExpect {
+            status { isConflict() }
+            jsonPath("$.reason") { value(BillingReasons.SUBSCRIPTION_NEEDS_ATTENTION) }
+        }
+
+        assertThat(stripe.checkoutRequests).hasSize(1)
+    }
+
+    /**
+     * Stripe keeps the item's current_period_end on a cancelled subscription (its example answer to
+     * DELETE shows one in the future). Nobody paid for that period, so it must not read as paid.
+     */
+    @Test
+    fun `the incomplete subscription an expired session ended never makes the domain paid, however often Stripe tells us`() {
+        val (tenant, _) = tenantWithScan("nofreemonth", licensedUsers = 3)
+        checkout(tenant.id, "MONTH").andExpect { status { isOk() } }
+        val session = stripe.sessions.values.single()
+        val incomplete = stripe.declineCheckout(session.id)
+        checkout(tenant.id, "MONTH").andExpect { status { isOk() } } // stores the incomplete subscription
+        stripe.expireCheckoutSession(session.id)
+        assertThat(stripe.subscriptions.getValue(incomplete.id).currentPeriodEnd).isAfter(Instant.now())
+
+        billing.syncSubscription(incomplete.id, tenant.googleCustomerId)
+        billing.syncSubscription(incomplete.id, tenant.googleCustomerId)
+
+        assertThat(accounts.find(tenant.googleCustomerId)!!.status).isEqualTo("canceled")
+        assertThat(billing.isPaid(tenants.find(tenant.id)!!)).isFalse()
+    }
+
+    @Test
+    fun `an unpaid subscription needs the portal even with a checkout session open`() {
+        val (tenant, _) = tenantWithScan("unpaidopen", licensedUsers = 3)
+        subscribe(tenant.googleCustomerId, status = "unpaid")
+        stripe.sessions["cs_test_open"] = StripeCheckoutSession(
+            "cs_test_open", "https://checkout.stripe.test/cs_test_open", tenant.googleCustomerId, "cus_C-unpaidopen", null, "wr_small_month",
+        )
+
+        checkout(tenant.id, "MONTH").andExpect { jsonPath("$.reason") { value(BillingReasons.SUBSCRIPTION_NEEDS_ATTENTION) } }
+
+        assertThat(stripe.expiredSessions).isEmpty()
+        assertThat(stripe.checkoutRequests).isEmpty()
+    }
+
+    @Test
     fun `a past-due payer is still paid, so already paid`() {
         val (tenant, _) = tenantWithScan("pastdue", licensedUsers = 3)
         subscribe(tenant.googleCustomerId, status = "past_due")

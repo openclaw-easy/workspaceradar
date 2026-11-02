@@ -11,6 +11,8 @@ export function billingDto(overrides: Partial<BillingDto> = {}): BillingDto {
     tier: "SMALL",
     licensedUsers: 18,
     subscribedTier: null,
+    subscribedAmount: null,
+    nextPrice: null,
     status: null,
     interval: null,
     currentPeriodEnd: null,

@@ -1,5 +1,6 @@
 package com.licencereclaim.billing
 
+import com.stripe.exception.StripeException
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.Clock
@@ -13,10 +14,14 @@ import java.time.Instant
  * When billing is needed, they are resolved at startup. A configuration Stripe *answered* and that
  * is wrong (a key missing, another currency or interval, an amount that isn't the published one,
  * VAT not included) fails startup, naming the key, as ContactProperties.requireComplete does for the
- * contact form. A call that never answered (network, timeout, a 5xx) is not a configuration fault:
- * it is logged, the app starts, and the prices are resolved on first use, asking Stripe again at
- * most once per [RETRY_AFTER] so a Stripe outage can't slow every page. The two are told apart by
- * whether the call returned, never by Stripe's exception classes.
+ * contact form. A call that failed does not stop the app, whatever the reason: it is logged, the app
+ * starts, and the prices are resolved on first use, asking Stripe again at most once per
+ * [RETRY_AFTER] so a Stripe outage can't slow every page. The two are told apart by whether the call
+ * returned, never by Stripe's exception classes.
+ *
+ * That includes a key Stripe refuses (401, 403): the rest of the app keeps serving and paying
+ * domains keep their plan, but nobody can check out until it is fixed, so anything Stripe answered
+ * with a status is logged at ERROR with that status. Only no answer at all is a warning.
  */
 @Component
 class PriceCatalog(props: BillingProperties, private val gateway: StripeGateway) {
@@ -48,7 +53,12 @@ class PriceCatalog(props: BillingProperties, private val gateway: StripeGateway)
         val fetched = try {
             gateway.prices(LookupKeys.ALL)
         } catch (e: Exception) {
-            log.warn("could not reach Stripe for the billing prices; retrying on first use: {}", e.javaClass.name)
+            val status = (e as? StripeException)?.statusCode
+            if (status != null) {
+                log.error("Stripe answered {} ({}) to the request for the billing prices; nobody can check out until this is fixed", status, e.javaClass.simpleName)
+            } else {
+                log.warn("could not reach Stripe for the billing prices; retrying on first use: {}", e.javaClass.name)
+            }
             return null
         }
         return verified(fetched).also { byKey = it }

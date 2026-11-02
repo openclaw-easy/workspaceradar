@@ -37,6 +37,38 @@ class BillingAccountRepositoryTest : PostgresTestBase() {
     }
 
     @Test
+    fun `the period's price survives a price switch, and moves on when the period does`() {
+        val end = Instant.parse("2026-11-09T00:00:00Z")
+        accounts.storeSubscription("C01", sub(key = "wr_small_month"), t0)
+        assertThat(accounts.find("C01")!!.periodPriceLookupKey).isEqualTo("wr_small_month")
+
+        accounts.storeSubscription("C01", sub(key = "wr_business_month"), t0.plusSeconds(10))
+        assertThat(accounts.find("C01")!!.priceLookupKey).isEqualTo("wr_business_month")
+        assertThat(accounts.find("C01")!!.periodPriceLookupKey).isEqualTo("wr_small_month")
+
+        accounts.storeSubscription("C01", sub(key = "wr_business_month").copy(currentPeriodEnd = end.plus(Duration.ofDays(30))), t0.plusSeconds(20))
+        assertThat(accounts.find("C01")!!.periodPriceLookupKey).isEqualTo("wr_business_month")
+    }
+
+    @Test
+    fun `a new subscription starts its own period's price`() {
+        accounts.storeSubscription("C01", sub(id = "sub_1", key = "wr_small_month"), t0)
+        accounts.storeSubscription("C01", sub(id = "sub_2", key = "wr_business_year"), t0.plusSeconds(10))
+        assertThat(accounts.find("C01")!!.periodPriceLookupKey).isEqualTo("wr_business_year")
+    }
+
+    /** A row from before V30 has no period price: the price it held until now is what the period was billed at. */
+    @Test
+    fun `a row stored before the column existed takes its old price as the period's`() {
+        accounts.storeSubscription("C01", sub(key = "wr_small_month"), t0)
+        jdbc.sql("update billing_account set period_price_lookup_key = null where google_customer_id = 'C01'").update()
+
+        accounts.storeSubscription("C01", sub(key = "wr_business_month"), t0.plusSeconds(10))
+
+        assertThat(accounts.find("C01")!!.periodPriceLookupKey).isEqualTo("wr_small_month")
+    }
+
+    @Test
     fun `a subscription is stored, and an older fetch never overwrites a newer one`() {
         assertThat(accounts.storeSubscription("C01", sub(status = "active"), t0.plusSeconds(10))).isTrue()
         assertThat(accounts.storeSubscription("C01", sub(status = "incomplete"), t0.plusSeconds(5))).isFalse()

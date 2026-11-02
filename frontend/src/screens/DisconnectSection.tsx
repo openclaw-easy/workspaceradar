@@ -58,7 +58,9 @@ export interface DisconnectSectionProps {
 
 function DisconnectSection({ primaryDomain, onDisconnected }: DisconnectSectionProps) {
   const { billing } = useBilling();
-  // Billing spec §4.7: disconnecting sets a running subscription to end with the period paid.
+  // Billing spec §4.7: disconnecting sets a running subscription to end with the period paid, and
+  // cancels an overdue one at once, since that period was never paid.
+  const overdue = billing?.status === "past_due";
   const paidPlanEnd =
     billing?.enabled && billing.paid && !billing.complimentary && billing.currentPeriodEnd
       ? formatLongDate(billing.currentPeriodEnd.slice(0, 10))
@@ -139,7 +141,7 @@ function DisconnectSection({ primaryDomain, onDisconnected }: DisconnectSectionP
             </Typography>
             {paidPlanEnd && (
               <Typography component="p" variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                Your paid plan ends on {paidPlanEnd}; you won&apos;t be charged again.
+                {overdue ? "Your paid plan ends now" : `Your paid plan ends on ${paidPlanEnd}`}; you won&apos;t be charged again.
               </Typography>
             )}
             <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2 }}>

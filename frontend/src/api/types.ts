@@ -734,6 +734,13 @@ export interface BillingPriceDto {
   amount: Money;
 }
 
+export interface NextPriceDto {
+  from: string;
+  amount: Money;
+  /** The latest scan's count, only when it explains this price. */
+  licensedUsers: number | null;
+}
+
 /** `GET /api/v1/billing`. Every subscription field is the Stripe object as last fetched. */
 export interface BillingDto {
   /** Billing applies to this domain now; false while it is dark. */
@@ -743,8 +750,12 @@ export interface BillingDto {
   /** The tier the latest finished scan implies; null before one exists. */
   tier: BillingTier | null;
   licensedUsers: number | null;
-  /** The tier the subscription bills now. */
+  /** The tier the current period was billed at. */
   subscribedTier: BillingTier | null;
+  /** What the current period was billed at, per interval. */
+  subscribedAmount: Money | null;
+  /** A price switched for the next period (a size change); null when renewal keeps the price. */
+  nextPrice: NextPriceDto | null;
   /** Stripe's subscription status, verbatim. */
   status: string | null;
   interval: BillingInterval | null;

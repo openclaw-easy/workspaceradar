@@ -8,7 +8,8 @@
 #   BILLING_CHARGES_FROM=YYYY-MM-DD   the day charges may start (at least 30 days after the new terms)
 #   BILLING_ENABLED=true|false
 # No secret is printed or written to a local file: the lines travel over SSH stdin only, as in
-# sync-analytics.sh. Change a secret in Secrets Manager first (put-secret.sh), then run this.
+# sync-analytics.sh. Change a secret in Secrets Manager first (put-secret.sh), then run this. It does
+# not finish until the app has come back and answered, and exits non-zero if it doesn't.
 #
 #   LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/sync-billing.sh
 #   BILLING_CHARGES_FROM=2026-11-15 LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/sync-billing.sh
@@ -17,6 +18,7 @@ set -euo pipefail
 : "${LIGHTSAIL_HOST:?set LIGHTSAIL_HOST}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/workspaceradar-lightsail}"
 SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST")
+SITE="${SITE:-https://workspaceradar.com}"
 
 extra=""
 if [[ -n "${BILLING_CHARGES_FROM:-}" ]]; then
@@ -69,3 +71,21 @@ printf "%s\n" "$new" >> .env.tmp
 mv .env.tmp .env
 docker compose up -d app >/dev/null 2>&1
 echo "billing settings updated in .env; app restarting"'
+
+# A bad setting stops the app starting, so the restart is not done until the app answers. A webhook
+# POST with a bad signature reaches the app and changes nothing. 400: the webhook is configured and
+# refused the signature. 404: the app is up with no webhook secret, which is only right if this run
+# had no keys to send and the instance holds none. Anything else is the app not there yet.
+expect_webhook=""
+[[ "$lines" == *STRIPE_WEBHOOK_SECRET=* ]] && expect_webhook=1
+echo "Waiting for the app to come back..."
+for _ in $(seq 1 40); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST "$SITE/stripe/webhook" -H 'Stripe-Signature: t=1,v1=0' -d '{}' || true)"
+  if [[ "$code" == 400 || ( "$code" == 404 && -z "$expect_webhook" ) ]]; then
+    echo "The app is back and answering (webhook: $code)."
+    exit 0
+  fi
+  sleep 5
+done
+echo "The app did not answer as expected (last status: ${code:-none}). Check it: ssh in and run 'docker compose logs app' in /opt/workspaceradar." >&2
+exit 1

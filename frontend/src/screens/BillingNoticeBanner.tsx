@@ -55,7 +55,7 @@ export default function BillingNoticeBanner() {
       }
     >
       From {formatLongDate(chargesFrom)}, {PRODUCT_NAME} has a paid plan, {LIST_PRICES_SENTENCE}, for scans any time,
-      weekly rescans, history, AI seats and exports. Finding your savings number stays free: one full scan every 30
+      weekly rescans with the weekly briefing, approved actions, history, AI seats and exports. Finding your savings number stays free: one full scan every 30
       days. <Link href="/terms">Read the updated terms</Link>.
     </Alert>
   );

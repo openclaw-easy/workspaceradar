@@ -4,8 +4,9 @@
 # written to a file. Run by a person: `read` needs a terminal.
 #
 # The key is checked against Stripe before anything is stored. With a Stripe key on the instance the
-# app resolves the four prices at startup and refuses to start on a wrong answer, so a bad key must
-# never reach it. Charges stay off: only the domains in BILLING_PREVIEW_CUSTOMER_IDS can buy until
+# app resolves the four prices at startup. Wrong prices stop it starting. A key Stripe refuses doesn't:
+# it logs an ERROR and starts, and then nobody can check out, which is why a bad key must never reach
+# it. Charges stay off: only the domains in BILLING_PREVIEW_CUSTOMER_IDS can buy until
 # BILLING_ENABLED=true (on or after BILLING_CHARGES_FROM).
 #
 #   ./infra/lightsail/set-stripe-live.sh
@@ -13,7 +14,6 @@ set -euo pipefail
 
 export LIGHTSAIL_HOST="${LIGHTSAIL_HOST:-203.0.113.10}"
 PREVIEW_CUSTOMER_IDS="${PREVIEW_CUSTOMER_IDS:-C0example}" # the owner's own domain
-SITE="https://workspaceradar.com"
 here="$(cd "$(dirname "$0")" && pwd)"
 
 # Terminals can add spaces, line breaks or bracketed-paste markers around a paste: remove them.
@@ -72,17 +72,6 @@ printf '%s' "$hook" | "$here/put-secret.sh" STRIPE_WEBHOOK_SECRET
 printf '%s' "$PREVIEW_CUSTOMER_IDS" | "$here/put-secret.sh" BILLING_PREVIEW_CUSTOMER_IDS
 unset key hook
 
+# Exits non-zero unless the app came back and the webhook answers.
 "$here/sync-billing.sh"
-
-echo "Waiting for the app to come back..."
-for _ in $(seq 1 40); do
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST "$SITE/stripe/webhook" -H 'Stripe-Signature: t=1,v1=0' -d '{}' || true)"
-  # 400: the webhook is configured and refused the bad signature. 404 would mean it is not configured.
-  if [[ "$code" == 400 ]]; then
-    echo "Done: the site is up and the live webhook answers. Charges are still off for everyone but the preview domain."
-    exit 0
-  fi
-  sleep 5
-done
-echo "The webhook did not answer as expected (last status: ${code:-none}). Check the app: ssh in and run 'docker compose logs app' in /opt/workspaceradar." >&2
-exit 1
+echo "Done: the site is up and the live webhook answers. Charges are still off for everyone but the preview domain."

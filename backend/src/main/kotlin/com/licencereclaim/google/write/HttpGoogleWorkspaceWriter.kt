@@ -1,5 +1,6 @@
 package com.licencereclaim.google.write
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.agent.Transport
 import com.licencereclaim.google.GoogleRetry
@@ -38,14 +39,15 @@ class HttpGoogleWorkspaceWriter(
     private val maxRetryAfterMs: Long = MAX_RETRY_AFTER_MS,
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) : GoogleWorkspaceWriter {
-    private val json = ObjectMapper()
+    // Trailing tokens fail: Jackson would otherwise read `404 Not Found` as the number 404 and pass it on as JSON, which jsonb refuses.
+    private val json = ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
     private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceWriter::class.java)
 
     override fun getLicenceAssignment(productId: String, skuId: String, userEmail: String): GoogleCall =
         perform("licensing.licenseAssignments.get", "GET", licenceUrl(productId, skuId, userEmail), licenceParams(productId, skuId, userEmail), null)
 
     override fun getUser(userId: String): GoogleCall =
-        perform("directory.users.get", "GET", "$adminBaseUrl$USERS${enc(userId)}?projection=basic&fields=${enc("id,primaryEmail,suspended")}", mapOf("userId" to userId), null)
+        perform("directory.users.get", "GET", "$adminBaseUrl$USERS${enc(userId)}?projection=basic&fields=${enc(USER_READ_FIELDS)}", mapOf("userId" to userId), null)
 
     override fun releaseLicence(productId: String, skuId: String, userEmail: String): GoogleCall =
         perform("licensing.licenseAssignments.delete", "DELETE", licenceUrl(productId, skuId, userEmail), licenceParams(productId, skuId, userEmail), null)
@@ -55,7 +57,7 @@ class HttpGoogleWorkspaceWriter(
             licenceParams(productId, skuId, userEmail), json.writeValueAsString(mapOf("userId" to userEmail)))
 
     override fun setSuspended(userId: String, suspended: Boolean): GoogleCall =
-        perform("directory.users.update", "PUT", "$adminBaseUrl$USERS${enc(userId)}", mapOf("userId" to userId, "suspended" to suspended), json.writeValueAsString(mapOf("suspended" to suspended)))
+        perform("directory.users.update", "PUT", "$adminBaseUrl$USERS${enc(userId)}?projection=basic&fields=${enc(USER_WRITE_FIELDS)}", mapOf("userId" to userId, "suspended" to suspended), json.writeValueAsString(mapOf("suspended" to suspended)))
 
     private fun licenceUrl(productId: String, skuId: String, userEmail: String) = "$licensingBaseUrl$PRODUCT${enc(productId)}$SKU${enc(skuId)}$USER${enc(userEmail)}"
     private fun licenceParams(productId: String, skuId: String, userEmail: String) = mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail)
@@ -143,6 +145,10 @@ class HttpGoogleWorkspaceWriter(
         const val DEFAULT_MAX_ATTEMPTS = 3
         /** The longest `Retry-After` this writer waits; see [com.licencereclaim.agent.ActionRules.CLAIM_TIMEOUT]. */
         const val MAX_RETRY_AFTER_MS = 30_000L
+        /** What the reads before a write need, and all that is stored of them: who the user is, whether they are suspended, whether they hold an admin role. */
+        private const val USER_READ_FIELDS = "id,primaryEmail,suspended,isAdmin,isDelegatedAdmin"
+        /** All Google's answer to the PUT keeps, verbatim, for 365 days: never the full profile (DPA Annex 1). */
+        private const val USER_WRITE_FIELDS = "id,primaryEmail,suspended"
         // The only path segments in this package (ArchitectureTest reads them as the allow-list).
         private const val PRODUCT = "/apps/licensing/v1/product/"
         private const val SKU = "/sku/"

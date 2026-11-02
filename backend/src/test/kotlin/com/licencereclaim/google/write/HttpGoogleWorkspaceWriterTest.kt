@@ -64,11 +64,12 @@ class HttpGoogleWorkspaceWriterTest {
         assertThat(insert.endpoint).isEqualTo("licensing.licenseAssignments.insert")
         assertThat(insert.responseJson).isEqualTo("""{"userId":"a@x.test","skuId":"1010020027"}""")
 
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"g1","suspended":true}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"g1","primaryEmail":"a@x.test","suspended":true}"""))
         val put = writer().setSuspended("g1", true)
         val req2 = server.takeRequest()
         assertThat(req2.method).isEqualTo("PUT")
-        assertThat(req2.path).isEqualTo("/admin/directory/v1/users/g1")
+        // The mask is what keeps the rest of the profile out of the evidence row (DPA Annex 1): a real server honours it, so the request is what to pin.
+        assertThat(req2.path).isEqualTo("/admin/directory/v1/users/g1?projection=basic&fields=id%2CprimaryEmail%2Csuspended")
         assertThat(req2.body.readUtf8()).isEqualTo("""{"suspended":true}""")
         assertThat(put.endpoint).isEqualTo("directory.users.update")
         assertThat(put.requestJson).isEqualTo("""{"userId":"g1","suspended":true}""")
@@ -83,7 +84,7 @@ class HttpGoogleWorkspaceWriterTest {
         assertThat(lic.status).isEqualTo(404)
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"suspended":false}"""))
         val user = writer().getUser("g1")
-        assertThat(server.takeRequest().let { it.method to it.path }).isEqualTo("GET" to "/admin/directory/v1/users/g1?projection=basic&fields=id%2CprimaryEmail%2Csuspended")
+        assertThat(server.takeRequest().let { it.method to it.path }).isEqualTo("GET" to "/admin/directory/v1/users/g1?projection=basic&fields=id%2CprimaryEmail%2Csuspended%2CisAdmin%2CisDelegatedAdmin")
         assertThat(user.endpoint).isEqualTo("directory.users.get")
         assertThat(user.responseJson).isEqualTo("""{"suspended":false}""")
     }
@@ -132,9 +133,10 @@ class HttpGoogleWorkspaceWriterTest {
         val attempt = roundTrip.multipliedBy(2)
         val maxAttempts = HttpGoogleWorkspaceWriter.DEFAULT_MAX_ATTEMPTS.toLong()
         val perCall = attempt.multipliedBy(maxAttempts).plus(Duration.ofMillis(HttpGoogleWorkspaceWriter.MAX_RETRY_AFTER_MS).multipliedBy(maxAttempts - 1))
-        val execution = perCall.multipliedBy(2)
-        assertThat(execution).isEqualTo(Duration.ofSeconds(540))
-        assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(execution.multipliedBy(3))
+        // The Directory read, the licence read, the write.
+        val execution = perCall.multipliedBy(3)
+        assertThat(execution).isEqualTo(Duration.ofSeconds(810))
+        assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(execution.multipliedBy(2))
     }
 
     private fun failingWith(e: IOException) = HttpGoogleWorkspaceWriter(

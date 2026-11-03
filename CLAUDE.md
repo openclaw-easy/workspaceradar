@@ -39,7 +39,7 @@
 > allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
 >
-> **2026-11-03:** Google asked for a new verification video; `admin.directory.user` is split out of this review and
+> **2026-11-03:** Google asked for a new verification video, resubmitted the same evening and under review; `admin.directory.user` is split out of this review and
 > **suspensions are off** (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91) until a second review, expected December
 > ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Second submission"). Text above that mentions suspending describes the feature as built.
 >

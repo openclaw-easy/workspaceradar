@@ -101,14 +101,13 @@ This file is the **current state**. What happened each day, and why, is in
   reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
   stay unpriced until an admin enters a rate.
 - **Tests (2026-11-03, counted locally):** backend **1,789** (182 classes),
-  frontend **984** (55 files), both green with the 80% coverage gates, and every
+  frontend **985** (55 files), both green with the 80% coverage gates, and every
   check in CI's infrastructure job. CI runs the same on every push.
 - **The 2026-11-02 review's fixes** (`progress.md`, 2026-11-03; rulings 33 to 90 in
   `docs/decisions/2026-10-31-agent-step2-rulings.md`). Migrations **V30** (`seat.is_admin`), **V31** and
   **V32** (`action_evidence`: the identity read, `undo_closed_at`), **V33**
   (`billing_account.period_price_lookup_key`), **V34** (`tenant.abandon_warned_at`), **V35**
-  (`agent_message.names_seats`), all expand-only. **None of it has been exercised live:** no Google write
-  has run, and the billing changes have not met a real declined card, overdue invoice or lost webhook.
+  (`agent_message.names_seats`), all expand-only. **Google writes have run live only on a test user (2026-11-03);** the billing changes have not met a real declined card, overdue invoice or lost webhook.
 - **2026-10-10 audit fixes** are merged and **deployed** (`30ba5ec`, CI and the deploy's smoke
   test green; `progress.md`, 2026-10-10). Includes migration V18 (expand-only). Behaviour change: mail
   received no longer counts as use.

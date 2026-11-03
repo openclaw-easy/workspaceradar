@@ -16,6 +16,8 @@ filmed before about 6 December (below), so the owner chose to **split the scope*
 are off in production (`AGENT_SUSPENSIONS_ENABLED`, default `false`) and come back with a second review in December. See
 "Second submission" below. Until then the fifth scope section here describes December's submission.
 
+**2026-11-03, evening: resubmitted.** New video, unlisted on the ViralMint channel: https://www.youtube.com/watch?v=VIDEO_ID_REMOVED. The console now holds four sensitive scopes, the new justification and that link (one save, checked after reload), and the Verification Centre says "under review". The reply went from owner@example.com on Google's thread at 21:16 CET. Waiting for Google.
+
 **Order Google enforces:** branding verification first (Branding → "Verify branding"), then data
 access. Branding review reads the home page and privacy policy, so the legal pages must be out of
 draft first (`docs/legal/README.md`).
@@ -196,6 +198,17 @@ hand, licensed, with forwarding to an outside address turned on and already in t
    Gmail forwarding setting beside it. AI seats and the edition fit's Vault line, saying plainly what
    they show on a domain without those products.
 
+### As recorded and submitted for the second submission (2026-11-03)
+
+4:23, 1080p, English narration (edge-tts `en-US-AndrewNeural`) and captions. Only the Chrome window was captured, by window, at about 7 frames a second. `~/Desktop/WorkspaceRadar-OAuth-demo-v2.mp4`. The uploaded copy was recompressed to fit the 10 MB browser upload limit; the client ID was checked and stays readable.
+
+- **Shown, one take:** landing page, account chooser, unverified warning, consent screen with all four scopes and the client ID in the address bar, a scan running, Home's proposal, People, the Admin console's user list, a seat's usage evidence, licence and cost per seat, the release (Admin console before, approval dialog, Google's request and 204, Admin console after), the undo (dialog, Google's 200, Admin console after), Security's forwarding warning, AI seats.
+- **Edited:** waits cut; the re-verification prompt for the Admin console cut; tab strip, debugging bar and Chrome profile picture removed; the owner's other accounts and the forwarding address blurred; the client ID enlarged in a box; the chooser and consent screen held as freeze frames so they can be read. Security and AI seats were filmed before the undo and appear after it.
+- **Not live footage:** the Gmail forwarding setting is a still taken before the test user was suspended, and the narration says so. The closing shot reuses the landing page.
+- **Done by hand before filming, and said in the narration:** the test user was suspended in the Admin console. The owner clicked Connect, the consent tick boxes and Continue during the take.
+- **Visible on film, and explained:** the failed release (automatic licensing was on) and the earlier rehearsal in Activity → Actions.
+- **Not shown:** a Gemini or Vault result, because the domain holds neither; the narration says so. Suspensions and `admin.directory.user`: not requested in this review.
+
 ### Console change, once, with the new video
 
 Saving on the Data access page warns that it updates the request under review and "may require
@@ -214,7 +227,7 @@ the request.
 > licensing scope; which SKU each user holds, and, only when the administrator approves that specific
 > proposal in the app, releasing or re-assigning one licence. No narrower scope exists for any of these.
 
-### Reply to Google (draft; fill the link; the owner approves before it is sent)
+### Reply to Google (the draft; what was sent differs as below)
 
 > Hello, thank you for the review.
 >
@@ -252,7 +265,9 @@ the request.
 >
 > Regards, WorkspaceRadar
 
-Before sending, replace PAID_SENTENCE. Up to 14 November (`BILLING_ENABLED` off) every domain but the
+**As sent on 2026-11-03**, approved word for word by the owner, with the link filled and four changes: "all scopes readable" for "all scopes expanded" (the screen has nothing to expand); a sentence explaining the failed release visible in Activity; the Vault sentence says the check does not appear on this edition; and the steps add the Cloud Identity note and "Approving is free until 14 November and part of the paid plan after that; if you need to test it later, tell us the domain and we will enable it." If a reviewer names a domain, add it to `BILLING_COMP_CUSTOMER_IDS`.
+
+For a later reply, replace PAID_SENTENCE. Up to 14 November (`BILLING_ENABLED` off) every domain but the
 owner's may approve free, so delete it. From 15 November, approving needs the paid plan: say "Approving a
 change needs the paid plan." Check the owner's domain too: its test subscription is cancelled and ends on 2
 December, so December's suspension film needs it renewed or the domain in `BILLING_COMP_CUSTOMER_IDS`.

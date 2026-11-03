@@ -113,10 +113,10 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 1. Next, in order
 
-0. **After the review's fixes are out, one check from outside:** `curl -sI https://workspaceradar.com/%5Cevil.example/`
-   must not answer with a `Location` that leaves the site (`infra/lightsail/tests/caddyfile_test.sh` checks
-   the rule, not the live Caddy). Known gaps, on purpose: renaming the connected admin (ruling 44), and the
-   contact form stays off (item 5).
+0. **The review's fixes are live: deployed 2026-11-03 as `70d15e5`** (backend 1,777 tests, frontend 980; Deploy run 41565308962).
+   **Verified in production that day:** the open redirect is closed (`/%5Cevil.example/` answers 400, `/%09/...` and `/%0A/...` 404, `//evil.example/` stays on the site); health UP; the webhook answers a bad signature 400 and delivered a real Stripe event 200; the legal pages, `llms.txt` and landing copy are the new ones; Home, People, AI seats, Activity, Security and Settings load with no alert beyond the billing notice and no console error; a real cancelled subscription reads "Ends on 2 December 2026; no further charge." Stripe's failed-payment setting ends in **cancel the subscription**. A real Directory answer on the domain carries `isAdmin` and `isDelegatedAdmin`, so ruling 35's assumption holds for `users.list`.
+   **Not verified live, and only reachable with a test user:** any Google write (release, suspend, undo), the writer's HTTP/2 path against Google, a held approval and Withdraw, a replaced admin. Those are proven by tests and a stubbed browser only. Also unseen live: un-cancelling in the portal, a declined card in Checkout (ruling 45's premise), a renewal, a failed payment, a tier change.
+   **Owner:** turn the contact form on (`infra/lightsail/README.md`, "Turn on the contact form"; a remote write the agent is not allowed to make), and consider Stripe's "Send emails about upcoming renewals", which is off and matters when a domain's tier changes at renewal. Known gap, on purpose: renaming the connected admin (ruling 44).
 1. ~~**The first completed live scan.**~~ **Done by 2026-11-02:** Home shows the scan of 2 November,
    partial (§0). A dormant seat with a figure has still not been measured live. History: rescanned
    2026-10-10: still stopped on "no usage data",

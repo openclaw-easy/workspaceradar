@@ -5,6 +5,10 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-03: the review's fixes deployed and checked in production
+
+Deployed as `70d15e5`. The first deploy stopped at its own tests on a flaky one (`AgentUnsubscribeTest`: the page's double-dash guard read a random token, which can hold `--`); production was untouched, the test was fixed and a test added to show such a token exists. Checked live: see STATUS §1 item 0. The €5 test's "Renews on" bug now reads "Ends on 2 December 2026; no further charge" on the real subscription, through a real Stripe event (a note added to the subscription's metadata, `live_test`; a portal Renew was refused by the agent's safety system as a real-world transaction, so un-cancelling is still unseen live). The owner's test cost EUR 0.33, Stripe's fee on the refunded charge. No Google write has run.
+
 ## 2026-11-03: a second independent review of those fixes
 
 An independent review of the branch below found three release blockers and twelve smaller faults. All fixed

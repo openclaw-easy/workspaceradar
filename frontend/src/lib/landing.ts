@@ -44,7 +44,7 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
   },
   {
     title: "Changes you approve",
-    text: "Approve a proposal, or a listed set, and the app releases the licence after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days.",
+    text: "Approve a proposal, or a listed set, and the app releases the licence after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days. Automatic licensing has to be off first.",
   },
 ];
 
@@ -73,6 +73,10 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "Which permission does acting need?",
     a: "Releasing a licence, or putting it back, uses the licence permission you grant when you connect. WorkspaceRadar asks for no other permission to act.",
+  },
+  {
+    q: "What if automatic licensing is on?",
+    a: "Google won't let any app remove one person's licence while automatic licensing is on, so a release is refused, nothing changes, and the app says why. Turn it off in the Admin console under Billing, Licence settings. On a domain with one subscription that page can stay closed until you add the free Cloud Identity edition, which means accepting Google Cloud's agreement. Approved actions on the paid plan need this too; finding and pricing idle seats does not.",
   },
   {
     q: "Can we save money on an annual plan?",

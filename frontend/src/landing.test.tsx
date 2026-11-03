@@ -48,6 +48,14 @@ function appNode(ld: { "@graph"?: LdNode[] }): LdNode {
 }
 
 describe("the static landing copy in index.html", () => {
+  it("says what Google requires before anyone pays for approved actions", () => {
+    const changes = FINDINGS.find((f) => f.title === "Changes you approve");
+    expect(changes?.text).toContain("Automatic licensing has to be off first.");
+    const answer = FAQ.find((f) => f.q === "What if automatic licensing is on?")?.a;
+    expect(answer).toContain("Cloud Identity");
+    expect(answer).toContain("Google Cloud's agreement");
+  });
+
   it("says exactly what the Connect screen says, block for block", () => {
     const { container } = render(<Connect />);
 

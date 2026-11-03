@@ -4,7 +4,7 @@ lang: en-GB
 type: TechArticle
 title: Google Workspace license management: assign, remove, reduce
 description: How Google Workspace licenses work, where to assign and remove them in the Admin console, what automatic licensing does, and how to reduce them on each plan.
-updated: 2026-10-16
+updated: 2026-11-03
 published: 2026-10-13
 alternate-en: /google-workspace-license-management
 alternate-de: /de/google-workspace-lizenzmanagement
@@ -61,6 +61,10 @@ subscription at a time, and organisational units can have their own setting.
 It saves a click per new hire. It also means that every account anyone creates, including
 info@, a test account or a temporary contractor, takes a paid license without anyone deciding
 it should. And while automatic licensing is on, you can't remove one person's license by hand.
+
+On a domain with one subscription, the License settings page can say you have no access, even for a
+super admin. We saw this on our own domain: adding the free Cloud Identity edition (Billing, Buy or
+upgrade) opened the page, and that step asks you to accept Google Cloud's agreement.
 
 If you use it, review new accounts regularly. If you don't, assign licenses deliberately when you
 create a user.

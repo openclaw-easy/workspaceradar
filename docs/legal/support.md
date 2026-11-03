@@ -28,6 +28,13 @@ nothing without your approval: a licence is released, or put back, only when
 you approve that specific proposal in the app, and every change is logged with Google's response.
 An approval still waiting to run can be withdrawn. You remain responsible for each approval and for its effect on your Google contract.
 
+**Approving a release failed: "automatic licensing looks to be on".**
+Google won't let any app remove one person's licence while automatic licensing is on. Nothing changed.
+Turn it off in the Admin console under Billing, Licence settings. On a domain with one subscription that
+page can say you have no access until you add the free Cloud Identity edition (Billing, Buy or upgrade),
+which means accepting Google Cloud's agreement, so read it first. New users then no longer get a licence
+by themselves. If the seat still qualifies, the app proposes the release again after the next scan.
+
 **The price is wrong.**
 Google doesn't tell apps what you pay, so the app uses Google's published list price and labels
 it as an estimate. Enter your real price in Settings, and every figure is recalculated with it

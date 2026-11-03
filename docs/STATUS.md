@@ -100,8 +100,8 @@ This file is the **current state**. What happened each day, and why, is in
   annual and undeclared tenants at the annual ones (the lower figure). Changing the declared plan
   reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
   stay unpriced until an admin enters a rate.
-- **Tests (2026-11-03, counted locally):** backend **1,787** (182 classes),
-  frontend **983** (55 files), both green with the 80% coverage gates, and every
+- **Tests (2026-11-03, counted locally):** backend **1,789** (182 classes),
+  frontend **984** (55 files), both green with the 80% coverage gates, and every
   check in CI's infrastructure job. CI runs the same on every push.
 - **The 2026-11-02 review's fixes** (`progress.md`, 2026-11-03; rulings 33 to 90 in
   `docs/decisions/2026-10-31-agent-step2-rulings.md`). Migrations **V30** (`seat.is_admin`), **V31** and

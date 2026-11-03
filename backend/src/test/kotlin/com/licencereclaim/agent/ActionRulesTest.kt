@@ -21,6 +21,17 @@ class ActionRulesTest {
     }
 
     @Test
+    fun `a 400 naming the auto-assigned feature says automatic licensing is on, and any other refusal has no special reason`() {
+        // Google's answer, verbatim, to the first live release (2026-11-03) on a domain with automatic licensing on.
+        val autoAssigned = """{"error":{"code":400,"errors":[{"domain":"global","reason":"invalid","message":"Combination of product and sku is invalid or the product has auto-assigned feature enabled"}],"message":"Combination of product and sku is invalid or the product has auto-assigned feature enabled"}}"""
+        assertThat(ActionRules.refusalReason(400, autoAssigned)).isEqualTo("AUTO_LICENSING_ON")
+        assertThat(ActionRules.refusalReason(400, """{"error":{"code":400,"message":"Invalid value"}}""")).isNull()
+        assertThat(ActionRules.refusalReason(403, autoAssigned)).describedAs("only a 400 means this").isNull()
+        assertThat(ActionRules.refusalReason(400, "not json auto-assigned")).describedAs("an unreadable body says nothing").isNull()
+        assertThat(ActionRules.refusalReason(400, null)).isNull()
+    }
+
+    @Test
     fun `a request that never left is FAILED as unreachable, one that may have left is UNKNOWN`() {
         assertThat(ActionRules.outcomeOf(null, Transport.NOT_SENT)).isEqualTo(ActionOutcome.FAILED to "UNREACHABLE")
         assertThat(ActionRules.outcomeOf(null, Transport.MAY_HAVE_BEEN_SENT)).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME to "NO_ANSWER")

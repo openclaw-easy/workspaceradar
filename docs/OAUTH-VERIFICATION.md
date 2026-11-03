@@ -168,6 +168,14 @@ confidence at once, which raises `SUSPENDED_STILL_LICENSED` and a release propos
 
 ### Video script
 
+**Automatic licensing must be off on the demo domain.** The rehearsal of 3 November failed with Google's 400
+"...the product has auto-assigned feature enabled" (ruling 92). Done on 3 November: free Cloud Identity added, which opened Licence
+settings, then automatic licensing off. The rehearsal then passed. The failed row stays in Activity → Actions and can be seen on film:
+it is true, and the narration says what it was. The Admin console shows a release only after about two minutes, so wait before filming it.
+
+**A suspended account cannot sign in**, so the test user's Gmail forwarding setting cannot be filmed once the account is suspended.
+Captured before suspending, as a still.
+
 Prerequisite: suspensions off in production (done, `28e417b`), the grant revoked at
 myaccount.google.com/permissions so the consent screen is shown in full. The console can still list
 `admin.directory.user` while filming: the consent screen shows what the app requests. Test user: suspended by
@@ -238,8 +246,9 @@ the request.
 >
 > Steps: open https://workspaceradar.com, choose Connect Google Workspace, sign in and grant access.
 > A scan starts; People, Home, Activity and Security then show the results. Approving a release works
-> on a domain with a suspended or long-inactive licensed user; a new domain has nothing to approve yet,
-> and the video shows the approval. PAID_SENTENCE
+> on a domain with a suspended or long-inactive licensed user and automatic licensing turned off, since
+> Google refuses to remove a licence while it is on; a new domain has nothing to approve yet, and the video
+> shows the approval. PAID_SENTENCE
 >
 > Regards, WorkspaceRadar
 

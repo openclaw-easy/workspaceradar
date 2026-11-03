@@ -30,8 +30,8 @@
 > `AGENT_ENABLED=false` by default in the code: off, no agent feature runs; either way the navigation is renamed (Home,
 > People, Activity) and the change-digest email no longer exists. **In production both flags are on
 > since 2026-10-31** (agent "Radar", sender `radar@workspaceradar.com`, SES out of the sandbox; the
-> write scope's incremental grant was made live on the owner's tenant), but **no Google write has
-> run live yet** (no test user on the domain); see [docs/STATUS.md](docs/STATUS.md) §0–§1. The change digest email was deleted on 2026-10-28;
+> write scope's incremental grant was made live on the owner's tenant), and the **first live Google write ran on
+> 2026-11-03** (a release and its undo on a test user, confirmed in the Admin console; automatic licensing must be off, ruling 92); see [docs/STATUS.md](docs/STATUS.md) §0–§1. The change digest email was deleted on 2026-10-28;
 > the agent's `CHANGES` routine replaces it. Step 2 (approved actions) is built, merged and deployed
 > (`AGENT_ACTIONS_ENABLED`, also `false` by default in the code); step 3 (email replies) and step 4 (conversation) are not built:
 > **the only Google writes live in `google/write/` (release, re-assign, set suspended), each run only

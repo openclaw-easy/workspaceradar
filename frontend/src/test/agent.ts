@@ -14,7 +14,7 @@ export function proposalDto(over: Partial<ProposalDto> = {}): ProposalDto {
     currency: "EUR",
     provenance: "ADMIN_DECLARED",
     realisable: "NOW",
-    explanation: "No activity for 94 days. Releasing the licence stops the charge; the account and its data stay.",
+    explanation: "No activity for 94 days. Releasing the licence stops the charge.",
     reviewUrl: null,
     state: "PROPOSED",
     createdVia: "RULES",

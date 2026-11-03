@@ -233,8 +233,9 @@ class ActionExecutor(
             ProposalKind.REVIEW -> error("unreachable")
         }
         val (outcome, reason) = ActionRules.outcomeOf(write.status, write.transport)
-        // A request that never left says why (a rejected credential asks the admin to reconnect), instead of the generic reason.
-        return Performed(pre, write, outcome, if (write.transport == Transport.NOT_SENT) ActionRules.notSentReason(write.responseJson) else reason, identity)
+        // A request that never left says why (a rejected credential asks the admin to reconnect), instead of the generic reason; so does a refusal the admin can do something about.
+        val named = if (write.transport == Transport.NOT_SENT) ActionRules.notSentReason(write.responseJson) else ActionRules.refusalReason(write.status, write.responseJson) ?: reason
+        return Performed(pre, write, outcome, named, identity)
     }
 
     /** What the Directory read refuses, or null to go on. The calls are filled in by the caller, which knows the slot this read belongs in. */

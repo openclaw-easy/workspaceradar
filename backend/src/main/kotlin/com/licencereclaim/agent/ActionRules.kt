@@ -68,6 +68,22 @@ object ActionRules {
     }
 
     /**
+     * A refusal worth naming, or null for the plain status. Google's licensing API answers 400 with "Combination of product and
+     * sku is invalid or the product has auto-assigned feature enabled" when automatic licensing is on (first seen live 2026-11-03).
+     * The sentence has two halves, and only the second can be the case here: the read just before the write found the assignment
+     * under that same product and SKU.
+     */
+    fun refusalReason(status: Int?, responseJson: String?): String? {
+        if (status != 400) return null
+        val message = try {
+            json.readTree(responseJson ?: return null)?.get("error")?.get("message")?.takeIf { it.isTextual }?.textValue()
+        } catch (e: Exception) {
+            null
+        }
+        return if (message?.contains("auto-assigned", ignoreCase = true) == true) "AUTO_LICENSING_ON" else null
+    }
+
+    /**
      * Why a call that never left was not sent. The writer records `{"error":"<ExceptionSimpleName>"}` when the
      * access token could not be had or the URL was malformed; a rejected credential (the admin's grant is gone)
      * is told apart from a plain connection failure so the admin is sent to reconnect, not to wait.

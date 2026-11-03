@@ -70,6 +70,7 @@ function failedDetail(reason: string | null): string {
   // Settled by a scan (ruling 24): the write was unconfirmed and the scan showed it had not happened. Any kind, so no "licence".
   if (reason === "UNKNOWN_OUTCOME_UNSETTLED") return `Google didn't confirm it at the time, and the next scan showed it had not happened. ${capitalise(AGAIN)}`;
   if (reason === "UNREACHABLE") return "Google could not be reached. Nothing changed.";
+  if (reason === "AUTO_LICENSING_ON") return `Google refused because automatic licensing looks to be on: while it is on, no app can remove one person's licence. Nothing changed. Turn it off in the Admin console under Billing, Licence settings; if that page says you have no access, add the free Cloud Identity edition first, which opens it. Then, ${AGAIN}`;
   if (reason !== null && reason.startsWith("PRECHECK_")) return "I could not check the current state first, so I did nothing.";
   const code = httpCode(reason);
   if (code === "403") return "Google refused: permission denied. Nothing changed.";
@@ -395,7 +396,7 @@ export function approveEffectText(p: ProposalDto, planType: PlanType, renewalDat
   switch (p.kind) {
     case "RELEASE_LICENCE":
       return [
-        `${licence} is removed from ${who}. The account and its data stay.`,
+        `${licence} is removed from ${who}. The account stays, but Google warns that removing a licence can lose the person's data.`,
         billSentence(p, planType, renewalDate),
         "You can undo this for 14 days from Activity: the licence is re-assigned.",
       ];

@@ -31,7 +31,7 @@ describe("ApproveDialog", () => {
     renderDialog();
     const dialog = screen.getByRole("dialog", { name: "Release the Business Standard licence?" });
     expect(within(dialog).getByText("alex@example.com")).toBeVisible();
-    expect(within(dialog).getByText("The Business Standard licence is removed from alex@example.com. The account and its data stay.")).toBeVisible();
+    expect(within(dialog).getByText("The Business Standard licence is removed from alex@example.com. The account stays, but Google warns that removing a licence can lose the person's data.")).toBeVisible();
     expect(within(dialog).getByText("On the Flexible plan the charge stops from the next billing cycle: 14.40 EUR a month.")).toBeVisible();
     expect(within(dialog).getAllByRole("listitem")).toHaveLength(3);
     expect(within(dialog).queryByText(NOTE)).toBeNull();

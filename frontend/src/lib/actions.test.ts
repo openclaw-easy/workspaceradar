@@ -18,6 +18,12 @@ import {
 } from "./actions";
 
 describe("approve results", () => {
+  it("says automatic licensing is what stopped a release, and what to do about it", () => {
+    const text = "Google refused because automatic licensing looks to be on: while it is on, no app can remove one person's licence. Nothing changed. Turn it off in the Admin console under Billing, Licence settings; if that page says you have no access, add the free Cloud Identity edition first, which opens it. Then, if it still applies, I'll propose it again after the next scan.";
+    expect(approveResultText({ state: "FAILED", holdReason: null, outcome: "FAILED", reason: "AUTO_LICENSING_ON" }, "RELEASE_LICENCE")).toBe(`Failed. ${text}`);
+    expect(actionOutcomeText({ outcome: "FAILED", reason: "AUTO_LICENSING_ON" }).detail).toBe(text);
+  });
+
   it("says what happened in plain words, per kind", () => {
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "RELEASE_LICENCE")).toBe("Done. The licence is released; Google confirmed it.");
     expect(approveResultText({ state: "EXECUTED", holdReason: null, outcome: "DONE", reason: null }, "SUSPEND_USER")).toBe("Done. The account is suspended; Google confirmed it.");
@@ -167,7 +173,7 @@ describe("approve results", () => {
   it("spells out the effect before the admin confirms", () => {
     const release = proposalDto({ realisable: "AT_RENEWAL" });
     expect(approveEffectText(release, "ANNUAL_COMMITMENT", "2027-03-01")).toEqual([
-      "The Business Standard licence is removed from alex@example.com. The account and its data stay.",
+      "The Business Standard licence is removed from alex@example.com. The account stays, but Google warns that removing a licence can lose the person's data.",
       "On your annual plan the seat stays paid until renewal on 1 March 2027; it is free for the next hire now, and 14.40 EUR a month comes off the bill at renewal.",
       "You can undo this for 14 days from Activity: the licence is re-assigned.",
     ]);
@@ -192,7 +198,7 @@ describe("approve results", () => {
       "I don't know which plan you're on, so I can't say when the charge stops: from the next billing cycle on the Flexible plan, at renewal on an annual plan. The licence is free for the next hire now. List value: 14.40 EUR a month.",
     );
     expect(approveEffectText(proposalDto({ primaryEmail: null, skuName: null }), "FLEXIBLE", null)[0]).toBe(
-      "The licence is removed from this account. The account and its data stay.",
+      "The licence is removed from this account. The account stays, but Google warns that removing a licence can lose the person's data.",
     );
   });
 

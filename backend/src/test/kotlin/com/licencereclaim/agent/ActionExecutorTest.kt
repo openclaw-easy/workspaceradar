@@ -448,6 +448,17 @@ class ActionExecutorTest : ActionsTestBase() {
     }
 
     @Test
+    fun `a release refused because automatic licensing is on fails with that reason, and Google's answer is kept`() {
+        val (t, _) = scanned("autolicence")
+        val p = approve(t, openRelease(t))
+        val refusal = """{"error":{"code":400,"message":"Combination of product and sku is invalid or the product has auto-assigned feature enabled"}}"""
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(400, refusal))
+        val ran = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(ran.outcome).isEqualTo(ActionOutcome.FAILED)
+        assertThat(ran.reason).isEqualTo("AUTO_LICENSING_ON")
+    }
+
+    @Test
     fun `a second runner finds the claim and makes no second call`() {
         val (t, _) = scanned("claim")
         val p = approve(t, openRelease(t))

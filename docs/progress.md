@@ -5,6 +5,42 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-03: the fixes from the 2026-11-02 review
+
+A review of the live product found faults that a green suite hid. All five batches are in, rulings 33 to
+80. What changed for a customer:
+
+- **Approved actions (Rule 8).** A seat's admin flags are stored and protect it even when the hygiene
+  report is unreadable. Eligibility is judged again at the moment of acting, and a fresh read by Google id
+  stops a licence write to a reused address. An approval still waiting can be withdrawn, from Home and
+  Activity, and survives a reload. A replaced admin's session can write nothing, and their waiting
+  approvals go back to open. The writer has its own HTTP client, which cannot re-send a landed DELETE.
+- **Undo.** A release is blocked only by a later action on the same licence. A suspension's undo closes once
+  a later scan shows the seat unsuspended. An undo no longer waits for a scan that never comes.
+- **Billing.** A declined card can retry. A failed renewal no longer keeps paid for the year. Disconnecting
+  ends an overdue subscription at once. A daily sweep catches lost webhooks. The Plan card says when the
+  price changes.
+- **Briefing.** A partial scan says what it could not judge, and never "all clear". Open proposals follow
+  plan, currency and price changes. Ignored items stay out of the email. Archived users are not reported gone.
+- **Legal and operations.** One warning before the deletion for inactivity, and no such deletion for a
+  payer. The pages match the code again. The open redirect in the Caddyfile is closed. Token key rotation
+  reaches the container. A failed pull in `deploy.sh` can no longer strand `.env`.
+
+Found while putting the batches together:
+
+- **Home hid the coverage note.** `HomeDto.coverageNote` was sent and never read. Home now shows it, once.
+- **A real double send, narrow, in the code since step 2.** Chasing a flaky test by running the sweep every
+  20 ms produced two DELETEs of one licence: a reap landing inside a claim freed the slot its insert relied
+  on. Reaps now take the tenant lock (ruling 78). The flaky test itself was the sweep running beside it, and
+  the 50-a-day limit held: two runners at once do exactly 25 and 25, and the suite now has no scheduled sweep.
+- **Two clocks.** A scan's start is Postgres's and a write's end was the JVM's. One full run failed on it, 6 of
+  240 repeats under load, none after the fix (ruling 80). Production shares one clock, so there it was a test
+  failure only.
+- **Vitest exits 1 on an unhandled rejection.** Three test doubles answered every URL with an object, which
+  would have failed CI with every test passing.
+
+Counted locally at the end: backend 1,762, frontend 957, both green and repeated, coverage gates passed.
+
 ## 2026-11-02: billing live for the owner's domain, proven with a real EUR 5 checkout
 
 - **Set up in the Dashboard:** the two products, four prices, customer portal, webhook, and the Terms,

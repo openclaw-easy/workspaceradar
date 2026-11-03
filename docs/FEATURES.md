@@ -304,7 +304,7 @@ EUR 50 a year up to 25 licensed users, EUR 15 or EUR 150 from 26) unlocks scans 
 rescans and the change email, History, AI seats and the three exports. The server picks the tier
 from the latest scan and moves it at renewal (`proration_behavior=none`). Settings → Plan upgrades
 and opens the Stripe portal; locked features show one short card with Upgrade; the server answers
-402 as the backstop. Disconnecting ends the subscription with the period paid. Webhooks are signed,
+402 as the backstop. Disconnecting ends the subscription with the period paid, or at once if a payment is overdue. Webhooks are signed,
 idempotent and re-fetch the subscription. Off until `BILLING_ENABLED=true` and
 `BILLING_CHARGES_FROM` (spec `superpowers/specs/2026-10-10-billing-design.md`).
 
@@ -382,8 +382,9 @@ Google write has run live yet (no test user on the domain).
   - *The evidence row* (`action_evidence`, V29): per attempt, the seat, SKU and product, the
     precondition read and the write verbatim with Google's status and response, who approved and
     when, the outcome. Kept 365 days.
-  - *Undo*: a done release is put back (`REASSIGN_LICENCE`) for 14 days, a suspension is lifted
-    (`UNSUSPEND_USER`) while nothing later touched the seat. An undo is its own approved proposal
+  - *Undo*: a done release is put back (`REASSIGN_LICENCE`) for 14 days while nothing later touched
+    that licence, a suspension is lifted (`UNSUSPEND_USER`) while nothing later touched the seat and
+    no later scan has shown it unsuspended (ruling 41). An undo is its own approved proposal
     and its own evidence row, from one click after a confirm dialog; it is never gated by the paid
     check.
   - *Approve all*: `POST /proposals/approve-all` takes an explicit list of ids (up to 200), so

@@ -237,12 +237,16 @@ the request.
 > say so and we will arrange one.
 >
 > Steps: open https://workspaceradar.com, choose Connect Google Workspace, sign in and grant access.
-> A scan starts; People, Home, Activity and Security then show the results. Approving a change needs
-> the paid plan, so the free steps stop at the proposal; the video shows the approval.
+> A scan starts; People, Home, Activity and Security then show the results. Approving a release works
+> on a domain with a suspended or long-inactive licensed user; a new domain has nothing to approve yet,
+> and the video shows the approval. PAID_SENTENCE
 >
 > Regards, WorkspaceRadar
 
-Check the last paragraph's claims against the deployed app before sending.
+Before sending, replace PAID_SENTENCE. Up to 14 November (`BILLING_ENABLED` off) every domain but the
+owner's may approve free, so delete it. From 15 November, approving needs the paid plan: say "Approving a
+change needs the paid plan." Check the owner's domain too: its test subscription is cancelled and ends on 2
+December, so December's suspension film needs it renewed or the domain in `BILLING_COMP_CUSTOMER_IDS`.
 
 ## Other fields
 

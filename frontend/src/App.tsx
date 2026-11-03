@@ -84,11 +84,12 @@ import type { ReactNode } from "react";
  * index.html's inline script reads the same cookie to hide the static landing before first paint.
  * A browser without the mark was not signed in a moment ago, so until the session answers it is
  * shown Connect, the same text the static copy already painted, instead of nothing; and when the
- * session request gets no response at all it stays on Connect rather than the outage alert. That
- * last case is what the crawlers that render JavaScript hit: Bing's and Google's renderers obey
- * robots.txt for the page's own requests, and with the session call blocked the page they indexed
- * for `/` was the alert, with no heading and none of the landing copy (Bing Webmaster Tools and
- * Search Console, 2026-11-03). A marked browser keeps the old behaviour: a blank frame while
+ * session request fails in any way it stays on Connect rather than the outage alert. That is what
+ * the crawlers that render JavaScript hit: Bing's and Google's renderers obey robots.txt for the
+ * page's own requests, and with the session call blocked the page they indexed for `/` was the
+ * alert, with no heading and none of the landing copy (Bing Webmaster Tools and Search Console,
+ * 2026-11-03; Bing still rendered the alert after robots.txt allowed the call, so the page must not
+ * depend on how that request fails). A marked browser keeps the old behaviour: a blank frame while
  * loading, and the alert on any failure, because showing a connected admin Connect during an
  * outage sent them through Google's consent for nothing, in a loop.
  */
@@ -207,15 +208,17 @@ function App() {
     fetchJson<SessionDto>("/api/v1/session").then((result) => {
       if (cancelled) return;
       setStartedSignedOut((started) => started ?? (result.kind !== "ok" && result.kind !== "error"));
-      if (result.kind === "ok") {
+      if (result.kind === "ok" && result.value) {
         setState({ kind: "authenticated", session: result.value });
-      } else if (result.kind === "error" && !(result.status === 0 && !markedSignedIn())) {
+      } else if (result.kind !== "unauthenticated" && markedSignedIn()) {
         // The service is down or unreachable (a 5xx, or no response at all). Connect used to
         // be shown here too, which sent a connected admin through Google's consent for
         // nothing and back to Connect again, in a loop, for as long as the outage lasted.
-        // The one exception is a browser that was never signed in getting no response at
-        // all (`markedSignedIn`): nothing to loop through, and it is how a rendering crawler
-        // sees the page when it will not make the request.
+        // Only a browser marked signed in can loop, so only it gets the alert: one that was
+        // never signed in stays on Connect whatever the failure looked like. A rendering
+        // crawler's blocked request may reject, or resolve as a 4xx or as a 200 with an empty
+        // or foreign body (an empty 200 reads as `ok` with no session: not a sign-in), and the
+        // page it indexes must be Connect in every one of those cases.
         setState({ kind: "unavailable" });
       } else {
         // Not signed in. Zero-friction onboarding (CLAUDE.md rule 4): the screen that offers

@@ -173,9 +173,10 @@ nothing else), with `frontend/src/robots.test.ts` so neither half of the rule is
 Live URL test a minute later still rendered the alert, so its renderer either caches robots.txt or
 gives the call less time than it needs). So `App` no longer depends on that call for a browser the
 server has not marked as signed in (`wr_app`, the same cookie index.html's inline script reads): such
-a browser is shown Connect at once, before the session answers, and stays on Connect when the request
-gets no response at all; a 5xx is still the outage alert, and a marked browser keeps the old behaviour
-(blank frame, then the alert on any failure, so a connected admin is never looped through consent). In
+a browser is shown Connect at once, before the session answers, and stays on Connect however the
+request fails (rejected, 4xx, 5xx, or a 200 with an empty or foreign body, which is what a renderer may
+hand back for a request it would not make); the outage alert is reserved for a marked browser, the only
+one a Connect-during-outage could loop through consent. In
 the Bing UI: the home page and the other 15 sitemap URLs submitted by hand (quota 100/day, 84 left), the
 sitemap resubmitted (Processing; Bing still counted the old 14 URLs). Nothing technical blocks
 Bingbot otherwise: fetches as Bingbot return 200, robots.txt allows the public pages, the IndexNow key

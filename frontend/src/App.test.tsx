@@ -93,6 +93,18 @@ describe("App", () => {
       expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
     });
 
+    it("treats a server error like an outage, and Retry asks again", async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(503)).mockResolvedValueOnce(emptyResponse(401));
+      const user = userEvent.setup();
+
+      renderAt("/", <App />);
+      await user.click(await screen.findByRole("button", { name: "Retry" }));
+
+      // The retry got the real answer: not signed in, so Connect.
+      expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/session")).toHaveLength(2);
+    });
+
     it("shows nothing, not Connect, while the session is still being asked for", async () => {
       // Its dashboard follows in a moment; a flash of Connect ahead of it is what the marker exists to prevent.
       let answer!: (response: Response) => void;
@@ -123,12 +135,19 @@ describe("App", () => {
       expect(screen.queryByText(/can't reach the service right now/i)).toBeNull();
     });
 
-    it("stays on Connect, not the outage alert, when the session request gets no response at all", async () => {
-      // Bing's and Google's renderers obey robots.txt for the page's own requests; a blocked
-      // request rejects like this, and the page they indexed for `/` was the outage alert with
-      // no heading (Bing Webmaster Tools, Search Console, 2026-11-03). Nobody here is signed in,
-      // so there is no consent loop to protect against.
-      vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    // Bing's and Google's renderers obey robots.txt for the page's own requests, and the page they
+    // indexed for `/` was the outage alert with no heading (Bing Webmaster Tools, Search Console,
+    // 2026-11-03). A blocked request may reject, or resolve as an empty 200 or a 4xx, depending on
+    // the renderer; Bing still rendered the alert once robots.txt allowed the call. Nobody here is
+    // signed in, so there is no consent loop to protect against, and the alert is never right.
+    it.each([
+      ["rejects", () => vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"))],
+      ["is an empty 200", () => vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(200))],
+      ["is a 200 with an HTML body", () => vi.mocked(fetch).mockResolvedValueOnce(new Response("<html></html>", { status: 200 }))],
+      ["is a 403", () => vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(403))],
+      ["is a 503", () => vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(503))],
+    ])("stays on Connect, not the outage alert, when the session request %s", async (_, arrange) => {
+      arrange();
 
       await act(async () => {
         renderAt("/", <App />);
@@ -138,28 +157,6 @@ describe("App", () => {
       expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
       expect(screen.queryByText(/can't reach the service right now/i)).toBeNull();
     });
-
-    it("still reports a server error as an outage: a 5xx is an answer, and Retry asks again", async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(503)).mockResolvedValueOnce(emptyResponse(401));
-
-      renderAt("/", <App />);
-
-      expect(await screen.findByText(/can't reach the service right now/i)).toBeVisible();
-      await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
-      expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
-    });
-  });
-
-  it("treats a server error like an outage, and Retry asks again", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(503)).mockResolvedValueOnce(emptyResponse(401));
-    const user = userEvent.setup();
-
-    renderAt("/", <App />);
-    await user.click(await screen.findByRole("button", { name: "Retry" }));
-
-    // The retry got the real answer: not signed in, so Connect.
-    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
-    expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/session")).toHaveLength(2);
   });
 
   it("shows the scan-start error, not an endless spinner, when scan creation fails at the network level", async () => {

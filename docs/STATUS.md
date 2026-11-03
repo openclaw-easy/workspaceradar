@@ -228,7 +228,7 @@ This file is the **current state**. What happened each day, and why, is in
   call fail, so the start page it rendered was the "can't reach the service" alert with no H1.
   Fixed the same evening twice over: `Allow: /api/v1/session` (pinned by `frontend/src/robots.test.ts`),
   and `App` now renders Connect at once for a browser not marked signed in (`wr_app`) and keeps it
-  when the session call gets no response, so the rendered start page no longer depends on that call;
+  however the session call fails, so the rendered start page no longer depends on that call;
   all 16 URLs submitted by hand, sitemap resubmitted. Re-check in a week:
   Site Explorer should list pages, and the Live URL test of `/` should report no missing H1.
 - **SEO/GEO, from the audit of 2026-10-16** (`docs/SEO-GEO-AUDIT-2026-10-16.md`), checked 2026-11-02:

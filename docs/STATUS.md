@@ -55,7 +55,7 @@ This file is the **current state**. What happened each day, and why, is in
   suspensions only. Migrations **V28** (contract-marked unique index on `agent_proposal`) and
   **V29** (`action_evidence`; `agent_proposal.hold_reason`, `undo_of_action_id`). The incremental
   grant of `admin.directory.user` was made live on the owner's tenant on 2026-10-31 and stored.
-  **No Google write has ever run live** (§3): the domain has no test user to act on.
+  **The first live Google write ran on 2026-11-03**: a release and its undo on a test user, confirmed in the Admin console. Automatic licensing has to be off (rulings 92, 93).
 - **Built and deployed:** the V1 (Batches 1–3), the four growth features (AI seats, history with
   weekly rescans, renewal planner, Security screen), AI insights Phase 1, the savings report PDF,
   the change digest email (deleted 2026-10-28 with agent step 1; the agent's `CHANGES` routine

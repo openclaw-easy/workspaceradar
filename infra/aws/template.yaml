@@ -343,6 +343,7 @@ Resources:
             - { Name: AI_MODEL, Value: anthropic.claude-opus-5 }
             - { Name: AGENT_ENABLED, Value: "false" }
             - { Name: AGENT_ACTIONS_ENABLED, Value: "false" }
+            - { Name: AGENT_SUSPENSIONS_ENABLED, Value: "false" }
             - { Name: AGENT_FROM, Value: "" }
             - { Name: AGENT_NAME, Value: "" }
             - { Name: AGENT_LINK_KEY, Value: "" }

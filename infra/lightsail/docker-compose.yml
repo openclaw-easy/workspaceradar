@@ -84,6 +84,9 @@ services:
       # the consent screen (README.md, "Deploying the agent", step 9).
       AGENT_ENABLED: ${AGENT_ENABLED:-false}
       AGENT_ACTIONS_ENABLED: ${AGENT_ACTIONS_ENABLED:-false}
+      # Suspending users, the only use of the write scope admin.directory.user: off until Google has
+      # verified that scope (docs/OAUTH-VERIFICATION.md, "Second submission").
+      AGENT_SUSPENSIONS_ENABLED: ${AGENT_SUSPENSIONS_ENABLED:-false}
       AGENT_FROM: ${AGENT_FROM:-}
       AGENT_NAME: ${AGENT_NAME:-}
       AGENT_LINK_KEY: ${AGENT_LINK_KEY:-}

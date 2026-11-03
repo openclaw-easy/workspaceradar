@@ -5,6 +5,28 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-03: a second independent review of those fixes
+
+An independent review of the branch below found three release blockers and twelve smaller faults. All fixed
+on the same branch, rulings 81 to 90. Backend 1,776 (181 classes), frontend 980 (55 files), both green;
+frontend run twice, backend once; every infra check from CI run locally.
+
+- **A stalled reply could freeze every approval.** The writer's HTTP client stops timing once headers arrive, so a
+  body that stalled parked the one action thread until a restart, for all tenants, in silence. Each token refresh
+  and exchange now runs under a 35 s deadline on its own thread, and an expired write reads as unknown (ruling 81).
+  HTTP/2 over TLS is now exercised in tests, which pins the one case the JDK client re-sends: a refused stream, which
+  RFC 9113 says was not processed. Ruling 40 had said "never" (corrected).
+- **A replaced admin's reload locked them out.** Every load asks for a scan, the guard refuses it, and they got one alert
+  on an empty page whose only control displaced the other admin. `GET /api/v1/scans` now gives the latest scan, and they
+  see the normal app under one banner, with Sign out always there (ruling 86).
+- **Held approvals vanished unless the latest scan had finished.** The cards, Withdraw, the grant link and the grant
+  notice now show on a queued, reading or failed scan too (ruling 87). Both this and the last were driven in headless
+  Chromium against a local stub.
+- **Smaller.** A returned approval is repriced (82). Another admin with no refresh token is refused the sign-in (83).
+  The policy says a deletion for inactivity can be 60 days late, which is the worst case (84). V35 marks unsent
+  emails of a domain that has had names on (85). Stale figure words leave an approved card (88). Closed rows and Esc on
+  approve-all (89). The copy says opening the app can start a scan. The Caddy test states what real Caddy does (90).
+
 ## 2026-11-03: the fixes from the 2026-11-02 review
 
 A review of the live product found faults that a green suite hid. All five batches are in, rulings 33 to

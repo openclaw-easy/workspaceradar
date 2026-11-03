@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-11-03 (fixes from the 2026-11-02 review: approved actions, frontend, billing, briefing, legal copy and operations, rulings 33 to 80; Google's data-access verification submitted, under review; the agent and its approved actions have been on in production since 2026-10-31; no Google write has run live yet) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-11-03 (fixes from the 2026-11-02 review: approved actions, frontend, billing, briefing, legal copy and operations, rulings 33 to 90; Google's data-access verification submitted, under review; the agent and its approved actions have been on in production since 2026-10-31; no Google write has run live yet) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -98,10 +98,10 @@ This file is the **current state**. What happened each day, and why, is in
   annual and undeclared tenants at the annual ones (the lower figure). Changing the declared plan
   reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
   stay unpriced until an admin enters a rate.
-- **Tests (2026-11-03, counted locally):** backend **1,762** (179 classes, line coverage 97.7%),
-  frontend **957** (55 files, line coverage 98.7%), both green with the 80% coverage gates, and every
+- **Tests (2026-11-03, counted locally):** backend **1,776** (181 classes, line coverage 97.7%),
+  frontend **980** (55 files, line coverage 98.75%), both green with the 80% coverage gates, and every
   check in CI's infrastructure job. CI runs the same on every push.
-- **The 2026-11-02 review's fixes** (`progress.md`, 2026-11-03; rulings 33 to 80 in
+- **The 2026-11-02 review's fixes** (`progress.md`, 2026-11-03; rulings 33 to 90 in
   `docs/decisions/2026-10-31-agent-step2-rulings.md`). Migrations **V30** (`seat.is_admin`), **V31** and
   **V32** (`action_evidence`: the identity read, `undo_closed_at`), **V33**
   (`billing_account.period_price_lookup_key`), **V34** (`tenant.abandon_warned_at`), **V35**

@@ -11,6 +11,8 @@ import com.licencereclaim.persistence.ProposalRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -24,6 +26,9 @@ class ActionExecutorTest : ActionsTestBase() {
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var runner: ActionRunner
     @Autowired lateinit var decisions: ProposalDecisionService
+    @Autowired lateinit var agentProps: AgentProperties
+    @Autowired lateinit var writerFactory: com.licencereclaim.google.write.GoogleWriterFactory
+    @Autowired lateinit var proposalContexts: ProposalContexts
 
     private fun scanned(tag: String, scopes: List<String> = OAuthScopes.SENSITIVE): Pair<UUID, UUID> {
         seedPrices()
@@ -152,6 +157,25 @@ class ActionExecutorTest : ActionsTestBase() {
         assertThat(proposals.find(t, notLanded.id)!!.state).describedAs("the licence is still assigned: it did not land").isEqualTo(ProposalState.FAILED)
         assertSettledRow(t, landed.id, ActionOutcome.DONE, "SETTLED_BY_SCAN")
         assertSettledRow(t, notLanded.id, ActionOutcome.FAILED, "UNKNOWN_OUTCOME_UNSETTLED")
+    }
+
+    /**
+     * "Finished before the scan started" compares `finished_at` with `scan_job.started_at`, which is Postgres's `now()`. Taken from the
+     * JVM's clock it failed 6 runs in 240 under load: the database a few milliseconds behind, the write read as finishing after the
+     * scan that followed it, and the approval stayed held. Here the JVM's clock is an hour out, which must make no difference.
+     */
+    @Test
+    fun `a write's end and a scan's start are read from one clock, however far out the JVM's is`() {
+        val (t, _) = scanned("clock")
+        val p = approve(t, openRelease(t))
+        val skewed = ActionExecutor(
+            agentProps, tenants, jobs, proposals, findings, seats, results, credentials, actions, writerFactory, proposalContexts,
+            Clock.offset(Clock.systemUTC(), Duration.ofHours(1)),
+        )
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(502, "{}"))
+        assertThat(skewed.execute(tenants.find(t)!!, p.id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        rescan(t, FixtureDomain.client)
+        assertThat(proposals.find(t, p.id)!!.state).describedAs("a scan that started after the write settles it").isEqualTo(ProposalState.FAILED)
     }
 
     /** Ruling 24: the action row's conclusion follows the settlement; Google's 502 and the time it ended are left as recorded. */

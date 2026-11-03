@@ -87,8 +87,10 @@ class ActionExecutor(
         val outcome = performed.outcome
         val reason = performed.reason
         val write = performed.write
-        val now = clock.instant()
         fun finalise(calls: Performed) = jobs.inTenantLock(tenant.id) {
+            // The database's clock, not the JVM's: a scan decides whether this write came before it by comparing this with its own
+            // `started_at`, which is the database's `now()`. Two clocks read it wrong by their skew (ruling 80).
+            val now = actions.databaseNow()
             if (!actions.finish(tenant.id, claim.actionId, calls.precheck?.recorded(), calls.write?.recorded(), outcome, reason, now, calls.identity?.recorded())) {
                 // The sweep reaped this claim as CLAIM_TIMED_OUT while the call was still live, and held the proposal for the
                 // next scan. That row stays as it is and the proposal stays held (held again here, idempotently: the reap holds in

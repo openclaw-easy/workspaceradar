@@ -37,6 +37,9 @@ class ActionRepository(private val jdbc: JdbcClient) {
         ).params(UUID.randomUUID(), tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now))
             .query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
 
+    /** The time on the clock `scan_job.started_at` is written by. */
+    fun databaseNow(): Instant = jdbc.sql("select clock_timestamp()").query(Timestamp::class.java).single().toInstant()
+
     fun finish(tenantId: UUID, id: UUID, precheck: RecordedCall?, write: RecordedCall?, outcome: ActionOutcome, reason: String?, now: Instant, identity: RecordedCall? = null): Boolean {
         require(outcome != ActionOutcome.RUNNING) { "finish ends a claim; it cannot leave it RUNNING" }
         return jdbc.sql(

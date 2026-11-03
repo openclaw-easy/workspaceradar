@@ -26,7 +26,7 @@ unrelated project). Done:
   `licenseAssignments.listForProduct` and `userUsageReport.get` all answered; the scan then
   stopped correctly on "no usage data", because the domain was a day old.
 
-**2026-11-03:** `admin.directory.user` is being removed from the consent screen and from the verification, and suspensions are off, until a second review ([OAUTH-VERIFICATION.md](OAUTH-VERIFICATION.md), "Second submission").
+**2026-11-03:** `admin.directory.user` comes off the consent screen and the verification when the new video is saved, and suspensions are off, until a second review ([OAUTH-VERIFICATION.md](OAUTH-VERIFICATION.md), "Second submission").
 
 **State on 2026-10-31:** the eighth scope, `admin.directory.user` (agent step 2), is on the
 consent screen; the console files it as sensitive, and the justification for all five sensitive

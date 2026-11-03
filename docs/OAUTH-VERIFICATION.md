@@ -12,8 +12,8 @@ https://www.youtube.com/watch?v=VIDEO_ID_REMOVED ("As recorded" below).
 **2026-11-03: Google answered, and asked for a new video.** The first one showed no change reaching
 Google, and Google wants each write shown landing in the Admin console. A real suspension cannot be
 filmed before about 6 December (below), so the owner chose to **split the scope**:
-`admin.directory.user` leaves this review, suspensions go off in production
-(`AGENT_SUSPENSIONS_ENABLED`, default `false`) and come back with a second review in December. See
+`admin.directory.user` leaves this review (still on the console until the new video is saved), suspensions
+are off in production (`AGENT_SUSPENSIONS_ENABLED`, default `false`) and come back with a second review in December. See
 "Second submission" below. Until then the fifth scope section here describes December's submission.
 
 **Order Google enforces:** branding verification first (Branding → "Verify branding"), then data
@@ -168,8 +168,9 @@ confidence at once, which raises `SUSPENDED_STILL_LICENSED` and a release propos
 
 ### Video script
 
-Prerequisite: `admin.directory.user` gone from the console, this branch deployed, the grant revoked
-at myaccount.google.com/permissions so the consent screen is shown in full. Test user: suspended by
+Prerequisite: suspensions off in production (done, `28e417b`), the grant revoked at
+myaccount.google.com/permissions so the consent screen is shown in full. The console can still list
+`admin.directory.user` while filming: the consent screen shows what the app requests. Test user: suspended by
 hand, licensed, with forwarding to an outside address turned on and already in the login log.
 
 1. Landing page, **Connect Google Workspace**.
@@ -186,6 +187,24 @@ hand, licensed, with forwarding to an outside address turned on and already in t
 7. `admin.reports.audit.readonly`: Security shows who forwards outside the domain; the test user's
    Gmail forwarding setting beside it. AI seats and the edition fit's Vault line, saying plainly what
    they show on a domain without those products.
+
+### Console change, once, with the new video
+
+Saving on the Data access page warns that it updates the request under review and "may require
+previously verified information to be reviewed again". So make one save, after the owner has approved
+the video: remove `admin.directory.user`, paste the justification below, paste the new YouTube link. Then
+send the reply. Tried and cancelled on 2026-11-03: saving earlier would have left the rejected video on
+the request.
+
+> WorkspaceRadar finds the Google Workspace licences nobody uses in the administrator's own domain and
+> prices them. admin.directory.user.readonly: lists the domain's users with org unit and suspension state;
+> the population every figure is computed over. admin.reports.usage.readonly: per-user usage reports
+> (sign-ins, Gmail, Drive, Chat activity) over 90 days, which decide whether a seat is idle, since last
+> sign-in alone cannot; and the domain's pooled storage for the edition-fit check.
+> admin.reports.audit.readonly: three activity logs the usage scope cannot read: Gemini use by add-on
+> holders, out-of-domain mail forwarding events, and whether Vault was used. apps.licensing: Google's only
+> licensing scope; which SKU each user holds, and, only when the administrator approves that specific
+> proposal in the app, releasing or re-assigning one licence. No narrower scope exists for any of these.
 
 ### Reply to Google (draft; fill the link; the owner approves before it is sent)
 

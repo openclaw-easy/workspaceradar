@@ -106,7 +106,7 @@ data class BillingAccount(
     /**
      * The price the current period was billed at. [priceLookupKey] is what Stripe holds now, which
      * BillingService.syncTier switches straight after a scan, so it is the next period's price. Null
-     * on a row not stored since V30.
+     * on a row not stored since V33.
      */
     val periodPriceLookupKey: String? = null,
 )

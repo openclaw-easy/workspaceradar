@@ -35,6 +35,16 @@ class SitemapApiTest : ApiTestBase() {
         assertThat(xml).doesNotContain("changefreq", "priority", "/api/", "/oauth2/", "/agent/")
     }
 
+    /** A page's "Last updated" is a promise (privacy §11), and the sitemap's date must not say another day. */
+    @Test
+    fun `a legal page that states when it was last updated states the sitemap's date`() {
+        val format = java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH)
+        listOf("/privacy", "/terms").forEach { path ->
+            val page = mockMvc.get(path).andReturn().response.contentAsString
+            assertThat(page).describedAs(path).contains("Last updated: ${format.format(LegalController.FILES.getValue(path).updated)}")
+        }
+    }
+
     @Test
     fun `a guide's lastmod is the updated date in its own front matter`() {
         val xml = sitemap()

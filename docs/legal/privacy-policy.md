@@ -12,11 +12,13 @@ The agent (step 1, 2026-10-28): §3's licensing paragraph, §4's agent paragraph
 DATA-INVENTORY §2-§4 (agent_* tables, spring_session*). Written ahead of switching it on; on in production since 2026-10-31; see docs/legal/README.md.
 Revised 2026-11-02 after the review: the warning before deletion for inactivity and the paid exception (§2, §4, §5,
 §6, §10), Google writes in §6, weekly rescans as a paid feature (§4), the wr_app cookie (§7), SSH during a deployment (§8).
+Revised 2026-11-03 against the merged fixes: what the action evidence and the raw responses hold (administrator status), the
+warning's date and the period's price (§4), an overdue subscription ending at once on disconnect (§5).
 -->
 
 # Privacy Policy
 
-**{{PRODUCT_NAME}}** · Last updated: 2 November 2026
+**{{PRODUCT_NAME}}** · Last updated: 3 November 2026
 
 This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
 domain, what we keep, for how long, and who sees it.
@@ -69,18 +71,18 @@ if any other part of our code makes a changing request to Google.
 
 | Data | Why we keep it | How long |
 |---|---|---|
-| Your domain's Google customer id and primary domain; the plan type, renewal date and billing currency you tell us; whether weekly scans are on | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
+| Your domain's Google customer id and primary domain; the plan type, renewal date and billing currency you tell us; whether weekly scans are on; when we sent the warning before the deletion in section 5 | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
 | The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly rescans are on, the weekly rescan; to carry out a change you approved; to warn that administrator before the deletion in section 5 | Until you disconnect, or 12 months without use (section 5) |
 | Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | 12 months, except that your two most recent completed scans are always kept. A person's directory details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
 | For people who turned on forwarding to an outside address in the last six months: their email, the outside domain and when | The Security screen | Same as the row above |
-| Actions (`action_evidence`): the change you approved, who approved it and when, the request we sent to Google and Google's response | To show what was changed, by whose approval, and what Google answered | **365 days** |
-| The raw responses Google returned. We ask Google for only the fields listed in section 3, so these hold each user's Google id, email address, organisational unit, suspended and archived status, creation and last sign-in time, licence, the usage and security values listed above, and, for Gemini add-on holders, records of when they used Gemini; and forwarding records with the outside address reduced to its domain; never IP addresses, prompts or other content, names or other profile details | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
+| Actions (`action_evidence`): the change you approved, who approved it and when, and, for each check before it and for the change itself, the request we sent to Google and Google's response (the person's Google id, email address, suspended status and whether they are an administrator, or the licence assignment) | To show what was changed, by whose approval, and what Google answered | **365 days** |
+| The raw responses Google returned. We ask Google for only the fields listed in section 3, so these hold each user's Google id, email address, organisational unit, suspended and archived status, whether they are an administrator, creation and last sign-in time, licence, the usage and security values listed above, and, for Gemini add-on holders, records of when they used Gemini; and forwarding records with the outside address reduced to its domain; never IP addresses, prompts or other content, names or other profile details | So that every figure we show can be traced back to what Google said | **30 days**, or until you disconnect if sooner |
 | A price you entered to correct ours, and the email of the administrator who entered it | To use your price instead of the list price, and show who set it | Until you disconnect, or until you change the billing currency (prices in the old currency are deleted) |
 | If you use the [contact form](/contact): your name, email address and message | To answer you | **Not stored by the app.** Forwarded by email to our mailbox the moment you send it, and kept there until your request is dealt with, at most 12 months |
 | If you use the contact form: your IP address | To stop abuse: at most 5 messages per address per hour | **Held in memory for at most one hour**, never written to the database or the logs |
-| If your domain has started a paid plan (from the moment a checkout is opened): the Stripe customer and subscription ids, the subscription's status, size, billing interval, renewal date and whether it is set to end, keyed by your Google customer id. No name, email address or card details: Stripe collects those itself | To know what you paid for, and to make sure a subscription ends when you disconnect | While the subscription runs, and until 30 days after it has ended if your domain is no longer connected; then deleted automatically. It is kept after you disconnect, so that a subscription still running is ended and never charged again |
+| If your domain has started a paid plan (from the moment a checkout is opened): the Stripe customer and subscription ids, the subscription's status, its size and billing interval now and for the current period, renewal date and whether it is set to end, keyed by your Google customer id. No name, email address or card details: Stripe collects those itself | To know what you paid for, and to make sure a subscription ends when you disconnect | While the subscription runs, and until 30 days after it has ended if your domain is no longer connected; then deleted automatically. It is kept after you disconnect, so that a subscription still running is ended and never charged again |
 | Database backups, containing all of the above | To recover from a failure | **7 days**, after which they are overwritten (section 5) |
 | Technical logs: internal record ids, error codes, error types and, for some errors, an error message and the code location where it happened. We do not write email addresses or anyone's data to them on purpose. A failed scan is logged with only the error type and where it happened, and our database is set not to include data values in its error messages | To run and fix the service | **30 days** |
 
@@ -125,7 +127,7 @@ not confirm the withdrawal, we still delete all your Workspace data, and we tell
 access in your Google Admin console yourself.
 
 **A paid plan.** Disconnecting also sets a running subscription to end at the close of the period
-already paid, so you are not charged again. The subscription record in section 4 (no Workspace
+already paid, or ends it at once if a payment is overdue, so you are not charged again. The subscription record in section 4 (no Workspace
 data and no personal data) is kept for that purpose, and deleted automatically 30 days after the
 subscription has ended unless you have connected again.
 

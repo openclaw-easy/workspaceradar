@@ -26,7 +26,7 @@ side by side, and it can't sort or filter stale accounts that way.
 Google offers only one licensing permission, and it's described as read and write. The app changes
 nothing without your approval: a licence is released, or a user suspended or unsuspended, only when
 you approve that specific proposal in the app, and every change is logged with Google's response.
-You remain responsible for each approval and for its effect on your Google contract.
+An approval still waiting to run can be withdrawn. You remain responsible for each approval and for its effect on your Google contract.
 
 **The price is wrong.**
 Google doesn't tell apps what you pay, so the app uses Google's published list price and labels

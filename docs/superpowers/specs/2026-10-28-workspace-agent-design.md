@@ -328,7 +328,9 @@ admin is told.
 
 `REASSIGN_LICENCE` is offered on an executed release for 14 days from the Activity view, as its
 own proposal with its own approval. Suspension undoes by `UNSUSPEND_USER`. A failed undo is
-reported, never retried silently.
+reported, never retried silently. *(Amended 2026-11-02, ruling 41: a release is blocked only by a later
+action on the same SKU; a suspension's undo closes for good once a later scan shows the seat
+unsuspended; an undo is never held for a stale scan.)*
 
 ### 4.5 Scopes
 

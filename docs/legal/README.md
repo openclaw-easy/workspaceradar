@@ -78,6 +78,10 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   directory and audit fact privacy §3 lists. **New behaviour, written with the code
   (`scan/AbandonWarning.kt`, `RetentionScheduler`):** one email to the connecting administrator 30
   days before the deletion for inactivity, and no such deletion while a paid subscription runs.
+- **2026-11-03: checked again against the merged fixes (ruling 79).** Terms §4 and privacy §5: an
+  overdue subscription ends at once on disconnect. Privacy §4 and DPA Annex 1: what the action
+  evidence and the raw responses hold, with administrator status. The support page says an approval
+  still waiting can be withdrawn.
 
 ## Filled by default on 2026-10-05 (not lawyer-reviewed; no review is planned, owner decision 2026-10-31)
 

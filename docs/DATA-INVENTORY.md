@@ -9,8 +9,8 @@ Every row below points at the code or migration that makes it true. If you chang
 files, this document is out of date until you update it. A privacy policy built on a stale
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
-*Derived from `backend/src/main/resources/db/migration/` (V1–V34) and the classes named below;
-re-checked 2026-11-02 for the review fixes (V30 `seat.is_admin`, V31 and V32 two more `action_evidence` facts, V33 `billing_account.period_price_lookup_key`, V34 `tenant.abandon_warned_at`, the warning before deletion, the `wr_app` cookie, the `.env` row, Google writes in §4);
+*Derived from `backend/src/main/resources/db/migration/` (V1–V35) and the classes named below;
+re-checked 2026-11-03 for the review fixes (V30 `seat.is_admin`, V31 and V32 two more `action_evidence` facts, V33 `billing_account.period_price_lookup_key`, V34 `tenant.abandon_warned_at`, V35 `agent_message.names_seats`, the warning before deletion, the `wr_app` cookie, the `.env` row, Google writes in §4);
 re-checked 2026-10-31 for agent step 2 (V28 a unique index, V29 `action_evidence` and two `agent_proposal` columns) and V27 (the two digest tenant columns dropped), and 2026-10-28 for agent step 1 (V24 agent core, V25 the change digest dropped, V26
 sessions in Postgres); before that, last checked against the code on 2026-10-06, after the GA4 funnel and consent-banner changes
 (`340d7b3`, `2af25be`, `511274a`, `55eb902`) and the paid-seat, forwarding and edition features
@@ -57,7 +57,7 @@ Postgres. Every tenant-scoped table cascades on `tenant` deletion (`on delete ca
 
 | Table | Personal data in it | Why |
 |---|---|---|
-| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on; when an admin last opened the app (`last_admin_seen_at`, §3) and when the one warning before the deletion for inactivity went out (`abandon_warned_at`, V40); for the agent (V24): the declared time zone, when the one sample briefing was sent, and whether the agent's emails may name people (`names_in_email`, off by default) with **who switched it and when** (`names_in_email_set_by`, an admin's email) | Identify the connected Workspace domain |
+| `tenant` | Google customer id, primary domain; the admin's declared plan and renewal date; the admin's declared **billing currency** (`EUR`, `USD` or `GBP`; `EUR` until changed, `PUT /api/v1/tenant/currency`, since 2026-09-30); whether weekly monitoring is on; when an admin last opened the app (`last_admin_seen_at`, §3) and when the one warning before the deletion for inactivity went out (`abandon_warned_at`, V34); for the agent (V24): the declared time zone, when the one sample briefing was sent, and whether the agent's emails may name people (`names_in_email`, off by default) with **who switched it and when** (`names_in_email_set_by`, an admin's email) | Identify the connected Workspace domain |
 | `oauth_credential` | **Signing-in admin's email**; **refresh token, encrypted at rest (AES-GCM, `auth/TokenCipher.kt`; bound to its tenant as associated data, with a key id so the key can be rotated)**; granted scopes | Scan the domain again without a new sign-in, including the **weekly monitoring rescan** (the setting is on by default, the admin turns it off on the History screen, `tenant.monitoring_enabled`; a free domain gets no rescan once charges apply, `MonitoringScheduler`); run an approved change; warn the connecting admin before the deletion for inactivity (§3) |
 | `seat` | **Every user's** Google id, **email**, org unit, suspended/archived flags, whether the Directory says they are an administrator (V30), account creation time, **last sign-in time** | The roster being judged; an administrator is never proposed on (agent spec §4.2) |
 | `seat_licence` | Which SKU each user held, per scan | Price each seat |
@@ -235,7 +235,8 @@ of weekly monitoring has no such exception.
   anonymous funnel events and, with consent, the start-page measurement below.
 - **Stripe (Managed Payments, merchant of record): billing.** When an admin upgrades, the app sends
   Stripe the Google customer id (`client_reference_id` and metadata) and the primary domain (as the
-  customer's name), and creates the Checkout Session, portal sessions and subscription changes
+  customer's name), and creates the Checkout Session, portal sessions and subscription changes (on a disconnect, set to end
+  with the period, or cancelled at once if a payment is overdue)
   (`billing/StripeSdkGateway.kt`, the only class that calls Stripe). Stripe collects the payer's
   card and email itself. Stripe receives no Workspace data, so it is not a sub-processor under the
   DPA; the privacy policy names it as a recipient. The GA4 funnel gains `checkout_started`,

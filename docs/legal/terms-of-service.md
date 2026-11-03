@@ -1,8 +1,9 @@
 <!--
 Final since 2026-10-05; not legal advice, and not reviewed by a lawyer. The defaults chosen are
-listed in docs/legal/README.md. Product claims (reads only today and acts only on your
-approval, estimates, provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
-§1 and §4 revised 2026-10-28 for the agent (step 1: no change to a domain exists in the code); revisit §1 when approved actions ship.
+listed in docs/legal/README.md. Product claims (acts only on your approval, estimates,
+provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
+§1 and §4 revised 2026-10-28 for the agent, and 2026-10-31 when approved actions shipped.
+§4 revised 2026-11-03: disconnecting ends an overdue subscription at once (rulings 47 and 79).
 §2 price wording and the §3 employee-information and works-council duty revised 2026-10-02
 after the pre-launch audit; see docs/legal/README.md.
 §4 fees, §7 and §8 revised for the paid plan (docs/superpowers/specs/2026-10-10-billing-design.md); see docs/legal/README.md.
@@ -10,7 +11,7 @@ after the pre-launch audit; see docs/legal/README.md.
 
 # Terms of Service
 
-**{{PRODUCT_NAME}}** · Last updated: 31 October 2026
+**{{PRODUCT_NAME}}** · Last updated: 3 November 2026
 
 These terms are an agreement between **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}}
 ("we"), and the organisation whose Google Workspace domain is connected to {{PRODUCT_NAME}}
@@ -91,7 +92,8 @@ too.
   your next renewal; the period already paid keeps its price.
 - **Cancelling.** You can cancel at any time in **Settings → Manage subscription**, or on
   link.com. Paid features stay on until the end of the period already paid, and nothing more is
-  charged. Disconnecting your domain cancels the subscription in the same way.
+  charged. Disconnecting your domain cancels the subscription in the same way, except that a
+  subscription with an overdue payment ends at once.
 - **Refunds.** There is no refund for the unused part of a period, except where the law or the
   merchant of record's terms give one.
 - **Price changes** are shown in the app at least 30 days before they apply to your next renewal.

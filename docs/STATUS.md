@@ -222,9 +222,15 @@ This file is the **current state**. What happened each day, and why, is in
   pages, and retitled the DE licence-management page. Owner decisions left in its §5: GBP/USD price
   rows (a person must read Google's UK/US pages), an Archived User price from the owner's own Admin
   console, a Dutch page. Re-check the queries it names in two to three weeks.
+- **Bing, checked 2026-11-03 in Bing Webmaster Tools** (`docs/SEO-REVIEW-2026-11-03.md` §7): still
+  zero indexed URLs after 18 days, 1 impression. Its URL Inspection showed why: Bing renders the
+  JavaScript, obeys robots.txt for the page's own requests, and `Disallow: /api/` made the session
+  call fail, so the start page it rendered was the "can't reach the service" alert with no H1.
+  Fixed the same evening (`Allow: /api/v1/session`, pinned by `frontend/src/robots.test.ts`); all
+  16 URLs submitted by hand, sitemap resubmitted, home page re-tested live. Re-check in a week:
+  Site Explorer should list pages, and the Live URL test of `/` should report no missing H1.
 - **SEO/GEO, from the audit of 2026-10-16** (`docs/SEO-GEO-AUDIT-2026-10-16.md`), checked 2026-11-02:
-  Bing Webmaster Tools is set up (sitemap accepted, 14 URLs found; IndexNow 98 URLs submitted) but Bing
-  shows no indexed URLs yet: wait and re-check. `/microsoft-365-license-optimization` is indexed by
+  Bing Webmaster Tools is set up (sitemap accepted; IndexNow pinged on every deploy). `/microsoft-365-license-optimization` is indexed by
   Google; indexing of `/support` was requested on 2026-11-02. Still open: the remaining free
   directory profiles (AlternativeTo is queued; Capterra/GetApp, Crunchbase not started). Findly and
   SaaSHub are live and in `sameAs` (seven entries, both copies, pinned by `GuideTest` to

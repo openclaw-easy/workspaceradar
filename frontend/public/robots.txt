@@ -1,6 +1,13 @@
 # WorkspaceRadar. The public pages may be indexed; the signed-in app and its API may not.
+#
+# /api/v1/session stays fetchable on purpose. Crawlers that run JavaScript (Bing, Google) obey
+# this file for the page's own requests too: with the session call blocked, React's first
+# render on `/` became the "can't reach the service" alert, with no heading and none of the
+# landing copy, and that is what Bing had for the start page (Bing Webmaster Tools, 2026-11-03).
+# Signed out it answers 401 and nothing else, so there is nothing to index there.
 User-agent: *
 Allow: /
+Allow: /api/v1/session
 Disallow: /api/
 Disallow: /oauth2/
 Disallow: /agent/

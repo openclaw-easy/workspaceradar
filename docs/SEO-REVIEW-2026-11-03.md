@@ -92,8 +92,8 @@ impressions) are a UK school's intranet queries; "pricing google rcs" (14) is RC
   (2026-10-13); its title change should prompt a recrawl, and the sitemap's `lastmod` moves with it.
 - Sitemap last downloaded 2026-10-31, no errors. Google's "indexed: 0" in the sitemap report lags
   the URL inspection and is not a problem.
-- Bing: not re-checked today (needs the owner's Bing Webmaster Tools account); the audit found 0
-  pages indexed on 2026-10-16 and IndexNow pings run on every deploy since.
+- Bing: checked the same evening in Bing Webmaster Tools, still 0 pages indexed, and the cause was
+  ours (robots.txt blocked the session call that the rendered start page needs): §7.
 
 ## 4. What changed today (code, on `master`)
 
@@ -147,3 +147,35 @@ still fit 60 characters), `landing.test.tsx` (home-page links equal in React and
   right-sizing" remain. A UK pricing page only if GBP rows are seeded.
 - Clicks. Impressions without clicks beyond position 20 are expected; once a head term reaches the
   top 10, the title and description decide, and the pricing titles now carry the year for that.
+
+## 7. Bing Webmaster Tools, checked the same evening
+
+Bing had indexed nothing in the 18 days since the site was registered there (Site Explorer empty,
+Search Performance 1 impression and 0 clicks, AI Performance 0 Copilot citations), although the
+sitemap was fetched successfully on 30 October and IndexNow received the 16 URLs of today's deploy
+(HTTP 200 in the deploy log; the Bing IndexNow page lists them).
+
+**Cause, from Bing's own URL Inspection of `/`.** The stored verdict was "Discovered but not crawled,
+page fetch failed (DNS)", which is stale: DNS resolves from Route 53's four nameservers and every public
+resolver, there is no DNSSEC and no IPv6 record, and Bing's Live URL test fetched the page fine. The
+Live test then reported "H1 tag missing", and its rendered HTML showed why: the body was the app's
+outage alert, "We can't reach the service right now", with no heading and none of the landing copy.
+Bing's renderer runs the JavaScript and obeys robots.txt for the page's own requests; `Disallow: /api/`
+blocked `App`'s first call to `/api/v1/session`, a blocked fetch rejects like a network failure, and
+`fetchJson` maps that to the "unavailable" state. **Google confirmed it the same evening:** Search
+Console's live test of `/` lists page resources "1/8 couldn't be loaded", the one XHR request "Googlebot
+blocked by robots.txt". So Google has been rendering the start page the same way (the guides are
+server-rendered and unaffected, which fits where the impressions are).
+
+**Done.** `frontend/public/robots.txt` now allows `/api/v1/session` (signed out it answers 401 and
+nothing else), with `frontend/src/robots.test.ts` so neither half of the rule is dropped silently. In
+the Bing UI: the home page and the other 15 sitemap URLs submitted by hand (quota 100/day, 84 left), the
+sitemap resubmitted (Processing; Bing still counted the old 14 URLs). Nothing technical blocks
+Bingbot otherwise: fetches as Bingbot return 200, robots.txt allows the public pages, the IndexNow key
+file is served.
+
+**Re-check in a week (owner's Microsoft account, or Chrome as today):** URL Inspection → Live URL of
+`https://workspaceradar.com/` should report no missing H1 and the rendered body should be the
+Connect copy; Site Explorer should list indexed URLs; the sitemap row should say 16. If the H1 error
+persists, the next suspect is the renderer timing out before the session call returns, in which case
+`App` should render Connect, not the alert, when the first session call fails with status 0.

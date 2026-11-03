@@ -42,7 +42,8 @@ class AgentUnsubscribeTest : AgentTestBase() {
 
         val page = mockMvc.get("/agent/unsubscribe") { param("t", token) }
             .andExpect { status { isOk() } }.andReturn().response.contentAsString
-        assertThat(page).contains("<form method=\"post\"").contains("Radar").doesNotContain("--")
+        // Not the token: it is random base64url, which can hold "--" by chance (failed CI once, 2026-11-03).
+        assertThat(page.replace(Regex("t=[^\"&]+"), "t=")).contains("<form method=\"post\"").contains("Radar").doesNotContain("--")
         // A GET, such as a mail scanner following the link, changes nothing.
         assertThat(enabled(tenantId)).hasSize(2)
         val action = Regex("action=\"([^\"]+)\"").find(page)!!.groupValues[1]
@@ -54,6 +55,20 @@ class AgentUnsubscribeTest : AgentTestBase() {
         assertThat(enabled(tenantId)).isEmpty()
         // A second click is still "done", not an error.
         mockMvc.post("/agent/unsubscribe") { param("t", token) }.andExpect { status { isOk() } }
+    }
+
+    /** The reason the page's "--" guard above must not read the token. */
+    @Test
+    fun `a signed token can contain a double dash, and the page is fine with one`() {
+        val tenantId = tenantWithRoutines("dash")
+        val recipients = (0..20_000).asSequence().map { "admin+$it@unsub-dash.test" }
+        val recipient = recipients.first { tokens.issue(tenantId, it).contains("--") }
+        routines.set(tenantId, RoutineKind.WEEKLY_BRIEFING, true, recipient, recipient, Instant.now())
+
+        val page = mockMvc.get("/agent/unsubscribe") { param("t", tokens.issue(tenantId, recipient)) }
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString
+        assertThat(page).contains("--")
+        assertThat(page.replace(Regex("t=[^\"&]+"), "t=")).doesNotContain("--")
     }
 
     @Test

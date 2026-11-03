@@ -124,18 +124,19 @@ class HttpGoogleWorkspaceWriterTest {
     /**
      * The claim timeout must outlast any live execution, or the sweep reaps a call that is still
      * waiting for Google. Worst case: two calls (the read, the write), each [HttpGoogleWorkspaceWriter.DEFAULT_MAX_ATTEMPTS]
-     * attempts of a token refresh and a request (each a connect plus a read timeout), with the
+     * attempts of a token refresh and a request (each cut off at the writer's deadline, stalled body included), with the
      * longest honoured wait between attempts. The exponential backoff (under 3 s) is inside that wait.
      */
     @Test
     fun `one execution's worst case stays well inside the claim timeout`() {
-        val roundTrip = RestClientConfig.CONNECT_TIMEOUT.plus(RestClientConfig.READ_TIMEOUT)
-        val attempt = roundTrip.multipliedBy(2)
+        val attempt = HttpGoogleWorkspaceWriter.CALL_DEADLINE.multipliedBy(2)
         val maxAttempts = HttpGoogleWorkspaceWriter.DEFAULT_MAX_ATTEMPTS.toLong()
         val perCall = attempt.multipliedBy(maxAttempts).plus(Duration.ofMillis(HttpGoogleWorkspaceWriter.MAX_RETRY_AFTER_MS).multipliedBy(maxAttempts - 1))
         // The Directory read, the licence read, the write.
         val execution = perCall.multipliedBy(3)
         assertThat(execution).isEqualTo(Duration.ofSeconds(810))
+        // Not the client's timeouts alone: those stop once the headers arrive.
+        assertThat(HttpGoogleWorkspaceWriter.CALL_DEADLINE).isEqualTo(RestClientConfig.CONNECT_TIMEOUT.plus(RestClientConfig.READ_TIMEOUT))
         assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(execution.multipliedBy(2))
     }
 

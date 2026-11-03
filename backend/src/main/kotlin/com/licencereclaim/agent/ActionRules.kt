@@ -20,8 +20,8 @@ object ActionRules {
      * A RUNNING claim older than this belongs to a process that died: reaped as UNKNOWN_OUTCOME.
      * It must outlast any live execution, or the sweep reaps a call still waiting for Google.
      * The writer's worst case: three calls (the Directory read, the licence read, the write),
-     * each at most 3 attempts; an attempt is a token refresh and the request, each at most a 5 s
-     * connect plus a 30 s read timeout (70 s); between attempts the longest wait is the writer's
+     * each at most 3 attempts; an attempt is a token refresh and the request, each cut off by the
+     * writer's 35 s deadline, which covers a whole body as a read timeout does not (70 s); between attempts the longest wait is the writer's
      * 30 s `Retry-After` cap (its backoff is under 3 s). Per call 3 × 70 + 2 × 30 = 270 s; per
      * execution 810 s, 13.5 minutes. 30 minutes is more than twice that, so only a dead process is reaped.
      * The writer's own test recomputes this from the constants and fails if it drifts.

@@ -61,6 +61,7 @@ dependencies {
     testImplementation("org.testcontainers:postgresql:1.21.4")
     testImplementation("org.testcontainers:junit-jupiter:1.21.4")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     // Kotlin-friendly wrapper over the Mockito that spring-boot-starter-test already brings
     // in transitively -- Mockito's own any()/eq() return null under the hood, which trips
     // Kotlin's non-null parameter checks. Used once, in DormancyStageAtomicityTest, to force

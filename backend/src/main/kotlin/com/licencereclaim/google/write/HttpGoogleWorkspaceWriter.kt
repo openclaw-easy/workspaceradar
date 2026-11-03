@@ -3,6 +3,7 @@ package com.licencereclaim.google.write
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.agent.Transport
+import com.licencereclaim.config.RestClientConfig
 import com.licencereclaim.google.GoogleRetry
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
@@ -13,6 +14,12 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
 import java.net.UnknownHostException
+import java.time.Duration
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.random.Random
 
 /**
@@ -26,6 +33,10 @@ import kotlin.random.Random
  * two minutes: one execution must stay well inside [com.licencereclaim.agent.ActionRules.CLAIM_TIMEOUT],
  * which states the arithmetic.
  *
+ * Each token refresh and each exchange runs under [callDeadline], whole. The client's read timeout ends when the headers
+ * arrive, so a body that stalls after them would park the caller for ever, and the caller is the one thread every tenant's
+ * approvals run on ([com.licencereclaim.agent.ActionConfig]). See [withinDeadline].
+ *
  * URLs are built from the five path segments below and nothing else: [com.licencereclaim.ArchitectureTest]
  * reads every slash-opening string literal in this package and allows exactly those.
  */
@@ -38,6 +49,7 @@ class HttpGoogleWorkspaceWriter(
     private val baseBackoffMs: Long = GoogleRetry.DEFAULT_BASE_BACKOFF_MS,
     private val maxRetryAfterMs: Long = MAX_RETRY_AFTER_MS,
     private val sleep: (Long) -> Unit = Thread::sleep,
+    private val callDeadline: Duration = CALL_DEADLINE,
 ) : GoogleWorkspaceWriter {
     // Trailing tokens fail: Jackson would otherwise read `404 Not Found` as the number 404 and pass it on as JSON, which jsonb refuses.
     private val json = ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -89,7 +101,7 @@ class HttpGoogleWorkspaceWriter(
         val token: String
         try {
             uri = URI.create(url)
-            token = accessToken()
+            token = withinDeadline(accessToken)
         } catch (e: Exception) {
             val reason = json.writeValueAsString(mapOf("error" to e.javaClass.simpleName))
             return Attempt(GoogleCall(endpoint, verb, requestJson, null, reason, Transport.NOT_SENT))
@@ -102,17 +114,48 @@ class HttpGoogleWorkspaceWriter(
             else -> error("verb $verb is not one this writer makes")
         }
         return try {
-            spec.header("Authorization", "Bearer $token").exchange { _, response ->
-                val retryAfterMs = response.headers.getFirst("Retry-After")?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(0L, maxRetryAfterMs) }
-                val answered = GoogleCall(endpoint, verb, requestJson, response.statusCode.value(), asJson(response.body.readBytes().toString(Charsets.UTF_8)), Transport.ANSWERED)
-                Attempt(answered, retryAfterMs)
-            }!!
+            withinDeadline {
+                spec.header("Authorization", "Bearer $token").exchange { _, response ->
+                    val retryAfterMs = response.headers.getFirst("Retry-After")?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(0L, maxRetryAfterMs) }
+                    val answered = GoogleCall(endpoint, verb, requestJson, response.statusCode.value(), asJson(response.body.readBytes().toString(Charsets.UTF_8)), Transport.ANSWERED)
+                    Attempt(answered, retryAfterMs)
+                }!!
+            }
         } catch (e: ResourceAccessException) {
             Attempt(GoogleCall(endpoint, verb, requestJson, null, null, transportOf(e)))
-        } catch (e: RuntimeException) {
+        } catch (e: Exception) {
             // Anything else failed once the request was under way, so it proves nothing about whether it left: unknown,
             // never retried, with the reason in the evidence. Thrown on, the executor would have recorded a plain FAILED.
+            // A deadline that expired is one of these: an answer may be on its way, and the write may have landed.
             Attempt(GoogleCall(endpoint, verb, requestJson, null, json.writeValueAsString(mapOf("error" to e.javaClass.simpleName)), Transport.MAY_HAVE_BEEN_SENT))
+        }
+    }
+
+    /** Past [callDeadline]: its simple name is what the evidence row records. */
+    private class DeadlineExceeded : RuntimeException()
+
+    /**
+     * Runs [block] on a thread of its own and waits at most [callDeadline] for it. On expiry the thread is interrupted, which
+     * frees a stalled reader (the JDK client's stream answers an interrupt by cancelling the exchange and throwing), and the
+     * caller goes on whether or not it did. Closing the response instead could make a blocked read return end-of-stream,
+     * which would look like a complete body. A separate thread rather than a watchdog on the caller's own, so a late
+     * interrupt can never land on the action thread's next call.
+     */
+    private fun <T> withinDeadline(block: () -> T): T {
+        val task = FutureTask(Callable { block() })
+        Thread(task, "google-write-call").apply { isDaemon = true }.start()
+        try {
+            return task.get(callDeadline.toMillis(), TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            task.cancel(true)
+            throw DeadlineExceeded()
+        } catch (e: InterruptedException) {
+            // The caller is being shut down. Its flag stays set for whoever owns it; the call's end is unknown like any other.
+            task.cancel(true)
+            Thread.currentThread().interrupt()
+            throw e
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
         }
     }
 
@@ -145,6 +188,8 @@ class HttpGoogleWorkspaceWriter(
         const val DEFAULT_MAX_ATTEMPTS = 3
         /** The longest `Retry-After` this writer waits; see [com.licencereclaim.agent.ActionRules.CLAIM_TIMEOUT]. */
         const val MAX_RETRY_AFTER_MS = 30_000L
+        /** The longest one token refresh, or one exchange with its whole body, may take: a connect and a read timeout. See [com.licencereclaim.agent.ActionRules.CLAIM_TIMEOUT]. */
+        val CALL_DEADLINE: Duration = RestClientConfig.CONNECT_TIMEOUT.plus(RestClientConfig.READ_TIMEOUT)
         /** What the reads before a write need, and all that is stored of them: who the user is, whether they are suspended, whether they hold an admin role. */
         private const val USER_READ_FIELDS = "id,primaryEmail,suspended,isAdmin,isDelegatedAdmin"
         /** All Google's answer to the PUT keeps, verbatim, for 365 days: never the full profile (DPA Annex 1). */

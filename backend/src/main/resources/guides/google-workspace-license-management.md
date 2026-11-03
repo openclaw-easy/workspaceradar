@@ -32,8 +32,9 @@ with what is assigned, and what is assigned with what is used.
 - **Some editions exclude each other.** A user can't hold two licenses that are mutually exclusive:
   Google's example is assigning Business Standard to someone who already has Business Starter.
 - **Not every account needs a full license.** Former employees can move to an **Archived User**
-  license, which keeps their data for less; accounts that only need to sign in can use a
-  **Cloud Identity** license.
+  license, which keeps their data for less
+  ([what an Archived User license costs](/google-workspace-archived-user-license)); accounts that
+  only need to sign in can use a **Cloud Identity** license.
 
 At {{PRICE:starter:annual}} to {{PRICE:plus:annual}} per user per month for the Business editions on
 an annual plan, a license that does nothing is a recurring cost, not a one-off.

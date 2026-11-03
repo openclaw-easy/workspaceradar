@@ -61,6 +61,12 @@ class GuideController {
     @GetMapping(MICROSOFT_365, produces = [MediaType.TEXT_HTML_VALUE])
     fun microsoft365() = serve(MICROSOFT_365, emptyMap())
 
+    @GetMapping(ARCHIVED_USER, produces = [MediaType.TEXT_HTML_VALUE])
+    fun archivedUser() = serve(ARCHIVED_USER, emptyMap())
+
+    @GetMapping(ARCHIVED_USER_DE, produces = [MediaType.TEXT_HTML_VALUE])
+    fun archivedUserDe() = serve(ARCHIVED_USER_DE, emptyMap())
+
     /** `/de` has no page of its own; a visitor who trims a German URL to its prefix lands on the German pricing guide. */
     @GetMapping("/de", "/de/")
     fun germanIndex(): ResponseEntity<Void> =
@@ -93,7 +99,11 @@ class GuideController {
         const val LICENSE_MANAGEMENT_DE = "/de/google-workspace-lizenzmanagement"
         const val UNUSED_DE = "/de/ungenutzte-google-workspace-lizenzen"
         const val MICROSOFT_365 = "/microsoft-365-license-optimization"
-        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365)
+
+        /** Added 2026-11-03: Search Console showed "archive user license cost" queries landing on three pages that only mention it (docs/SEO-REVIEW-2026-11-03.md). */
+        const val ARCHIVED_USER = "/google-workspace-archived-user-license"
+        const val ARCHIVED_USER_DE = "/de/google-workspace-archivierte-nutzer-lizenz"
+        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365, ARCHIVED_USER, ARCHIVED_USER_DE)
         val FILES = listOf(
             "google-workspace-pricing.md",
             "google-workspace-preise.md",
@@ -102,6 +112,8 @@ class GuideController {
             "google-workspace-lizenzmanagement.md",
             "ungenutzte-google-workspace-lizenzen.md",
             "microsoft-365-license-optimization.md",
+            "google-workspace-archived-user-license.md",
+            "google-workspace-archivierte-nutzer-lizenz.md",
         )
     }
 }

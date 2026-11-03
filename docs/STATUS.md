@@ -216,6 +216,12 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 2. Needs the owner (nothing here is code)
 
+- **Search Console review 2026-11-03** (`docs/SEO-REVIEW-2026-11-03.md`): 1,746 impressions and 5 clicks
+  in the first month, impressions 3.6× between the two halves, average position 57 → 33. It added the
+  Archived User guide pair, worked team-cost examples and a Gmail-for-business section on the pricing
+  pages, and retitled the DE licence-management page. Owner decisions left in its §5: GBP/USD price
+  rows (a person must read Google's UK/US pages), an Archived User price from the owner's own Admin
+  console, a Dutch page. Re-check the queries it names in two to three weeks.
 - **SEO/GEO, from the audit of 2026-10-16** (`docs/SEO-GEO-AUDIT-2026-10-16.md`), checked 2026-11-02:
   Bing Webmaster Tools is set up (sitemap accepted, 14 URLs found; IndexNow 98 URLs submitted) but Bing
   shows no indexed URLs yet: wait and re-check. `/microsoft-365-license-optimization` is indexed by

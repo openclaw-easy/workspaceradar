@@ -43,6 +43,8 @@ Facts:
 - [Ungenutzte Google Workspace Lizenzen finden (Deutsch)](https://workspaceradar.com/de/ungenutzte-google-workspace-lizenzen): the unused-licenses guide in German
 - [Google Workspace license management](https://workspaceradar.com/google-workspace-license-management): how licenses work, where to assign and remove them in the Admin console, automatic licensing, and reducing licenses on Flexible and annual plans
 - [Google Workspace Lizenzmanagement (Deutsch)](https://workspaceradar.com/de/google-workspace-lizenzmanagement): the license management guide in German
+- [Google Workspace Archived User license](https://workspaceradar.com/google-workspace-archived-user-license): what the Archived User license costs (Google publishes no price; where yours appears), what an archived account keeps, how to archive a leaver, and when deleting is cheaper
+- [Lizenz für archivierte Nutzer (Deutsch)](https://workspaceradar.com/de/google-workspace-archivierte-nutzer-lizenz): the Archived User guide in German
 - [Microsoft 365 license optimization](https://workspaceradar.com/microsoft-365-license-optimization): finding inactive users and unused licenses in Microsoft 365 by hand (WorkspaceRadar itself covers Google Workspace only)
 
 ## Product

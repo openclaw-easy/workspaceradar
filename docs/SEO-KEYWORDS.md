@@ -13,6 +13,11 @@ image, robots.txt, sitemap; `747bf8f`) and the landing copy, FAQ, JSON-LD struct
 and `/unused-google-workspace-licenses` (design: `docs/superpowers/specs/2026-10-13-seo-guides-design.md`).
 The guides use the US spelling "license" throughout, as searchers do; the app keeps "licence".*
 
+*2026-11-03: nine guides are live (the seven from October plus the Archived User pair). The first
+month of Search Console data, and what it changed, is in [SEO-REVIEW-2026-11-03.md](SEO-REVIEW-2026-11-03.md):
+the pricing family is where the impressions are, as §2 predicted, but the page-one positions are
+the long tail ("pricing ireland", "pricing euro", "archive user license cost"), not the head terms.*
+
 **How the name moved, 2026-10-03 to 2026-10-05**
 1. **`licensecosts.com` was dropped:** its search volume is driver's licences, and the name
    doesn't say "Google Workspace" (below).

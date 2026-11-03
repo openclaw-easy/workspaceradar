@@ -37,6 +37,20 @@ class GuideTest {
         assertThat(en.headline).isEqualTo("The headline")
     }
 
+    /** The worked examples on the pricing pages multiply the table's own price; a wrong count or period stops the app. */
+    @Test
+    fun `COST multiplies a list price by users and months, and AS_OF_YEAR is the prices' year`() {
+        val guide = Guide.render("g", source("Ten: {{COST:standard:annual:10:month}}; a year: {{COST:standard:flexible:10:year}}; in {{AS_OF_YEAR}}."), prices)
+        val standard = prices.of(Edition.STANDARD)
+
+        assertThat(guide.body { "" }).contains(
+            "Ten: ${GuideLocale.EN.money(standard.annualMinor * 10)}; a year: ${GuideLocale.EN.money(standard.flexibleMinor * 10 * 12)}; in ${prices.asOf.year}.",
+        )
+        assertThatThrownBy { Guide.render("g", source("{{COST:standard:annual:0:month}}"), prices) }.hasMessageContaining("1 to 300")
+        assertThatThrownBy { Guide.render("g", source("{{COST:standard:annual:10:week}}"), prices) }.hasMessageContaining(":month or :year")
+        assertThatThrownBy { Guide.render("g", source("{{COST:standard:yearly:10:month}}"), prices) }.hasMessageContaining(":annual or :flexible")
+    }
+
     @Test
     fun `money and dates read the way each language writes them`() {
         assertThat(GuideLocale.EN.money(123_456)).isEqualTo("€1,234.56")

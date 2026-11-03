@@ -4,7 +4,7 @@ lang: de
 type: TechArticle
 title: Ungenutzte Google Workspace Lizenzen finden
 description: Google Workspace Lizenzen finden, die niemand nutzt: warum die letzte Anmeldung nicht reicht, wie Sie Aktivität in der Admin-Konsole prüfen, und was zu tun ist.
-updated: 2026-10-31
+updated: 2026-11-03
 published: 2026-10-13
 alternate-en: /unused-google-workspace-licenses
 alternate-de: /de/ungenutzte-google-workspace-lizenzen
@@ -77,8 +77,10 @@ langsame Teil, und das Ergebnis ist am Tag danach schon veraltet.
 
 - **Archivieren** Sie ein Konto, das Sie behalten müssen, etwa Postfach und Dateien ehemaliger
   Mitarbeitender. Ein archiviertes Konto wechselt auf die günstigere Lizenz für archivierte Nutzer und
-  gibt die volle Lizenz frei. In den Business-Editionen müssen Sie diese Lizenzen unter Umständen erst
+  gibt die volle Lizenz frei. Im Jahresvertrag müssen Sie diese Lizenzen unter Umständen erst
   kaufen; die Admin-Konsole fragt beim Archivieren danach.
+  [Was die Lizenz für archivierte Nutzer kostet](/de/google-workspace-archivierte-nutzer-lizenz)
+  hat die Einzelheiten.
 - **Löschen** Sie ein Konto, das Sie nicht brauchen, nachdem Sie seine Drive-Dateien und bei Bedarf
   seine E-Mails an jemand anderen übertragen haben.
 - **Neu vergeben** Sie die Lizenz an eine Neueinstellung, statt eine weitere zu kaufen.

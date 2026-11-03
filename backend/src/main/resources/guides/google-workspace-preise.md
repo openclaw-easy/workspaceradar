@@ -1,16 +1,16 @@
 ---
 path: /de/google-workspace-preise
 lang: de
-title: Google Workspace Preise: Kosten pro Nutzer und Rechner
-description: Google Workspace Preise pro Nutzer in Euro, Jahresvertrag und flexibler Tarif, was jede Business-Edition enthält, und ein Kostenrechner für Ihr Team.
-updated: 2026-10-16
+title: Google Workspace Preise {{AS_OF_YEAR}}: Kosten pro Nutzer und Team
+description: Google Workspace Preise {{AS_OF_YEAR}} pro Nutzer in Euro, Jahresvertrag und flexibler Tarif, was ein Team mit 10 Nutzern zahlt, was jede Edition enthält, plus Rechner.
+updated: 2026-11-03
 published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
 alternate-x-default: /google-workspace-pricing
 ---
 
-# Google Workspace Preise: was es pro Nutzer kostet
+# Google Workspace Preise {{AS_OF_YEAR}}: was es pro Nutzer und pro Team kostet
 
 Google Workspace (früher G Suite) kostet in den Business-Editionen im Jahresvertrag **{{PRICE:starter:annual}}** (Starter),
 **{{PRICE:standard:annual}}** (Standard) oder **{{PRICE:plus:annual}}** (Plus) pro Nutzer und
@@ -40,6 +40,35 @@ Was kostet Google Workspace für Ihr Team? Geben Sie ein, für wie viele Nutzer 
 bekannt, wie viele dieser Lizenzen niemand wirklich nutzt.
 
 {{CALCULATOR}}
+
+## Was Google Workspace für 1, 5, 10 oder 25 Nutzer kostet
+
+Dieselben Preise für ein Team gerechnet, im Jahresvertrag, ohne Mehrwertsteuer:
+
+| Nutzer | Business Starter, pro Monat | Business Standard, pro Monat | Business Plus, pro Monat | Business Standard, pro Jahr |
+|---|---|---|---|---|
+| 1 | {{COST:starter:annual:1:month}} | {{COST:standard:annual:1:month}} | {{COST:plus:annual:1:month}} | {{COST:standard:annual:1:year}} |
+| 5 | {{COST:starter:annual:5:month}} | {{COST:standard:annual:5:month}} | {{COST:plus:annual:5:month}} | {{COST:standard:annual:5:year}} |
+| 10 | {{COST:starter:annual:10:month}} | {{COST:standard:annual:10:month}} | {{COST:plus:annual:10:month}} | {{COST:standard:annual:10:year}} |
+| 25 | {{COST:starter:annual:25:month}} | {{COST:standard:annual:25:month}} | {{COST:plus:annual:25:month}} | {{COST:standard:annual:25:year}} |
+| 50 | {{COST:starter:annual:50:month}} | {{COST:standard:annual:50:month}} | {{COST:plus:annual:50:month}} | {{COST:standard:annual:50:year}} |
+
+Ein Team mit 10 Mitarbeitenden zahlt für Business Standard im Jahresvertrag also
+{{COST:standard:annual:10:month}} pro Monat oder {{COST:standard:annual:10:year}} im Jahr; im
+flexiblen Tarif kosten dieselben zehn Nutzer {{COST:standard:flexible:10:month}} im Monat. Welches
+Paket ein Team braucht, ist vor allem eine Frage von Speicher und Meetings: Starter bietet 30 GB
+pro Person und einfache Videoanrufe, Standard 2 TB pro Person und Meeting-Aufzeichnungen, Plus
+5 TB und Vault. Für jede andere Nutzerzahl liefert der Rechner oben die Zahl.
+
+## Gmail für Unternehmen: der Preis ist eine Workspace-Lizenz
+
+Ein geschäftliches Gmail-Konto allein verkauft Google nicht. E-Mail unter der eigenen Domain
+(sie@ihrefirma.de) gibt es mit einer Google Workspace Lizenz, und die günstigste ist Business
+Starter für {{PRICE:starter:annual}} pro Nutzer und Monat im Jahresvertrag oder
+{{PRICE:starter:flexible}} im flexiblen Tarif. Darin stecken das Postfach, 30 GB gemeinsamer
+Speicher, Drive, Meet, Kalender und die Office-Apps; eine günstigere Edition „nur E-Mail“ gibt es
+nicht. Google Workspace Individual, ein Tarif für eine Person mit bestehendem Google-Konto ohne
+Firmendomain, hat auf Googles Seite einen eigenen Preis und ist hier nicht behandelt.
 
 ## Jahresvertrag oder flexibler Tarif: was ist günstiger?
 
@@ -92,6 +121,8 @@ kosten Geld und leisten nichts:
    erklärt den Unterschied.
 2. **Archivieren statt sperren.** Ein archiviertes Konto behält seine Daten auf einer günstigeren
    Lizenz für archivierte Nutzer und gibt die volle Lizenz frei.
+   [Was die Lizenz für archivierte Nutzer kostet](/de/google-workspace-archivierte-nutzer-lizenz)
+   erklärt den Preis, und wann Löschen noch günstiger ist.
 3. **Sammelpostfächer in Gruppen oder Aliase umwandeln.**
 4. **Die Edition prüfen.** Passt der Speicher der ganzen Organisation in eine kleinere Edition und
    brauchen Sie deren Meet-Funktionen nicht, spart der Wechsel bei jedem Nutzer.
@@ -128,6 +159,13 @@ flexiblen Tarif um.
 **Nennt Google einen Preis für Enterprise oder Frontline?**
 Nein. Enterprise Standard, Enterprise Plus und Frontline verkauft Google über den Vertrieb und über
 Reseller zu einem Angebotspreis; die Business-Editionen oben enden bei {{MAX_USERS}} Nutzern.
+
+**Gelten diese Preise auch in Österreich und der Schweiz?**
+Diese Seite zeigt Googles Euro-Preise, abgelesen von der deutschen und der irischen Preisseite, die
+am 13. Oktober 2026 dieselben Zahlen zeigten. Google hat eigene Länderseiten, etwa für
+[Österreich](https://workspace.google.com/intl/de_at/pricing.html) und
+[die Schweiz](https://workspace.google.com/intl/de_ch/pricing.html); dort sehen Sie, in welcher
+Währung und zu welchem Preis Ihr Land abgerechnet wird. Umgerechnet wird hier nichts.
 
 **Warum steht auf meiner Rechnung ein anderer Preis?**
 Käufe über einen Reseller, ältere Verträge und Aktionen weichen vom Listenpreis ab. Diese Seite zeigt

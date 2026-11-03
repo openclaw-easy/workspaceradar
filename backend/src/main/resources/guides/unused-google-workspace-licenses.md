@@ -4,7 +4,7 @@ lang: en-GB
 type: TechArticle
 title: How to find unused Google Workspace licenses
 description: Find the Google Workspace licenses you pay for and nobody uses: why last sign-in isn't enough, how to check activity in the Admin console, and what to do next.
-updated: 2026-10-31
+updated: 2026-11-03
 published: 2026-10-13
 alternate-en: /unused-google-workspace-licenses
 alternate-de: /de/ungenutzte-google-workspace-lizenzen
@@ -85,8 +85,9 @@ part, and it goes stale the day you finish.
 ## What to do with each one
 
 - **Archive** an account you need to keep, such as a leaver's mailbox and files. An archived user
-  moves to a cheaper Archived User license and frees the full one. On Business editions you may
+  moves to a cheaper Archived User license and frees the full one. On an annual plan you may
   have to buy Archived User licenses first; the Admin console asks when you archive.
+  [What an Archived User license costs](/google-workspace-archived-user-license) has the details.
 - **Delete** an account you don't need, after transferring its Drive files and, if required, its
   email to someone else.
 - **Reassign** the license to a new hire instead of buying another.

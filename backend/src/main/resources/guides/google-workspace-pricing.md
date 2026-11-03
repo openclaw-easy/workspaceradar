@@ -1,16 +1,16 @@
 ---
 path: /google-workspace-pricing
 lang: en-GB
-title: Google Workspace pricing in euros: cost per user
-description: Google Workspace prices per user in euros, annual and Flexible plans, what each Business edition includes, and a cost calculator for your team.
-updated: 2026-10-16
+title: Google Workspace pricing {{AS_OF_YEAR}}: cost per user in euros
+description: Google Workspace prices {{AS_OF_YEAR}} per user in euros, annual and Flexible plans, what a team of 5, 10 or 25 pays, what each edition includes, plus a calculator.
+updated: 2026-11-03
 published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
 alternate-x-default: /google-workspace-pricing
 ---
 
-# Google Workspace pricing in euros: what it costs per user
+# Google Workspace pricing {{AS_OF_YEAR}}: what it costs per user, in euros
 
 Google Workspace Business costs **{{PRICE:starter:annual}}** (Starter), **{{PRICE:standard:annual}}**
 (Standard) or **{{PRICE:plus:annual}}** (Plus) per user per month on an annual plan, excluding VAT.
@@ -36,6 +36,35 @@ How much does Google Workspace cost for your team? Enter how many people you pay
 of those licenses nobody really uses, if you know.
 
 {{CALCULATOR}}
+
+## What Google Workspace costs for 1, 5, 10 or 25 users
+
+The same prices worked out for a team, on the annual plan, excluding VAT:
+
+| Users | Business Starter, per month | Business Standard, per month | Business Plus, per month | Business Standard, per year |
+|---|---|---|---|---|
+| 1 | {{COST:starter:annual:1:month}} | {{COST:standard:annual:1:month}} | {{COST:plus:annual:1:month}} | {{COST:standard:annual:1:year}} |
+| 5 | {{COST:starter:annual:5:month}} | {{COST:standard:annual:5:month}} | {{COST:plus:annual:5:month}} | {{COST:standard:annual:5:year}} |
+| 10 | {{COST:starter:annual:10:month}} | {{COST:standard:annual:10:month}} | {{COST:plus:annual:10:month}} | {{COST:standard:annual:10:year}} |
+| 25 | {{COST:starter:annual:25:month}} | {{COST:standard:annual:25:month}} | {{COST:plus:annual:25:month}} | {{COST:standard:annual:25:year}} |
+| 50 | {{COST:starter:annual:50:month}} | {{COST:standard:annual:50:month}} | {{COST:plus:annual:50:month}} | {{COST:standard:annual:50:year}} |
+
+So a team of ten on Business Standard pays {{COST:standard:annual:10:month}} a month, or
+{{COST:standard:annual:10:year}} a year, on the annual plan; on the Flexible plan the same ten
+people cost {{COST:standard:flexible:10:month}} a month. Which edition a team needs is mostly a
+storage and meetings question: Starter gives 30 GB per person and plain video calls, Standard
+2 TB per person and meeting recordings, Plus 5 TB and Vault. For any other number of users, the
+calculator above gives the figure.
+
+## Gmail for business: the price is a Workspace license
+
+Google doesn't sell a business Gmail account on its own. Email on your own domain
+(you@yourcompany.com) comes with a Google Workspace license, and the cheapest is Business Starter at
+{{PRICE:starter:annual}} per user per month on the annual plan, or {{PRICE:starter:flexible}} on the
+Flexible plan. That license includes the mailbox, 30 GB of pooled storage, Drive, Meet, Calendar and
+the office apps; there is no cheaper "email only" business edition. Google Workspace Individual, a
+plan for one person on an existing Google account without a company domain, is priced separately on
+Google's page and isn't covered here.
 
 ## Annual or Flexible plan: which is cheaper?
 
@@ -87,6 +116,8 @@ and do nothing:
    difference matters.
 2. **Archive leavers instead of suspending them.** An archived account keeps its data on a cheaper
    Archived User license and frees the full one.
+   [What an Archived User license costs](/google-workspace-archived-user-license) explains the
+   price, and when deleting is cheaper still.
 3. **Turn shared mailboxes into Groups or aliases.**
 4. **Check the edition.** If the whole organisation's storage would fit a smaller edition, and you
    don't need its meeting features, the step down saves on every user.
@@ -122,6 +153,12 @@ Plan reductions for renewal, or switch the subscription to the Flexible Plan whe
 **Does Google publish a price for Enterprise or Frontline?**
 No. Google sells Enterprise Standard, Enterprise Plus and Frontline through its sales team and
 resellers, at a quoted price; the Business editions above stop at {{MAX_USERS}} users.
+
+**Are these the prices in Ireland, the UK and the US?**
+They are Google's euro prices, read from its Irish pricing page; Google's German page showed the
+same figures. Google prices the UK in pounds on its
+[UK page](https://workspace.google.com/intl/en_uk/pricing.html) and the US in dollars on its
+[US page](https://workspace.google.com/pricing), at their own figures. This page converts nothing.
 
 **Why does my invoice show a different price?**
 Prices bought through a reseller, older contracts and promotions all differ from the list price.

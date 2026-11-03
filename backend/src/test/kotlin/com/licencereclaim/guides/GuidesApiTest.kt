@@ -29,6 +29,8 @@ class GuidesApiTest : ApiTestBase() {
         "/de/google-workspace-lizenzmanagement, de",
         "/de/ungenutzte-google-workspace-lizenzen, de",
         "/microsoft-365-license-optimization, en-GB",
+        "/google-workspace-archived-user-license, en-GB",
+        "/de/google-workspace-archivierte-nutzer-lizenz, de",
     )
     fun `each guide is public HTML with its own canonical URL, language, description and Article data`(path: String, lang: String) {
         val html = page(path)
@@ -44,7 +46,8 @@ class GuidesApiTest : ApiTestBase() {
         val graph = ObjectMapper().readTree(json)["@graph"].toList()
         val article = graph.single { it["@type"].asText() in setOf("Article", "TechArticle") }
         assertThat(article["inLanguage"].asText()).isEqualTo(lang)
-        assertThat(article["datePublished"].asText()).isEqualTo("2026-10-13")
+        // The first seven guides went live on 2026-10-13, the Archived User pair on 2026-11-03.
+        assertThat(article["datePublished"].asText()).isEqualTo(if (path.contains("archiv")) "2026-11-03" else "2026-10-13")
         assertThat(article["mainEntityOfPage"]["@id"].asText()).isEqualTo("https://workspaceradar.com$path")
         assertThat(article.has("offers") || article.has("aggregateRating")).isFalse()
         assertThat(graph.single { it["@type"].asText() == "Organization" }["@id"].asText()).endsWith("#organization")
@@ -91,6 +94,54 @@ class GuidesApiTest : ApiTestBase() {
                 "<link rel=\"alternate\" hreflang=\"x-default\" href=\"https://workspaceradar.com/unused-google-workspace-licenses\"/>",
             )
         }
+        listOf("/google-workspace-archived-user-license", "/de/google-workspace-archivierte-nutzer-lizenz").forEach { path ->
+            assertThat(page(path)).contains(
+                "<link rel=\"alternate\" hreflang=\"en\" href=\"https://workspaceradar.com/google-workspace-archived-user-license\"/>",
+                "<link rel=\"alternate\" hreflang=\"de\" href=\"https://workspaceradar.com/de/google-workspace-archivierte-nutzer-lizenz\"/>",
+                "<link rel=\"alternate\" hreflang=\"x-default\" href=\"https://workspaceradar.com/google-workspace-archived-user-license\"/>",
+            )
+        }
+    }
+
+    /**
+     * Search Console, 2026-11-03: "google workspace archive user license cost" reached three pages that
+     * only mention the license, none ranking. The Archived User guide is that page, states no price
+     * (Google publishes none; Rule 9), and the three pages now send that query to it.
+     */
+    @Test
+    fun `the Archived User guide states no price, says so, and is linked from the pages that drew its queries`() {
+        val en = page("/google-workspace-archived-user-license")
+        val de = page("/de/google-workspace-archivierte-nutzer-lizenz")
+
+        assertThat(en).contains("Google publishes no price", "Billing &gt; Subscriptions", "within 24 hours", "archive-former-employee-accounts", "add-archived-user-licenses")
+        assertThat(de).contains("Google nennt dafür keinen Preis", "Abrechnung &gt; Abos", "archive-former-employee-accounts?hl=de")
+        listOf("/google-workspace-pricing", "/unused-google-workspace-licenses", "/google-workspace-license-management").forEach {
+            assertThat(page(it)).describedAs(it).contains("href=\"/google-workspace-archived-user-license\"")
+        }
+        listOf("/de/google-workspace-preise", "/de/ungenutzte-google-workspace-lizenzen", "/de/google-workspace-lizenzmanagement").forEach {
+            assertThat(page(it)).describedAs(it).contains("href=\"/de/google-workspace-archivierte-nutzer-lizenz\"")
+        }
+        assertThat(en).contains("href=\"/unused-google-workspace-licenses\"", "href=\"/google-workspace-license-management\"")
+        assertThat(de).contains("href=\"/de/ungenutzte-google-workspace-lizenzen\"", "href=\"/de/google-workspace-lizenzmanagement\"")
+    }
+
+    /**
+     * Search Console, 2026-11-03: the pricing pages drew "cost for a team of 10" and "gmail for business
+     * pricing" queries they didn't answer. The worked examples are computed from the price table (never
+     * typed), and the year in the title is the year the prices were confirmed.
+     */
+    @Test
+    fun `the pricing guides work the prices out for a team, answer the Gmail question, and carry the prices' year`() {
+        val en = page("/google-workspace-pricing")
+        val de = page("/de/google-workspace-preise")
+        val year = prices.asOf.year.toString()
+        val tenStandardAnnual = prices.of(Edition.STANDARD).annualMinor * 10
+
+        assertThat(en.substringBefore("</head>")).contains("<title>Google Workspace pricing $year: cost per user in euros — WorkspaceRadar</title>")
+        assertThat(de.substringBefore("</head>")).contains("<title>Google Workspace Preise $year: Kosten pro Nutzer und Team — WorkspaceRadar</title>")
+        assertThat(en).contains("for 1, 5, 10 or 25 users", GuideLocale.EN.money(tenStandardAnnual), GuideLocale.EN.money(tenStandardAnnual * 12), "Gmail for business")
+        assertThat(de).contains("für 1, 5, 10 oder 25 Nutzer", GuideLocale.DE.money(tenStandardAnnual), GuideLocale.DE.money(tenStandardAnnual * 12), "Gmail für Unternehmen")
+        assertThat(en + de).doesNotContain("{{AS_OF_YEAR}}", "{{COST")
     }
 
     @Test

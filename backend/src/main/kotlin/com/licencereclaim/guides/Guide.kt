@@ -20,7 +20,10 @@ import java.time.LocalDate
  * so the guides and the product can't disagree on a price.
  *
  * - Inline, filled before rendering: `{{PRICE:<edition>:<annual|flexible>}}`, `{{SAVING:<edition>}}`
- *   (the annual discount, in per cent), `{{AS_OF}}` and `{{MAX_USERS}}`.
+ *   (the annual discount, in per cent), `{{COST:<edition>:<annual|flexible>:<users>:<month|year>}}`
+ *   (what that many users cost, for the worked examples), `{{AS_OF}}`, `{{AS_OF_YEAR}}` and
+ *   `{{MAX_USERS}}`. `{{AS_OF_YEAR}}` is also filled in the title and description, so a year in a
+ *   title is the year the prices were confirmed, never a typed one that goes stale.
  * - Blocks, each alone in its own paragraph: `{{PRICE_TABLE}}`, `{{CTA}}` and `{{CALCULATOR}}`.
  *   The calculator is filled per request, the rest at startup.
  *
@@ -125,6 +128,7 @@ class Guide private constructor(
         private val FRONT_MATTER = Regex("""\A---\n(.*?)\n---\n""", RegexOption.DOT_MATCHES_ALL)
         private val HEADLINE = Regex("^# (.+)$", RegexOption.MULTILINE)
         private val INLINE = Regex("""\{\{(PRICE|SAVING):([a-z]+)(?::([a-z]+))?}}""")
+        private val COST = Regex("""\{\{COST:([a-z]+):([a-z]+):(\d+):([a-z]+)}}""")
         private val ANY_PLACEHOLDER = Regex("""\{\{[^}]*}}""")
         private val REQUIRED = listOf("path", "lang", "title", "description", "updated", "published")
         private val SCHEMA_TYPES = setOf("Article", "TechArticle")
@@ -171,8 +175,11 @@ class Guide private constructor(
             require(schemaType in SCHEMA_TYPES) { "guide $name: type must be one of $SCHEMA_TYPES, not '$schemaType'" }
             val alternates = meta.filterKeys { it.startsWith("alternate-") }.mapKeys { it.key.removePrefix("alternate-") }
 
+            val year = prices.asOf.year.toString()
             val markdown = INLINE.replace(text.substring(match.range.last + 1)) { inline(name, it, locale, prices) }
+                .let { COST.replace(it) { m -> cost(name, m, locale, prices) } }
                 .replace("{{AS_OF}}", locale.date(prices.asOf))
+                .replace("{{AS_OF_YEAR}}", year)
                 .replace("{{MAX_USERS}}", Calculator.MAX_USERS.toString())
             val headline = requireNotNull(HEADLINE.find(markdown)) { "guide $name needs a '# Headline'" }.groupValues[1].trim()
 
@@ -185,8 +192,8 @@ class Guide private constructor(
             return Guide(
                 path = path,
                 locale = locale,
-                title = meta.getValue("title"),
-                description = meta.getValue("description"),
+                title = meta.getValue("title").replace("{{AS_OF_YEAR}}", year),
+                description = meta.getValue("description").replace("{{AS_OF_YEAR}}", year),
                 updated = LocalDate.parse(meta.getValue("updated")),
                 published = LocalDate.parse(meta.getValue("published")),
                 alternates = alternates,
@@ -207,6 +214,25 @@ class Guide private constructor(
                     else -> error("guide $name: ${m.value} needs :annual or :flexible")
                 }
             }
+        }
+
+        /** `{{COST:standard:annual:10:month}}`: ten Business Standard users on the annual plan, per month, from the same table. */
+        private fun cost(name: String, m: MatchResult, locale: GuideLocale, prices: GuidePrices): String {
+            val (editionKey, plan, users, period) = m.destructured
+            val edition = Edition.of(editionKey) ?: error("guide $name: unknown edition in ${m.value}")
+            val perUser = when (plan) {
+                "annual" -> prices.of(edition).annualMinor
+                "flexible" -> prices.of(edition).flexibleMinor
+                else -> error("guide $name: ${m.value} needs :annual or :flexible")
+            }
+            val months = when (period) {
+                "month" -> 1
+                "year" -> 12
+                else -> error("guide $name: ${m.value} needs :month or :year")
+            }
+            val count = users.toInt()
+            require(count in 1..Calculator.MAX_USERS) { "guide $name: ${m.value} must name 1 to ${Calculator.MAX_USERS} users" }
+            return locale.money(perUser * count * months)
         }
 
         /** The one call to action: the home page, which explains the permissions before Google's screen does. */

@@ -2,16 +2,16 @@
 path: /de/google-workspace-lizenzmanagement
 lang: de
 type: TechArticle
-title: Google Workspace Lizenzmanagement: zuweisen und senken
-description: Wie Google Workspace Lizenzen funktionieren, wo Sie sie in der Admin-Konsole zuweisen und entfernen, was automatische Zuweisung bewirkt, und wie Sie reduzieren.
-updated: 2026-10-16
+title: Google Workspace Lizenzen: zuweisen, entfernen, senken
+description: Google Workspace Lizenzmanagement: wie Lizenzen funktionieren, wo Sie sie zuweisen und entfernen, was automatische Zuweisung bewirkt und wie Sie reduzieren.
+updated: 2026-11-03
 published: 2026-10-13
 alternate-en: /google-workspace-license-management
 alternate-de: /de/google-workspace-lizenzmanagement
 alternate-x-default: /google-workspace-license-management
 ---
 
-# Google Workspace Lizenzmanagement
+# Google Workspace Lizenzmanagement: Lizenzen zuweisen, entfernen und senken
 
 Jede Person, die Google Workspace nutzt, braucht eine **Lizenz**: eine pro Nutzer und Dienst, nicht
 teilbar. Zugewiesen und entfernt werden Lizenzen in der Admin-Konsole unter **Abrechnung** und
@@ -33,8 +33,9 @@ eine Routine: bezahlte Lizenzen mit zugewiesenen vergleichen, zugewiesene mit ge
 - **Manche Lizenzen schließen sich aus.** Googles Beispiel: Wer Business Starter hat, kann nicht
   zusätzlich Business Standard zugewiesen bekommen.
 - **Nicht jedes Konto braucht eine volle Lizenz.** Ehemalige Mitarbeitende können auf eine Lizenz
-  für **archivierte Nutzer** wechseln, die ihre Daten günstiger aufbewahrt; Konten, die sich nur
-  anmelden müssen, können eine **Cloud Identity-Lizenz** nutzen.
+  für **archivierte Nutzer** wechseln, die ihre Daten günstiger aufbewahrt
+  ([was die Lizenz für archivierte Nutzer kostet](/de/google-workspace-archivierte-nutzer-lizenz));
+  Konten, die sich nur anmelden müssen, können eine **Cloud Identity-Lizenz** nutzen.
 
 Bei {{PRICE:starter:annual}} bis {{PRICE:plus:annual}} pro Nutzer und Monat für die Business-Editionen
 im Jahresvertrag ist eine Lizenz, die nichts tut, ein laufender Kostenpunkt.

@@ -24,6 +24,12 @@ class AgentProperties(
     @Value("\${agent.sweep-interval-ms:900000}") val sweepIntervalMs: Long = 900_000,
     /** How often the action runner looks for approved proposals to execute. */
     @Value("\${agent.action-sweep-interval-ms:60000}") val actionSweepIntervalMs: Long = 60_000,
+    /**
+     * Suspending and unsuspending users, the only use of the write scope `admin.directory.user`.
+     * Off until Google has verified that scope (docs/OAUTH-VERIFICATION.md): off, nothing proposes,
+     * approves or runs a suspension, and the app never asks Google for the scope.
+     */
+    @Value("\${agent.suspensions-enabled:false}") val suspensionsEnabled: Boolean = false,
 ) {
     init { requireComplete() }
 

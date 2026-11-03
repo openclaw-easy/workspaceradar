@@ -191,7 +191,7 @@ class ProposalDecisionService(
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
             val p = proposals.find(tenant.id, id) ?: return@inTenantLock ApproveOutcome.NotFound
             if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
-            if (!props.actionsEnabled) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
+            if (!props.actionsEnabled || suspensionOff(p.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
             if (replaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
             val now = clock.instant()
             if (p.state != ProposalState.PROPOSED) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
@@ -227,7 +227,7 @@ class ProposalDecisionService(
                 when {
                     p == null -> refused += id to NOT_FOUND
                     p.kind == ProposalKind.REVIEW -> refused += id to NOT_APPROVABLE
-                    !props.actionsEnabled -> refused += id to ACTIONS_UNAVAILABLE
+                    !props.actionsEnabled || suspensionOff(p.kind) -> refused += id to ACTIONS_UNAVAILABLE
                     stale -> refused += id to SIGN_IN_AGAIN
                     p.state != ProposalState.PROPOSED -> refused += id to ALREADY_DECIDED
                     !p.expiresAt.isAfter(now) -> refused += id to EXPIRED
@@ -252,7 +252,7 @@ class ProposalDecisionService(
     fun undo(tenant: Tenant, actionId: UUID, by: String?): ApproveOutcome {
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
             val a = actions.find(tenant.id, actionId) ?: return@inTenantLock ApproveOutcome.NotFound
-            if (!props.actionsEnabled) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
+            if (!props.actionsEnabled || suspensionOff(a.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
             if (replaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
             val now = clock.instant()
             val later = actions.laterActionBlocksUndo(tenant.id, a)
@@ -281,6 +281,9 @@ class ProposalDecisionService(
         val current = credentials.adminEmail(tenant.id) ?: return false
         return by != null && !by.trim().equals(current.trim(), ignoreCase = true)
     }
+
+    /** Suspending or unsuspending while [AgentProperties.suspensionsEnabled] is off: refused, whatever scope the admin holds. */
+    private fun suspensionOff(kind: ProposalKind) = ActionRules.needsDirectoryWrite(kind) && !props.suspensionsEnabled
 
     private fun needsGrant(tenant: Tenant, kind: ProposalKind) = ActionRules.needsDirectoryWrite(kind) && !executor.canSuspend(tenant.id)
 

@@ -45,7 +45,7 @@ class RecordingMailConfig {
 @TestPropertySource(
     properties = [
         "agent.enabled=true", "agent.from=radar@app.test", "agent.app-base-url=https://app.test",
-        "agent.link-key=$AGENT_TEST_KEY", "agent.name=Radar",
+        "agent.link-key=$AGENT_TEST_KEY", "agent.name=Radar", "agent.suspensions-enabled=true",
     ],
 )
 @Import(RecordingMailConfig::class)

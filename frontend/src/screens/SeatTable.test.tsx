@@ -457,8 +457,17 @@ describe("SeatTable's Propose menu", () => {
     expect(screen.queryByRole("columnheader", { name: "Propose" })).toBeNull();
   });
 
-  it("offers a release per licence the seat holds, and a suspension", async () => {
+  it("offers no suspension while suspensions are off, and releases still", async () => {
+    const user = userEvent.setup();
     renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    await user.click(screen.getAllByRole("button", { name: /^Propose for / })[0]);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent).join(" ")).toContain("Release");
+    expect(within(menu).queryByRole("menuitem", { name: "Suspend account" })).toBeNull();
+  });
+
+  it("offers a release per licence the seat holds, and a suspension", async () => {
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled suspensionsEnabled />);
     expect(screen.getByRole("columnheader", { name: "Propose" })).toBeInTheDocument();
     const { menu } = await openMenu();
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
@@ -470,7 +479,7 @@ describe("SeatTable's Propose menu", () => {
 
   it("says so and links to signing in when another admin has connected the domain", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "SIGN_IN_AGAIN" }));
-    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled suspensionsEnabled />);
     const { user, menu } = await openMenu();
     await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
     expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
@@ -479,7 +488,7 @@ describe("SeatTable's Propose menu", () => {
 
   it("posts the release it was asked for, and says where the proposal is", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(201, proposalDto({ id: "p9" })));
-    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled suspensionsEnabled />);
     const { user, menu } = await openMenu();
     await user.click(within(menu).getByRole("menuitem", { name: "Release Gemini Business" }));
     expect(await screen.findByText("Proposed. It's on Home.")).toBeVisible();
@@ -492,7 +501,7 @@ describe("SeatTable's Propose menu", () => {
 
   it("posts a suspension without a licence", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(201, proposalDto({ id: "p9", kind: "SUSPEND_USER" })));
-    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled suspensionsEnabled />);
     const { user, menu } = await openMenu();
     await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
     await screen.findByText("Proposed. It's on Home.");
@@ -505,7 +514,7 @@ describe("SeatTable's Propose menu", () => {
     ["NO_SCAN", "Run a scan first."],
   ])("says a %s refusal in plain words", async (reason, text) => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason }));
-    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled />);
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled suspensionsEnabled />);
     const { user, menu } = await openMenu();
     await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
     expect(await screen.findByText(text)).toBeVisible();
@@ -514,7 +523,7 @@ describe("SeatTable's Propose menu", () => {
   it("opening the menu does not open the seat's evidence", async () => {
     const onSelectSeat = vi.fn();
     vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "NOT_ELIGIBLE" }));
-    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled onSelectSeat={onSelectSeat} />);
+    renderAt("/people", <SeatTable page={twoSkus()} currency="EUR" agentEnabled suspensionsEnabled onSelectSeat={onSelectSeat} />);
     const { user, menu } = await openMenu();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(menu).not.toBeInTheDocument());
@@ -526,8 +535,13 @@ describe("SeatTable's Propose menu", () => {
   });
 
   it("offers only a suspension for a seat with no licence", async () => {
-    renderAt("/people", <SeatTable page={seatPage({ seats: [seat({ skuIds: [] })] })} currency="EUR" agentEnabled />);
+    renderAt("/people", <SeatTable page={seatPage({ seats: [seat({ skuIds: [] })] })} currency="EUR" agentEnabled suspensionsEnabled />);
     const { menu } = await openMenu();
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Suspend account"]);
+  });
+
+  it("offers no empty menu for a seat with no licence while suspensions are off", () => {
+    renderAt("/people", <SeatTable page={seatPage({ seats: [seat({ skuIds: [] })] })} currency="EUR" agentEnabled />);
+    expect(screen.queryByRole("button", { name: /^Propose for / })).toBeNull();
   });
 });

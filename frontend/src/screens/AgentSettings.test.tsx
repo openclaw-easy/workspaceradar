@@ -14,7 +14,7 @@ import AgentSettings from "./AgentSettings";
 
 type Handler = (init?: RequestInit) => Response | Promise<Response>;
 
-const SETTINGS: AgentSettingsDto = { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false, canSuspend: false };
+const SETTINGS: AgentSettingsDto = { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: false, canSuspend: false, suspensionsEnabled: true };
 
 const ROUTINES: RoutineDto[] = [
   routineDto({ kind: "WEEKLY_BRIEFING" }),
@@ -83,6 +83,13 @@ describe("AgentSettings", () => {
       expect(screen.getByText("Approved actions: not yet available in this deployment")).toBeVisible();
       expect(screen.queryByText(/Permission to suspend users/)).toBeNull();
       expect(screen.queryByRole("link", { name: "grant it now" })).toBeNull();
+    });
+
+    it("says nothing about suspending while suspensions are off, even with the permission held", async () => {
+      serve({ settings: { ...SETTINGS, actionsEnabled: true, canSuspend: true, suspensionsEnabled: false } });
+      renderSettings();
+      expect(await screen.findByText("Approved actions: on")).toBeVisible();
+      expect(screen.queryByText(/Permission to suspend users/)).toBeNull();
     });
 
     it("says they are on, and that the permission to suspend users is granted", async () => {

@@ -409,6 +409,8 @@ Seven scopes, zero restricted content scopes:
 The URL now also carries `code_challenge=...&code_challenge_method=S256` (PKCE,
 `GoogleOAuthService`), added after the capture above.
 
+**Off since 2026-11-03:** with `AGENT_SUSPENSIONS_ENABLED` at its default `false`, `/oauth2/grant` answers 404 and the app never asks for the scope below (`docs/OAUTH-VERIFICATION.md`, "Second submission").
+
 An eighth scope, `https://www.googleapis.com/auth/admin.directory.user` (agent step 2,
 `OAuthScopes.DIRECTORY_WRITE`), is never in this URL: it is asked incrementally through
 `/oauth2/grant` the first time an admin approves a suspension. It is on the consent screen since

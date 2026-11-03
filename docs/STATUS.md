@@ -10,6 +10,8 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-03: Google asked for a new verification video.** `admin.directory.user` is split out of this review and suspensions are off (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91) until a second review, expected December. Plan, video script and draft reply: [`OAUTH-VERIFICATION.md`](OAUTH-VERIFICATION.md), "Second submission". Below, text about suspending describes the feature as built.
+
 **Live since 2026-10-05 at https://workspaceradar.com**, on one Lightsail instance in eu-west-1
 (~€15 a month with the domains).
 
@@ -98,8 +100,8 @@ This file is the **current state**. What happened each day, and why, is in
   annual and undeclared tenants at the annual ones (the lower figure). Changing the declared plan
   reprices every kept scan, like a currency change. Enterprise, Frontline, AI add-ons and USD/GBP
   stay unpriced until an admin enters a rate.
-- **Tests (2026-11-03, counted locally):** backend **1,776** (181 classes, line coverage 97.7%),
-  frontend **980** (55 files, line coverage 98.75%), both green with the 80% coverage gates, and every
+- **Tests (2026-11-03, counted locally):** backend **1,787** (182 classes),
+  frontend **983** (55 files), both green with the 80% coverage gates, and every
   check in CI's infrastructure job. CI runs the same on every push.
 - **The 2026-11-02 review's fixes** (`progress.md`, 2026-11-03; rulings 33 to 90 in
   `docs/decisions/2026-10-31-agent-step2-rulings.md`). Migrations **V30** (`seat.is_admin`), **V31** and

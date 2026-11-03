@@ -22,8 +22,7 @@ for that organisation. The service is for businesses, not consumers.
 
 {{PRODUCT_NAME}} reads your Google Workspace directory, usage reports and licence assignments.
 From them, it identifies licences that appear to be unused and estimates what they cost, and its
-agent briefs you by email and proposes what to do. **It changes nothing without your approval.** A licence is released, or a user suspended or
-unsuspended, only when an administrator approves that specific proposal in the app; every change is
+agent briefs you by email and proposes what to do. **It changes nothing without your approval.** A licence is released, or put back, only when an administrator approves that specific proposal in the app; every change is
 logged with Google's response. You remain responsible for each approval and for its effect on your
 Google contract.
 
@@ -67,7 +66,7 @@ Finding your number is free: connecting your domain, one full scan every 30 days
 figure, the seat list and the evidence behind each figure.
 
 **{{PRODUCT_NAME}} Paid** adds scans at any time, weekly rescans with the agent's weekly briefing by email,
-approved actions (the app releases a licence or suspends a user when you approve that specific
+approved actions (the app releases a licence when you approve that specific
 change; undoing one is never a paid feature), the history, the AI seats view and the exports (the seat list and the renewal plan as CSV, the savings
 report as PDF). Per connected domain it costs:
 

@@ -33,6 +33,8 @@ data class ProposalContext(
     /** The scan the rules run for: a "new since last scan" claim belongs to the scan that made it. */
     val thisScanJobId: UUID,
     val today: LocalDate,
+    /** [AgentProperties.suspensionsEnabled]: off, no suspension is proposed by the rules or by the admin. */
+    val suspensionsEnabled: Boolean,
 )
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
@@ -44,7 +46,7 @@ object ProposalRules {
     const val CONSOLE_USERS = "https://admin.google.com/ac/users"
 
     /** Why a seat may not be proposed on ([seatBlocker]). */
-    enum class Blocker { ADMIN_SEAT, CONNECTED_ADMIN, ACTIVE, DEGRADED, IGNORED, NOT_IDLE, ALREADY_SUSPENDED }
+    enum class Blocker { ADMIN_SEAT, CONNECTED_ADMIN, ACTIVE, DEGRADED, IGNORED, NOT_IDLE, ALREADY_SUSPENDED, SUSPENSIONS_OFF }
 
     /**
      * The one eligibility rule for releasing or suspending [seat], shared by the rules and by a
@@ -58,6 +60,7 @@ object ProposalRules {
      */
     fun seatBlocker(seat: UUID, kind: ProposalKind, c: ProposalContext, adminCreated: Boolean = false): Blocker? {
         require(kind == ProposalKind.RELEASE_LICENCE || kind == ProposalKind.SUSPEND_USER) { "only releases and suspensions are judged per seat" }
+        if (kind == ProposalKind.SUSPEND_USER && !c.suspensionsEnabled) return Blocker.SUSPENSIONS_OFF
         writeBlocker(seat, c)?.let { return it }
         if (!adminCreated && seat in c.ignoredSeats) return Blocker.IGNORED
         if (idleFindings(seat, kind, c, adminCreated).isEmpty()) return Blocker.NOT_IDLE

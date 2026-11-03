@@ -33,6 +33,7 @@ class ProposalContexts(
     private val results: ScanResultRepository,
     private val findings: FindingRepository,
     private val hygiene: HygieneRepository,
+    private val props: AgentProperties,
 ) {
     /** The context of a scan that has already been reconciled, from stored rows alone: a proposal the admin makes, and the check at the moment of acting. */
     fun forFinishedScan(tenant: Tenant, job: ScanJob, now: Instant, today: LocalDate): ProposalContext {
@@ -65,6 +66,7 @@ class ProposalContexts(
             skuNames = results.skuNames(tenant.id, job.id),
             thisScanJobId = job.id,
             today = today,
+            suspensionsEnabled = props.suspensionsEnabled,
         )
     }
 

@@ -519,7 +519,7 @@ class AgentController(
         return ResponseEntity.ok(settingsDto(tenants.find(tenant.id) ?: tenant))
     }
 
-    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled, executor.canSuspend(t.id))
+    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled, executor.canSuspend(t.id), props.suspensionsEnabled)
 
     // ---- shared ----
 

@@ -287,6 +287,8 @@ export interface SessionDto {
   renewalDate: string | null;
   /** Whether the agent (Home, Activity, briefings) is switched on for this deployment. */
   agentEnabled: boolean;
+  /** Whether the app may suspend users: off until Google has verified `admin.directory.user`. */
+  suspensionsEnabled: boolean;
   /** The agent's persona name; null while it is switched off. */
   agentName: string | null;
 }
@@ -1109,6 +1111,7 @@ export interface AgentSettingsDto {
   agentName: string;
   actionsEnabled: boolean;
   canSuspend: boolean;
+  suspensionsEnabled: boolean;
 }
 
 // ---- request bodies ----

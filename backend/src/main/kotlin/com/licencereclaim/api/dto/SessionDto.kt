@@ -17,6 +17,7 @@ data class SessionDto(
     val renewalDate: LocalDate?,
     /** Whether the agent (Home, Activity, briefings) is switched on for this deployment. */
     val agentEnabled: Boolean,
+    val suspensionsEnabled: Boolean,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

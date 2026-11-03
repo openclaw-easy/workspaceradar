@@ -90,7 +90,7 @@ class OAuthControllerTest {
         controller.grant("/home?proposal=p1", MockHttpServletRequest(), anon)
         assertThat(anon.redirectedUrl).describedAs("a page left open past the session's life lands on Connect, never a blank 401").isEqualTo("/?connect_error=invalid_state")
 
-        val off = OAuthController(oauth, provisioner, actionsEnabled = { false })
+        val off = OAuthController(oauth, provisioner, grantEnabled = { false })
         val offResponse = MockHttpServletResponse()
         off.grant("/home", requestWithSession(signedInSession(tenantId)), offResponse)
         assertThat(offResponse.status).isEqualTo(404)

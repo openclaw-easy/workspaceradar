@@ -23,8 +23,8 @@ class ProposalRulesTest {
         Finding(UUID.randomUUID(), tenant, kind, if (seatId == null) SubjectType.DOMAIN else SubjectType.SEAT, seatId, null, FindingKey.of(kind, seatId, null),
             minor, minor?.let { Currency.EUR }, minor?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, confidence, details, t0, t0, UUID.randomUUID(), UUID.randomUUID(), null, null, state, null, null)
 
-    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), connectedAdminSeat: UUID? = null) =
-        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, thisScan, LocalDate.of(2026, 10, 28))
+    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), connectedAdminSeat: UUID? = null, suspensionsEnabled: Boolean = true) =
+        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, thisScan, LocalDate.of(2026, 10, 28), suspensionsEnabled)
 
     @Test
     fun `a high-confidence priced dormant seat gets a release and a suspend proposal`() {
@@ -35,6 +35,14 @@ class ProposalRulesTest {
         assertThat(release.monthlyMinor).isEqualTo(1380L)
         assertThat(release.realisable).isEqualTo(Realisable.NOW)
         assertThat(release.explanation).contains("120 days").contains("Business Standard").contains("13.80 EUR")
+    }
+
+    @Test
+    fun `with suspensions off a dormant seat gets a release and no suspension`() {
+        val c = ctx(listOf(finding(FindingKind.DORMANT_SEAT)), suspensionsEnabled = false)
+        assertThat(ProposalRules.propose(c).map { it.kind }).containsExactly(ProposalKind.RELEASE_LICENCE)
+        assertThat(ProposalRules.seatBlocker(seat, ProposalKind.SUSPEND_USER, c, adminCreated = true)).isEqualTo(ProposalRules.Blocker.SUSPENSIONS_OFF)
+        assertThat(ProposalRules.seatBlocker(seat, ProposalKind.RELEASE_LICENCE, c)).isNull()
     }
 
     @Test

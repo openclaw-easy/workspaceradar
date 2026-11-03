@@ -34,4 +34,9 @@ class AgentPropertiesTest {
             AgentProperties(false, false, "", "", "", "", actionSweepIntervalMs = 0).requireComplete()
         }.hasMessageContaining("agent.action-sweep-interval-ms")
     }
+
+    @Test
+    fun `suspensions stay off unless switched on, because the write scope is not verified yet`() {
+        assertThat(AgentProperties(true, true, "a@x", "https://x", key, "Radar").suspensionsEnabled).isFalse()
+    }
 }

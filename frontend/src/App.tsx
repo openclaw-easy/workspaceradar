@@ -489,6 +489,7 @@ function App() {
                       sessionCurrency={state.session.currency}
                       scanStatus={scanPoll.data?.status ?? null}
                       agentEnabled={state.session.agentEnabled}
+                      suspensionsEnabled={state.session.suspensionsEnabled}
                     />
                   }
                 />

@@ -75,8 +75,8 @@ class OAuthController(
     private val provisioner: TenantProvisioner,
     private val serverProperties: ServerProperties = ServerProperties(),
     private val analytics: FunnelAnalytics = FunnelAnalytics.NONE,
-    /** Whether `agent.actions-enabled` is on; read per request, so the grant endpoint does not exist while it is off. */
-    private val actionsEnabled: () -> Boolean = { true },
+    /** Whether the app may ask Google for the write scope; read per request, so the grant endpoint does not exist while it may not. */
+    private val grantEnabled: () -> Boolean = { true },
     /** Only for the stored admin's email when a session predates [ADMIN_EMAIL_ATTRIBUTE]; null in the unit tests. */
     private val credentials: CredentialRepository? = null,
 ) {
@@ -90,7 +90,7 @@ class OAuthController(
         analytics: FunnelAnalytics,
         agentProps: AgentProperties,
         credentials: CredentialRepository,
-    ) : this(oauth, provisioner, serverProperties, analytics, { agentProps.actionsEnabled }, credentials)
+    ) : this(oauth, provisioner, serverProperties, analytics, { agentProps.actionsEnabled && agentProps.suspensionsEnabled }, credentials)
 
     private val log = LoggerFactory.getLogger(OAuthController::class.java)
 
@@ -129,7 +129,7 @@ class OAuthController(
     /** Agent spec §4.5: asks Google for the directory write scope, from a signed-in session only, and comes back to [returnPath]. */
     @GetMapping("/oauth2/grant")
     fun grant(@RequestParam(name = "return", required = false) returnPath: String?, request: HttpServletRequest, response: HttpServletResponse) {
-        if (!actionsEnabled()) { response.status = 404; return }
+        if (!grantEnabled()) { response.status = 404; return }
         // Followed from a page left open past the session's life, or an old email: a bare 401 is a blank page, so back to Connect, which says why.
         val expired = { refuse(response, ConnectError.INVALID_STATE, null) }
         val tenantId = request.tenantId() ?: return expired()

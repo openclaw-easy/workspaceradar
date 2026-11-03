@@ -95,6 +95,7 @@ const SKIPPED_WHEN_LOOKED: Record<string, string> = {
   SEAT_NOT_JUDGED: "the latest scan could not judge this account",
   SEAT_NOT_ELIGIBLE: "the account no longer qualifies",
   USER_ADDRESS_CHANGED: "the account's address has changed, so it may not be the same person",
+  SUSPENSIONS_OFF: "suspending accounts is switched off for now",
 };
 
 function skippedClause(reason: string | null): string | null {

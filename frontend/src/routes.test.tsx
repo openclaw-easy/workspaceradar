@@ -26,6 +26,7 @@ const SESSION = {
   planType: "FLEXIBLE",
   renewalDate: null,
   agentEnabled: false,
+  suspensionsEnabled: false,
   agentName: null,
 };
 

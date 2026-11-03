@@ -46,6 +46,8 @@ export interface SeatsProps {
   scanStatus?: ScanStatus | null;
   /** The agent is on (`SessionDto.agentEnabled`): each seat row gets a Propose menu. */
   agentEnabled?: boolean;
+  /** `SessionDto.suspensionsEnabled`: the Propose menu offers a suspension. */
+  suspensionsEnabled?: boolean;
 }
 
 const PAGE_SIZE = 50;
@@ -139,7 +141,7 @@ function filterFromParam(raw: string | null): SeatsFilterValue {
   return FILTER_OPTIONS.some((option) => option.value === raw) ? (raw as SeatsFilterValue) : "";
 }
 
-function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false }: SeatsProps) {
+function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false, suspensionsEnabled = false }: SeatsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const stateFilter = filterFromParam(searchParams.get("filter"));
   // The page we ask for. Rendering (the "Page X of Y" text, the Previous/Next disabled state)
@@ -308,7 +310,7 @@ function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false
 
       {!error && data !== null && !stillScanning && (
         <>
-          <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} agentEnabled={agentEnabled} />
+          <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} agentEnabled={agentEnabled} suspensionsEnabled={suspensionsEnabled} />
 
           {selectedSeatId !== null && (
             <EvidenceDrawer seatId={selectedSeatId} jobId={jobId} onClose={() => setSelectedSeatId(null)} />

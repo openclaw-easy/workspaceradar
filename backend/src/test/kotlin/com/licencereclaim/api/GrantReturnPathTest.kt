@@ -33,7 +33,7 @@ import java.util.Base64
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(
     properties = [
-        "agent.enabled=true", "agent.actions-enabled=true", "agent.from=radar@app.test", "agent.app-base-url=https://app.test",
+        "agent.enabled=true", "agent.actions-enabled=true", "agent.suspensions-enabled=true", "agent.from=radar@app.test", "agent.app-base-url=https://app.test",
         "agent.link-key=${com.licencereclaim.agent.AGENT_TEST_KEY}", "agent.name=Radar",
     ],
 )

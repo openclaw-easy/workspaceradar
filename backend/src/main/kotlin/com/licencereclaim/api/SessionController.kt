@@ -35,6 +35,7 @@ class SessionController(
             planType = tenant.planType,
             renewalDate = tenant.renewalDate,
             agentEnabled = agent.enabled,
+            suspensionsEnabled = agent.suspensionsEnabled,
             agentName = agent.agentName.takeIf { agent.enabled },
         )
         return ResponseEntity.ok(dto)

@@ -182,6 +182,8 @@ billing:
 agent:
   enabled: ${AGENT_ENABLED:false}
   actions-enabled: ${AGENT_ACTIONS_ENABLED:false}
+  # Suspending users, the only use of the write scope admin.directory.user. Off until Google has verified that scope.
+  suspensions-enabled: ${AGENT_SUSPENSIONS_ENABLED:false}
   from: ${AGENT_FROM:}
   app-base-url: ${APP_BASE_URL:}
   link-key: ${AGENT_LINK_KEY:}

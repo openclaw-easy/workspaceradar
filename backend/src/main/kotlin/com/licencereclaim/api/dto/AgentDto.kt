@@ -198,7 +198,7 @@ data class PreferenceDto(
     val createdBy: String?,
 )
 
-data class AgentSettingsDto(val timeZone: String, val namesInEmail: Boolean, val agentName: String, val actionsEnabled: Boolean, val canSuspend: Boolean)
+data class AgentSettingsDto(val timeZone: String, val namesInEmail: Boolean, val agentName: String, val actionsEnabled: Boolean, val canSuspend: Boolean, val suspensionsEnabled: Boolean)
 
 // ---- request bodies ----
 

@@ -5,6 +5,14 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-03: Google asked for a new video; the write scope is split out
+
+Google's reply wants every scope's function on film and each write visible in the source account. A real
+suspension cannot be filmed before about 6 December, so the owner chose to take `admin.directory.user` out of this
+review and resubmit it in December, and to explain test credentials rather than hand over a super admin login on the
+live domain. `AGENT_SUSPENSIONS_ENABLED` (default off, ruling 91) turns suspension off; marketing and legal copy
+follow. Script and draft reply: `docs/OAUTH-VERIFICATION.md`, "Second submission".
+
 ## 2026-11-03: the review's fixes deployed and checked in production
 
 Deployed as `70d15e5`. The first deploy stopped at its own tests on a flaky one (`AgentUnsubscribeTest`: the page's double-dash guard read a random token, which can hold `--`); production was untouched, the test was fixed and a test added to show such a token exists. Checked live: see STATUS §1 item 0. The €5 test's "Renews on" bug now reads "Ends on 2 December 2026; no further charge" on the real subscription, through a real Stripe event (a note added to the subscription's metadata, `live_test`; a portal Renew was refused by the agent's safety system as a real-world transaction, so un-cancelling is still unseen live). The owner's test cost EUR 0.33, Stripe's fee on the refunded charge. No Google write has run.

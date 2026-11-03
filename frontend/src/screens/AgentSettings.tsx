@@ -190,7 +190,7 @@ function Loaded({ initial, adminEmail }: { initial: Loaded; adminEmail: string |
         adminEmail={adminEmail}
         onChange={(r) => setRoutines((all) => all.map((x) => (x.kind === r.kind ? r : x)))}
       />
-      <ApprovedActions actionsEnabled={initial.settings.actionsEnabled} canSuspend={initial.settings.canSuspend} />
+      <ApprovedActions actionsEnabled={initial.settings.actionsEnabled} canSuspend={initial.settings.canSuspend} suspensionsEnabled={initial.settings.suspensionsEnabled} />
       <NamesInEmail initial={initial.settings.namesInEmail} />
       <TimeZone initial={timeZone} onSaved={(zone) => void zoneSaved(zone)} />
       <Preferences initial={initial.prefs} />
@@ -343,14 +343,14 @@ const GRANT_HERE = "/oauth2/grant?return=%2Fsettings";
  * suspend users. Both are facts the server states; nothing here changes them, and the permission
  * is only ever granted on Google's own screen.
  */
-function ApprovedActions({ actionsEnabled, canSuspend }: { actionsEnabled: boolean; canSuspend: boolean }) {
+function ApprovedActions({ actionsEnabled, canSuspend, suspensionsEnabled }: { actionsEnabled: boolean; canSuspend: boolean; suspensionsEnabled: boolean }) {
   return (
     <SettingsCard id="agent-actions-heading" title="Approved actions">
       <Hint>Nothing changes in your domain until you approve that specific change. Each one is logged, with what Google answered.</Hint>
       <Typography component="p" sx={{ fontWeight: 500 }}>
         {actionsEnabled ? "Approved actions: on" : "Approved actions: not yet available in this deployment"}
       </Typography>
-      {actionsEnabled && (
+      {actionsEnabled && suspensionsEnabled && (
         <Typography component="p" sx={{ mt: 1 }}>
           {canSuspend ? (
             "Permission to suspend users: granted"

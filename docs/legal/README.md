@@ -62,6 +62,10 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   names Amazon SES as a service of the existing AWS sub-processor, so no new sub-processor is
   announced under DPA §5. Terms §4 lists approved actions among the paid features (the code gated
   them as paid from the start, so this states existing behaviour rather than a new charge).
+- **2026-11-03: suspension comes out of the copy while it is off.** Privacy §3 loses the
+  `admin.directory.user` row; terms §1 and §4, the support answer and the DPA (nature, Annex 1,
+  Annex 2) no longer say the app suspends users. It narrows what the app does, and it goes back when
+  `AGENT_SUSPENSIONS_ENABLED` does, after Google's second review.
 - **2026-10-31 (agent step 2): the read-only claims became the approval promise.** Privacy §3
   (licensing paragraph; the `admin.directory.user` write-scope row, requested only on the first
   approved suspension; the sentence that the agent carries out a proposal only on approval) and §4

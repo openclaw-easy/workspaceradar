@@ -27,8 +27,8 @@ Between the customer who accepts the Terms of Service ("**Controller**") and
   and change over time. Its agent briefs the Controller's administrators by email, proposes
   actions, and carries out those an administrator approves.
 - **Nature.** Automated reading of Google APIs, storage and computation, and, only on an
-  administrator's approval of that specific change, releasing or re-assigning a licence or
-  suspending or unsuspending a user (Annex 2).
+  administrator's approval of that specific change, releasing or re-assigning a licence
+  (Annex 2).
 - **Duration.** Until the Controller disconnects the domain, or the Terms end.
 - **Data and data subjects.** Categories of personal data and data subjects: Annex 1.
 
@@ -139,7 +139,7 @@ Policy, section 5, as described in the Privacy Policy, section 2.
 | Users who turned on mail forwarding to an outside address (last six months): email, the outside domain only, and when | same |
 | Raw Google API responses, restricted by the Processor's requests to the fields above: Google user id, email address, organisational unit, suspended/archived status, administrator status, creation and last sign-in time, licence held, the usage and security values above, and, for Gemini add-on holders, when they used Gemini, and forwarding records with the outside address reduced to its domain. No IP addresses, names, other profile details or content | 30 days |
 | The agent's findings (a situation noticed about a user, such as a licence nobody used, tied to the user's account record in the scan, with its cost where it has one), its proposals (what it suggests doing, with who decided it, when, and any reason the administrator typed) and the rules an administrator gives it (for example "never propose anything for this person"), with who added them | Findings 12 months after they are resolved; decided proposals 12 months after the decision; rules until deleted or disconnect |
-| Actions carried out on an administrator's approval of that specific change (releasing a licence, re-assigning it, suspending or unsuspending a user): the user, the licence, who approved it and when, the outcome, and Google's request and response for each check and for the change, verbatim (the user's Google id, email address, suspended status and whether they are an administrator, or the licence assignment) | 12 months after the action finished |
+| Actions carried out on an administrator's approval of that specific change (releasing a licence, re-assigning it): the user, the licence, who approved it and when, the outcome, and Google's request and response for each check and for the change, verbatim (the user's Google id, email address, suspended status and whether they are an administrator, or the licence assignment) | 12 months after the action finished |
 | The agent's emails: the recipient's address, the email's text and its delivery record. Users are named in an email only if an administrator switched names on | The text 30 days; the record 12 months |
 | The Controller's encrypted Google access token; email of an administrator who declared a price | Until disconnect, or automatically after 12 months in which no administrator opened the app, unless a paid subscription is running (Privacy Policy, section 5). A declared price, with its administrator's email, is also deleted when the Controller changes the billing currency |
 | Database backups containing any of the above | 7 days after the data left the live database |
@@ -165,7 +165,7 @@ the content of email, files, calendars, chats or AI prompts.
   - Sessions use `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
   - Administrator sign-in is through Google.
 - **Data minimisation.**
-  - Google permissions limited to the directory, reports and licensing; a directory write permission only where an administrator approves suspending users.
+  - Google permissions limited to the directory, reports and licensing.
   - No content scopes.
   - Only counts and timestamps are kept from activity logs.
   - An automated build check fails if any code other than the approved-action path makes a changing request to Google.

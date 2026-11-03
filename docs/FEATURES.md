@@ -391,6 +391,7 @@ Google write has run live yet (no test user on the domain).
     the list the dialog shows is exactly what is approved; execution is sequential and stops at the
     first failure, the rest stay approved for a retry. The dialog's total says when the plan lets
     the admin have the saving.
+  - *Suspensions are off since 2026-11-03* (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91), until Google has verified the scope below; nothing proposes, approves or runs one, and the Propose menu and Settings do not mention it.
   - *The incremental scope*: releasing and re-assigning need nothing new (`apps.licensing`, held
     since connect). A suspension needs `admin.directory.user`, requested at the moment of the
     first approval through `GET /oauth2/grant`, with `include_granted_scopes=true` and a login hint,

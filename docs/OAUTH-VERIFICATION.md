@@ -9,6 +9,13 @@ links). **Data access: submitted 2026-11-02, under review.** All five sensitive 
 `admin.directory.user`, are on the consent screen with their justifications saved. Video, unlisted:
 https://www.youtube.com/watch?v=VIDEO_ID_REMOVED ("As recorded" below).
 
+**2026-11-03: Google answered, and asked for a new video.** The first one showed no change reaching
+Google, and Google wants each write shown landing in the Admin console. A real suspension cannot be
+filmed before about 6 December (below), so the owner chose to **split the scope**:
+`admin.directory.user` leaves this review, suspensions go off in production
+(`AGENT_SUSPENSIONS_ENABLED`, default `false`) and come back with a second review in December. See
+"Second submission" below. Until then the fifth scope section here describes December's submission.
+
 **Order Google enforces:** branding verification first (Branding → "Verify branding"), then data
 access. Branding review reads the home page and privacy policy, so the legal pages must be out of
 draft first (`docs/legal/README.md`).
@@ -141,6 +148,82 @@ so far are partial. Then film the approved suspension, the Admin console, the Ac
 tab and Undo, as in step 6. That would be the first live Google write. Sooner, and without
 `admin.directory.user`: suspending the test user by hand raises a release proposal straight away,
 which films a licence release and Undo through `apps.licensing`.
+
+## Second submission (scopes: four, video and reply to do)
+
+**Google's reply of 2026-11-03, in short:** every requested scope's full function on film; for a
+write, the change reflected in the source account; the consent screen with every scope expanded
+("Show all services" if obscured); requested scopes exactly matching the console; test credentials
+if access needs them; and do not run unverified scopes on production traffic.
+
+**Why December for suspensions.** `ProposalRules` proposes a suspension only on a HIGH-confidence
+`DORMANT_SEAT`. `DormancyEngine` rule 2 treats a seat created inside the 30-day minimum window as
+active, and usage reports lag by a few days, so a user created on 3 November qualifies around
+6 December, and only if that scan's sampled usage reports are all complete. Scans so far have been
+partial, so check this before relying on the date. Editing the verdict in a staging copy was
+rejected: it would show Google a dormancy verdict the app never reached.
+
+**What suspended-by-hand gives today.** `DormancyEngine` rule 1 makes a suspended seat HIGH
+confidence at once, which raises `SUSPENDED_STILL_LICENSED` and a release proposal.
+
+### Video script
+
+Prerequisite: `admin.directory.user` gone from the console, this branch deployed, the grant revoked
+at myaccount.google.com/permissions so the consent screen is shown in full. Test user: suspended by
+hand, licensed, with forwarding to an outside address turned on and already in the login log.
+
+1. Landing page, **Connect Google Workspace**.
+2. Google's screen: client ID readable in the address bar; the consent screen with every scope
+   expanded and readable; grant.
+3. `admin.directory.user.readonly`: People lists the domain's users, with suspension state and
+   organisational unit; the Admin console's user list beside it.
+4. `admin.reports.usage.readonly`: a seat's evidence drawer, with Google's usage dates for the admin
+   and the verdict for each seat; the edition-fit result if the domain shows one.
+5. `apps.licensing`, read: the SKU and euro figure per seat.
+6. `apps.licensing`, write: on Home, the release proposal for the test user; **Approve**; confirm.
+   Admin console: the licence is gone. Activity → Actions: Google's request and response.
+   **Undo**. Admin console: the licence is back.
+7. `admin.reports.audit.readonly`: Security shows who forwards outside the domain; the test user's
+   Gmail forwarding setting beside it. AI seats and the edition fit's Vault line, saying plainly what
+   they show on a domain without those products.
+
+### Reply to Google (draft; fill the link; the owner approves before it is sent)
+
+> Hello, thank you for the review.
+>
+> New demonstration video, covering the OAuth consent flow and the app's functionality:
+> VIDEO_LINK
+>
+> Scope change: we no longer request https://www.googleapis.com/auth/admin.directory.user in this
+> verification. We removed it from the Google Cloud Console and switched the feature that used it
+> off in production. We may submit it separately later. The scopes for this review are
+> admin.directory.user.readonly, apps.licensing, admin.reports.usage.readonly and
+> admin.reports.audit.readonly, plus openid, email and profile.
+>
+> The video shows, for each scope: the consent screen with all scopes expanded and the client ID
+> visible; the directory list; usage-based inactivity evidence; licence and cost per seat; a licence
+> released from the app on the administrator's approval, the change visible in the Admin console,
+> and the same change undone and visible again; and the out-of-domain forwarding warning read from
+> the audit log, with the setting shown in the user's Gmail.
+>
+> Two uses of admin.reports.audit.readonly cannot be shown producing a result on our demo domain,
+> because it holds neither product: per-user Gemini activity needs a Gemini add-on licence, and the
+> Vault check applies only to Business Plus. The video shows those screens as they appear without them.
+>
+> Test credentials: the app has no local login. It signs in with Google and only a Workspace super
+> administrator can connect, because the reports it reads are available only to one. Any super
+> administrator of any Workspace domain can connect at https://workspaceradar.com with no payment or
+> sign-up, by choosing Connect Google Workspace. Our demo domain is also our company's live domain, so
+> we would rather not publish a super administrator login for it; if you need an account on it, please
+> say so and we will arrange one.
+>
+> Steps: open https://workspaceradar.com, choose Connect Google Workspace, sign in and grant access.
+> A scan starts; People, Home, Activity and Security then show the results. Approving a change needs
+> the paid plan, so the free steps stop at the proposal; the video shows the approval.
+>
+> Regards, WorkspaceRadar
+
+Check the last paragraph's claims against the deployed app before sending.
 
 ## Other fields
 

@@ -107,23 +107,27 @@ export interface SeatTableProps {
   onSelectSeat?: (seatId: string) => void;
   /** The agent is on: each row gets a Propose menu. Off (the default), the table is the ledger alone. */
   agentEnabled?: boolean;
+  /** Suspensions are on (`SessionDto.suspensionsEnabled`): the Propose menu offers one. Off until Google has verified the write scope. */
+  suspensionsEnabled?: boolean;
 }
 
 /** What a proposal from the menu came to: made (with its id, for Home's link), or why not. */
 type Proposed = { ok: true; id: string } | { ok: false; text: string; signIn?: boolean };
 
 /**
- * One row's Propose menu. A release per licence the seat holds, then a suspension; the server
+ * One row's Propose menu. A release per licence the seat holds, then a suspension if those are on; the server
  * judges each by the agent's rules and answers 409 with why when it makes nothing.
  */
 function ProposeMenu({
   seat,
   skuNames,
   onProposed,
+  suspensionsEnabled,
 }: {
   seat: SeatDto;
   skuNames?: Record<string, string>;
   onProposed: (outcome: Proposed) => void;
+  suspensionsEnabled: boolean;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -167,7 +171,7 @@ function ProposeMenu({
             Release {licenceName(skuId, skuNames)}
           </MenuItem>
         ))}
-        <MenuItem onClick={() => void propose({ seatId: seat.seatId, kind: "SUSPEND_USER" })}>Suspend account</MenuItem>
+        {suspensionsEnabled && <MenuItem onClick={() => void propose({ seatId: seat.seatId, kind: "SUSPEND_USER" })}>Suspend account</MenuItem>}
       </Menu>
     </>
   );
@@ -206,12 +210,14 @@ function SeatRow({
   skuNames,
   onSelectSeat,
   onProposed,
+  suspensionsEnabled = false,
 }: {
   seat: SeatDto;
   skuNames?: Record<string, string>;
   onSelectSeat?: (seatId: string) => void;
   /** Set when the agent is on: the row ends in a Propose menu. */
   onProposed?: (outcome: Proposed) => void;
+  suspensionsEnabled?: boolean;
 }) {
   const unpriced = seat.unpricedSkuCount > 0;
   const chip = STATE_CHIP[seat.state];
@@ -338,14 +344,16 @@ function SeatRow({
       </TableCell>
       {onProposed && (
         <TableCell align="right" onClick={stop} onKeyDown={stop} sx={{ cursor: "default" }}>
-          <ProposeMenu seat={seat} skuNames={skuNames} onProposed={onProposed} />
+          {(suspensionsEnabled || seat.skuIds.length > 0) && (
+            <ProposeMenu seat={seat} skuNames={skuNames} onProposed={onProposed} suspensionsEnabled={suspensionsEnabled} />
+          )}
         </TableCell>
       )}
     </TableRow>
   );
 }
 
-function SeatTable({ page, currency, onSelectSeat, agentEnabled = false }: SeatTableProps) {
+function SeatTable({ page, currency, onSelectSeat, agentEnabled = false, suspensionsEnabled = false }: SeatTableProps) {
   const [proposed, setProposed] = useState<Proposed | null>(null);
   return (
     <Card>
@@ -431,6 +439,7 @@ function SeatTable({ page, currency, onSelectSeat, agentEnabled = false }: SeatT
                   skuNames={page.skuNames}
                   onSelectSeat={onSelectSeat}
                   onProposed={agentEnabled ? setProposed : undefined}
+                  suspensionsEnabled={suspensionsEnabled}
                 />
               ))}
             </TableBody>

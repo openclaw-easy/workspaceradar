@@ -20,6 +20,7 @@ function session(over: Partial<SessionDto> = {}): SessionDto {
     planType: "FLEXIBLE",
     renewalDate: null,
     agentEnabled: true,
+    suspensionsEnabled: false,
     agentName: "Radar",
     ...over,
   };

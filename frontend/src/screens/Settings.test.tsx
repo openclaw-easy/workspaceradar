@@ -46,6 +46,7 @@ function session(overrides: Partial<SessionDto> = {}): SessionDto {
     planType: "FLEXIBLE",
     renewalDate: null,
     agentEnabled: false,
+    suspensionsEnabled: false,
     agentName: null,
     ...overrides,
   };

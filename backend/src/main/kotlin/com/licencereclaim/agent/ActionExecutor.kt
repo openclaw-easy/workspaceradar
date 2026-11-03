@@ -173,6 +173,7 @@ class ActionExecutor(
             ProposalRules.writeBlocker(seat.id, contexts.forFinishedScan(tenant, job!!, now, now.atZone(tenant.timeZone).toLocalDate()))
         } else null
         val skip = when {
+            ActionRules.needsDirectoryWrite(p.kind) && !props.suspensionsEnabled -> "SUSPENSIONS_OFF"
             seat == null -> "SEAT_GONE"
             !stillHolds -> "FINDING_RESOLVED"
             blocked != null -> ActionRules.skipReason(blocked)

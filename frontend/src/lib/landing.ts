@@ -44,7 +44,7 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
   },
   {
     title: "Changes you approve",
-    text: "Approve a proposal, or a listed set, and the app releases the licence or suspends the account after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days.",
+    text: "Approve a proposal, or a listed set, and the app releases the licence after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days.",
   },
 ];
 
@@ -72,7 +72,7 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "Which permission does acting need?",
-    a: "Releasing a licence uses the licence permission you grant when you connect. Suspending an account needs Google's permission to manage users, which WorkspaceRadar asks for only the first time you approve a suspension, never on the Connect screen.",
+    a: "Releasing a licence, or putting it back, uses the licence permission you grant when you connect. WorkspaceRadar asks for no other permission to act.",
   },
   {
     q: "Can we save money on an annual plan?",

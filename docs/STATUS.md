@@ -226,8 +226,10 @@ This file is the **current state**. What happened each day, and why, is in
   zero indexed URLs after 18 days, 1 impression. Its URL Inspection showed why: Bing renders the
   JavaScript, obeys robots.txt for the page's own requests, and `Disallow: /api/` made the session
   call fail, so the start page it rendered was the "can't reach the service" alert with no H1.
-  Fixed the same evening (`Allow: /api/v1/session`, pinned by `frontend/src/robots.test.ts`); all
-  16 URLs submitted by hand, sitemap resubmitted, home page re-tested live. Re-check in a week:
+  Fixed the same evening twice over: `Allow: /api/v1/session` (pinned by `frontend/src/robots.test.ts`),
+  and `App` now renders Connect at once for a browser not marked signed in (`wr_app`) and keeps it
+  when the session call gets no response, so the rendered start page no longer depends on that call;
+  all 16 URLs submitted by hand, sitemap resubmitted. Re-check in a week:
   Site Explorer should list pages, and the Live URL test of `/` should report no missing H1.
 - **SEO/GEO, from the audit of 2026-10-16** (`docs/SEO-GEO-AUDIT-2026-10-16.md`), checked 2026-11-02:
   Bing Webmaster Tools is set up (sitemap accepted; IndexNow pinged on every deploy). `/microsoft-365-license-optimization` is indexed by

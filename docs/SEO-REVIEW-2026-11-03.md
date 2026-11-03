@@ -168,7 +168,14 @@ blocked by robots.txt". So Google has been rendering the start page the same way
 server-rendered and unaffected, which fits where the impressions are).
 
 **Done.** `frontend/public/robots.txt` now allows `/api/v1/session` (signed out it answers 401 and
-nothing else), with `frontend/src/robots.test.ts` so neither half of the rule is dropped silently. In
+nothing else), with `frontend/src/robots.test.ts` so neither half of the rule is dropped silently
+(deployed as a2e9146; Bing's robots.txt tester then reported the path "Allowed" for Bingbot, but its
+Live URL test a minute later still rendered the alert, so its renderer either caches robots.txt or
+gives the call less time than it needs). So `App` no longer depends on that call for a browser the
+server has not marked as signed in (`wr_app`, the same cookie index.html's inline script reads): such
+a browser is shown Connect at once, before the session answers, and stays on Connect when the request
+gets no response at all; a 5xx is still the outage alert, and a marked browser keeps the old behaviour
+(blank frame, then the alert on any failure, so a connected admin is never looped through consent). In
 the Bing UI: the home page and the other 15 sitemap URLs submitted by hand (quota 100/day, 84 left), the
 sitemap resubmitted (Processing; Bing still counted the old 14 URLs). Nothing technical blocks
 Bingbot otherwise: fetches as Bingbot return 200, robots.txt allows the public pages, the IndexNow key
@@ -176,6 +183,4 @@ file is served.
 
 **Re-check in a week (owner's Microsoft account, or Chrome as today):** URL Inspection → Live URL of
 `https://workspaceradar.com/` should report no missing H1 and the rendered body should be the
-Connect copy; Site Explorer should list indexed URLs; the sitemap row should say 16. If the H1 error
-persists, the next suspect is the renderer timing out before the session call returns, in which case
-`App` should render Connect, not the alert, when the first session call fails with status 0.
+Connect copy; Site Explorer should list indexed URLs; the sitemap row should say 16.

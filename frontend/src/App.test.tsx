@@ -73,16 +73,81 @@ describe("App", () => {
     expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
   });
 
-  it("says the service is unreachable, not a blank page and not Connect, when the session request fails", async () => {
-    // A rejected `fetch` used to escape `fetchJson`, so the session state never left "loading"
-    // and the admin looked at an empty page with nothing to click. Then it showed Connect,
-    // which during an outage sent a connected admin through Google's consent in a loop.
-    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  describe("a browser the server marked as signed in (wr_app=1)", () => {
+    beforeEach(() => {
+      document.cookie = "wr_app=1; path=/";
+    });
+    afterEach(() => {
+      document.cookie = "wr_app=; Max-Age=0; path=/";
+    });
 
-    renderAt("/", <App />);
+    it("says the service is unreachable, not a blank page and not Connect, when the session request fails", async () => {
+      // A rejected `fetch` used to escape `fetchJson`, so the session state never left "loading"
+      // and the admin looked at an empty page with nothing to click. Then it showed Connect,
+      // which during an outage sent a connected admin through Google's consent in a loop.
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
-    expect(await screen.findByText(/can't reach the service right now/i)).toBeVisible();
-    expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+      renderAt("/", <App />);
+
+      expect(await screen.findByText(/can't reach the service right now/i)).toBeVisible();
+      expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+    });
+
+    it("shows nothing, not Connect, while the session is still being asked for", async () => {
+      // Its dashboard follows in a moment; a flash of Connect ahead of it is what the marker exists to prevent.
+      let answer!: (response: Response) => void;
+      vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+
+      const { container } = renderAt("/", <App />);
+
+      expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+      expect(container).toBeEmptyDOMElement();
+      await act(async () => answer(emptyResponse(401)));
+      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    });
+  });
+
+  describe("a browser that was never signed in (no wr_app marker: first visits and crawlers)", () => {
+    it("shows Connect at once, before the session answers, and keeps it when the answer is 401", async () => {
+      // createRoot().render() has already replaced the static landing copy in index.html, so a
+      // blank frame here is a blank page for anything that snapshots early.
+      let answer!: (response: Response) => void;
+      vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+
+      renderAt("/", <App />);
+
+      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+      await act(async () => answer(emptyResponse(401)));
+      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.queryByText(/can't reach the service right now/i)).toBeNull();
+    });
+
+    it("stays on Connect, not the outage alert, when the session request gets no response at all", async () => {
+      // Bing's and Google's renderers obey robots.txt for the page's own requests; a blocked
+      // request rejects like this, and the page they indexed for `/` was the outage alert with
+      // no heading (Bing Webmaster Tools, Search Console, 2026-11-03). Nobody here is signed in,
+      // so there is no consent loop to protect against.
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+      await act(async () => {
+        renderAt("/", <App />);
+      });
+
+      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+      expect(screen.queryByText(/can't reach the service right now/i)).toBeNull();
+    });
+
+    it("still reports a server error as an outage: a 5xx is an answer, and Retry asks again", async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(emptyResponse(503)).mockResolvedValueOnce(emptyResponse(401));
+
+      renderAt("/", <App />);
+
+      expect(await screen.findByText(/can't reach the service right now/i)).toBeVisible();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    });
   });
 
   it("treats a server error like an outage, and Retry asks again", async () => {

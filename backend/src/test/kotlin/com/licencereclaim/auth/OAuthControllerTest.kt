@@ -317,6 +317,24 @@ class OAuthControllerTest {
         assertThat(pending(session)!!.states).describedAs("single-use: only the second tab's is left").hasSize(1).doesNotContain(firstState)
     }
 
+    /** Signing in would record an admin who holds no grant here, and the guard would refuse them every write, disconnect included. */
+    @Test
+    fun `another admin Google gave no refresh token is refused the sign-in, and the session stays signed out`() {
+        whenever(oauth.authorizationUrl(any(), any())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth")
+        val session = MockHttpSession()
+        controller.authorize(requestWithSession(session), MockHttpServletResponse())
+        val token = fullyGrantedToken().copy(refreshToken = null)
+        whenever(oauth.exchange(eq("code-1"), any())).thenReturn(token)
+        whenever(provisioner.provision(token)).thenThrow(NoGrantToReplaceWithException())
+        val response = MockHttpServletResponse()
+
+        controller.callback(pending(session)!!.states.single(), "code-1", null, requestWithSession(session), response)
+
+        assertThat(response.redirectedUrl).isEqualTo("/?connect_error=failed")
+        assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isNull()
+        assertThat(session.getAttribute(OAuthController.ADMIN_EMAIL_ATTRIBUTE)).isNull()
+    }
+
     @Test
     fun `only the last few Connect attempts are kept, and each expires like the pre-login session`() {
         val pending = PendingConnects()

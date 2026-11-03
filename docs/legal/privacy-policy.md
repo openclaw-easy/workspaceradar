@@ -135,7 +135,7 @@ subscription has ended unless you have connected again.
 automatically, unless your domain has a paid subscription running. About 30 days beforehand we
 send one email to the administrator who connected the domain, at the address they sign in with;
 signing in once before the date in that email keeps everything. If the email cannot be sent, we
-keep trying, and the deletion goes ahead at most 30 days late.
+keep trying, and the deletion goes ahead at most 60 days late.
 
 **Backups.** Deletion removes your data from our live database at once. Copies remain in our
 encrypted database backups for **up to 7 days** until those backups are overwritten; they cannot

@@ -79,8 +79,9 @@ class RetentionScheduler(
      * Since 2026-11-02 the connecting admin gets one email first ([AbandonWarning]), [ABANDON_NOTICE]
      * ahead, and a domain with a paid subscription is left alone: `last_admin_seen_at` moves only when
      * someone opens the app, so an admin who pays and reads the emails looked abandoned. A warning
-     * that can't be sent postpones the deletion by at most [ABANDON_NOTICE], so the retention
-     * the privacy policy promises doesn't depend on SES.
+     * that can't be sent postpones the deletion by [ABANDON_NOTICE], so the retention the privacy
+     * policy promises doesn't depend on SES. One that gets out only just before then still gives its
+     * full notice, so the most a deletion can run late is twice [ABANDON_NOTICE], about 60 days.
      */
     @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun disconnectAbandonedTenants() {

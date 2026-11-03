@@ -53,7 +53,8 @@ class ReplacedAdminTest : ActionsTestBase() {
 
     private val oauthMock: GoogleOAuthService = mock<GoogleOAuthService>().also { whenever(it.revokeToken(any())).thenReturn(true) }
     @Autowired lateinit var proposalRepo: ProposalRepository
-    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthMock, routines, runner, jobs, proposalRepo)
+    @Autowired lateinit var figures: com.licencereclaim.agent.OpenProposalFigures
+    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthMock, routines, runner, jobs, proposalRepo, figures)
 
     private fun token(customer: String, email: String, scopes: List<String>) =
         TokenResponse("access", "refresh-$email", customer, email, "replaced.test", scopes)
@@ -197,6 +198,20 @@ class ReplacedAdminTest : ActionsTestBase() {
         assertThat(approve(t, p, B).status).isEqualTo(200)
         assertThat(writer.writes).hasSize(1)
         assertThat(actionRepo.page(t, 0, 10).single().approvedBy).isEqualTo(B)
+    }
+
+    /** An approved row is left at the figure it was approved at; back to open, it speaks to a new reader, so it says what is true now. */
+    @Test
+    fun `a returned release comes back with today's figure, not the one it was approved at`() {
+        val t = scanned("held-figure")
+        val p = UUID.fromString(proposals(t, "RELEASE_LICENCE").first()["id"].asText())
+        jdbc.sql("update agent_proposal set state = 'APPROVED', decided_at = now(), decided_by = ?, decided_via = 'APP', hold_reason = 'RATE_LIMITED', monthly_minor = 1, explanation = 'the old figure' where id = ?")
+            .params(A, p).update()
+        provisioner.provision(token("C-held-figure", B, OAuthScopes.SENSITIVE))
+        val row = proposalRepo.find(t, p)!!
+        assertThat(row.state.name).isEqualTo("PROPOSED")
+        assertThat(row.monthlyMinor).isGreaterThan(1)
+        assertThat(row.explanation).doesNotContain("the old figure")
     }
 
     @Test

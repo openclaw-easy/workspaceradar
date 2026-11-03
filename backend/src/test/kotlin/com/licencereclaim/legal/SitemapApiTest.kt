@@ -43,6 +43,9 @@ class SitemapApiTest : ApiTestBase() {
             val page = mockMvc.get(path).andReturn().response.contentAsString
             assertThat(page).describedAs(path).contains("Last updated: ${format.format(LegalController.FILES.getValue(path).updated)}")
         }
+        // The DPA says it in a sentence of its own.
+        val dpa = mockMvc.get("/dpa").andReturn().response.contentAsString
+        assertThat(dpa).contains("last updated ${format.format(LegalController.FILES.getValue("/dpa").updated)}")
     }
 
     @Test

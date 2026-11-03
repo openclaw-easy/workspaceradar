@@ -1,6 +1,7 @@
 package com.licencereclaim.auth
 
 import com.licencereclaim.agent.ActionRunner
+import com.licencereclaim.agent.OpenProposalFigures
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.ProposalRepository
@@ -44,7 +45,8 @@ import java.util.UUID
  * A repeat consent can, in principle, come back with no refresh token (Google issuing one is
  * not contractually guaranteed even with `access_type=offline&prompt=consent`) -- when that
  * happens the previously stored token is left in place rather than being overwritten with
- * nothing.
+ * nothing. From a *different* admin it is refused ([NoGrantToReplaceWithException]): there is nothing to swap in, and a
+ * session recording them would be refused every write, disconnect included, by the guard that protects the stored admin's grant.
  */
 @Component
 class TenantProvisioner(
@@ -55,6 +57,7 @@ class TenantProvisioner(
     private val runner: ActionRunner,
     private val jobs: ScanJobRepository,
     private val proposals: ProposalRepository,
+    private val figures: OpenProposalFigures,
 ) {
     private val log = LoggerFactory.getLogger(TenantProvisioner::class.java)
 
@@ -72,7 +75,11 @@ class TenantProvisioner(
                 val replaced = credentials.replace(tenant.id, token.adminEmail, refreshToken, token.grantedScopes)
                 if (previousAdmin != null && !previousAdmin.equals(token.adminEmail, ignoreCase = true)) {
                     val returned = proposals.returnApprovalsOfReplacedAdmin(tenant.id, token.adminEmail, Instant.now())
-                    if (returned > 0) log.info("tenant {}: {} waiting approval(s) returned to the new admin", tenant.id, returned)
+                    if (returned > 0) {
+                        log.info("tenant {}: {} waiting approval(s) returned to the new admin", tenant.id, returned)
+                        // An approved row keeps the figure it was approved at. Open again, it must say what is true now.
+                        figures.refresh(tenant.id)
+                    }
                 }
                 replaced
             }
@@ -80,6 +87,9 @@ class TenantProvisioner(
                 val revoked = oauth.revokeToken(displaced.refreshToken)
                 log.info("tenant {}: grant replaced by another admin; previous grant revokedAtGoogle={}", tenant.id, revoked)
             }
+        } else {
+            val holder = credentials.adminEmail(tenant.id)
+            if (holder != null && !holder.trim().equals(token.adminEmail.trim(), ignoreCase = true)) throw NoGrantToReplaceWithException()
         }
         val others = routines.list(tenant.id)
             .filter { it.enabled && !it.recipient.trim().equals(token.adminEmail.trim(), ignoreCase = true) }
@@ -125,6 +135,9 @@ class TenantProvisioner(
         return GrantResult.EXTENDED
     }
 }
+
+/** Another admin consented and Google returned no refresh token, so the stored grant stays and they cannot be signed in on it. */
+class NoGrantToReplaceWithException : RuntimeException("another admin connected and Google returned no refresh token")
 
 /** What [TenantProvisioner.extendGrant] did with an incremental grant. */
 enum class GrantResult {

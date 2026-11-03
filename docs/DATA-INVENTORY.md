@@ -168,7 +168,7 @@ operator's own address. They carry metric values only. The health check requests
 | `scan_evidence` (raw responses) | **30 days**, or until disconnect, whichever is sooner | `scan/RetentionScheduler.kt`, `RETENTION = 30 days` |
 | A scan and everything it stored (`seat_licence`, `seat_activity`, `dormancy_verdict`, `savings_line`, `ai_*`, `*hygiene*`, `forwarding_scan`, `mail_forwarding`, `edition_scan`) | **12 months.** Each tenant's two latest COMPLETE scans, its newest scan and any scan in flight are kept however old | `RetentionScheduler.pruneExpiredHistory`, `ScanJobRepository.pruneHistory`, `HISTORY_RETENTION = 365 days` |
 | `seat` (a person's email, org unit, last sign-in) | Until no kept scan refers to them **and** no scan has seen them for 12 months | `SeatRepository.pruneUnreferenced` |
-| Everything else in §2 (except `billing_account` and `stripe_event`, below) | **Until the admin disconnects, or 12 months after an admin last opened the app**, unless a paid subscription is running; up to 30 days later if the warning could not be sent (below) | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days`, `ABANDON_NOTICE = 30 days` |
+| Everything else in §2 (except `billing_account` and `stripe_event`, below) | **Until the admin disconnects, or 12 months after an admin last opened the app**, unless a paid subscription is running; up to 60 days later if the warning could not be sent in time (below) | `auth/DisconnectService.kt`; `RetentionScheduler.disconnectAbandonedTenants`, `ABANDONED_AFTER = 365 days`, `ABANDON_NOTICE = 30 days` |
 | `billing_account` | Kept through a disconnect on purpose, so a running subscription is ended and never charged again; **deleted 30 days after the subscription has ended** if the domain is not connected (owner decision 2026-10-10) | `BillingService.tenantDisconnected`; `RetentionScheduler.cancelOrphanedSubscriptions`; `RetentionScheduler.pruneEndedBillingAccounts` |
 | `stripe_event` | **30 days** | `RetentionScheduler.pruneStripeEvents`, `STRIPE_EVENT_RETENTION = 30 days` |
 | `scan_brief` | Deleted with its scan (12 months, or sooner on disconnect) | `V12__scan_brief.sql` foreign key `on delete cascade` to `scan_job` |
@@ -215,7 +215,8 @@ sends one email through SES to the connecting admin, at `oauth_credential.admin_
 domain and the date, and records `tenant.abandon_warned_at` once SES accepted it. A deletion needs
 both the 12 months and 30 days since the warning. Opening the app clears the warning. A failed send
 is retried at each daily sweep; with no warning sent (SES failing, no mail sender, no credential),
-the deletion goes ahead 13 months after the last visit, so retention does not depend on SES. A domain
+the deletion goes ahead 13 months after the last visit, so retention does not depend on SES. A warning
+that gets out only just before then still gives its 30 days, so the latest is 14 months (about 60 days late). A domain
 with a paid subscription (`billing_account.status` in `EntitlementRules.PAID_STATUSES`, or `canceled`
 with its paid period still running) is neither warned nor deleted, because `last_admin_seen_at` moves
 only when someone opens the app, and an admin who pays and reads the emails need never do that;

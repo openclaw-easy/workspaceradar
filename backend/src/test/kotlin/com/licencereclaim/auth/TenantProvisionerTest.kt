@@ -13,6 +13,7 @@ import com.licencereclaim.persistence.TenantRepository
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
@@ -38,7 +39,8 @@ class TenantProvisionerTest(
         whenever(it.revokeToken(any())).thenReturn(true)
     }
     private val runner: ActionRunner = mock()
-    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines, runner, jobs, proposals)
+    @Autowired lateinit var figures: com.licencereclaim.agent.OpenProposalFigures
+    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines, runner, jobs, proposals, figures)
 
     // A C-id-shaped default, not a domain -- the domain is the one thing this field must
     // never be (see the Task 16 fix report: a domain there 4xx's every real Directory/
@@ -106,7 +108,7 @@ class TenantProvisionerTest(
                 true
             }
         }
-        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker, routines, runner, jobs, proposals)
+        val concurrent = TenantProvisioner(tenants, credentials, slowRevoker, routines, runner, jobs, proposals, figures)
         val tenant = concurrent.provision(token(googleCustomerId = "C-race", refreshToken = "1//original", adminEmail = "first@example.com"))
 
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -142,6 +144,27 @@ class TenantProvisionerTest(
         provisioner.provision(token(refreshToken = null))
 
         assertThat(credentials.refreshToken(first.id)).isEqualTo("1//first-refresh-token")
+    }
+
+    /**
+     * Nothing to swap, but the callback would record the new admin in the session: every write then answers 409 `SIGN_IN_AGAIN`,
+     * disconnect included, and signing in again repeats it. So it is refused, and nothing about the tenant moves.
+     */
+    @Test
+    fun `another admin with no refresh token is refused and leaves the stored grant and its routines`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-no-token", refreshToken = "1//first", adminEmail = "first@example.com"))
+        routines.set(tenant.id, RoutineKind.WEEKLY_BRIEFING, true, "first@example.com", "first@example.com", Instant.now())
+
+        assertThatThrownBy { provisioner.provision(token(googleCustomerId = "C-no-token", refreshToken = null, adminEmail = "second@example.com")) }
+            .isInstanceOf(NoGrantToReplaceWithException::class.java)
+
+        assertThat(credentials.adminEmail(tenant.id)).isEqualTo("first@example.com")
+        assertThat(credentials.refreshToken(tenant.id)).isEqualTo("1//first")
+        assertThat(routines.list(tenant.id).single().enabled).isTrue()
+        verify(oauthRevoker, never()).revokeToken(any())
+
+        // The same admin, however Google capitalises them, with no token, is signed in as before.
+        assertThat(provisioner.provision(token(googleCustomerId = "C-no-token", refreshToken = null, adminEmail = "FIRST@example.com")).id).isEqualTo(tenant.id)
     }
 
     @Test

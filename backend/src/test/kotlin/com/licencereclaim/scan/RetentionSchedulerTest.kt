@@ -270,6 +270,23 @@ class RetentionSchedulerTest(
         assertThat(tenants.find(goes)).isNull()
     }
 
+    /** Mail recovering just before day 395 is the worst case: the warning gives its full notice, so the deletion is up to 60 days late (privacy §5). */
+    @Test
+    fun `a warning that got out at the last moment still gives its 30 days, so a deletion is at most 60 days late`() {
+        doReturn(true).whenever(oauth).revoke(any())
+        val waits = connectedTenant("late-warning-waits")
+        tenants.backdateAdminSeen(waits, now.minus(Duration.ofDays(424)))
+        tenants.markAbandonWarned(waits, now.minus(Duration.ofDays(29)))
+        val goes = connectedTenant("late-warning-goes")
+        tenants.backdateAdminSeen(goes, now.minus(Duration.ofDays(425)))
+        tenants.markAbandonWarned(goes, now.minus(Duration.ofDays(31)))
+
+        scheduler.disconnectAbandonedTenants()
+
+        assertThat(tenants.find(waits)).isNotNull()
+        assertThat(tenants.find(goes)).isNull()
+    }
+
     private fun orphanSeat(tenantId: UUID, tag: String, lastSeenDaysAgo: Long): UUID {
         val id = UUID.randomUUID()
         jdbc.sql(

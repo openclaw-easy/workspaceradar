@@ -51,6 +51,33 @@ class ScanApiTest : ApiTestBase() {
         awaitTerminal(tenant.id, jobId)
     }
 
+    /** What a session reads when it may not start a scan (ruling 86): the newest with a result, else the newest at all, else none. */
+    @Test
+    fun `the latest scan is read without starting one, and only ever this tenant's`() {
+        val tenant = tenants.create("C-latest-scan", "latest-scan.test")
+        val other = tenants.create("C-latest-other", "latest-other.test")
+        fun latest(t: UUID) = mockMvc.get("/api/v1/scans") { signedIn(t) }
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString.let { objectMapper.readTree(it)["jobId"] }
+        fun job(t: UUID, status: String, ageMinutes: Long): UUID {
+            val id = UUID.randomUUID()
+            jdbc.sql("insert into scan_job (id, tenant_id, status, threshold_days, started_at) values (?, ?, ?, 90, now() - ? * interval '1 minute')")
+                .params(id, t, status, ageMinutes).update()
+            return id
+        }
+
+        assertThat(latest(tenant.id).isNull).isTrue()
+
+        val failed = job(tenant.id, "FAILED", 30)
+        assertThat(latest(tenant.id).asText()).isEqualTo(failed.toString())
+
+        val finished = job(tenant.id, "COMPLETE", 60)
+        assertThat(latest(tenant.id).asText()).describedAs("the older scan has a result to show").isEqualTo(finished.toString())
+
+        assertThat(latest(other.id).isNull).isTrue()
+        assertThat(jobs.latest(other.id)).describedAs("reading starts nothing").isNull()
+        mockMvc.get("/api/v1/scans").andExpect { status { isUnauthorized() } }
+    }
+
     @Test
     fun `creating a scan with no body defaults the threshold`() {
         val tenant = tenants.create("C-create-scan-default", "create-scan-default.test")

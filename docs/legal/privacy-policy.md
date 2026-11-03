@@ -108,8 +108,9 @@ hours after you signed in (section 7).
 section 4). The setting is on by default, and it takes effect while your domain is on the paid
 plan, or before charges start: the app then rescans your domain once a week so it can show what
 changed. You can turn it off on the History screen. With it off, or on the free plan, the app
-contacts Google for your domain only when you sign in, when you start a scan, when a change you
-approved runs, and when the domain is disconnected. If nobody from your organisation opens the app for 90
+contacts Google for your domain only when you sign in or open the app (which starts a scan if none
+is recent and your plan allows one), when you start a scan, when a change you approved runs, and
+when the domain is disconnected. If nobody from your organisation opens the app for 90
 days, weekly scans pause on their own, and they resume the next time someone opens it.
 
 **Contact form.** The form asks only for your name, email address and message, and you choose

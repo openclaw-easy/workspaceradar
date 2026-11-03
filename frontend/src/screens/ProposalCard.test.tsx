@@ -454,6 +454,36 @@ describe("ProposalCard", () => {
       await userEvent.click(screen.getByRole("button", { name: /Withdraw approval/ }));
       expect(await screen.findByText(text)).toBeVisible();
       expect(screen.queryByText(/too late/)).toBeNull();
+      // Nothing is left to withdraw, and what the card said about its hold is over.
+      expect(screen.queryByRole("button", { name: /Withdraw approval/ })).toBeNull();
+      expect(screen.queryByText(/I make at most 50 changes a day/)).toBeNull();
+    });
+
+    // CLAUDE.md §6 risk 1: the row keeps the sentence it was approved on; the chip above it reads the plan declared now.
+    describe("when the plan has changed since it was approved", () => {
+      const frozen = "Releasing it saves 14.40 EUR a month from the next billing cycle.";
+      const held = (realisable: ProposalDto["realisable"]) => pending({ realisable, monthlyMinor: 1440, currency: "EUR", explanation: frozen });
+
+      it("drops the frozen sentence that contradicts the chip", () => {
+        renderCard(held("NOW"), { planType: "ANNUAL_COMMITMENT", renewalDate: "2027-03-01" });
+        expect(screen.getByText(/a month at renewal/)).toBeVisible();
+        expect(screen.queryByText(frozen)).toBeNull();
+      });
+
+      it("keeps it while the plan is the one it was written for", () => {
+        renderCard(held("NOW"), { planType: "FLEXIBLE" });
+        expect(screen.getByText(frozen)).toBeVisible();
+      });
+
+      it("keeps it where the figure was never about a plan", () => {
+        renderCard(held("NONE"), { planType: "ANNUAL_COMMITMENT" });
+        expect(screen.getByText(frozen)).toBeVisible();
+      });
+
+      it("an open proposal is rewritten by the server, so its words stand", () => {
+        renderCard({ realisable: "NOW", explanation: frozen }, { planType: "ANNUAL_COMMITMENT" });
+        expect(screen.getByText(frozen)).toBeVisible();
+      });
     });
 
     it("a replaced admin's withdrawal links to signing in", async () => {
@@ -505,14 +535,22 @@ describe("ProposalCard", () => {
     expect(sent.onApproving).toHaveBeenCalledWith("p1", true);
     sent.unmount();
 
-    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "ALREADY_DECIDED" }));
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "ACTIONS_UNAVAILABLE" }));
     const refused = renderCard({}, { actionsEnabled: true });
     await approveAndConfirm();
-    expect(await screen.findByText("Already decided.")).toBeVisible();
+    expect(await screen.findByRole("alert")).toBeVisible();
     expect(refused.onApproving.mock.calls).toEqual([
       ["p1", true],
       ["p1", false],
     ]);
+    refused.unmount();
+
+    // No longer open: the caller keeps its copy, since Home may have stopped listing the row and the refusal must still be read.
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "ALREADY_DECIDED" }));
+    const closed = renderCard({}, { actionsEnabled: true });
+    await approveAndConfirm();
+    expect(await screen.findByText("Already decided.")).toBeVisible();
+    expect(closed.onApproving.mock.calls).toEqual([["p1", true]]);
   });
 
   it("stops asking Google's answer once the card is gone", async () => {

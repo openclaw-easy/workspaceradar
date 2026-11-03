@@ -9,7 +9,7 @@ import type { HoldReason, HomeDto, ProposalDto, ScanStatus } from "../api/types"
 import { actionDto, homeDto, proposalDto, routineDto } from "../test/agent";
 import { billingDto, jsonResponse, WithBilling } from "../test/billing";
 import { renderAt } from "../test/router";
-import { screen, waitFor, within } from "../test/render";
+import { fireEvent, screen, waitFor, within } from "../test/render";
 import AgentPanel from "./AgentPanel";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
@@ -56,7 +56,7 @@ describe("AgentPanel", () => {
   it("waits for the scan to finish before asking for Home", () => {
     serve(homeDto());
     renderPanel({ status: "ROSTER_READY" });
-    expect(fetch).not.toHaveBeenCalled();
+    expect(calls("/api/v1/agent/home")).toHaveLength(0);
   });
 
   it("asks for Home for the scan the dashboard shows, and shows a skeleton meanwhile", async () => {
@@ -648,6 +648,31 @@ describe("AgentPanel", () => {
       await waitFor(() => expect(calls("/api/v1/agent/home")).toHaveLength(3));
     });
 
+    it("Esc on the dialog puts focus back on the button that opened it, which a browser blurred when it was disabled for the load", async () => {
+      let letListLoad: () => void = () => {};
+      const listLoads = new Promise<void>((resolve) => (letListLoad = resolve));
+      serve(withReleases(), async (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") {
+          await listLoads;
+          return jsonResponse(200, open);
+        }
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all releases" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Approve all releases" })).toBeDisabled());
+      // jsdom keeps focus on a button that goes disabled; Chromium drops it to <body>, which is what this is about.
+      const elsewhere = document.body.appendChild(document.createElement("button"));
+      elsewhere.focus();
+      elsewhere.remove();
+      expect(document.activeElement).toBe(document.body);
+      letListLoad();
+      await screen.findByRole("dialog");
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Approve all releases" })).toHaveFocus());
+    });
+
     it("focus moves to the progress, then to the result: the dialog and the disabled button had it", async () => {
       let letRunnerFinish: () => void = () => {};
       const runnerBusy = new Promise<void>((resolve) => (letRunnerFinish = resolve));
@@ -1046,6 +1071,34 @@ describe("AgentPanel", () => {
       expect(screen.getAllByRole("button", { name: /^Withdraw approval/ })).toHaveLength(10);
       await userEvent.click(screen.getByRole("button", { name: "Show all 12" }));
       expect(screen.getAllByRole("button", { name: /^Withdraw approval/ })).toHaveLength(12);
+    });
+  });
+
+  describe("a refusal the page has stopped listing", () => {
+    it("a card kept only by its approval still says the approval was refused as no longer open", async () => {
+      const a = proposalDto({ id: "a", primaryEmail: "a@example.com" });
+      const b = proposalDto({ id: "b", primaryEmail: "b@example.com" });
+      let answerApproval: (r: Response) => void = () => {};
+      let homeReads = 0;
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.startsWith("/api/v1/agent/home")) {
+          homeReads += 1;
+          return jsonResponse(200, homeDto({ actionsEnabled: true, proposals: homeReads === 1 ? [a, b] : [b], proposalCount: homeReads === 1 ? 2 : 1 }));
+        }
+        if (url === "/api/v1/agent/proposals/a/decision") return new Promise<Response>((resolve) => (answerApproval = resolve));
+        if (url === "/api/v1/agent/proposals/b/decision") return new Response(null, { status: 204 });
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      const [cardA, cardB] = await screen.findAllByRole("article");
+      await userEvent.click(within(cardA).getByRole("button", { name: "Approve" }));
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /Release|Approve/ }));
+      // Home is read again while the dialog waits, as a sibling's poll ending does, and the row, expired meanwhile, is no longer listed.
+      fireEvent.click(within(cardB).getByRole("button", { name: "Snooze 7 days", hidden: true }));
+      await waitFor(() => expect(homeReads).toBeGreaterThanOrEqual(2));
+      answerApproval(jsonResponse(409, { reason: "EXPIRED" }));
+      expect(await screen.findByText("This proposal expired; it will come back if the situation persists.")).toBeVisible();
     });
   });
 

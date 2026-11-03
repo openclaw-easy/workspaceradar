@@ -155,6 +155,11 @@ class ReplacedAdminTest : ActionsTestBase() {
         val t = scanned("disp-read")
         provisioner.provision(token("C-disp-read", B, OAuthScopes.SENSITIVE))
         assertThat(mockMvc.get("$base/home") { admin(t, A) }.andReturn().response.status).isEqualTo(200)
+        // The app's reload: the scan it asks for is refused, and it falls back on the latest one.
+        assertThat(mockMvc.post("/api/v1/scans") { admin(t, A) }.andReturn().response.status).isEqualTo(409)
+        val latest = mockMvc.get("/api/v1/scans") { admin(t, A) }.andReturn().response
+        assertThat(latest.status).isEqualTo(200)
+        assertThat(json(latest.contentAsString)["jobId"].asText()).isEqualTo(jobs.latestFinished(t)!!.id.toString())
         assertThat(mockMvc.post("/api/v1/session/logout") { admin(t, A) }.andReturn().response.status).isEqualTo(204)
     }
 

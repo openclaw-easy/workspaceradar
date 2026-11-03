@@ -287,7 +287,8 @@ export type WithdrawOutcome =
   | { kind: "withdrawn" }
   /** Refused, or unclear, and the proposal has moved on: it ran, it is running, or it can no longer be stopped. */
   | { kind: "tooLate"; proposal: ProposalDto }
-  | { kind: "failed"; text: string; signIn?: boolean; severity: "warning" | "error" | "info" };
+  /** `gone`: it is no longer approved, so what the card said about its hold is over, and there is nothing left to withdraw. */
+  | { kind: "failed"; text: string; signIn?: boolean; gone?: boolean; severity: "warning" | "error" | "info" };
 
 function withdrawFailed(text: string, severity: "warning" | "error" | "info" = "error", signIn?: boolean): WithdrawOutcome {
   return { kind: "failed", text, severity, ...(signIn ? { signIn } : {}) };
@@ -320,8 +321,8 @@ export async function withdrawApproval(id: string): Promise<WithdrawOutcome> {
     return withdrawFailed("I couldn't confirm the withdrawal, and it is still approved. Try again.", "warning");
   }
   // Not stopped, but not started either: "too late, it has started" would be false of these.
-  if (fresh.value.state === "EXPIRED") return withdrawFailed("It expired before it ran, so nothing will change.", "info");
-  if (fresh.value.state === "PROPOSED") return withdrawFailed("This is no longer approved: it is open again. Reload the page to answer it.", "info");
+  if (fresh.value.state === "EXPIRED") return { kind: "failed", text: "It expired before it ran, so nothing will change.", severity: "info", gone: true };
+  if (fresh.value.state === "PROPOSED") return { kind: "failed", text: "This is no longer approved: it is open again. Reload the page to answer it.", severity: "info", gone: true };
   return { kind: "tooLate", proposal: fresh.value };
 }
 

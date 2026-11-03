@@ -4,11 +4,12 @@
  */
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavingsDto, ScanStatusDto, SessionDto } from "../api/types";
+import { useLocation } from "react-router";
+import type { ProposalDto, SavingsDto, ScanStatus, ScanStatusDto, SessionDto } from "../api/types";
 import { homeDto, proposalDto } from "../test/agent";
 import { jsonResponse } from "../test/billing";
 import { renderAt } from "../test/router";
-import { screen, waitFor } from "../test/render";
+import { screen, waitFor, within } from "../test/render";
 import Home from "./Home";
 
 const session = (over: Partial<SessionDto> = {}): SessionDto => ({
@@ -118,5 +119,119 @@ describe("Home", () => {
     renderHome(session({ agentEnabled: true, agentName: "Radar", planType: "ANNUAL_COMMITMENT", renewalDate: "2027-03-01" }));
     await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
     expect(await screen.findByText(/until renewal on 1 March 2027/)).toBeVisible();
+  });
+
+  /** Rule 8: an admin always sees a pending change to their domain, whatever became of the latest scan. */
+  describe("a held approval while the latest scan has not finished", () => {
+    const HOLD_TEXT = "Waiting for Google's permission to suspend users.";
+    const scope = proposalDto({ id: "h2", kind: "SUSPEND_USER", skuId: null, skuName: null, monthlyMinor: null, currency: null, realisable: "NONE", primaryEmail: "h2@example.com", state: "APPROVED", holdReason: "SCOPE_REQUIRED" });
+    const stale = proposalDto({ id: "h3", primaryEmail: "h3@example.com", state: "APPROVED", holdReason: "SCAN_STALE" });
+
+    function serveHeld(rows: ProposalDto[] | (() => ProposalDto[]), canSuspend = false, onDecision?: () => Response, home?: Response) {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/api/v1/agent/proposals?state=APPROVED&page=0&size=200") return jsonResponse(200, typeof rows === "function" ? rows() : rows);
+        if (home && url.startsWith("/api/v1/agent/home")) return home.clone();
+        if (url === "/api/v1/agent/settings") return jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: true, canSuspend });
+        if (url.endsWith("/decision") && onDecision) return onDecision();
+        if (url === "/api/v1/agent/proposals/h2") return jsonResponse(200, scope);
+        return new Response(null, { status: 404 });
+      });
+    }
+
+    function renderAtStatus(scanStatus: ScanStatus, path = "/home", errorCode: string | null = null) {
+      function Address() {
+        const l = useLocation();
+        return <output aria-label="address">{`${l.pathname}${l.search}`}</output>;
+      }
+      return renderAt(
+        path,
+        <>
+          <Home
+            session={session({ agentEnabled: true, agentName: "Radar" })}
+            jobId="job-1"
+            poll={{ data: { ...status, status: scanStatus, errorCode, committedMonthly: null }, error: null }}
+            sessionCurrency="EUR"
+          />
+          <Address />
+        </>,
+      );
+    }
+
+    const BRANCHES: [ScanStatus, RegExp][] = [
+      ["QUEUED", /Reading your directory/],
+      ["ROSTER_READY", /Checking which seats have actually been used/],
+      ["FAILED", /Something went wrong on our side/],
+    ];
+
+    it.each(BRANCHES)("%s: the card, why it waits, the way to grant, and the way to stop it, beside the scan's own state", async (scanStatus, scanText) => {
+      serveHeld([scope, stale]);
+      renderAtStatus(scanStatus);
+      expect(await screen.findByRole("heading", { name: "Approved, not finished" })).toBeVisible();
+      const card = await screen.findByRole("article", { name: "Suspend the account" });
+      expect(within(card).getByText(HOLD_TEXT)).toBeVisible();
+      expect(within(card).getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", "/oauth2/grant?return=%2Fhome%3Fproposal%3Dh2");
+      expect(within(card).getByRole("button", { name: "Withdraw approval, h2@example.com" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Withdraw approval, h3@example.com" })).toBeVisible();
+      expect(screen.getAllByRole("article")).toHaveLength(2);
+      expect(screen.getByText(scanText)).toBeVisible();
+      // Home's own read waits for a finished scan.
+      expect(fetched("/api/v1/agent/home")).toBe(false);
+    });
+
+    it.each(BRANCHES)("%s: withdrawing works and says so", async (scanStatus) => {
+      let rows = [scope];
+      serveHeld(() => rows, false, () => {
+        rows = [];
+        return new Response(null, { status: 204 });
+      });
+      renderAtStatus(scanStatus);
+      await userEvent.click(await screen.findByRole("button", { name: "Withdraw approval, h2@example.com" }));
+      expect(await screen.findByText("Approval withdrawn. That change won't run.")).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole("article", { name: "Suspend the account" })).toBeNull());
+      expect(screen.queryByRole("heading", { name: "Approved, not finished" })).toBeNull();
+    });
+
+    it.each(BRANCHES)("%s: back from the grant, says so, cleans the address, and waits for that card", async (scanStatus) => {
+      serveHeld([scope], true);
+      renderAtStatus(scanStatus, "/home?proposal=h2&granted=1");
+      expect(await screen.findByText(/Permission granted\./)).toBeVisible();
+      expect(await screen.findByRole("article", { name: "Suspend the account" })).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Allow in Google" })).toBeNull();
+      await waitFor(() => expect(screen.getByRole("status", { name: "address" })).toHaveTextContent("/home?proposal=h2"));
+      expect(screen.getByRole("status", { name: "address" })).not.toHaveTextContent("granted");
+      await waitFor(() => expect(document.activeElement).toHaveAttribute("id", "proposal-h2"));
+    });
+
+    it("says when they could not be read, on a scan that failed too", async () => {
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input) === "/api/v1/agent/proposals?state=APPROVED&page=0&size=200" ? new Response(null, { status: 500 }) : new Response(null, { status: 404 }),
+      );
+      renderAtStatus("FAILED");
+      expect(await screen.findByText(/Your approved changes didn't load/)).toBeVisible();
+    });
+
+    it("shows nothing extra when none is pending", async () => {
+      serveHeld([]);
+      renderAtStatus("FAILED");
+      await waitFor(() => expect(fetched("/api/v1/agent/proposals?state=APPROVED")).toBe(true));
+      expect(screen.queryByRole("heading", { name: "Approved, not finished" })).toBeNull();
+      expect(screen.getByText(/Something went wrong on our side/)).toBeVisible();
+    });
+
+    it("with the agent off on the server, the scan's state stands alone", async () => {
+      vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 404 }));
+      renderAtStatus("QUEUED");
+      await waitFor(() => expect(fetched("/api/v1/agent/proposals?state=APPROVED")).toBe(true));
+      expect(screen.queryByText(/didn't load/)).toBeNull();
+      expect(screen.getByText(/Reading your directory/)).toBeVisible();
+    });
+
+    it("a finished scan whose Home read failed still shows them, under its Retry", async () => {
+      serveHeld([scope], false, undefined, new Response(null, { status: 500 }));
+      renderAtStatus("COMPLETE");
+      expect(await screen.findByText("What your agent found didn't load.")).toBeVisible();
+      expect(await screen.findByRole("article", { name: "Suspend the account" })).toBeVisible();
+    });
   });
 });

@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.LatestScanDto
 import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.ScanCreateRequestDto
 import com.licencereclaim.api.dto.ScanCreatedDto
@@ -31,7 +32,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * `POST /api/v1/scans` and `GET /api/v1/scans/{id}` (spec section 10). Every handler resolves
+ * `POST /api/v1/scans`, `GET /api/v1/scans` and `GET /api/v1/scans/{id}` (spec section 10). Every handler resolves
  * `tenantId` off the session via [tenantId] and passes it straight to the repository
  * layer -- no controller here builds SQL, and no controller takes a tenant id from the request.
  *
@@ -121,6 +122,18 @@ class ScanController(
             is ScanOrchestrator.StartOutcome.Busy ->
                 throw ScanInProgressException(outcome.inFlight.id, outcome.inFlight.status)
         }
+    }
+
+    /**
+     * The scan a session may look at when it may not start one: a replaced admin's load is refused its `POST` ([CurrentAdminGuard]),
+     * and reads stay open (ruling 37). The newest with a result, else the newest at all; starts nothing. On the collection, so it
+     * cannot collide with `/{id}`, which binds a UUID.
+     */
+    @GetMapping
+    fun latestScan(http: HttpServletRequest): ResponseEntity<LatestScanDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
+        if (tenants.find(tenantId) == null) return ResponseEntity.status(401).build()
+        return ResponseEntity.ok(LatestScanDto((jobs.latestFinished(tenantId) ?: jobs.latest(tenantId))?.id))
     }
 
     @GetMapping("/{id}")

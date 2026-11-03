@@ -72,7 +72,7 @@ import { PaidButton } from "./PaidFeature";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import { type SaveState, saveStateOf } from "../lib/saveState";
 import { Hint, SaveNotice, SettingsCard } from "./SettingsParts";
-import { SignInAgainLink } from "./SignInAgain";
+import { SignInAgainAlert, SignInAgainLink } from "./SignInAgain";
 
 export interface AgentSettingsProps {
   /** Where a routine switched on will send: the signed-in admin, as `RoutineSwitch` records it. */
@@ -624,9 +624,11 @@ function AddRule({ onAdded }: { onAdded: (p: PreferenceDto) => void }) {
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [replaced, setReplaced] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setReplaced(false);
     const v = kind === "IGNORE_KIND" ? findingKind : value.trim();
     if (!v) {
       setError(
@@ -647,7 +649,8 @@ function AddRule({ onAdded }: { onAdded: (p: PreferenceDto) => void }) {
       setValue("");
       setFindingKind("");
       setReason("");
-    } else setError(addErrorText(result));
+    } else if (result.kind === "error" && isSignInAgain(result)) setReplaced(true);
+    else setError(addErrorText(result));
   }
 
   return (
@@ -715,6 +718,7 @@ function AddRule({ onAdded }: { onAdded: (p: PreferenceDto) => void }) {
           Add rule
         </Button>
       </Stack>
+      {replaced && <SignInAgainAlert sx={{ mt: 1.5 }} />}
       {error && (
         <Alert severity="error" variant="outlined" sx={{ mt: 1.5 }}>
           {error}

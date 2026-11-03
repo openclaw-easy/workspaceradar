@@ -192,25 +192,76 @@ describe("App", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("a session whose admin was replaced is told so on load, with the way to sign in, not 'reload to try again'", async () => {
-    mockFetchByUrl({
-      "/api/v1/session": () =>
-        jsonResponse(200, {
-          tenantId: "tenant-1",
-          adminEmail: "admin@example.com",
-          primaryDomain: "example.com",
-          currency: "EUR",
-          planType: "FLEXIBLE",
-          renewalDate: null,
-        }),
-      "/api/v1/scans": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }),
+  describe("a session whose admin was replaced (reads stay open, rulings 37 and 77)", () => {
+    /** The POST and the GET share a path: the guard refuses the one and leaves the other. */
+    function serveReplaced(latest: () => Response) {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url === "/api/v1/scans") return method === "POST" ? jsonResponse(409, { reason: "SIGN_IN_AGAIN" }) : latest();
+        if (url === "/api/v1/session") return jsonResponse(200, SESSION);
+        if (url === "/api/v1/session/logout") return emptyResponse(204);
+        if (url === "/api/v1/scans/job-1") {
+          return jsonResponse(200, {
+            jobId: "job-1",
+            status: "ROSTER_READY",
+            thresholdDays: 90,
+            snapshotDate: null,
+            seatCount: 12,
+            committedMonthly: null,
+            unpricedSeatCount: null,
+            degradedVerdictCount: 0,
+            errorCode: null,
+          });
+        }
+        return emptyResponse(404);
+      });
+    }
+    const scanPosts = () =>
+      vi.mocked(fetch).mock.calls.filter(([u, init]) => String(u) === "/api/v1/scans" && init?.method === "POST");
+
+    it("sees the app on the latest scan, with the sentence as a banner, after one refused POST", async () => {
+      serveReplaced(() => jsonResponse(200, { jobId: "job-1" }));
+      renderAt("/", <App />);
+
+      expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+      expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+      // The shell: the nav and the sign-out, and the dashboard on that scan.
+      expect(await screen.findByRole("navigation", { name: "Main" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
+      expect(await screen.findByText(/checking which seats have actually been used/i)).toBeVisible();
+      expect(screen.queryByText(/we could not start a scan/i)).toBeNull();
+      expect(scanPosts()).toHaveLength(1);
     });
 
-    renderAt("/", <App />);
+    it("keeps the banner on every screen, not only Home", async () => {
+      serveReplaced(() => jsonResponse(200, { jobId: "job-1" }));
+      renderAt("/", <App />);
+      await userEvent.click(await screen.findByRole("link", { name: "Settings" }));
+      expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+      expect(scanPosts()).toHaveLength(1);
+    });
 
-    expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
-    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
-    expect(screen.queryByText(/we could not start a scan/i)).toBeNull();
+    it("with no scan at all sees the sentence and can sign out, and is not sent round again", async () => {
+      serveReplaced(() => jsonResponse(200, { jobId: null }));
+      renderAt("/", <App />);
+
+      expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+      expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+      expect(screen.queryByText(/reading your directory/i)).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === "/api/v1/session/logout")).toBe(true));
+      expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(scanPosts()).toHaveLength(1);
+    });
+
+    it("whose read of the latest scan fails sees the same page, not a spinner", async () => {
+      serveReplaced(() => emptyResponse(500));
+      renderAt("/", <App />);
+      expect(await screen.findByText(/another admin has connected this domain/i)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
+      expect(screen.queryByText(/reading your directory/i)).toBeNull();
+    });
   });
 
   it("polls a scan once, not once from App and again from the Dashboard (B26)", async () => {

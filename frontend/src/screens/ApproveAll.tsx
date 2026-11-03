@@ -80,6 +80,15 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
   useEffect(() => {
     if (showing || notice) live.current?.focus();
   }, [showing, notice]);
+  // The button went disabled while the list loaded, so the dialog found focus on <body> and would give it back there.
+  const opener = useRef<HTMLButtonElement>(null);
+  const backToOpener = useRef(false);
+  useEffect(() => {
+    if (phase.kind === "idle" && backToOpener.current) {
+      backToOpener.current = false;
+      opener.current?.focus();
+    }
+  }, [phase.kind]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -234,7 +243,7 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
   const button = !available ? null : locked ? (
     <PaidButton label={label} variant="outlined" size="small" />
   ) : (
-    <Button variant="outlined" size="small" disabled={busy} onClick={() => void open()}>
+    <Button ref={opener} variant="outlined" size="small" disabled={busy} onClick={() => void open()}>
       {label}
     </Button>
   );
@@ -282,7 +291,10 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
           planType={planType}
           busy={phase.kind === "sending"}
           onConfirm={(ids) => void confirm(ids)}
-          onCancel={() => setPhase({ kind: "idle" })}
+          onCancel={() => {
+            backToOpener.current = true;
+            setPhase({ kind: "idle" });
+          }}
         />
       )}
     </>

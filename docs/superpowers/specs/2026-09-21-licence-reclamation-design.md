@@ -342,6 +342,7 @@ that is not qualified).
 GET    /api/v1/session                      current admin + tenant
 GET    /oauth2/authorize  ·  /oauth2/callback
 POST   /api/v1/scans                        → 202 {jobId}
+GET    /api/v1/scans                        the latest scan's {jobId}, or null; starts nothing
 GET    /api/v1/scans/{id}                   status, stage, snapshot date, confidence
 GET    /api/v1/scans/{id}/savings           headline + provenance breakdown
 GET    /api/v1/scans/{id}/seats?state=&page= paginated seat list

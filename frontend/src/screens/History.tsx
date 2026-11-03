@@ -191,7 +191,7 @@ function MonitoringSwitch({ history }: { history: HistoryDto }) {
           ? history.nextScanDueAfter && history.monitoringEnabled
             ? `Next rescan after ${formatLongDate(history.nextScanDueAfter.slice(0, 10))}. We use the access you already granted, read only, and never while another scan is running.`
             : "We rescan with the access you already granted, read only, and never while another scan is running."
-          : "Off. Nothing is scanned unless you start it."}
+          : "Off. Nothing is rescanned on a schedule. Opening the app starts a scan if none is recent and your plan allows one."}
       </Typography>
       {failed === "replaced" && <SignInAgainAlert sx={{ mt: 1.5 }} />}
       {failed === "error" && (

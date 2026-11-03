@@ -52,7 +52,7 @@ import {
   withdrawApproval,
   WITHDRAWN,
 } from "../lib/actions";
-import { ACTIONS_OFF, decisionErrorText, figureText, proposalTitle, realisableOn } from "../lib/agent";
+import { ACTIONS_OFF, decisionErrorText, figureText, planRealisable, proposalTitle, realisableOn } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import { wrappingChip } from "../styles/wrappingChip";
 import ApproveDialog from "./ApproveDialog";
@@ -150,6 +150,8 @@ export default function ProposalCard({
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [approving, setApproving] = useState<Approving>(() => approvingFrom(p, canSuspend, resume));
   const [withdrawing, setWithdrawing] = useState(false);
+  // A withdrawal found the row no longer approved: what the card said about its hold is over.
+  const [gone, setGone] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   // The poll for Google's answer, ended when the card goes so it stops asking.
@@ -188,7 +190,10 @@ export default function ProposalCard({
   // The buttons a card answers with are for an open proposal; an approved one only ever offers Withdraw.
   const pending = done || p.state === "APPROVED";
   const disabled = busy || closed || waiting;
-  const canWithdraw = !withdrawing && (typeof approving === "object" ? approving.withdrawable : approving === "polling" && p.withdrawable === true);
+  const canWithdraw = !gone && !withdrawing && (typeof approving === "object" ? approving.withdrawable : approving === "polling" && p.withdrawable === true);
+  // An approved row keeps the sentence it was approved on, and the plan may have changed since. The chip reads the plan declared
+  // now, so a sentence promising another plan's timing goes (CLAUDE.md §6 risk 1). An open row is rewritten by the server.
+  const wordsOutdated = p.state === "APPROVED" && p.realisable !== "NONE" && p.realisable !== planRealisable(planType);
 
   async function decide(body: DecisionRequestDto) {
     setBusy(true);
@@ -240,9 +245,11 @@ export default function ProposalCard({
       return;
     }
     setApproving("idle");
-    onApproving?.(p.id, false);
+    const refusal = failureOf(result, SIGNED_OUT_NOT_APPROVED);
+    // No longer open: Home may have stopped listing it, so the kept copy stays to say why, or the refusal would never be read.
+    if (!CLOSED.has(refusal?.code ?? "")) onApproving?.(p.id, false);
     if (result.kind === "error" && result.status === 402) void refresh();
-    setFailure(failureOf(result, SIGNED_OUT_NOT_APPROVED));
+    setFailure(refusal);
   }
 
   /**
@@ -287,6 +294,7 @@ export default function ProposalCard({
     }
     // Refused and nothing moved. A poll this interrupted has no answer to wait for now, so the card says where it stands.
     setApproving((a) => (a === "polling" ? approvingFrom(p, canSuspend, false) : a));
+    if (outcome.gone) setGone(true);
     setFailure({ code: outcome.signIn ? "SIGN_IN_AGAIN" : "WITHDRAW_FAILED", text: outcome.text, severity: outcome.severity });
   }
 
@@ -350,9 +358,11 @@ export default function ProposalCard({
           />
         )}
       </Stack>
-      <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1, maxWidth: "75ch" }}>
-        {p.explanation}
-      </Typography>
+      {!wordsOutdated && (
+        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1, maxWidth: "75ch" }}>
+          {p.explanation}
+        </Typography>
+      )}
 
       {waiting && <LinearProgress aria-label="Asking Google" sx={{ mt: 1.75 }} />}
 
@@ -450,7 +460,7 @@ export default function ProposalCard({
         </Box>
       )}
 
-      {typeof approving === "object" && (
+      {typeof approving === "object" && !gone && (
         <Alert
           severity={approveSeverity(approving.result)}
           variant="outlined"

@@ -86,9 +86,10 @@ export interface DashboardProps {
    */
   onScanStarted?: (jobId: string) => void;
   /**
-   * Rendered above the savings figure once the scan has a result to show: Home's agent panel. A
-   * function is given the job and status this screen is actually showing, which can differ from
-   * the caller's when Dashboard polls or restarts a scan on its own.
+   * Rendered first in every state of this screen, above the savings figure or whatever stands in
+   * for it: Home's agent panel, because a pending change to the domain (Rule 8) does not wait for
+   * a scan to finish. A function is given the job and status this screen is actually showing,
+   * which can differ from the caller's when Dashboard polls or restarts a scan on its own.
    */
   agent?: ReactNode | ((scan: { jobId: string | null; status: ScanStatus | null }) => ReactNode);
   /** The page heading, in every state; Home passes the agent's name. */
@@ -116,7 +117,6 @@ function Dashboard({
   overline = "Dashboard",
   showBrief = true,
 }: DashboardProps) {
-  const frame = { heading, overline };
   const [ownJobId, setOwnJobId] = useState<string | null>(null);
   const [creationFailure, setCreationFailure] = useState<CreationFailure | null>(null);
   // A scan this screen started itself from a failure state, when no caller took it over.
@@ -152,6 +152,7 @@ function Dashboard({
   const ownPoll = useScanPoll(pollOwnedHere ? jobId : null, ownRefresh);
   const poll = pollProp && !pollOwnedHere ? pollProp : ownPoll;
   const status = poll.data?.status ?? null;
+  const frame = { heading, overline, agent: typeof agent === "function" ? agent({ jobId, status }) : agent };
 
   async function startNewScan() {
     setRestart({ kind: "starting" });
@@ -227,7 +228,8 @@ function Dashboard({
 
   if (poll.error === "unauthenticated" || savingsError === "unauthenticated") {
     return (
-      <DashboardFrame {...frame}>
+      // Signed out: nothing else on this page can load, and the panel would only say so too.
+      <DashboardFrame heading={heading} overline={overline}>
         <Alert
           severity="warning"
           variant="outlined"
@@ -301,8 +303,6 @@ function Dashboard({
 
   return (
     <DashboardFrame {...frame}>
-      {/* Home: the agent's lead and proposals, then the figure they speak from. */}
-      {typeof agent === "function" ? agent({ jobId, status }) : agent}
       {/* The figure first (CLAUDE.md §4): what the admin came for, then what to do about it. */}
       {savings !== null && (
         <SavingsHero
@@ -377,7 +377,7 @@ function Dashboard({
  * Every dashboard state shares the same page heading, so the admin always knows where they are
  * -- including in the loading and error states, which used to render a bare sentence.
  */
-function DashboardFrame({ heading, overline, children }: { heading: string; overline: string; children: ReactNode }) {
+function DashboardFrame({ heading, overline, agent, children }: { heading: string; overline: string; agent?: ReactNode; children: ReactNode }) {
   return (
     <Box component="main">
       <Box sx={{ mb: { xs: 2.5, md: 3.5 } }}>
@@ -390,6 +390,8 @@ function DashboardFrame({ heading, overline, children }: { heading: string; over
       </Box>
       {/* The 30 days' notice reaches every admin, in every state of the dashboard. */}
       <BillingNoticeBanner />
+      {/* Home: the agent's lead and proposals, then the figure they speak from. */}
+      {agent}
       {children}
     </Box>
   );

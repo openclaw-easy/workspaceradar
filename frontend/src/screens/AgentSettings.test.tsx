@@ -391,6 +391,18 @@ describe("AgentSettings", () => {
       expect(screen.getByRole("table", { name: "What I've been told" })).toBeVisible();
     });
 
+    it("a rule that can't be added because another admin connected says so, with the link, not 'try again'", async () => {
+      serve({}, { "POST /api/v1/agent/preferences": () => jsonResponse(409, { reason: "SIGN_IN_AGAIN" }) });
+      renderSettings();
+      const user = userEvent.setup();
+      const form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.type(within(form).getByLabelText("Seat's email address"), "cfo@example.com");
+      await user.click(within(form).getByRole("button", { name: "Add rule" }));
+      expect(await within(form).findByText(/Another admin has connected this domain/)).toBeVisible();
+      expect(within(form).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/oauth2/authorize");
+      expect(within(form).queryByText(/Try again in a minute/)).toBeNull();
+    });
+
     it("adds a seat rule by the address the admin knows", async () => {
       serve(
         {},

@@ -9,7 +9,7 @@ import { SIGN_IN_AGAIN_HREF, SIGN_IN_AGAIN_LABEL, SIGN_IN_AGAIN_TEXT } from "../
 
 export function SignInAgainLink() {
   return (
-    <Button color="inherit" size="small" href={SIGN_IN_AGAIN_HREF}>
+    <Button color="inherit" size="small" href={SIGN_IN_AGAIN_HREF} sx={{ whiteSpace: "nowrap" }}>
       {SIGN_IN_AGAIN_LABEL}
     </Button>
   );

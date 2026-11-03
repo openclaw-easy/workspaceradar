@@ -26,6 +26,9 @@ data class ScanCreateRequestDto(val thresholdDays: Int? = null, val force: Boole
  * would be the same class of quiet dishonesty as an unqualified savings total. */
 data class ScanCreatedDto(val jobId: UUID, val reused: Boolean = false)
 
+/** `GET /api/v1/scans`: the scan to look at when none may be started. Null: this domain has no scan. */
+data class LatestScanDto(val jobId: UUID?)
+
 /**
  * `GET /api/v1/scans/{id}` -- status, stage, snapshot date, confidence (spec section 10).
  *

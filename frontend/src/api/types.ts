@@ -71,6 +71,11 @@ export interface ScanCreatedDto {
   reused: boolean;
 }
 
+/** `GET /api/v1/scans`: the scan to look at when none may be started. Null: this domain has no scan. */
+export interface LatestScanDto {
+  jobId: string | null;
+}
+
 /** `GET /api/v1/scans/{id}` -- status, stage, snapshot date, confidence. */
 export interface ScanStatusDto {
   jobId: string;

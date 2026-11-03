@@ -22,11 +22,17 @@
  * row kept the old amount under the new currency's header. Settings now reports each repricing
  * save through `onRepriced`, which asks the poll for the scan again (`scanRefresh`). A plan save
  * does not: nothing the status endpoint returns depends on the plan.
+ *
+ * A session whose admin was replaced may read but not write (rulings 37, 77), and every load asks
+ * for a scan, which is a write. So a refused load falls back on the latest scan (`GET
+ * /api/v1/scans`) and shows the normal app under the "sign in again" sentence, which is on every
+ * screen because any screen's write would be refused. With no scan to show, the sentence stands
+ * alone with Sign out. The one POST per load is not repeated.
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { fetchJson, startScan, type StartScanOutcome } from "./api/client";
-import type { SessionDto } from "./api/types";
+import type { LatestScanDto, SessionDto } from "./api/types";
 import { BillingProvider } from "./hooks/BillingProvider";
 import { useScanPoll } from "./hooks/useScanPoll";
 import { SignInAgainAlert } from "./screens/SignInAgain";
@@ -154,6 +160,8 @@ function App() {
   // Bumped to ask for the scan again: after Settings reprices it, or when the dashboard's "Start
   // a new scan" leads back to the same job (one still running), whose poll had already stopped.
   const [scanRefresh, setScanRefresh] = useState(0);
+  // Another admin has connected since this session began: it may look, and every write says so.
+  const [replaced, setReplaced] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   // Where this page load arrived: a signed-out proposal link is read from it.
@@ -225,6 +233,13 @@ function App() {
         // Billing: this load asked for a scan, as every load does; the free one is used, so the
         // latest scan is shown, with the next free date on the dashboard.
         setJobId(outcome.latestJobId);
+      } else if (outcome.kind === "signInAgain") {
+        setReplaced(true);
+        void fetchJson<LatestScanDto>("/api/v1/scans").then((latest) => {
+          if (cancelled) return;
+          if (latest.kind === "ok" && latest.value?.jobId) setJobId(latest.value.jobId);
+          else setJobCreationFailure(outcome);
+        });
       } else {
         setJobCreationFailure(outcome);
       }
@@ -234,6 +249,17 @@ function App() {
       cancelled = true;
     };
   }, [state.kind]);
+
+  /** Whatever the server says, this browser is signed out: the next load starts at Connect. */
+  const signOut = () => {
+    void fetchJson<void>("/api/v1/session/logout", { method: "POST" }).then(() => {
+      setJobId(null);
+      setJobCreationFailure(null);
+      setReplaced(false);
+      navigate("/home");
+      setState({ kind: "unauthenticated" });
+    });
+  };
 
   if (state.kind === "loading") return null;
   if (state.kind === "unauthenticated") return <Connect analytics={startedSignedOut === true} />;
@@ -279,15 +305,20 @@ function App() {
   if (jobCreationFailure) {
     return (
       <NoticePage>
-        {jobCreationFailure.kind === "signInAgain" ? <SignInAgainAlert /> : <Alert severity="error" variant="outlined">
-          {/* A reload would only send the same request into the same 429. This start carries no
-              `force`, so only the daily cap can refuse it. */}
-          {jobCreationFailure.kind === "rateLimited"
-            ? scanLimitNotice("daily", jobCreationFailure.retryAfterSeconds)
-            : jobCreationFailure.kind === "freeScanUsed"
-              ? freeScanUsedText(jobCreationFailure.nextFreeScanAt)
-              : "We could not start a scan. Reload the page to try again."}
-        </Alert>}
+        <Stack spacing={2} sx={{ alignItems: "center", maxWidth: 560 }}>
+          {jobCreationFailure.kind === "signInAgain" ? <SignInAgainAlert /> : <Alert severity="error" variant="outlined">
+            {/* A reload would only send the same request into the same 429. This start carries no
+                `force`, so only the daily cap can refuse it. */}
+            {jobCreationFailure.kind === "rateLimited"
+              ? scanLimitNotice("daily", jobCreationFailure.retryAfterSeconds)
+              : jobCreationFailure.kind === "freeScanUsed"
+                ? freeScanUsedText(jobCreationFailure.nextFreeScanAt)
+                : "We could not start a scan. Reload the page to try again."}
+          </Alert>}
+          <Button size="small" onClick={signOut}>
+            Sign out
+          </Button>
+        </Stack>
       </NoticePage>
     );
   }
@@ -302,16 +333,6 @@ function App() {
       </NoticePage>
     );
   }
-
-  /** Whatever the server says, this browser is signed out: the next load starts at Connect. */
-  const signOut = () => {
-    void fetchJson<void>("/api/v1/session/logout", { method: "POST" }).then(() => {
-      setJobId(null);
-      setJobCreationFailure(null);
-      navigate("/home");
-      setState({ kind: "unauthenticated" });
-    });
-  };
 
   const navItems: Array<{
     to: string;
@@ -422,6 +443,7 @@ function App() {
       </AppBar>
       <Box id="app-main" tabIndex={-1} sx={{ outline: "none" }}>
         <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
+          {replaced && <SignInAgainAlert sx={{ mb: 2.5 }} />}
           <Suspense fallback={<LinearProgress aria-label="Loading" />}>
             {/* Instead of the routes, not beside them: both would redirect in the same commit. */}
             {new URLSearchParams(location.search).has("view") ? (

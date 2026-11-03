@@ -280,7 +280,9 @@ describe("History", () => {
     expect(init?.method).toBe("PUT");
     expect(JSON.parse(String(init?.body))).toEqual({ enabled: false });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByText(/nothing is scanned unless you start it/i)).toBeVisible();
+    expect(screen.getByText(/nothing is rescanned on a schedule/i)).toBeVisible();
+    // Opening the app does start one (App's load, `ScanController` after the reuse window): "unless you start it" was false.
+    expect(screen.getByText(/opening the app starts a scan if none is recent and your plan allows one/i)).toBeVisible();
   });
 
   it("puts the switch back when the save fails", async () => {

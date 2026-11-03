@@ -3,6 +3,11 @@
  * shows, what it proposes, what changed, what is worth watching, and the weekly briefing switch.
  * It loads on its own, once the scan has finished, so the dashboard never waits for it.
  *
+ * One part does not wait: approvals still pending, and the notice from Google's permission screen.
+ * A pending change to the domain is always on the page (Rule 8), whatever became of the latest
+ * scan, and a hold that says "run a scan" must not hide the card it is about. Until Home can be
+ * read, `/agent/settings` says what those cards need.
+ *
  * Every count and figure here is a DTO field (Rule 9). The lead's text is shown as written,
  * since the model may have written it, and nothing is read back out of it: the chip beside it
  * is `HomeDto.number`, the card figures are the proposals' own, and the release total is
@@ -14,10 +19,10 @@
  */
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } from "@mui/material";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
-import type { HomeDto, PlanType, ProposalDecision, ProposalDto, ScanStatus } from "../api/types";
+import type { AgentSettingsDto, HomeDto, PlanType, ProposalDecision, ProposalDto, ScanStatus } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
 import { useGrantNotice } from "../hooks/useGrantNotice";
@@ -79,6 +84,9 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
   // carries the button that fixes it.
   const [kept, setKept] = useState<ProposalDto[]>([]);
   const grantNotice = useGrantNotice();
+  // Home can't be read (no finished scan, or the read failed), so the pending cards ask here.
+  const homeUnavailable = !ready || (loaded?.jobId === jobId && loaded.view.kind === "error");
+  const [settings, setSettings] = useState<{ actionsEnabled: boolean; canSuspend: boolean } | null>(null);
 
   useEffect(() => {
     if (!ready || jobId === null) return;
@@ -93,6 +101,13 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
         return { jobId, view };
       });
     });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, jobId, attempt]);
+
+  useEffect(() => {
+    let cancelled = false;
     fetchJson<ProposalDto[]>(`/api/v1/agent/proposals?state=APPROVED&page=0&size=${APPROVED_SIZE}`).then((result) => {
       if (cancelled) return;
       if (result.kind === "ok" && result.value) setApproved({ items: result.value.filter((p) => p.state === "APPROVED"), failed: false });
@@ -106,37 +121,19 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
     };
   }, [ready, jobId, attempt]);
 
-  if (!ready) return null;
-  if (!loaded || loaded.jobId !== jobId) {
-    return <Skeleton variant="rounded" height={180} sx={{ mb: 2.5 }} aria-label="Loading what your agent found" />;
-  }
-  const view = loaded.view;
-  if (view.kind === "off") return null;
-  if (view.kind === "error") {
-    return (
-      <Alert
-        severity="error"
-        variant="outlined"
-        sx={{ mb: 2.5 }}
-        action={
-          <Button
-            color="inherit"
-            size="small"
-            onClick={() => {
-              setLoaded(null);
-              setAttempt((n) => n + 1);
-            }}
-          >
-            Retry
-          </Button>
-        }
-      >
-        What your agent found didn't load.
-      </Alert>
-    );
-  }
+  useEffect(() => {
+    if (!homeUnavailable) return;
+    let cancelled = false;
+    fetchJson<AgentSettingsDto>("/api/v1/agent/settings").then((result) => {
+      if (cancelled) return;
+      // Unread, a hold for the permission still offers the way to grant it, as the row says.
+      setSettings(result.kind === "ok" && result.value ? result.value : { actionsEnabled: false, canSuspend: false });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [homeUnavailable, attempt]);
 
-  const home = view.home;
   const refresh = () => setAttempt((n) => n + 1);
   const keep = (p: ProposalDto) => setKept((k) => (k.some((x) => x.id === p.id) ? k : [...k, p]));
   const release = (id: string) => setKept((k) => k.filter((x) => x.id !== id));
@@ -155,26 +152,77 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
   // Worth saying only if something can actually run on it: a hold for the rate, or a stale scan, still waits.
   const canRunNow = approved.items.some((p) => p.holdReason === null || p.holdReason === "SCOPE_REQUIRED");
 
+  const notice = grantNotice && (
+    <Alert
+      severity={grantNotice.severity}
+      variant="outlined"
+      role="status"
+      sx={{ mb: 2 }}
+      action={
+        grantNotice.severity === "error" ? (
+          <Button color="inherit" size="small" href={grantRetryUrl(openProposalId)}>
+            Allow in Google
+          </Button>
+        ) : undefined
+      }
+    >
+      {grantNotice.text}
+      {grantNotice.severity === "success" && canRunNow ? ` ${APPROVALS_RUNNING_NOW}` : ""}
+    </Alert>
+  );
+
+  if (homeUnavailable) {
+    return (
+      <>
+        {notice}
+        {settings && (
+          <PendingOnly
+            approved={approved}
+            decided={decided}
+            settings={settings}
+            jobId={jobId}
+            openProposalId={openProposalId}
+            planType={planType}
+            renewalDate={renewalDate}
+            pollMs={pollMs}
+            onDecided={onDecided}
+          />
+        )}
+        {ready && (
+          <Alert
+            severity="error"
+            variant="outlined"
+            sx={{ mb: 2.5 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => {
+                  setLoaded(null);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                Retry
+              </Button>
+            }
+          >
+            What your agent found didn't load.
+          </Alert>
+        )}
+      </>
+    );
+  }
+  if (!loaded || loaded.jobId !== jobId) {
+    return <Skeleton variant="rounded" height={180} sx={{ mb: 2.5 }} aria-label="Loading what your agent found" />;
+  }
+  const view = loaded.view;
+  if (view.kind !== "ok") return null;
+
+  const home = view.home;
+
   return (
     <Box component="section" aria-label={`What ${home.agentName} found`} sx={{ mb: 3 }}>
-      {grantNotice && (
-        <Alert
-          severity={grantNotice.severity}
-          variant="outlined"
-          role="status"
-          sx={{ mb: 2 }}
-          action={
-            grantNotice.severity === "error" ? (
-              <Button color="inherit" size="small" href={grantRetryUrl(openProposalId)}>
-                Allow in Google
-              </Button>
-            ) : undefined
-          }
-        >
-          {grantNotice.text}
-          {grantNotice.severity === "success" && canRunNow ? ` ${APPROVALS_RUNNING_NOW}` : ""}
-        </Alert>
-      )}
+      {notice}
       <Lead home={home} />
       <Proposals
         home={home}
@@ -298,6 +346,107 @@ function linkedFrom(p: ProposalDto, now: number): LinkedProposal {
   }
 }
 
+/** What is approved and has not finished, in whichever state of the page: its own section, up to ten and then "Show all". */
+function ApprovedSection({ pending, failed, card }: { pending: ProposalDto[]; failed: boolean; card: (p: ProposalDto) => ReactNode }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? pending : pending.slice(0, APPROVED_SHOWN);
+  if (pending.length === 0 && !failed) return null;
+  return (
+    <Box component="section" aria-labelledby="agent-approved-heading" sx={{ mb: 3 }}>
+      <Typography id="agent-approved-heading" variant="h3" component="h2">
+        Approved, not finished
+      </Typography>
+      <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
+        You approved these and they have not finished. You can withdraw one until its change starts.
+      </Typography>
+      {failed && (
+        <Alert severity="warning" variant="outlined" role="status" sx={{ mt: 1.5 }}>
+          Your approved changes didn't load, so some may be missing here. They are listed under{" "}
+          <Link component={RouterLink} to="/activity?tab=proposals">
+            Activity
+          </Link>
+          .
+        </Alert>
+      )}
+      <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+        {shown.map((p) => card(p))}
+      </Stack>
+      {pending.length > shown.length && (
+        <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAll(true)}>
+          Show all {pending.length}
+        </Button>
+      )}
+    </Box>
+  );
+}
+
+/**
+ * The page before Home can be read: only what is pending, and what the admin just did to it. A
+ * card opened by its link (back from Google's permission screen) waits for how it ends, and takes
+ * focus, as it would on a finished scan.
+ */
+function PendingOnly({
+  approved,
+  decided,
+  settings,
+  jobId,
+  openProposalId,
+  planType,
+  renewalDate,
+  pollMs,
+  onDecided,
+}: {
+  approved: Approved;
+  decided: { ids: string[]; said: Said[] };
+  settings: { actionsEnabled: boolean; canSuspend: boolean };
+  jobId: string | null;
+  openProposalId: string | null;
+  planType: PlanType;
+  renewalDate: string | null;
+  pollMs: number;
+  onDecided: (p: ProposalDto, decision: ProposalDecision, result?: ApproveResult) => void;
+}) {
+  const { billing } = useBilling();
+  const locked = isLocked(billing);
+  const pending = approved.items.filter((p) => !decided.ids.includes(p.id));
+  // The opened one first, so it is never behind "Show all".
+  const ordered = [...pending.filter((p) => p.id === openProposalId), ...pending.filter((p) => p.id !== openProposalId)];
+  const openedShown = pending.some((p) => p.id === openProposalId);
+  const focusedFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (openProposalId === null || !openedShown || focusedFor.current === openProposalId) return;
+    const el = document.getElementById(`proposal-${openProposalId}`);
+    if (!el) return;
+    focusedFor.current = openProposalId;
+    el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    el.focus({ preventScroll: true });
+  }, [openProposalId, openedShown]);
+
+  const card = (p: ProposalDto) => (
+    <ProposalCard
+      key={`${p.id}:${p.holdReason}`}
+      proposal={p}
+      resume={p.id === openProposalId}
+      jobId={jobId ?? undefined}
+      actionsEnabled={settings.actionsEnabled}
+      locked={locked}
+      planType={planType}
+      renewalDate={renewalDate}
+      canSuspend={settings.canSuspend}
+      pollMs={pollMs}
+      onDecided={(_id, decision, result) => onDecided(p, decision, result)}
+    />
+  );
+
+  return (
+    <>
+      <SaidList said={decided.said} sx={{ mb: 2 }} />
+      <ApprovedSection pending={ordered} failed={approved.failed} card={card} />
+    </>
+  );
+}
+
 function Proposals({
   home,
   jobId,
@@ -338,7 +487,6 @@ function Proposals({
   const onHome = openProposalId !== null && home.proposals.some((p) => p.id === openProposalId);
   const [linked, setLinked] = useState<{ id: string; state: LinkedProposal } | null>(null);
   const focusedFor = useRef<string | null>(null);
-  const [showAllApproved, setShowAllApproved] = useState(false);
 
   // A proposal not among Home's top ones: read it by its id, once.
   useEffect(() => {
@@ -401,37 +549,9 @@ function Proposals({
     />
   );
 
-  const pendingShown = showAllApproved ? pending : pending.slice(0, APPROVED_SHOWN);
-
   return (
     <>
-    {(pending.length > 0 || approved.failed) && (
-      <Box component="section" aria-labelledby="agent-approved-heading" sx={{ mb: 3 }}>
-        <Typography id="agent-approved-heading" variant="h3" component="h2">
-          Approved, not finished
-        </Typography>
-        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
-          You approved these and they have not finished. You can withdraw one until its change starts.
-        </Typography>
-        {approved.failed && (
-          <Alert severity="warning" variant="outlined" role="status" sx={{ mt: 1.5 }}>
-            Your approved changes didn't load, so some may be missing here. They are listed under{" "}
-            <Link component={RouterLink} to="/activity?tab=proposals">
-              Activity
-            </Link>
-            .
-          </Alert>
-        )}
-        <Stack spacing={1.5} sx={{ mt: 1.5 }}>
-          {pendingShown.map((p) => card(p))}
-        </Stack>
-        {pending.length > pendingShown.length && (
-          <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAllApproved(true)}>
-            Show all {pending.length}
-          </Button>
-        )}
-      </Box>
-    )}
+    <ApprovedSection pending={pending} failed={approved.failed} card={card} />
     <Box component="section" aria-labelledby="agent-proposals-heading" sx={{ mb: 3 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap" }}>
         <Typography id="agent-proposals-heading" variant="h3" component="h2">

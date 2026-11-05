@@ -125,4 +125,12 @@ class RoutineClockTest {
         assertThat(RoutineClock.isDue(renewal, at16, "R30|$renewalDate", renewalDate)).isTrue()
         assertThat(RoutineClock.nextPeriodAfter(renewal, at16, "R16|$renewalDate", renewalDate)).describedAs("nothing after the last notice").isNull()
     }
+
+    @Test
+    fun `a countdown's key names its renewal, and no other key does`() {
+        assertThat(RoutineClock.renewalDateOf("R30|2026-12-02")).isEqualTo(LocalDate.of(2026, 12, 2))
+        assertThat(RoutineClock.renewalDateOf("2026-W45")).isNull()
+        assertThat(RoutineClock.renewalDateOf("R30|soon")).isNull()
+        assertThat(RoutineClock.renewalDateOf("R30")).isNull()
+    }
 }

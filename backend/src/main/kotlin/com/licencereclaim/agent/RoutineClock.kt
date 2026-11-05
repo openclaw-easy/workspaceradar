@@ -36,6 +36,10 @@ object RoutineClock {
         RoutineKind.CHANGES -> null
     }
 
+    /** The renewal a countdown's period key names; null for any other key. */
+    fun renewalDateOf(periodKey: String): LocalDate? =
+        periodKey.takeIf { it.startsWith("R") }?.substringAfter('|', "")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
     /**
      * When the next period of [kind] opens after [local] (strictly later), or null for a routine
      * without a fixed calendar (CHANGES, and the renewal countdown, whose thresholds hang on a date).

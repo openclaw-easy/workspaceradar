@@ -354,10 +354,43 @@ class RoutineFlowTest : AgentTestBase() {
         sender.sendDue()
         val email = mail.sent.last()
         assertThat(email.subject).startsWith("Your renewal countdown for routine-countdown.test")
-        assertThat(email.text).contains("Your annual plan renews on 2 December 2026, in ")
-            .contains("under Billing and bring your user count down before that day.")
+        assertThat(email.text).contains("Your annual plan renews on 2 December 2026.")
+            .contains("under Billing and bring your user count down before it renews.")
             .contains("because the renewal countdown is on for routine-countdown.test.")
             .doesNotContain("@fixture.example")
+    }
+
+    /** A countdown queued for this tenant, its period moved to a renewal on [renewal]. */
+    private fun queuedCountdown(tag: String, renewal: LocalDate): UUID {
+        val tenantId = connected(tag)
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+        switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        jdbc.sql("update agent_message set period_key = ? where tenant_id = ? and routine_kind = 'RENEWAL_COUNTDOWN'").params("R16|$renewal", tenantId).update()
+        return tenantId
+    }
+
+    @Test
+    fun `a countdown still waiting when its renewal date has passed is dropped, and recorded, not sent`() {
+        val berlinToday = LocalDate.now(java.time.ZoneId.of("Europe/Berlin"))
+        val tenantId = queuedCountdown("past", berlinToday.minusDays(1))
+
+        assertThat(sender.sendDue()).isZero()
+
+        assertThat(mail.sent).isEmpty()
+        val row = rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()
+        assertThat(row["last_error"]).isEqualTo("RENEWAL_DATE_PASSED")
+        assertThat(row["sent_at"]).isNull()
+        assertThat(sender.sendDue()).describedAs("closed for good").isZero()
+    }
+
+    @Test
+    fun `a countdown sent on the renewal day itself still goes`() {
+        val berlinToday = LocalDate.now(java.time.ZoneId.of("Europe/Berlin"))
+        queuedCountdown("on-the-day", berlinToday)
+        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(mail.sent).hasSize(1)
     }
 
     @Test

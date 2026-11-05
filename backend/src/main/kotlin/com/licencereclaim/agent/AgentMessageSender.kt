@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.time.Clock
 import java.time.Duration
 
 /**
@@ -21,6 +22,9 @@ import java.time.Duration
  * Consent is checked again at send time, not only when queued: a routine switched off, or now
  * addressed to someone else, stops a message already waiting. The sample needs no routine, and is
  * stopped by one: whoever switched a routine on or off meanwhile has stated what they want.
+ *
+ * A renewal countdown still waiting once its renewal date has passed in the tenant's zone is dropped: a retry can run for days,
+ * and a reminder to act before a day gone by is worse than none.
  *
  * What was frozen when queued is judged again too: a message that names seats loses the names when
  * the admin has since switched them off, and a subject that is blank or broken across lines (model
@@ -35,6 +39,7 @@ class AgentMessageSender(
     private val composer: BriefingComposer,
     private val tenants: TenantRepository,
     private val mailSender: ObjectProvider<MailSender>,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentMessageSender::class.java)
 
@@ -54,6 +59,9 @@ class AgentMessageSender(
     private fun sendOne(sender: MailSender, row: QueuedMessage): Boolean = try {
         if (if (row.sample) routines.list(row.tenantId).isNotEmpty() else !stillWanted(row)) {
             messages.markSkipped(row.id, "RECIPIENT_CHANGED")
+            false
+        } else if (renewalPassed(row)) {
+            messages.markSkipped(row.id, RENEWAL_DATE_PASSED)
             false
         } else {
             val body = if (mustRenderAgain(row)) composer.renderAgain(row).also { messages.replaceBody(row.id, it.subject, it.text, it.html) } else null
@@ -87,6 +95,13 @@ class AgentMessageSender(
         return namesSwitchedOff || row.subject.isBlank() || TextChecks.hasLineBreak(row.subject)
     }
 
+    private fun renewalPassed(row: QueuedMessage): Boolean {
+        if (row.routineKind != RoutineKind.RENEWAL_COUNTDOWN) return false
+        val renewal = RoutineClock.renewalDateOf(row.periodKey) ?: return false
+        val zone = tenants.find(row.tenantId)?.timeZone ?: return false
+        return renewal.isBefore(clock.instant().atZone(zone).toLocalDate())
+    }
+
     private fun stillWanted(row: QueuedMessage): Boolean {
         val routine = routines.find(row.tenantId, row.routineKind) ?: return false
         return routine.enabled && routine.recipient.trim().equals(row.recipient, ignoreCase = true)
@@ -98,6 +113,7 @@ class AgentMessageSender(
 
     companion object {
         const val SWEEP_INTERVAL_MS = 5 * 60 * 1000L
+        const val RENEWAL_DATE_PASSED = "RENEWAL_DATE_PASSED"
         const val BATCH = 20
         /** With [RETRY_AFTER] doubling after each failure, eight attempts span about two and a half days. */
         const val MAX_ATTEMPTS = 8

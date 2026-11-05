@@ -120,25 +120,22 @@ object BriefingTemplate {
     }
 
     /**
-     * What the renewal countdown says above the usual briefing: the date and days left, what the renewal planner's figure
-     * could save, and the step Google needs, since a commitment otherwise renews for the accounts held that day. Template
-     * text added by code, never the model's. Null unless the frozen facts state an annual plan with a renewal ahead.
+     * What the renewal countdown says above the usual briefing: the date, what the renewal planner's figure could save, and
+     * the step Google needs, since a commitment otherwise renews for the accounts held that day. The date alone and never
+     * "tomorrow" or "in N days": the words are frozen when queued and the sender may retry for days. Template text added by
+     * code, never the model's. Null unless the frozen facts state an annual plan with a renewal ahead.
      */
     fun renewalLead(f: BriefingFacts): String? {
         val date = f.renewalDate?.takeIf { RoutineScheduler.hasRenewal(f.planType) } ?: return null
-        val left = f.watch.daysToRenewal ?: return null
-        val inDays = when (left) {
-            0L -> "today"
-            1L -> "tomorrow"
-            else -> "in $left days"
-        }
+        f.watch.daysToRenewal ?: return null
         val figure = f.realisableAtRenewalMinor?.takeIf { it > 0 }?.let {
             " Releasing what I found could save up to ${money(it, f)} a month from that day${if (f.figureEstimated) " (estimate)" else ""}."
         } ?: ""
-        val deadline = if (left == 0L) "before it renews" else "before that day"
-        return "Your annual plan renews on ${date.format(SavingsLabels.longDate)}, $inDays.$figure " +
-            "To lower the bill, choose ${ProposalText.REDUCE_AT_RENEWAL} under Billing and bring your user count down $deadline."
+        return "Your annual plan renews on ${date.format(SavingsLabels.longDate)}.$figure ${renewalStep()}"
     }
+
+    /** The step that lowers the bill at a renewal: every countdown says it, in these words. */
+    fun renewalStep() = "To lower the bill, choose ${ProposalText.REDUCE_AT_RENEWAL} under Billing and bring your user count down before it renews."
 
     private fun partlyJudgedHeadline(f: BriefingFacts) =
         if (f.unknownSeats > 0) "I could not judge ${seats(f.unknownSeats)} on this scan"

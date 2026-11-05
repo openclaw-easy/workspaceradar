@@ -161,10 +161,10 @@ class BriefingEmailTest {
     private fun in30Days(f: BriefingFacts = BriefingFixtures.priced()) = f.copy(watch = f.watch.copy(daysToRenewal = 30))
 
     @Test
-    fun `the renewal countdown leads with the date, the days left, the figure and the step, above the usual briefing`() {
+    fun `the renewal countdown leads with the date, the figure and the step, above the usual briefing`() {
         val f = in30Days()
-        val lead = "Your annual plan renews on 1 March 2027, in 30 days. Releasing what I found could save up to 916.90 EUR a month from that day (estimate). " +
-            "To lower the bill, $STEP before that day."
+        val lead = "Your annual plan renews on 1 March 2027. Releasing what I found could save up to 916.90 EUR a month from that day (estimate). " +
+            "To lower the bill, $STEP before it renews."
         val mail = countdown(f)
         assertThat(mail.text.lines().filter { it.isNotBlank() }.take(4))
             .containsExactly(BriefingTemplate.write(f).headline, BriefingEmail.scanLine(f.scanOn), lead, BriefingTemplate.lead(BriefingPart.NUMBER, f))
@@ -177,15 +177,16 @@ class BriefingEmailTest {
     fun `a declared figure carries no estimate tag, and no figure is no claim`() {
         assertThat(countdown(in30Days().copy(figureEstimated = false)).text).contains("up to 916.90 EUR a month from that day.").doesNotContain("(estimate)")
         for (f in listOf(in30Days().copy(realisableAtRenewalMinor = null), in30Days().copy(realisableAtRenewalMinor = 0))) {
-            assertThat(countdown(f).text).contains("in 30 days. To lower the bill, $STEP before that day.").doesNotContain("could save")
+            assertThat(countdown(f).text).contains("renews on 1 March 2027. To lower the bill, $STEP before it renews.").doesNotContain("could save")
         }
     }
 
     @Test
-    fun `the last days are said in words, and on the day itself there is no before that day`() {
-        fun days(n: Long) = countdown(BriefingFixtures.priced().let { it.copy(watch = it.watch.copy(daysToRenewal = n)) }).text
-        assertThat(days(1)).contains("renews on 1 March 2027, tomorrow.").contains("before that day.")
-        assertThat(days(0)).contains("renews on 1 March 2027, today.").contains("$STEP before it renews.").doesNotContain("before that day")
+    fun `the lead states the date alone, since a retry can send it days after it was queued`() {
+        val leads = listOf(0L, 1L, 30L).map { n -> BriefingTemplate.renewalLead(BriefingFixtures.priced().let { it.copy(watch = it.watch.copy(daysToRenewal = n)) })!! }
+        assertThat(leads.toSet()).describedAs("whatever the days left when it was queued").hasSize(1)
+        assertThat(leads.first()).contains("renews on 1 March 2027.").contains("$STEP before it renews.")
+            .doesNotContain("today").doesNotContain("tomorrow").doesNotContain(" in ").doesNotContain(" days").doesNotContain("before that day")
     }
 
     @Test
@@ -207,7 +208,7 @@ class BriefingEmailTest {
         val mail = countdown(f)
         assertThat(mail.subject).isEqualTo("Your renewal countdown for example.test")
         assertThat(mail.text.lines().first()).isEqualTo("Your renewal countdown for example.test")
-        assertThat(mail.text).doesNotContain(BriefingTemplate.CLEAN_HEADLINE).contains("in 30 days")
+        assertThat(mail.text).doesNotContain(BriefingTemplate.CLEAN_HEADLINE).contains("Your annual plan renews on 1 March 2027.")
         // The weekly email of the same facts still says it.
         assertThat(render(f).text).contains(BriefingTemplate.CLEAN_HEADLINE)
     }
@@ -217,6 +218,6 @@ class BriefingEmailTest {
         val f = in30Days()
         val model = BriefingText("Model headline", mapOf(BriefingPart.NUMBER to "Model lead."))
         val mail = BriefingEmail.render(f, model, emptyMap(), links, "Radar", "admin@example.test", RoutineKind.RENEWAL_COUNTDOWN)
-        assertThat(mail.text).contains("Model lead.").contains("Your annual plan renews on 1 March 2027, in 30 days.")
+        assertThat(mail.text).contains("Model lead.").contains("Your annual plan renews on 1 March 2027.")
     }
 }

@@ -126,6 +126,8 @@ cost*. But the two halves are not equally unoccupied, and the old framing blurre
 - **Activity-based dormancy IS.** Every product checked decides inactivity from `lastLoginTime`.
   That is the whole differentiator, and it is CLAUDE.md Rule 2 — cut it and nothing is left.
 
+**Not for publication (2026-11-05):** SysCloud's help pages describe inactive users judged from login and app usage, with potential savings. That puts "no competitor joins activity to cost" in doubt, though it is not shown to use Reports data per SKU. Do not publish that claim, in the Marketplace listing or anywhere else.
+
 ### Direct and near-direct
 
 - **Workspace Audit (AppsEDU)** — *claim re-verified, still true.* Its listed OAuth permissions

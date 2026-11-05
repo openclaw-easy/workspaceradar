@@ -1,0 +1,138 @@
+package e2e
+
+import com.licencereclaim.LicenceReclaimApplication
+import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.boot.web.client.ClientHttpRequestFactories
+import org.springframework.boot.web.client.ClientHttpRequestFactorySettings
+import org.springframework.context.ApplicationContextInitializer
+import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.core.io.ClassPathResource
+import org.testcontainers.containers.PostgreSQLContainer
+import java.io.File
+import java.net.InetAddress
+import java.security.SecureRandom
+import java.util.Base64
+
+private const val CLIENT_ID = "e2e-client-id"
+private const val CLIENT_SECRET = "e2e-client-secret"
+
+/**
+ * The real app on localhost with only Google stood in for. See docs/E2E.md. It lives in its own source set, `src/e2e`, so the
+ * production jar cannot contain it, and so it does not share the test classpath, whose `static/index.html` would shadow the real
+ * bundle and whose `@Configuration` classes would be scanned in. This package is outside `com.licencereclaim` for the same reason:
+ * the app's component scan never finds it unless this `main` hands it over.
+ */
+fun main() {
+    val port = System.getenv("E2E_PORT")?.toInt() ?: 8080
+    val stubPort = System.getenv("E2E_STUB_PORT")?.toInt() ?: 8089
+    val baseUrl = "http://localhost:$port"
+    val stubUrl = "http://127.0.0.1:$stubPort"
+
+    requireRealBundle()
+    requireOutboundGuard()
+
+    val postgres = PostgreSQLContainer<Nothing>("postgres:16-alpine").apply { start() }
+    val clock = MutableClock()
+    val stub = GoogleStub(stubPort, clock, CLIENT_ID, CLIENT_SECRET).apply { start() }
+    val mail = CapturingMailSender()
+
+    // Command-line arguments: they outrank the environment, so a production secret in this shell cannot reach the harness.
+    val properties = listOf(
+        "server.address=127.0.0.1",
+        "server.port=$port",
+        // Deviation from production, the only one a browser forces: a `__Host-`, `Secure` cookie is refused on plain http.
+        "server.servlet.session.cookie.name=E2E-SESSION",
+        "server.servlet.session.cookie.secure=false",
+        "spring.datasource.url=${postgres.jdbcUrl}",
+        "spring.datasource.username=${postgres.username}",
+        "spring.datasource.password=${postgres.password}",
+        "licencereclaim.token-key=${randomKey()}",
+        "licencereclaim.oauth.client-id=$CLIENT_ID",
+        "licencereclaim.oauth.client-secret=$CLIENT_SECRET",
+        "licencereclaim.oauth.redirect-uri=$baseUrl/oauth2/callback",
+        // As production since 2026-10-31, suspensions off since 2026-11-03.
+        "agent.enabled=true",
+        "agent.actions-enabled=true",
+        "agent.suspensions-enabled=false",
+        "agent.name=Radar",
+        "agent.from=radar@${StubDomain.DOMAIN}",
+        // AgentProperties insists on https; links in captured mail are served with http by /__e2e/mail/{n}.html.
+        "agent.app-base-url=https://localhost:$port",
+        "agent.link-key=${randomKey()}",
+        // Billing on and charging, with the domain complimentary: the entitlement rules are the real ones. Nothing here reaches Stripe.
+        "billing.enabled=true",
+        "billing.charges-from=2026-01-01",
+        "billing.comp-customer-ids=${StubDomain.CUSTOMER_ID}",
+        "billing.preview-customer-ids=",
+        "billing.stripe-secret-key=sk_e2e_not_a_key",
+        "billing.stripe-webhook-secret=whsec_e2e_not_a_secret",
+        "billing.app-base-url=$baseUrl",
+        "billing.stripe-api-base=http://127.0.0.1:1",
+        "ai.enabled=false",
+        "contact.enabled=false",
+        "analytics.ga4.measurement-id=",
+        "analytics.ga4.api-secret=",
+        // A second scan has to be reachable without waiting 10 minutes. The 30-minute reuse window stays: send {"force":true}.
+        "scan.force-cooldown=PT0S",
+        "e2e.stub-url=$stubUrl",
+    ).map { "--$it" }.toTypedArray()
+
+    val context = SpringApplicationBuilder(E2eConfig::class.java, LicenceReclaimApplication::class.java)
+        .initializers(ApplicationContextInitializer<ConfigurableApplicationContext> { ctx ->
+            // Singletons, so they exist before any condition is evaluated: MailConfig's @ConditionalOnMissingBean steps aside.
+            ctx.beanFactory.registerSingleton("e2eClock", clock)
+            ctx.beanFactory.registerSingleton("e2eMail", mail)
+        })
+        .run(*properties)
+
+    Runtime.getRuntime().addShutdownHook(Thread {
+        stub.stop()
+        postgres.stop()
+    })
+    writePid()
+    printBanner(baseUrl, stubUrl)
+    check(context.isRunning) { "the application did not start" }
+}
+
+/** A harness serving no page, or a placeholder, would prove nothing about the page. `-PskipFrontend` has no place here. */
+private fun requireRealBundle() {
+    val index = ClassPathResource("static/index.html")
+    check(index.exists()) { "no static/index.html on the classpath: run through `./gradlew e2eServer` or scripts/e2e-server.sh, which build the frontend" }
+    val html = index.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+    check(Regex("/assets/[^\"']+\\.js").containsMatchIn(html)) { "static/index.html has no built /assets/*.js: it is not the production bundle" }
+}
+
+/** The guard is a service file on the classpath: if it ever stopped loading, nothing else would say so. `.invalid` is reserved, so this asks nobody. */
+private fun requireOutboundGuard() {
+    val probe = "e2e-guard-check.invalid"
+    runCatching { InetAddress.getByName(probe) }
+    check(OutboundGuard.violations.removeIf { probe in it }) { "the outbound guard is not installed: refusing to start" }
+}
+
+private fun randomKey(): String = Base64.getEncoder().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+
+private fun writePid() {
+    File("build/e2e").mkdirs()
+    File("build/e2e/server.pid").writeText(ProcessHandle.current().pid().toString())
+}
+
+private fun printBanner(baseUrl: String, stubUrl: String) {
+    println(
+        """
+
+        ============================== WorkspaceRadar E2E harness ==============================
+          Sign in:       $baseUrl/__e2e/login          (then the app, as admin@${StubDomain.DOMAIN})
+          App:           $baseUrl/
+          Status:        $baseUrl/__e2e/status
+          Mail capture:  $baseUrl/__e2e/mail
+          Routines:      curl -X POST $baseUrl/__e2e/routines/run
+          Clock:         curl -X POST '$baseUrl/__e2e/clock?date=2027-01-15'
+          Stub log:      $stubUrl/__stub/log
+          Stub fixture:  $stubUrl/__stub/fixture
+          Second scan:   curl -X POST $stubUrl/__stub/scenario/next
+          HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
+          Stop:          Ctrl-C, or scripts/e2e-server.sh stop
+        ========================================================================================
+        """.trimIndent(),
+    )
+}

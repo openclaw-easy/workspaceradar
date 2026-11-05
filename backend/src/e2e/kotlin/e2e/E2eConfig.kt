@@ -1,0 +1,184 @@
+package e2e
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.agent.AgentMessageSender
+import com.licencereclaim.agent.RoutineScheduler
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.auth.OAuthScopes
+import com.licencereclaim.auth.TenantProvisioner
+import com.licencereclaim.auth.TokenResponse
+import com.licencereclaim.billing.StripeGateway
+import com.licencereclaim.billing.StripePrice
+import com.licencereclaim.mail.MailSender
+import com.licencereclaim.mail.OutgoingEmail
+import jakarta.servlet.Filter
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.autoconfigure.web.ServerProperties
+import org.springframework.boot.web.client.RestClientCustomizer
+import org.springframework.boot.web.servlet.FilterRegistrationBean
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Keeps every email the real sender hands over, instead of SES. */
+class CapturingMailSender : MailSender {
+    val sent = CopyOnWriteArrayList<Pair<Instant, OutgoingEmail>>()
+
+    override fun send(email: OutgoingEmail): String {
+        sent += Instant.now() to email
+        return "e2e-capture-${sent.size}"
+    }
+}
+
+/**
+ * What PriceCatalog asks at startup, answered with the published prices, so billing can be on. Nothing else: the seeded domain is
+ * complimentary and never checks out, and anything else throws, as the real gateway does with no key.
+ */
+class NoStripeGateway : StripeGateway by StripeGateway.UNCONFIGURED {
+    override fun prices(lookupKeys: List<String>): List<StripePrice> = listOf(
+        StripePrice("price_small_month", "wr_small_month", 500, "eur", "month", 1, "inclusive"),
+        StripePrice("price_small_year", "wr_small_year", 5000, "eur", "year", 1, "inclusive"),
+        StripePrice("price_business_month", "wr_business_month", 1500, "eur", "month", 1, "inclusive"),
+        StripePrice("price_business_year", "wr_business_year", 15000, "eur", "year", 1, "inclusive"),
+    )
+}
+
+@Configuration(proxyBeanMethods = false)
+@Import(E2eController::class)
+class E2eConfig {
+    /** Every RestClient the app builds, the shared one and the writer's, goes through the router. */
+    @Bean
+    fun googleRouting(@Value("\${e2e.stub-url}") stubUrl: String): RestClientCustomizer =
+        RestClientCustomizer { it.requestInterceptor(GoogleHostRouter(stubUrl)) }
+
+    @Bean
+    @Primary
+    fun noStripeGateway(): StripeGateway = NoStripeGateway()
+
+    /**
+     * A signed-out "Connect" click would otherwise send the browser to the real accounts.google.com with a fake client id. Here it
+     * lands on the fixture sign-in instead. And the fixture's own routes answer only to this machine, on top of the server's
+     * loopback bind.
+     */
+    @Bean
+    fun fixtureGuard(): FilterRegistrationBean<Filter> {
+        val filter = Filter { request, response, chain ->
+            val http = request as HttpServletRequest
+            val out = response as HttpServletResponse
+            when {
+                !isLocal(http) -> out.sendError(403, "the E2E harness answers only on localhost")
+                http.requestURI == "/oauth2/authorize" -> out.sendRedirect("/__e2e/login")
+                else -> chain.doFilter(request, response)
+            }
+        }
+        return FilterRegistrationBean(filter).apply { addUrlPatterns("/__e2e/*", "/oauth2/authorize") }
+    }
+
+    private fun isLocal(request: HttpServletRequest): Boolean {
+        val host = request.serverName
+        return request.remoteAddr in LOOPBACK && (host == "localhost" || host == "127.0.0.1")
+    }
+
+    private companion object {
+        val LOOPBACK = setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1")
+    }
+}
+
+/** The fixture's own routes. Local only (see [E2eConfig.fixtureGuard]), and none of them exists in a jar. */
+@RestController
+class E2eController(
+    private val provisioner: TenantProvisioner,
+    private val server: ServerProperties,
+    private val routines: RoutineScheduler,
+    private val sender: AgentMessageSender,
+    private val mail: CapturingMailSender,
+    private val clock: Clock,
+    private val jdbc: JdbcClient,
+    private val json: ObjectMapper,
+    @Value("\${e2e.stub-url}") private val stubUrl: String,
+) {
+    /**
+     * A session as `OAuthController.callback` leaves it, and a tenant as `TenantProvisioner` leaves it after Google's answer, with a
+     * refresh token the stub honours. Takes no credentials: it is a local fixture.
+     */
+    @GetMapping("/__e2e/login")
+    fun login(@RequestParam(required = false) next: String?, request: HttpServletRequest, response: HttpServletResponse) {
+        val tenant = provisioner.provision(
+            TokenResponse(
+                accessToken = "unused", refreshToken = StubDomain.REFRESH_TOKEN, googleCustomerId = StubDomain.CUSTOMER_ID,
+                adminEmail = StubDomain.ADMIN_EMAIL, primaryDomain = StubDomain.DOMAIN, grantedScopes = OAuthScopes.SENSITIVE,
+            ),
+        )
+        val session = request.getSession(true)
+        request.changeSessionId()
+        server.servlet.session.timeout?.let { session.maxInactiveInterval = it.seconds.toInt() }
+        session.setAttribute(OAuthController.TENANT_ATTRIBUTE, tenant.id)
+        session.setAttribute(OAuthController.ADMIN_EMAIL_ATTRIBUTE, StubDomain.ADMIN_EMAIL)
+        session.setAttribute(OAuthController.SIGNED_IN_AT_ATTRIBUTE, Instant.now())
+        response.sendRedirect(next?.takeIf { it.startsWith("/") && !it.startsWith("//") } ?: "/")
+    }
+
+    @GetMapping("/__e2e/status")
+    fun status(): Map<String, Any?> = mapOf(
+        "clock" to clock.instant().toString(),
+        "stub" to stubUrl,
+        "outboundRefused" to OutboundGuard.violations,
+        "mailCaptured" to mail.sent.size,
+    )
+
+    /** What reached the sender's hand, and the outbox behind it: a dropped message shows here with its reason. */
+    @GetMapping("/__e2e/mail")
+    fun mailbox(): Map<String, Any?> = mapOf(
+        "captured" to mail.sent.mapIndexed { index, (at, email) ->
+            mapOf(
+                "index" to index, "at" to at.toString(), "to" to email.to, "from" to email.from, "subject" to email.subject,
+                "text" to email.text, "html" to email.html, "headers" to email.headers, "view" to "/__e2e/mail/$index.html",
+            )
+        },
+        "outbox" to jdbc.sql(
+            """select routine_kind as "routineKind", period_key as "periodKey", recipient, subject, sample, attempts,
+                      created_at::text as "createdAt", sent_at::text as "sentAt", last_error as "lastError"
+               from agent_message order by created_at""",
+        ).query().listOfRows(),
+    )
+
+    /** One captured HTML body with its links turned to http, so a person can open it and follow them. */
+    @GetMapping("/__e2e/mail/{index}.html", produces = [MediaType.TEXT_HTML_VALUE])
+    fun mailHtml(@PathVariable index: Int): ResponseEntity<String> {
+        val email = mail.sent.getOrNull(index)?.second ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(email.html.replace("https://localhost:", "http://localhost:"))
+    }
+
+    /** The routine sweep and the sender, now, at the harness's clock, instead of on their timers. */
+    @PostMapping("/__e2e/routines/run")
+    fun runRoutines(): Map<String, Any?> {
+        val queued = routines.runDue(clock.instant())
+        val sent = sender.sendDue()
+        return mapOf("clock" to clock.instant().toString(), "queued" to queued, "sent" to sent)
+    }
+
+    /** Moves the [Clock] bean; see [MutableClock] for what it does and does not move. The default time is past every routine's 07:00. */
+    @PostMapping("/__e2e/clock")
+    fun moveClock(@RequestParam(required = false) date: LocalDate?, @RequestParam(required = false) time: LocalTime?): Map<String, Any?> {
+        val mutable = clock as MutableClock
+        if (date == null) mutable.reset() else mutable.moveTo(date.atTime(time ?: LocalTime.of(9, 0)).toInstant(ZoneOffset.UTC))
+        return mapOf("clock" to clock.instant().toString(), "movedFromRealTime" to (date != null))
+    }
+}

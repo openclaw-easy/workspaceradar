@@ -416,8 +416,9 @@ function SeatTable({ page, currency, onSelectSeat, agentEnabled = false, suspens
                 <TableCell component="th" scope="col" sx={SECONDARY_COLUMN}>Licence</TableCell>
                 <TableCell component="th" scope="col" align="right">
                   Licence cost ({currency})
+                  {/* Wraps, unlike the rest of the table: on one line it pushes the Propose column out of the card. */}
                   {page.planType === "ANNUAL_COMMITMENT" && (
-                    <Typography component="span" variant="caption" sx={{ display: "block", fontWeight: 400 }}>
+                    <Typography component="span" variant="caption" sx={{ display: "block", fontWeight: 400, whiteSpace: "normal", width: 190, ml: "auto" }}>
                       {atRenewalQualifier(page.renewalDate)}
                     </Typography>
                   )}

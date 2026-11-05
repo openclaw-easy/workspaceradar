@@ -139,7 +139,7 @@ const PLAN_OPTIONS: Array<{ value: PlanType; label: string; detail: string }> = 
   {
     value: "ANNUAL_COMMITMENT",
     label: "Annual or multi-year commitment plan",
-    detail: "Seats are committed until renewal, so savings start then.",
+    detail: "Seats are committed until renewal, so savings can start then, if you renew for fewer licences.",
   },
 ];
 

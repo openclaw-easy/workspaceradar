@@ -288,4 +288,30 @@ class ProposalRulesTest {
         assertThat(ProposalRules.propose(ctx(listOf(sole), declined = setOf(soleKey)))).isEmpty()
         assertThat(ProposalRules.propose(ctx(listOf(sole), openKeys = setOf(soleKey)))).isEmpty()
     }
+
+    // ---- Storage check before a release ----
+
+    /** Three Starter seats (the [line] SKU), using 100 GB: 60 GB is all that would be left. */
+    private val tightStorage = DomainStorage(102_400, mapOf("1010020027" to 3))
+    private val POOL_SENTENCE = "Check storage first: the domain uses about 100 GB, and without this licence the pool is about 60 GB."
+
+    private fun releaseSentence(storage: DomainStorage?, plan: PlanType = PlanType.FLEXIBLE) =
+        ProposalRules.propose(ctx(listOf(dormant), plan = plan, renewal = LocalDate.of(2027, 3, 1)).copy(domainStorage = storage))
+            .single { it.kind == ProposalKind.RELEASE_LICENCE }
+
+    @Test
+    fun `a release that would leave storage tight says so last, and is still proposed`() {
+        assertThat(releaseSentence(tightStorage).explanation).endsWith("from the next billing cycle. $POOL_SENTENCE")
+        assertThat(releaseSentence(tightStorage, PlanType.ANNUAL_COMMITMENT).explanation).endsWith("check before renewal. $POOL_SENTENCE")
+        assertThat(releaseSentence(tightStorage).monthlyMinor).isEqualTo(1380L)
+    }
+
+    @Test
+    fun `no storage claim on room to spare, on unknown storage, or on a suspension`() {
+        assertThat(releaseSentence(DomainStorage(1_024, mapOf("1010020027" to 3))).explanation).doesNotContain("storage")
+        assertThat(releaseSentence(DomainStorage(null, mapOf("1010020027" to 3))).explanation).doesNotContain("storage")
+        assertThat(releaseSentence(null).explanation).doesNotContain("storage")
+        val suspend = ProposalRules.propose(ctx(listOf(dormant)).copy(domainStorage = tightStorage)).single { it.kind == ProposalKind.SUSPEND_USER }
+        assertThat(suspend.explanation).doesNotContain("storage")
+    }
 }

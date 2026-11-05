@@ -35,6 +35,8 @@ data class ProposalContext(
     val today: LocalDate,
     /** [AgentProperties.suspensionsEnabled]: off, no suspension is proposed by the rules or by the admin. */
     val suspensionsEnabled: Boolean,
+    /** What this scan measured of the pooled storage, for the sentence a release adds ([StorageCheck]). Never a reason to withhold one. */
+    val domainStorage: DomainStorage? = null,
 )
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
@@ -103,7 +105,7 @@ object ProposalRules {
                 val cand = ProposalCandidate(
                     ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, line.skuId, listOf(f.id),
                     line.monthlyMinor, currency, line.provenance, realisable(c, line.monthlyMinor),
-                    ProposalText.release(f, c.skuNames[line.skuId] ?: line.skuId, line.monthlyMinor, currency, c),
+                    ProposalText.release(f, line.skuId, c.skuNames[line.skuId] ?: line.skuId, line.monthlyMinor, currency, c),
                 )
                 if (fresh(cand)) out += cand
             }
@@ -175,11 +177,11 @@ object ProposalText {
     /** Google's own name for the option under Billing, so in Google's spelling: an annual plan only shrinks through it. */
     const val REDUCE_AT_RENEWAL = "\"Auto-renew my contract with fewer licenses\""
 
-    fun release(f: Finding, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String =
-        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate)
+    fun release(f: Finding, skuId: String, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String =
+        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId))
 
-    /** The release sentence from its facts alone; [minor] null when the licence has no price. */
-    fun release(suspended: Boolean, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?): String {
+    /** The release sentence from its facts alone; [minor] null when the licence has no price, [tight] null when no storage claim can be made. */
+    fun release(suspended: Boolean, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?, tight: StorageCheck.Tight? = null): String {
         val why = when {
             suspended -> "This account is suspended and still holds a $skuName licence."
             days != null -> "No activity for ${plural(days)}. This seat holds a $skuName licence."
@@ -196,7 +198,7 @@ object ProposalText {
             }
             else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan, if you renew for fewer licences."
         }
-        return "$why $effect"
+        return listOfNotNull(why, effect, tight?.let(StorageCheck::sentence)).joinToString(" ")
     }
 
     private fun plural(days: String) = if (days == "1") "1 day" else "$days days"

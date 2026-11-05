@@ -166,7 +166,7 @@ class ProposalDecisionService(
                 ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat.id, skuId, idle.map { it.id },
                 minor, minor?.let { currency }, line?.provenance?.takeIf { minor != null && it != PriceProvenance.UNPRICED },
                 ProposalRules.realisable(tenant.planType, minor),
-                BY_YOU + ProposalText.release(suspended, days, ctx.skuNames[skuId] ?: skuId!!, minor, currency, tenant.planType, tenant.renewalDate),
+                BY_YOU + ProposalText.release(suspended, days, ctx.skuNames[skuId] ?: skuId!!, minor, currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(ctx.domainStorage, skuId!!)),
             )
         } else {
             ProposalCandidate(

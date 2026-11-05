@@ -1,0 +1,83 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.savings.BusinessEdition
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+
+class StorageCheckTest {
+    private val starter = BusinessEdition.STARTER.skuId
+    private val standard = BusinessEdition.STANDARD.skuId
+    private val enterprise = "1010020026"
+
+    /** Three Starter seats: 30 GB each, so 60 GB (61,440 MB) once one goes, and 90% of that is 55,296 MB. */
+    private fun check(usedMb: Long?, seats: Map<String, Int> = mapOf(starter to 3), released: String = starter) =
+        StorageCheck.afterRelease(DomainStorage(usedMb, seats), released)
+
+    @Test
+    fun `tight when the domain uses more than 90 percent of the pool left after one release`() {
+        assertThat(check(61_440)).isEqualTo(StorageCheck.Tight(usedGb = 60, poolGb = 60))
+        assertThat(check(102_400)).describedAs("already over what would be left").isEqualTo(StorageCheck.Tight(usedGb = 100, poolGb = 60))
+    }
+
+    @Test
+    fun `exactly at 90 percent is not tight, and one megabyte over is`() {
+        assertThat(check(55_296)).isNull()
+        assertThat(check(55_297)).isNotNull()
+    }
+
+    @Test
+    fun `plenty of room is no sentence`() {
+        assertThat(check(1_024)).isNull()
+        assertThat(check(0)).isNull()
+    }
+
+    @Test
+    fun `the pool is the edition's own, for the seats that stay`() {
+        // Business Standard: 2 TB a user. Two seats leave one, 2,048 GB; 90% of that is 1,887,436.8 MB.
+        val two = mapOf(standard to 2)
+        assertThat(check(1_887_436, two, standard)).isNull()
+        assertThat(check(1_887_437, two, standard)).isEqualTo(StorageCheck.Tight(usedGb = 1843, poolGb = 2048))
+    }
+
+    @Test
+    fun `the last seat leaves no pool at all`() {
+        assertThat(check(1_024, mapOf(starter to 1))).isEqualTo(StorageCheck.Tight(usedGb = 1, poolGb = 0))
+        assertThat(check(0, mapOf(starter to 1))).describedAs("nothing stored, nothing to lose").isNull()
+    }
+
+    @Test
+    fun `two editions mean no claim, however tight either looks`() {
+        assertThat(check(10_000_000, mapOf(starter to 3, standard to 1))).isNull()
+        assertThat(check(10_000_000, mapOf(starter to 3, standard to 1), standard)).isNull()
+    }
+
+    @Test
+    fun `an edition we hold no pool figure for means no claim, alone or beside a Business edition`() {
+        assertThat(check(10_000_000, mapOf(enterprise to 3), enterprise)).isNull()
+        assertThat(check(10_000_000, mapOf(starter to 3, enterprise to 1))).isNull()
+    }
+
+    @Test
+    fun `no usage figure or no seats means no claim`() {
+        assertThat(check(null)).isNull()
+        assertThat(check(10_000_000, emptyMap())).isNull()
+        assertThat(check(10_000_000, mapOf(starter to 0))).isNull()
+        assertThat(StorageCheck.afterRelease(null, starter)).isNull()
+    }
+
+    @Test
+    fun `a negative figure is Google's oddity, not a measurement`() {
+        assertThat(check(-1)).isNull()
+    }
+
+    @Test
+    fun `releasing a licence that is not the edition says nothing about the pool`() {
+        assertThat(check(10_000_000, released = standard)).isNull()
+    }
+
+    @Test
+    fun `the sentence states both figures and groups the thousands`() {
+        assertThat(StorageCheck.sentence(StorageCheck.Tight(usedGb = 2_100, poolGb = 2_048)))
+            .isEqualTo("Check storage first: the domain uses about 2,100 GB, and without this licence the pool is about 2,048 GB.")
+    }
+}

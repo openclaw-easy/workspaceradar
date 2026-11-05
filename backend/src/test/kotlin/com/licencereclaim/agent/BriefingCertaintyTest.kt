@@ -1,5 +1,6 @@
 package com.licencereclaim.agent
 
+import com.licencereclaim.google.CustomerStorage
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleUser
@@ -208,6 +209,56 @@ class BriefingCertaintyTest : AgentTestBase() {
         assertThat(row.provenance).isNull()
         assertThat(row.realisable).isEqualTo(Realisable.NONE)
         assertThat(row.explanation).startsWith(ProposalDecisionService.BY_YOU).contains("No price is known")
+    }
+
+    // ---- storage check before a release ----
+
+    /** [smallDomain]'s three seats, all on the one SKU the fixture calls Standard and Google's IDs call Business Starter: 60 GB would be left. */
+    private fun withStorage(usedMb: Long?) = object : GoogleWorkspaceClient by smallDomain() {
+        override fun getCustomerStorage(date: LocalDate) = CustomerStorage(usedMb != null, date.takeIf { usedMb != null }, usedMb, null, if (usedMb == null) "NO_REPORT_DATA" else null)
+    }
+
+    private val tight = "Check storage first: the domain uses about 100 GB, and without this licence the pool is about 60 GB."
+
+    @Test
+    fun `a rule's release, one the admin makes and every rewrite of them state a tight pool, and a later scan takes it back`() {
+        val id = connected("storage", alsoFlexible = true)
+        recompute.changePlan(id, PlanType.FLEXIBLE, null)
+        scan(id, withStorage(102_400))
+        val rule = releases(id).first()
+        assertThat(rule.explanation).endsWith("from the next billing cycle. $tight")
+
+        // The admin's own: the same sentence behind "Proposed by you".
+        decisions.decide(tenant(id), rule.id, ProposalDecision.DECLINE, null, 7, false, "admin@cert-storage.test")
+        val made = decisions.create(tenant(id), rule.subjectId!!, ProposalKind.RELEASE_LICENCE, rule.skuId) as ProposalOutcome.Created
+        val mine = proposals.find(id, made.id)!!
+        assertThat(mine.explanation).startsWith(ProposalDecisionService.BY_YOU).endsWith(tight)
+
+        // A plan change rewrites what is open, and the sentence survives it.
+        recompute.changePlan(id, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
+        assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).contains("at renewal on 1 March 2027").endsWith(tight) }
+
+        // The next scan measures less, or nothing: what is open no longer says it.
+        scan(id, withStorage(1_024))
+        assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).doesNotContain("Check storage") }
+        scan(id, withStorage(102_400))
+        assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).endsWith(tight) }
+        scan(id, withStorage(null))
+        assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).doesNotContain("Check storage") }
+    }
+
+    @Test
+    fun `a tight pool never holds a release back, and the fixture's mixed editions make no storage claim`() {
+        val id = connected("storage-mixed")
+        val mixed = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getCustomerStorage(date: LocalDate) = CustomerStorage(true, date, 999_999_999, null)
+        }
+        scan(id, mixed)
+        assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).doesNotContain("Check storage") }
+
+        val small = connected("storage-open")
+        scan(small, withStorage(102_400))
+        assertThat(releases(small)).hasSize(3).allSatisfy { assertThat(it.state).isEqualTo(ProposalState.PROPOSED) }
     }
 
     // ---- archived users ----

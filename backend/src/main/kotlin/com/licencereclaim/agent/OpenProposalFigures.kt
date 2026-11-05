@@ -13,7 +13,7 @@ import java.util.UUID
 
 /**
  * Keeps what an open release says true (Rules 3 and 9; CLAUDE.md §6 risk 1). A proposal stores its figure, currency,
- * provenance, realisability and sentence when it is made, and its key keeps it from being made again, so without this
+ * provenance, realisability and sentence (storage check included) when it is made, and its key keeps it from being made again, so without this
  * it outlives the plan, the currency and the price it was worded for, and the email prints an old figure as new.
  *
  * Runs on every change of those ([FiguresChangedListener]) and on every scan ([AgentScanHook]), under the tenant lock.
@@ -30,6 +30,7 @@ class OpenProposalFigures(
     private val findings: FindingRepository,
     private val results: ScanResultRepository,
     private val pricing: InsightPricing,
+    private val storage: DomainStorageReader,
     private val clock: Clock = Clock.systemUTC(),
 ) : FiguresChangedListener {
 
@@ -46,6 +47,7 @@ class OpenProposalFigures(
         val names = results.skuNamesForTenant(tenantId)
         val rested = findings.byIds(tenantId, rows.flatMap { it.findingIds }).associateBy { it.id }
         val priced = pricing.priced(tenant, rows.map { it.subjectId!! to it.skuId!! })
+        val measured = storage.forLatestScan(tenantId)
         for (p in rows) {
             val sku = p.skuId!!
             val line = priced.getValue(p.subjectId!! to sku)
@@ -57,7 +59,7 @@ class OpenProposalFigures(
             val idle = p.findingIds.mapNotNull(rested::get)
             val sentence = ProposalText.release(
                 idle.any { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }, idle.firstNotNullOfOrNull { it.details["daysInactive"]?.toString() },
-                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate,
+                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku),
             )
             proposals.rewriteOpenFigure(
                 tenantId, p.id, minor, minor?.let { tenant.currency }, line.provenance.takeIf { minor != null && it != PriceProvenance.UNPRICED },

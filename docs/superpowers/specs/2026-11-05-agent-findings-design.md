@@ -31,6 +31,10 @@ Google renews a commitment for the user accounts on that day, and the reduction 
 The unknown-plan branch says the same in short: "...at renewal on an annual plan, if you renew for fewer licenses."
 Whether an unlicensed account counts at renewal is unverified, so the sentence says "may".
 
+**Two more renewal sentences**, the same over-promise: `BriefingTemplate.qualifier` says "can apply only at renewal on D, if you
+renew for fewer licences", and `lib/banked.ts` says "from your renewal, if you renew for fewer licences". `BriefingValidator`
+rejects model text that ties a saving to renewal without that condition.
+
 **"Shared inbox"** (`frontend/src/lib/mailbox.ts`): Google now uses that name for a feature that may use a licence.
 Say "A Google Group with a Collaborative Inbox". The finding itself is unchanged; a licensed seat running Google's new
 feature could still match, which is why its text keeps "Check who reads it first".
@@ -76,16 +80,22 @@ A release shrinks the pooled storage on Business editions. The approval never lo
 
 ## 5. Leaver check
 
-- `LeaverStage`, optional and isolated like the others: only when the roster has suspended or archived seats, one more
-  user usage report for `accounts:used_quota_in_mb` alone (a separate request, because one name Google rejects fails a whole
-  request), stepping back up to 5 days as `HygieneStage` does. Stored **only for those seats**, in `seat_leaver_storage`,
-  with the scan. A seat missing from the report is unknown.
+- `LeaverStage`, optional and isolated like the others: only when the roster has suspended seats, and **only those**. An
+  archived account gets no verdict and no finding, so nothing would read its figure, and it is not asked about.
+- **Read per user, never the whole domain:** `GET /admin/reports/v1/usage/users/{id}/dates/{date}?parameters=accounts:used_quota_in_mb`,
+  one request per seat. Reading everyone's storage to use a few figures, and keeping it in `scan_evidence` for 30 days, is not
+  acceptable. Google's reference lists `parameters` for this method without spelling out its use with a single user, so an
+  unexpected answer degrades to unknown, and an answer naming anyone else does not reach the evidence.
+- The first suspended seat finds the landed date, stepping back up to 5 days as `HygieneStage` does. Each other seat is read once,
+  on that date. At most **200 seats per scan**, lowest id first; the rest are unknown. Stored in `seat_leaver_storage`, with the
+  scan. A seat with no row or no usable figure is unknown. One failed call loses only that seat's figure.
 - `SUSPENDED_STILL_LICENSED` details gain `usedMb`. Its release sentence gains, when storage is known:
   "It holds about S GB. Before deleting the account, transfer its Drive files: Google lets you restore a deleted user for 20 days."
 - `USER_GONE`: details gain `goneAfter`, the previous finished scan's start date, and its review sentence becomes:
   "This account is no longer in the directory; it went after D. If it was deleted and its Drive files were not transferred,
-  Google lets you restore it for 20 days, so act by E at the latest. Check its mail too." E is D + 20, the earliest the
-  window can close. When E has passed: "...that window may already have closed. Check its mail too."
+  Google lets you restore it for 20 days, so act by E at the latest. Check its mail too." E is **D + 19**: a user deleted just
+  after the scan on D can be restored until the same hour on D + 20, so D + 19 is the last whole day safe to name. When E has
+  passed: "...that window may already have closed. Check its mail too."
 - The copy never says data was lost or a transfer was missed: no log is read here, so neither is known.
 
 ## 6. Third-party app list
@@ -101,12 +111,12 @@ A release shrinks the pooled storage on Business editions. The approval never lo
 
 ## Evidence, privacy and legal
 
-New data kept: storage of suspended and archived accounts, and the domain's app names with user counts. `docs/DATA-INVENTORY.md`
+New data kept: storage of suspended accounts, and the domain's app names with user counts. `docs/DATA-INVENTORY.md`
 changes with the code. **Privacy policy wording is drafted on this branch and needs the owner's approval before any deploy.**
 Both new reads sit under `admin.reports.usage.readonly`, but the justification saved with Google names neither: flagged to
 the owner, and nothing is saved in the console.
 
 ## What must be checked live after a deploy
 
-A scan on the owner's domain: the app payload's real shape, per-user storage for a suspended account, the sole super admin
+A scan on the owner's domain: the app payload's real shape, per-user storage for a suspended account (that `parameters` works with a single user, and that Google answers for a suspended one), the sole super admin
 finding, and `lastLoginTime` for the connected admin. Annual-plan behaviour cannot be checked there.

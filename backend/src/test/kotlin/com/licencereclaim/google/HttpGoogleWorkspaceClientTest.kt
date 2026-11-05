@@ -132,13 +132,14 @@ class HttpGoogleWorkspaceClientTest {
     }
 
     @Test
-    fun `an answer naming anyone else returns only that user's row, and none of it reaches the evidence`() {
+    fun `an answer naming anyone else is no data for that user either, since no figure may come from a response not kept`() {
         val (bodies, recorder) = recordingBodies()
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[${quotaRow("1001")},${quotaRow("9009", "7777")}]}"""))
 
         val report = client(rawRecorder = recorder).getSingleUserUsageReport(onDate, quota, "1001")
 
-        assertThat(report.rows.map { it.userId }).containsExactly("1001")
+        assertThat(report.rows).isEmpty()
+        assertThat(report.hasData).isFalse()
         assertThat(bodies.single()).doesNotContain("9009").doesNotContain("7777").doesNotContain("2048")
     }
 

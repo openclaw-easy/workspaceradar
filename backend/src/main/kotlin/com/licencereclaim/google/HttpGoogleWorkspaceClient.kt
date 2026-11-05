@@ -147,8 +147,8 @@ class HttpGoogleWorkspaceClient(
     /**
      * `GET /usage/users/{userKey}/dates/{date}`, one request and no paging, with the 404 and partial-data handling of the
      * report above. Google's reference lists `parameters` for this method but does not spell out its use with a single
-     * user, so an answer naming anyone else is treated as no answer about them: their row is dropped here, and the
-     * literal body does not reach the evidence ([keptOnlyIfAbout]).
+     * user, so an answer naming anyone else, or whose rows cannot be checked, is no answer: its literal body does not reach
+     * the evidence, so no figure may come from it, the requested user's included (ruling 111).
      */
     override fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String): UsageReport {
         // "all" is Google's word for the whole domain, which is the one thing this method must never ask for.
@@ -157,21 +157,20 @@ class HttpGoogleWorkspaceClient(
         val paramsCsv = parameters.joinToString(",")
         val url = "$adminBaseUrl/admin/reports/v1/usage/users/${UriUtils.encodePathSegment(userId, Charsets.UTF_8)}/dates/$dateStr?parameters=$paramsCsv"
         val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "userId" to userId)
-        return when (val page = fetchReportPage(requestParams, url, isFirstPage = true) { keptOnlyIfAbout(userId, it) }) {
+        return when (val page = fetchReportPage(requestParams, url, isFirstPage = true) { if (isOnlyAbout(userId, it)) it else NOT_ONLY_THIS_USER }) {
             is ReportPage.NotFound -> UsageReport(date, emptyList())
             is ReportPage.Data -> {
                 val rows = parsePage("reports.userUsageReport.get", page.body, "usageReports", ::parseUsageRow).items
-                UsageReport(date, rows.filter { it.userId == userId }, incomplete = hasAvailabilityWarning(page.body))
+                if (isOnlyAbout(userId, page.body)) UsageReport(date, rows, incomplete = hasAvailabilityWarning(page.body)) else UsageReport(date, emptyList())
             }
         }
     }
 
-    /** [body] as it came when every row in it is [userId]'s; otherwise a note, since it may hold what nobody asked to keep. */
-    private fun keptOnlyIfAbout(userId: String, body: String): String {
-        val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return NOT_ONLY_THIS_USER
-        val rows = root["usageReports"] ?: return body
-        if (!rows.isArray) return NOT_ONLY_THIS_USER
-        return if (rows.all { it["entity"]?.get("profileId").textOrNull() == userId }) body else NOT_ONLY_THIS_USER
+    /** Whether every row in [body] is [userId]'s. An answer with no rows names nobody. */
+    private fun isOnlyAbout(userId: String, body: String): Boolean {
+        val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return false
+        val rows = root["usageReports"] ?: return true
+        return rows.isArray && rows.all { it["entity"]?.get("profileId").textOrNull() == userId }
     }
 
     /**

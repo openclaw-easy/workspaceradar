@@ -95,9 +95,10 @@ class AgentScanHook(
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.
             proposals.skipProposedOnSeats(tenantId, ctx.adminSeats + setOfNotNull(ctx.connectedAdminSeat) + ctx.activeSeats + ctx.degradedSeats, now)
-            // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
-            figures.refresh(tenantId)
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
+            // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
+            // After the new ones are in: the storage check counts every release open, so older rows must see them too.
+            figures.refresh(tenantId)
             AfterScanResult(rec.created, rec.resolved, proposed)
         }
         // Approvals waiting on a fresh scan (or a scope) are judged again now; the work happens off this thread.

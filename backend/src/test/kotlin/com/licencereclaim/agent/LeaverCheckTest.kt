@@ -34,7 +34,7 @@ class LeaverCheckTest : AgentTestBase() {
     @Autowired lateinit var decisions: ProposalDecisionService
 
     private val holds = "Before deleting the account, transfer its Drive files: Google lets you restore a deleted user for 20 days."
-    private val tight = "Check storage first: the domain uses about 100 GB, and without this licence the pool is about 60 GB."
+    private val tight = "Check storage first: the domain uses about 100 GB, and if every proposed licence is released the pool is about 0 GB."
 
     private fun connected(tag: String, flexible: Boolean = false): UUID {
         seedPrices(flexible)

@@ -80,4 +80,48 @@ class StorageCheckTest {
         assertThat(StorageCheck.sentence(StorageCheck.Tight(usedGb = 2_100, poolGb = 2_048)))
             .isEqualTo("Check storage first: the domain uses about 2,100 GB, and without this licence the pool is about 2,048 GB.")
     }
+
+    @Test
+    fun `releases that each look fine can together overrun the pool, and are judged together`() {
+        // Ten Starter seats: 300 GB. 200 GB used is fine for one release (270 GB left) and tight for five (150 GB left).
+        val ten = DomainStorage(204_800, mapOf(starter to 10))
+        assertThat(StorageCheck.afterRelease(ten, starter)).describedAs("alone").isNull()
+        assertThat(StorageCheck.afterRelease(ten, starter, releases = 1)).isNull()
+        assertThat(StorageCheck.afterRelease(ten, starter, releases = 3)).describedAs("210 GB left, 90% of it is 189 GB").isEqualTo(StorageCheck.Tight(200, 210, 3))
+        assertThat(StorageCheck.afterRelease(ten, starter, releases = 5)).isEqualTo(StorageCheck.Tight(200, 150, 5))
+        assertThat(StorageCheck.afterRelease(ten, starter, releases = 2)).describedAs("240 GB left, 90% of it is 216 GB").isNull()
+    }
+
+    @Test
+    fun `the sentence says whose effect it is`() {
+        assertThat(StorageCheck.sentence(StorageCheck.Tight(200, 150, 5)))
+            .isEqualTo("Check storage first: the domain uses about 200 GB, and if every proposed licence is released the pool is about 150 GB.")
+        assertThat(StorageCheck.sentence(StorageCheck.Tight(200, 150, 1)))
+            .isEqualTo("Check storage first: the domain uses about 200 GB, and without this licence the pool is about 150 GB.")
+    }
+
+    @Test
+    fun `when one is already tight and more are proposed, the combined figure is the one stated`() {
+        assertThat(check(102_400)).isEqualTo(StorageCheck.Tight(100, 60, 1))
+        assertThat(StorageCheck.afterRelease(DomainStorage(102_400, mapOf(starter to 3)), starter, releases = 2)).isEqualTo(StorageCheck.Tight(100, 30, 2))
+    }
+
+    @Test
+    fun `more releases than seats still leaves a pool of nothing, not a negative one`() {
+        assertThat(StorageCheck.afterRelease(DomainStorage(1_024, mapOf(starter to 2)), starter, releases = 5)).isEqualTo(StorageCheck.Tight(1, 0, 5))
+    }
+
+    @Test
+    fun `the count comes from open keys of that licence alone`() {
+        val seat = java.util.UUID.randomUUID()
+        val keys = setOf(
+            ProposalKey.of(ProposalKind.RELEASE_LICENCE, seat, starter),
+            ProposalKey.of(ProposalKind.RELEASE_LICENCE, java.util.UUID.randomUUID(), starter),
+            ProposalKey.of(ProposalKind.RELEASE_LICENCE, seat, standard),
+            ProposalKey.of(ProposalKind.SUSPEND_USER, seat, null),
+            ProposalKey.of(ProposalKind.REASSIGN_LICENCE, seat, starter),
+            ProposalKey.of(ProposalKind.REVIEW, null, null, FindingKind.SOLE_SUPER_ADMIN),
+        )
+        assertThat(StorageCheck.releasesBySku(keys)).isEqualTo(mapOf(starter to 2, standard to 1))
+    }
 }

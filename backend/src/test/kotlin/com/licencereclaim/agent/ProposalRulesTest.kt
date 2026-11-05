@@ -406,6 +406,27 @@ class ProposalRulesTest {
     }
 
     @Test
+    fun `candidates and open releases of the edition are judged together, and only those that would really be made count`() {
+        val sku = "1010020027"
+        // Five seats on a 30 GB edition, 100 GB used: one release leaves 120 GB (fine), two leave 90 GB (tight).
+        val storage = DomainStorage(102_400, mapOf(sku to 5))
+        val other = finding(FindingKind.DORMANT_SEAT, seatId = UUID.randomUUID())
+        fun sentences(vararg f: Finding, open: Set<String> = emptySet(), declined: Set<String> = emptySet()) =
+            ProposalRules.propose(ctx(f.toList(), openKeys = open, declined = declined).copy(domainStorage = storage)).filter { it.kind == ProposalKind.RELEASE_LICENCE }.map { it.explanation }
+
+        assertThat(sentences(dormant).single()).doesNotContain("Check storage")
+        assertThat(sentences(dormant, other)).hasSize(2).allSatisfy {
+            assertThat(it).endsWith("Check storage first: the domain uses about 100 GB, and if every proposed licence is released the pool is about 90 GB.")
+        }
+        val openKey = ProposalKey.of(ProposalKind.RELEASE_LICENCE, UUID.randomUUID(), sku)
+        assertThat(sentences(dormant, open = setOf(openKey)).single()).describedAs("one already open counts").contains("the pool is about 90 GB")
+        val otherOpenKey = ProposalKey.of(ProposalKind.RELEASE_LICENCE, other.subjectId, sku)
+        assertThat(sentences(dormant, other, open = setOf(otherOpenKey)).single()).describedAs("counted once, open or candidate").contains("the pool is about 90 GB")
+        assertThat(sentences(dormant, other, declined = setOf(otherOpenKey)).single()).describedAs("declined and cooling down is not proposed").doesNotContain("Check storage")
+        assertThat(sentences(dormant, finding(FindingKind.DORMANT_SEAT, seatId = UUID.randomUUID(), confidence = Confidence.DEGRADED)).single()).describedAs("a seat that cannot be proposed on").doesNotContain("Check storage")
+    }
+
+    @Test
     fun `no storage claim on room to spare, on unknown storage, or on a suspension`() {
         assertThat(releaseSentence(DomainStorage(1_024, mapOf("1010020027" to 3))).explanation).doesNotContain("storage")
         assertThat(releaseSentence(DomainStorage(null, mapOf("1010020027" to 3))).explanation).doesNotContain("storage")

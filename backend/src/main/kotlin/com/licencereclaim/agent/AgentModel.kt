@@ -96,6 +96,10 @@ enum class ProposalDecision { DECLINE, SNOOZE, DONE, APPROVE }
 object ProposalKey {
     fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?, about: FindingKind? = null): String =
         listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "", about?.name ?: "").joinToString("|")
+
+    /** The licence a release's key names; null for any other key. */
+    fun releasedSku(key: String): String? =
+        key.split('|').takeIf { it.size == 4 && it[0] == ProposalKind.RELEASE_LICENCE.name }?.get(2)?.ifEmpty { null }
 }
 
 data class ProposalCandidate(

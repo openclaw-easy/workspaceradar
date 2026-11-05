@@ -218,7 +218,8 @@ class BriefingCertaintyTest : AgentTestBase() {
         override fun getCustomerStorage(date: LocalDate) = CustomerStorage(usedMb != null, date.takeIf { usedMb != null }, usedMb, null, if (usedMb == null) "NO_REPORT_DATA" else null)
     }
 
-    private val tight = "Check storage first: the domain uses about 100 GB, and without this licence the pool is about 60 GB."
+    /** All three seats are proposed, so it is their combined effect: nothing would be left. */
+    private val tight = "Check storage first: the domain uses about 100 GB, and if every proposed licence is released the pool is about 0 GB."
 
     @Test
     fun `a rule's release, one the admin makes and every rewrite of them state a tight pool, and a later scan takes it back`() {
@@ -239,12 +240,44 @@ class BriefingCertaintyTest : AgentTestBase() {
         assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).contains("at renewal on 1 March 2027").endsWith(tight) }
 
         // The next scan measures less, or nothing: what is open no longer says it.
-        scan(id, withStorage(1_024))
+        scan(id, withStorage(0))
         assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).doesNotContain("Check storage") }
         scan(id, withStorage(102_400))
         assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).endsWith(tight) }
         scan(id, withStorage(null))
         assertThat(releases(id)).isNotEmpty.allSatisfy { assertThat(it.explanation).doesNotContain("Check storage") }
+    }
+
+    @Test
+    fun `open and new releases are judged together, every rewrite agrees, and a later scan's count updates or removes the sentence`() {
+        val id = connected("storage-together", alsoFlexible = true)
+        recompute.changePlan(id, PlanType.FLEXIBLE, null)
+        val sku = FixtureDomain.SKU_STANDARD
+        // Ten seats on Starter's 30 GB: 300 GB in all, of which 200 GB is used. One release is fine; five are not.
+        fun domainOf(idle: Int): GoogleWorkspaceClient {
+            val users = (0 until 10).map { GoogleUser("u$it", "u$it@fixture.example", false, false, "/", Instant.parse("2020-01-01T00:00:00Z"), null) }
+            val licences = users.map { LicenceAssignment(it.primaryEmail, "Google-Apps", sku, sku) }
+            val recent = "${FixtureDomain.TODAY.minusDays(2)}T00:00:00.000Z"
+            val usage = FixtureDomain.sampleDates.associateWith { users.mapIndexed { i, u -> UsageReportRow(u.id, mapOf("accounts:last_login_time" to if (i < idle) null else recent)) } }
+            return object : GoogleWorkspaceClient by FakeGoogleWorkspaceClient(users, licences, usage) {
+                override fun getCustomerStorage(date: LocalDate) = CustomerStorage(true, date, 204_800, null)
+            }
+        }
+        val together = "Check storage first: the domain uses about 200 GB, and if every proposed licence is released the pool is about 150 GB."
+        scan(id, domainOf(5))
+        assertThat(releases(id)).hasSize(5).allSatisfy { assertThat(it.explanation).endsWith(together) }
+
+        // A price or plan change rewrites what is open and keeps the count.
+        recompute.changePlan(id, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
+        assertThat(releases(id)).hasSize(5).allSatisfy { assertThat(it.explanation).contains("at renewal on 1 March 2027").endsWith(together) }
+
+        // A later scan with one idle seat: the others turned active and are withdrawn, and alone it is fine.
+        scan(id, domainOf(1))
+        assertThat(releases(id)).hasSize(1).allSatisfy { assertThat(it.explanation).doesNotContain("Check storage") }
+
+        // Three idle again: new ones join the open one, and every sentence, old and new, says the same.
+        scan(id, domainOf(3))
+        assertThat(releases(id)).hasSize(3).allSatisfy { assertThat(it.explanation).endsWith("the domain uses about 200 GB, and if every proposed licence is released the pool is about 210 GB.") }
     }
 
     @Test

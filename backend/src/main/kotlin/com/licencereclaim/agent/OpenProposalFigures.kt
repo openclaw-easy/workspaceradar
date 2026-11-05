@@ -67,18 +67,18 @@ class OpenProposalFigures(
         val rested = findings.byIds(tenantId, rows.flatMap { it.findingIds }).associateBy { it.id }
         val priced = pricing.priced(tenant, rows.map { it.subjectId!! to it.skuId!! })
         val measured = storage.forLatestScan(tenantId)
-        for (p in rows) {
+        val (kept, withdrawn) = rows.partition { p -> priced.getValue(p.subjectId!! to p.skuId!!).monthlyAmount != null || p.createdVia != CreatedVia.RULES }
+        withdrawn.forEach { proposals.skipOpen(tenantId, it.id, now) }
+        // After the withdrawals, and read fresh: what is left open, an approval among them, is what would leave the pool together.
+        val releases = StorageCheck.releasesBySku(proposals.openKeys(tenantId))
+        for (p in kept) {
             val sku = p.skuId!!
             val line = priced.getValue(p.subjectId!! to sku)
             val minor = line.monthlyAmount?.minorUnits
-            if (minor == null && p.createdVia == CreatedVia.RULES) {
-                proposals.skipOpen(tenantId, p.id, now)
-                continue
-            }
             val idle = p.findingIds.mapNotNull(rested::get)
             val sentence = ProposalText.release(
                 idle.any { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }, idle.firstNotNullOfOrNull { it.details["daysInactive"]?.toString() },
-                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku), ProposalText.heldMb(idle),
+                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku, releases[sku] ?: 1), ProposalText.heldMb(idle),
             )
             proposals.rewriteOpenFigure(
                 tenantId, p.id, minor, minor?.let { tenant.currency }, line.provenance.takeIf { minor != null && it != PriceProvenance.UNPRICED },

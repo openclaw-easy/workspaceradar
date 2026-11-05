@@ -97,15 +97,22 @@ object ProposalRules {
         val open = c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind !in c.ignoredKinds }
         fun fresh(cand: ProposalCandidate) = cand.key !in c.openProposalKeys && cand.key !in c.recentlyDeclinedKeys && out.none { it.key == cand.key }
 
-        for (f in open.filter { it.kind == FindingKind.DORMANT_SEAT || it.kind == FindingKind.SUSPENDED_STILL_LICENSED }) {
-            val seat = f.subjectId ?: continue
-            if (f !in idleFindings(seat, ProposalKind.RELEASE_LICENCE, c) || seatBlocker(seat, ProposalKind.RELEASE_LICENCE, c) != null) continue
+        val idle = open.filter { it.kind == FindingKind.DORMANT_SEAT || it.kind == FindingKind.SUSPENDED_STILL_LICENSED }.filter { f ->
+            val seat = f.subjectId
+            seat != null && f in idleFindings(seat, ProposalKind.RELEASE_LICENCE, c) && seatBlocker(seat, ProposalKind.RELEASE_LICENCE, c) == null
+        }
+        // What the pool is judged against: every release of the edition open or about to be made, each once ([StorageCheck]).
+        val candidateKeys = idle.filter { it.currency != null }.flatMap { f -> releasableLines(f).map { ProposalKey.of(ProposalKind.RELEASE_LICENCE, f.subjectId, it.skuId) } }
+        val releases = StorageCheck.releasesBySku(c.openProposalKeys + (candidateKeys - c.recentlyDeclinedKeys))
+
+        for (f in idle) {
+            val seat = f.subjectId!!
             val currency = f.currency
             if (currency != null) for (line in releasableLines(f)) {
                 val cand = ProposalCandidate(
                     ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, line.skuId, listOf(f.id),
                     line.monthlyMinor, currency, line.provenance, realisable(c, line.monthlyMinor),
-                    ProposalText.release(f, line.skuId, c.skuNames[line.skuId] ?: line.skuId, line.monthlyMinor, currency, c),
+                    ProposalText.release(f, line.skuId, c.skuNames[line.skuId] ?: line.skuId, line.monthlyMinor, currency, c, releases[line.skuId] ?: 1),
                 )
                 if (fresh(cand)) out += cand
             }
@@ -181,8 +188,8 @@ object ProposalText {
     /** How long Google lets an admin restore a deleted user. */
     private const val RESTORE_DAYS = 20L
 
-    fun release(f: Finding, skuId: String, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String =
-        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId), heldMb(listOf(f)))
+    fun release(f: Finding, skuId: String, skuName: String, minor: Long, currency: Currency, c: ProposalContext, releases: Int = 1): String =
+        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId, releases), heldMb(listOf(f)))
 
     /**
      * The release sentence from its facts alone; [minor] null when the licence has no price, [tight] null when no storage

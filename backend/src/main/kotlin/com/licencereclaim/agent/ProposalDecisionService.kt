@@ -162,11 +162,12 @@ class ProposalDecisionService(
             val minor = line?.monthlyAmount?.minorUnits
             val currency = line?.monthlyAmount?.currency ?: tenant.currency
             val suspended = seat.id in ctx.suspendedSeats || idle.any { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }
+            val releases = StorageCheck.releasesBySku(ctx.openProposalKeys + ProposalKey.of(ProposalKind.RELEASE_LICENCE, seat.id, skuId))[skuId] ?: 1
             ProposalCandidate(
                 ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat.id, skuId, idle.map { it.id },
                 minor, minor?.let { currency }, line?.provenance?.takeIf { minor != null && it != PriceProvenance.UNPRICED },
                 ProposalRules.realisable(tenant.planType, minor),
-                BY_YOU + ProposalText.release(suspended, days, ctx.skuNames[skuId] ?: skuId!!, minor, currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(ctx.domainStorage, skuId!!), ProposalText.heldMb(idle)),
+                BY_YOU + ProposalText.release(suspended, days, ctx.skuNames[skuId] ?: skuId!!, minor, currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(ctx.domainStorage, skuId!!, releases), ProposalText.heldMb(idle)),
             )
         } else {
             ProposalCandidate(

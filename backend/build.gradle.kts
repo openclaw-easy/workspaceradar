@@ -201,3 +201,57 @@ tasks.named<ProcessResources>("processResources") {
         into("legal")
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// The local end-to-end harness (docs/E2E.md): the real app and the real frontend bundle on
+// localhost, with only Google stood in for by a stub. Its own source set, not src/test, for
+// three reasons: bootJar packages `main` only, so the jar cannot contain it; the test
+// classpath's static/index.html would shadow the real bundle; and the test classpath's
+// @Configuration classes would be scanned into the app.
+//
+// `check` compiles it, so a change in main that breaks the harness fails where it is made.
+// ---------------------------------------------------------------------------------------
+val e2e: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+configurations.named("e2eImplementation") { extendsFrom(configurations.implementation.get()) }
+configurations.named("e2eRuntimeOnly") { extendsFrom(configurations.runtimeOnly.get()) }
+
+dependencies {
+    "e2eImplementation"("org.testcontainers:postgresql:1.21.4")
+}
+
+tasks.check { dependsOn(e2e.classesTaskName) }
+
+val e2eLauncher = javaToolchains.launcherFor(java.toolchain)
+val e2eClasspath = e2e.runtimeClasspath + files(layout.buildDirectory.dir("frontend-static"))
+
+val e2eServer by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Runs the real app on localhost with Google stubbed (docs/E2E.md). Blocks until stopped."
+    dependsOn(copyFrontend, e2e.classesTaskName)
+    javaLauncher = e2eLauncher
+    classpath = e2eClasspath
+    mainClass = "e2e.E2eServerKt"
+    workingDir = projectDir
+    // A signal is how it stops; that is not a failed build.
+    isIgnoreExitValue = true
+}
+
+// For scripts/e2e-server.sh start: everything built, and the java command written down, so the server can
+// run detached from Gradle and a `./gradlew test` beside it blocks on nothing.
+val e2ePrepare by tasks.registering {
+    group = "verification"
+    description = "Builds the harness and writes build/e2e/launch.txt, for scripts/e2e-server.sh."
+    dependsOn(copyFrontend, e2e.classesTaskName)
+    val launchFile = layout.buildDirectory.file("e2e/launch.txt")
+    outputs.file(launchFile)
+    outputs.upToDateWhen { false }
+    doLast {
+        launchFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(e2eLauncher.get().executablePath.asFile.path + "\n" + e2eClasspath.asPath + "\n")
+        }
+    }
+}

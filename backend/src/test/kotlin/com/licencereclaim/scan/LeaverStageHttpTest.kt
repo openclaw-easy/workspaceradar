@@ -50,7 +50,7 @@ class LeaverStageHttpTest(
                 paths += path
                 val body = when {
                     path.startsWith("/admin/directory/v1/users") -> USERS
-                    path.startsWith("/apps/licensing/v1/product/") -> """{"items":[]}"""
+                    path.startsWith("/apps/licensing/v1/product/") -> LICENCES
                     path.startsWith("/admin/reports/v1/usage/users/all/dates/") && path.contains("used_quota_in_mb") ->
                         """{"usageReports":[${row("2001", quota(activeFigure))},${row("2002", quota(suspendedFigure))}]}"""
                     path.startsWith("/admin/reports/v1/usage/users/all/dates/") -> """{"usageReports":[${row("2001", login)},${row("2002", login)}]}"""
@@ -97,6 +97,10 @@ class LeaverStageHttpTest(
     }
 
     private companion object {
+        val LICENCES = """{"items":[
+            {"userId":"active@leaver-http.example","productId":"Google-Apps","skuId":"1010020027","skuName":"Standard"},
+            {"userId":"gone@leaver-http.example","productId":"Google-Apps","skuId":"1010020027","skuName":"Standard"}
+        ]}"""
         val USERS = """{"users":[
             {"id":"2001","primaryEmail":"active@leaver-http.example","suspended":false,"archived":false,"orgUnitPath":"/","creationTime":"2024-01-01T00:00:00.000Z"},
             {"id":"2002","primaryEmail":"gone@leaver-http.example","suspended":true,"archived":false,"orgUnitPath":"/","creationTime":"2024-01-01T00:00:00.000Z"}

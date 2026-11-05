@@ -14,12 +14,15 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * How much storage each suspended account still holds (spec 2026-11-05 §5), so that releasing its
- * licence can say what to transfer before the account is deleted.
+ * How much storage each suspended account that holds a licence still has (spec 2026-11-05 §5), so that
+ * releasing that licence can say what to transfer before the account is deleted.
  *
- * Asks only about suspended seats, one user at a time, and never the whole domain: nobody else's
- * storage is read, or kept in the evidence. An archived account gets no verdict and no finding, so
- * nothing would read its figure, and it is not asked about. A domain with no suspended seat makes no call.
+ * Asks only about those seats, one user at a time, and never the whole domain: nobody else's storage is
+ * read, or kept in the evidence. Nothing reads any other figure: a suspended seat with no licence is never
+ * proposed on, and an archived account gets no verdict at all. Who holds a licence comes from the [Roster],
+ * whose licences the roster stage has already matched to Directory ids, so it costs no Google call. A
+ * licence naming a user any other way is unclear and counts as none, so the seat is not read: holdings
+ * that are empty or do not match read nothing rather than guess. With no such seat, no call is made.
  *
  * The first seat finds the landed date: its report is read only when every application has landed,
  * stepping back up to [HygieneStage.MAX_DAYS_BACK] days. Each other seat is then read once, on that
@@ -39,7 +42,8 @@ class LeaverStage(private val repo: LeaverStorageRepository) {
     private val log = LoggerFactory.getLogger(LeaverStage::class.java)
 
     fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, reportDate: LocalDate, roster: Roster) {
-        val seats = roster.users.filter { it.suspended && !it.archived }.sortedBy { it.id }.take(MAX_SEATS)
+        val holders = roster.licences.mapTo(HashSet()) { it.userId }
+        val seats = roster.users.filter { it.suspended && !it.archived && it.id in holders }.sortedBy { it.id }.take(MAX_SEATS)
         if (seats.isEmpty()) return
         val reader = Reader(job, client)
         val landed = findLanded(seats, reportDate, reader) ?: return

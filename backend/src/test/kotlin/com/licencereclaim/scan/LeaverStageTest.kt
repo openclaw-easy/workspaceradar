@@ -35,9 +35,11 @@ class LeaverStageTest : ApiTestBase() {
     private fun user(id: String, suspended: Boolean = false, archived: Boolean = false) =
         GoogleUser(id, "$id@fixture.example", suspended, archived, "/", Instant.parse("2020-01-01T00:00:00Z"), null)
 
-    /** [users], all licensed, in a domain the scan can read. */
-    private fun domain(users: List<GoogleUser>): FakeGoogleWorkspaceClient {
-        val licences = users.map { LicenceAssignment(it.primaryEmail, "Google-Apps", FixtureDomain.SKU_STANDARD, FixtureDomain.SKU_STANDARD) }
+    private fun licence(u: GoogleUser, name: String = u.primaryEmail) = LicenceAssignment(name, "Google-Apps", FixtureDomain.SKU_STANDARD, FixtureDomain.SKU_STANDARD)
+
+    /** [users], all licensed but for [unlicensed], in a domain the scan can read. */
+    private fun domain(users: List<GoogleUser>, unlicensed: Set<String> = emptySet()): FakeGoogleWorkspaceClient {
+        val licences = users.filter { it.id !in unlicensed }.map { licence(it) }
         val usage = FixtureDomain.sampleDates.associateWith { users.map { u -> UsageReportRow(u.id, mapOf("accounts:last_login_time" to null)) } }
         return FakeGoogleWorkspaceClient(users, licences, usage)
     }
@@ -100,6 +102,51 @@ class LeaverStageTest : ApiTestBase() {
         assertThat(client.parameters).containsExactly(listOf(quotaParam))
         assertThat(known(tenantId, jobId)).containsExactly(entry("u-suspended", 2048L))
         assertThat(jdbc.sql("select count(*) from seat_leaver_storage where scan_job_id = ? and report_date = ?").params(jobId, snapshot).query(Int::class.java).single()).isEqualTo(1)
+    }
+
+    @Test
+    fun `a suspended seat with no licence makes no storage request and stores no row`() {
+        val client = Storage(domain(mixed + suspended("s-unlicensed"), unlicensed = setOf("s-unlicensed"))) { d, id -> figure(d, id, "2048") }
+        val (tenantId, jobId) = scan("unlicensed", client)
+
+        assertThat(client.asked).containsExactly(snapshot to "u-suspended")
+        assertThat(client.allUsersAskedForStorage).isEmpty()
+        assertThat(known(tenantId, jobId)).containsOnly(entry("u-suspended", 2048L))
+    }
+
+    @Test
+    fun `a domain whose only suspended seats hold no licence makes no call at all`() {
+        val users = listOf(user("u-active")) + suspended("s-a", "s-b")
+        val client = Storage(domain(users, unlicensed = setOf("s-a", "s-b"))) { d, id -> figure(d, id, "2048") }
+        val (tenantId, jobId) = scan("none-licensed", client)
+
+        assertThat(client.asked).isEmpty()
+        assertThat(storage.usedMbBySeat(tenantId, jobId)).isEmpty()
+    }
+
+    @Test
+    fun `holdings that are missing, or that do not name a seat by its id, read nothing rather than guess`() {
+        val tenant = tenants.create("C-leaver-unclear", "leaver-unclear.test")
+        val job = jobs.create(tenant.id, 90)
+        val users = suspended("s-a")
+        val client = Storage(domain(users)) { d, id -> figure(d, id, "2048") }
+
+        stage.run(tenant, job, client, snapshot, Roster(users, emptyList()))
+        // As Licensing names people, before the roster stage has matched them to the Directory.
+        stage.run(tenant, job, client, snapshot, Roster(users, listOf(licence(users.single()), licence(users.single(), "S-A"))))
+
+        assertThat(client.asked).isEmpty()
+        assertThat(storage.usedMbBySeat(tenant.id, job.id)).isEmpty()
+    }
+
+    @Test
+    fun `the cap counts only seats that would be read, so unlicensed seats cannot crowd out licensed ones`() {
+        val unlicensed = (0 until 250).map { "a-%03d".format(it) }
+        val licensed = suspended("z-licensed")
+        val client = Storage(domain(unlicensed.map { user(it, suspended = true) } + licensed, unlicensed = unlicensed.toSet())) { d, id -> figure(d, id, "1") }
+        scan("crowd", client)
+
+        assertThat(client.asked).containsExactly(snapshot to "z-licensed")
     }
 
     @Test
@@ -254,7 +301,7 @@ class LeaverStageTest : ApiTestBase() {
             if (id == "s-b") throw JobNoLongerInFlightException(job.id) else figure(d, id, "5")
         }
 
-        assertThatThrownBy { stage.run(tenant, job, client, snapshot, Roster(users, emptyList())) }.isInstanceOf(JobNoLongerInFlightException::class.java)
+        assertThatThrownBy { stage.run(tenant, job, client, snapshot, held(users)) }.isInstanceOf(JobNoLongerInFlightException::class.java)
 
         assertThat(client.asked.map { it.second }).describedAs("no call after it").containsExactly("s-a", "s-b")
         assertThat(storage.usedMbBySeat(tenant.id, job.id)).isEmpty()
@@ -267,7 +314,7 @@ class LeaverStageTest : ApiTestBase() {
         val users = suspended("s-a", "s-b")
         val client = Storage(domain(users)) { _, _ -> throw JobNoLongerInFlightException(job.id) }
 
-        assertThatThrownBy { stage.run(tenant, job, client, snapshot, Roster(users, emptyList())) }.isInstanceOf(JobNoLongerInFlightException::class.java)
+        assertThatThrownBy { stage.run(tenant, job, client, snapshot, held(users)) }.isInstanceOf(JobNoLongerInFlightException::class.java)
         assertThat(client.asked).hasSize(1)
     }
 
@@ -280,6 +327,9 @@ class LeaverStageTest : ApiTestBase() {
         assertThat(client.asked.map { it.second }).containsExactlyElementsOf(ids.take(200))
         assertThat(known(tenantId, jobId).keys).containsExactlyInAnyOrderElementsOf(ids.take(200))
     }
+
+    /** [users] each holding a licence, named as the roster stage leaves it: by the Directory's id. */
+    private fun held(users: List<GoogleUser>) = Roster(users, users.map { licence(it, it.id) })
 
     private fun entry(k: String, v: Long) = java.util.Map.entry(k, v)
 }

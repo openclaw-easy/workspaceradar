@@ -117,7 +117,7 @@ class LeaverCheckTest : AgentTestBase() {
     }
 
     @Test
-    fun `an unlicensed suspended seat is stored and raises nothing, and an archived seat is neither stored nor raised, on any scan`() {
+    fun `an unlicensed suspended seat and an archived seat are neither stored nor raised, on any scan`() {
         val id = connected("no-finding")
         val users = three + user("unlicensed", suspended = true) + user("archived", archived = true)
         val client = domain(users, mapOf("unlicensed" to 2048, "archived" to 4096, "leaver" to 1024), unlicensed = setOf("unlicensed"))
@@ -126,7 +126,7 @@ class LeaverCheckTest : AgentTestBase() {
 
         val unlicensed = seat(id, "unlicensed@")
         val archived = seat(id, "archived@")
-        assertThat(storage.usedMbBySeat(id, jobs.latestFinished(id)!!.id)).containsKey(unlicensed).doesNotContainKey(archived)
+        assertThat(storage.usedMbBySeat(id, jobs.latestFinished(id)!!.id)).containsOnlyKeys(seat(id, "leaver@"))
         assertThat(findings.open(id).filter { it.subjectId == unlicensed || it.subjectId == archived }).isEmpty()
         assertThat(proposals.open(id, Instant.now(), LocalDate.now().plusDays(1)).filter { it.subjectId == unlicensed || it.subjectId == archived }).isEmpty()
     }

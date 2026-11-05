@@ -111,11 +111,12 @@ export const SCAN_STATUS_LABEL: Record<ScanStatus, string> = {
  * `today` is a parameter so the rule can be tested without a clock.
  */
 export function atRenewalQualifier(renewalDate: string | null, today: string = todayIsoDate()): string {
-  if (!renewalDate) return "Releasable at renewal (renewal date unknown)";
+  const condition = ", if you renew for fewer licences";
+  if (!renewalDate) return `Releasable at renewal (renewal date unknown)${condition}`;
   if (renewalDate < today) {
-    return `Releasable at renewal (the date you gave, ${formatLongDate(renewalDate)}, has passed — add the next one in Settings)`;
+    return `Releasable at renewal (the date you gave, ${formatLongDate(renewalDate)}, has passed — add the next one in Settings)${condition}`;
   }
-  return `Releasable at renewal (${formatLongDate(renewalDate)})`;
+  return `Releasable at renewal (${formatLongDate(renewalDate)})${condition}`;
 }
 
 /**

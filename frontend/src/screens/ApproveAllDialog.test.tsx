@@ -40,9 +40,9 @@ describe("ApproveAllDialog", () => {
       releases: [proposalDto({ id: "a", monthlyMinor: 1000, realisable: "NOW" }), proposalDto({ id: "b", monthlyMinor: 500, realisable: "AT_RENEWAL" })],
     });
     const items = screen.getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("10.00 EUR a month at renewal");
-    expect(items[1]).toHaveTextContent("5.00 EUR a month at renewal");
-    expect(screen.getByText("Together: 15.00 EUR a month at renewal, for the 2 releases priced in EUR.")).toBeVisible();
+    expect(items[0]).toHaveTextContent("10.00 EUR a month at renewal if you renew for fewer licences");
+    expect(items[1]).toHaveTextContent("5.00 EUR a month at renewal if you renew for fewer licences");
+    expect(screen.getByText("Together: 15.00 EUR a month at renewal if you renew for fewer licences, for the 2 releases priced in EUR.")).toBeVisible();
     expect(screen.queryByText(/ a month now/)).toBeNull();
   });
 

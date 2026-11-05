@@ -82,7 +82,7 @@ describe("ProposalCard", () => {
 
   it("says when the saving can be had, and when it is an estimate", () => {
     const { unmount } = renderCard({ realisable: "AT_RENEWAL" }, { planType: "ANNUAL_COMMITMENT" });
-    expect(screen.getByText("14.40 EUR a month at renewal")).toBeVisible();
+    expect(screen.getByText("14.40 EUR a month at renewal if you renew for fewer licences")).toBeVisible();
     unmount();
     renderCard({ realisable: "UNKNOWN_PLAN", provenance: "LIST_PRICE_ESTIMATE" }, { planType: "UNKNOWN" });
     expect(screen.getByText("14.40 EUR a month, if you're on the Flexible plan (estimate)")).toBeVisible();
@@ -90,7 +90,7 @@ describe("ProposalCard", () => {
 
   it("reads the figure from the plan declared now, not the one the row was made under", () => {
     const { unmount } = renderCard({ realisable: "NOW" }, { planType: "ANNUAL_COMMITMENT" });
-    expect(screen.getByText("14.40 EUR a month at renewal")).toBeVisible();
+    expect(screen.getByText("14.40 EUR a month at renewal if you renew for fewer licences")).toBeVisible();
     unmount();
     renderCard({ realisable: "AT_RENEWAL" }, { planType: "FLEXIBLE" });
     expect(screen.getByText("14.40 EUR a month")).toBeVisible();

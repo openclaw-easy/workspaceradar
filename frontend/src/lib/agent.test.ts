@@ -174,7 +174,7 @@ const proposal = (over: Partial<ProposalDto> = {}): Pick<ProposalDto, "monthlyMi
 describe("figureText", () => {
   it("states the currency, the month and when the saving can be had", () => {
     expect(figureText(proposal())).toBe("14.40 EUR a month");
-    expect(figureText(proposal({ realisable: "AT_RENEWAL" }))).toBe("14.40 EUR a month at renewal");
+    expect(figureText(proposal({ realisable: "AT_RENEWAL" }))).toBe("14.40 EUR a month at renewal if you renew for fewer licences");
     expect(figureText(proposal({ realisable: "UNKNOWN_PLAN" }))).toBe("14.40 EUR a month, if you're on the Flexible plan");
     expect(figureText(proposal({ provenance: "LIST_PRICE_ESTIMATE" }))).toBe("14.40 EUR a month (estimate)");
   });

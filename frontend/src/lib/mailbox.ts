@@ -17,8 +17,8 @@ export function mailboxCopy(m: SharedMailboxesDto): { headline: string; detail: 
     m.realisation === "NOW"
       ? ""
       : m.realisation === "AT_RENEWAL"
-        ? ` On your annual plan the licence${n === 1 ? "" : "s"} can go at renewal${m.renewalDate ? ` on ${formatLongDate(m.renewalDate)}` : ""}.`
-        : " On an annual plan, from renewal.";
+        ? ` On your annual plan the licence${n === 1 ? "" : "s"} can go at renewal${m.renewalDate ? ` on ${formatLongDate(m.renewalDate)}` : ""}, if you renew for fewer licences.`
+        : " On an annual plan, from renewal, if you renew for fewer licences.";
   return {
     headline,
     detail:

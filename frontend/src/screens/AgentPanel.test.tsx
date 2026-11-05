@@ -150,7 +150,7 @@ describe("AgentPanel", () => {
     const number = homeDto().number!;
     serve(homeDto({ number: { ...number, planType: "ANNUAL_COMMITMENT", realisableNowMinor: null, realisableAtRenewalMinor: 5400, estimated: true } }));
     renderPanel();
-    expect(await screen.findByText("4 idle seats · 54.00 EUR a month at renewal (estimate)")).toBeVisible();
+    expect(await screen.findByText("4 idle seats · 54.00 EUR a month at renewal if you renew for fewer licences (estimate)")).toBeVisible();
   });
 
   it("lists the proposals in the order the server sends them, with the release total", async () => {
@@ -208,7 +208,7 @@ describe("AgentPanel", () => {
 
   it.each([
     ["FLEXIBLE", "2 licences released, saving 28.80 EUR a month"],
-    ["ANNUAL_COMMITMENT", "2 licences released, worth 28.80 EUR a month, saved at renewal"],
+    ["ANNUAL_COMMITMENT", "2 licences released, worth 28.80 EUR a month, saved at renewal if you renew for fewer licences"],
     ["UNKNOWN", "2 licences released, worth 28.80 EUR a month, saved next cycle if you're on the Flexible plan"],
   ] as const)("says when a released licence's saving lands on a %s plan", async (planType, text) => {
     const number = { ...homeDto().number!, planType };

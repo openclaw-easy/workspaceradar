@@ -37,8 +37,8 @@ describe("edition copy", () => {
     expect(c.headline).toBe("272.00 EUR a month");
     expect(c.detail).toBe("All 40 seats are on Business Standard. Your domain uses 160 GB of storage; Business Starter includes 1.2 TB for 40 users.");
     expect(c.when).toContain("from your next bill");
-    expect(editionCopy(dto({ realisation: "AT_RENEWAL", renewalDate: "2027-03-31" })).when).toContain("at renewal on 31 March 2027");
-    expect(editionCopy(dto({ realisation: "DEPENDS_ON_PLAN" })).when).toContain("on an annual plan, at renewal");
+    expect(editionCopy(dto({ realisation: "AT_RENEWAL", renewalDate: "2027-03-31" })).when).toContain("at renewal on 31 March 2027, if you choose it when you renew.");
+    expect(editionCopy(dto({ realisation: "DEPENDS_ON_PLAN" })).when).toContain("on an annual plan, at renewal, if you choose it when you renew.");
   });
 
   it("says the saving covers only the seats not already counted as idle or shared mailboxes", () => {

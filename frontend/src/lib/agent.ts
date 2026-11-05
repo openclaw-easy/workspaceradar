@@ -277,7 +277,7 @@ export function decisionErrorText(reason: string | null | undefined): string {
  */
 export function figureText(p: Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable" | "provenance">): string | null {
   if (p.monthlyMinor === null || p.currency === null || p.realisable === "NONE") return null;
-  const when = p.realisable === "AT_RENEWAL" ? " at renewal" : p.realisable === "UNKNOWN_PLAN" ? ", if you're on the Flexible plan" : "";
+  const when = p.realisable === "AT_RENEWAL" ? " at renewal if you renew for fewer licences" : p.realisable === "UNKNOWN_PLAN" ? ", if you're on the Flexible plan" : "";
   const estimate = p.provenance === "LIST_PRICE_ESTIMATE" ? " (estimate)" : "";
   return `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency} a month${when}${estimate}`;
 }

@@ -143,7 +143,7 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
                 <ProvenanceFigure component="strong" estimated={totalEstimated}>
                   {withCode(plan.atRenewalTotal)} a month
                 </ProvenanceFigure>{" "}
-                releasable at renewal, across{" "}
+                releasable at renewal if you renew for fewer licences, across{" "}
                 {plan.seats.length} dormant {plan.seats.length === 1 ? "seat" : "seats"}, biggest saving first.
               </>
             ) : (
@@ -165,7 +165,7 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
                   <TableCell align="right">#</TableCell>
                   <TableCell>Person</TableCell>
                   <TableCell>Licences</TableCell>
-                  <TableCell align="right">Saves at renewal</TableCell>
+                  <TableCell align="right">Saves if you renew for fewer</TableCell>
                   <TableCell>Evidence</TableCell>
                   <TableCell align="right">Days inactive</TableCell>
                 </TableRow>

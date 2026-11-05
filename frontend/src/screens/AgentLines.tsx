@@ -26,7 +26,7 @@ function lineFigure(l: ChangeLineDto | WatchLineDto, plan: PlanType): string {
     case "FLEXIBLE":
       return `, saving ${money}${estimate}`;
     case "ANNUAL_COMMITMENT":
-      return `, worth ${money}${estimate}, saved at renewal`;
+      return `, worth ${money}${estimate}, saved at renewal if you renew for fewer licences`;
     case "UNKNOWN":
       return `, worth ${money}${estimate}, saved next cycle if you're on the Flexible plan`;
   }

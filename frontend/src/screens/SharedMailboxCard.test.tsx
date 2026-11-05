@@ -38,7 +38,11 @@ describe("mailboxCopy", () => {
     expect(c.detail).toContain("2 paid seats look like a shared role inbox");
     expect(c.detail).toContain("A Google Group with a Collaborative Inbox, or an alias on someone's account, does the same for free.");
     expect(c.detail).toContain("Check who reads them first.");
-    expect(mailboxCopy(dto({ realisation: "AT_RENEWAL", renewalDate: "2027-03-31" })).detail).toContain("at renewal on 31 March 2027");
+    expect(mailboxCopy(dto({ realisation: "AT_RENEWAL", renewalDate: "2027-03-31" })).detail).toContain("at renewal on 31 March 2027, if you renew for fewer licences.");
+  });
+
+  it("with no declared plan, the annual case carries the condition too", () => {
+    expect(mailboxCopy(dto({ realisation: "DEPENDS_ON_PLAN" })).detail).toContain("On an annual plan, from renewal, if you renew for fewer licences.");
   });
 
   it("speaks in the singular, and without a price names the count", () => {

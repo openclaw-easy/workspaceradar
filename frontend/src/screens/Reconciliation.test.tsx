@@ -203,7 +203,7 @@ describe("Reconciliation", () => {
       );
 
       expect(screen.getByRole("rowheader", { name: /releasable at renewal/i })).toHaveTextContent(
-        /^Releasable at renewal \(27 September 2026\)$/,
+        /^Releasable at renewal \(27 September 2026\), if you renew for fewer licences$/,
       );
     });
   });

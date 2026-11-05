@@ -71,6 +71,8 @@ describe("RenewalPlan", () => {
     expect(screen.getByRole("heading", { name: "Renewal plan" })).toBeVisible();
     expect(screen.getByText(/renews on 1 january 2027, in 98 days/i)).toBeVisible();
     expect(screen.getByText("49.60 EUR a month")).toBeVisible();
+    expect(screen.getByText(/releasable at renewal if you renew for fewer licences, across/i)).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Saves if you renew for fewer" })).toBeVisible();
     expect(rows().map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
       "person1@example.com",
       "person2@example.comSuspended",

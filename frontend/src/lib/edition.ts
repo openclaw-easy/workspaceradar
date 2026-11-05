@@ -50,7 +50,7 @@ export function editionCopy(f: EditionFitDto): { headline: string; detail: strin
     f.realisation === "NOW"
       ? `Moving the whole domain to ${target} would save this from your next bill.`
       : f.realisation === "AT_RENEWAL"
-        ? `On your annual plan you can move to ${target} at renewal${f.renewalDate ? ` on ${formatLongDate(f.renewalDate)}` : ""}.`
-        : `On Flexible you could move to ${target} now; on an annual plan, at renewal.`;
+        ? `On your annual plan you can move to ${target} at renewal${f.renewalDate ? ` on ${formatLongDate(f.renewalDate)}` : ""}, if you choose it when you renew.`
+        : `On Flexible you could move to ${target} now; on an annual plan, at renewal, if you choose it when you renew.`;
   return { headline, detail, when };
 }

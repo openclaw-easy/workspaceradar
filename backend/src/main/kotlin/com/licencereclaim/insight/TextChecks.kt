@@ -34,6 +34,15 @@ object TextChecks {
         "\\bnothing (needs|requires|to (do|decide|report|worry))\\b|\\ball (clear|good|fine|well)\\b|\\bno action\\b|\\beverything (is|looks|'s)\\b",
         RegexOption.IGNORE_CASE,
     )
+    /** A saving placed at a renewal: "at renewal", "from your renewal", "when you renew", or a word for money beside any renewal. */
+    private val AT_RENEWAL = Regex(
+        "\\b(at|from|on|upon|after|until|till|when|once)\\s+(?:(?:your|the|their|next)\\s+)*renew\\w*|\\b(when|once|if)\\s+(you|they)\\s+renew\\w*",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MONEY_WORD = Regex("\\b(sav(e|es|ed|ing|ings)|bill|invoice|cheaper|lower|reduc\\w*)\\b", RegexOption.IGNORE_CASE)
+    private val RENEWAL = Regex("\\brenew\\w*", RegexOption.IGNORE_CASE)
+    /** What a renewal needs before it saves anything: an annual plan renews for the accounts it has unless told otherwise. */
+    private val FEWER_LICENCES = Regex("\\bfewer\\s+licen[cs]es\\b", RegexOption.IGNORE_CASE)
     /** A line break of any kind: the headline becomes the email's subject, which must stay one line. */
     val LINE_BREAK = Regex("[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]")
     /** A currency symbol, ISO code or name. Only the tenant's own may appear: we never convert. */
@@ -68,6 +77,14 @@ object TextChecks {
     fun hasNumberWord(s: String) = NUMBER_WORD.containsMatchIn(stripIgnored(s))
 
     fun promisesNow(s: String) = NOW.containsMatchIn(s)
+
+    /**
+     * Whether a sentence of [s] ties a saving to renewal without the condition that makes it true. Broad on purpose: a
+     * rejection only means the template goes out. Seats "unused by renewal", or a plan that "renews on" a date, promise nothing.
+     */
+    fun promisesRenewalSaving(s: String) = s.split(SENTENCE_END).any { sentence ->
+        (AT_RENEWAL.containsMatchIn(sentence) || (RENEWAL.containsMatchIn(sentence) && MONEY_WORD.containsMatchIn(sentence))) && !FEWER_LICENCES.containsMatchIn(sentence)
+    }
 
     fun saysPerYear(s: String) = PER_YEAR.containsMatchIn(s)
 

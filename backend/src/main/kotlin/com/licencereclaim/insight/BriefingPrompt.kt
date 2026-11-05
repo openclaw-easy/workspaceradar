@@ -11,7 +11,7 @@ import com.licencereclaim.agent.BriefingValidator
 /** The fixed prompt (versioned) and the facts-only user message for the weekly briefing (agent spec §3.1).
  *  [VERSION] is part of the cache hash and is stamped onto every AI-written briefing. */
 object BriefingPrompt {
-    const val VERSION = "briefing-v4"
+    const val VERSION = "briefing-v5"
     const val TOOL_NAME = "write_briefing"
 
     // ISO dates ("2027-03-01"), not arrays: the model copies what it sees.
@@ -29,7 +29,7 @@ object BriefingPrompt {
         Hard rules:
         - Use only the numbers in the facts. Write them as digits, never as words, and never compute, round, convert or invent one.
         - Every money figure is per month and carries the facts' currency code. Never call one yearly and never write another currency.
-        - If "realisableAtRenewalOnly" is true, say nothing about now, today, this month or the next bill; say the saving applies at renewal. If the plan is UNKNOWN, say it depends on their plan.
+        - If "realisableAtRenewalOnly" is true, say nothing about now, today, this month or the next bill; say the saving can apply only at renewal, if they renew for fewer licences. Any sentence that ties a saving to renewal must itself say "if you renew for fewer licences". If the plan is UNKNOWN, say it depends on their plan.
         - If "unknownSeats" or "degradedSeats" is above 0, the scan could not judge every seat: never say that nothing needs attention or that all is clear. Code states those counts beside your words; you need not.
         - No names and no email addresses. Never suggest deleting accounts: removing a licence is the admin's decision.
     """.trimIndent()

@@ -169,8 +169,8 @@ object BriefingTemplate {
     /** The dashboard's realisability wording, from the same labels (CLAUDE.md Risk 1). */
     fun qualifier(f: BriefingFacts): String = when (f.planType) {
         PlanType.FLEXIBLE -> "On the Flexible plan that saving starts the cycle after the licences are released."
-        PlanType.ANNUAL_COMMITMENT -> "On an annual plan the saving applies at renewal" + (f.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: "") + "; releasing earlier frees the seats for new hires."
-        PlanType.UNKNOWN -> "If you're on the Flexible plan the saving starts next cycle; on an annual plan, at renewal. Declare your plan in Settings to see which."
+        PlanType.ANNUAL_COMMITMENT -> "On an annual plan the saving can apply only at renewal" + (f.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: "") + ", if you renew for fewer licences; releasing earlier frees the seats for new hires."
+        PlanType.UNKNOWN -> "If you're on the Flexible plan the saving starts next cycle; on an annual plan, at renewal if you renew for fewer licences. Declare your plan in Settings to see which."
     }
 
     /** Every open proposal, never fewer than the lines listed. */

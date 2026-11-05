@@ -44,6 +44,7 @@ object BriefingValidator {
             if (!besideCurrencyAreAmounts(TextChecks.stripIgnored(checked), amounts)) return RejectReason.UNKNOWN_NUMBER
             if (TextChecks.saysPerYear(s) || TextChecks.saysOtherPeriod(s)) return RejectReason.NOT_MONTHLY
             if (f.realisableAtRenewalOnly && TextChecks.promisesNow(s)) return RejectReason.PROMISES_NOW
+            if (TextChecks.promisesRenewalSaving(s)) return RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL
         }
         if (f.idle.unpricedCount > 0) {
             val lead = t.leads[BriefingPart.NUMBER] ?: return RejectReason.UNPRICED_NOT_SAID

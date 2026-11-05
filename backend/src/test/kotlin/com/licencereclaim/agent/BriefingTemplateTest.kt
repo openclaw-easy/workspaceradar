@@ -92,6 +92,19 @@ class BriefingTemplateTest {
     }
 
     @Test
+    fun `the annual and unknown qualifiers say a saving at renewal needs renewing for fewer licences`() {
+        assertThat(BriefingTemplate.qualifier(BriefingFixtures.priced(PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1)))).isEqualTo(
+            "On an annual plan the saving can apply only at renewal on 1 March 2027, if you renew for fewer licences; releasing earlier frees the seats for new hires.",
+        )
+        assertThat(BriefingTemplate.qualifier(BriefingFixtures.priced(PlanType.ANNUAL_COMMITMENT, null))).isEqualTo(
+            "On an annual plan the saving can apply only at renewal, if you renew for fewer licences; releasing earlier frees the seats for new hires.",
+        )
+        assertThat(BriefingTemplate.qualifier(BriefingFixtures.priced(PlanType.UNKNOWN))).isEqualTo(
+            "If you're on the Flexible plan the saving starts next cycle; on an annual plan, at renewal if you renew for fewer licences. Declare your plan in Settings to see which.",
+        )
+    }
+
+    @Test
     fun `the annual qualifier gives the renewal date and promises nothing now`() {
         val q = BriefingTemplate.qualifier(BriefingFixtures.priced(PlanType.ANNUAL_COMMITMENT, renewal))
         assertThat(q).contains("1 March 2027")

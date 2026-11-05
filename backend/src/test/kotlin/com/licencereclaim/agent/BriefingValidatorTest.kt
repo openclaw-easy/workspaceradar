@@ -130,8 +130,48 @@ class BriefingValidatorTest {
     }
 
     @Test fun `accepts the renewal date written out on an annual tenant`() {
-        assertThat(withLead(annual, "The saving applies at renewal on 1 March 2027.")).isNull()
+        assertThat(withLead(annual, "The saving can apply only at renewal on 1 March 2027, if you renew for fewer licences.")).isNull()
         assertThat(withLead(annual, "Renewal is on 1 March 2027 and 3 seats are idle.")).isEqualTo(RejectReason.UNKNOWN_NUMBER)
+    }
+
+    @Test fun `a saving tied to renewal without the condition is rejected, in the headline too`() {
+        for (flat in listOf(
+            "The saving applies at renewal on 1 March 2027.",
+            "It comes off the bill from your renewal.",
+            "You will save 916.90 EUR a month at renewal.",
+            "That money comes back on renewal.",
+            "It lands when you renew.",
+            "You could save 916.90 EUR a month if you renew.",
+        )) {
+            assertThat(withLead(annual, flat)).describedAs(flat).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+        }
+        assertThat(withLead(annual, "60 seats are idle.", "Save 916.90 EUR a month at renewal")).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+    }
+
+    @Test fun `the condition has to be in the sentence that makes the promise`() {
+        assertThat(withLead(annual, "You will save 916.90 EUR a month at renewal. Renew for fewer licences.")).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+        assertThat(withLead(annual, "You could save 916.90 EUR a month at renewal, if you renew for fewer licenses.")).isNull()
+    }
+
+    @Test fun `the condition applies whatever the plan, since a plan changes nothing about what renewal needs`() {
+        val unknown = BriefingFixtures.priced(PlanType.UNKNOWN)
+        assertThat(withLead(unknown, "On an annual plan the saving applies at renewal.")).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+        assertThat(withLead(unknown, "It depends on your plan: on an annual plan, at renewal if you renew for fewer licences.")).isNull()
+        assertThat(withLead(flexible, "The saving comes at renewal.")).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+    }
+
+    @Test fun `a mention of renewal that promises no saving is not touched`() {
+        assertThat(withLead(annual, "Your plan renews on 1 March 2027.")).isNull()
+        assertThat(withLead(annual, "60 seats are likely unused by renewal.")).isNull()
+        assertThat(withLead(annual, "Renewal is on 1 March 2027.")).isNull()
+    }
+
+    @Test fun `the template passes on every plan, and the prompt asks for what the validator wants`() {
+        for (plan in PlanType.entries) {
+            val f = BriefingFixtures.priced(plan)
+            assertThat(BriefingValidator.validate(f, BriefingTemplate.write(f))).describedAs(plan.name).isNull()
+        }
+        assertThat(com.licencereclaim.insight.BriefingPrompt.SYSTEM).contains("can apply only at renewal").contains("if you renew for fewer licences").doesNotContain("the saving applies at renewal")
     }
 
     @Test fun `accepts the comparison scan's date`() {

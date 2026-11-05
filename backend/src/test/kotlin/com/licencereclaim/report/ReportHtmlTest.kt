@@ -129,7 +129,7 @@ class ReportHtmlTest {
     @Test
     fun `an annual plan's releases wait for the renewal`() {
         val t = text(render(facts(banked = banked(BankedRealisation.AT_RENEWAL, accrued = 0, from = null, next = LocalDate.of(2027, 3, 1)))))
-        assertThat(t).contains("worth 27.20 EUR a month from your renewal on 1 March 2027")
+        assertThat(t).contains("worth 27.20 EUR a month from your renewal on 1 March 2027, if you renew for fewer licences")
         assertThat(t).doesNotContain("so far")
     }
 
@@ -160,7 +160,13 @@ class ReportHtmlTest {
     @Test
     fun `paid but unassigned seats on an annual plan read as money to drop at renewal`() {
         val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2027, 3, 31)), unassigned = unassigned())))
-        assertThat(t).contains("Paid but unassigned: 4 seats you pay for are assigned to no one, worth 54.40 EUR a month to drop at your renewal on 31 March 2027.")
+        assertThat(t).contains("Paid but unassigned: 4 seats you pay for are assigned to no one, worth 54.40 EUR a month if you drop them at your renewal on 31 March 2027.")
+    }
+
+    @Test
+    fun `one unassigned seat at renewal is it, not them`() {
+        val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2027, 3, 31)), unassigned = unassigned(seats = 1, monthly = 1360))))
+        assertThat(t).contains("if you drop it at your renewal on 31 March 2027.")
     }
 
     /** Both feature lines print the renewal date; a date already passed is called out, as the savings row does. */
@@ -169,7 +175,7 @@ class ReportHtmlTest {
         val passed = summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2026, 1, 31))
         val t = text(render(facts(passed, unassigned = unassigned(), editionFit = editionFit())))
         assertThat(t).doesNotContain("at your renewal on 31 January 2026")
-        assertThat(t).contains("to drop at your renewal (the date you gave, 31 January 2026, has passed")
+        assertThat(t).contains("if you drop them at your renewal (the date you gave, 31 January 2026, has passed")
         assertThat(t).contains("a month at your renewal (the date you gave, 31 January 2026, has passed")
     }
 
@@ -193,7 +199,7 @@ class ReportHtmlTest {
         val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2027, 3, 31)), editionFit = editionFit())))
         assertThat(t).contains(
             "Edition: all 40 seats are on Business Standard, and the domain's storage fits Business Starter. " +
-                "Moving the whole domain would save 272.00 EUR a month at your renewal on 31 March 2027. " +
+                "Moving the whole domain would save 272.00 EUR a month at your renewal on 31 March 2027, if you choose that edition when you renew. " +
                 "Check first that nobody records Meet calls or runs meetings of more than 100 people.",
         )
     }
@@ -208,6 +214,19 @@ class ReportHtmlTest {
                 "That is over the 34 seats left once the 6 counted above are released, so it adds to those figures without counting a seat twice. " +
                 "Check first",
         )
+    }
+
+    @Test
+    fun `a shared inbox's saving at renewal carries the condition, on a declared annual plan and on no declared plan`() {
+        val seat = com.licencereclaim.savings.MailboxSeat(
+            UUID.randomUUID(), "info@example.test", com.licencereclaim.dormancy.DormancyState.ACTIVE, false,
+            emptySet(), emptySet(), 1360, PriceProvenance.LIST_PRICE_ESTIMATE,
+        )
+        fun line(r: com.licencereclaim.history.BankedRealisation) = text(render(facts(
+            sharedMailboxes = com.licencereclaim.savings.SharedMailboxes(listOf(seat), 1360, 0, mapOf(PriceProvenance.LIST_PRICE_ESTIMATE to 1360L), r),
+        )))
+        assertThat(line(com.licencereclaim.history.BankedRealisation.AT_RENEWAL)).contains("would save 13.60 EUR a month from your renewal, if you renew for fewer licences. Check who reads it first.")
+        assertThat(line(com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN)).contains("would save 13.60 EUR a month (on an annual plan, from renewal, if you renew for fewer licences). Check who reads it first.")
     }
 
     @Test
@@ -260,14 +279,14 @@ class ReportHtmlTest {
     @Test
     fun `an annual plan shows only the at-renewal figure, with its date`() {
         val t = text(render(facts(summary(PlanType.ANNUAL_COMMITMENT, renewalDate = LocalDate.of(2027, 3, 31)))))
-        assertThat(t).contains("Releasable at renewal (31 March 2027)").doesNotContain("Releasable this month")
+        assertThat(t).contains("Releasable at renewal (31 March 2027), if you renew for fewer licences").doesNotContain("Releasable this month")
     }
 
     @Test
     fun `an unknown plan shows both figures, the this-month one qualified`() {
         val t = text(render(facts(summary(PlanType.UNKNOWN))))
         assertThat(t).contains("Releasable this month, if you're on the Flexible plan")
-        assertThat(t).contains("Releasable at renewal (renewal date unknown)")
+        assertThat(t).contains("Releasable at renewal (renewal date unknown), if you renew for fewer licences")
     }
 
     @Test

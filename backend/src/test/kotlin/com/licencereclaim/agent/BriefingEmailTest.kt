@@ -82,7 +82,7 @@ class BriefingEmailTest {
             assertThat(mail.text).contains("• ${p.description}").contains("Review in the app: https://app.test/proposals/${p.id}")
             assertThat(mail.html).contains("<a href=\"https://app.test/proposals/${p.id}\">Review in the app</a>")
         }
-        assertThat(mail.text).contains("(13.80 EUR a month, at renewal)")
+        assertThat(mail.text).contains("(13.80 EUR a month, at renewal if you renew for fewer licences)")
     }
 
     @Test
@@ -129,7 +129,7 @@ class BriefingEmailTest {
     fun `the figure says when it is realised`() {
         fun line(r: Realisable) = render(BriefingFixtures.priced().copy(proposals = listOf(BriefingFixtures.proposal(realisable = r)))).text
         assertThat(line(Realisable.NOW)).contains("(13.80 EUR a month)")
-        assertThat(line(Realisable.AT_RENEWAL)).contains("(13.80 EUR a month, at renewal)")
+        assertThat(line(Realisable.AT_RENEWAL)).contains("(13.80 EUR a month, at renewal if you renew for fewer licences)")
         assertThat(line(Realisable.UNKNOWN_PLAN)).contains("(13.80 EUR a month, if you're on the Flexible plan)")
     }
 
@@ -137,7 +137,7 @@ class BriefingEmailTest {
     fun `a figure carries its own currency, whatever the tenant's is now`() {
         val p = BriefingFixtures.proposal().copy(currency = com.licencereclaim.money.Currency.EUR)
         val usd = BriefingFixtures.priced(currency = com.licencereclaim.money.Currency.USD).copy(proposals = listOf(p), openProposalCount = 1)
-        assertThat(render(usd).text).contains("(13.80 EUR a month, at renewal)").doesNotContain("13.80 USD")
+        assertThat(render(usd).text).contains("(13.80 EUR a month, at renewal if you renew for fewer licences)").doesNotContain("13.80 USD")
     }
 
     @Test

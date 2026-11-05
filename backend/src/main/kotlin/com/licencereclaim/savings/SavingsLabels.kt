@@ -40,10 +40,13 @@ object SavingsLabels {
                 "the real amounts are likely higher than shown."
     }
 
+    /** What a saving at renewal needs: Google renews for the user accounts you have unless told otherwise. */
+    const val IF_FEWER = ", if you renew for fewer licences"
+
     fun atRenewal(renewalDate: LocalDate?, today: LocalDate): String = when {
         renewalDate == null -> "Releasable at renewal (renewal date unknown)"
         renewalDate.isBefore(today) ->
             "Releasable at renewal (the date you gave, ${renewalDate.format(longDate)}, has passed — add the next one in Settings)"
         else -> "Releasable at renewal (${renewalDate.format(longDate)})"
-    }
+    } + IF_FEWER
 }

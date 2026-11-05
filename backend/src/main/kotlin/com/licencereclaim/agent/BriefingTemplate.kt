@@ -207,7 +207,7 @@ object BriefingEmail {
                     val label = labels[p.id]?.let { "$it: " } ?: ""
                     val figure = p.monthlyMinor?.let {
                         val timing = when (p.realisable) {
-                            Realisable.AT_RENEWAL -> ", at renewal"
+                            Realisable.AT_RENEWAL -> ", at renewal if you renew for fewer licences"
                             Realisable.UNKNOWN_PLAN -> ", if you're on the Flexible plan"
                             else -> ""
                         }

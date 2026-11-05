@@ -223,8 +223,7 @@ $body
             ?.let { "; about ${amount(Money(it, cur))} $cur so far (estimated by day)" } ?: ""
         val tail = when (b.realisation) {
             BankedRealisation.NOW -> worth
-            BankedRealisation.AT_RENEWAL -> b.nextEffectiveOn?.let { "$worth from your renewal on ${it.format(longDate)}" }
-                ?: "$worth from your renewal"
+            BankedRealisation.AT_RENEWAL -> (b.nextEffectiveOn?.let { "$worth from your renewal on ${it.format(longDate)}" } ?: "$worth from your renewal") + SavingsLabels.IF_FEWER
             BankedRealisation.DEPENDS_ON_PLAN -> "$worth once your plan lets the seats go"
         }
         val unpriced = if (b.unpricedCount > 0) " (${plural(b.unpricedCount, "licence")} not priced)" else ""
@@ -240,8 +239,8 @@ $body
         val worth = m.monthlyMinor?.let { " would save ${amount(Money(it, cur))} $cur a month" } ?: " would free their licences"
         val whenText = when (m.realisation) {
             com.licencereclaim.history.BankedRealisation.NOW -> ""
-            com.licencereclaim.history.BankedRealisation.AT_RENEWAL -> " from your renewal"
-            com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN -> " (on an annual plan, from renewal)"
+            com.licencereclaim.history.BankedRealisation.AT_RENEWAL -> " from your renewal" + SavingsLabels.IF_FEWER
+            com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN -> " (on an annual plan, from renewal" + SavingsLabels.IF_FEWER + ")"
         }
         return "Shared mailboxes: ${plural(n, "active seat")} ${if (n == 1) "looks" else "look"} like a shared role inbox ($names): " +
             "it receives mail but nobody creates files or chats from it. Turning ${if (n == 1) "it" else "them"} into a free Google Group " +
@@ -258,8 +257,9 @@ $body
         val worth = f.monthlySavingMinor?.let { " would save ${amount(Money(it, cur))} $cur a month" } ?: " may be cheaper"
         val whenText = when (f.realisation) {
             com.licencereclaim.history.BankedRealisation.NOW -> ""
-            com.licencereclaim.history.BankedRealisation.AT_RENEWAL -> " at your renewal" + onRenewalDate(facts)
-            com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN -> " (on an annual plan, from renewal)"
+            // An edition move keeps every seat, so "fewer licences" would be false: the condition is choosing it.
+            com.licencereclaim.history.BankedRealisation.AT_RENEWAL -> " at your renewal" + onRenewalDate(facts) + ", if you choose that edition when you renew"
+            com.licencereclaim.history.BankedRealisation.DEPENDS_ON_PLAN -> " (on an annual plan, from renewal, if you choose that edition when you renew)"
         }
         val check = if (f.caveats.any { it.name == "NO_MEET_RECORDING" }) " Check first that nobody records Meet calls or runs meetings of more than 100 people."
             else if (f.caveats.any { it.name == "MEETINGS_OVER_150" }) " Check first that no meeting has more than 150 people."
@@ -289,7 +289,7 @@ $body
         val monthly = u.monthlyMinor ?: return "$head; we could not price them."
         val worth = "worth ${amount(Money(monthly, cur))} $cur a month"
         return when (u.realisation) {
-            UnassignedRealisation.AT_RENEWAL -> "$head, $worth to drop at your renewal" + onRenewalDate(facts) + "."
+            UnassignedRealisation.AT_RENEWAL -> "$head, $worth if you drop ${if (u.unassignedSeats == 1) "it" else "them"} at your renewal" + onRenewalDate(facts) + "."
             else -> "$head, $worth if you're on an annual plan."
         }
     }

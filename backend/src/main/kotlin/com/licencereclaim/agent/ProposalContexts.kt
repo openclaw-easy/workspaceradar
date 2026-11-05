@@ -36,13 +36,23 @@ class ProposalContexts(
     private val props: AgentProperties,
     private val storage: DomainStorageReader,
 ) {
-    /** The context of a scan that has already been reconciled, from stored rows alone: a proposal the admin makes, and the check at the moment of acting. */
-    fun forFinishedScan(tenant: Tenant, job: ScanJob, now: Instant, today: LocalDate): ProposalContext {
+    /** The context of a scan that has already been reconciled, from stored rows alone, for a proposal the admin makes. */
+    fun forFinishedScan(tenant: Tenant, job: ScanJob, now: Instant, today: LocalDate): ProposalContext =
+        forWriteCheck(tenant, job, now, today).copy(domainStorage = storage.forScan(tenant.id, job.id))
+
+    /** The same for the check at the moment of acting ([ActionExecutor]), which words no sentence and so reads no storage. */
+    fun forWriteCheck(tenant: Tenant, job: ScanJob, now: Instant, today: LocalDate): ProposalContext {
         val hygieneSeats = if (hygiene.scan(tenant.id, job.id)?.fetched == true) hygiene.seats(tenant.id, job.id) else emptyList()
-        return build(tenant, job, findings.open(tenant.id), results.verdicts(tenant.id, job.id), hygieneSeats, now, today)
+        return context(tenant, job, findings.open(tenant.id), results.verdicts(tenant.id, job.id), hygieneSeats, now, today)
     }
 
+    /** For the scan hook, whose rules word the sentences. */
     fun build(
+        tenant: Tenant, job: ScanJob, findings: List<Finding>, verdicts: List<DormancyVerdict>, hygiene: List<SeatHygiene>,
+        now: Instant, today: LocalDate,
+    ): ProposalContext = context(tenant, job, findings, verdicts, hygiene, now, today).copy(domainStorage = storage.forScan(tenant.id, job.id))
+
+    private fun context(
         tenant: Tenant, job: ScanJob, findings: List<Finding>, verdicts: List<DormancyVerdict>, hygiene: List<SeatHygiene>,
         now: Instant, today: LocalDate,
     ): ProposalContext {
@@ -68,7 +78,6 @@ class ProposalContexts(
             thisScanJobId = job.id,
             today = today,
             suspensionsEnabled = props.suspensionsEnabled,
-            domainStorage = storage.forScan(tenant.id, job.id),
         )
     }
 

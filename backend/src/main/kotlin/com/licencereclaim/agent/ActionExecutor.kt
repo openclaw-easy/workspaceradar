@@ -170,7 +170,7 @@ class ActionExecutor(
         // Eligibility is judged again here, on the newest scan: a seat that became an admin, the connected admin, active or
         // not judgeable since the approval is never written to (spec §4.2). An undo puts back what this app changed: exempt.
         val blocked = if (seat != null && !isUndo) {
-            ProposalRules.writeBlocker(seat.id, contexts.forFinishedScan(tenant, job!!, now, now.atZone(tenant.timeZone).toLocalDate()))
+            ProposalRules.writeBlocker(seat.id, contexts.forWriteCheck(tenant, job!!, now, now.atZone(tenant.timeZone).toLocalDate()))
         } else null
         val skip = when {
             ActionRules.needsDirectoryWrite(p.kind) && !props.suspensionsEnabled -> "SUSPENSIONS_OFF"

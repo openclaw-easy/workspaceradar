@@ -32,6 +32,7 @@ import java.util.UUID
 class BriefingCertaintyTest : AgentTestBase() {
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var findings: FindingRepository
+    @Autowired lateinit var contexts: ProposalContexts
     @Autowired lateinit var proposals: ProposalRepository
     @Autowired lateinit var composer: BriefingComposer
     @Autowired lateinit var recompute: SavingsRecomputeService
@@ -278,6 +279,18 @@ class BriefingCertaintyTest : AgentTestBase() {
         // Three idle again: new ones join the open one, and every sentence, old and new, says the same.
         scan(id, domainOf(3))
         assertThat(releases(id)).hasSize(3).allSatisfy { assertThat(it.explanation).endsWith("the domain uses about 200 GB, and if every proposed licence is released the pool is about 210 GB.") }
+    }
+
+    @Test
+    fun `the check at the moment of acting reads no storage, and the one that words a sentence does`() {
+        val id = connected("storage-lazy")
+        val job = scan(id, withStorage(102_400))
+        val now = Instant.now()
+        val forWording = contexts.forFinishedScan(tenant(id), job, now, LocalDate.now())
+        val forActing = contexts.forWriteCheck(tenant(id), job, now, LocalDate.now())
+        assertThat(forWording.domainStorage).isNotNull()
+        assertThat(forActing.domainStorage).isNull()
+        assertThat(forActing).describedAs("all else the same").isEqualTo(forWording.copy(domainStorage = null))
     }
 
     @Test

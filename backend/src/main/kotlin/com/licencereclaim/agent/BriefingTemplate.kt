@@ -169,8 +169,8 @@ object BriefingTemplate {
     /** The dashboard's realisability wording, from the same labels (CLAUDE.md Risk 1). */
     fun qualifier(f: BriefingFacts): String = when (f.planType) {
         PlanType.FLEXIBLE -> "On the Flexible plan that saving starts the cycle after the licences are released."
-        PlanType.ANNUAL_COMMITMENT -> "On an annual plan the saving can apply only at renewal" + (f.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: "") + ", if you renew for fewer licences; releasing earlier frees the seats for new hires."
-        PlanType.UNKNOWN -> "If you're on the Flexible plan the saving starts next cycle; on an annual plan, at renewal if you renew for fewer licences. Declare your plan in Settings to see which."
+        PlanType.ANNUAL_COMMITMENT -> "On an annual plan the saving can apply only at renewal" + (f.renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: "") + "${SavingsLabels.IF_FEWER}; releasing earlier frees the seats for new hires."
+        PlanType.UNKNOWN -> "If you're on the Flexible plan the saving starts next cycle; on an annual plan, at renewal ${SavingsLabels.RENEW_FOR_FEWER}. Declare your plan in Settings to see which."
     }
 
     /** Every open proposal, never fewer than the lines listed. */
@@ -207,7 +207,7 @@ object BriefingEmail {
                     val label = labels[p.id]?.let { "$it: " } ?: ""
                     val figure = p.monthlyMinor?.let {
                         val timing = when (p.realisable) {
-                            Realisable.AT_RENEWAL -> ", at renewal if you renew for fewer licences"
+                            Realisable.AT_RENEWAL -> ", at renewal ${SavingsLabels.RENEW_FOR_FEWER}"
                             Realisable.UNKNOWN_PLAN -> ", if you're on the Flexible plan"
                             else -> ""
                         }

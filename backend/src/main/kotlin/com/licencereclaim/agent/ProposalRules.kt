@@ -206,7 +206,7 @@ object ProposalText {
                     "and only if you choose $REDUCE_AT_RENEWAL under Billing. Google renews for the user accounts you have that day, " +
                     "so a released account that still exists may still count: check before renewal."
             }
-            else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan, if you renew for fewer licences."
+            else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan${SavingsLabels.IF_FEWER}."
         }
         return listOfNotNull(why, effect, heldMb?.let(::held), tight?.let(StorageCheck::sentence)).joinToString(" ")
     }

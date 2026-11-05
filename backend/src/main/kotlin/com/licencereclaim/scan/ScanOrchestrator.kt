@@ -443,7 +443,7 @@ class ScanOrchestrator(
                 runCatching { edition.recordUnavailable(tenant, job, "EDITION_STAGE_ERROR") }
             }
 
-            // The storage of accounts that cannot sign in: the same isolation. A failure stores no rows, and no row is unknown.
+            // The storage of suspended accounts: the same isolation. A failure stores no rows, and no row is unknown.
             if (!stillInFlight("leaver storage")) return
             try {
                 leaver.run(tenant, job, recording, result.snapshotDate, rosterResult.roster)

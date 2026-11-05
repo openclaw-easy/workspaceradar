@@ -1,6 +1,6 @@
--- Leaver check (spec 2026-11-05 section 5): how much storage each suspended or archived account
--- used, from one user usage report for accounts:used_quota_in_mb under admin.reports.usage.readonly,
--- a scope already held. Kept for those accounts only, never for an account still in use.
+-- Leaver check (spec 2026-11-05 section 5): how much storage each suspended account used, from that
+-- user's own usage report for accounts:used_quota_in_mb under admin.reports.usage.readonly, a scope
+-- already held. Read and kept for those accounts only, never for any other.
 --
 -- A row is a known figure: a seat with no row is unknown, which is never zero. So used_mb is not
 -- null, and a negative value never gets this far. Both foreign keys are tenant-scoped (V9), so a

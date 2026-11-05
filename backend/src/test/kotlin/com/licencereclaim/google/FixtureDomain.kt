@@ -193,7 +193,7 @@ object FixtureDomain {
                 val nonAccountsOnDate = nonAccounts != null && SNAPSHOT_DATE.minusDays(nonAccounts.daysAgo) == date
 
                 val params = mutableMapOf(
-                    // Every seat: the leaver check must keep only what it needs from a report that lists the whole domain.
+                    // Every seat, so a stage that asked about anyone but the suspended would show in the rows it stored.
                     "accounts:used_quota_in_mb" to LEAVER_USED_MB.toString(),
                     "accounts:last_login_time" to seat.lastActiveDaysAgo?.let { at(it).toEpochMilli().toString() },
                     "gmail:timestamp_last_interaction" to gmailInteractionDate

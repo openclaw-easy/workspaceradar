@@ -154,12 +154,28 @@ class ScanOrchestratorTest(
     }
 
     /** The same pipeline, recording funnel events; the shared bean's analytics is switched off in tests. */
-    private fun countingOrchestrator(analytics: com.licencereclaim.analytics.FunnelAnalytics) = ScanOrchestrator(
+    private fun countingOrchestrator(analytics: com.licencereclaim.analytics.FunnelAnalytics, leaver: LeaverStage = leaverStage) = ScanOrchestrator(
         tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,
         org.springframework.core.task.SyncTaskExecutor(), org.springframework.core.task.SyncTaskExecutor(),
-        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, recompute,
+        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaver, recompute,
         java.time.Duration.ofSeconds(60), analytics,
     )
+
+    @Test
+    fun `the leaver stage throwing fails nothing, and the scan finishes with its figures`() {
+        seedPrices()
+        val throwing = object : LeaverStage(org.mockito.Mockito.mock(com.licencereclaim.persistence.LeaverStorageRepository::class.java)) {
+            override fun run(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob, client: com.licencereclaim.google.GoogleWorkspaceClient, reportDate: java.time.LocalDate, roster: Roster) {
+                throw IllegalStateException("simulated bug in the leaver stage")
+            }
+        }
+        val tenant = tenants.create("C-orch-leaver-throws", "orch-leaver-throws.test")
+        val job = countingOrchestrator(com.licencereclaim.analytics.RecordingAnalytics(), throwing).runNow(tenant.id, 90, FixtureDomain.client, FixtureDomain.TODAY)
+
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(results.verdicts(tenant.id, job.id)).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        assertThat(jdbc.sql("select count(*) from seat_leaver_storage where scan_job_id = ?").param(job.id).query(Int::class.java).single()).isZero()
+    }
 
     @Test
     fun `failed first scans are counted with their code until one succeeds, and later scans are not the funnel`() {

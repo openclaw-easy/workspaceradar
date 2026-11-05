@@ -3,6 +3,8 @@ package com.licencereclaim.scan
 import com.licencereclaim.api.ApiTestBase
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleCredentialRejectedException
+import com.licencereclaim.google.GooglePermissionDeniedException
 import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.LicenceAssignment
@@ -19,45 +21,49 @@ import org.springframework.beans.factory.annotation.Autowired
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import kotlin.random.Random
 
-/** Spec 2026-11-05 §5: the storage of accounts that cannot sign in, read apart from everything else, and unknown stays unknown. */
+/** Spec 2026-11-05 §5: the storage of suspended accounts, read one user at a time, and unknown stays unknown. */
 class LeaverStageTest : ApiTestBase() {
     @Autowired lateinit var storage: LeaverStorageRepository
     @Autowired lateinit var evidence: EvidenceRepository
+    @Autowired lateinit var stage: LeaverStage
 
     private val snapshot = FixtureDomain.SNAPSHOT_DATE
+    private val quotaParam = "accounts:used_quota_in_mb"
 
-    /** An enabled, a suspended and an archived account, all licensed, in a domain the scan can read. */
-    private fun domain(suspended: Boolean = true, archived: Boolean = true): FakeGoogleWorkspaceClient {
-        val users = listOf(
-            user("u-active"),
-            user("u-suspended", suspended = suspended),
-            user("u-archived", archived = archived),
-        )
+    private fun user(id: String, suspended: Boolean = false, archived: Boolean = false) =
+        GoogleUser(id, "$id@fixture.example", suspended, archived, "/", Instant.parse("2020-01-01T00:00:00Z"), null)
+
+    /** [users], all licensed, in a domain the scan can read. */
+    private fun domain(users: List<GoogleUser>): FakeGoogleWorkspaceClient {
         val licences = users.map { LicenceAssignment(it.primaryEmail, "Google-Apps", FixtureDomain.SKU_STANDARD, FixtureDomain.SKU_STANDARD) }
         val usage = FixtureDomain.sampleDates.associateWith { users.map { u -> UsageReportRow(u.id, mapOf("accounts:last_login_time" to null)) } }
         return FakeGoogleWorkspaceClient(users, licences, usage)
     }
 
-    private fun user(id: String, suspended: Boolean = false, archived: Boolean = false) =
-        GoogleUser(id, "$id@fixture.example", suspended, archived, "/", Instant.parse("2020-01-01T00:00:00Z"), null)
+    private val mixed = listOf(user("u-active"), user("u-suspended", suspended = true), user("u-archived", archived = true))
 
-    /** [domain], with the storage report answered by [report] and every request for it counted. */
-    private class Storage(
-        val domain: GoogleWorkspaceClient,
-        val report: (LocalDate) -> UsageReport,
-    ) : GoogleWorkspaceClient by domain {
-        val requested = mutableListOf<Pair<LocalDate, List<String>>>()
+    /** [domain], with each one-user report answered by [answer], every request counted, and the all-users report watched. */
+    private class Storage(val domain: GoogleWorkspaceClient, val answer: (LocalDate, String) -> UsageReport) : GoogleWorkspaceClient by domain {
+        val asked = mutableListOf<Pair<LocalDate, String>>()
+        val parameters = mutableSetOf<List<String>>()
+        val allUsersAskedForStorage = mutableListOf<LocalDate>()
+
+        override fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String): UsageReport {
+            asked += date to userId
+            this.parameters += parameters
+            return answer(date, userId)
+        }
 
         override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
-            if ("accounts:used_quota_in_mb" !in parameters) return domain.getUserUsageReport(date, parameters)
-            requested += date to parameters
-            return report(date)
+            if ("accounts:used_quota_in_mb" in parameters) allUsersAskedForStorage += date
+            return domain.getUserUsageReport(date, parameters)
         }
     }
 
-    private fun quota(vararg rows: Pair<String, String?>, on: LocalDate = snapshot, incomplete: Boolean = false) =
-        UsageReport(on, rows.map { (id, mb) -> UsageReportRow(id, mapOf("accounts:used_quota_in_mb" to mb)) }, incomplete)
+    private fun figure(date: LocalDate, id: String, mb: String?, incomplete: Boolean = false) =
+        UsageReport(date, listOf(UsageReportRow(id, mapOf(quotaParam to mb))), incomplete)
 
     private fun scan(tag: String, client: GoogleWorkspaceClient): Pair<UUID, UUID> {
         seedPrices()
@@ -67,110 +73,213 @@ class LeaverStageTest : ApiTestBase() {
         return tenant.id to job.id
     }
 
-    private fun stored(tenantId: UUID, jobId: UUID, prefix: String): Long? =
-        storage.usedMbBySeat(tenantId, jobId)[seatIdByPrefix(tenantId, prefix)]
+    private fun seat(tenantId: UUID, prefix: String): UUID = seats.emails(tenantId).entries.single { it.value.startsWith(prefix) }.key
 
-    private fun seatIdByPrefix(tenantId: UUID, prefix: String): UUID =
-        seats.emails(tenantId).entries.single { it.value.startsWith(prefix) }.key
+    private fun known(tenantId: UUID, jobId: UUID): Map<String, Long> {
+        val emails = seats.emails(tenantId)
+        return storage.usedMbBySeat(tenantId, jobId).mapKeys { (id, _) -> emails.getValue(id).substringBefore('@') }
+    }
+
+    private fun suspended(vararg ids: String) = ids.map { user(it, suspended = true) }
 
     @Test
-    fun `a domain with no suspended or archived seat makes no call`() {
-        val client = Storage(domain(suspended = false, archived = false)) { quota("u-active" to "5") }
+    fun `a domain with no suspended seat makes no call, an archived seat being no reason to ask`() {
+        val client = Storage(domain(listOf(user("u-active"), user("u-archived", archived = true)))) { d, id -> figure(d, id, "5") }
         val (tenantId, jobId) = scan("none", client)
-        assertThat(client.requested).isEmpty()
+        assertThat(client.asked).isEmpty()
+        assertThat(client.allUsersAskedForStorage).isEmpty()
         assertThat(storage.usedMbBySeat(tenantId, jobId)).isEmpty()
     }
 
     @Test
-    fun `one separate request for the storage alone, on the snapshot date, stored only for suspended and archived seats`() {
-        val client = Storage(domain()) { quota("u-active" to "111", "u-suspended" to "2048", "u-archived" to "4096", on = it) }
+    fun `only the suspended seat is asked about, for its storage alone, on the snapshot date`() {
+        val client = Storage(domain(mixed)) { d, id -> figure(d, id, "2048") }
         val (tenantId, jobId) = scan("read", client)
 
-        assertThat(client.requested).containsExactly(snapshot to listOf("accounts:used_quota_in_mb"))
-        assertThat(stored(tenantId, jobId, "u-suspended@")).isEqualTo(2048L)
-        assertThat(stored(tenantId, jobId, "u-archived@")).isEqualTo(4096L)
-        assertThat(storage.usedMbBySeat(tenantId, jobId)).hasSize(2)
-        assertThat(storage.usedMbBySeat(tenantId, jobId)).doesNotContainKey(seatIdByPrefix(tenantId, "u-active@"))
-        assertThat(jdbc.sql("select count(*) from seat_leaver_storage where scan_job_id = ? and report_date = ?").params(jobId, snapshot).query(Int::class.java).single()).isEqualTo(2)
+        assertThat(client.asked).containsExactly(snapshot to "u-suspended")
+        assertThat(client.parameters).containsExactly(listOf(quotaParam))
+        assertThat(known(tenantId, jobId)).containsExactly(entry("u-suspended", 2048L))
+        assertThat(jdbc.sql("select count(*) from seat_leaver_storage where scan_job_id = ? and report_date = ?").params(jobId, snapshot).query(Int::class.java).single()).isEqualTo(1)
     }
 
     @Test
-    fun `only a suspended seat, or only an archived one, is reason enough to ask`() {
-        val onlySuspended = Storage(domain(archived = false)) { quota("u-suspended" to "1", on = it) }
-        scan("only-suspended", onlySuspended)
-        assertThat(onlySuspended.requested).hasSize(1)
-
-        val onlyArchived = Storage(domain(suspended = false)) { quota("u-archived" to "1", on = it) }
-        scan("only-archived", onlyArchived)
-        assertThat(onlyArchived.requested).hasSize(1)
+    fun `an account both suspended and archived is archived, and is not asked about`() {
+        val client = Storage(domain(listOf(user("u-active"), user("both", suspended = true, archived = true)))) { d, id -> figure(d, id, "1") }
+        scan("both", client)
+        assertThat(client.asked).isEmpty()
     }
 
     @Test
-    fun `the read is recorded as evidence`() {
-        val client = Storage(domain()) { quota("u-suspended" to "2048", on = it) }
+    fun `the all-users report is never asked for storage, and the evidence holds no figure for anyone not asked about`() {
+        val client = Storage(domain(mixed)) { d, id -> figure(d, id, "2048") }
         val (tenantId, jobId) = scan("evidence", client)
-        assertThat(evidence.all(tenantId, jobId).map { it.requestParams }).anyMatch { it.contains("accounts:used_quota_in_mb") && !it.contains("accounts:last_login_time") }
+
+        assertThat(client.allUsersAskedForStorage).isEmpty()
+        val withStorage = evidence.all(tenantId, jobId).filter { it.requestParams.contains(quotaParam) }
+        assertThat(withStorage).hasSize(1)
+        assertThat(withStorage.single().requestParams).contains("u-suspended")
+        assertThat(withStorage.single().responseBody).contains("u-suspended").contains("2048").doesNotContain("u-active").doesNotContain("u-archived")
+        assertThat(evidence.all(tenantId, jobId).filter { it.responseBody.contains(quotaParam) }).hasSize(1)
     }
 
     @Test
-    fun `a partial report is never read, the stage steps back to the last complete day`() {
+    fun `the first seat finds the landed date, and each other seat is read once, on that date`() {
         val complete = snapshot.minusDays(2)
-        val client = Storage(domain()) { date ->
-            when {
-                date.isAfter(complete) -> quota("u-suspended" to "999", "u-archived" to "999", on = date, incomplete = true)
-                else -> quota("u-suspended" to "2048", on = date)
-            }
+        val client = Storage(domain(suspended("s-a", "s-b", "s-c") + user("u-active"))) { d, id ->
+            if (d.isAfter(complete)) figure(d, id, "999", incomplete = true) else figure(d, id, "2048")
         }
         val (tenantId, jobId) = scan("partial", client)
 
-        assertThat(client.requested.map { it.first }).containsExactly(snapshot, snapshot.minusDays(1), complete)
-        assertThat(stored(tenantId, jobId, "u-suspended@")).isEqualTo(2048L)
-        assertThat(stored(tenantId, jobId, "u-archived@")).isNull()
-        assertThat(jdbc.sql("select report_date from seat_leaver_storage where scan_job_id = ?").param(jobId).query(LocalDate::class.java).single()).isEqualTo(complete)
+        assertThat(client.asked).containsExactly(
+            snapshot to "s-a", snapshot.minusDays(1) to "s-a", complete to "s-a", complete to "s-b", complete to "s-c",
+        )
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-a", 2048L), entry("s-b", 2048L), entry("s-c", 2048L))
+        assertThat(jdbc.sql("select distinct report_date from seat_leaver_storage where scan_job_id = ?").param(jobId).query(LocalDate::class.java).single()).isEqualTo(complete)
     }
 
     @Test
-    fun `an empty report steps back too, and five days back is the last try, nothing is stored and the scan is unmoved`() {
-        val client = Storage(domain()) { date -> if (date == snapshot.minusDays(6)) quota("u-suspended" to "1", on = date) else UsageReport(date, emptyList()) }
+    fun `a partial or empty answer for a later seat on the landed date is unknown, and is not stepped back for`() {
+        val client = Storage(domain(suspended("s-a", "s-b", "s-c"))) { d, id ->
+            when (id) {
+                "s-a" -> figure(d, id, "1")
+                "s-b" -> figure(d, id, "999", incomplete = true)
+                else -> UsageReport(d, emptyList())
+            }
+        }
+        val (tenantId, jobId) = scan("later-partial", client)
+
+        assertThat(client.asked).containsExactly(snapshot to "s-a", snapshot to "s-b", snapshot to "s-c")
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-a", 1L))
+    }
+
+    @Test
+    fun `five days back is the last try for a seat, and nothing lands means nothing stored`() {
+        val client = Storage(domain(suspended("s-a"))) { d, id -> if (d == snapshot.minusDays(6)) figure(d, id, "1") else UsageReport(d, emptyList()) }
         val (tenantId, jobId) = scan("no-report", client)
 
-        assertThat(client.requested.map { it.first }).containsExactlyElementsOf((0L..5L).map { snapshot.minusDays(it) })
+        assertThat(client.asked.map { it.first }).containsExactlyElementsOf((0L..5L).map { snapshot.minusDays(it) })
         assertThat(storage.usedMbBySeat(tenantId, jobId)).isEmpty()
     }
 
     @Test
-    fun `a seat missing from the report, null, non-numeric or negative is unknown, and zero is a known zero`() {
-        val users = listOf(user("u-active")) + listOf("gone", "null", "word", "decimal", "negative", "zero", "good").map { user("s-$it", suspended = true) }
-        val licences = users.map { LicenceAssignment(it.primaryEmail, "Google-Apps", FixtureDomain.SKU_STANDARD, FixtureDomain.SKU_STANDARD) }
-        val usage = FixtureDomain.sampleDates.associateWith { users.map { u -> UsageReportRow(u.id, mapOf("accounts:last_login_time" to null)) } }
-        val client = Storage(FakeGoogleWorkspaceClient(users, licences, usage)) { date ->
-            quota("s-null" to null, "s-word" to "lots", "s-decimal" to "1.5", "s-negative" to "-1", "s-zero" to "0", "s-good" to " 7 ", "u-active" to "3", on = date)
+    fun `a first seat Google has no row for hands over to the next, and the search stops after three`() {
+        val handsOver = Storage(domain(suspended("s-a", "s-b"))) { d, id -> if (id == "s-a") UsageReport(d, emptyList()) else figure(d, id, "7") }
+        val (tenantId, jobId) = scan("handover", handsOver)
+        assertThat(handsOver.asked.count { it.second == "s-a" }).isEqualTo(6)
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-b", 7L))
+
+        val nothing = Storage(domain(suspended("s-a", "s-b", "s-c", "s-d"))) { d, _ -> UsageReport(d, emptyList()) }
+        scan("handover-none", nothing)
+        assertThat(nothing.asked).hasSize(18)
+        assertThat(nothing.asked.map { it.second }).doesNotContain("s-d")
+    }
+
+    @Test
+    fun `no row, null, a word, a decimal, a negative or another user's row is unknown, and zero is a known zero`() {
+        val ids = listOf("a-good", "b-gone", "c-null", "d-word", "e-decimal", "f-negative", "g-zero", "h-spaces", "i-someone-else")
+        val answers = mapOf("a-good" to "7", "c-null" to null, "d-word" to "lots", "e-decimal" to "1.5", "f-negative" to "-1", "g-zero" to "0", "h-spaces" to " 9 ")
+        val client = Storage(domain(ids.map { user(it, suspended = true) } + user("u-active"))) { d, id ->
+            when (id) {
+                "b-gone" -> UsageReport(d, emptyList())
+                "i-someone-else" -> figure(d, "u-active", "3")
+                else -> figure(d, id, answers[id])
+            }
         }
         val (tenantId, jobId) = scan("values", client)
 
-        val known = storage.usedMbBySeat(tenantId, jobId)
-        assertThat(known).containsOnlyKeys(seatIdByPrefix(tenantId, "s-zero@"), seatIdByPrefix(tenantId, "s-good@"))
-        assertThat(known[seatIdByPrefix(tenantId, "s-zero@")]).isZero()
-        assertThat(known[seatIdByPrefix(tenantId, "s-good@")]).isEqualTo(7L)
+        assertThat(known(tenantId, jobId)).containsOnly(entry("a-good", 7L), entry("g-zero", 0L), entry("h-spaces", 9L))
     }
 
     @Test
-    fun `the stage throwing fails nothing, the scan finishes as it would have, with no storage rows`() {
-        val without = scan("baseline", domain())
-        val client = Storage(domain()) { throw IllegalStateException("simulated bug in the storage read") }
-        val (tenantId, jobId) = scan("throws", client)
+    fun `one seat's failed call loses nobody else's figure`() {
+        val client = Storage(domain(suspended("s-a", "s-b", "s-c"))) { d, id ->
+            if (id == "s-b") throw GooglePermissionDeniedException("simulated refusal") else figure(d, id, "5")
+        }
+        val (tenantId, jobId) = scan("one-fails", client)
 
-        assertThat(client.requested).hasSize(1)
-        assertThat(storage.usedMbBySeat(tenantId, jobId)).isEmpty()
-        assertThat(jobs.find(tenantId, jobId)!!.status).isEqualTo(jobs.find(without.first, without.second)!!.status)
-        assertThat(results.verdicts(tenantId, jobId)).hasSameSizeAs(results.verdicts(without.first, without.second))
+        assertThat(client.asked.map { it.second }).containsExactly("s-a", "s-b", "s-c")
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-a", 5L), entry("s-c", 5L))
     }
 
     @Test
-    fun `a job reaped during the read stops as any other stage does`() {
+    fun `a first seat whose call fails hands over to the next`() {
+        val client = Storage(domain(suspended("s-a", "s-b", "s-c"))) { d, id ->
+            if (id == "s-a") throw IllegalStateException("simulated failure") else figure(d, id, "5")
+        }
+        val (tenantId, jobId) = scan("first-fails", client)
+
+        assertThat(client.asked.count { it.second == "s-a" }).describedAs("not asked again").isEqualTo(1)
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-b", 5L), entry("s-c", 5L))
+    }
+
+    @Test
+    fun `three failures in a row stop the reads, and what was read is kept`() {
+        val client = Storage(domain(suspended("s-a", "s-b", "s-c", "s-d", "s-e", "s-f"))) { d, id ->
+            if (id == "s-a") figure(d, id, "5") else throw IllegalStateException("simulated outage")
+        }
+        val (tenantId, jobId) = scan("outage", client)
+
+        assertThat(client.asked.map { it.second }).containsExactly("s-a", "s-b", "s-c", "s-d")
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-a", 5L))
+    }
+
+    @Test
+    fun `a failure that is not in a row does not count toward stopping`() {
+        val client = Storage(domain(suspended("s-a", "s-b", "s-c", "s-d", "s-e", "s-f"))) { d, id ->
+            if (id in setOf("s-b", "s-c", "s-e", "s-f")) throw IllegalStateException("simulated failure") else figure(d, id, "5")
+        }
+        val (tenantId, jobId) = scan("gaps", client)
+
+        assertThat(client.asked).hasSize(6)
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-a", 5L), entry("s-d", 5L))
+    }
+
+    @Test
+    fun `a refused credential stops the reads at once, keeps what was read, and fails nothing`() {
+        val client = Storage(domain(suspended("s-a", "s-b", "s-c"))) { d, id ->
+            if (id == "s-b") throw GoogleCredentialRejectedException("simulated") else figure(d, id, "5")
+        }
+        val (tenantId, jobId) = scan("credential", client)
+
+        assertThat(client.asked.map { it.second }).containsExactly("s-a", "s-b")
+        assertThat(known(tenantId, jobId)).containsOnly(entry("s-a", 5L))
+    }
+
+    @Test
+    fun `a job reaped mid-stage stops the stage and saves nothing, unlike any other failure`() {
         val tenant = tenants.create("C-leaver-reaped", "leaver-reaped.test")
         val job = jobs.create(tenant.id, 90)
-        jobs.markFailed(tenant.id, job.id, "SCAN_REAPED", "by the test")
-        assertThatThrownBy { storage.save(tenant.id, job.id, snapshot, emptyMap()) }.isInstanceOf(JobNoLongerInFlightException::class.java)
+        val users = suspended("s-a", "s-b", "s-c")
+        val client = Storage(domain(users)) { d, id ->
+            if (id == "s-b") throw JobNoLongerInFlightException(job.id) else figure(d, id, "5")
+        }
+
+        assertThatThrownBy { stage.run(tenant, job, client, snapshot, Roster(users, emptyList())) }.isInstanceOf(JobNoLongerInFlightException::class.java)
+
+        assertThat(client.asked.map { it.second }).describedAs("no call after it").containsExactly("s-a", "s-b")
+        assertThat(storage.usedMbBySeat(tenant.id, job.id)).isEmpty()
     }
+
+    @Test
+    fun `a reaped job stops even the search for a landed date`() {
+        val tenant = tenants.create("C-leaver-reaped-probe", "leaver-reaped-probe.test")
+        val job = jobs.create(tenant.id, 90)
+        val users = suspended("s-a", "s-b")
+        val client = Storage(domain(users)) { _, _ -> throw JobNoLongerInFlightException(job.id) }
+
+        assertThatThrownBy { stage.run(tenant, job, client, snapshot, Roster(users, emptyList())) }.isInstanceOf(JobNoLongerInFlightException::class.java)
+        assertThat(client.asked).hasSize(1)
+    }
+
+    @Test
+    fun `at most 200 seats are read, in a stable order whatever order Google lists them in, and the rest are unknown`() {
+        val ids = (0 until 205).map { "s-%03d".format(it) }
+        val client = Storage(domain(ids.shuffled(Random(7)).map { user(it, suspended = true) } + user("u-active"))) { d, id -> figure(d, id, "1") }
+        val (tenantId, jobId) = scan("cap", client)
+
+        assertThat(client.asked.map { it.second }).containsExactlyElementsOf(ids.take(200))
+        assertThat(known(tenantId, jobId).keys).containsExactlyInAnyOrderElementsOf(ids.take(200))
+    }
+
+    private fun entry(k: String, v: Long) = java.util.Map.entry(k, v)
 }

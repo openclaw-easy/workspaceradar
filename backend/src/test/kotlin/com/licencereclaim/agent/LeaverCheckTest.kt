@@ -49,17 +49,15 @@ class LeaverCheckTest : AgentTestBase() {
 
     /**
      * [users] in a domain where nobody has signed in; all licensed on the one SKU unless named in [unlicensed].
-     * [usedMb]: the storage report for the suspended and archived, null for a report Google has no data for.
+     * [usedMb]: what Google answers about each user, null for a Google that has no data on any date.
      */
     private fun domain(users: List<GoogleUser>, usedMb: Map<String, Long>?, poolUsedMb: Long? = null, unlicensed: Set<String> = emptySet()): GoogleWorkspaceClient {
         val licences = users.filter { it.id !in unlicensed }.map { LicenceAssignment(it.primaryEmail, "Google-Apps", FixtureDomain.SKU_STANDARD, FixtureDomain.SKU_STANDARD) }
         val usage = FixtureDomain.sampleDates.associateWith { users.map { u -> UsageReportRow(u.id, mapOf("accounts:last_login_time" to null)) } }
         val fake = FakeGoogleWorkspaceClient(users, licences, usage)
         return object : GoogleWorkspaceClient by fake {
-            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
-                if ("accounts:used_quota_in_mb" !in parameters) return fake.getUserUsageReport(date, parameters)
-                return UsageReport(date, usedMb.orEmpty().map { (id, mb) -> UsageReportRow(id, mapOf("accounts:used_quota_in_mb" to mb.toString())) })
-            }
+            override fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String): UsageReport =
+                UsageReport(date, usedMb?.get(userId)?.let { listOf(UsageReportRow(userId, mapOf("accounts:used_quota_in_mb" to it.toString()))) }.orEmpty())
 
             override fun getCustomerStorage(date: LocalDate) =
                 CustomerStorage(poolUsedMb != null, date.takeIf { poolUsedMb != null }, poolUsedMb, null, if (poolUsedMb == null) "NO_REPORT_DATA" else null)
@@ -111,7 +109,7 @@ class LeaverCheckTest : AgentTestBase() {
     }
 
     @Test
-    fun `a dormant enabled seat's release never mentions it, though the report lists it`() {
+    fun `a dormant enabled seat's release never mentions it, and no figure is kept for it`() {
         val id = connected("enabled", flexible = true)
         scan(id, domain(three, mapOf("leaver" to 2048, "idle-1" to 4096)))
         assertThat(storage.usedMbBySeat(id, jobs.latestFinished(id)!!.id)).containsOnlyKeys(seat(id, "leaver@"))
@@ -119,7 +117,7 @@ class LeaverCheckTest : AgentTestBase() {
     }
 
     @Test
-    fun `an unlicensed suspended seat and an archived seat are stored, and raise nothing, on any scan`() {
+    fun `an unlicensed suspended seat is stored and raises nothing, and an archived seat is neither stored nor raised, on any scan`() {
         val id = connected("no-finding")
         val users = three + user("unlicensed", suspended = true) + user("archived", archived = true)
         val client = domain(users, mapOf("unlicensed" to 2048, "archived" to 4096, "leaver" to 1024), unlicensed = setOf("unlicensed"))
@@ -128,7 +126,7 @@ class LeaverCheckTest : AgentTestBase() {
 
         val unlicensed = seat(id, "unlicensed@")
         val archived = seat(id, "archived@")
-        assertThat(storage.usedMbBySeat(id, jobs.latestFinished(id)!!.id)).containsKeys(unlicensed, archived)
+        assertThat(storage.usedMbBySeat(id, jobs.latestFinished(id)!!.id)).containsKey(unlicensed).doesNotContainKey(archived)
         assertThat(findings.open(id).filter { it.subjectId == unlicensed || it.subjectId == archived }).isEmpty()
         assertThat(proposals.open(id, Instant.now(), LocalDate.now().plusDays(1)).filter { it.subjectId == unlicensed || it.subjectId == archived }).isEmpty()
     }

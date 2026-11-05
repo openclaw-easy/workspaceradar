@@ -59,6 +59,17 @@ class RecordingGoogleWorkspaceClient(
                 )
             }
 
+    /** Only that user's row is recorded or returned, whatever the delegate answered: the evidence holds nobody else's figure. */
+    override fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String): UsageReport =
+        delegate.getSingleUserUsageReport(date, parameters, userId)
+            .let { it.copy(rows = it.rows.filter { row -> row.userId == userId }) }
+            .also {
+                record(
+                    "reports", "userUsageReport.get one user",
+                    mapOf("date" to date.toString(), "parameters" to parameters, "userId" to userId), it,
+                )
+            }
+
     override fun listAiAddOnAssignments(): AiAddOnListing =
         delegate.listAiAddOnAssignments()
             .also { record("licensing", "aiAddOns.listForProduct", emptyMap<String, Any>(), it) }

@@ -16,6 +16,14 @@ interface GoogleWorkspaceClient {
     fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport
 
     /**
+     * One user's usage report for [date], in one request, never the whole domain: for a figure that is needed for a few
+     * users and is nobody else's business, so that neither we nor the evidence ever hold it for the rest. Only that user's
+     * row comes back. No default on purpose: every client has to answer this itself, and none can fall back to the
+     * all-users report. Rows empty or [UsageReport.incomplete] mean what they mean for [getUserUsageReport].
+     */
+    fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String): UsageReport
+
+    /**
      * How much usage data Google has for [date], from a single one-row page (audit B10). The
      * same classification as [UsageReport.availability]. [parameters] are the ones the scan will
      * then ask for (2026-10-10 audit): Accounts data lands before Gmail/Drive's, so probing one

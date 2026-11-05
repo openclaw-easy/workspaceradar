@@ -78,4 +78,30 @@ class RecordingGoogleWorkspaceClientTest(
         assertThat(removed).isEqualTo(1)
         assertThat(evidence.all(tenant.id, job.id)).hasSize(1)
     }
+
+    @Test
+    fun `a one-user report is recorded under that user, holding that user's row and nobody else's`() {
+        val tenant = tenants.create("C-rec-one", "rec-one.test")
+        val job = jobs.create(tenant.id, 90)
+        val date = LocalDate.of(2026, 9, 16)
+        val quota = listOf("accounts:used_quota_in_mb")
+        // A client that answers wrongly: the record and the caller still get only the one asked about.
+        val talkative = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String) = UsageReport(
+                date, listOf(UsageReportRow("one", mapOf("accounts:used_quota_in_mb" to "2048")), UsageReportRow("other", mapOf("accounts:used_quota_in_mb" to "7777"))),
+            )
+
+            override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport = error("the all-users report must not be asked")
+        }
+        var beats = 0
+        val recording = RecordingGoogleWorkspaceClient(talkative, evidence, tenant.id, job.id, objectMapper) { beats++ }
+
+        val report = recording.getSingleUserUsageReport(date, quota, "one")
+
+        assertThat(report.rows.map { it.userId }).containsExactly("one")
+        val row = evidence.all(tenant.id, job.id).single()
+        assertThat(row.requestParams).contains("\"userId\"").contains("one").contains("accounts:used_quota_in_mb")
+        assertThat(row.responseBody).contains("2048").doesNotContain("7777").doesNotContain("other")
+        assertThat(beats).describedAs("the heartbeat runs, so a reaped job stops here").isEqualTo(1)
+    }
 }

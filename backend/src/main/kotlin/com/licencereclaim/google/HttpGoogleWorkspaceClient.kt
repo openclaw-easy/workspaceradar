@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import org.springframework.web.util.UriUtils
 import java.net.URI
 import java.net.URLEncoder
 import java.time.Instant
@@ -141,6 +142,36 @@ class HttpGoogleWorkspaceClient(
                 }
             }
         }
+    }
+
+    /**
+     * `GET /usage/users/{userKey}/dates/{date}`, one request and no paging, with the 404 and partial-data handling of the
+     * report above. Google's reference lists `parameters` for this method but does not spell out its use with a single
+     * user, so an answer naming anyone else is treated as no answer about them: their row is dropped here, and the
+     * literal body does not reach the evidence ([keptOnlyIfAbout]).
+     */
+    override fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String): UsageReport {
+        // "all" is Google's word for the whole domain, which is the one thing this method must never ask for.
+        require(userId.isNotBlank() && !userId.equals(ALL_USERS, ignoreCase = true)) { "a one-user report names one user" }
+        val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val paramsCsv = parameters.joinToString(",")
+        val url = "$adminBaseUrl/admin/reports/v1/usage/users/${UriUtils.encodePathSegment(userId, Charsets.UTF_8)}/dates/$dateStr?parameters=$paramsCsv"
+        val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "userId" to userId)
+        return when (val page = fetchReportPage(requestParams, url, isFirstPage = true) { keptOnlyIfAbout(userId, it) }) {
+            is ReportPage.NotFound -> UsageReport(date, emptyList())
+            is ReportPage.Data -> {
+                val rows = parsePage("reports.userUsageReport.get", page.body, "usageReports", ::parseUsageRow).items
+                UsageReport(date, rows.filter { it.userId == userId }, incomplete = hasAvailabilityWarning(page.body))
+            }
+        }
+    }
+
+    /** [body] as it came when every row in it is [userId]'s; otherwise a note, since it may hold what nobody asked to keep. */
+    private fun keptOnlyIfAbout(userId: String, body: String): String {
+        val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return NOT_ONLY_THIS_USER
+        val rows = root["usageReports"] ?: return body
+        if (!rows.isArray) return NOT_ONLY_THIS_USER
+        return if (rows.all { it["entity"]?.get("profileId").textOrNull() == userId }) body else NOT_ONLY_THIS_USER
     }
 
     /**
@@ -415,10 +446,10 @@ class HttpGoogleWorkspaceClient(
         data object NotFound : ReportPage
     }
 
-    private fun fetchReportPage(requestParams: Map<String, Any?>, url: String, isFirstPage: Boolean): ReportPage =
+    private fun fetchReportPage(requestParams: Map<String, Any?>, url: String, isFirstPage: Boolean, forRecord: (String) -> String = { it }): ReportPage =
         GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
             val raw = performGet(url)
-            recordRaw("reports", "userUsageReport.get", requestParams, raw)
+            recordRaw("reports", "userUsageReport.get", requestParams, if (raw.status in 200..299) raw.copy(body = forRecord(raw.body)) else raw)
             when {
                 raw.status in 200..299 -> ReportPage.Data(raw.body)
                 // Google returns 404 for a date whose usage data has not landed yet -- that is
@@ -700,6 +731,8 @@ class HttpGoogleWorkspaceClient(
         private const val STORAGE_PARAMETERS = "accounts:used_quota_in_mb,accounts:total_quota_in_mb"
         private const val FORWARDING_EVENT = "email_forwarding_out_of_domain"
         private const val FORWARDING_PARAMETER = "email_forwarding_destination_address"
+        private const val ALL_USERS = "all"
+        private const val NOT_ONLY_THIS_USER = """{"omitted":"this answer could not be shown to name only the user asked about, so it was not kept"}"""
         private const val FORWARDING_FIELDS = "nextPageToken,items(id/time,actor/email,events(name,parameters(name,value)))"
         private const val LICENCE_FIELDS = "nextPageToken,items(userId,productId,skuId,skuName)"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")

@@ -53,6 +53,122 @@ class HttpGoogleWorkspaceClientTest {
         )
     }
 
+    // ---- One user's report ----
+
+    private val quota = listOf("accounts:used_quota_in_mb")
+    private val onDate = LocalDate.of(2026, 9, 16)
+
+    private fun quotaRow(profileId: String, mb: String = "2048") =
+        """{"date":"2026-09-16","entity":{"type":"USER_ACCOUNT","profileId":"$profileId"},"parameters":[{"name":"accounts:used_quota_in_mb","intValue":"$mb"}]}"""
+
+    private fun recordingBodies(): Pair<MutableList<String>, RawResponseRecorder> {
+        val bodies = mutableListOf<String>()
+        return bodies to RawResponseRecorder { _, _, _, body, _ -> bodies += body }
+    }
+
+    @Test
+    fun `one user's report asks for that user alone, in one request, with only the parameters given`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"nextPageToken":"more","usageReports":[${quotaRow("1001")}]}"""))
+
+        val report = client().getSingleUserUsageReport(onDate, quota, "1001")
+
+        assertThat(report.hasData).isTrue()
+        assertThat(report.rows.single().parameters).containsEntry("accounts:used_quota_in_mb", "2048")
+        assertThat(server.requestCount).describedAs("never follows nextPageToken").isEqualTo(1)
+        assertThat(server.takeRequest().path).isEqualTo("/admin/reports/v1/usage/users/1001/dates/2026-09-16?parameters=accounts:used_quota_in_mb")
+    }
+
+    @Test
+    fun `the user id is encoded as one path segment`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[]}"""))
+
+        client().getSingleUserUsageReport(onDate, quota, "a/b c?d")
+
+        assertThat(server.takeRequest().path).startsWith("/admin/reports/v1/usage/users/a%2Fb%20c%3Fd/dates/2026-09-16?")
+    }
+
+    @Test
+    fun `an id that would ask for everyone, or for nobody in particular, is refused before any request`() {
+        for (id in listOf("all", "ALL", "", "  ")) {
+            assertThatThrownBy { client().getSingleUserUsageReport(onDate, quota, id) }.describedAs(id).isInstanceOf(IllegalArgumentException::class.java)
+        }
+        assertThat(server.requestCount).isZero()
+    }
+
+    @Test
+    fun `a date that has not landed is an empty report, by 404 or by Google's not-yet-available 400`() {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":{"code":404}}"""))
+        assertThat(client().getSingleUserUsageReport(onDate, quota, "1001").availability).isEqualTo(UsageAvailability.NONE)
+
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":400,"message":"Data for dates later than 2026-09-14 is not yet available. Please check back later"}}"""))
+        assertThat(client().getSingleUserUsageReport(onDate, quota, "1001").availability).isEqualTo(UsageAvailability.NONE)
+    }
+
+    @Test
+    fun `a partial-data warning is kept, so the caller does not read the row`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"warnings":[{"code":"PARTIAL_DATA_AVAILABLE"}],"usageReports":[${quotaRow("1001")}]}"""))
+
+        val report = client().getSingleUserUsageReport(onDate, quota, "1001")
+
+        assertThat(report.availability).isEqualTo(UsageAvailability.PARTIAL)
+        assertThat(report.hasData).isFalse()
+    }
+
+    @Test
+    fun `any other refusal of the request throws, for the caller to treat as unknown`() {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":400,"message":"Invalid value for parameters"}}"""))
+
+        assertThatThrownBy { client().getSingleUserUsageReport(onDate, quota, "1001") }.isInstanceOf(PermanentGoogleException::class.java)
+    }
+
+    @Test
+    fun `the evidence keeps Google's literal answer when it names only that user`() {
+        val (bodies, recorder) = recordingBodies()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[${quotaRow("1001")}]}"""))
+
+        client(rawRecorder = recorder).getSingleUserUsageReport(onDate, quota, "1001")
+
+        assertThat(bodies.single()).contains("1001").contains("2048")
+    }
+
+    @Test
+    fun `an answer naming anyone else returns only that user's row, and none of it reaches the evidence`() {
+        val (bodies, recorder) = recordingBodies()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[${quotaRow("1001")},${quotaRow("9009", "7777")}]}"""))
+
+        val report = client(rawRecorder = recorder).getSingleUserUsageReport(onDate, quota, "1001")
+
+        assertThat(report.rows.map { it.userId }).containsExactly("1001")
+        assertThat(bodies.single()).doesNotContain("9009").doesNotContain("7777").doesNotContain("2048")
+    }
+
+    @Test
+    fun `an answer about someone else alone is an empty report`() {
+        val (bodies, recorder) = recordingBodies()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[${quotaRow("9009", "7777")}]}"""))
+
+        assertThat(client(rawRecorder = recorder).getSingleUserUsageReport(onDate, quota, "1001").rows).isEmpty()
+        assertThat(bodies.single()).doesNotContain("9009").doesNotContain("7777")
+    }
+
+    @Test
+    fun `an answer whose rows cannot be checked is not kept, and reads as no figure`() {
+        val (bodies, recorder) = recordingBodies()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":{"a":"9009"}}"""))
+
+        assertThat(client(rawRecorder = recorder).getSingleUserUsageReport(onDate, quota, "1001").hasData).isFalse()
+        assertThat(bodies.single()).doesNotContain("9009")
+    }
+
+    @Test
+    fun `an answer that is not JSON is not kept, and throws rather than reading as empty`() {
+        val (bodies, recorder) = recordingBodies()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("not json 9009"))
+
+        assertThatThrownBy { client(rawRecorder = recorder).getSingleUserUsageReport(onDate, quota, "1001") }.isInstanceOf(PermanentGoogleException::class.java)
+        assertThat(bodies.single()).doesNotContain("9009")
+    }
+
     // ---- B10: the snapshot probe ----
 
     private val oneRow = """{"kind":"admin#reports#usageReports","nextPageToken":"more",

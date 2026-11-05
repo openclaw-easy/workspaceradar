@@ -63,6 +63,18 @@ class FakeGoogleWorkspaceClient(
         return UsageReport(date, rows, incomplete = date in partialDates)
     }
 
+    /** Each one-user report asked for: the date, the parameters and the user. */
+    val singleUserReports: MutableList<Triple<LocalDate, List<String>, String>> = mutableListOf()
+
+    override fun getSingleUserUsageReport(date: LocalDate, parameters: List<String>, userId: String): UsageReport {
+        singleUserReports += Triple(date, parameters, userId)
+        if (date !in availableDates) return UsageReport(date, emptyList())
+        val rows = usageByDate[date].orEmpty().filter { it.userId == userId }.map { row ->
+            UsageReportRow(row.userId, row.parameters.filterKeys { it in parameters })
+        }
+        return UsageReport(date, rows, incomplete = date in partialDates)
+    }
+
     override fun listAiAddOnAssignments(): AiAddOnListing = aiAddOns
 
     override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {

@@ -96,11 +96,11 @@ object TextChecks {
      * ...") or a count ("unused by renewal") promises nothing and passes.
      */
     fun promisesRenewalSaving(s: String) = s.split(SENTENCE_END).any { sentence ->
-        val tiedToMoney = AT_RENEWAL.containsMatchIn(sentence) || (
+        val promised = AT_RENEWAL.containsMatchIn(sentence) || (
             RENEWAL.containsMatchIn(sentence) &&
                 (MONEY_WORD.containsMatchIn(sentence) || MONEY_FIGURE.containsMatchIn(sentence) || CURRENCY.containsMatchIn(sentence))
             )
-        tiedToMoney && !RENEWAL_CONDITION.containsMatchIn(sentence)
+        promised && !RENEWAL_CONDITION.containsMatchIn(sentence)
     }
 
     fun saysPerYear(s: String) = PER_YEAR.containsMatchIn(s)

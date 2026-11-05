@@ -137,11 +137,12 @@ object ProposalRules {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(f, c.today), CONSOLE_USERS, FindingKind.USER_GONE)
             if (fresh(cand)) out += cand
         }
-        for (f in open.filter { it.kind == FindingKind.SOLE_SUPER_ADMIN }) {
+        // Once per finding, on the scan that found it: a review marked done or expired is not raised again while the same finding stays open.
+        for (f in open.filter { it.kind == FindingKind.SOLE_SUPER_ADMIN && it.firstScanJobId == c.thisScanJobId }) {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.soleSuperAdmin(), CONSOLE_ROLES, FindingKind.SOLE_SUPER_ADMIN)
             if (fresh(cand)) out += cand
         }
-        for (f in open.filter { it.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN }) {
+        for (f in open.filter { it.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN && it.firstScanJobId == c.thisScanJobId }) {
             val days = f.details["daysSinceSignIn"]?.toString() ?: continue
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.superAdminNotSigningIn(days), CONSOLE_ROLES, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
             if (fresh(cand)) out += cand

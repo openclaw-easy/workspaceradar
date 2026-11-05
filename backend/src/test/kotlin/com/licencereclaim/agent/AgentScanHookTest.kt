@@ -209,6 +209,30 @@ class AgentScanHookTest : AgentTestBase() {
     }
 
     @Test
+    fun `a review marked done stays done while its finding stays open, and a new finding after a resolved one raises it again`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-super-once", "hook-super-once.test").id
+        val quiet = java.time.Duration.ofDays(120).plusHours(1)
+        scan(tenantId, withSupers("bs-active-0", lastSeen = quiet))
+        for (about in listOf(FindingKind.SOLE_SUPER_ADMIN, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)) {
+            assertThat(proposals.markDone(tenantId, reviews(tenantId, about).single().id, java.time.Instant.now())).isTrue()
+        }
+
+        scan(tenantId, withSupers("bs-active-0", lastSeen = quiet))
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN)).hasSize(1)
+        assertThat(open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).hasSize(1)
+        assertThat(reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN)).describedAs("the same finding, done").isEmpty()
+        assertThat(reviews(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).describedAs("the same finding, done").isEmpty()
+
+        // Fixed, then the same again: a new finding, which may ask again.
+        scan(tenantId, withSupers("bs-active-0", "bs-active-1", lastSeen = java.time.Duration.ofDays(1)))
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN)).isEmpty()
+        scan(tenantId, withSupers("bs-active-0", lastSeen = quiet))
+        assertThat(reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN)).hasSize(1)
+        assertThat(reviews(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).hasSize(1)
+    }
+
+    @Test
     fun `the sign-in is stored only for a super admin, and a domain whose flags are unknown gets no claim`() {
         seedPrices()
         val tenantId = tenants.create("C-hook-super-store", "hook-super-store.test").id

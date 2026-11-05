@@ -250,8 +250,8 @@ class ProposalRulesTest {
 
     // ---- Super admin continuity ----
 
-    private val sole get() = finding(FindingKind.SOLE_SUPER_ADMIN, seatId = null, minor = null, details = emptyMap())
-    private val notSigningIn get() = finding(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, minor = null, details = mapOf("daysSinceSignIn" to 120))
+    private val sole get() = finding(FindingKind.SOLE_SUPER_ADMIN, seatId = null, minor = null, details = emptyMap()).copy(firstScanJobId = thisScan)
+    private val notSigningIn get() = finding(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, minor = null, details = mapOf("daysSinceSignIn" to 120)).copy(firstScanJobId = thisScan)
 
     @Test
     fun `one super admin raises a review of the domain's roles, naming nobody`() {
@@ -281,8 +281,15 @@ class ProposalRulesTest {
     }
 
     @Test
+    fun `a finding raises its review once, on the scan that found it, so a kept finding does not raise it again after Done or expiry`() {
+        val earlier = UUID.randomUUID()
+        assertThat(ProposalRules.propose(ctx(listOf(sole.copy(firstScanJobId = earlier))))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(notSigningIn.copy(firstScanJobId = earlier))))).isEmpty()
+    }
+
+    @Test
     fun `no review without the days to state, nor one the admin set aside`() {
-        assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, minor = null, details = emptyMap()))))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(notSigningIn.copy(details = emptyMap()))))).isEmpty()
         assertThat(ProposalRules.propose(ctx(listOf(sole.copy(adminState = AdminState.IGNORED))))).isEmpty()
         val soleKey = ProposalKey.of(ProposalKind.REVIEW, null, null, FindingKind.SOLE_SUPER_ADMIN)
         assertThat(ProposalRules.propose(ctx(listOf(sole), declined = setOf(soleKey)))).isEmpty()

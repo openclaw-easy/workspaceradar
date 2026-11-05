@@ -1,0 +1,486 @@
+package e2e
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.URLDecoder
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Stands in for Google on localhost, and only for Google: the real `HttpGoogleWorkspaceClient`, `HttpGoogleWorkspaceWriter` and
+ * `GoogleOAuthService` build their real URLs, and [GoogleHostRouter] brings those requests here. Every route, parameter and body
+ * is checked against what the app is documented to send, and the answers carry Google's documented shapes (`fields` applied).
+ *
+ * **Anything it does not recognise is refused:** a 400 in Google's error shape, a line on stderr, and `unrecognised` in
+ * `GET /__stub/log`. Optional reads degrade quietly in the product (unknown stays unknown), so a wrong URL there would
+ * otherwise look like a scan with less data: check that list. Suspending has no route on purpose: it is off.
+ */
+class GoogleStub(private val port: Int, private val clock: Clock, private val clientId: String, private val clientSecret: String) {
+    private val json = ObjectMapper()
+    private val log = CopyOnWriteArrayList<Map<String, Any?>>()
+    private val sequence = AtomicLong()
+    private val issuedTokens: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    @Volatile private var state = StubDomain.State()
+    private lateinit var server: HttpServer
+
+    fun start() {
+        server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0)
+        server.executor = Executors.newFixedThreadPool(8) { r -> Thread(r, "google-stub").apply { isDaemon = true } }
+        server.createContext("/") { exchange -> exchange.use(::handle) }
+        server.start()
+    }
+
+    fun stop() = server.stop(0)
+
+    private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC)
+
+    // ---- the plumbing ----------------------------------------------------------------------------------------------
+
+    private class Refused(val status: Int, val body: Map<String, Any?>, val unrecognised: Boolean = false) : RuntimeException()
+
+    private data class Reply(val status: Int, val body: JsonNode?)
+
+    private class Req(val method: String, val googleHost: String?, val rawPath: String, val rawQuery: String?, val query: Map<String, String>, val auth: String?, val contentType: String?, val body: String)
+
+    private fun handle(exchange: HttpExchange) {
+        val rawPath = exchange.requestURI.rawPath
+        if (rawPath.startsWith("/__stub/")) return control(exchange, rawPath)
+        val req = Req(
+            exchange.requestMethod, exchange.requestHeaders.getFirst(GoogleHostRouter.HOST_HEADER), rawPath, exchange.requestURI.rawQuery,
+            parseForm(exchange.requestURI.rawQuery), exchange.requestHeaders.getFirst("Authorization"), exchange.requestHeaders.getFirst("Content-Type"),
+            exchange.requestBody.readBytes().toString(Charsets.UTF_8),
+        )
+        var unrecognised = false
+        val reply = try {
+            route(req)
+        } catch (e: Refused) {
+            unrecognised = e.unrecognised
+            Reply(e.status, json.valueToTree(e.body))
+        } catch (e: Exception) {
+            // A bug in the stub must not look like a Google answer the app can read.
+            unrecognised = true
+            System.err.println("[e2e-stub] FAILED ${req.method} $rawPath: $e")
+            Reply(500, json.valueToTree(errorBody(500, "E2E stub failed: $e", "internalError")))
+        }
+        val isWrite = req.method != "GET" && req.googleHost != "oauth2.googleapis.com"
+        log += linkedMapOf(
+            "seq" to sequence.incrementAndGet(), "at" to Instant.now().toString(), "method" to req.method, "host" to req.googleHost,
+            "path" to rawPath, "query" to req.rawQuery, "status" to reply.status, "unrecognised" to unrecognised,
+            "body" to req.body.takeIf { isWrite && it.isNotEmpty() },
+        )
+        if (unrecognised) System.err.println("[e2e-stub] UNRECOGNISED ${req.method} ${req.googleHost} $rawPath?${req.rawQuery} -> ${reply.status}")
+        val bytes = reply.body?.let { json.writeValueAsBytes(it) }
+        exchange.responseHeaders.set("Content-Type", "application/json; charset=UTF-8")
+        exchange.sendResponseHeaders(reply.status, bytes?.size?.toLong()?.takeIf { it > 0 } ?: -1)
+        bytes?.let { b -> exchange.responseBody.use { it.write(b) } }
+    }
+
+    private fun parseForm(raw: String?): Map<String, String> =
+        raw.orEmpty().split('&').filter { it.isNotEmpty() }.associate {
+            URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) to URLDecoder.decode(it.substringAfter('=', ""), Charsets.UTF_8)
+        }
+
+    private fun errorBody(code: Int, message: String, reason: String): Map<String, Any?> = mapOf(
+        "error" to mapOf("code" to code, "message" to message, "errors" to listOf(mapOf("message" to message, "domain" to "global", "reason" to reason))),
+    )
+
+    private fun unrecognised(req: Req, why: String): Nothing =
+        throw Refused(400, errorBody(400, "E2E stub does not recognise ${req.method} ${req.rawPath}?${req.rawQuery}: $why", "E2E_STUB_UNRECOGNISED"), unrecognised = true)
+
+    private fun requireQuery(req: Req, allowed: Set<String>, vararg required: String) {
+        val unknown = req.query.keys - allowed
+        if (unknown.isNotEmpty()) unrecognised(req, "unknown parameter(s) $unknown")
+        val missing = required.toSet() - req.query.keys
+        if (missing.isNotEmpty()) unrecognised(req, "missing parameter(s) $missing")
+    }
+
+    private fun requireHost(req: Req, host: String) {
+        if (req.googleHost != host) unrecognised(req, "this path lives on $host, and the code asked ${req.googleHost}")
+    }
+
+    private fun requireBearer(req: Req) {
+        val token = req.auth?.removePrefix("Bearer ")
+        if (token == null || token !in issuedTokens) {
+            throw Refused(401, mapOf("error" to mapOf("code" to 401, "message" to "Request had invalid authentication credentials.", "status" to "UNAUTHENTICATED")))
+        }
+    }
+
+    private fun decode(segment: String) = URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8)
+
+    private fun masked(req: Req, body: Map<String, Any?>): Reply {
+        val tree: JsonNode = json.valueToTree(body)
+        val fields = req.query["fields"] ?: return Reply(200, tree)
+        val mask = try {
+            FieldMask.parse(fields)
+        } catch (e: IllegalArgumentException) {
+            unrecognised(req, e.message ?: "bad field mask")
+        }
+        return Reply(200, mask.apply(tree, json))
+    }
+
+    /** The page of [rows] a `maxResults` and `pageToken` ask for. The token is an offset, opaque to the app. */
+    private fun <T> page(req: Req, rows: List<T>, limit: IntRange): Pair<List<T>, String?> {
+        val size = req.query["maxResults"]?.toIntOrNull() ?: limit.last
+        if (size !in limit) throw Refused(400, errorBody(400, "Invalid value '$size' for maxResults", "invalid"))
+        val offset = req.query["pageToken"]?.let { it.toIntOrNull() ?: unrecognised(req, "a page token this stub never issued") } ?: 0
+        val next = (offset + size).takeIf { it < rows.size }?.toString()
+        return rows.drop(offset).take(size) to next
+    }
+
+    // ---- the routes ------------------------------------------------------------------------------------------------
+
+    private fun route(req: Req): Reply {
+        val parts = req.rawPath.trim('/').split('/')
+        return when {
+            req.method == "POST" && req.rawPath == "/token" -> { requireHost(req, OAUTH); token(req) }
+            req.method == "POST" && req.rawPath == "/revoke" -> { requireHost(req, OAUTH); revoke(req) }
+            req.rawPath.startsWith("/admin/directory/v1/users") -> { requireHost(req, ADMIN); directory(req, parts) }
+            req.rawPath.startsWith("/admin/reports/v1/usage/") -> { requireHost(req, ADMIN); usage(req, parts) }
+            req.rawPath.startsWith("/admin/reports/v1/activity/") -> { requireHost(req, ADMIN); activity(req, parts) }
+            req.rawPath.startsWith("/apps/licensing/v1/product/") -> { requireHost(req, LICENSING); licensing(req, parts) }
+            else -> unrecognised(req, "no such route")
+        }
+    }
+
+    private fun token(req: Req): Reply {
+        if (req.contentType?.startsWith("application/x-www-form-urlencoded") != true) unrecognised(req, "the token endpoint takes a form")
+        val form = parseForm(req.body)
+        if (form["grant_type"] != "refresh_token") unrecognised(req, "only a refresh is stubbed: sign in at /__e2e/login, not through Google")
+        if (form["client_id"] != clientId || form["client_secret"] != clientSecret) throw Refused(401, mapOf("error" to "invalid_client"))
+        if (form["refresh_token"] != StubDomain.REFRESH_TOKEN) throw Refused(400, mapOf("error" to "invalid_grant", "error_description" to "Token has been expired or revoked."))
+        val token = "stub-access-${UUID.randomUUID()}"
+        issuedTokens += token
+        return Reply(200, json.valueToTree(mapOf("access_token" to token, "expires_in" to 3599, "scope" to "https://www.googleapis.com/auth/apps.licensing", "token_type" to "Bearer")))
+    }
+
+    private fun revoke(req: Req): Reply {
+        if (parseForm(req.body)["token"].isNullOrBlank()) unrecognised(req, "a revoke names a token")
+        return Reply(200, json.createObjectNode())
+    }
+
+    // Directory: users.list and users.get.
+    private fun directory(req: Req, parts: List<String>): Reply {
+        if (req.method != "GET") unrecognised(req, "suspending is off in this harness, and the Directory has no other write")
+        requireBearer(req)
+        val today = today()
+        return when (parts.size) {
+            4 -> {
+                requireQuery(req, setOf("customer", "maxResults", "projection", "fields", "pageToken"), "customer")
+                if (req.query["customer"] != StubDomain.CUSTOMER_ID) throw Refused(404, errorBody(404, "Resource Not Found: customer", "notFound"))
+                if (req.query["projection"] !in setOf(null, "basic")) unrecognised(req, "the app asks for projection=basic")
+                val (rows, next) = page(req, state.users, 1..500)
+                masked(req, mapOf("kind" to "admin#directory#users", "etag" to "\"stub\"", "users" to rows.map { directoryUser(it, today) }).withNext(next))
+            }
+            5 -> {
+                requireQuery(req, setOf("projection", "fields"))
+                val user = state.user(decode(parts[4])) ?: throw Refused(404, errorBody(404, "Resource Not Found: userKey", "notFound"))
+                masked(req, directoryUser(user, today))
+            }
+            else -> unrecognised(req, "no such Directory route")
+        }
+    }
+
+    private fun Map<String, Any?>.withNext(next: String?): Map<String, Any?> = if (next == null) this else this + ("nextPageToken" to next)
+
+    private fun directoryUser(u: StubUser, today: LocalDate): Map<String, Any?> = buildMap {
+        put("kind", "admin#directory#user")
+        put("id", u.id)
+        put("etag", "\"stub-${u.id}\"")
+        put("primaryEmail", u.email)
+        put("name", mapOf("givenName" to u.local, "familyName" to "E2E", "fullName" to "${u.local} E2E"))
+        put("isAdmin", u.superAdmin)
+        put("isDelegatedAdmin", false)
+        put("lastLoginTime", StubDomain.at(today, u.lastLoginDaysAgo).toString())
+        put("creationTime", StubDomain.createdAt(today).toString())
+        put("agreedToTerms", true)
+        put("suspended", u.suspended)
+        if (u.suspended) put("suspensionReason", "ADMIN")
+        put("archived", u.archived)
+        put("changePasswordAtNextLogin", false)
+        put("ipWhitelisted", false)
+        put("emails", listOf(mapOf("address" to u.email, "primary" to true)))
+        put("customerId", StubDomain.CUSTOMER_ID)
+        put("orgUnitPath", "/")
+        put("isMailboxSetup", true)
+        put("isEnrolledIn2Sv", u.twoSv)
+        put("isEnforcedIn2Sv", false)
+        put("includeInGlobalAddressList", true)
+    }
+
+    // Reports: userUsageReport.get (for `all` and for one user) and customerUsageReports.get.
+    private fun usage(req: Req, parts: List<String>): Reply {
+        if (req.method != "GET") unrecognised(req, "a report is read-only")
+        requireBearer(req)
+        return when {
+            parts.size == 8 && parts[4] == "users" && parts[6] == "dates" -> userUsage(req, decode(parts[5]), parts[7])
+            parts.size == 6 && parts[4] == "dates" -> customerUsage(req, parts[5])
+            else -> unrecognised(req, "no such report route")
+        }
+    }
+
+    private fun reportDate(req: Req, raw: String): LocalDate =
+        try {
+            LocalDate.parse(raw)
+        } catch (e: DateTimeParseException) {
+            unrecognised(req, "a report date is yyyy-mm-dd")
+        }.also { if (it.isAfter(today())) throw Refused(400, errorBody(400, "Start date can not be later than ${today()}", "invalid")) }
+
+    private fun notLanded(): Reply = Reply(200, json.valueToTree(mapOf(
+        "kind" to "admin#reports#usageReports", "etag" to "\"stub\"",
+        "warnings" to listOf(mapOf("code" to "DATA_NOT_AVAILABLE", "message" to "Data for dates later than ${today().minusDays(StubDomain.LANDED_LAG_DAYS)} is not yet available. Please check back later")),
+    )))
+
+    private fun userUsage(req: Req, userKey: String, rawDate: String): Reply {
+        requireQuery(req, setOf("parameters", "maxResults", "pageToken"), "parameters")
+        val date = reportDate(req, rawDate)
+        val names = req.query.getValue("parameters").split(',')
+        val unknown = names - USER_PARAMETERS
+        if (unknown.isNotEmpty()) throw Refused(400, errorBody(400, "Invalid value '$unknown'. Values must be among the report's parameters.", "E2E_STUB_UNRECOGNISED"), unrecognised = true)
+        val subjects = if (userKey == "all") {
+            state.users
+        } else {
+            listOf(state.user(userKey) ?: throw Refused(404, errorBody(404, "Resource Not Found: userKey", "notFound")))
+        }
+        if (date.isAfter(today().minusDays(StubDomain.LANDED_LAG_DAYS))) return notLanded()
+        val (rows, next) = page(req, subjects, 1..1000)
+        return Reply(200, json.valueToTree(mapOf(
+            "kind" to "admin#reports#usageReports", "etag" to "\"stub\"",
+            "usageReports" to rows.map { userRow(it, date, names) },
+        ).withNext(next)))
+    }
+
+    private fun userRow(u: StubUser, date: LocalDate, names: List<String>): Map<String, Any?> = mapOf(
+        "kind" to "admin#reports#usageReport", "date" to date.toString(), "etag" to "\"stub-${u.id}-$date\"",
+        "entity" to mapOf("type" to "USER", "customerId" to StubDomain.CUSTOMER_ID, "userEmail" to u.email, "profileId" to u.id),
+        "parameters" to names.mapNotNull { parameter(u, date, it) },
+    )
+
+    /** One parameter as Google types it, or null when the report has no such value that day: its timestamps reach back about 30 days. */
+    private fun parameter(u: StubUser, date: LocalDate, name: String): Map<String, Any?>? {
+        val today = today()
+        val lastUse = u.lastUseDaysAgo?.let { today.minusDays(it) }
+        val usedThatDay = lastUse != null && !lastUse.isBefore(date)
+        fun int(n: Long) = mapOf("name" to name, "intValue" to n.toString())
+        fun bool(b: Boolean) = mapOf("name" to name, "boolValue" to b)
+        fun string(s: String) = mapOf("name" to name, "stringValue" to s)
+        fun recentUse(respondAs: String, writeOnly: Boolean): Map<String, Any?>? {
+            if (lastUse == null || (writeOnly && !u.writes)) return null
+            val seen = minOf(lastUse, date)
+            if (ChronoUnit.DAYS.between(seen, date) > StubDomain.REPORT_REACH_DAYS) return null
+            return mapOf("name" to respondAs, "datetimeValue" to seen.atTime(15, 0).toInstant(ZoneOffset.UTC).toString())
+        }
+        return when (name) {
+            "accounts:last_login_time" -> {
+                val login = LocalDate.ofInstant(StubDomain.at(today, u.lastLoginDaysAgo), ZoneOffset.UTC)
+                mapOf("name" to name, "datetimeValue" to minOf(login, date).atTime(9, 30).toInstant(ZoneOffset.UTC).toString())
+            }
+            // Live scan, 2026-10-10: asked for the documented name, Google answered under this one.
+            "gmail:timestamp_last_interaction" -> recentUse("gmail:last_interaction_time", writeOnly = false)
+            "drive:timestamp_last_active_usage" -> recentUse("drive:last_active_usage_time", writeOnly = true)
+            "gmail:num_emails_sent" -> int(if (usedThatDay && u.writes) 4 else 0)
+            // Mail arrives whether or not anyone is there: the trap of a leaver's newsletters.
+            "gmail:num_emails_received" -> int(if (u.archived) 0 else 7)
+            "drive:num_items_created" -> int(if (usedThatDay && u.writes) 2 else 0)
+            "chat:num_28day_conversations_read", "chat:num_28day_messages_and_reactions_sent" -> int(if (usedThatDay && u.writes) 9 else 0)
+            "accounts:is_2sv_enrolled" -> bool(u.twoSv)
+            "accounts:is_2sv_enforced" -> bool(false)
+            "accounts:num_roles_assigned" -> int(u.adminRoles.toLong())
+            "accounts:num_authorized_apps" -> int(u.authorizedApps.toLong())
+            "accounts:password_strength" -> string("STRONG")
+            "accounts:password_length_compliance" -> string("COMPLIANT")
+            "accounts:is_less_secure_apps_access_allowed" -> bool(false)
+            "accounts:used_quota_in_mb" -> int(u.usedMb)
+            else -> error("no answer for $name")
+        }
+    }
+
+    private fun customerUsage(req: Req, rawDate: String): Reply {
+        requireQuery(req, setOf("parameters"), "parameters")
+        val date = reportDate(req, rawDate)
+        val names = req.query.getValue("parameters").split(',')
+        val unknown = names - setOf("accounts:used_quota_in_mb", "accounts:total_quota_in_mb")
+        if (unknown.isNotEmpty()) throw Refused(400, errorBody(400, "Invalid value '$unknown'", "E2E_STUB_UNRECOGNISED"), unrecognised = true)
+        if (date.isAfter(today().minusDays(StubDomain.LANDED_LAG_DAYS))) return notLanded()
+        val values = mapOf(
+            "accounts:used_quota_in_mb" to state.users.sumOf { it.usedMb },
+            "accounts:total_quota_in_mb" to state.totalQuotaMb(),
+        )
+        return Reply(200, json.valueToTree(mapOf(
+            "kind" to "admin#reports#usageReports", "etag" to "\"stub\"",
+            "usageReports" to listOf(mapOf(
+                "kind" to "admin#reports#usageReport", "date" to date.toString(), "etag" to "\"stub-$date\"",
+                "entity" to mapOf("type" to "CUSTOMER", "customerId" to StubDomain.CUSTOMER_ID),
+                "parameters" to names.map { mapOf("name" to it, "intValue" to values.getValue(it).toString()) },
+            )),
+        )))
+    }
+
+    // Reports: activities.list, for the three logs the app reads.
+    private fun activity(req: Req, parts: List<String>): Reply {
+        if (req.method != "GET") unrecognised(req, "a log is read-only")
+        requireBearer(req)
+        if (parts.size != 8 || parts[4] != "users" || parts[6] != "applications") unrecognised(req, "no such activity route")
+        requireQuery(req, setOf("startTime", "endTime", "eventName", "maxResults", "fields", "pageToken"), "startTime")
+        val start = instant(req, "startTime")!!
+        val end = instant(req, "endTime")
+        if (end != null && end.isAfter(clock.instant().plus(1, ChronoUnit.MINUTES))) throw Refused(400, errorBody(400, "End time can not be greater than current time", "invalid"))
+        val userKey = decode(parts[5])
+        val today = today()
+        val events: List<Pair<StubUser, Map<String, Any?>>> = when (parts[7]) {
+            "gemini_in_workspace_apps" -> {
+                if (userKey == "all") unrecognised(req, "the Gemini log is read one holder at a time (audit B9), never the whole domain")
+                val holder = state.user(userKey) ?: throw Refused(404, errorBody(404, "Resource Not Found: userKey", "notFound"))
+                if (holder.local == GEMINI_ACTIVE) {
+                    listOf(2L, 5L).map { holder to activityItem(holder, today, it, "gemini_in_workspace_apps", "feature_utilization", emptyList()) }
+                } else {
+                    emptyList()
+                }
+            }
+            "login" -> {
+                if (userKey != "all") unrecognised(req, "the login log is read for the domain")
+                if (req.query["eventName"] != "email_forwarding_out_of_domain") unrecognised(req, "the only login event the app reads is email_forwarding_out_of_domain")
+                state.users.filter { it.local == FORWARDER }.map { u ->
+                    u to activityItem(u, today, 12, "login", "email_forwarding_out_of_domain", listOf(mapOf("name" to "email_forwarding_destination_address", "value" to StubDomain.FORWARDS_TO)))
+                }
+            }
+            "vault" -> {
+                if (userKey != "all") unrecognised(req, "the Vault log is read for the domain")
+                emptyList()
+            }
+            else -> unrecognised(req, "the app reads no log named ${parts[7]}")
+        }
+        val inWindow = events.map { it.second }.filter { item ->
+            val at = Instant.parse(((item["id"] as Map<*, *>)["time"]) as String)
+            !at.isBefore(start) && (end == null || !at.isAfter(end))
+        }
+        val (rows, next) = page(req, inWindow, 1..1000)
+        return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
+    }
+
+    private fun instant(req: Req, name: String): Instant? =
+        req.query[name]?.let { runCatching { Instant.parse(it) }.getOrElse { _ -> throw Refused(400, errorBody(400, "Invalid value '$it' for $name", "invalid")) } }
+
+    private fun activityItem(u: StubUser, today: LocalDate, daysAgo: Long, app: String, event: String, parameters: List<Map<String, String>>): Map<String, Any?> = mapOf(
+        "kind" to "admin#reports#activity", "etag" to "\"stub\"",
+        "id" to mapOf("time" to StubDomain.at(today, daysAgo).toString(), "uniqueQualifier" to "-$daysAgo", "applicationName" to app, "customerId" to StubDomain.CUSTOMER_ID),
+        "actor" to mapOf("callerType" to "USER", "email" to u.email, "profileId" to u.id),
+        "ipAddress" to "203.0.113.7",
+        "events" to listOf(mapOf("type" to app, "name" to event, "parameters" to parameters)),
+    )
+
+    // Enterprise License Manager: list, get, delete, insert.
+    private fun licensing(req: Req, parts: List<String>): Reply {
+        requireBearer(req)
+        val product = decode(parts[4])
+        return when {
+            parts.size == 6 && parts[5] == "users" && req.method == "GET" -> {
+                requireQuery(req, setOf("customerId", "maxResults", "fields", "pageToken"), "customerId")
+                if (req.query["customerId"] != StubDomain.CUSTOMER_ID) throw Refused(404, errorBody(404, "Resource Not Found: customerId", "notFound"))
+                val rows = when (product) {
+                    StubDomain.GOOGLE_APPS -> state.coreLicences.entries.sortedBy { it.key }.map { assignment(it.key, product, it.value, StubDomain.STANDARD_NAME) }
+                    StubDomain.GEMINI_PRODUCT -> listOf(GEMINI_ACTIVE, GEMINI_IDLE).map { assignment("$it@${StubDomain.DOMAIN}", product, StubDomain.GEMINI_SKU, StubDomain.GEMINI_NAME) }
+                    StubDomain.GEMINI_OTHER_PRODUCT -> emptyList()
+                    else -> unrecognised(req, "the app lists no product named $product")
+                }
+                val (page, next) = page(req, rows, 1..1000)
+                masked(req, mapOf("kind" to "licensing#licenseAssignmentList", "etag" to "\"stub\"").let { if (page.isEmpty()) it else it + ("items" to page) }.withNext(next))
+            }
+            parts.size == 8 && parts[5] == "sku" && parts[7] == "user" && req.method == "POST" -> {
+                requireQuery(req, emptySet())
+                val email = runCatching { json.readTree(req.body)["userId"]?.asText() }.getOrNull() ?: unrecognised(req, "an insert names a userId")
+                requireCore(req, product, decode(parts[6]))
+                if (email in state.coreLicences) throw Refused(412, errorBody(412, "User already has a license for the specified product and SKU", "conditionNotMet"))
+                state.user(email) ?: throw Refused(404, errorBody(404, "User not found", "notFound"))
+                state.coreLicences[email] = decode(parts[6])
+                Reply(200, json.valueToTree(assignment(email, product, decode(parts[6]), StubDomain.STANDARD_NAME)))
+            }
+            parts.size == 9 && parts[5] == "sku" && parts[7] == "user" -> {
+                requireQuery(req, emptySet())
+                val sku = decode(parts[6])
+                val email = decode(parts[8])
+                requireCore(req, product, sku)
+                val held = state.coreLicences[email] == sku
+                when (req.method) {
+                    "GET" -> if (held) Reply(200, json.valueToTree(assignment(email, product, sku, StubDomain.STANDARD_NAME))) else licenceNotFound()
+                    "DELETE" -> if (held) { state.coreLicences.remove(email); Reply(204, null) } else licenceNotFound()
+                    else -> unrecognised(req, "a licence is read, released or re-assigned")
+                }
+            }
+            else -> unrecognised(req, "no such licensing route")
+        }
+    }
+
+    private fun requireCore(req: Req, product: String, sku: String) {
+        if (product != StubDomain.GOOGLE_APPS || sku != StubDomain.STANDARD_SKU) unrecognised(req, "this domain's writable licence is ${StubDomain.GOOGLE_APPS}/${StubDomain.STANDARD_SKU}")
+    }
+
+    private fun licenceNotFound(): Nothing = throw Refused(404, errorBody(404, "Not Found", "notFound"))
+
+    private fun assignment(email: String, product: String, sku: String, skuName: String): Map<String, Any?> = mapOf(
+        "kind" to "licensing#licenseAssignment", "etags" to "\"stub\"",
+        "selfLink" to "https://licensing.googleapis.com/apps/licensing/v1/product/$product/sku/$sku/user/$email",
+        // Google's userId here is the address, not the Directory id: the app has to match the two.
+        "userId" to email, "productId" to product, "productName" to "Google Workspace", "skuId" to sku, "skuName" to skuName,
+    )
+
+    // ---- the harness's own controls, on the stub's port --------------------------------------------------------------
+
+    private fun control(exchange: HttpExchange, path: String) {
+        val method = exchange.requestMethod
+        val body: Any? = when {
+            method == "GET" && path == "/__stub/log" -> {
+                val contains = parseForm(exchange.requestURI.rawQuery)["contains"]
+                val entries = log.filter { contains == null || "${it["path"]}?${it["query"]}".let { url -> URLDecoder.decode(url.replace("+", "%2B"), Charsets.UTF_8).contains(contains) } }
+                mapOf("scenario" to state.label, "total" to log.size, "unrecognised" to log.filter { it["unrecognised"] == true }, "entries" to entries)
+            }
+            method == "POST" && path == "/__stub/log/clear" -> { log.clear(); mapOf("cleared" to true) }
+            method == "GET" && path == "/__stub/fixture" -> mapOf(
+                "scenario" to state.label, "domain" to StubDomain.DOMAIN, "customerId" to StubDomain.CUSTOMER_ID,
+                "licences" to state.coreLicences.toSortedMap(),
+                "users" to state.users.map { mapOf("email" to it.email, "id" to it.id, "licensed" to (it.email in state.coreLicences), "suspended" to it.suspended, "archived" to it.archived, "superAdmin" to it.superAdmin, "lastLoginDaysAgo" to it.lastLoginDaysAgo, "lastUseDaysAgo" to it.lastUseDaysAgo, "usedMb" to it.usedMb) },
+            )
+            method == "POST" && path == "/__stub/scenario/next" -> { state.next(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/admin-signed-in" -> { state.adminSignedIn(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/second-super-admin" -> { state.secondSuperAdmin(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/negative-total-quota" -> { state.useNegativeTotalQuota(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
+            else -> null
+        }
+        val bytes = json.writeValueAsBytes(body ?: mapOf("error" to "no such stub control: $method $path"))
+        exchange.responseHeaders.set("Content-Type", "application/json; charset=UTF-8")
+        exchange.sendResponseHeaders(if (body == null) 404 else 200, bytes.size.toLong())
+        exchange.responseBody.use { it.write(bytes) }
+    }
+
+    private companion object {
+        const val ADMIN = "admin.googleapis.com"
+        const val LICENSING = "licensing.googleapis.com"
+        const val OAUTH = "oauth2.googleapis.com"
+        const val GEMINI_ACTIVE = "alice"
+        const val GEMINI_IDLE = "bob"
+        const val FORWARDER = "bob"
+
+        /** The user report's parameters the app reads: ActivitySignalMapper's, HygieneEngine's and LeaverStage's. */
+        val USER_PARAMETERS = setOf(
+            "accounts:last_login_time", "gmail:timestamp_last_interaction", "gmail:num_emails_sent", "gmail:num_emails_received",
+            "drive:timestamp_last_active_usage", "drive:num_items_created",
+            "chat:num_28day_conversations_read", "chat:num_28day_messages_and_reactions_sent",
+            "accounts:is_2sv_enrolled", "accounts:is_2sv_enforced", "accounts:num_roles_assigned", "accounts:num_authorized_apps",
+            "accounts:password_strength", "accounts:password_length_compliance", "accounts:is_less_secure_apps_access_allowed",
+            "accounts:used_quota_in_mb",
+        )
+    }
+}

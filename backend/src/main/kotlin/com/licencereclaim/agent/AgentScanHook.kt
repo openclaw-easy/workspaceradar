@@ -85,7 +85,8 @@ class AgentScanHook(
             job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
             val ctx = contexts.build(
                 locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
-                now = now, today = today,
+                // The tenant's own day: a departed user's date is in its zone, and the sentence compares the two.
+                now = now, today = now.atZone(locked.timeZone).toLocalDate(),
             )
             // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).

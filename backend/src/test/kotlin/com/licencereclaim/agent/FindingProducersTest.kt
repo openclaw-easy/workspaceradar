@@ -158,6 +158,16 @@ class FindingProducersTest {
     }
 
     @Test
+    fun `USER_GONE says when the previous finished scan started, and says nothing without one`() {
+        val on = java.time.LocalDate.of(2026, 10, 21)
+        val dated = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c)).copy(previousScanStartedOn = on))
+        assertThat(dated.single { it.kind == FindingKind.USER_GONE }.details["goneAfter"]).isEqualTo("2026-10-21")
+
+        val undated = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c)))
+        assertThat(undated.single { it.kind == FindingKind.USER_GONE }.details).doesNotContainKey("goneAfter")
+    }
+
+    @Test
     fun `USER_GONE with no previous figure has no figure, currency or provenance`() {
         val found = FindingProducers.produce(
             inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c))

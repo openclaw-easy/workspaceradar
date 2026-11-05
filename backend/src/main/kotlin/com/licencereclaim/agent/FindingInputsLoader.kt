@@ -129,6 +129,7 @@ class FindingInputsLoader(
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
             leaverStorageMb = leaverStorage.usedMbBySeat(tenant.id, job.id),
+            previousScanStartedOn = previous?.startedAt?.atZone(tenant.timeZone)?.toLocalDate(),
         )
     }
 

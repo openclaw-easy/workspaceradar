@@ -134,7 +134,7 @@ object ProposalRules {
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.USER_GONE }) {
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(), CONSOLE_USERS, FindingKind.USER_GONE)
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(f, c.today), CONSOLE_USERS, FindingKind.USER_GONE)
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.SOLE_SUPER_ADMIN }) {
@@ -185,7 +185,7 @@ object ProposalText {
 
     /**
      * The release sentence from its facts alone; [minor] null when the licence has no price, [tight] null when no storage
-     * claim can be made, [heldMb] null when what the account holds is unknown ([heldMb]). What it holds comes before the
+     * claim can be made, [heldMb] null when what the account holds is unknown. What it holds comes before the
      * pool, so that "It holds" follows the account and cannot read as the pool.
      */
     fun release(
@@ -237,7 +237,23 @@ object ProposalText {
 
     fun forwarding(domain: String) = "Mail from this account is forwarded to $domain, outside your domain. Check whether that is intended."
 
-    fun userGone() = "This account is no longer in the directory. Check that its Drive files were transferred and its mail is handled."
+    fun userGone(f: Finding, today: LocalDate) = userGone(goneAfter(f), today)
+
+    /**
+     * No log is read here, so whether the account was deleted, or its files transferred, is not known: the sentence never
+     * says data was lost or a transfer missed. The last day is the earliest the restore window can close, and on that day
+     * it still says to act. Without a date the sentence claims none.
+     */
+    fun userGone(goneAfter: LocalDate?, today: LocalDate): String {
+        if (goneAfter == null) return "This account is no longer in the directory. Check that its Drive files were transferred and its mail is handled."
+        val lastDay = goneAfter.plusDays(RESTORE_DAYS)
+        val act = if (lastDay.isBefore(today)) "and that window may already have closed" else "so act by ${lastDay.format(SavingsLabels.longDate)} at the latest"
+        return "This account is no longer in the directory; it went after ${goneAfter.format(SavingsLabels.longDate)}. " +
+            "If it was deleted and its Drive files were not transferred, Google lets you restore it for $RESTORE_DAYS days, $act. Check its mail too."
+    }
+
+    /** The date a USER_GONE finding recorded; one that cannot be read is no date. */
+    fun goneAfter(f: Finding): LocalDate? = (f.details["goneAfter"] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     fun soleSuperAdmin() =
         "Only one account can administer this domain. If it is locked out, Google support is the only way back: add a second super admin and keep its recovery details current."

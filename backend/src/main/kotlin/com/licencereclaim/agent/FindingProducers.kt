@@ -9,6 +9,7 @@ import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricedLicence
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /** An AI add-on seat with no Gemini activity in Workspace apps, with its declared cost if any. */
@@ -74,6 +75,8 @@ data class FindingInputs(
     val scannedAt: Instant? = null,
     /** What this scan's leaver check read, per seat ([com.licencereclaim.scan.LeaverStage]). A seat not here is unknown, never zero. */
     val leaverStorageMb: Map<UUID, Long> = emptyMap(),
+    /** The previous finished scan's start date, in the tenant's time zone: a seat it judged was still there then. Null, no date is claimed. */
+    val previousScanStartedOn: LocalDate? = null,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -134,7 +137,8 @@ object FindingProducers {
             }
             for (seat in (previous - i.currentSeatIds - i.archivedSeatIds).sorted()) {
                 val cost = i.releasedLicenceValueBySeat[seat]
-                add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, cost?.monthlyMinor, cost?.monthlyMinor?.let { i.currency }, cost?.provenance, Confidence.HIGH))
+                add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, cost?.monthlyMinor, cost?.monthlyMinor?.let { i.currency }, cost?.provenance, Confidence.HIGH,
+                    i.previousScanStartedOn?.let { mapOf("goneAfter" to it.toString()) }.orEmpty()))
             }
         }
     }

@@ -72,6 +72,8 @@ data class FindingInputs(
     val seenBeforePreviousScan: Set<UUID> = emptySet(),
     /** When this scan started: what a sign-in's age is measured from. Null, no age is claimed. */
     val scannedAt: Instant? = null,
+    /** What this scan's leaver check read, per seat ([com.licencereclaim.scan.LeaverStage]). A seat not here is unknown, never zero. */
+    val leaverStorageMb: Map<UUID, Long> = emptyMap(),
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -87,7 +89,8 @@ object FindingProducers {
             val lines = linesBySeat[v.seatId].orEmpty()
             if (v.suspended && lines.isEmpty()) continue
             val kind = if (v.suspended) FindingKind.SUSPENDED_STILL_LICENSED else FindingKind.DORMANT_SEAT
-            add(seatMoney(kind, v.seatId, null, lines, i.currency, v.confidence, mapOf("daysInactive" to v.daysInactive, "determiningSignal" to v.determiningSignal)))
+            val usedMb = i.leaverStorageMb[v.seatId]?.takeIf { v.suspended }?.let { mapOf("usedMb" to it) }.orEmpty()
+            add(seatMoney(kind, v.seatId, null, lines, i.currency, v.confidence, mapOf("daysInactive" to v.daysInactive, "determiningSignal" to v.determiningSignal) + usedMb))
         }
         for ((seat, skus) in i.neverUsedSeatSkus.toSortedMap()) {
             val conf = verdictBySeat[seat]?.confidence ?: Confidence.DEGRADED

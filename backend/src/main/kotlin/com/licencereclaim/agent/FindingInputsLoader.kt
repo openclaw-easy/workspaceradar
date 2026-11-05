@@ -8,6 +8,7 @@ import com.licencereclaim.persistence.AiScanRecord
 import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ForwardingRepository
 import com.licencereclaim.persistence.HygieneRepository
+import com.licencereclaim.persistence.LeaverStorageRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -32,6 +33,7 @@ class FindingInputsLoader(
     private val seats: SeatRepository,
     private val aiSeats: AiSeatRepository,
     private val hygiene: HygieneRepository,
+    private val leaverStorage: LeaverStorageRepository,
     private val forwarding: ForwardingRepository,
     private val sharedMailboxes: SharedMailboxService,
     private val editionFit: EditionFitService,
@@ -126,6 +128,7 @@ class FindingInputsLoader(
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
+            leaverStorageMb = leaverStorage.usedMbBySeat(tenant.id, job.id),
         )
     }
 

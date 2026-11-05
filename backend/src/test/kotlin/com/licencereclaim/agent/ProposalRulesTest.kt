@@ -289,6 +289,60 @@ class ProposalRulesTest {
         assertThat(ProposalRules.propose(ctx(listOf(sole), openKeys = setOf(soleKey)))).isEmpty()
     }
 
+    // ---- Leaver check ----
+
+    private val HOLDS = "Before deleting the account, transfer its Drive files: Google lets you restore a deleted user for 20 days."
+
+    private fun suspended(usedMb: Any?, kind: FindingKind = FindingKind.SUSPENDED_STILL_LICENSED) =
+        finding(kind, details = mapOf("daysInactive" to 120, "skuIds" to listOf("1010020027"), "lines" to listOf(line("1010020027", 1380, "LIST_PRICE_ESTIMATE")), "usedMb" to usedMb))
+
+    private fun leaverSentence(usedMb: Any?, kind: FindingKind = FindingKind.SUSPENDED_STILL_LICENSED, plan: PlanType = PlanType.FLEXIBLE, storage: DomainStorage? = null) =
+        ProposalRules.propose(ctx(listOf(suspended(usedMb, kind)), plan = plan, renewal = LocalDate.of(2027, 3, 1)).copy(domainStorage = storage))
+            .single { it.kind == ProposalKind.RELEASE_LICENCE }.explanation
+
+    @Test
+    fun `a suspended seat's release says what it holds, word for word, after what the release does`() {
+        assertThat(leaverSentence(2048)).isEqualTo(
+            "This account is suspended and still holds a Business Standard licence. " +
+                "Releasing it saves 13.80 EUR a month from the next billing cycle. " +
+                "It holds about 2 GB. Before deleting the account, transfer its Drive files: Google lets you restore a deleted user for 20 days.",
+        )
+        assertThat(leaverSentence(2048, plan = PlanType.ANNUAL_COMMITMENT)).endsWith("check before renewal. It holds about 2 GB. $HOLDS")
+    }
+
+    @Test
+    fun `what the account holds comes before the pool, whose it would otherwise read as`() {
+        assertThat(leaverSentence(2048, storage = tightStorage)).endsWith("from the next billing cycle. It holds about 2 GB. $HOLDS $POOL_SENTENCE")
+    }
+
+    @Test
+    fun `a figure of 1 GB or more rounds to whole GB, half up`() {
+        assertThat(leaverSentence(1024)).contains("It holds about 1 GB. ")
+        assertThat(leaverSentence(1535)).contains("It holds about 1 GB. ")
+        assertThat(leaverSentence(1536)).contains("It holds about 2 GB. ")
+        assertThat(leaverSentence(13_107_200L)).contains("It holds about 12,800 GB. ")
+    }
+
+    @Test
+    fun `under 1 GB says less than 1 GB, a known zero included, and never about 0 GB`() {
+        for (mb in listOf(1023, 512, 1, 0)) {
+            assertThat(leaverSentence(mb)).contains("It holds less than 1 GB. $HOLDS").doesNotContain("0 GB")
+        }
+    }
+
+    @Test
+    fun `no sentence when storage is unknown, or when the stored figure is unusable`() {
+        assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.SUSPENDED_STILL_LICENSED)))).single().explanation).doesNotContain("It holds").doesNotContain("Drive")
+        for (bad in listOf(null, -1, "2048", "lots")) {
+            assertThat(leaverSentence(bad)).doesNotContain("It holds").doesNotContain("Drive")
+        }
+    }
+
+    @Test
+    fun `a seat that is not suspended never gets the sentence`() {
+        assertThat(leaverSentence(2048, kind = FindingKind.DORMANT_SEAT)).doesNotContain("It holds").doesNotContain("Drive")
+    }
+
     // ---- Storage check before a release ----
 
     /** Three Starter seats (the [line] SKU), using 100 GB: 60 GB is all that would be left. */

@@ -177,11 +177,21 @@ object ProposalText {
     /** Google's own name for the option under Billing, so in Google's spelling: an annual plan only shrinks through it. */
     const val REDUCE_AT_RENEWAL = "\"Auto-renew my contract with fewer licenses\""
 
-    fun release(f: Finding, skuId: String, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String =
-        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId))
+    /** How long Google lets an admin restore a deleted user. */
+    private const val RESTORE_DAYS = 20L
 
-    /** The release sentence from its facts alone; [minor] null when the licence has no price, [tight] null when no storage claim can be made. */
-    fun release(suspended: Boolean, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?, tight: StorageCheck.Tight? = null): String {
+    fun release(f: Finding, skuId: String, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String =
+        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId), heldMb(listOf(f)))
+
+    /**
+     * The release sentence from its facts alone; [minor] null when the licence has no price, [tight] null when no storage
+     * claim can be made, [heldMb] null when what the account holds is unknown ([heldMb]). What it holds comes before the
+     * pool, so that "It holds" follows the account and cannot read as the pool.
+     */
+    fun release(
+        suspended: Boolean, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?,
+        tight: StorageCheck.Tight? = null, heldMb: Long? = null,
+    ): String {
         val why = when {
             suspended -> "This account is suspended and still holds a $skuName licence."
             days != null -> "No activity for ${plural(days)}. This seat holds a $skuName licence."
@@ -198,7 +208,17 @@ object ProposalText {
             }
             else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan, if you renew for fewer licences."
         }
-        return listOfNotNull(why, effect, tight?.let(StorageCheck::sentence)).joinToString(" ")
+        return listOfNotNull(why, effect, heldMb?.let(::held), tight?.let(StorageCheck::sentence)).joinToString(" ")
+    }
+
+    /** What the suspended account behind a release holds: a known figure from its own finding, else null. A figure that cannot be one is unknown. */
+    fun heldMb(idle: List<Finding>): Long? =
+        (idle.firstOrNull { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }?.details?.get("usedMb") as? Number)?.toLong()?.takeIf { it >= 0 }
+
+    /** Under 1 GB there is no "about S GB" worth saying, and "about 0 GB" would read as empty: it says less than 1 GB, a known zero included. */
+    private fun held(usedMb: Long): String {
+        val size = if (usedMb < StorageCheck.MB_PER_GB) "less than 1 GB" else "about ${StorageCheck.wholeGb(usedMb)} GB"
+        return "It holds $size. Before deleting the account, transfer its Drive files: Google lets you restore a deleted user for $RESTORE_DAYS days."
     }
 
     private fun plural(days: String) = if (days == "1") "1 day" else "$days days"

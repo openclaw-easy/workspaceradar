@@ -13,7 +13,7 @@ import java.util.UUID
 
 /**
  * Keeps what an open release says true (Rules 3 and 9; CLAUDE.md §6 risk 1). A proposal stores its figure, currency,
- * provenance, realisability and sentence (storage check included) when it is made, and its key keeps it from being made again, so without this
+ * provenance, realisability and sentence (storage check and what a suspended account holds included) when it is made, and its key keeps it from being made again, so without this
  * it outlives the plan, the currency and the price it was worded for, and the email prints an old figure as new.
  *
  * Runs on every change of those ([FiguresChangedListener]) and on every scan ([AgentScanHook]), under the tenant lock.
@@ -59,7 +59,7 @@ class OpenProposalFigures(
             val idle = p.findingIds.mapNotNull(rested::get)
             val sentence = ProposalText.release(
                 idle.any { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }, idle.firstNotNullOfOrNull { it.details["daysInactive"]?.toString() },
-                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku),
+                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku), ProposalText.heldMb(idle),
             )
             proposals.rewriteOpenFigure(
                 tenantId, p.id, minor, minor?.let { tenant.currency }, line.provenance.takeIf { minor != null && it != PriceProvenance.UNPRICED },

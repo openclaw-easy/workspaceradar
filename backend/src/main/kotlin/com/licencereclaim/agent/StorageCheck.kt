@@ -26,7 +26,7 @@ object StorageCheck {
 
     /** Tight when more than this share of what would be left is in use. Exactly this share is not tight. */
     private const val TIGHT_PERCENT = 90
-    private const val MB_PER_GB = 1024L
+    const val MB_PER_GB = 1024L
 
     fun afterRelease(storage: DomainStorage?, releasedSku: String): Tight? {
         val usedMb = storage?.usedMb?.takeIf { it >= 0 } ?: return null
@@ -44,6 +44,9 @@ object StorageCheck {
     private fun roundedGb(mb: Long) = (mb + MB_PER_GB / 2) / MB_PER_GB
 
     private fun grouped(n: Long) = String.format(Locale.UK, "%,d", n)
+
+    /** [mb] to whole GB, half up and grouped, as the sentence above writes them. */
+    fun wholeGb(mb: Long): String = grouped(roundedGb(mb))
 }
 
 /** Reads a scan's [DomainStorage] from what the scan stored: the edition stage's figure and the licences on its seats. */

@@ -120,6 +120,43 @@ class FindingProducersTest {
         assertThat(gone.provenance).isEqualTo(PriceProvenance.LIST_PRICE_ESTIMATE)
     }
 
+    // ---- Leaver check ----
+
+    private val licensed = listOf(PricedLicence(a, "sku1", Money(1380, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE))
+
+    @Test
+    fun `a suspended licensed seat's finding carries its storage when known, a known zero included`() {
+        val known = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT, suspended = true)), licensed).copy(leaverStorageMb = mapOf(a to 2048L)))
+        assertThat(known.single().details["usedMb"]).isEqualTo(2048L)
+        val zero = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT, suspended = true)), licensed).copy(leaverStorageMb = mapOf(a to 0L)))
+        assertThat(zero.single().details["usedMb"]).isEqualTo(0L)
+    }
+
+    @Test
+    fun `unknown storage leaves the key out, so it can never read as zero`() {
+        val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT, suspended = true)), licensed).copy(leaverStorageMb = mapOf(b to 2048L)))
+        assertThat(found.single().kind).isEqualTo(FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(found.single().details).doesNotContainKey("usedMb")
+    }
+
+    @Test
+    fun `only the suspended finding carries storage, whatever the map holds`() {
+        val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.DORMANT)), licensed).copy(leaverStorageMb = mapOf(a to 2048L)))
+        assertThat(found.single().kind).isEqualTo(FindingKind.DORMANT_SEAT)
+        assertThat(found.single().details).doesNotContainKey("usedMb")
+    }
+
+    @Test
+    fun `storage alone is never a finding, on a suspended seat with no licence or on an archived seat`() {
+        val unlicensed = inputs(listOf(verdict(a, DormancyState.DORMANT, suspended = true))).copy(leaverStorageMb = mapOf(a to 2048L))
+        assertThat(FindingProducers.produce(unlicensed)).isEmpty()
+
+        // An archived seat has no verdict, and it is not gone either.
+        val archived = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c))
+            .copy(leaverStorageMb = mapOf(c to 2048L), archivedSeatIds = setOf(c))
+        assertThat(FindingProducers.produce(archived).filter { it.subjectId == c }).isEmpty()
+    }
+
     @Test
     fun `USER_GONE with no previous figure has no figure, currency or provenance`() {
         val found = FindingProducers.produce(

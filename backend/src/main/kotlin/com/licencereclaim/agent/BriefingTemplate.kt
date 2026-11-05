@@ -186,7 +186,7 @@ object BriefingTemplate {
 object BriefingEmail {
     data class Links(val home: String, val proposal: (UUID) -> String, val unsubscribe: String, val settings: String)
 
-    /** [routine] picks the subject and the "why you're getting this" line; the body is the briefing's either way. */
+    /** [routine] picks the subject and the "why you're getting this" line; the body is the briefing's either way, under the renewal countdown's own lead. */
     fun render(
         f: BriefingFacts, text: BriefingText, labels: Map<UUID, String>, links: Links, agentName: String, recipient: String,
         routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING,

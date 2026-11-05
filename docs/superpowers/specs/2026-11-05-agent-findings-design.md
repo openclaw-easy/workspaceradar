@@ -52,33 +52,44 @@ name. Give it content of its own and offer it.
 - **Offered** in Settings beside the other routines, opt-in. Unavailable unless the plan is `ANNUAL_COMMITMENT` and a
   future renewal date is declared (new reason `NOT_ANNUAL`, plus the existing two), since a Flexible plan has nothing to renew.
 - **Thresholds 90, 30 and 16 days** (were 90, 30, 7). Reducing needs time, and the terms mention notice.
-- **Content:** a lead above the usual briefing: the date and days left; what the renewal planner's figure could save
-  (`realisableAtRenewalMinor`, tagged as the briefing tags it); and the step: choose "Auto-renew my contract with fewer
-  licenses" and bring the user count down before that day. No model wording: template text, added by code.
+- **Content:** a lead above the usual briefing: the date, never "tomorrow" or "in N days", since the sender can retry for up to
+  7 days; what the renewal planner's figure could save (`realisableAtRenewalMinor`, tagged as the briefing tags it); and the step:
+  choose "Auto-renew my contract with fewer licenses" and bring the user count down before it renews. No model wording:
+  template text, added by code.
+- **A stale scan:** the date and the step need no scan, so the countdown goes as a fixed notice with no figure, once per threshold:
+  the date, the days counted from the date of the reminder, the step, and how old the scan is.
+- **With the weekly briefing:** both on one day would say nearly the same, so a countdown waits for the next day when the briefing
+  opens or went that day. It stays due and goes under whichever threshold that day has. Never held on the renewal day, and a
+  stale notice is never held.
+- **Too late:** a countdown still waiting once its renewal date has passed is dropped and recorded (`RENEWAL_DATE_PASSED`), not sent.
 
 ## 3. Super admin continuity
 
 - Keep `GoogleUser.isAdmin` as it is. Add `isSuperAdmin: Boolean?` from the Directory's `isAdmin` flag alone.
 - `seat_hygiene` gains `super_admin` and, only for a super admin, `last_sign_in_at` (both nullable).
 - `SOLE_SUPER_ADMIN` (DOMAIN): exactly one active account is a super admin and the flag is known for every active
-  seat. Unknown for any seat means no claim. Suspended and archived accounts do not count, since they cannot sign in.
+  seat. Unknown for any seat means no claim, and it resolves nothing either (not seen is not gone), unless two known
+  super admins settle it. Suspended and archived accounts do not count, since they cannot sign in.
 - `SUPER_ADMIN_NOT_SIGNING_IN` (SEAT): an active super admin whose known last sign-in is over 90 days old. A null
-  sign-in is no claim. The connected admin signing in through OAuth may not move `lastLoginTime`, so the copy asks to
-  test the sign-in and never to remove the account.
+  sign-in is no claim, and it does not resolve that seat's finding. The connected admin signing in through OAuth may not
+  move `lastLoginTime`, so the copy asks to test the sign-in and never to remove the account.
 - Both join `HYGIENE_KINDS`: a scan that could not read the report neither finds nor resolves them.
-- Each raises a REVIEW proposal to `CONSOLE_ROLES`. Sentences:
+- Each raises a REVIEW proposal to `CONSOLE_ROLES`, once per finding, on the scan that found it. Sentences:
   - "Only one account can administer this domain. If it is locked out, Google support is the only way back: add a second super admin and keep its recovery details current."
-  - "This super admin has not signed in for N days. Test that the sign-in and 2-step verification still work, so the account is there when you need it."
+  - "This super admin has not signed in since D. Test that the sign-in and 2-step verification still work, so the account is there when you need it."
 
 ## 4. Storage check before a release
 
 A release shrinks the pooled storage on Business editions. The approval never looked.
 
-- `StorageCheck` (pure): given `usedMb`, the domain's single Business edition and its seat count, the pool after one
-  release is `poolMbPerUser × (seats − 1)`. Tight when `usedMb > 90%` of that. More than one edition, an unknown edition,
-  no usage figure or no seats: no claim. Never reads Google's `total_quota_in_mb`, which Google documents as negative for some customers.
+- `StorageCheck` (pure): given `usedMb`, the domain's single Business edition, its seat count and the N releases of that edition
+  open or being proposed on that scan, this one among them, the pool after them is `poolMbPerUser × (seats − N)`. Tight when
+  `usedMb > 90%` of that. More than one edition, an unknown edition, no usage figure or no seats: no claim. Never reads Google's
+  `total_quota_in_mb`, which Google documents as negative for some customers.
 - Adds a sentence to a release proposal (rules and admin-made alike), and never blocks it:
-  "Check storage first: the domain uses about U GB, and without this licence the pool is about P GB."
+  - N = 1: "Check storage first: the domain uses about U GB, and without this licence the pool is about P GB."
+  - N > 1: "Check storage first: the domain uses about U GB, and if every proposed licence is released the pool is about P GB."
+- Each scan judges again, so a change in N or in the usage updates or removes the sentence on every open release.
 
 ## 5. Leaver check
 
@@ -97,9 +108,9 @@ A release shrinks the pooled storage on Business editions. The approval never lo
   "It holds about S GB. Before deleting the account, transfer its Drive files: Google lets you restore a deleted user for 20 days."
 - `USER_GONE`: details gain `goneAfter`, the previous finished scan's start date, and its review sentence becomes:
   "This account is no longer in the directory; it went after D. If it was deleted and its Drive files were not transferred,
-  Google lets you restore it for 20 days, so act by E at the latest. Check its mail too." E is **D + 19**: a user deleted just
-  after the scan on D can be restored until the same hour on D + 20, so D + 19 is the last whole day safe to name. When E has
-  passed: "...that window may already have closed. Check its mail too."
+  Google lets you restore it for 20 days, so act by E at the latest; after that the window may have closed. Check its mail too."
+  E is **D + 19**: a user deleted just after the scan on D can be restored until the same hour on D + 20, so D + 19 is the last
+  whole day safe to name. The sentence does not depend on today, so it stays true however long it is stored.
 - The copy never says data was lost or a transfer was missed: no log is read here, so neither is known.
 
 ## 6. Third-party app list

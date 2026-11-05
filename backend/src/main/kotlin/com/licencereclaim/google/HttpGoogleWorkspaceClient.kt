@@ -347,7 +347,8 @@ class HttpGoogleWorkspaceClient(
             fun long(name: String): Long? = params.firstOrNull { it["name"].textOrNull() == name }
                 ?.get("intValue")?.takeIf { !it.isNull }?.asText()?.toLongOrNull()
             val used = long("accounts:used_quota_in_mb") ?: return CustomerStorage(false, date, null, null, "NO_REPORT_DATA")
-            CustomerStorage(true, date, used, long("accounts:total_quota_in_mb"))
+            // Google documents a negative total for some Business customers: that is no figure, and it must not cost the used one.
+            CustomerStorage(true, date, used, long("accounts:total_quota_in_mb")?.takeIf { it >= 0 })
         } catch (e: RetryableGoogleException) {
             CustomerStorage(false, date, null, null, "TRANSIENT_ERROR")
         } catch (e: PermanentGoogleException) {

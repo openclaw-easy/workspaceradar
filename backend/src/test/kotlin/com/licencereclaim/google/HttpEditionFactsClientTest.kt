@@ -57,6 +57,19 @@ class HttpEditionFactsClientTest {
     }
 
     @Test
+    fun `a negative total, which Google documents for some Business customers, is unknown and the used figure is kept`() {
+        server.enqueue(
+            ok(
+                """{"usageReports":[{"date":"2026-10-02","entity":{"type":"CUSTOMER"},"parameters":[
+                  {"name":"accounts:used_quota_in_mb","intValue":"48000"},
+                  {"name":"accounts:total_quota_in_mb","intValue":"-1"}]}]}""",
+            ),
+        )
+
+        assertThat(client().getCustomerStorage(date)).isEqualTo(CustomerStorage(true, date, 48_000, null))
+    }
+
+    @Test
     fun `a report with no data for the date is unknown, never zero`() {
         server.enqueue(ok("""{"warnings":[{"code":"DATA_NOT_AVAILABLE"}]}"""))
 

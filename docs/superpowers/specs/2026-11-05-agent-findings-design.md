@@ -33,7 +33,9 @@ Whether an unlicensed account counts at renewal is unverified, so the sentence s
 
 **Two more renewal sentences**, the same over-promise: `BriefingTemplate.qualifier` says "can apply only at renewal on D, if you
 renew for fewer licences", and `lib/banked.ts` says "from your renewal, if you renew for fewer licences". `BriefingValidator`
-rejects model text that ties a saving to renewal without that condition.
+and `BriefValidator` reject model text that ties a saving to renewal without that condition. The same condition, each in its own
+short form, is on `ReportHtml`, the savings label, the email's proposal line, the dashboard brief's template and the screens' figures. An edition move keeps every seat, so
+there the condition is "if you choose it when you renew".
 
 **"Shared inbox"** (`frontend/src/lib/mailbox.ts`): Google now uses that name for a feature that may use a licence.
 Say "A Google Group with a Collaborative Inbox". The finding itself is unchanged; a licensed seat running Google's new
@@ -80,13 +82,15 @@ A release shrinks the pooled storage on Business editions. The approval never lo
 
 ## 5. Leaver check
 
-- `LeaverStage`, optional and isolated like the others: only when the roster has suspended seats, and **only those**. An
-  archived account gets no verdict and no finding, so nothing would read its figure, and it is not asked about.
+- `LeaverStage`, optional and isolated like the others: only when the roster has suspended seats that **hold a licence**, and
+  **only those**. Nothing would read any other figure: a suspended seat with no licence is never proposed on, and an archived
+  account gets no verdict. Who holds a licence comes from the roster the scan already has, with no new Google call. Holdings
+  that are empty, or that do not name a seat by its Directory id, read nothing rather than guess.
 - **Read per user, never the whole domain:** `GET /admin/reports/v1/usage/users/{id}/dates/{date}?parameters=accounts:used_quota_in_mb`,
   one request per seat. Reading everyone's storage to use a few figures, and keeping it in `scan_evidence` for 30 days, is not
   acceptable. Google's reference lists `parameters` for this method without spelling out its use with a single user, so an
   unexpected answer degrades to unknown, and an answer naming anyone else does not reach the evidence.
-- The first suspended seat finds the landed date, stepping back up to 5 days as `HygieneStage` does. Each other seat is read once,
+- The first such seat finds the landed date, stepping back up to 5 days as `HygieneStage` does. Each other seat is read once,
   on that date. At most **200 seats per scan**, lowest id first; the rest are unknown. Stored in `seat_leaver_storage`, with the
   scan. A seat with no row or no usable figure is unknown. One failed call loses only that seat's figure.
 - `SUSPENDED_STILL_LICENSED` details gain `usedMb`. Its release sentence gains, when storage is known:
@@ -111,7 +115,7 @@ A release shrinks the pooled storage on Business editions. The approval never lo
 
 ## Evidence, privacy and legal
 
-New data kept: storage of suspended accounts, and the domain's app names with user counts. `docs/DATA-INVENTORY.md`
+New data kept: storage of suspended accounts holding a licence, and the domain's app names with user counts. `docs/DATA-INVENTORY.md`
 changes with the code. **Privacy policy wording is drafted on this branch and needs the owner's approval before any deploy.**
 Both new reads sit under `admin.reports.usage.readonly`, but the justification saved with Google names neither: flagged to
 the owner, and nothing is saved in the console.

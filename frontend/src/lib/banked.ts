@@ -39,13 +39,13 @@ export function bankedCopy(released: ReleasedSummaryDto): { headline: string; de
         headline: monthly,
         detail: `${licences(released.count)} released${since}${unpriced}. On your annual plan this comes off the bill ${
           b.nextEffectiveOn ? `from your renewal on ${formatLongDate(b.nextEffectiveOn)}` : "from your next renewal"
-        }.${soFar}`,
+        }, if you renew for fewer licences.${soFar}`,
         needsPlan: false,
       };
     case "DEPENDS_ON_PLAN":
       return {
         headline: monthly,
-        detail: `${licences(released.count)} released${since}${unpriced}. When this comes off your bill depends on your plan: on Flexible it already has, on an annual plan from your renewal.`,
+        detail: `${licences(released.count)} released${since}${unpriced}. When this comes off your bill depends on your plan: on Flexible it already has, on an annual plan from your renewal, if you renew for fewer licences.`,
         needsPlan: true,
       };
   }

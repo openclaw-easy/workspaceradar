@@ -59,18 +59,19 @@ describe("bankedCopy", () => {
 
   it("on an annual plan names the renewal it waits for", () => {
     const c = bankedCopy(released({ realisation: "AT_RENEWAL", accruedToDate: eur(0), countingFrom: null, nextEffectiveOn: "2027-03-01" }));
-    expect(c.detail).toContain("comes off the bill from your renewal on 1 March 2027");
+    expect(c.detail).toContain("comes off the bill from your renewal on 1 March 2027, if you renew for fewer licences.");
     expect(c.detail).not.toContain("so far");
   });
 
   it("on an annual plan with no renewal date says 'next renewal'", () => {
     const c = bankedCopy(released({ realisation: "AT_RENEWAL", accruedToDate: null, countingFrom: null }));
-    expect(c.detail).toContain("from your next renewal");
+    expect(c.detail).toContain("from your next renewal, if you renew for fewer licences.");
   });
 
   it("without a declared plan claims nothing saved and asks for the plan", () => {
     const c = bankedCopy(released({ realisation: "DEPENDS_ON_PLAN", accruedToDate: null, countingFrom: null }));
     expect(c.detail).toContain("depends on your plan");
+    expect(c.detail).toContain("on an annual plan from your renewal, if you renew for fewer licences.");
     expect(c.detail).not.toContain("so far");
     expect(c.needsPlan).toBe(true);
   });

@@ -106,6 +106,18 @@ data class BriefingFacts(
         if (proposals.isNotEmpty()) add(BriefingPart.PROPOSE)
         if (!watch.empty) add(BriefingPart.WATCH)
     }
+
+    companion object {
+        /** The record behind a message that quotes no scan: dates only, so not even a re-render could state a figure. */
+        fun withoutFigures(
+            primaryDomain: String, currency: Currency, planType: PlanType, renewalDate: LocalDate?, scanOn: LocalDate, thresholdDays: Int, daysToRenewal: Long?,
+        ) = BriefingFacts(
+            primaryDomain, currency, planType, renewalDate, scanOn, previousScanOn = null, thresholdDays,
+            idle = BriefingAmount.NONE, idleIgnored = 0, realisableNowMinor = null, realisableAtRenewalMinor = null, figureEstimated = false,
+            changes = BriefingChanges(BriefingAmount.NONE, 0, BriefingAmount.NONE, 0, 0, 0, 0),
+            proposals = emptyList(), openProposalCount = 0, watch = BriefingWatch(BriefingAmount.NONE, 0, 0, 0, daysToRenewal), sample = false,
+        )
+    }
 }
 
 data class BriefingInputs(

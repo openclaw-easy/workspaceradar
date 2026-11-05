@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.Routine
+import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
@@ -62,14 +63,22 @@ class RoutineScheduler(
         if (routine.kind == RoutineKind.RENEWAL_COUNTDOWN && !hasRenewal(tenant.planType)) return false
         val job = jobs.latestFinished(tenant.id) ?: return false
         val period = RoutineClock.periodKey(routine.kind, local, tenant.renewalDate) ?: return false
-        val stale = job.startedAt?.isBefore(now.minus(STALE_AFTER)) != false
-        // No routine but the weekly briefing has a notice to send instead, and none speaks money from an old scan: left due until a fresh one.
-        if (stale && routine.kind != RoutineKind.WEEKLY_BRIEFING) return false
+        val stale = isStale(job, now)
+        // None of these speaks money from an old scan: left due until a fresh one, unless it has a fixed notice to send instead.
+        if (stale && !speaksFromStaleScan(routine.kind)) return false
+        val countdown = routine.kind == RoutineKind.RENEWAL_COUNTDOWN
         // A fresh scan is on its way (a plan just renewed): the briefing waits for it, rather than saying rescans have paused.
-        if (stale && monitoring?.rescanIsComing(tenant.id, now) == true) return false
-        // A stale scan's figures are not this week's news: one notice per stale scan, then silence until a fresh one.
-        val result = if (stale) composer.composePaused(tenant, job, routine.recipient)
-        else composer.compose(tenant, job, routine.kind, period, routine.recipient, sample = false)
+        // A renewal notice says no such thing and has a date to keep, so it does not wait.
+        if (stale && !countdown && monitoring?.rescanIsComing(tenant.id, now) == true) return false
+        val result = when {
+            // The date and the step need no scan: a reminder is never lost to an old one, and it quotes nothing from it.
+            stale && countdown -> composer.composeRenewalNotice(tenant, job, period, routine.recipient, local.toLocalDate())
+            // A stale scan's figures are not this week's news: one notice per stale scan, then silence until a fresh one.
+            stale -> composer.composePaused(tenant, job, routine.recipient)
+            else -> composer.compose(tenant, job, routine.kind, period, routine.recipient, sample = false).let {
+                if (it == ComposeResult.NothingToSay && countdown) composer.composeRenewalNotice(tenant, job, period, routine.recipient, local.toLocalDate()) else it
+            }
+        }
         return when (result) {
             is ComposeResult.Queued -> { routines.markRun(tenant.id, routine.kind, period, now); true }
             // The period (or the stale scan) already has its message: done either way.
@@ -83,6 +92,12 @@ class RoutineScheduler(
         /** A routine speaks only from a scan this recent; weekly rescans run every 7 days. */
         val STALE_AFTER: java.time.Duration = java.time.Duration.ofDays(14)
         val SCHEDULED = listOf(RoutineKind.WEEKLY_BRIEFING, RoutineKind.MONTHLY_SAVINGS_STATEMENT, RoutineKind.RENEWAL_COUNTDOWN)
+
+        /** Whether [job] is too old for a routine to quote; a scan with no start time is. */
+        fun isStale(job: ScanJob, now: Instant) = job.startedAt?.isBefore(now.minus(STALE_AFTER)) != false
+
+        /** The routines with a fixed notice for a stale scan. The others speak money, so they wait for a fresh one. */
+        fun speaksFromStaleScan(kind: RoutineKind) = kind == RoutineKind.WEEKLY_BRIEFING || kind == RoutineKind.RENEWAL_COUNTDOWN
 
         /** A Flexible plan has nothing to renew, and an undeclared plan may not either: the countdown is for a declared commitment only. */
         fun hasRenewal(planType: PlanType) = planType == PlanType.ANNUAL_COMMITMENT

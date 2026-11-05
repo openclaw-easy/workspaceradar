@@ -16,6 +16,8 @@ import org.springframework.stereotype.Component
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Clock
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /** What [BriefingComposer.compose] did. */
@@ -89,6 +91,27 @@ class BriefingComposer(
         return result(
             messages.enqueue(
                 tenantId = tenant.id, routineKind = RoutineKind.WEEKLY_BRIEFING, periodKey = pausedPeriod(job.id), scanJobId = job.id,
+                recipient = to, messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
+                writtenBy = WrittenBy.TEMPLATE, proposalIds = emptyList(), sample = false,
+            ),
+        )
+    }
+
+    /**
+     * Queues the renewal countdown of [periodKey] as a fixed notice, for a scan too old to speak from, or one with no figure:
+     * the same period as the full email, so a threshold gets one or the other. [today] is the tenant's.
+     */
+    fun composeRenewalNotice(tenant: Tenant, job: ScanJob, periodKey: String, recipient: String, today: LocalDate): ComposeResult {
+        val renewal = tenant.renewalDate ?: return ComposeResult.NothingToSay
+        val to = recipient.trim().lowercase()
+        val scanOn = job.startedAt?.atZone(tenant.timeZone)?.toLocalDate()
+        val email = BriefingEmail.renewalNotice(tenant.primaryDomain, renewal, today, scanOn, links(tenant.id, to), props.agentName, to)
+        val facts = BriefingFacts.withoutFigures(
+            tenant.primaryDomain, tenant.currency, tenant.planType, renewal, scanOn ?: today, job.thresholdDays, ChronoUnit.DAYS.between(today, renewal),
+        )
+        return result(
+            messages.enqueue(
+                tenantId = tenant.id, routineKind = RoutineKind.RENEWAL_COUNTDOWN, periodKey = periodKey, scanJobId = job.id,
                 recipient = to, messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
                 writtenBy = WrittenBy.TEMPLATE, proposalIds = emptyList(), sample = false,
             ),

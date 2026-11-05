@@ -41,6 +41,7 @@ class RoutineFlowTest : AgentTestBase() {
     @Autowired lateinit var composer: BriefingComposer
     @Autowired lateinit var props: AgentProperties
     @Autowired lateinit var sampleBriefing: SampleBriefing
+    @Autowired lateinit var monitoring: com.licencereclaim.scan.MonitoringScheduler
 
     private val tokens = AgentTokens(AGENT_TEST_KEY)
 
@@ -338,15 +339,11 @@ class RoutineFlowTest : AgentTestBase() {
     }
 
     @Test
-    fun `the renewal countdown sends once per threshold, with its own lead, and from a fresh scan only`() {
+    fun `the renewal countdown sends once per threshold, with its own lead`() {
         val tenantId = connected("countdown")
         // 30 days from the sweep below, in Berlin.
         tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
         switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
-        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofDays(200)))
-        assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("no money from an old scan").isZero()
-        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN)).isEmpty()
-
         jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
         assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
         assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("once per threshold").isZero()
@@ -358,6 +355,53 @@ class RoutineFlowTest : AgentTestBase() {
             .contains("under Billing and bring your user count down before it renews.")
             .contains("because the renewal countdown is on for routine-countdown.test.")
             .doesNotContain("@fixture.example")
+    }
+
+    @Test
+    fun `a stale scan sends the countdown as a fixed notice with no figure, once per threshold, and does not wait for a rescan`() {
+        val tenantId = connected("countdown-stale")
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+        switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
+        val old = scan(tenantId)
+        jobs.backdateStartedAt(old.id, mondayAt0700InBerlin.minus(Duration.ofDays(200)))
+        assertThat(monitoring.rescanIsComing(tenantId, mondayAt0700InBerlin)).describedAs("a reminder need not wait for one").isTrue()
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("once per threshold").isZero()
+        val row = rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()
+        assertThat(row["period_key"]).isEqualTo("R30|2026-12-02")
+        assertThat(row["written_by"]).isEqualTo("TEMPLATE")
+        assertThat(routines.find(tenantId, RoutineKind.RENEWAL_COUNTDOWN)!!.lastPeriod).isEqualTo("R30|2026-12-02")
+        assertThat(row["facts"].toString()).describedAs("no figure kept either").doesNotContain("monthlyMinor\":1")
+
+        assertThat(sender.sendDue()).isEqualTo(1)
+        val email = mail.sent.last()
+        assertThat(email.subject).isEqualTo("Your renewal countdown for routine-countdown-stale.test")
+        val scanOn = mondayAt0700InBerlin.minus(Duration.ofDays(200)).atZone(tenants.find(tenantId)!!.timeZone).toLocalDate().format(com.licencereclaim.savings.SavingsLabels.longDate)
+        assertThat(email.text)
+            .contains("Your annual plan renews on 2 December 2026, 30 days after 2 November 2026, the date of this reminder.")
+            .contains("To lower the bill, choose \"Auto-renew my contract with fewer licenses\" under Billing and bring your user count down before it renews.")
+            .contains("The latest scan of routine-countdown-stale.test is from $scanOn, too old to quote figures from, so this reminder has none. Open the app to run a scan.")
+            .contains("because the renewal countdown is on for routine-countdown-stale.test.")
+            .contains("https://app.test/agent/unsubscribe?t=")
+            .doesNotContain("EUR").doesNotContain("could save").doesNotContain("@fixture.example").doesNotContain("tomorrow")
+
+        // A fresh scan within the same threshold owes nothing more; the next threshold speaks again, stale or not.
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(1)))).isZero()
+        val sixteenDaysOut = Instant.parse("2026-11-16T06:00:00Z")
+        assertThat(scheduler.runDue(sixteenDaysOut)).isEqualTo(1)
+        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).last()["period_key"]).isEqualTo("R16|2026-12-02")
+    }
+
+    @Test
+    fun `on the renewal day itself a stale scan's notice states the day and no count`() {
+        val tenantId = connected("countdown-day")
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 11, 2))
+        switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofDays(200)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()["rendered_text"] as String)
+            .contains("Your annual plan renews on 2 November 2026, the date of this reminder.").doesNotContain("days after")
     }
 
     /** A countdown queued for this tenant, its period moved to a renewal on [renewal]. */

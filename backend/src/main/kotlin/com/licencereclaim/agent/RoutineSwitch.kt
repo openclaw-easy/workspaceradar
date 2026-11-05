@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.Routine
+import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.Tenant
 import org.springframework.stereotype.Component
@@ -45,9 +46,9 @@ class RoutineSwitch(
 ) {
     fun statuses(tenant: Tenant): List<RoutineStatus> {
         val stored = routines.list(tenant.id).associateBy { it.kind }
-        val hasScan = jobs.latestFinished(tenant.id) != null
+        val latest = jobs.latestFinished(tenant.id)
         val now = clock.instant()
-        return RoutineKind.entries.map { status(tenant, it, stored[it], hasScan, now) }
+        return RoutineKind.entries.map { status(tenant, it, stored[it], latest, now) }
     }
 
     /** [sessionEmail] is who is signed in: an enabled routine is addressed to them, lower-cased. */
@@ -64,21 +65,22 @@ class RoutineSwitch(
             // Off keeps the stored recipient, so switching back on later reads the same address.
             routines.find(tenant.id, kind)?.let { routines.set(tenant.id, kind, false, it.recipient, sessionEmail?.trim()?.lowercase(), now) }
         }
-        return SwitchResult.Done(status(tenant, kind, routines.find(tenant.id, kind), jobs.latestFinished(tenant.id) != null, now))
+        return SwitchResult.Done(status(tenant, kind, routines.find(tenant.id, kind), jobs.latestFinished(tenant.id), now))
     }
 
-    private fun status(tenant: Tenant, kind: RoutineKind, routine: Routine?, hasScan: Boolean, now: Instant): RoutineStatus {
+    private fun status(tenant: Tenant, kind: RoutineKind, routine: Routine?, latest: ScanJob?, now: Instant): RoutineStatus {
         val reason = unavailableReason(tenant, kind, now)
         val on = routine?.enabled == true
         val local = LocalDateTime.ofInstant(now, tenant.timeZone)
         val lastPeriod = routine?.lastPeriod
         // Not available means the scheduler sends nothing, however due: no time may be promised.
         val due = on && reason == null && RoutineClock.isDue(kind, local, lastPeriod, tenant.renewalDate)
-        val soon = due && hasScan
+        // Sent at the next sweep only from a scan it may speak from, or with the fixed notice a stale one gets instead.
+        val soon = due && latest != null && (!RoutineScheduler.isStale(latest, now) || RoutineScheduler.speaksFromStaleScan(kind))
         val next = when {
             !on || reason != null -> null
             soon -> now.plus(Duration.ofMillis(props.sweepIntervalMs))
-            due -> null // waiting for the first finished scan
+            due -> null // waiting for a scan it may speak from
             else -> RoutineClock.nextPeriodAfter(kind, local, lastPeriod, tenant.renewalDate)?.atZone(tenant.timeZone)?.toInstant()
         }
         return RoutineStatus(kind, on, routine?.recipient, routine?.lastRunAt, reason == null, reason, next, soon)

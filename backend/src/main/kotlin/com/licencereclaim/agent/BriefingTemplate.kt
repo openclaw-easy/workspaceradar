@@ -247,6 +247,31 @@ object BriefingEmail {
         return assemble(lines, why, links, agentName, recipient, pausedSubject(domain))
     }
 
+    fun renewalSubject(domain: String) = "Your renewal countdown for $domain"
+
+    /**
+     * The renewal countdown when there is no scan fit to speak from: the date, how far off it is counted from a date
+     * given, and the step. All of that needs no scan, so a reminder is never lost to an old one. Fixed text, no figures.
+     * [scanOn] null: a scan with no start time, so no date is claimed for it.
+     */
+    fun renewalNotice(domain: String, renewalDate: LocalDate, today: LocalDate, scanOn: LocalDate?, links: Links, agentName: String, recipient: String): OutgoingEmail {
+        val left = java.time.temporal.ChronoUnit.DAYS.between(today, renewalDate)
+        val written = today.format(SavingsLabels.longDate)
+        val counted = when {
+            left <= 0 -> "the date of this reminder"
+            left == 1L -> "1 day after $written, the date of this reminder"
+            else -> "$left days after $written, the date of this reminder"
+        }
+        val scan = scanOn?.let { "The latest scan of $domain is from ${it.format(SavingsLabels.longDate)}, too old" } ?: "The latest scan of $domain is too old"
+        val lines = listOf<Pair<String, String?>>(
+            renewalSubject(domain) to null,
+            "Your annual plan renews on ${renewalDate.format(SavingsLabels.longDate)}, $counted." to null,
+            BriefingTemplate.renewalStep() to null,
+            "$scan to quote figures from, so this reminder has none. Open the app to run a scan." to null,
+        )
+        return assemble(lines, "You're getting this because the renewal countdown is on for $domain.", links, agentName, recipient, renewalSubject(domain))
+    }
+
     private fun assemble(lines: List<Pair<String, String?>>, why: String, links: Links, agentName: String, recipient: String, subject: String): OutgoingEmail {
         val promise = "I change nothing without your approval, and I log every change."
         val body = buildString {
@@ -274,7 +299,7 @@ object BriefingEmail {
         f.sample -> "A first look at ${f.primaryDomain}"
         routine == RoutineKind.CHANGES -> "What changed on ${f.primaryDomain}"
         routine == RoutineKind.MONTHLY_SAVINGS_STATEMENT -> "Your monthly savings statement for ${f.primaryDomain}"
-        routine == RoutineKind.RENEWAL_COUNTDOWN -> "Your renewal countdown for ${f.primaryDomain}"
+        routine == RoutineKind.RENEWAL_COUNTDOWN -> renewalSubject(f.primaryDomain)
         else -> "Your weekly briefing for ${f.primaryDomain}"
     }
 

@@ -618,6 +618,31 @@ class AgentApiTest : AgentTestBase() {
     }
 
     @Test
+    fun `settings says what a stale scan does, the countdown still goes and the monthly statement waits`() {
+        val (tenantId, job) = scanned("stale-status")
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+        jobs.backdateStartedAt(job, Instant.parse("2026-05-01T00:00:00Z"))
+        val now = Instant.parse("2026-11-03T08:00:00Z")
+        routineRepo.set(tenantId, RoutineKind.RENEWAL_COUNTDOWN, true, "admin@x.test", "admin@x.test", now)
+        routineRepo.set(tenantId, RoutineKind.MONTHLY_SAVINGS_STATEMENT, true, "admin@x.test", "admin@x.test", now)
+        fun status(kind: RoutineKind) = RoutineSwitch(props, routineRepo, jobs, Entitlement.EVERYONE, Clock.fixed(now, ZoneOffset.UTC)).statuses(tenants.find(tenantId)!!).single { it.kind == kind }
+
+        val countdown = status(RoutineKind.RENEWAL_COUNTDOWN)
+        assertThat(countdown.firstSendSoon).isTrue()
+        assertThat(countdown.nextRunAt).isEqualTo(now.plusMillis(props.sweepIntervalMs))
+
+        val monthly = status(RoutineKind.MONTHLY_SAVINGS_STATEMENT)
+        assertThat(monthly.firstSendSoon).describedAs("it speaks money, so it waits for a fresh scan").isFalse()
+        assertThat(monthly.nextRunAt).isNull()
+
+        // Sent: the next email is the next threshold's.
+        routineRepo.markRun(tenantId, RoutineKind.RENEWAL_COUNTDOWN, "R30|2026-12-02", now)
+        val after = status(RoutineKind.RENEWAL_COUNTDOWN)
+        assertThat(after.firstSendSoon).isFalse()
+        assertThat(after.nextRunAt).isEqualTo(Instant.parse("2026-11-16T06:00:00Z"))
+    }
+
+    @Test
     fun `a routine left on after the plan lapsed promises no email`() {
         val (tenantId, _) = scanned("lapsed")
         routineRepo.set(tenantId, RoutineKind.WEEKLY_BRIEFING, true, "admin@x.test", "admin@x.test", Instant.now())

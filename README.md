@@ -340,6 +340,9 @@ Google APIs, and a real session is only ever created by a real OAuth callback
 (`OAuthController.callback`, which needs a real Google `code`). Both are gated on real Google
 OAuth credentials and a real (or Workspace-trial) admin consenting.
 
+For a live instance a person or a browser can use, there is `scripts/e2e-server.sh`: the real app and the real
+frontend bundle on localhost with only Google stubbed, from test-only sources that no jar contains. See [docs/E2E.md](docs/E2E.md).
+
 What **was** driven and observed, end to end, against `FixtureDomain` (the same fixture domain
 Batch 2 built expected-savings-to-the-cent assertions against), using real `MockMvc` HTTP
 requests against a real Postgres (via `PostgresTestBase`'s Testcontainers instance) — session

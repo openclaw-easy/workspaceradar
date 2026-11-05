@@ -1,0 +1,117 @@
+# The local end-to-end harness
+
+The owner's rule: every change is verified end to end before it deploys. This starts the **real app** on localhost, with
+only Google stood in for, so that a person or a browser can use it. Nothing here is in `src/main` or in the production jar.
+
+## Run it
+
+```
+scripts/e2e-server.sh            # foreground, through Gradle (same as: cd backend && ./gradlew e2eServer); Ctrl-C stops it
+scripts/e2e-server.sh start      # detached from the shell and from Gradle; returns once the port answers
+scripts/e2e-server.sh status
+scripts/e2e-server.sh stop
+```
+
+Needs Docker (see the gotchas in the project memory if a pull hangs) and Node, since it builds the frontend. Ports are 8080 for
+the app and 8089 for the stub; `E2E_PORT` and `E2E_STUB_PORT` change them. Every start is a fresh, empty database.
+The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
+
+| | |
+|---|---|
+| Sign in | `http://localhost:8080/__e2e/login` (takes `?next=/home`), as `admin@e2e.example` |
+| The app | `http://localhost:8080/` |
+| Status, and anything refused on its way out | `GET http://localhost:8080/__e2e/status` |
+| Captured mail and the outbox | `GET http://localhost:8080/__e2e/mail`; one body to open: `/__e2e/mail/{n}.html` |
+| Run the routine sweep and the sender now | `POST http://localhost:8080/__e2e/routines/run` |
+| Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]`; with no date, back to real time |
+| Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
+| The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reset}` |
+
+A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
+load. The Rescan button sends it; from curl: `curl -b jar -X POST localhost:8080/api/v1/scans -H 'Content-Type: application/json' -d '{"force":true}'`.
+
+## What is real and what is not
+
+**Real:** Spring Boot and every bean and scheduler of `LicenceReclaimApplication`; Postgres 16 (Testcontainers) through Flyway;
+the production frontend bundle (`frontend/dist` via `copyFrontend`, and startup fails without it); `HttpGoogleWorkspaceClient`,
+`HttpGoogleWorkspaceWriter`, `GoogleOAuthService`'s token refresh and revoke, with their real Google URLs; Spring Session in
+Postgres; the list-price seeder; the entitlement rules (billing on and charging, domain complimentary); the real
+`AgentMessageSender` up to its last call.
+
+**Stood in for:**
+
+| What | By | How |
+|---|---|---|
+| Google | `GoogleStub`, a JDK `HttpServer` on loopback | `GoogleHostRouter`, added to every `RestClient.Builder` by a `RestClientCustomizer`, re-targets a request built for `admin`, `licensing` or `oauth2.googleapis.com` at the stub, path and query untouched. The host asked for travels in a header, and the stub refuses a path sent to the wrong one |
+| OAuth consent | `GET /__e2e/login` | Provisions through the real `TenantProvisioner`, and seeds the session attributes `OAuthController.callback` sets. `/oauth2/authorize` redirects here, so Connect never reaches Google |
+| SES | `CapturingMailSender` | `MailConfig` steps aside for it, by its own `@ConditionalOnMissingBean` |
+| Stripe | `NoStripeGateway` (`@Primary`) | Answers the four published prices at startup; every other call throws |
+| Bedrock | Nothing | `AI_ENABLED` is off, so every briefing is template text. Model wording is not exercised |
+
+**Deviations from production settings**, all passed as properties on the command line, which outrank the environment:
+the session cookie is `E2E-SESSION`, not `Secure`, since a browser refuses a `__Host-` cookie on http; `agent.app-base-url` is
+`https://localhost:8080` because `AgentProperties` insists on https, so a captured mail's links need `http` (`/__e2e/mail/{n}.html`
+rewrites them); `scan.force-cooldown` is zero. The app's own `wr_app` marker cookie stays `Secure`: Chrome and Firefox accept that on
+`localhost`, Safari does not, so use one of those two.
+
+**The guards:** the app and the stub bind to 127.0.0.1. Any `RestClient` request to another host is refused. Any DNS lookup but
+this machine's is refused, for the whole JVM, whatever library asks (`LocalhostOnlyResolverProvider`). Each refusal goes to stderr
+and into `outboundRefused` in `/__e2e/status`, which must be empty. The DNS guard is checked at every start, and the server refuses to run without it. Links a browser follows to `admin.google.com`, and Google
+Analytics if you accept the signed-out page's consent banner, are the browser's own and not caught.
+
+**The stub fails visibly.** Every route, parameter and body is checked; `fields` masks are applied as Google applies them. Anything
+else gets a 400 in Google's error shape, a line on stderr, and an entry under `unrecognised` in `/__stub/log`. **Look at that list:**
+optional reads degrade quietly in the product, so a wrong URL on one looks like a scan that knows a little less. Suspending has
+no route, on purpose: it is off. Answers follow Google's documented shapes as far as this repo knows them. It is a stand-in, so
+what only live Google can settle stays on the spec's "checked live" list: the stub answering a one-user `parameters` request proves
+our request and parsing, not that Google answers it the same way.
+
+The clock moves what reads the `Clock` bean. `Instant.now()` in the app, and Postgres's `now()` (a scan's start, the sessions), stay
+on real time, so moving the clock 15 days forward makes the newest scan stale for good: a rescan is still stamped with real time.
+
+## The fixture: `e2e.example`, customer `C0e2eexample`
+
+All on Business Standard (`1010020028`). `GET /__stub/fixture` shows the current state and the ids.
+
+| Account | Id ends | State | Why it is there |
+|---|---|---|---|
+| `admin@` | 01 | Sole super admin, licensed, in daily use; Directory last login 100 days old | `SOLE_SUPER_ADMIN`, `SUPER_ADMIN_NOT_SIGNING_IN`, never proposed on |
+| `alice@` | 02 | Active; Gemini add-on, used; 2 authorised apps | Add-on in use, `THIRD_PARTY_APP` |
+| `bob@` | 03 | Active; Gemini add-on, unused; forwards mail to `agency-outside.example` | `MAIL_FORWARDED_OUTSIDE`; the add-on is "not judged" on a first scan, then `UNUSED_AI_ADDON` |
+| `carol@`, `dave@` | 04, 05 | Active | The pool. `scenario/second-super-admin` makes `carol@` one |
+| `erin@` | 06 | Active, no 2-step | `NO_2SV`. `scenario/next` removes her: `USER_GONE` |
+| `dormant1@`, `dormant2@` | 07, 08 | Licensed, last use 120 and 150 days ago, mail still arriving | `DORMANT_SEAT`, HIGH confidence, a release |
+| `leaver@` | 09 | Suspended, licensed, 12 GB (12,288 MB) | `SUSPENDED_STILL_LICENSED`, "It holds about 12 GB" |
+| `small@` | 10 | Suspended, licensed, 300 MB | The same, "less than 1 GB" |
+| `nolicence@` | 11 | Suspended, no licence | No finding, no storage read |
+| `archived@` | 12 | Archived | No verdict, no storage read |
+| `info@` | 13 | Licensed, reads mail, creates nothing | `SHARED_MAILBOX_ON_PAID_SEAT` |
+
+The domain uses about 13,501 GB (the sum of the accounts). With
+11 seats at 2 TB the pool is 22,528 GB, and after the 4 proposed releases 14,336 GB: tight, so each release carries the storage
+sentence. Reports have landed up to three days back; nearer dates answer `DATA_NOT_AVAILABLE`. Landed dates are complete, so
+verdicts are HIGH confidence.
+
+## Checklist for each release
+
+Start it, sign in, and with the browser's console and network panes open:
+
+1. **The scan.** Connect screen to `/__e2e/login`, the first scan runs, Home shows the euro figure. It finishes COMPLETE.
+2. **The stub's log.** `unrecognised` is empty. `/__e2e/status` has an empty `outboundRefused`. No console errors, no failed
+   requests, no CSP violations.
+3. **Storage reads.** `/__stub/log?contains=used_quota` shows one request each for `leaver`'s and `small`'s ids, with `/users/all/` in
+   none of them, and none for `nolicence` or `archived`.
+4. **Each screen.** Home, People, People/AI, Activity, Security, Settings: figures agree, each with its provenance tag, and the plan's
+   wording (no plan declared, then Flexible, then Annual with a renewal date in Settings; rescan and read the sentences after each).
+5. **A release and its undo.** Approve one on `/p/{id}`. The log shows the Directory read, the licence read and the `DELETE`; Activity
+   shows Google's answer. Undo it: `POST` to `.../user`, and the licence is back in `/__stub/fixture`. Proposals to suspend do not
+   appear, and no `PUT` ever reaches the stub.
+6. **The second scan.** `POST /__stub/scenario/next`, force a rescan: `USER_GONE` for `erin@` with its dated sentence.
+   `admin-signed-in` and `second-super-admin`, rescan: the two super admin findings resolve.
+7. **The renewal countdown.** Annual plan, renewal date 90 days out, switch it on in Settings, `POST /__e2e/routines/run`, read
+   `/__e2e/mail`. Then 30 and 16 days (by the date, or by the clock), a Monday with the weekly briefing on (held to the next day),
+   a stale scan (the fixed notice) and a date passed before sending (`lastError` is `RENEWAL_DATE_PASSED` in the outbox).
+8. **Whatever this release changed**, driven by hand, and a stub row added if the fixture cannot reach it.
+
+If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the stub is what misread Google.

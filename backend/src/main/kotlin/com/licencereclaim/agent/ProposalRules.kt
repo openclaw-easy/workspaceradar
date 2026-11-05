@@ -141,7 +141,7 @@ object ProposalRules {
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.USER_GONE }) {
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(f, c.today), CONSOLE_USERS, FindingKind.USER_GONE)
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(f), CONSOLE_USERS, FindingKind.USER_GONE)
             if (fresh(cand)) out += cand
         }
         // Once per finding, on the scan that found it: a review marked done or expired is not raised again while the same finding stays open.
@@ -150,8 +150,8 @@ object ProposalRules {
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN && it.firstScanJobId == c.thisScanJobId }) {
-            val days = f.details["daysSinceSignIn"]?.toString() ?: continue
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.superAdminNotSigningIn(days), CONSOLE_ROLES, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
+            val since = (f.details["lastSignInOn"] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: continue
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.superAdminNotSigningIn(since), CONSOLE_ROLES, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
             if (fresh(cand)) out += cand
         }
         return out
@@ -245,20 +245,20 @@ object ProposalText {
 
     fun forwarding(domain: String) = "Mail from this account is forwarded to $domain, outside your domain. Check whether that is intended."
 
-    fun userGone(f: Finding, today: LocalDate) = userGone(goneAfter(f), today)
+    fun userGone(f: Finding) = userGone(goneAfter(f))
 
     /**
      * No log is read here, so whether the account was deleted, or its files transferred, is not known: the sentence never
      * says data was lost or a transfer missed. A user deleted just after the scan on that date can be restored until the
-     * same hour twenty days on, so the last whole day safe to name is the day before: on it the sentence still says to act,
-     * and after it, that the window may have closed. Without a date the sentence claims none.
+     * same hour twenty days on, so the last whole day safe to name is the day before. The sentence does not depend on today,
+     * so it stays true however long it is stored, and nothing has to come back to change it. Without a date it claims none.
      */
-    fun userGone(goneAfter: LocalDate?, today: LocalDate): String {
+    fun userGone(goneAfter: LocalDate?): String {
         if (goneAfter == null) return "This account is no longer in the directory. Check that its Drive files were transferred and its mail is handled."
         val lastDay = goneAfter.plusDays(RESTORE_DAYS - 1)
-        val act = if (lastDay.isBefore(today)) "and that window may already have closed" else "so act by ${lastDay.format(SavingsLabels.longDate)} at the latest"
         return "This account is no longer in the directory; it went after ${goneAfter.format(SavingsLabels.longDate)}. " +
-            "If it was deleted and its Drive files were not transferred, Google lets you restore it for $RESTORE_DAYS days, $act. Check its mail too."
+            "If it was deleted and its Drive files were not transferred, Google lets you restore it for $RESTORE_DAYS days, " +
+            "so act by ${lastDay.format(SavingsLabels.longDate)} at the latest; after that the window may have closed. Check its mail too."
     }
 
     /** The date a USER_GONE finding recorded; one that cannot be read is no date. */
@@ -267,9 +267,9 @@ object ProposalText {
     fun soleSuperAdmin() =
         "Only one account can administer this domain. If it is locked out, Google support is the only way back: add a second super admin and keep its recovery details current."
 
-    /** Asks for a test and never for the account to go: the connected admin's own OAuth sign-ins may not move Google's date. */
-    fun superAdminNotSigningIn(days: String) =
-        "This super admin has not signed in for $days days. Test that the sign-in and 2-step verification still work, so the account is there when you need it."
+    /** Asks for a test and never for the account to go: the connected admin's own OAuth sign-ins may not move Google's date. A date, so it never goes stale. */
+    fun superAdminNotSigningIn(since: LocalDate) =
+        "This super admin has not signed in since ${since.format(SavingsLabels.longDate)}. Test that the sign-in and 2-step verification still work, so the account is there when you need it."
 
     fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."
 

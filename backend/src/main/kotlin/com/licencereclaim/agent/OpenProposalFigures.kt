@@ -4,7 +4,6 @@ import com.licencereclaim.insight.InsightPricing
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanResultRepository
-import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.scan.FiguresChangedListener
@@ -21,7 +20,7 @@ import java.util.UUID
  * Priced by the engine the dashboard uses. A release the rules made that has no price left is withdrawn: the rules
  * propose only what has a figure, and `SKIPPED_CHANGED` carries no cool-down, so a later scan proposes it again once it
  * has one. One the admin made stays, without a figure, saying so, as it would have been made. An APPROVED row is left:
- * it records what the admin approved. The same pass keeps a departed user's review true: its "act by" date can pass while it is open.
+ * it records what the admin approved.
  */
 @Component
 class OpenProposalFigures(
@@ -42,24 +41,6 @@ class OpenProposalFigures(
     /** The caller holds the tenant lock. The tenant is read here, under it. */
     fun refresh(tenantId: UUID) {
         val tenant = tenants.find(tenantId) ?: return
-        refreshReleases(tenant)
-        refreshDepartedReviews(tenant)
-    }
-
-    /** A departed user's review stays open past its finding, and can be snoozed past its date: "act by" a day gone by would be false. */
-    private fun refreshDepartedReviews(tenant: Tenant) {
-        val rows = proposals.openDepartedReviews(tenant.id)
-        if (rows.isEmpty()) return
-        val today = clock.instant().atZone(tenant.timeZone).toLocalDate()
-        val rested = findings.byIds(tenant.id, rows.flatMap { it.findingIds }).associateBy { it.id }
-        for (p in rows) {
-            val goneAfter = p.findingIds.mapNotNull(rested::get).firstNotNullOfOrNull(ProposalText::goneAfter) ?: continue
-            proposals.rewriteOpenExplanation(tenant.id, p.id, ProposalText.userGone(goneAfter, today))
-        }
-    }
-
-    private fun refreshReleases(tenant: Tenant) {
-        val tenantId = tenant.id
         val rows = proposals.openReleases(tenantId)
         if (rows.isEmpty()) return
         val now = clock.instant()

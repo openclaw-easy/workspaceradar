@@ -189,10 +189,11 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN).single().reviewUrl).isEqualTo(ProposalRules.CONSOLE_ROLES)
         val quiet = open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN).single()
         assertThat(quiet.subjectId).isEqualTo(seat)
-        assertThat(quiet.details["daysSinceSignIn"]).isEqualTo(120)
+        val on = java.time.Instant.now().minus(java.time.Duration.ofDays(120).plusHours(1)).atZone(tenants.find(tenantId)!!.timeZone).toLocalDate()
+        assertThat(quiet.details["lastSignInOn"]).isEqualTo(on.toString())
         val review = reviews(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN).single()
         assertThat(review.subjectId).isEqualTo(seat)
-        assertThat(review.explanation).contains("has not signed in for 120 days")
+        assertThat(review.explanation).contains("has not signed in since ${on.format(com.licencereclaim.savings.SavingsLabels.longDate)}.")
 
         // A blind scan neither finds nor resolves them, and the review stays.
         scan(tenantId, withSupers("bs-active-0", "bs-active-1", hygieneReadable = false))

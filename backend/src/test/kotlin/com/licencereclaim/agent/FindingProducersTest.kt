@@ -335,7 +335,7 @@ class FindingProducersTest {
         fun days(n: Long) = scanned.minus(java.time.Duration.ofDays(n))
         val found = continuity(hygieneOf(a, true, days(91)), hygieneOf(b, true, days(90)), hygieneOf(c, true, null)).quiet()
         assertThat(found.map { it.subjectId }).describedAs("exactly 90 days is not over 90; a null sign-in is no claim").containsExactly(a)
-        assertThat(found.single().details["daysSinceSignIn"]).isEqualTo(91L)
+        assertThat(found.single().details["lastSignInOn"]).isEqualTo(days(91).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString())
         assertThat(found.single().subjectType).isEqualTo(SubjectType.SEAT)
     }
 
@@ -362,5 +362,13 @@ class FindingProducersTest {
         assertThat(FindingProducers.signInUnknownSeats(rows, null)).describedAs("no date to measure from").containsExactlyInAnyOrder(a, b, c)
         assertThat(FindingProducers.signInUnknownSeats(listOf(hygieneOf(a, false, null), hygieneOf(b, true, null, suspended = true), hygieneOf(c, null, archived = true)), scanned))
             .describedAs("an ordinary account, or one that cannot sign in, is known not to be this finding").isEmpty()
+    }
+
+    @Test
+    fun `the date of a sign-in is the tenant's day`() {
+        // 23:30 UTC on the 1st is already the 2nd in Berlin (CEST).
+        val signedIn = Instant.parse("2026-07-01T23:30:00Z")
+        val found = FindingProducers.produce(inputs(emptyList()).copy(hygiene = listOf(hygieneOf(a, true, signedIn)), hygieneFetched = true, scannedAt = scanned, zone = java.time.ZoneId.of("Europe/Berlin")))
+        assertThat(found.quiet().single().details["lastSignInOn"]).isEqualTo("2026-07-02")
     }
 }

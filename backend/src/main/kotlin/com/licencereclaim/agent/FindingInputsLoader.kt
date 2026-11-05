@@ -131,6 +131,7 @@ class FindingInputsLoader(
             leaverStorageMb = leaverStorage.usedMbBySeat(tenant.id, job.id),
             previousScanStartedOn = previous?.startedAt?.atZone(tenant.timeZone)?.toLocalDate(),
             signInUnknownSeats = FindingProducers.signInUnknownSeats(hygieneSeats, job.startedAt),
+            zone = tenant.timeZone,
         )
     }
 

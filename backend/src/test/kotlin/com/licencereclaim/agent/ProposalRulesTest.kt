@@ -251,7 +251,7 @@ class ProposalRulesTest {
     // ---- Super admin continuity ----
 
     private val sole get() = finding(FindingKind.SOLE_SUPER_ADMIN, seatId = null, minor = null, details = emptyMap()).copy(firstScanJobId = thisScan)
-    private val notSigningIn get() = finding(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, minor = null, details = mapOf("daysSinceSignIn" to 120)).copy(firstScanJobId = thisScan)
+    private val notSigningIn get() = finding(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, minor = null, details = mapOf("lastSignInOn" to "2026-07-01")).copy(firstScanJobId = thisScan)
 
     @Test
     fun `one super admin raises a review of the domain's roles, naming nobody`() {
@@ -275,7 +275,7 @@ class ProposalRulesTest {
         assertThat(review.reviewUrl).isEqualTo(ProposalRules.CONSOLE_ROLES)
         assertThat(review.about).isEqualTo(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
         assertThat(review.explanation).isEqualTo(
-            "This super admin has not signed in for 120 days. Test that the sign-in and 2-step verification still work, so the account is there when you need it.",
+            "This super admin has not signed in since 1 July 2026. Test that the sign-in and 2-step verification still work, so the account is there when you need it.",
         )
         assertThat(review.explanation).doesNotContain("remove", "release", "suspend")
     }
@@ -288,8 +288,9 @@ class ProposalRulesTest {
     }
 
     @Test
-    fun `no review without the days to state, nor one the admin set aside`() {
+    fun `no review without the date to state, nor one the admin set aside`() {
         assertThat(ProposalRules.propose(ctx(listOf(notSigningIn.copy(details = emptyMap()))))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(notSigningIn.copy(details = mapOf("lastSignInOn" to "soon")))))).isEmpty()
         assertThat(ProposalRules.propose(ctx(listOf(sole.copy(adminState = AdminState.IGNORED))))).isEmpty()
         val soleKey = ProposalKey.of(ProposalKind.REVIEW, null, null, FindingKind.SOLE_SUPER_ADMIN)
         assertThat(ProposalRules.propose(ctx(listOf(sole), declined = setOf(soleKey)))).isEmpty()
@@ -358,27 +359,20 @@ class ProposalRulesTest {
     fun `a departed user's review says when it went and until when to act, nineteen days on though Google gives twenty`() {
         assertThat(goneReview("2026-10-21")).isEqualTo(
             "This account is no longer in the directory; it went after 21 October 2026. If it was deleted and its Drive files were not transferred, " +
-                "Google lets you restore it for 20 days, so act by 9 November 2026 at the latest. Check its mail too.",
+                "Google lets you restore it for 20 days, so act by 9 November 2026 at the latest; after that the window may have closed. Check its mail too.",
         )
     }
 
     @Test
-    fun `on the last day the review still says act by that day`() {
-        // The rules run on 28 October 2026 in [ctx].
-        assertThat(goneReview("2026-10-09")).isEqualTo(
-            "This account is no longer in the directory; it went after 9 October 2026. If it was deleted and its Drive files were not transferred, " +
-                "Google lets you restore it for 20 days, so act by 28 October 2026 at the latest. Check its mail too.",
-        )
-    }
-
-    @Test
-    fun `the day after, the review says the window may have closed, and never that anything was lost`() {
-        val closed = goneReview("2026-10-08")
-        assertThat(closed).isEqualTo(
-            "This account is no longer in the directory; it went after 8 October 2026. If it was deleted and its Drive files were not transferred, " +
-                "Google lets you restore it for 20 days, and that window may already have closed. Check its mail too.",
-        )
-        listOf(closed, goneReview("2026-10-21")).forEach { assertThat(it).doesNotContainIgnoringCase("lost").doesNotContainIgnoringCase("missed").doesNotContain("@") }
+    fun `the review says the same before, on and after that day, and never that anything was lost`() {
+        // The rules run on 28 October 2026 in [ctx]: the last day to name is the day after, the day itself, and the day before.
+        val before = goneReview("2026-10-10")
+        val onTheDay = goneReview("2026-10-09")
+        val after = goneReview("2026-10-08")
+        assertThat(onTheDay).contains("so act by 28 October 2026 at the latest; after that the window may have closed.")
+        assertThat(after).contains("so act by 27 October 2026 at the latest; after that the window may have closed.")
+        assertThat(ProposalText.userGone(java.time.LocalDate.of(2026, 10, 8))).isEqualTo(after)
+        listOf(before, onTheDay, after).forEach { assertThat(it).doesNotContainIgnoringCase("lost").doesNotContainIgnoringCase("missed").doesNotContain("@").doesNotContain("already") }
     }
 
     @Test

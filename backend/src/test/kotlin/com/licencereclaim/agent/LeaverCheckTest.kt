@@ -135,13 +135,9 @@ class LeaverCheckTest : AgentTestBase() {
 
     private fun long(d: LocalDate) = d.format(SavingsLabels.longDate)
 
-    private fun acting(d: LocalDate) =
+    private fun sentence(d: LocalDate) =
         "This account is no longer in the directory; it went after ${long(d)}. If it was deleted and its Drive files were not transferred, " +
-            "Google lets you restore it for 20 days, so act by ${long(d.plusDays(19))} at the latest. Check its mail too."
-
-    private fun closed(d: LocalDate) =
-        "This account is no longer in the directory; it went after ${long(d)}. If it was deleted and its Drive files were not transferred, " +
-            "Google lets you restore it for 20 days, and that window may already have closed. Check its mail too."
+            "Google lets you restore it for 20 days, so act by ${long(d.plusDays(19))} at the latest; after that the window may have closed. Check its mail too."
 
     private fun review(id: UUID, seat: UUID) = proposals.open(id, Instant.now(), LocalDate.now().plusDays(1)).single { it.kind == ProposalKind.REVIEW && it.subjectId == seat }
 
@@ -151,10 +147,6 @@ class LeaverCheckTest : AgentTestBase() {
         jobs.backdateStartedAt(first.id, startedAt)
         scan(id, domain(three.filter { it.id != "idle-2" }, emptyMap()))
         return seat(id, "idle-2@")
-    }
-
-    private fun setGoneAfter(id: UUID, seat: UUID, json: String) {
-        jdbc.sql("update agent_finding set details = ?::jsonb where tenant_id = ? and subject_id = ? and kind = 'USER_GONE'").params(json, id, seat).update()
     }
 
     @Test
@@ -171,60 +163,20 @@ class LeaverCheckTest : AgentTestBase() {
         val gone = departed(id, startedAt)
 
         assertThat(findings.open(id).single { it.kind == FindingKind.USER_GONE }.details["goneAfter"]).isEqualTo(on.toString())
-        assertThat(review(id, gone).explanation).isEqualTo(acting(on))
+        assertThat(review(id, gone).explanation).isEqualTo(sentence(on))
     }
 
     @Test
-    fun `a previous scan long past says the window may have closed`() {
+    fun `the sentence stays true whatever day it is read, so a previous scan long past reads the same`() {
         val id = connected("closed")
         val startedAt = Instant.now().minusSeconds(30L * 24 * 3600)
         val gone = departed(id, startedAt)
-        assertThat(review(id, gone).explanation).isEqualTo(closed(startedAt.atZone(tenant(id).timeZone).toLocalDate()))
-    }
-
-    @Test
-    fun `a later scan rewrites an open review whose window has since passed, resolved finding and all`() {
-        val id = connected("rewrite-review")
-        val gone = departed(id, Instant.now().minusSeconds(3L * 24 * 3600))
         val row = review(id, gone)
-        val longAgo = LocalDate.now(tenant(id).timeZone).minusDays(40)
-        setGoneAfter(id, gone, """{"goneAfter":"$longAgo"}""")
+        assertThat(row.explanation).isEqualTo(sentence(startedAt.atZone(tenant(id).timeZone).toLocalDate()))
 
+        // Nothing here depends on today, so nothing has to come back and change it.
         scan(id, domain(three.filter { it.id != "idle-2" }, emptyMap()))
-
-        assertThat(findings.byIds(id, row.findingIds).single().resolvedAt).describedAs("still gone: the finding has resolved").isNotNull()
-        assertThat(proposals.find(id, row.id)!!.explanation).isEqualTo(closed(longAgo))
-        assertThat(proposals.find(id, row.id)!!.state).isEqualTo(ProposalState.PROPOSED)
-    }
-
-    @Test
-    fun `a review with no date keeps its sentence, and a decided review is left as it was`() {
-        val id = connected("left")
-        val gone = departed(id, Instant.now().minusSeconds(3L * 24 * 3600))
-        val row = review(id, gone)
-
-        setGoneAfter(id, gone, "{}")
-        jdbc.sql("update agent_proposal set explanation = 'older words' where id = ?").param(row.id).update()
-        scan(id, domain(three.filter { it.id != "idle-2" }, emptyMap()))
-        assertThat(proposals.find(id, row.id)!!.explanation).describedAs("no date, nothing to rewrite from").isEqualTo("older words")
-
-        setGoneAfter(id, gone, """{"goneAfter":"${LocalDate.now().minusDays(40)}"}""")
-        decisions.decide(tenant(id), row.id, ProposalDecision.DONE, null, 7, false, "admin@leaverc-left.test")
-        scan(id, domain(three.filter { it.id != "idle-2" }, emptyMap()))
-        assertThat(proposals.find(id, row.id)!!.explanation).isEqualTo("older words")
-    }
-
-    @Test
-    fun `the rewrite runs with no open release at all`() {
-        val id = connected("only-review")
-        val gone = departed(id, Instant.now().minusSeconds(3L * 24 * 3600))
-        val row = review(id, gone)
-        jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED' where tenant_id = ? and kind = 'RELEASE_LICENCE'").param(id).update()
-        val longAgo = LocalDate.now(tenant(id).timeZone).minusDays(40)
-        setGoneAfter(id, gone, """{"goneAfter":"$longAgo"}""")
-
         recompute.changePlan(id, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
-
-        assertThat(proposals.find(id, row.id)!!.explanation).isEqualTo(closed(longAgo))
+        assertThat(proposals.find(id, row.id)!!.explanation).isEqualTo(row.explanation)
     }
 }

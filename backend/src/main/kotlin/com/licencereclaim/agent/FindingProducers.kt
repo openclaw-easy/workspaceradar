@@ -10,6 +10,8 @@ import com.licencereclaim.pricing.PricedLicence
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 /** An AI add-on seat with no Gemini activity in Workspace apps, with its declared cost if any. */
@@ -79,6 +81,8 @@ data class FindingInputs(
     val previousScanStartedOn: LocalDate? = null,
     /** Seats whose [FindingKind.SUPER_ADMIN_NOT_SIGNING_IN] this scan could not judge ([FindingProducers.signInUnknownSeats]): their open findings stay open, as [unavailableKinds] does for a whole kind. */
     val signInUnknownSeats: Set<UUID> = emptySet(),
+    /** The tenant's zone: the day a date in a finding is stated in. */
+    val zone: ZoneId = ZoneOffset.UTC,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -158,9 +162,9 @@ object FindingProducers {
         }
         val scannedAt = i.scannedAt ?: return@buildList
         for (h in supers) {
-            val days = Duration.between(h.lastSignInAt ?: continue, scannedAt).toDays()
-            if (days > SUPER_ADMIN_SIGN_IN_DAYS) {
-                add(FindingCandidate(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("daysSinceSignIn" to days)))
+            val signedIn = h.lastSignInAt ?: continue
+            if (Duration.between(signedIn, scannedAt).toDays() > SUPER_ADMIN_SIGN_IN_DAYS) {
+                add(FindingCandidate(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("lastSignInOn" to signedIn.atZone(i.zone).toLocalDate().toString())))
             }
         }
     }

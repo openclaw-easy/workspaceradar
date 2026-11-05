@@ -247,16 +247,6 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         jdbc.sql("update agent_proposal set monthly_minor = ?, currency = ?, provenance = ?, realisable = ?, explanation = ? where tenant_id = ? and id = ? and state = 'PROPOSED'")
             .params(monthlyMinor, currency?.name, provenance?.name, realisable.name, explanation, tenantId, id).update() > 0
 
-    /** PROPOSED reviews of a departed user, whatever their expiry or snooze. */
-    fun openDepartedReviews(tenantId: UUID): List<Proposal> =
-        jdbc.sql("$SELECT where tenant_id = ? and state = 'PROPOSED' and proposal_key like ? order by created_at, id")
-            .params(tenantId, USER_GONE_REVIEW_KEYS).query { rs, _ -> map(rs) }.list()
-
-    /** Rewrites what a PROPOSED row says. Never a decided one. */
-    fun rewriteOpenExplanation(tenantId: UUID, id: UUID, explanation: String): Boolean =
-        jdbc.sql("update agent_proposal set explanation = ? where tenant_id = ? and id = ? and state = 'PROPOSED'")
-            .params(explanation, tenantId, id).update() > 0
-
     /** Withdraws one PROPOSED row: skipped, not declined, so a later scan may propose it again. */
     fun skipOpen(tenantId: UUID, id: UUID, now: Instant): Boolean =
         jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ? where tenant_id = ? and id = ? and state = 'PROPOSED'")

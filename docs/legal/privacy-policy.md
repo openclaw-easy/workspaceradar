@@ -14,11 +14,12 @@ Revised 2026-11-02 after the review: the warning before deletion for inactivity 
 §6, §10), Google writes in §6, weekly rescans as a paid feature (§4), the wr_app cookie (§7), SSH during a deployment (§8).
 Revised 2026-11-03 against the merged fixes: what the action evidence and the raw responses hold (administrator status), the
 warning's date and the period's price (§4), an overdue subscription ending at once on disconnect (§5).
+Revised 2026-11-05, owner's approval: the super administrator flag and suspended licensed accounts' storage (§3).
 -->
 
 # Privacy Policy
 
-**{{PRODUCT_NAME}}** · Last updated: 3 November 2026
+**{{PRODUCT_NAME}}** · Last updated: 5 November 2026
 
 This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
 domain, what we keep, for how long, and who sees it.
@@ -50,8 +51,8 @@ each one only for the purpose shown.
 
 | Permission (Google scope) | What we read or change | Why |
 |---|---|---|
-| `admin.directory.user.readonly` | Each user's email address, organisational unit, whether the account is suspended or archived, when it was created, when it last signed in, and whether it is an administrator | To list the licensed accounts being assessed, and to show who the administrators are on the Security screen |
-| `admin.reports.usage.readonly` | Per-user usage reports: when each person last used Gmail and Drive, counts of emails sent and received, files created, and Chat activity counts; and account security facts: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, and less secure app access; and the domain's total storage use (one figure for the whole domain) | To decide whether a licence is actually being used, to spot paid seats that look like shared role mailboxes, to show the Security screen, and to check whether a cheaper edition would fit |
+| `admin.directory.user.readonly` | Each user's email address, organisational unit, whether the account is suspended or archived, when it was created, when it last signed in, and whether it is an administrator or a super administrator | To list the licensed accounts being assessed, and to show who the administrators are on the Security screen |
+| `admin.reports.usage.readonly` | Per-user usage reports: when each person last used Gmail and Drive, counts of emails sent and received, files created, and Chat activity counts; and account security facts: 2-step verification status, number of admin roles, number of third-party apps, Google's password strength and length labels, and less secure app access; and the domain's total storage use (one figure for the whole domain); and, for suspended accounts that still hold a licence, how much storage the account uses (one figure per account) | To decide whether a licence is actually being used, to spot paid seats that look like shared role mailboxes, to show the Security screen, to check whether a cheaper edition would fit, and to tell you what a suspended account still holds before you release its licence |
 | `admin.reports.audit.readonly` | For people who hold a Gemini add-on: **when** they used Gemini (number of uses and the latest time). From the sign-in audit log: who **turned on forwarding of their mail to an address outside your domain**, when, and the **domain** of that address (we keep only the domain, never the address itself). Whether anyone used Google Vault in the last six months (yes or no, no details) | To show whether a Gemini add-on is being used, and to warn you about mail forwarded outside your domain |
 | `apps.licensing` | Which Google Workspace licence each user holds, and, on your approval, releasing or re-assigning one | To price each licence, and to release or re-assign a licence when you approve that specific change |
 | `openid`, `email`, `profile` | The signing-in administrator's identity | To sign you in |

@@ -12,6 +12,7 @@ existing AWS sub-processor (no new sub-processor). Facts from DATA-INVENTORY §2
 Revised 2026-11-02 after the review: §1 and §2 state the approved changes (Annex 2 already did), §7's contact,
 the paid exception and the warning before deletion for inactivity, SSH during a deployment (Annex 2).
 Revised 2026-11-03: a licence write is checked by two reads, so Annex 1 says "each check".
+Revised 2026-11-05, owner's approval: Annex 1 lists the super administrator flag and suspended licensed accounts' storage.
 -->
 
 # Data Processing Agreement
@@ -134,7 +135,8 @@ Policy, section 5, as described in the Privacy Policy, section 2.
 |---|---|
 | Users: Google user id, email address, organisational unit, suspended/archived status, account creation time, last sign-in time | 12 months per scan; the two most recent completed scans are always kept. A person's details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Users: licence (SKU) held; per-app last-activity timestamps and activity counts (Gmail, Drive, Chat, sign-in); the resulting activity verdict and licence cost | same |
-| Users: 2-step verification status, number of admin roles, whether the user is an administrator, number of third-party apps, Google's password strength and length labels, less secure app access status | same |
+| Users: 2-step verification status, number of admin roles, whether the user is an administrator or a super administrator, number of third-party apps, Google's password strength and length labels, less secure app access status | same |
+| Suspended users who still hold a licence: how much storage the account uses (one figure per account) | same |
 | Users holding a Gemini add-on: number of Gemini uses and latest use time | same |
 | Users who turned on mail forwarding to an outside address (last six months): email, the outside domain only, and when | same |
 | Raw Google API responses, restricted by the Processor's requests to the fields above: Google user id, email address, organisational unit, suspended/archived status, administrator status, creation and last sign-in time, licence held, the usage and security values above, and, for Gemini add-on holders, when they used Gemini, and forwarding records with the outside address reduced to its domain. No IP addresses, names, other profile details or content | 30 days |

@@ -39,6 +39,8 @@
 > allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
 >
+> **2026-11-05:** every change is verified end to end with `scripts/e2e-server.sh` before a deploy ([docs/E2E.md](docs/E2E.md)), owner's rule.
+>
 > **2026-11-03:** Google asked for a new verification video, resubmitted the same evening, **approved by 2026-11-05**; `admin.directory.user` was split out of that review and is not verified, so
 > **suspensions are off** (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91) until a separate review of that scope; dropped for now by the owner on 2026-11-05
 > ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Second submission"). Text above that mentions suspending describes the feature as built.

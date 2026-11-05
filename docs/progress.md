@@ -5,6 +5,12 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-05: findings from the admin pain point research
+
+The owner asked for the recommended fixes and must-have features. Built with tests, reviewed independently (10 findings, all real, all fixed), then driven end to end in a browser against a local stand-in for Google, which found two bugs no unit test had: a negative storage total failing the edition stage (also on the earlier release) and a longer label pushing the seat table's Propose column out of its card. Reddit could not be read by any route, so the research has no Reddit evidence. Spec, rulings 95 to 134, `docs/E2E.md`.
+
+---
+
 ## 2026-11-05: Google approved the data-access verification
 
 Google's email approves the four sensitive scopes of the second submission, and the Verification Center says "Your app's data access has been verified." The Connect screen and its static copy no longer warn about the "Google hasn't verified this app" screen, and a test now fails if that warning comes back. `admin.directory.user` was not part of this review; suspensions stay off. The owner dropped the December review of it for now. Licence releases do not need it, and it can be submitted later.

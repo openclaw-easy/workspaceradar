@@ -52,6 +52,7 @@ class ScanOrchestratorTest(
     @Autowired val failures: ScanFailureWriter,
     @Autowired val aiSeatStage: AiSeatStage,
     @Autowired val hygieneStage: HygieneStage,
+    @Autowired val leaverStage: LeaverStage,
     @Autowired val forwardingStage: ForwardingStage,
     @Autowired val editionStage: EditionStage,
     @Autowired val recompute: SavingsRecomputeService,
@@ -156,7 +157,7 @@ class ScanOrchestratorTest(
     private fun countingOrchestrator(analytics: com.licencereclaim.analytics.FunnelAnalytics) = ScanOrchestrator(
         tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,
         org.springframework.core.task.SyncTaskExecutor(), org.springframework.core.task.SyncTaskExecutor(),
-        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, recompute,
+        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, recompute,
         java.time.Duration.ofSeconds(60), analytics,
     )
 
@@ -520,7 +521,7 @@ class ScanOrchestratorTest(
         }
         val shuttingDown = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, pool, pool,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, recompute, java.time.Duration.ofMillis(300),
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, recompute, java.time.Duration.ofMillis(300),
         )
         try {
             val finished = shuttingDown.start(doneTenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
@@ -565,7 +566,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
@@ -590,7 +591,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(

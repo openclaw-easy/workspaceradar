@@ -49,6 +49,9 @@ object FixtureDomain {
     const val EXPECTED_ACTIVE_SEATS = 252
     const val EXPECTED_TOTAL_SEATS = 316
 
+    /** What every seat holds in the fixture's reports: 2 GB. */
+    const val LEAVER_USED_MB = 2048L
+
     const val SKU_STANDARD = "1010020027"
     const val SKU_PLUS = "1010020020"
     const val SKU_ENTERPRISE = "1010020025"
@@ -190,6 +193,8 @@ object FixtureDomain {
                 val nonAccountsOnDate = nonAccounts != null && SNAPSHOT_DATE.minusDays(nonAccounts.daysAgo) == date
 
                 val params = mutableMapOf(
+                    // Every seat: the leaver check must keep only what it needs from a report that lists the whole domain.
+                    "accounts:used_quota_in_mb" to LEAVER_USED_MB.toString(),
                     "accounts:last_login_time" to seat.lastActiveDaysAgo?.let { at(it).toEpochMilli().toString() },
                     "gmail:timestamp_last_interaction" to gmailInteractionDate
                         ?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()?.toString(),

@@ -95,7 +95,7 @@ class DisconnectTest(
         assertThat(tables).describedAs("schema scan found no tenant-scoped tables").hasSizeGreaterThan(5)
         val populated = tables.filter { rowsFor(it, tenantId) > 0 }
         assertThat(populated).describedAs("tables holding this tenant's data before disconnect")
-            .contains("oauth_credential", "seat", "seat_activity", "dormancy_verdict", "scan_evidence", "savings_line")
+            .contains("oauth_credential", "seat", "seat_activity", "dormancy_verdict", "scan_evidence", "savings_line", "seat_leaver_storage")
 
         val session = MockHttpSession().apply { signedInAttributes(tenantId).forEach(::setAttribute) }
         mockMvc.delete("/api/v1/tenant") { this.session = session }

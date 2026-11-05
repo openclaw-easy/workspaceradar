@@ -308,6 +308,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             .params(tenantId, jobId).update()
         jdbc.sql("delete from seat_hygiene where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from hygiene_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from seat_leaver_storage where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from ai_scan where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
         jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")

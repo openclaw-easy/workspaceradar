@@ -126,7 +126,7 @@ class RetentionSchedulerTest(
         val tables = perScanTables()
         // Guard the guard: the old scan must really have stored rows for "gone" to mean anything.
         assertThat(tables.filter { rowsFor(it, old) > 0 })
-            .contains("seat_licence", "seat_activity", "dormancy_verdict", "savings_line")
+            .contains("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "seat_leaver_storage")
 
         scheduler.pruneExpiredHistory()
 

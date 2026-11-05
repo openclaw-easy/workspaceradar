@@ -92,6 +92,7 @@ class ScanOrchestrator(
     private val hygiene: HygieneStage,
     private val forwarding: ForwardingStage,
     private val edition: EditionStage,
+    private val leaver: LeaverStage,
     private val recompute: SavingsRecomputeService,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
@@ -440,6 +441,16 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("edition facts for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                 runCatching { edition.recordUnavailable(tenant, job, "EDITION_STAGE_ERROR") }
+            }
+
+            // The storage of accounts that cannot sign in: the same isolation. A failure stores no rows, and no row is unknown.
+            if (!stillInFlight("leaver storage")) return
+            try {
+                leaver.run(tenant, job, recording, result.snapshotDate, rosterResult.roster)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("leaver storage for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
             }
 
             // COMPLETE requires every sampled date to have been fetched with every application

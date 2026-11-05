@@ -111,7 +111,7 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
     companion object {
         /** Every table with a foreign key to `seat`. `RetentionSchedulerTest` checks this against
          *  the database catalogue, so a table added later cannot be missed and lose its rows. */
-        val SEAT_REFERENCES = listOf("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "ai_seat", "seat_hygiene", "agent_finding", "agent_proposal", "action_evidence")
+        val SEAT_REFERENCES = listOf("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "ai_seat", "seat_hygiene", "seat_leaver_storage", "agent_finding", "agent_proposal", "action_evidence")
 
         /** The agent's rows point at a seat through `subject_id` (the subject may also be the domain); every other table uses `seat_id`. */
         private val SEAT_COLUMN = mapOf("agent_finding" to "subject_id", "agent_proposal" to "subject_id", "action_evidence" to "subject_id")

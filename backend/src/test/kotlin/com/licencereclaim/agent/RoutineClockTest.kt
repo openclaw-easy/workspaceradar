@@ -40,8 +40,10 @@ class RoutineClockTest {
         assertThat(key(50)).isEqualTo("R90|${today.plusDays(50)}")
         assertThat(key(90)).isEqualTo("R90|${today.plusDays(90)}")
         assertThat(key(20)).isEqualTo("R30|${today.plusDays(20)}")
-        assertThat(key(7)).isEqualTo("R7|${today.plusDays(7)}")
-        assertThat(key(0)).isEqualTo("R7|$today")
+        assertThat(key(17)).describedAs("one day before the last notice").isEqualTo("R30|${today.plusDays(17)}")
+        assertThat(key(16)).describedAs("reducing needs time, and the terms mention notice").isEqualTo("R16|${today.plusDays(16)}")
+        assertThat(key(7)).isEqualTo("R16|${today.plusDays(7)}")
+        assertThat(key(0)).isEqualTo("R16|$today")
         assertThat(key(100)).isNull()
         assertThat(key(-1)).isNull()
         assertThat(RoutineClock.periodKey(renewal, at, null)).isNull()
@@ -111,5 +113,16 @@ class RoutineClockTest {
         assertThat(RoutineClock.nextPeriodAfter(RoutineKind.RENEWAL_COUNTDOWN, wednesday, null, LocalDate.of(2027, 6, 1))).isEqualTo(LocalDateTime.of(2027, 3, 3, 7, 0))
         assertThat(RoutineClock.nextPeriodAfter(RoutineKind.RENEWAL_COUNTDOWN, wednesday, null, LocalDate.of(2026, 10, 1))).describedAs("renewal passed").isNull()
         assertThat(RoutineClock.nextPeriodAfter(RoutineKind.RENEWAL_COUNTDOWN, wednesday, null, null)).isNull()
+    }
+
+    @Test
+    fun `the countdown speaks at 90, 30 and 16 days, and the last notice is 16 days out`() {
+        assertThat(RoutineClock.RENEWAL_THRESHOLDS).containsExactly(90L, 30L, 16L)
+        val renewalDate = LocalDate.of(2027, 3, 1)
+        val at30 = LocalDateTime.of(2027, 1, 30, 9, 0)
+        assertThat(RoutineClock.nextPeriodAfter(renewal, at30, "R30|$renewalDate", renewalDate)).isEqualTo(renewalDate.minusDays(16).atTime(7, 0))
+        val at16 = renewalDate.minusDays(16).atTime(9, 0)
+        assertThat(RoutineClock.isDue(renewal, at16, "R30|$renewalDate", renewalDate)).isTrue()
+        assertThat(RoutineClock.nextPeriodAfter(renewal, at16, "R16|$renewalDate", renewalDate)).describedAs("nothing after the last notice").isNull()
     }
 }

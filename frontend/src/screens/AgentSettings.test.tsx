@@ -4,11 +4,12 @@
  * refusal is said in words, with the switch left where the server has it.
  */
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSettingsDto, PreferenceDto, RoutineDto } from "../api/types";
 import { routineDto } from "../test/agent";
 import { billingDto, jsonResponse, WithBilling } from "../test/billing";
-import { screen, waitFor, within } from "../test/render";
+import { render, screen, waitFor, within } from "../test/render";
 import { renderAt } from "../test/router";
 import AgentSettings from "./AgentSettings";
 
@@ -19,7 +20,7 @@ const SETTINGS: AgentSettingsDto = { timeZone: "Europe/Berlin", namesInEmail: fa
 const ROUTINES: RoutineDto[] = [
   routineDto({ kind: "WEEKLY_BRIEFING" }),
   routineDto({ kind: "CHANGES" }),
-  routineDto({ kind: "RENEWAL_COUNTDOWN", available: false, unavailableReason: "NO_RENEWAL_DATE" }),
+  routineDto({ kind: "RENEWAL_COUNTDOWN", available: false, unavailableReason: "NOT_ANNUAL" }),
   routineDto({ kind: "MONTHLY_SAVINGS_STATEMENT" }),
 ];
 
@@ -56,11 +57,11 @@ function serve(
   });
 }
 
-function renderSettings(opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string } = {}) {
+function renderSettings(opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string; planKey?: string } = {}) {
   return renderAt(
     opts.path ?? "/settings",
     <WithBilling billing={opts.locked ? billingDto() : null} refresh={opts.refresh}>
-      <AgentSettings adminEmail="admin@example.com" />
+      <AgentSettings adminEmail="admin@example.com" planKey={opts.planKey} />
     </WithBilling>,
   );
 }
@@ -146,8 +147,8 @@ describe("AgentSettings", () => {
   });
 
   describe("Routines", () => {
-    it("lists step 1's routines with a switch and what each sends, and nothing step 1 does not send", async () => {
-      // A server listing more than step 1 offers: the extra kinds are not shown.
+    it("lists the routines on offer with a switch and what each sends, and nothing else", async () => {
+      // A server listing more than is on offer: the extra kinds are not shown.
       serve();
       renderSettings();
       expect(await screen.findByRole("heading", { name: "What your agent emails you" })).toBeVisible();
@@ -155,10 +156,66 @@ describe("AgentSettings", () => {
       expect(within(weekly).getByRole("switch", { name: "Weekly briefing" })).not.toBeChecked();
       expect(within(weekly).getByText(/Monday at 07:00/)).toBeVisible();
       expect(within(routineGroup("Change emails")).getByText(/skipped when the weekly briefing is due within a day/)).toBeVisible();
-      expect(screen.queryByRole("group", { name: "Renewal countdown" })).toBeNull();
+      expect(within(routineGroup("Renewal countdown")).getByText(/90, 30 and 16 days before your renewal/)).toBeVisible();
       expect(screen.queryByRole("group", { name: "Monthly savings statement" })).toBeNull();
       // The admin is told where the emails go before switching anything on.
       expect(screen.getByText(/admin@example\.com/)).toBeVisible();
+    });
+
+    it("offers the renewal countdown only on an annual plan, and says why not on any other", async () => {
+      serve();
+      renderSettings();
+      const renewal = await screen.findByRole("group", { name: "Renewal countdown" });
+      expect(within(renewal).getByRole("switch", { name: "Renewal countdown" })).toBeDisabled();
+      expect(within(renewal).getByText("Only for an annual plan: a Flexible plan has nothing to renew. Declare yours under Your Workspace plan.")).toBeVisible();
+    });
+
+    it("switches the renewal countdown on where it is available, and says when it goes", async () => {
+      const on = routineDto({ kind: "RENEWAL_COUNTDOWN", enabled: true, recipient: "admin@example.com", firstSendSoon: true });
+      serve({ routines: [routineDto({ kind: "RENEWAL_COUNTDOWN" })] }, { "PUT /api/v1/agent/routines/RENEWAL_COUNTDOWN": () => jsonResponse(200, on) });
+      renderSettings();
+      const renewal = await screen.findByRole("group", { name: "Renewal countdown" });
+      await userEvent.click(within(renewal).getByRole("switch", { name: "Renewal countdown" }));
+      expect(await within(renewal).findByText("On. First email within 15 minutes, to admin@example.com.")).toBeVisible();
+      expect(bodyOf("PUT", "/api/v1/agent/routines/RENEWAL_COUNTDOWN")).toEqual({ enabled: true });
+    });
+
+    it("says a countdown left on after the plan changed is sending nothing", async () => {
+      serve({ routines: [routineDto({ kind: "RENEWAL_COUNTDOWN", enabled: true, available: false, unavailableReason: "NOT_ANNUAL", recipient: "admin@example.com" })] });
+      renderSettings();
+      const renewal = await screen.findByRole("group", { name: "Renewal countdown" });
+      expect(within(renewal).getByText(/^On, but nothing is being sent\. Only for an annual plan/)).toBeVisible();
+      expect(within(renewal).getByRole("switch", { name: "Renewal countdown" })).toBeEnabled();
+    });
+
+    it("asks for the routines again when the plan saved above them changes, so the countdown is not left saying the old plan", async () => {
+      let routines = [routineDto({ kind: "RENEWAL_COUNTDOWN", available: false, unavailableReason: "NOT_ANNUAL" })];
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/api/v1/agent/settings") return jsonResponse(200, SETTINGS);
+        if (url === "/api/v1/agent/routines") return jsonResponse(200, routines);
+        if (url === "/api/v1/agent/preferences") return jsonResponse(200, []);
+        return new Response(null, { status: 500 });
+      });
+      const tree = (planKey: string) => (
+        <MemoryRouter>
+          <WithBilling billing={null}>
+            <AgentSettings adminEmail="admin@example.com" planKey={planKey} />
+          </WithBilling>
+        </MemoryRouter>
+      );
+      const { rerender } = render(tree("FLEXIBLE|"));
+      const renewal = await screen.findByRole("group", { name: "Renewal countdown" });
+      expect(within(renewal).getByRole("switch", { name: "Renewal countdown" })).toBeDisabled();
+      expect(calls("GET", "/api/v1/agent/routines").length).toBe(1);
+
+      rerender(tree("FLEXIBLE|"));
+      expect(calls("GET", "/api/v1/agent/routines").length).toBe(1);
+
+      routines = [routineDto({ kind: "RENEWAL_COUNTDOWN" })];
+      rerender(tree("ANNUAL_COMMITMENT|2027-03-01"));
+      await waitFor(() => expect(within(routineGroup("Renewal countdown")).getByRole("switch", { name: "Renewal countdown" })).toBeEnabled());
+      expect(calls("GET", "/api/v1/agent/routines").length).toBe(2);
     });
 
     it("says why a routine is unavailable, with its switch disabled", async () => {

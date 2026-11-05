@@ -18,8 +18,8 @@ object RoutineClock {
     /** Nobody wants a briefing in the small hours: every routine waits for this local time. */
     val SEND_FROM: LocalTime = LocalTime.of(7, 0)
 
-    /** Days before renewal at which the countdown speaks, nearest last. */
-    val RENEWAL_THRESHOLDS = listOf(90L, 30L, 7L)
+    /** Days before renewal at which the countdown speaks, nearest last. Reducing needs time, and Google's terms mention notice, so the last one is not left to the final week. */
+    val RENEWAL_THRESHOLDS = listOf(90L, 30L, 16L)
 
     fun periodKey(kind: RoutineKind, local: LocalDateTime, renewalDate: LocalDate?): String? = when (kind) {
         RoutineKind.WEEKLY_BRIEFING -> {

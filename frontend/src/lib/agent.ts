@@ -309,11 +309,11 @@ export function nextRunText(
 }
 
 /**
- * The routines step 1 offers, in the order Settings lists them: the weekly one first. The server
- * lists only these (`AgentController.SUPPORTED_ROUTINES`); the renewal countdown and the monthly
- * statement come in step 2, with content of their own.
+ * The routines offered, in the order Settings lists them: the weekly one first. The server lists
+ * only these (`AgentController.SUPPORTED_ROUTINES`); the monthly statement comes with content of
+ * its own.
  */
-export const ROUTINE_ORDER = ["WEEKLY_BRIEFING", "CHANGES"] as const satisfies readonly RoutineKind[];
+export const ROUTINE_ORDER = ["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN"] as const satisfies readonly RoutineKind[];
 
 export type OfferedRoutine = (typeof ROUTINE_ORDER)[number];
 
@@ -334,6 +334,8 @@ const ROUTINE_WHAT: Record<OfferedRoutine, string> = {
   WEEKLY_BRIEFING: "Monday at 07:00: the number, what changed and what I propose.",
   CHANGES:
     "After a weekly rescan that finds something new or sees something resolved; skipped when the weekly briefing is due within a day.",
+  RENEWAL_COUNTDOWN:
+    "90, 30 and 16 days before your renewal, at 07:00: the date, what you could save and the step that lowers the bill, above the usual briefing.",
 };
 
 export function routineLabel(kind: RoutineKind): string {
@@ -348,6 +350,8 @@ export function routineWhat(kind: OfferedRoutine): string {
 /** `RoutineDto.unavailableReason`, or a refusal to switch on, in words the admin can act on. */
 export function routineUnavailableText(reason: string | null | undefined): string {
   switch (reason) {
+    case "NOT_ANNUAL":
+      return "Only for an annual plan: a Flexible plan has nothing to renew. Declare yours under Your Workspace plan.";
     case "NO_RENEWAL_DATE":
       return "Needs your renewal date: declare it under Your Workspace plan.";
     case "RENEWAL_DATE_PASSED":

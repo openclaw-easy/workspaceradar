@@ -12,6 +12,7 @@ import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanTrigger
+import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.ScanOrchestrator.StartOutcome
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -22,6 +23,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -333,6 +335,42 @@ class RoutineFlowTest : AgentTestBase() {
 
         jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
         assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+    }
+
+    @Test
+    fun `the renewal countdown sends once per threshold, with its own lead, and from a fresh scan only`() {
+        val tenantId = connected("countdown")
+        // 30 days from the sweep below, in Berlin.
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+        switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofDays(200)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("no money from an old scan").isZero()
+        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN)).isEmpty()
+
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("once per threshold").isZero()
+        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R30|2026-12-02")
+        sender.sendDue()
+        val email = mail.sent.last()
+        assertThat(email.subject).startsWith("Your renewal countdown for routine-countdown.test")
+        assertThat(email.text).contains("Your annual plan renews on 2 December 2026, in ")
+            .contains("under Billing and bring your user count down before that day.")
+            .contains("because the renewal countdown is on for routine-countdown.test.")
+            .doesNotContain("@fixture.example")
+    }
+
+    @Test
+    fun `a countdown left on sends nothing once the plan is no longer annual`() {
+        for (plan in listOf(PlanType.FLEXIBLE, PlanType.UNKNOWN)) {
+            val tenantId = connected("countdown-$plan".lowercase())
+            tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+            switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
+            tenants.updatePlan(tenantId, plan, LocalDate.of(2026, 12, 2))
+            jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
+            scheduler.runDue(mondayAt0700InBerlin)
+            assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN)).describedAs(plan.name).isEmpty()
+        }
     }
 
     @Test

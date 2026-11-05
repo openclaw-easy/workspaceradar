@@ -119,6 +119,27 @@ object BriefingTemplate {
         return "$coverage, so what I say here may change after the next one."
     }
 
+    /**
+     * What the renewal countdown says above the usual briefing: the date and days left, what the renewal planner's figure
+     * could save, and the step Google needs, since a commitment otherwise renews for the accounts held that day. Template
+     * text added by code, never the model's. Null unless the frozen facts state an annual plan with a renewal ahead.
+     */
+    fun renewalLead(f: BriefingFacts): String? {
+        val date = f.renewalDate?.takeIf { RoutineScheduler.hasRenewal(f.planType) } ?: return null
+        val left = f.watch.daysToRenewal ?: return null
+        val inDays = when (left) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> "in $left days"
+        }
+        val figure = f.realisableAtRenewalMinor?.takeIf { it > 0 }?.let {
+            " Releasing what I found could save up to ${money(it, f)} a month from that day${if (f.figureEstimated) " (estimate)" else ""}."
+        } ?: ""
+        val deadline = if (left == 0L) "before it renews" else "before that day"
+        return "Your annual plan renews on ${date.format(SavingsLabels.longDate)}, $inDays.$figure " +
+            "To lower the bill, choose ${ProposalText.REDUCE_AT_RENEWAL} under Billing and bring your user count down $deadline."
+    }
+
     private fun partlyJudgedHeadline(f: BriefingFacts) =
         if (f.unknownSeats > 0) "I could not judge ${seats(f.unknownSeats)} on this scan"
         else "${seats(f.degradedSeats)} judged on incomplete evidence"
@@ -171,10 +192,14 @@ object BriefingEmail {
         routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING,
     ): OutgoingEmail {
         val lines = mutableListOf<Pair<String, String?>>() // paragraph text, optional link
-        lines += text.headline to null
+        val renewalLead = BriefingTemplate.renewalLead(f).takeIf { routine == RoutineKind.RENEWAL_COUNTDOWN && !f.sample }
+        // A renewal with a step to take is not "nothing needs your attention": the countdown's own name stands in.
+        val headline = if (renewalLead != null && text.headline == BriefingTemplate.CLEAN_HEADLINE) subjectPrefix(f, routine) else text.headline
+        lines += headline to null
         // Fixed, outside the model's words: the reader must know how old the figures are.
         lines += scanLine(f.scanOn) to null
         BriefingTemplate.coverageNote(f)?.let { lines += it to null }
+        renewalLead?.let { lines += it to null }
         for (part in f.parts()) {
             lines += (text.leads[part] ?: BriefingTemplate.lead(part, f)) to null
             if (part == BriefingPart.PROPOSE) {
@@ -203,7 +228,7 @@ object BriefingEmail {
                 RoutineKind.RENEWAL_COUNTDOWN -> "the renewal countdown"
             } + " ${if (routine == RoutineKind.CHANGES) "are" else "is"} on for ${f.primaryDomain}."
         }
-        return assemble(lines, why, links, agentName, recipient, subject(f, text.headline, routine))
+        return assemble(lines, why, links, agentName, recipient, subject(f, headline, routine))
     }
 
     fun scanLine(scanOn: LocalDate) = "From the scan of ${scanOn.format(SavingsLabels.longDate)}."
@@ -248,15 +273,17 @@ object BriefingEmail {
         )
     }
 
+    private fun subjectPrefix(f: BriefingFacts, routine: RoutineKind) = when {
+        f.sample -> "A first look at ${f.primaryDomain}"
+        routine == RoutineKind.CHANGES -> "What changed on ${f.primaryDomain}"
+        routine == RoutineKind.MONTHLY_SAVINGS_STATEMENT -> "Your monthly savings statement for ${f.primaryDomain}"
+        routine == RoutineKind.RENEWAL_COUNTDOWN -> "Your renewal countdown for ${f.primaryDomain}"
+        else -> "Your weekly briefing for ${f.primaryDomain}"
+    }
+
     fun subject(f: BriefingFacts, headline: String, routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING): String {
-        val prefix = when {
-            f.sample -> "A first look at ${f.primaryDomain}"
-            routine == RoutineKind.CHANGES -> "What changed on ${f.primaryDomain}"
-            routine == RoutineKind.MONTHLY_SAVINGS_STATEMENT -> "Your monthly savings statement for ${f.primaryDomain}"
-            routine == RoutineKind.RENEWAL_COUNTDOWN -> "Your renewal countdown for ${f.primaryDomain}"
-            else -> "Your weekly briefing for ${f.primaryDomain}"
-        }
-        // The template's changes-only headline is the CHANGES prefix itself: say it once.
+        val prefix = subjectPrefix(f, routine)
+        // A headline that is the prefix itself (the changes-only template, a countdown with nothing else to say): say it once.
         return if (headline == prefix) prefix else "$prefix: $headline"
     }
 

@@ -121,7 +121,7 @@ class AgentApiTest : AgentTestBase() {
         assertThat(home["number"]["monthlyMinor"].asLong()).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
         assertThat(home["number"]["count"].asInt()).isEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS)
         assertThat(home["findingCounts"]["DORMANT_SEAT"].asInt()).isEqualTo(FixtureDomain.EXPECTED_DORMANT_SEATS - 5)
-        assertThat(home["routines"].map { it["kind"].asText() }).containsExactly("WEEKLY_BRIEFING", "CHANGES")
+        assertThat(home["routines"].map { it["kind"].asText() }).containsExactly("WEEKLY_BRIEFING", "RENEWAL_COUNTDOWN", "CHANGES")
         assertThat(home["sampleSentAt"].isNull).isFalse()
 
         val tenant = tenants.find(tenantId)!!
@@ -159,7 +159,7 @@ class AgentApiTest : AgentTestBase() {
             jsonPath("$.jobId") { value(null) }
             jsonPath("$.lead") { value(null) }
             jsonPath("$.proposals.length()") { value(0) }
-            jsonPath("$.routines.length()") { value(2) }
+            jsonPath("$.routines.length()") { value(3) }
             jsonPath("$.stale") { value(false) }
         }
     }
@@ -531,23 +531,51 @@ class AgentApiTest : AgentTestBase() {
     }
 
     @Test
-    fun `only the routines step 1 implements are listed or switchable`() {
+    fun `only the routines with content of their own are listed or switchable`() {
         val (tenantId, _) = scanned("renewal")
-        assertThat(getJson(tenantId, "$base/routines").map { it["kind"].asText() }).containsExactly("WEEKLY_BRIEFING", "CHANGES")
-        for (kind in listOf("RENEWAL_COUNTDOWN", "MONTHLY_SAVINGS_STATEMENT")) {
-            mockMvc.put("$base/routines/$kind") {
-                admin(tenantId)
-                contentType = MediaType.APPLICATION_JSON
-                content = """{"enabled":true}"""
-            }.andExpect { status { isNotFound() } }
-        }
-        assertThat(routineRepo.find(tenantId, RoutineKind.RENEWAL_COUNTDOWN)).isNull()
+        assertThat(getJson(tenantId, "$base/routines").map { it["kind"].asText() }).containsExactly("WEEKLY_BRIEFING", "RENEWAL_COUNTDOWN", "CHANGES")
+        mockMvc.put("$base/routines/MONTHLY_SAVINGS_STATEMENT") {
+            admin(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"enabled":true}"""
+        }.andExpect { status { isNotFound() } }
+        assertThat(routineRepo.find(tenantId, RoutineKind.MONTHLY_SAVINGS_STATEMENT)).isNull()
     }
 
-    /** Not reachable from the API in step 1; the switch's own rule stays for step 2's countdown. */
+    @Test
+    fun `the renewal countdown is offered only on an annual plan with a renewal ahead, and a refusal says why`() {
+        val (tenantId, _) = scanned("renewal-api")
+        fun listed() = getJson(tenantId, "$base/routines").single { it["kind"].asText() == "RENEWAL_COUNTDOWN" }
+        fun switchOn() = mockMvc.put("$base/routines/RENEWAL_COUNTDOWN") {
+            admin(tenantId)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"enabled":true}"""
+        }
+        for (plan in listOf(PlanType.FLEXIBLE, PlanType.UNKNOWN)) {
+            // A date declared on another plan changes nothing: there is no commitment to renew.
+            tenants.updatePlan(tenantId, plan, LocalDate.now().plusDays(50))
+            assertThat(listed()["available"].asBoolean()).isFalse()
+            assertThat(listed()["unavailableReason"].asText()).isEqualTo("NOT_ANNUAL")
+            switchOn().andExpect { status { isConflict() }; jsonPath("$.reason") { value("NOT_ANNUAL") } }
+        }
+        assertThat(routineRepo.find(tenantId, RoutineKind.RENEWAL_COUNTDOWN)).isNull()
+
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.now().plusDays(50))
+        assertThat(listed()["available"].asBoolean()).isTrue()
+        switchOn().andExpect { status { isOk() }; jsonPath("$.enabled") { value(true) } }
+
+        // Left on, then the plan changed: said to be sending nothing, with no time promised.
+        tenants.updatePlan(tenantId, PlanType.FLEXIBLE, null)
+        assertThat(listed()["enabled"].asBoolean()).isTrue()
+        assertThat(listed()["unavailableReason"].asText()).isEqualTo("NOT_ANNUAL")
+        assertThat(listed()["nextRunAt"].isNull).isTrue()
+        assertThat(listed()["firstSendSoon"].asBoolean()).isFalse()
+    }
+
     @Test
     fun `the renewal countdown needs a renewal date`() {
         val (tenantId, _) = scanned("renewal-switch")
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, null)
         val switch = RoutineSwitch(props, routineRepo, jobs, Entitlement.EVERYONE, Clock.systemUTC())
         fun countdown() = switch.statuses(tenants.find(tenantId)!!).single { it.kind == RoutineKind.RENEWAL_COUNTDOWN }
         assertThat(countdown().available).isFalse()

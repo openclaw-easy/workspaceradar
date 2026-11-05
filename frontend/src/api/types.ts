@@ -1151,7 +1151,7 @@ export type DecisionRefusal =
  * free tenant switching on gets a 402 `PAID_FEATURE` instead; switching off is never refused for
  * billing. Success is 200 with the `RoutineDto` as it now stands.
  */
-export type RoutineRefusal = "SIGN_IN_AGAIN" | "NO_RENEWAL_DATE" | "RENEWAL_DATE_PASSED" | "PAID_FEATURE";
+export type RoutineRefusal = "SIGN_IN_AGAIN" | "NOT_ANNUAL" | "NO_RENEWAL_DATE" | "RENEWAL_DATE_PASSED" | "PAID_FEATURE";
 
 export interface FindingStateRequestDto {
   state: AdminState;

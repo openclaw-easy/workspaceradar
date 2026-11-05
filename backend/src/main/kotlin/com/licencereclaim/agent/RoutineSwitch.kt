@@ -87,6 +87,8 @@ class RoutineSwitch(
     private fun unavailableReason(tenant: Tenant, kind: RoutineKind, now: Instant): String? = when {
         !entitlement.isPaid(tenant) -> PAID_FEATURE
         kind != RoutineKind.RENEWAL_COUNTDOWN -> null
+        // Asked first: a date declared on another plan does not make a commitment to renew.
+        !RoutineScheduler.hasRenewal(tenant.planType) -> NOT_ANNUAL
         tenant.renewalDate == null -> NO_RENEWAL_DATE
         tenant.renewalDate.isBefore(now.atZone(tenant.timeZone).toLocalDate()) -> RENEWAL_DATE_PASSED
         else -> null
@@ -94,6 +96,7 @@ class RoutineSwitch(
 
     companion object {
         const val SIGN_IN_AGAIN = "SIGN_IN_AGAIN"
+        const val NOT_ANNUAL = "NOT_ANNUAL"
         const val NO_RENEWAL_DATE = "NO_RENEWAL_DATE"
         const val RENEWAL_DATE_PASSED = "RENEWAL_DATE_PASSED"
         const val PAID_FEATURE = "PAID_FEATURE"

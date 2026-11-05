@@ -197,20 +197,23 @@ describe("nextRunText", () => {
 });
 
 describe("routines in words", () => {
-  it("offers and explains only step 1's routines, in the order Settings lists them", () => {
-    expect(ROUTINE_ORDER).toEqual(["WEEKLY_BRIEFING", "CHANGES"]);
+  it("offers and explains only the routines with content of their own, in the order Settings lists them", () => {
+    expect(ROUTINE_ORDER).toEqual(["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN"]);
     for (const kind of ROUTINE_ORDER) {
       expect(routineLabel(kind)).toMatch(/^[A-Z]/);
       expect(routineWhat(kind)).toMatch(/\.$/);
     }
     expect(routineWhat("CHANGES")).toContain("skipped when the weekly briefing is due within a day");
     expect(isOfferedRoutine("WEEKLY_BRIEFING")).toBe(true);
-    expect(isOfferedRoutine("RENEWAL_COUNTDOWN")).toBe(false);
+    expect(isOfferedRoutine("RENEWAL_COUNTDOWN")).toBe(true);
+    expect(routineWhat("RENEWAL_COUNTDOWN")).toContain("90, 30 and 16 days before your renewal");
+    expect(isOfferedRoutine("MONTHLY_SAVINGS_STATEMENT")).toBe(false);
     // Activity may still list a message of any kind by name.
-    expect(routineLabel("RENEWAL_COUNTDOWN")).toBe("Renewal countdown");
+    expect(routineLabel("MONTHLY_SAVINGS_STATEMENT")).toBe("Monthly savings statement");
   });
 
   it("says why a routine is unavailable, in words the admin can act on", () => {
+    expect(routineUnavailableText("NOT_ANNUAL")).toBe("Only for an annual plan: a Flexible plan has nothing to renew. Declare yours under Your Workspace plan.");
     expect(routineUnavailableText("NO_RENEWAL_DATE")).toMatch(/renewal date/);
     expect(routineUnavailableText("RENEWAL_DATE_PASSED")).toMatch(/has passed/);
     expect(routineUnavailableText("PAID_FEATURE")).toMatch(/WorkspaceRadar Paid/);

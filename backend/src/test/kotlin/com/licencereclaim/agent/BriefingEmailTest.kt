@@ -152,4 +152,71 @@ class BriefingEmailTest {
         val mail = render(BriefingFixtures.priced().copy(primaryDomain = "a<b>.test"))
         assertThat(mail.html).contains("a&lt;b&gt;.test").doesNotContain("a<b>")
     }
+
+    private val STEP = "choose \"Auto-renew my contract with fewer licenses\" under Billing and bring your user count down"
+
+    private fun countdown(f: BriefingFacts) =
+        BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), links, "Radar", "admin@example.test", RoutineKind.RENEWAL_COUNTDOWN)
+
+    private fun in30Days(f: BriefingFacts = BriefingFixtures.priced()) = f.copy(watch = f.watch.copy(daysToRenewal = 30))
+
+    @Test
+    fun `the renewal countdown leads with the date, the days left, the figure and the step, above the usual briefing`() {
+        val f = in30Days()
+        val lead = "Your annual plan renews on 1 March 2027, in 30 days. Releasing what I found could save up to 916.90 EUR a month from that day (estimate). " +
+            "To lower the bill, $STEP before that day."
+        val mail = countdown(f)
+        assertThat(mail.text.lines().filter { it.isNotBlank() }.take(4))
+            .containsExactly(BriefingTemplate.write(f).headline, BriefingEmail.scanLine(f.scanOn), lead, BriefingTemplate.lead(BriefingPart.NUMBER, f))
+        assertThat(mail.html).contains(lead.replace("\"", "&quot;"))
+        // The figure's tag is the briefing's own: the list-price note closes the email as it always does.
+        assertThat(mail.text).contains(com.licencereclaim.savings.SavingsLabels.listPriceNote(f.planType))
+    }
+
+    @Test
+    fun `a declared figure carries no estimate tag, and no figure is no claim`() {
+        assertThat(countdown(in30Days().copy(figureEstimated = false)).text).contains("up to 916.90 EUR a month from that day.").doesNotContain("(estimate)")
+        for (f in listOf(in30Days().copy(realisableAtRenewalMinor = null), in30Days().copy(realisableAtRenewalMinor = 0))) {
+            assertThat(countdown(f).text).contains("in 30 days. To lower the bill, $STEP before that day.").doesNotContain("could save")
+        }
+    }
+
+    @Test
+    fun `the last days are said in words, and on the day itself there is no before that day`() {
+        fun days(n: Long) = countdown(BriefingFixtures.priced().let { it.copy(watch = it.watch.copy(daysToRenewal = n)) }).text
+        assertThat(days(1)).contains("renews on 1 March 2027, tomorrow.").contains("before that day.")
+        assertThat(days(0)).contains("renews on 1 March 2027, today.").contains("$STEP before it renews.").doesNotContain("before that day")
+    }
+
+    @Test
+    fun `only the renewal countdown has the lead, and only where a renewal is known`() {
+        val f = in30Days()
+        assertThat(render(f).text).doesNotContain("Your annual plan renews")
+        assertThat(BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), links, "Radar", "a@example.test", RoutineKind.CHANGES).text).doesNotContain("Your annual plan renews")
+        assertThat(countdown(f.copy(sample = true)).text).doesNotContain("Your annual plan renews")
+        // Frozen facts of a plan that is not annual, or with no date or no days: nothing is claimed about a renewal.
+        assertThat(countdown(in30Days(BriefingFixtures.priced(com.licencereclaim.savings.PlanType.FLEXIBLE, null))).text).doesNotContain("Your annual plan renews")
+        assertThat(countdown(in30Days(BriefingFixtures.priced(com.licencereclaim.savings.PlanType.UNKNOWN))).text).doesNotContain("Your annual plan renews")
+        assertThat(countdown(in30Days(BriefingFixtures.priced(renewalDate = null))).text).doesNotContain("Your annual plan renews")
+        assertThat(countdown(BriefingFixtures.priced()).text).describedAs("days left unknown").doesNotContain("Your annual plan renews")
+    }
+
+    @Test
+    fun `a renewal is not filed under nothing needs your attention`() {
+        val f = in30Days(BriefingFixtures.empty())
+        val mail = countdown(f)
+        assertThat(mail.subject).isEqualTo("Your renewal countdown for example.test")
+        assertThat(mail.text.lines().first()).isEqualTo("Your renewal countdown for example.test")
+        assertThat(mail.text).doesNotContain(BriefingTemplate.CLEAN_HEADLINE).contains("in 30 days")
+        // The weekly email of the same facts still says it.
+        assertThat(render(f).text).contains(BriefingTemplate.CLEAN_HEADLINE)
+    }
+
+    @Test
+    fun `the lead is never the model's, whatever the model wrote`() {
+        val f = in30Days()
+        val model = BriefingText("Model headline", mapOf(BriefingPart.NUMBER to "Model lead."))
+        val mail = BriefingEmail.render(f, model, emptyMap(), links, "Radar", "admin@example.test", RoutineKind.RENEWAL_COUNTDOWN)
+        assertThat(mail.text).contains("Model lead.").contains("Your annual plan renews on 1 March 2027, in 30 days.")
+    }
 }

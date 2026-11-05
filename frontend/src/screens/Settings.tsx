@@ -475,7 +475,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
           </Stack>
         </SettingsCard>
 
-        {session.agentEnabled && <AgentSettings adminEmail={session.adminEmail} />}
+        {session.agentEnabled && <AgentSettings adminEmail={session.adminEmail} planKey={`${session.planType}|${session.renewalDate ?? ""}`} />}
 
         <SettingsCard id="settings-export-heading" title="Export">
           <Hint>

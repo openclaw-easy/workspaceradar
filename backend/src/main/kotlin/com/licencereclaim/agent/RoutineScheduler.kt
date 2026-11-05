@@ -5,6 +5,7 @@ import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.Routine
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.MonitoringScheduler
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
@@ -57,6 +58,8 @@ class RoutineScheduler(
         val local = LocalDateTime.ofInstant(now, tenant.timeZone)
         if (!RoutineClock.isDue(routine.kind, local, routine.lastPeriod, tenant.renewalDate)) return false
         if (!entitlement.isPaid(tenant)) return false
+        // The plan can change while the routine stays on; RoutineSwitch then says nothing is being sent, and nothing is.
+        if (routine.kind == RoutineKind.RENEWAL_COUNTDOWN && !hasRenewal(tenant.planType)) return false
         val job = jobs.latestFinished(tenant.id) ?: return false
         val period = RoutineClock.periodKey(routine.kind, local, tenant.renewalDate) ?: return false
         val stale = job.startedAt?.isBefore(now.minus(STALE_AFTER)) != false
@@ -80,5 +83,8 @@ class RoutineScheduler(
         /** A routine speaks only from a scan this recent; weekly rescans run every 7 days. */
         val STALE_AFTER: java.time.Duration = java.time.Duration.ofDays(14)
         val SCHEDULED = listOf(RoutineKind.WEEKLY_BRIEFING, RoutineKind.MONTHLY_SAVINGS_STATEMENT, RoutineKind.RENEWAL_COUNTDOWN)
+
+        /** A Flexible plan has nothing to renew, and an undeclared plan may not either: the countdown is for a declared commitment only. */
+        fun hasRenewal(planType: PlanType) = planType == PlanType.ANNUAL_COMMITMENT
     }
 }

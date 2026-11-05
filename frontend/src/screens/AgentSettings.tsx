@@ -39,7 +39,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type FetchResult, fetchJson } from "../api/client";
 import type {
   AgentSettingsDto,
@@ -77,6 +77,8 @@ import { SignInAgainAlert, SignInAgainLink } from "./SignInAgain";
 export interface AgentSettingsProps {
   /** Where a routine switched on will send: the signed-in admin, as `RoutineSwitch` records it. */
   adminEmail: string | null;
+  /** The plan and renewal date as last saved, as one value: the renewal countdown's availability hangs on them. */
+  planKey?: string;
 }
 
 type Loaded = { settings: AgentSettingsDto; routines: RoutineDto[]; prefs: PreferenceDto[] };
@@ -112,7 +114,7 @@ const filterZones = createFilterOptions<string>({ stringify: (z) => `${z} ${z.re
 
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export default function AgentSettings({ adminEmail }: AgentSettingsProps) {
+export default function AgentSettings({ adminEmail, planKey }: AgentSettingsProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const grantNotice = useGrantNotice();
@@ -166,14 +168,28 @@ export default function AgentSettings({ adminEmail }: AgentSettingsProps) {
           {grantNotice.text}
         </Alert>
       )}
-      <Loaded initial={load.value} adminEmail={adminEmail} />
+      <Loaded initial={load.value} adminEmail={adminEmail} planKey={planKey} />
     </>
   );
 }
 
-function Loaded({ initial, adminEmail }: { initial: Loaded; adminEmail: string | null }) {
+function Loaded({ initial, adminEmail, planKey }: { initial: Loaded; adminEmail: string | null; planKey?: string }) {
   const [routines, setRoutines] = useState(initial.routines);
   const [timeZone, setTimeZone] = useState(initial.settings.timeZone);
+
+  // A plan saved on this screen changes what the renewal countdown can do: ask again, as the server now states it.
+  const planAsked = useRef(planKey);
+  useEffect(() => {
+    if (planAsked.current === planKey) return;
+    planAsked.current = planKey;
+    let cancelled = false;
+    void fetchJson<RoutineDto[]>(`${API}/routines`).then((result) => {
+      if (!cancelled && result.kind === "ok") setRoutines(result.value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [planKey]);
 
   // A new zone moves every scheduled time: ask for the routines again, as the server now states them.
   async function zoneSaved(zone: string) {
@@ -211,7 +227,7 @@ function Routines({
   adminEmail: string | null;
   onChange: (r: RoutineDto) => void;
 }) {
-  // Only what step 1 offers, even if a server ever lists more.
+  // Only what is on offer, even if a server ever lists more.
   const sorted = ROUTINE_ORDER.flatMap((kind) => routines.filter((r) => r.kind === kind).map((r) => ({ ...r, kind })));
   return (
     <SettingsCard id="agent-routines-heading" title="What your agent emails you">

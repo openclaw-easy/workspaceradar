@@ -348,27 +348,27 @@ class ProposalRulesTest {
     ).single().explanation
 
     @Test
-    fun `a departed user's review says when it went and until when to act`() {
+    fun `a departed user's review says when it went and until when to act, nineteen days on though Google gives twenty`() {
         assertThat(goneReview("2026-10-21")).isEqualTo(
             "This account is no longer in the directory; it went after 21 October 2026. If it was deleted and its Drive files were not transferred, " +
-                "Google lets you restore it for 20 days, so act by 10 November 2026 at the latest. Check its mail too.",
+                "Google lets you restore it for 20 days, so act by 9 November 2026 at the latest. Check its mail too.",
         )
     }
 
     @Test
     fun `on the last day the review still says act by that day`() {
         // The rules run on 28 October 2026 in [ctx].
-        assertThat(goneReview("2026-10-08")).isEqualTo(
-            "This account is no longer in the directory; it went after 8 October 2026. If it was deleted and its Drive files were not transferred, " +
+        assertThat(goneReview("2026-10-09")).isEqualTo(
+            "This account is no longer in the directory; it went after 9 October 2026. If it was deleted and its Drive files were not transferred, " +
                 "Google lets you restore it for 20 days, so act by 28 October 2026 at the latest. Check its mail too.",
         )
     }
 
     @Test
     fun `the day after, the review says the window may have closed, and never that anything was lost`() {
-        val closed = goneReview("2026-10-07")
+        val closed = goneReview("2026-10-08")
         assertThat(closed).isEqualTo(
-            "This account is no longer in the directory; it went after 7 October 2026. If it was deleted and its Drive files were not transferred, " +
+            "This account is no longer in the directory; it went after 8 October 2026. If it was deleted and its Drive files were not transferred, " +
                 "Google lets you restore it for 20 days, and that window may already have closed. Check its mail too.",
         )
         listOf(closed, goneReview("2026-10-21")).forEach { assertThat(it).doesNotContainIgnoringCase("lost").doesNotContainIgnoringCase("missed").doesNotContain("@") }

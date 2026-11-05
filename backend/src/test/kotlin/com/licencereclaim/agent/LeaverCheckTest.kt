@@ -137,7 +137,7 @@ class LeaverCheckTest : AgentTestBase() {
 
     private fun acting(d: LocalDate) =
         "This account is no longer in the directory; it went after ${long(d)}. If it was deleted and its Drive files were not transferred, " +
-            "Google lets you restore it for 20 days, so act by ${long(d.plusDays(20))} at the latest. Check its mail too."
+            "Google lets you restore it for 20 days, so act by ${long(d.plusDays(19))} at the latest. Check its mail too."
 
     private fun closed(d: LocalDate) =
         "This account is no longer in the directory; it went after ${long(d)}. If it was deleted and its Drive files were not transferred, " +
@@ -158,7 +158,7 @@ class LeaverCheckTest : AgentTestBase() {
     }
 
     @Test
-    fun `gone after is the previous scan's start date in the tenant's time zone, and E is twenty days on`() {
+    fun `gone after is the previous scan's start date in the tenant's time zone, and E is nineteen days on`() {
         val id = connected("zone")
         val zone = ZoneId.of("Pacific/Auckland")
         tenants.setTimeZone(id, zone)

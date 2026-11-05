@@ -39,7 +39,7 @@ class SitemapController(private val guides: GuideController) {
 
     companion object {
         /** The day frontend/index.html's copy or structured data last changed. Bump it with every edit there. */
-        val HOME_UPDATED: LocalDate = LocalDate.of(2026, 11, 2)
+        val HOME_UPDATED: LocalDate = LocalDate.of(2026, 11, 5)
 
         /** The day the contact page's text (ContactController) last changed. */
         val CONTACT_UPDATED: LocalDate = LocalDate.of(2026, 10, 16)

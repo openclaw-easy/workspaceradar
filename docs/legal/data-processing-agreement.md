@@ -19,7 +19,7 @@ Revised 2026-11-05, owner's approval: Annex 1 lists the super administrator flag
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-5 October 2026, last updated 3 November 2026. It forms part of the Terms of Service.
+5 October 2026, last updated 5 November 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 

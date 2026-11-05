@@ -245,7 +245,7 @@ $body
         }
         return "Shared mailboxes: ${plural(n, "active seat")} ${if (n == 1) "looks" else "look"} like a shared role inbox ($names): " +
             "it receives mail but nobody creates files or chats from it. Turning ${if (n == 1) "it" else "them"} into a free Google Group " +
-            "with a shared inbox, or an alias on someone's account,$worth$whenText. Check who reads ${if (n == 1) "it" else "them"} first."
+            "with a Collaborative Inbox, or an alias on someone's account,$worth$whenText. Check who reads ${if (n == 1) "it" else "them"} first."
     }
 
     /** A whole-domain edition change in one sentence, with what to check first (feature 15). */

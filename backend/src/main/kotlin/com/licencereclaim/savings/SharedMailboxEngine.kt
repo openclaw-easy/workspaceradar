@@ -33,7 +33,7 @@ data class SharedMailboxes(
  * Pure. Paid seats that look like a shared role mailbox (docs/FEATURES.md, feature 16): an address
  * named for a role (info@, office@, buchhaltung@ ...) that receives mail but, on every sampled
  * date, created no Drive file and sent no Chat message -- the shape of an inbox several people
- * read, not of a person's account. Such an inbox can be a free Google Group with a shared inbox,
+ * read, not of a person's account. Such an inbox can be a free Google Group with a Collaborative Inbox,
  * or an alias on someone's account.
  *
  * Only ACTIVE seats: a dormant one is already in the idle-seat figure, so nothing is counted

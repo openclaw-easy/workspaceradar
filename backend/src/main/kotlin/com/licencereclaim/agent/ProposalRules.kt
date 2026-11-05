@@ -163,6 +163,9 @@ object ProposalRules {
 
 /** The template sentences (spec §2.2: never the model's). Pronoun-free; names no person. */
 object ProposalText {
+    /** Google's own name for the option under Billing, so in Google's spelling: an annual plan only shrinks through it. */
+    const val REDUCE_AT_RENEWAL = "\"Auto-renew my contract with fewer licenses\""
+
     fun release(f: Finding, skuName: String, minor: Long, currency: Currency, c: ProposalContext): String =
         release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate)
 
@@ -178,9 +181,11 @@ object ProposalText {
             planType == PlanType.FLEXIBLE -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month from the next billing cycle."
             planType == PlanType.ANNUAL_COMMITMENT -> {
                 val when_ = renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: ""
-                "Releasing it frees the seat for the next hire now and saves ${MoneyText.grouped(minor)} $currency a month at renewal$when_."
+                "Releasing it frees the seat for the next hire now. It lowers the bill only at renewal$when_, by up to ${MoneyText.grouped(minor)} $currency a month, " +
+                    "and only if you choose $REDUCE_AT_RENEWAL under Billing. Google renews for the user accounts you have that day, " +
+                    "so a released account that still exists may still count: check before renewal."
             }
-            else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan."
+            else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan, if you renew for fewer licences."
         }
         return "$why $effect"
     }

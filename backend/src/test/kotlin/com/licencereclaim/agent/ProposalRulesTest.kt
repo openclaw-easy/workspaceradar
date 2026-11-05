@@ -215,4 +215,36 @@ class ProposalRulesTest {
         assertThat(unsuspend).isEqualTo("Undo of a suspension you approved: sign-in is allowed again. Nothing else changes.")
         assertThat(listOf(reassign, unsuspend)).allSatisfy { assertThat(it).endsWith(".").doesNotContain("@") }
     }
+
+    private val STEP = "\"Auto-renew my contract with fewer licenses\" under Billing"
+
+    @Test
+    fun `the annual release sentence names the step, and promises nothing without it`() {
+        assertThat(ProposalText.release(false, "120", "Business Standard", 1380, Currency.EUR, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))).isEqualTo(
+            "No activity for 120 days. This seat holds a Business Standard licence. Releasing it frees the seat for the next hire now. " +
+                "It lowers the bill only at renewal on 1 March 2027, by up to 13.80 EUR a month, and only if you choose $STEP. " +
+                "Google renews for the user accounts you have that day, so a released account that still exists may still count: check before renewal.",
+        )
+    }
+
+    @Test
+    fun `an annual plan with no declared date says at renewal and invents no date`() {
+        val text = ProposalText.release(true, null, "Business Standard", 1380, Currency.EUR, PlanType.ANNUAL_COMMITMENT, null)
+        assertThat(text).contains("It lowers the bill only at renewal, by up to 13.80 EUR a month, and only if you choose $STEP.")
+    }
+
+    @Test
+    fun `the unknown plan says the same in short, in our own spelling outside Google's option name`() {
+        assertThat(ProposalText.release(false, "120", "Business Standard", 1380, Currency.EUR, PlanType.UNKNOWN, null)).endsWith(
+            "Releasing it saves 13.80 EUR a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan, if you renew for fewer licences.",
+        )
+    }
+
+    @Test
+    fun `the Flexible and unpriced release sentences do not change`() {
+        assertThat(ProposalText.release(false, "120", "Business Standard", 1380, Currency.EUR, PlanType.FLEXIBLE, null))
+            .endsWith("Releasing it saves 13.80 EUR a month from the next billing cycle.")
+        assertThat(ProposalText.release(false, "120", "Business Standard", null, Currency.EUR, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1)))
+            .endsWith("No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one.")
+    }
 }

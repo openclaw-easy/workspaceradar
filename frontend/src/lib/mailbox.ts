@@ -23,6 +23,6 @@ export function mailboxCopy(m: SharedMailboxesDto): { headline: string; detail: 
     headline,
     detail:
       `${n} paid ${n === 1 ? "seat looks" : "seats look"} like a shared role inbox: ${n === 1 ? "it receives" : "they receive"} mail, but nobody creates files or chats from ${it}. ` +
-      `A Google Group with a shared inbox, or an alias on someone's account, does the same for free. Check who reads ${it} first.${when}`,
+      `A Google Group with a Collaborative Inbox, or an alias on someone's account, does the same for free. Check who reads ${it} first.${when}`,
   };
 }

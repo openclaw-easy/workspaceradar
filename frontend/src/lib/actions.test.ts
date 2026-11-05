@@ -174,7 +174,7 @@ describe("approve results", () => {
     const release = proposalDto({ realisable: "AT_RENEWAL" });
     expect(approveEffectText(release, "ANNUAL_COMMITMENT", "2027-03-01")).toEqual([
       "The Business Standard licence is removed from alex@example.com. The account stays, but Google warns that removing a licence can lose the person's data.",
-      "On your annual plan the seat stays paid until renewal on 1 March 2027; it is free for the next hire now, and 14.40 EUR a month comes off the bill at renewal.",
+      'On your annual plan the seat stays paid until renewal on 1 March 2027; it is free for the next hire now. It lowers the bill by up to 14.40 EUR a month at renewal, and only if you choose "Auto-renew my contract with fewer licenses" under Billing.',
       "You can undo this for 14 days from Activity: the licence is re-assigned.",
     ]);
     expect(approveEffectText(proposalDto(), "FLEXIBLE", null)[1]).toBe("On the Flexible plan the charge stops from the next billing cycle: 14.40 EUR a month.");
@@ -186,7 +186,7 @@ describe("approve results", () => {
 
   it("states the effect honestly when the plan, the date or the figure is missing", () => {
     expect(approveEffectText(proposalDto(), "ANNUAL_COMMITMENT", null)[1]).toBe(
-      "On your annual plan the seat stays paid until renewal; it is free for the next hire now, and 14.40 EUR a month comes off the bill at renewal.",
+      'On your annual plan the seat stays paid until renewal; it is free for the next hire now. It lowers the bill by up to 14.40 EUR a month at renewal, and only if you choose "Auto-renew my contract with fewer licenses" under Billing.',
     );
     expect(approveEffectText(proposalDto({ monthlyMinor: null, currency: null, realisable: "NONE" }), "FLEXIBLE", null)[1]).toBe(
       "On the Flexible plan the charge stops from the next billing cycle.",
@@ -195,7 +195,7 @@ describe("approve results", () => {
       "On the Flexible plan the charge stops from the next billing cycle: 14.40 EUR a month (estimate).",
     );
     expect(approveEffectText(proposalDto(), "UNKNOWN", null)[1]).toBe(
-      "I don't know which plan you're on, so I can't say when the charge stops: from the next billing cycle on the Flexible plan, at renewal on an annual plan. The licence is free for the next hire now. List value: 14.40 EUR a month.",
+      "I don't know which plan you're on, so I can't say when the charge stops: from the next billing cycle on the Flexible plan, at renewal on an annual plan if you renew for fewer licences. The licence is free for the next hire now. List value: 14.40 EUR a month.",
     );
     expect(approveEffectText(proposalDto({ primaryEmail: null, skuName: null }), "FLEXIBLE", null)[0]).toBe(
       "The licence is removed from this account. The account stays, but Google warns that removing a licence can lose the person's data.",

@@ -220,7 +220,7 @@ class ReportHtmlTest {
         val t = text(render(facts(sharedMailboxes = m)))
         assertThat(t).contains(
             "Shared mailboxes: 1 active seat looks like a shared role inbox (info@example.test): it receives mail but nobody creates files or chats from it. " +
-                "Turning it into a free Google Group with a shared inbox, or an alias on someone's account, would save 13.60 EUR a month. Check who reads it first.",
+                "Turning it into a free Google Group with a Collaborative Inbox, or an alias on someone's account, would save 13.60 EUR a month. Check who reads it first.",
         )
         assertThat(text(render(facts(sharedMailboxes = m.copy(candidates = emptyList(), monthlyMinor = null))))).doesNotContain("Shared mailboxes")
     }

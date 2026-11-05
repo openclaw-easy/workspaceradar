@@ -382,10 +382,11 @@ function billSentence(p: ProposalDto, planType: PlanType, renewalDate: string | 
       return `On the Flexible plan the charge stops from the next billing cycle${amount ? `: ${amount}` : ""}.`;
     case "ANNUAL_COMMITMENT": {
       const until = renewalDate ? `until renewal on ${formatLongDate(renewalDate)}` : "until renewal";
-      return `On your annual plan the seat stays paid ${until}; it is free for the next hire now${amount ? `, and ${amount} comes off the bill at renewal` : ""}.`;
+      // Google renews for the user accounts held that day, unless the admin chooses otherwise: the same step as `ProposalText.release`.
+      return `On your annual plan the seat stays paid ${until}; it is free for the next hire now.${amount ? ` It lowers the bill by up to ${amount} at renewal, and only if you choose "Auto-renew my contract with fewer licenses" under Billing.` : ""}`;
     }
     case "UNKNOWN":
-      return `I don't know which plan you're on, so I can't say when the charge stops: from the next billing cycle on the Flexible plan, at renewal on an annual plan. The licence is free for the next hire now.${amount ? ` List value: ${amount}.` : ""}`;
+      return `I don't know which plan you're on, so I can't say when the charge stops: from the next billing cycle on the Flexible plan, at renewal on an annual plan if you renew for fewer licences. The licence is free for the next hire now.${amount ? ` List value: ${amount}.` : ""}`;
   }
 }
 

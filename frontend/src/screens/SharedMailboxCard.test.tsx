@@ -36,7 +36,7 @@ describe("mailboxCopy", () => {
     const c = mailboxCopy(dto());
     expect(c.headline).toBe("20.40 EUR a month");
     expect(c.detail).toContain("2 paid seats look like a shared role inbox");
-    expect(c.detail).toContain("A Google Group with a shared inbox, or an alias on someone's account, does the same for free.");
+    expect(c.detail).toContain("A Google Group with a Collaborative Inbox, or an alias on someone's account, does the same for free.");
     expect(c.detail).toContain("Check who reads them first.");
     expect(mailboxCopy(dto({ realisation: "AT_RENEWAL", renewalDate: "2027-03-31" })).detail).toContain("at renewal on 31 March 2027");
   });

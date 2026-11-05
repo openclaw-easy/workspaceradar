@@ -131,7 +131,7 @@ class BriefValidatorTest {
 
         val onMoney = textWithRenewal(
             headline = "Things to act on",
-            a1 = "15 inactive seats cost 1,200.00 EUR a month, releasable at your renewal on 15 October 2026.",
+            a1 = "15 inactive seats cost 1,200.00 EUR a month, releasable at your renewal on 15 October 2026, if you renew for fewer licences.",
             a2 = "2 admins have no 2-step verification.",
             a3 = "3 seats are likely to go unused by the renewal.",
         )
@@ -139,7 +139,7 @@ class BriefValidatorTest {
 
         val faithful = onMoney.copy(
             actions = onMoney.actions.map {
-                if (it.id == "a1") it.copy(body = "7 inactive seats cost 1,200.00 EUR a month, releasable at your renewal on 15 October 2026.") else it
+                if (it.id == "a1") it.copy(body = "7 inactive seats cost 1,200.00 EUR a month, releasable at your renewal on 15 October 2026, if you renew for fewer licences.") else it
             },
         )
         assertThat(BriefValidator.validate(factsWithRenewal(atRenewalOnly = true), faithful)).isNull()
@@ -170,6 +170,25 @@ class BriefValidatorTest {
             a3 = "Release these 3 seats now before the renewal.",
         )
         assertThat(BriefValidator.validate(factsWithRenewal(atRenewalOnly = true), text)).isEqualTo(RejectReason.PROMISES_NOW)
+    }
+
+    @Test fun `a saving tied to renewal without the condition is rejected, in a body, a title or the headline`() {
+        val flat = "7 seats cost 1200 EUR, which can be saved at renewal."
+        assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(a1 = flat))).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+        assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(a1 = "7 seats cost 1200 EUR a month, which can be saved at renewal, if you renew for fewer licences."))).isNull()
+        assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(headline = "Save at your renewal"))).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+        val title = BriefText("Things to act on", listOf(BriefActionText("a1", "Savings at renewal", "7 inactive seats cost 1,200.00 EUR a month."), BriefActionText("a2", "Title", "2 admins have no 2-step verification.")))
+        assertThat(BriefValidator.validate(facts(atRenewalOnly = true), title)).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+    }
+
+    @Test fun `the template passes the validator and fits, and the prompt asks for what the validator wants`() {
+        for (atRenewalOnly in listOf(true, false)) {
+            val f = facts(atRenewalOnly)
+            val t = TemplateBriefWriter.write(f)
+            assertThat(BriefValidator.validate(f, t)).isNull()
+            assertThat(t.actions.maxOf { it.body.length }).isLessThanOrEqualTo(BriefValidator.BODY_MAX)
+        }
+        assertThat(BriefPrompt.SYSTEM).contains("if you renew for fewer licences")
     }
 
     @Test fun `an over-length title is rejected`() {
@@ -226,12 +245,12 @@ class BriefValidatorTest {
 
     @Test fun `words that merely contain a timing word are not a promise`() {
         listOf(
-            "As is known, 7 seats cost 1200 EUR, which can be saved at renewal.",
-            "7 seats go nowhere and cost 1200 EUR, released at renewal.",
+            "As is known, 7 seats cost 1200 EUR, which can be saved at renewal, if you renew for fewer licences.",
+            "7 seats go nowhere and cost 1200 EUR, released at renewal, if you renew for fewer licences.",
             "7 seats cost 1200 EUR; acknowledge them before renewal.",
-            "Snowed-under admins: 7 seats cost 1200 EUR, saved at your renewal.",
-            "7 seats cost 1200 EUR a month, which can be saved at renewal.",
-            "7 seats cost 1200 EUR. Their instantiation was long ago; release them at renewal.",
+            "Snowed-under admins: 7 seats cost 1200 EUR, saved at your renewal, if you renew for fewer licences.",
+            "7 seats cost 1200 EUR a month, which can be saved at renewal, if you renew for fewer licences.",
+            "7 seats cost 1200 EUR. Their instantiation was long ago; release them at renewal, if you renew for fewer licences.",
         ).forEach {
             assertThat(BriefValidator.validate(facts(atRenewalOnly = true), text(a1 = it))).describedAs(it).isNull()
         }

@@ -19,7 +19,7 @@ object TemplateBriefWriter : BriefWriter {
         "${count(a)} ${if (countFigure(a).value == 1L) one else many}"
     private fun money(a: BriefAction) = a.figures.firstOrNull { it.unit == FigureUnit.MONEY_MONTHLY }?.display
 
-    private fun when_(facts: BriefFacts) = if (facts.realisableAtRenewalOnly) "at renewal" else "once released"
+    private fun when_(facts: BriefFacts) = if (facts.realisableAtRenewalOnly) "at renewal if you renew for fewer licences" else "once released"
 
     /** " (not including 2 seats with a licence we could not price)": the report's own words. */
     private fun leftOut(a: BriefAction) = if (a.unpricedSeats <= 0) "" else

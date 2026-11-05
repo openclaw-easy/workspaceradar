@@ -67,7 +67,7 @@ class TemplateBriefWriterTest {
         val text = TemplateBriefWriter.write(f)
         assertThat(text.actions[0].body).isEqualTo(
             "7 enabled accounts show no activity within your threshold. " +
-                "Monthly cost: 123.45 EUR, which can be saved at renewal (not including 2 seats with a licence we could not price).",
+                "Monthly cost: 123.45 EUR, which can be saved at renewal if you renew for fewer licences (not including 2 seats with a licence we could not price).",
         )
         assertThat(text.actions[1].body).contains("Projected cost: 75.90 EUR a month (not including 1 seat with a licence we could not price).")
         assertThat(BriefValidator.validate(f, text)).isNull()

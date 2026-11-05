@@ -41,6 +41,7 @@ object BriefValidator {
         val all = listOf(text.headline) + text.actions.flatMap { listOf(it.title, it.body) }
         if (all.any { TextChecks.EMAIL.containsMatchIn(it) }) return RejectReason.EMAIL
         if (all.any { TextChecks.NUMBER_WORD.containsMatchIn(TextChecks.IGNORED.replace(it, " ")) }) return RejectReason.UNKNOWN_NUMBER
+        if (all.any { TextChecks.promisesRenewalSaving(it) }) return RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL
 
         // The headline may talk about any action's figures, plus the renewal date, whatever kind
         // of action put the date on the brief.

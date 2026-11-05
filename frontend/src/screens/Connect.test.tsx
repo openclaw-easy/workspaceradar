@@ -90,22 +90,19 @@ describe("Connect -- the licence permission disclosure", () => {
     expect(text).toMatch(/changes a licence only when you approve that specific change/i);
   });
 
-  it("warns about Google's unverified-app screen before the admin is sent there", () => {
-    // Until Google's data-access verification passes, Google shows "Google hasn't verified this
-    // app" after the Connect click. Met cold, it reads as a threat; announced here, it doesn't.
+  it("does not warn about an unverified-app screen, since Google verified the app", () => {
+    // Google's data-access verification passed (seen 2026-11-05), so that screen no longer appears.
+    // Telling an admin to expect it, and to click through Advanced, would now be false.
     render(<Connect />);
 
-    const note = screen.getByRole("note", { name: /before google's screen/i });
-    expect(note.textContent).toMatch(/Google hasn.t verified this app/i);
-    expect(note.textContent).toMatch(/Advanced/);
-    expect(note.textContent).toMatch(/only reads/i);
+    expect(screen.queryByRole("note", { name: /before google's screen/i })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/hasn.t verified this app/i);
   });
 
   it("makes the approval promise, true with actions off and on, never a flat read-only promise", () => {
     render(<Connect />);
     const text = document.body.textContent ?? "";
     expect(text).toContain("The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.");
-    expect(text).toContain("The app changes nothing without your explicit approval of that specific change; until you approve something, it only reads.");
     expect(text).toContain("Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set;");
     expect(text).toContain("Where approvals are not switched on, releasing a licence stays something you do in the Admin console.");
     expect(text).toMatch(/We read, and we never change anything without your approval/);

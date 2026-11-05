@@ -14,7 +14,7 @@
 > was deleted the same day for cost, and is kept only as a template for later. Domain registered 2026-10-05: `workspaceradar.com`, plus
 > `workspace-radar.com` to redirect to it (see `docs/SEO-KEYWORDS.md`). The legal pages and Impressum are final since 2026-10-05 (every placeholder filled, conservative defaults; not lawyer-reviewed, `docs/legal/README.md`). **First live Google OAuth round trip: 2026-10-05**, on the owner's own Workspace domain
 > (connect, directory, licensing and Reports all reached; the scan then stopped correctly on "no usage data",
-> since the domain was one day old). A live scan has since finished (seen 2026-11-02, partial, one active seat; no dormant seat measured live). **Google's data-access verification was submitted on 2026-11-02 and is under review** ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md)). List prices are seeded for only three SKUs in EUR, at Google's
+> since the domain was one day old). A live scan has since finished (seen 2026-11-02, partial, one active seat; no dormant seat measured live). **Google's data-access verification is approved for the four sensitive scopes the app requests at connect (seen 2026-11-05)** ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md)). List prices are seeded for only three SKUs in EUR, at Google's
 > annual-commitment and Flexible rates (Flexible read off Google's page and seeded 2026-10-10, §9).
 > ⚠️ An earlier version of this file claimed the schema, OAuth controller, tenant provisioning,
 > listing copy and security page were "drafted in prior work" — **they never existed** and were
@@ -39,8 +39,8 @@
 > allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
 >
-> **2026-11-03:** Google asked for a new verification video, resubmitted the same evening and under review; `admin.directory.user` is split out of this review and
-> **suspensions are off** (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91) until a second review, expected December
+> **2026-11-03:** Google asked for a new verification video, resubmitted the same evening, **approved by 2026-11-05**; `admin.directory.user` was split out of that review and is not verified, so
+> **suspensions are off** (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91) until a separate review of that scope; dropped for now by the owner on 2026-11-05
 > ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Second submission"). Text above that mentions suspending describes the feature as built.
 >
 > Priority #2 — ranked here purely on **time-to-ship**, not on revenue ceiling.

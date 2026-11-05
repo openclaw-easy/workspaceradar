@@ -10,7 +10,9 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
-**2026-11-03: Google asked for a new verification video.** `admin.directory.user` is split out of this review and suspensions are off (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91) until a second review, expected December. Plan, video script and draft reply: [`OAUTH-VERIFICATION.md`](OAUTH-VERIFICATION.md), "Second submission". Below, text about suspending describes the feature as built.
+**2026-11-05: Google approved the data-access verification** for `admin.directory.user.readonly`, `admin.reports.audit.readonly`, `admin.reports.usage.readonly` and `apps.licensing` (email, and the Verification Center says verified). The warning screen and the 100-user cap are gone; the Connect screen's note about them is removed. `admin.directory.user` is not verified and suspensions stay off; the owner dropped the December review of it for now, on 2026-11-05, and it can be submitted later with a new 30-day-old test user. Text below that says "under review" or "unverified" is older than this. Next: the Marketplace listing (§1 item 3).
+
+**2026-11-03: Google asked for a new verification video.** `admin.directory.user` is split out of this review and suspensions are off (`AGENT_SUSPENSIONS_ENABLED`, default `false`, ruling 91) until a separate review of that scope, dropped for now by the owner on 2026-11-05 (§0, 2026-11-05). Plan, video script and draft reply: [`OAUTH-VERIFICATION.md`](OAUTH-VERIFICATION.md), "Second submission". Below, text about suspending describes the feature as built.
 
 **Live since 2026-10-05 at https://workspaceradar.com**, on one Lightsail instance in eu-west-1
 (~€15 a month with the domains).
@@ -130,7 +132,7 @@ This file is the **current state**. What happened each day, and why, is in
    (`progress.md`, 2026-10-10 "first live Reports answer"). Optional: one or two unused trial
    users, so the demo shows a dormant seat with a figure; remove them before the Workspace trial
    bills on **19 Oct**.
-2. **Google's verification: submitted 2026-11-02, under review.** Verification Center: "Your app's
+2. **Google's verification: APPROVED, seen 2026-11-05 (§0).** History: submitted 2026-11-02, under review. Verification Center: "Your app's
    data access is under review". Approval removes the unverified-app warning and the 100-user cap.
    Video, unlisted, on the owner's ViralMint channel because `admin@` has no YouTube channel:
    https://www.youtube.com/watch?v=VIDEO_ID_REMOVED. What it shows and leaves out is in `OAUTH-VERIFICATION.md`.

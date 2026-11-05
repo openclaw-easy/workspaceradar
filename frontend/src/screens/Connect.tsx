@@ -70,13 +70,6 @@ const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <ShieldRoundedIcon />, text: "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads." },
 ];
 
-/**
- * True once Google's data-access verification passes. Until then Google shows "Google hasn't
- * verified this app" after the Connect click; the note under the button says so first, because a
- * warning the admin was told about reads as a step, not a threat. Set to true, and the note goes.
- */
-const GOOGLE_VERIFIED = false;
-
 const SCOPES = [
   "See your users, which org unit they sit in, when they last signed in, and who is an administrator",
   "See per-account usage counts for Gmail, Drive and Chat, each account's security facts (2-step verification, admin roles, third-party apps, password strength, less secure access), and your domain's total storage",
@@ -217,19 +210,6 @@ function Connect({ analytics = true }: Props): ReactNode {
               >
                 Connect Google Workspace
               </Button>
-              {!GOOGLE_VERIFIED && (
-                <Typography
-                  role="note"
-                  aria-label="Before Google's screen"
-                  variant="body2"
-                  component="p"
-                  sx={{ mt: 2, maxWidth: 520, color: "rgba(255,255,255,0.85)" }}
-                >
-                  Google's review of WorkspaceRadar is still in progress, so Google will first show a
-                  "Google hasn't verified this app" screen. To continue, choose Advanced, then Go to
-                  WorkspaceRadar. The app changes nothing without your explicit approval of that specific change; until you approve something, it only reads.
-                </Typography>
-              )}
             </Grid>
 
             <Grid size={{ xs: 12, md: 5 }}>

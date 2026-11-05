@@ -5,6 +5,12 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-05: Google approved the data-access verification
+
+Google's email approves the four sensitive scopes of the second submission, and the Verification Center says "Your app's data access has been verified." The Connect screen and its static copy no longer warn about the "Google hasn't verified this app" screen, and a test now fails if that warning comes back. `admin.directory.user` was not part of this review; suspensions stay off. The owner dropped the December review of it for now. Licence releases do not need it, and it can be submitted later.
+
+---
+
 ## 2026-11-03: Google asked for a new video; the write scope is split out
 
 Google's reply wants every scope's function on film and each write visible in the source account. A real

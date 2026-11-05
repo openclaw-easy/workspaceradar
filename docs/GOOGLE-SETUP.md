@@ -26,7 +26,7 @@ unrelated project). Done:
   `licenseAssignments.listForProduct` and `userUsageReport.get` all answered; the scan then
   stopped correctly on "no usage data", because the domain was a day old.
 
-**2026-11-03:** `admin.directory.user` comes off the consent screen and the verification when the new video is saved, and suspensions are off, until a second review ([OAUTH-VERIFICATION.md](OAUTH-VERIFICATION.md), "Second submission").
+**2026-11-03:** `admin.directory.user` comes off the consent screen and the verification when the new video is saved, and suspensions are off, until a separate review of that scope, dropped for now by the owner on 2026-11-05 ([OAUTH-VERIFICATION.md](OAUTH-VERIFICATION.md), "Second submission").
 
 **State on 2026-10-31:** the eighth scope, `admin.directory.user` (agent step 2), is on the
 consent screen; the console files it as sensitive, and the justification for all five sensitive
@@ -36,8 +36,10 @@ ran live on `workspaceradar.com`.
 **State on 2026-11-02:** step 7 is **submitted and under review**, with the demo video
 (`OAUTH-VERIFICATION.md`, "As recorded and submitted"). A live scan has finished (partial).
 
-**Still open:** Google's answer (until then the unverified-app warning and the 100-user cap apply);
-the rest of §4; then §3.
+**State on 2026-11-05:** step 7 is **approved** for the four sensitive scopes requested at connect, so the
+unverified-app warning and the 100-user cap no longer apply to them. `admin.directory.user` is not verified.
+
+**Still open:** the rest of §4; then §3.
 
 ## 1. The Google Cloud project
 
@@ -124,9 +126,9 @@ Console → Google Workspace Marketplace SDK → App configuration. Docs:
 2. **Installation settings: Admin Only Install.** The scopes read the whole domain, so only an
    admin can grant them.
 3. **App integration: Web app**, with Universal Navigation URL `https://app.example.com/`.
-4. **OAuth scopes:** the same seven as step 2.4, identically, plus the incremental
-   `admin.directory.user` once actions are on. A scope list that differs from the consent screen's
-   is a review failure.
+4. **OAuth scopes:** the same seven as step 2.4, identically. Do **not** list `admin.directory.user`:
+   it is off the consent screen and not verified (2026-11-05). A scope list that differs from the
+   consent screen's is a review failure.
 5. **Developer information**, then the store listing. The listing also needs the terms, privacy
    and support URLs (`/terms`, `/privacy`, `/support`).
 

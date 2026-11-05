@@ -22,6 +22,12 @@ are off in production (`AGENT_SUSPENSIONS_ENABLED`, default `false`) and come ba
 access. Branding review reads the home page and privacy policy, so the legal pages must be out of
 draft first (`docs/legal/README.md`).
 
+**2026-11-05: APPROVED.** Google's email approves project 914438602226 for `admin.directory.user.readonly`, `admin.reports.audit.readonly`, `admin.reports.usage.readonly` and `apps.licensing`; the Verification Center says "Your app's data access has been verified." `admin.directory.user` is not in the approval: suspensions stay off until a review of it passes.
+
+**Conditions in Google's email:** any new scope, or any change to the OAuth consent screen configuration, needs a new verification request, so check with this file before saving anything there. Keep the project's Owner and Editor accounts current so Google's mail arrives.
+
+**December suspension review: dropped for now, owner's decision 2026-11-05.** Text below about December describes that plan. To revive it: a non-admin test user at least 30 days old, a scan with complete usage reports, the film, `AGENT_SUSPENSIONS_ENABLED=true`, and the suspension copy restored (`docs/legal/README.md`).
+
 ## Scope justifications (paste one per sensitive scope)
 
 The scan only reads: `HttpGoogleWorkspaceClient` issues `GET` requests, and `ArchitectureTest`

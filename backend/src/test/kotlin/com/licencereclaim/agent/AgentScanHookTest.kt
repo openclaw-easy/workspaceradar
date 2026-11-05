@@ -232,6 +232,66 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(reviews(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).hasSize(1)
     }
 
+    /** The fixture's directory with [edit] applied to each user. */
+    private fun directory(edit: (com.licencereclaim.google.GoogleUser) -> com.licencereclaim.google.GoogleUser): com.licencereclaim.google.GoogleWorkspaceClient =
+        object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.clientWith() {
+            override fun listUsers() = FixtureDomain.client.listUsers().map(edit)
+        }
+
+    @Test
+    fun `an unknown flag on an active seat keeps the sole super admin finding open, until two known ones settle it`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-super-flag", "hook-super-flag.test").id
+        scan(tenantId, withSupers("bs-active-0"))
+        val sole = open(tenantId, FindingKind.SOLE_SUPER_ADMIN).single()
+        val review = reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN).single()
+
+        // Every flag unknown: not seen is not gone.
+        scan(tenantId, directory { it.copy(isSuperAdmin = null) })
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN).single().id).isEqualTo(sole.id)
+        assertThat(reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN).single().id).isEqualTo(review.id)
+
+        // One known super admin and one unknown flag: still unknown, and still open.
+        scan(tenantId, directory { it.copy(isSuperAdmin = if (it.primaryEmail.startsWith("bs-active-0@")) true else if (it.primaryEmail.startsWith("bs-active-1@")) null else false) })
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN).single().id).isEqualTo(sole.id)
+
+        // Two known ones: whatever the unknown flag is, the domain has more than one, so this is seen and gone.
+        scan(tenantId, directory { it.copy(isSuperAdmin = if (it.primaryEmail.startsWith("bs-active-0@") || it.primaryEmail.startsWith("bs-active-1@")) true else if (it.primaryEmail.startsWith("bs-active-2@")) null else false) })
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN)).isEmpty()
+    }
+
+    @Test
+    fun `an unknown sign-in keeps only that seat's finding open, and a known one still resolves its own`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-super-date", "hook-super-date.test").id
+        val long = java.time.Instant.now().minus(java.time.Duration.ofDays(120).plusHours(1))
+        val zero = "bs-active-0@"
+        val one = "bs-active-1@"
+        fun supers(a: java.time.Instant?, b: java.time.Instant?, aFlag: Boolean? = true) = directory { u ->
+            when {
+                u.primaryEmail.startsWith(zero) -> u.copy(isSuperAdmin = aFlag, lastLoginTime = a)
+                u.primaryEmail.startsWith(one) -> u.copy(isSuperAdmin = true, lastLoginTime = b)
+                else -> u.copy(isSuperAdmin = false)
+            }
+        }
+        scan(tenantId, supers(long, long))
+        val quiet = open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN).associateBy { it.subjectId }
+        assertThat(quiet).hasSize(2)
+        val first = seatIdByEmailPrefix(tenantId, zero)
+
+        // Google gives no date for the first and a recent one for the second.
+        scan(tenantId, supers(null, java.time.Instant.now()))
+        assertThat(open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN).single().id).isEqualTo(quiet[first]!!.id)
+
+        // A flag gone unknown is the same gap for that seat.
+        scan(tenantId, supers(java.time.Instant.now(), java.time.Instant.now(), aFlag = null))
+        assertThat(open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN).single().id).isEqualTo(quiet[first]!!.id)
+
+        // Seen recent: gone.
+        scan(tenantId, supers(java.time.Instant.now(), java.time.Instant.now()))
+        assertThat(open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).isEmpty()
+    }
+
     @Test
     fun `the sign-in is stored only for a super admin, and a domain whose flags are unknown gets no claim`() {
         seedPrices()

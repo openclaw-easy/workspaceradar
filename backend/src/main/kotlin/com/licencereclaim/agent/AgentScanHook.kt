@@ -70,7 +70,10 @@ class AgentScanHook(
             val degradedSeats = inputs.verdicts.filter { it.confidence == Confidence.DEGRADED }.map { it.seatId }.toSet()
             // Nor can a stage that could not fetch its data resolve that stage's findings: not seen is not gone.
             val keepOpen = findings.open(tenantId)
-                .filter { it.subjectId in degradedSeats || it.kind in inputs.unavailableKinds }
+                .filter { f ->
+                    f.subjectId in degradedSeats || f.kind in inputs.unavailableKinds ||
+                        (f.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN && f.subjectId in inputs.signInUnknownSeats)
+                }
                 .map { it.key }.toSet()
 
             findings.wakeSnoozed(tenantId, today)

@@ -347,4 +347,20 @@ class FindingProducersTest {
         assertThat(continuity(hygieneOf(a, true, old), scannedAt = null).quiet()).isEmpty()
         assertThat(continuity(hygieneOf(a, true, scanned.plusSeconds(3600))).quiet()).describedAs("a clock ahead of the scan").isEmpty()
     }
+
+    @Test
+    fun `what the super admin findings cannot judge is stated, narrowly`() {
+        val old = scanned.minus(java.time.Duration.ofDays(200))
+        assertThat(FindingProducers.superAdminFlagUnknown(listOf(hygieneOf(a, true), hygieneOf(b, null)))).isTrue()
+        assertThat(FindingProducers.superAdminFlagUnknown(listOf(hygieneOf(a, null)))).isTrue()
+        assertThat(FindingProducers.superAdminFlagUnknown(listOf(hygieneOf(a, true), hygieneOf(b, true), hygieneOf(c, null)))).describedAs("two known: more than one, whatever the third").isFalse()
+        assertThat(FindingProducers.superAdminFlagUnknown(listOf(hygieneOf(a, true), hygieneOf(b, false)))).isFalse()
+        assertThat(FindingProducers.superAdminFlagUnknown(listOf(hygieneOf(a, true), hygieneOf(b, null, suspended = true), hygieneOf(c, null, archived = true)))).describedAs("does not count anyway").isFalse()
+
+        val rows = listOf(hygieneOf(a, true, null), hygieneOf(b, null), hygieneOf(c, true, old))
+        assertThat(FindingProducers.signInUnknownSeats(rows, scanned)).containsExactlyInAnyOrder(a, b)
+        assertThat(FindingProducers.signInUnknownSeats(rows, null)).describedAs("no date to measure from").containsExactlyInAnyOrder(a, b, c)
+        assertThat(FindingProducers.signInUnknownSeats(listOf(hygieneOf(a, false, null), hygieneOf(b, true, null, suspended = true), hygieneOf(c, null, archived = true)), scanned))
+            .describedAs("an ordinary account, or one that cannot sign in, is known not to be this finding").isEmpty()
+    }
 }

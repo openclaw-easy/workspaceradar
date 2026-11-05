@@ -77,6 +77,8 @@ data class FindingInputs(
     val leaverStorageMb: Map<UUID, Long> = emptyMap(),
     /** The previous finished scan's start date, in the tenant's time zone: a seat it judged was still there then. Null, no date is claimed. */
     val previousScanStartedOn: LocalDate? = null,
+    /** Seats whose [FindingKind.SUPER_ADMIN_NOT_SIGNING_IN] this scan could not judge ([FindingProducers.signInUnknownSeats]): their open findings stay open, as [unavailableKinds] does for a whole kind. */
+    val signInUnknownSeats: Set<UUID> = emptySet(),
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -162,6 +164,24 @@ object FindingProducers {
             }
         }
     }
+
+    /**
+     * Whether the sole super admin finding cannot be judged: an active seat's flag is unknown, and it could be the one
+     * that changes the answer. Two known active super admins settle it whatever the rest are, so a finding then resolves.
+     */
+    fun superAdminFlagUnknown(hygiene: List<SeatHygiene>): Boolean {
+        val active = hygiene.filter { !it.suspended && !it.archived }
+        return active.any { it.superAdmin == null } && active.count { it.superAdmin == true } < 2
+    }
+
+    /**
+     * Active seats whose sign-in finding cannot be judged: the flag is unknown, or a super admin has no date Google gave or
+     * no scan start to measure from. An ordinary account, or one that cannot sign in, is known not to be this finding.
+     */
+    fun signInUnknownSeats(hygiene: List<SeatHygiene>, scannedAt: Instant?): Set<UUID> =
+        hygiene.filter { !it.suspended && !it.archived }
+            .filter { it.superAdmin == null || (it.superAdmin == true && (it.lastSignInAt == null || scannedAt == null)) }
+            .map { it.seatId }.toSet()
 
     /** True only when a previous scan could see the situation and did not: never claimed on a first scan or after a blind one. */
     private fun newSince(seat: UUID, previous: Set<UUID>?): Boolean = previous != null && seat !in previous

@@ -43,6 +43,12 @@ class FindingInputsLoaderTest {
     }
 
     @Test
+    fun `an unknown super admin flag keeps the sole super admin kind, and only that`() {
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, aiRead, edition(10 * gb, false), superAdminFlagUnknown = true))
+            .containsExactly(FindingKind.SOLE_SUPER_ADMIN)
+    }
+
+    @Test
     fun `each stage that could not fetch keeps its own kinds only`() {
         assertThat(kinds(hygiene = false)).containsExactlyInAnyOrderElementsOf(FindingKind.HYGIENE_KINDS)
         assertThat(kinds(forwarding = false)).containsExactly(FindingKind.MAIL_FORWARDED_OUTSIDE)

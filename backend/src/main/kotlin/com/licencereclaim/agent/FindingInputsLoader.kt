@@ -124,12 +124,13 @@ class FindingInputsLoader(
             releasedLicenceValueBySeat = released,
             previousAdminSeatIds = previousAdminSeatIds,
             previousForwardingSeatIds = previousForwardingSeatIds,
-            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id)),
+            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats)),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
             leaverStorageMb = leaverStorage.usedMbBySeat(tenant.id, job.id),
             previousScanStartedOn = previous?.startedAt?.atZone(tenant.timeZone)?.toLocalDate(),
+            signInUnknownSeats = FindingProducers.signInUnknownSeats(hygieneSeats, job.startedAt),
         )
     }
 
@@ -138,16 +139,18 @@ class FindingInputsLoader(
          * The kinds this scan could not see (spec §2.1: not seen is not gone). The edition is
          * unseen when the scan recorded no assessment or could not judge it (storage or Vault
          * unknown: `NOT_JUDGED`); a judged FITS_CURRENT or NOT_APPLICABLE does resolve. "Never used"
-         * is claimed only on complete usage evidence, so a scan without it finds none and can resolve none.
+         * is claimed only on complete usage evidence, so a scan without it finds none and can resolve none. An unknown
+         * super admin flag makes no sole-admin claim, so it can resolve none either.
          */
         fun unavailableKinds(
-            hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?, usageEvidenceComplete: Boolean = true,
+            hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?, usageEvidenceComplete: Boolean = true, superAdminFlagUnknown: Boolean = false,
         ): Set<FindingKind> = buildSet {
             if (!hygieneFetched) addAll(FindingKind.HYGIENE_KINDS)
             if (!forwardingFetched) add(FindingKind.MAIL_FORWARDED_OUTSIDE)
             if (aiScan == null || !aiScan.assignmentsFetched || aiScan.activityFetched == false) add(FindingKind.UNUSED_AI_ADDON)
             if (edition == null || edition.state == EditionFitState.NOT_JUDGED) add(FindingKind.EDITION_OVERSIZED)
             if (!usageEvidenceComplete) add(FindingKind.NEVER_USED_LICENCE)
+            if (superAdminFlagUnknown) add(FindingKind.SOLE_SUPER_ADMIN)
         }
     }
 

@@ -44,6 +44,8 @@ class HygieneStage(
             suspended = roster.users.filter { it.suspended }.mapTo(HashSet()) { seatId(it.id) },
             archived = roster.users.filter { it.archived }.mapTo(HashSet()) { seatId(it.id) },
             directoryAdmin = roster.users.mapNotNull { u -> u.isAdmin?.let { seatId(u.id) to it } }.toMap(),
+            directorySuperAdmin = roster.users.mapNotNull { u -> u.isSuperAdmin?.let { seatId(u.id) to it } }.toMap(),
+            directoryLastSignIn = roster.users.mapNotNull { u -> u.lastLoginTime?.let { seatId(u.id) to it } }.toMap(),
         )
         repo.save(tenant.id, job.id, HygieneScanRecord(true, null, report.date), seats)
     }

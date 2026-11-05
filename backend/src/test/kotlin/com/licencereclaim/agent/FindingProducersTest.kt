@@ -221,4 +221,83 @@ class FindingProducersTest {
         assertThat(found.filter { it.kind == FindingKind.USER_GONE }.map { it.subjectId }).containsExactly(gone)
         assertThat(found.filter { it.kind == FindingKind.NEW_USER }.map { it.subjectId }).containsExactly(fresh)
     }
+
+    // ---- Super admin continuity ----
+
+    private val scanned = Instant.parse("2026-11-05T06:00:00Z")
+
+    private fun hygieneOf(seat: UUID, superAdmin: Boolean?, lastSignIn: Instant? = null, suspended: Boolean = false, archived: Boolean = false, inReport: Boolean = true) =
+        com.licencereclaim.hygiene.SeatHygiene(seat, inReport, null, null, null, null, null, null, null, null, null, suspended = suspended, archived = archived, superAdmin = superAdmin, lastSignInAt = lastSignIn)
+
+    private fun continuity(vararg rows: com.licencereclaim.hygiene.SeatHygiene, fetched: Boolean = true, scannedAt: Instant? = scanned) =
+        FindingProducers.produce(inputs(emptyList()).copy(hygiene = rows.toList(), hygieneFetched = fetched, scannedAt = scannedAt))
+
+    private fun List<FindingCandidate>.sole() = filter { it.kind == FindingKind.SOLE_SUPER_ADMIN }
+    private fun List<FindingCandidate>.quiet() = filter { it.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN }
+
+    @Test
+    fun `exactly one active super admin, with every active flag known, is a domain finding that names nobody`() {
+        val found = continuity(hygieneOf(a, true), hygieneOf(b, false), hygieneOf(c, false)).sole().single()
+        assertThat(found.subjectType).isEqualTo(SubjectType.DOMAIN)
+        assertThat(found.subjectId).isNull()
+        assertThat(found.monthlyMinor).isNull()
+        assertThat(found.confidence).isEqualTo(Confidence.HIGH)
+        assertThat(continuity(hygieneOf(a, true)).sole()).describedAs("a domain of one").hasSize(1)
+    }
+
+    @Test
+    fun `an unknown flag on any active seat means no claim, either way`() {
+        assertThat(continuity(hygieneOf(a, true), hygieneOf(b, null)).sole()).isEmpty()
+        assertThat(continuity(hygieneOf(a, false), hygieneOf(b, null)).sole()).isEmpty()
+        assertThat(continuity(hygieneOf(a, null)).sole()).isEmpty()
+    }
+
+    @Test
+    fun `two super admins or none is no finding`() {
+        assertThat(continuity(hygieneOf(a, true), hygieneOf(b, true)).sole()).isEmpty()
+        assertThat(continuity(hygieneOf(a, false), hygieneOf(b, false)).sole()).isEmpty()
+        assertThat(continuity().sole()).describedAs("no seats").isEmpty()
+    }
+
+    @Test
+    fun `suspended and archived accounts cannot sign in, so they neither count as a second super admin nor block the claim`() {
+        assertThat(continuity(hygieneOf(a, true), hygieneOf(b, true, suspended = true)).sole()).hasSize(1)
+        assertThat(continuity(hygieneOf(a, true), hygieneOf(b, true, archived = true)).sole()).hasSize(1)
+        assertThat(continuity(hygieneOf(a, true), hygieneOf(b, null, suspended = true), hygieneOf(c, null, archived = true)).sole())
+            .describedAs("an unknown flag there is no gap: such a seat does not count anyway").hasSize(1)
+        assertThat(continuity(hygieneOf(a, true, suspended = true), hygieneOf(b, false)).sole()).describedAs("the only one is suspended: not sole, and not this finding's claim").isEmpty()
+    }
+
+    @Test
+    fun `the flag is the Directory's, so a seat missing from the usage report still counts`() {
+        assertThat(continuity(hygieneOf(a, true, inReport = false), hygieneOf(b, false)).sole()).hasSize(1)
+        assertThat(continuity(hygieneOf(a, true), hygieneOf(b, true, inReport = false)).sole()).describedAs("a second one the report left out").isEmpty()
+    }
+
+    @Test
+    fun `a scan that could not read the report finds neither`() {
+        val old = scanned.minus(java.time.Duration.ofDays(200))
+        val found = continuity(hygieneOf(a, true, old), fetched = false)
+        assertThat(found.sole()).isEmpty()
+        assertThat(found.quiet()).isEmpty()
+        assertThat(FindingKind.HYGIENE_KINDS).contains(FindingKind.SOLE_SUPER_ADMIN, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
+    }
+
+    @Test
+    fun `an active super admin's sign-in is a finding only when known and over 90 days old`() {
+        fun days(n: Long) = scanned.minus(java.time.Duration.ofDays(n))
+        val found = continuity(hygieneOf(a, true, days(91)), hygieneOf(b, true, days(90)), hygieneOf(c, true, null)).quiet()
+        assertThat(found.map { it.subjectId }).describedAs("exactly 90 days is not over 90; a null sign-in is no claim").containsExactly(a)
+        assertThat(found.single().details["daysSinceSignIn"]).isEqualTo(91L)
+        assertThat(found.single().subjectType).isEqualTo(SubjectType.SEAT)
+    }
+
+    @Test
+    fun `no sign-in finding for a suspended, archived or ordinary account, nor with no date to measure from`() {
+        val old = scanned.minus(java.time.Duration.ofDays(200))
+        assertThat(continuity(hygieneOf(a, true, old, suspended = true), hygieneOf(b, true, old, archived = true)).quiet()).isEmpty()
+        assertThat(continuity(hygieneOf(a, false, old), hygieneOf(b, null, old)).quiet()).isEmpty()
+        assertThat(continuity(hygieneOf(a, true, old), scannedAt = null).quiet()).isEmpty()
+        assertThat(continuity(hygieneOf(a, true, scanned.plusSeconds(3600))).quiet()).describedAs("a clock ahead of the scan").isEmpty()
+    }
 }

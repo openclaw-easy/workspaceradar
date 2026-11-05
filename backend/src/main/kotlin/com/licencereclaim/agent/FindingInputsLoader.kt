@@ -125,6 +125,7 @@ class FindingInputsLoader(
             unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id)),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
+            scannedAt = job.startedAt,
         )
     }
 

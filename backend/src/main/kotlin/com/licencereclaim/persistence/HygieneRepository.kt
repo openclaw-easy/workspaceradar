@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
+import java.sql.Timestamp
 import java.time.LocalDate
 import java.util.UUID
 
@@ -30,13 +31,13 @@ class HygieneRepository(private val jdbc: JdbcClient, private val jdbcTemplate: 
             """insert into seat_hygiene (scan_job_id, seat_id, tenant_id, in_report, two_sv_enrolled,
                                          two_sv_enforced, admin_roles, authorized_apps, password_strength,
                                          password_length_compliance, less_secure_apps_allowed, suspended, archived,
-                                         is_admin)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                         is_admin, super_admin, last_sign_in_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             seats.map { s ->
                 arrayOf<Any?>(
                     jobId, s.seatId, tenantId, s.inReport, s.twoSvEnrolled, s.twoSvEnforced, s.adminRoles,
                     s.authorizedApps, s.passwordStrengthRaw, s.passwordLengthComplianceRaw, s.lessSecureAppsAllowed,
-                    s.suspended, s.archived, s.admin,
+                    s.suspended, s.archived, s.admin, s.superAdmin, s.lastSignInAt?.let(Timestamp::from),
                 )
             },
         )
@@ -86,6 +87,8 @@ class HygieneRepository(private val jdbc: JdbcClient, private val jdbcTemplate: 
             archived = rs.getBoolean("archived"),
             // Null before V23 (and when neither source said): the report's role count, as the engine had it.
             admin = bool("is_admin") ?: adminRoles?.let { it > 0 },
+            superAdmin = bool("super_admin"),
+            lastSignInAt = rs.getTimestamp("last_sign_in_at")?.toInstant(),
         )
     }
 }

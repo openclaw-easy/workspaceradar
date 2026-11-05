@@ -102,7 +102,7 @@ class GoogleFieldMaskTest {
             GoogleUser(
                 id = "1001", primaryEmail = "alice@ex.test", suspended = false, archived = false, orgUnitPath = "/Sales",
                 creationTime = Instant.parse("2024-01-01T00:00:00Z"), lastLoginTime = Instant.parse("2026-09-10T09:00:00Z"),
-                isAdmin = false,
+                isAdmin = false, isSuperAdmin = false,
             ),
         )
         val stored = mapper.readTree(recorded.single())
@@ -112,6 +112,27 @@ class GoogleFieldMaskTest {
                 "id", "primaryEmail", "suspended", "archived", "orgUnitPath", "creationTime", "lastLoginTime", "isAdmin", "isDelegatedAdmin",
             )
         assertThat(recorded.single()).doesNotContain("555", "Secret Lane", "elsewhere.test", "salaryBand", "Alice Example")
+    }
+
+    @Test
+    fun `a super admin is the Directory's isAdmin flag alone, and a flag Google did not send stays unknown`() {
+        fun user(id: String, flags: String) = """{"id":"$id","primaryEmail":"$id@ex.test","orgUnitPath":"/",
+            "creationTime":"2024-01-01T00:00:00.000Z"$flags}"""
+        fullBodies["/admin/directory/v1/users"] = """{"users":[
+            ${user("super", ",\"isAdmin\":true,\"isDelegatedAdmin\":false")},
+            ${user("delegated", ",\"isAdmin\":false,\"isDelegatedAdmin\":true")},
+            ${user("delegatedOnly", ",\"isDelegatedAdmin\":true")},
+            ${user("garbled", ",\"isAdmin\":\"true\"")},
+            ${user("silent", "")}
+        ]}"""
+        val users = client().listUsers().associateBy { it.id }
+        assertThat(users.getValue("super").isSuperAdmin).isTrue()
+        assertThat(users.getValue("delegated").isSuperAdmin).describedAs("a delegated admin is an admin, not a super admin").isFalse()
+        assertThat(users.getValue("delegated").isAdmin).isTrue()
+        assertThat(users.getValue("delegatedOnly").isSuperAdmin).describedAs("no answer about the flag").isNull()
+        assertThat(users.getValue("delegatedOnly").isAdmin).isTrue()
+        assertThat(users.getValue("garbled").isSuperAdmin).isNull()
+        assertThat(users.getValue("silent").isSuperAdmin).isNull()
     }
 
     /** Live scan, 2026-10-13: the usage report left out the role count, hiding the super admin. */

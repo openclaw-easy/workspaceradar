@@ -135,6 +135,15 @@ object ProposalRules {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.userGone(), CONSOLE_USERS, FindingKind.USER_GONE)
             if (fresh(cand)) out += cand
         }
+        for (f in open.filter { it.kind == FindingKind.SOLE_SUPER_ADMIN }) {
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.soleSuperAdmin(), CONSOLE_ROLES, FindingKind.SOLE_SUPER_ADMIN)
+            if (fresh(cand)) out += cand
+        }
+        for (f in open.filter { it.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN }) {
+            val days = f.details["daysSinceSignIn"]?.toString() ?: continue
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.superAdminNotSigningIn(days), CONSOLE_ROLES, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
+            if (fresh(cand)) out += cand
+        }
         return out
     }
 
@@ -207,6 +216,13 @@ object ProposalText {
     fun forwarding(domain: String) = "Mail from this account is forwarded to $domain, outside your domain. Check whether that is intended."
 
     fun userGone() = "This account is no longer in the directory. Check that its Drive files were transferred and its mail is handled."
+
+    fun soleSuperAdmin() =
+        "Only one account can administer this domain. If it is locked out, Google support is the only way back: add a second super admin and keep its recovery details current."
+
+    /** Asks for a test and never for the account to go: the connected admin's own OAuth sign-ins may not move Google's date. */
+    fun superAdminNotSigningIn(days: String) =
+        "This super admin has not signed in for $days days. Test that the sign-in and 2-step verification still work, so the account is there when you need it."
 
     fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."
 

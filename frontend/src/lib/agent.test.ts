@@ -6,6 +6,7 @@ import {
   decisionErrorText,
   figureText,
   filterFor,
+  FINDING_ORDER,
   findingHref,
   findingCountLabel,
   findingLabel,
@@ -41,6 +42,8 @@ const FINDING_KINDS: FindingKind[] = [
   "THIRD_PARTY_APP",
   "NEW_USER",
   "USER_GONE",
+  "SOLE_SUPER_ADMIN",
+  "SUPER_ADMIN_NOT_SIGNING_IN",
 ];
 const CHANGE_KINDS: ChangeLineKind[] = [
   "BECAME_DORMANT",
@@ -82,6 +85,12 @@ describe("agent labels", () => {
     expect(findingLabel("NO_2SV")).toBe("without 2-step verification");
     expect(findingLabel("ADMIN_ROLE")).toBe("admin roles");
     expect(findingLabel("THIRD_PARTY_APP")).toBe("third-party apps authorised");
+    expect(findingCountLabel("SOLE_SUPER_ADMIN", 1)).toBe("1 sole super admin");
+    expect(findingCountLabel("SUPER_ADMIN_NOT_SIGNING_IN", 1)).toBe("1 super admin not signing in");
+    expect(findingCountLabel("SUPER_ADMIN_NOT_SIGNING_IN", 2)).toBe("2 super admins not signing in");
+    expect(findingHref("SOLE_SUPER_ADMIN")).toBe("/security");
+    expect(findingHref("SUPER_ADMIN_NOT_SIGNING_IN")).toBe("/security");
+    expect(FINDING_ORDER).toEqual(expect.arrayContaining(["SOLE_SUPER_ADMIN", "SUPER_ADMIN_NOT_SIGNING_IN"]));
     for (const k of ["NO_2SV", "ADMIN_ROLE", "THIRD_PARTY_APP", "MAIL_FORWARDED_OUTSIDE"] as const) {
       expect(findingLabel(k)).not.toMatch(/risk|danger|threat|alert|warning|breach|urgent/i);
     }

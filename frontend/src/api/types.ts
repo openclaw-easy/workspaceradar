@@ -809,7 +809,9 @@ export type FindingKind =
   | "ADMIN_ROLE"
   | "THIRD_PARTY_APP"
   | "NEW_USER"
-  | "USER_GONE";
+  | "USER_GONE"
+  | "SOLE_SUPER_ADMIN"
+  | "SUPER_ADMIN_NOT_SIGNING_IN";
 
 /** agent/AgentModel.kt: `enum class SubjectType { SEAT, DOMAIN }` */
 export type SubjectType = "SEAT" | "DOMAIN";

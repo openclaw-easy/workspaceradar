@@ -247,4 +247,45 @@ class ProposalRulesTest {
         assertThat(ProposalText.release(false, "120", "Business Standard", null, Currency.EUR, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1)))
             .endsWith("No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one.")
     }
+
+    // ---- Super admin continuity ----
+
+    private val sole get() = finding(FindingKind.SOLE_SUPER_ADMIN, seatId = null, minor = null, details = emptyMap())
+    private val notSigningIn get() = finding(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, minor = null, details = mapOf("daysSinceSignIn" to 120))
+
+    @Test
+    fun `one super admin raises a review of the domain's roles, naming nobody`() {
+        val review = ProposalRules.propose(ctx(listOf(sole))).single()
+        assertThat(review.kind).isEqualTo(ProposalKind.REVIEW)
+        assertThat(review.subjectType).isEqualTo(SubjectType.DOMAIN)
+        assertThat(review.subjectId).isNull()
+        assertThat(review.reviewUrl).isEqualTo(ProposalRules.CONSOLE_ROLES)
+        assertThat(review.about).isEqualTo(FindingKind.SOLE_SUPER_ADMIN)
+        assertThat(review.realisable).isEqualTo(Realisable.NONE)
+        assertThat(review.explanation).isEqualTo(
+            "Only one account can administer this domain. If it is locked out, Google support is the only way back: add a second super admin and keep its recovery details current.",
+        )
+    }
+
+    @Test
+    fun `a super admin who has not signed in raises a review that asks to test the sign-in, even though the seat is an admin`() {
+        val review = ProposalRules.propose(ctx(listOf(notSigningIn), adminSeats = setOf(seat), connectedAdminSeat = seat)).single()
+        assertThat(review.kind).isEqualTo(ProposalKind.REVIEW)
+        assertThat(review.subjectId).isEqualTo(seat)
+        assertThat(review.reviewUrl).isEqualTo(ProposalRules.CONSOLE_ROLES)
+        assertThat(review.about).isEqualTo(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
+        assertThat(review.explanation).isEqualTo(
+            "This super admin has not signed in for 120 days. Test that the sign-in and 2-step verification still work, so the account is there when you need it.",
+        )
+        assertThat(review.explanation).doesNotContain("remove", "release", "suspend")
+    }
+
+    @Test
+    fun `no review without the days to state, nor one the admin set aside`() {
+        assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, minor = null, details = emptyMap()))))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(sole.copy(adminState = AdminState.IGNORED))))).isEmpty()
+        val soleKey = ProposalKey.of(ProposalKind.REVIEW, null, null, FindingKind.SOLE_SUPER_ADMIN)
+        assertThat(ProposalRules.propose(ctx(listOf(sole), declined = setOf(soleKey)))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(sole), openKeys = setOf(soleKey)))).isEmpty()
+    }
 }

@@ -118,6 +118,30 @@ class HygieneEngineTest {
         assertThat(sum.lessSecureAppsAllowed).isEqualTo(Tally(yes = 0, no = 4, unknown = 1))
     }
 
+    // ---- Super admins, from the Directory alone ----
+
+    @Test
+    fun `the Directory's flag and sign-in are kept, the sign-in only for a super admin, and unknown stays unknown`() {
+        val signedIn = java.time.Instant.parse("2026-01-01T00:00:00Z")
+        val seats = listOf("super", "plain", "silent", "neverSignedIn", "notInReport")
+        val bySeat = engine.judge(
+            tenant, ::seatIdFor, seats.map(::seat), UsageReport(LocalDate.of(2026, 9, 16), seats.dropLast(1).map { UsageReportRow(it, fullRow) }),
+            directorySuperAdmin = mapOf("super" to true, "plain" to false, "neverSignedIn" to true, "notInReport" to true).mapKeys { seat(it.key) },
+            directoryLastSignIn = mapOf("super" to signedIn, "plain" to signedIn, "silent" to signedIn, "notInReport" to signedIn).mapKeys { seat(it.key) },
+        ).associateBy { it.seatId }
+
+        assertThat(bySeat.getValue(seat("super")).superAdmin).isTrue()
+        assertThat(bySeat.getValue(seat("super")).lastSignInAt).isEqualTo(signedIn)
+        assertThat(bySeat.getValue(seat("plain")).superAdmin).isFalse()
+        assertThat(bySeat.getValue(seat("plain")).lastSignInAt).describedAs("nobody else's sign-in is kept").isNull()
+        assertThat(bySeat.getValue(seat("silent")).superAdmin).isNull()
+        assertThat(bySeat.getValue(seat("silent")).lastSignInAt).isNull()
+        assertThat(bySeat.getValue(seat("neverSignedIn")).lastSignInAt).isNull()
+        assertThat(bySeat.getValue(seat("notInReport")).inReport).isFalse()
+        assertThat(bySeat.getValue(seat("notInReport")).superAdmin).describedAs("a Directory fact: the report has no say").isTrue()
+        assertThat(bySeat.getValue(seat("notInReport")).lastSignInAt).isEqualTo(signedIn)
+    }
+
     // ---- Admin status from the Directory (live scan, 2026-10-13) ----
 
     private fun judgeWithDirectory(rows: List<UsageReportRow>, seats: List<String>, directory: Map<String, Boolean>) =

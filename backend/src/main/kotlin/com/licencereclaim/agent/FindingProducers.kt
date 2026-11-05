@@ -7,6 +7,8 @@ import com.licencereclaim.hygiene.SeatHygiene
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricedLicence
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 /** An AI add-on seat with no Gemini activity in Workspace apps, with its declared cost if any. */
@@ -68,10 +70,14 @@ data class FindingInputs(
     val archivedSeatIds: Set<UUID> = emptySet(),
     /** Seats first seen before the previous finished scan started: one with no verdict in it was there and not judged (archived), so it is not new now. */
     val seenBeforePreviousScan: Set<UUID> = emptySet(),
+    /** When this scan started: what a sign-in's age is measured from. Null, no age is claimed. */
+    val scannedAt: Instant? = null,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
 object FindingProducers {
+    /** A super admin whose last sign-in is older than this is worth a test of the sign-in. */
+    const val SUPER_ADMIN_SIGN_IN_DAYS = 90L
 
     fun produce(i: FindingInputs): List<FindingCandidate> = buildList {
         val linesBySeat = (i.savingsLines + i.activePricedLines).groupBy { it.seatId }
@@ -117,6 +123,7 @@ object FindingProducers {
                 if (h.admin == true) add(FindingCandidate(FindingKind.ADMIN_ROLE, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("adminRoles" to h.adminRoles, "newSinceLastScan" to newSince(h.seatId, i.previousAdminSeatIds))))
                 if ((h.authorizedApps ?: 0) > 0) add(FindingCandidate(FindingKind.THIRD_PARTY_APP, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("authorizedApps" to h.authorizedApps)))
             }
+            addAll(superAdminContinuity(i))
         }
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
@@ -125,6 +132,26 @@ object FindingProducers {
             for (seat in (previous - i.currentSeatIds - i.archivedSeatIds).sorted()) {
                 val cost = i.releasedLicenceValueBySeat[seat]
                 add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, cost?.monthlyMinor, cost?.monthlyMinor?.let { i.currency }, cost?.provenance, Confidence.HIGH))
+            }
+        }
+    }
+
+    /**
+     * Whether the domain can still be administered if an account is lost. The Directory's flags, so a seat the usage
+     * report left out counts; suspended and archived accounts cannot sign in, so they do not. An unknown flag on any
+     * active seat could be a second super admin, so it means no claim. A sign-in Google has no date for is no claim either.
+     */
+    private fun superAdminContinuity(i: FindingInputs): List<FindingCandidate> = buildList {
+        val active = i.hygiene.filter { !it.suspended && !it.archived }.sortedBy { it.seatId }
+        val supers = active.filter { it.superAdmin == true }
+        if (supers.size == 1 && active.all { it.superAdmin != null }) {
+            add(FindingCandidate(FindingKind.SOLE_SUPER_ADMIN, SubjectType.DOMAIN, null, null, null, null, null, Confidence.HIGH))
+        }
+        val scannedAt = i.scannedAt ?: return@buildList
+        for (h in supers) {
+            val days = Duration.between(h.lastSignInAt ?: continue, scannedAt).toDays()
+            if (days > SUPER_ADMIN_SIGN_IN_DAYS) {
+                add(FindingCandidate(FindingKind.SUPER_ADMIN_NOT_SIGNING_IN, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("daysSinceSignIn" to days)))
             }
         }
     }

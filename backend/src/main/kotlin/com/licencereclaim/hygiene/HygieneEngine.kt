@@ -37,6 +37,10 @@ data class SeatHygiene(
      * count alone went missing on the first live scan (2026-10-13), hiding the domain's super admin.
      */
     val admin: Boolean? = adminRoles?.let { it > 0 },
+    /** The Directory's `isAdmin` flag alone ([com.licencereclaim.google.GoogleUser.isSuperAdmin]), whether or not the report lists the seat; null is unknown. */
+    val superAdmin: Boolean? = null,
+    /** The Directory's last sign-in, kept only for a super admin; null otherwise, and when Google has no date. Never read as "never". */
+    val lastSignInAt: java.time.Instant? = null,
 )
 
 /** A yes/no fact across seats: how many are yes, how many no, and how many we could not tell. */
@@ -74,6 +78,10 @@ class HygieneEngine {
         archived: Set<UUID> = emptySet(),
         /** The Directory's admin status per seat, where Google gave one. */
         directoryAdmin: Map<UUID, Boolean> = emptyMap(),
+        /** The Directory's `isAdmin` flag per seat, where Google gave one. */
+        directorySuperAdmin: Map<UUID, Boolean> = emptyMap(),
+        /** The Directory's last sign-in per seat: only a super admin's is kept. */
+        directoryLastSignIn: Map<UUID, java.time.Instant> = emptyMap(),
     ): List<SeatHygiene> {
         val rowsBySeat = report.rows.associateBy { seatIdFor(tenantId, it.userId) }
         return seatIds.sorted().map { seatId ->
@@ -105,6 +113,8 @@ class HygieneEngine {
                 suspended = seatId in suspended,
                 archived = seatId in archived,
                 admin = directoryAdmin[seatId] ?: facts.admin,
+                superAdmin = directorySuperAdmin[seatId],
+                lastSignInAt = directoryLastSignIn[seatId].takeIf { directorySuperAdmin[seatId] == true },
             )
         }
     }

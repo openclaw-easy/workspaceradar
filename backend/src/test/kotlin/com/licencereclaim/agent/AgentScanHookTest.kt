@@ -163,4 +163,64 @@ class AgentScanHookTest : AgentTestBase() {
         runCatching { orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, empty, FixtureDomain.TODAY) }
         assertThat(findings.open(tenantId).map { it.id to it.lastScanJobId }).isEqualTo(before)
     }
+
+    // ---- Super admin continuity, through a real scan and the stored columns ----
+
+    /** The fixture with every flag known: [supers] (seat id prefixes) are super admins, one of them last seen [lastSeen] ago. */
+    private fun withSupers(vararg supers: String, lastSeen: java.time.Duration? = null, hygieneReadable: Boolean = true): com.licencereclaim.google.GoogleWorkspaceClient =
+        object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.clientWith(hygieneReadable = hygieneReadable) {
+            override fun listUsers() = FixtureDomain.client.listUsers().map { u ->
+                val isSuper = supers.any { u.primaryEmail.startsWith("$it@") }
+                u.copy(isSuperAdmin = isSuper, lastLoginTime = if (isSuper) lastSeen?.let { java.time.Instant.now().minus(it) } else u.lastLoginTime)
+            }
+        }
+
+    private fun open(tenantId: java.util.UUID, kind: FindingKind) = findings.open(tenantId).filter { it.kind == kind }
+    private fun reviews(tenantId: java.util.UUID, about: FindingKind) = openProposals(tenantId).filter { it.kind == ProposalKind.REVIEW && about.name in it.key }
+
+    @Test
+    fun `a sole super admin and a stale sign-in reach findings and reviews, and go when the facts change`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-super", "hook-super.test").id
+        scan(tenantId, withSupers("bs-active-0", lastSeen = java.time.Duration.ofDays(120).plusHours(1)))
+
+        val seat = seatIdByEmailPrefix(tenantId, "bs-active-0@")
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN).single().subjectId).isNull()
+        assertThat(reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN).single().reviewUrl).isEqualTo(ProposalRules.CONSOLE_ROLES)
+        val quiet = open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN).single()
+        assertThat(quiet.subjectId).isEqualTo(seat)
+        assertThat(quiet.details["daysSinceSignIn"]).isEqualTo(120)
+        val review = reviews(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN).single()
+        assertThat(review.subjectId).isEqualTo(seat)
+        assertThat(review.explanation).contains("has not signed in for 120 days")
+
+        // A blind scan neither finds nor resolves them, and the review stays.
+        scan(tenantId, withSupers("bs-active-0", "bs-active-1", hygieneReadable = false))
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN)).hasSize(1)
+        assertThat(open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).hasSize(1)
+        assertThat(reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN)).hasSize(1)
+
+        // A second super admin, and a recent sign-in: both resolve on the next scan that can see, and their reviews go.
+        scan(tenantId, withSupers("bs-active-0", "bs-active-1", lastSeen = java.time.Duration.ofDays(1)))
+        assertThat(open(tenantId, FindingKind.SOLE_SUPER_ADMIN)).isEmpty()
+        assertThat(open(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).isEmpty()
+        assertThat(reviews(tenantId, FindingKind.SOLE_SUPER_ADMIN)).isEmpty()
+        assertThat(reviews(tenantId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).isEmpty()
+    }
+
+    @Test
+    fun `the sign-in is stored only for a super admin, and a domain whose flags are unknown gets no claim`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-super-store", "hook-super-store.test").id
+        val job = scan(tenantId, withSupers("bs-active-0", lastSeen = java.time.Duration.ofDays(120).plusHours(1)))
+        val stored = jdbc.sql("select count(*) filter (where super_admin) supers, count(*) filter (where last_sign_in_at is not null) signed_in from seat_hygiene where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, job.id).query().singleRow()
+        assertThat(stored["supers"]).isEqualTo(1L)
+        assertThat(stored["signed_in"]).isEqualTo(1L)
+
+        val silent = tenants.create("C-hook-super-silent", "hook-super-silent.test").id
+        scan(silent, FixtureDomain.clientWith())
+        assertThat(open(silent, FindingKind.SOLE_SUPER_ADMIN)).isEmpty()
+        assertThat(open(silent, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).isEmpty()
+    }
 }

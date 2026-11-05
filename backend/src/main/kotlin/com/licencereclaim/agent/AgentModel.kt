@@ -10,7 +10,7 @@ import java.util.UUID
 enum class FindingKind {
     DORMANT_SEAT, SUSPENDED_STILL_LICENSED, NEVER_USED_LICENCE, AT_RISK_BEFORE_RENEWAL, UNUSED_AI_ADDON,
     UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED, MAIL_FORWARDED_OUTSIDE,
-    NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE;
+    NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN;
 
     /**
      * Kinds whose findings carry a monthly figure. The figures are NOT additive across kinds (a seat
@@ -25,7 +25,7 @@ enum class FindingKind {
         val IDLE_KINDS = setOf(DORMANT_SEAT, SUSPENDED_STILL_LICENSED)
 
         /** The kinds the hygiene report produces: a scan that could not read it can neither find nor resolve them. */
-        val HYGIENE_KINDS = setOf(NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP)
+        val HYGIENE_KINDS = setOf(NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN)
     }
 }
 

@@ -16,6 +16,8 @@ data class GoogleUser(
      *  `accounts:num_roles_assigned` can be missing (live scan, 2026-10-13: a super admin showed as
      *  "no admin known" on the Security screen). */
     val isAdmin: Boolean? = null,
+    /** Directory's `isAdmin` flag alone: a delegated admin is not one. Null when Google did not send it. */
+    val isSuperAdmin: Boolean? = null,
 )
 
 /** From the Enterprise License Manager. Carries SKU identity only -- there is no price

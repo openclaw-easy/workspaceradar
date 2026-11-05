@@ -41,6 +41,8 @@ export const FINDING_ORDER: FindingKind[] = [
   "MAIL_FORWARDED_OUTSIDE",
   "NO_2SV",
   "ADMIN_ROLE",
+  "SOLE_SUPER_ADMIN",
+  "SUPER_ADMIN_NOT_SIGNING_IN",
   "THIRD_PARTY_APP",
   "NEW_USER",
   "USER_GONE",
@@ -96,6 +98,8 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   THIRD_PARTY_APP: "third-party apps authorised",
   NEW_USER: "new users",
   USER_GONE: "users gone",
+  SOLE_SUPER_ADMIN: "sole super admin",
+  SUPER_ADMIN_NOT_SIGNING_IN: "super admins not signing in",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -113,6 +117,7 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   THIRD_PARTY_APP: "third-party app authorised",
   NEW_USER: "new user",
   USER_GONE: "user gone",
+  SUPER_ADMIN_NOT_SIGNING_IN: "super admin not signing in",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */
@@ -211,6 +216,8 @@ export function findingHref(kind: FindingKind): string | null {
     case "MAIL_FORWARDED_OUTSIDE":
     case "NO_2SV":
     case "ADMIN_ROLE":
+    case "SOLE_SUPER_ADMIN":
+    case "SUPER_ADMIN_NOT_SIGNING_IN":
     case "THIRD_PARTY_APP":
       return "/security";
     default:

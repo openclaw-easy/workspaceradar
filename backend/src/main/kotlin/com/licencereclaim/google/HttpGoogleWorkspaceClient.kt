@@ -628,6 +628,7 @@ class HttpGoogleWorkspaceClient(
             // Never signed in is 1970-01-01, not an absent field: see GoogleTimes.kt.
             lastLoginTime = node["lastLoginTime"].textOrNull()?.let { Instant.parse(it).orNullIfNever() },
             isAdmin = adminStatus(node),
+            isSuperAdmin = node["isAdmin"]?.takeIf { it.isBoolean }?.booleanValue(),
         )
 
     /** Either kind of admin is an admin; "not an admin" needs Google to have said no to both. */

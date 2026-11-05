@@ -34,15 +34,26 @@ object TextChecks {
         "\\bnothing (needs|requires|to (do|decide|report|worry))\\b|\\ball (clear|good|fine|well)\\b|\\bno action\\b|\\beverything (is|looks|'s)\\b",
         RegexOption.IGNORE_CASE,
     )
-    /** A saving placed at a renewal: "at renewal", "from your renewal", "when you renew", or a word for money beside any renewal. */
+    /** A saving placed at a renewal, with up to three words between ("at your annual renewal", "once the contract renews"), or "when you renew". */
     private val AT_RENEWAL = Regex(
-        "\\b(at|from|on|upon|after|until|till|when|once)\\s+(?:(?:your|the|their|next)\\s+)*renew\\w*|\\b(when|once|if)\\s+(you|they)\\s+renew\\w*",
+        "\\b(at|from|on|upon|after|until|till|when|once)\\s+(?:[\\w'-]+\\s+){0,3}renew\\w*|\\b(when|once|if)\\s+(you|they)\\s+renew\\w*",
         RegexOption.IGNORE_CASE,
     )
-    private val MONEY_WORD = Regex("\\b(sav(e|es|ed|ing|ings)|bill|invoice|cheaper|lower|reduc\\w*)\\b", RegexOption.IGNORE_CASE)
+    private val MONEY_WORD = Regex(
+        "\\b(sav(e|es|ed|ing|ings)|bill|invoice|cheaper|lower|reduc\\w*|cost(s|ing)?|pay(s|ing)?|price(s|d)?|spend(s|ing)?|charge(s|d)?|fees?)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A figure with no currency beside it still reads as money: two decimals, or a monthly amount. */
+    private val MONEY_FIGURE = Regex("\\d[.,]\\d{2}\\b|\\d\\s*(a|per|/)\\s*month\\b", RegexOption.IGNORE_CASE)
     private val RENEWAL = Regex("\\brenew\\w*", RegexOption.IGNORE_CASE)
-    /** What a renewal needs before it saves anything: an annual plan renews for the accounts it has unless told otherwise. */
-    private val FEWER_LICENCES = Regex("\\bfewer\\s+licen[cs]es\\b", RegexOption.IGNORE_CASE)
+    /**
+     * What a renewal needs before it saves anything: an annual plan renews for the accounts it has unless told otherwise.
+     * An edition move keeps every seat and unassigned seats are dropped, so each states the condition its own way (ruling 123).
+     */
+    private val RENEWAL_CONDITION = Regex(
+        "\\bfewer\\s+licen[cs]es\\b|\\bif\\s+you\\s+choose\\s+(it|that\\s+edition)\\s+when\\s+you\\s+renew\\b|\\bif\\s+you\\s+drop\\s+(it|them)\\s+at\\s+your\\s+renewal\\b",
+        RegexOption.IGNORE_CASE,
+    )
     /** A line break of any kind: the headline becomes the email's subject, which must stay one line. */
     val LINE_BREAK = Regex("[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]")
     /** A currency symbol, ISO code or name. Only the tenant's own may appear: we never convert. */
@@ -79,11 +90,17 @@ object TextChecks {
     fun promisesNow(s: String) = NOW.containsMatchIn(s)
 
     /**
-     * Whether a sentence of [s] ties a saving to renewal without the condition that makes it true. Broad on purpose: a
-     * rejection only means the template goes out. Seats "unused by renewal", or a plan that "renews on" a date, promise nothing.
+     * Whether a sentence of [s] ties money to renewal without the condition that makes it true: any mention of renewal
+     * beside a figure, a currency or a word for money, or a wording that places something at the renewal, on any plan. Not
+     * a list of phrasings to chase. Broad on purpose: a rejection only means the template goes out. A plain date ("renews on
+     * ...") or a count ("unused by renewal") promises nothing and passes.
      */
     fun promisesRenewalSaving(s: String) = s.split(SENTENCE_END).any { sentence ->
-        (AT_RENEWAL.containsMatchIn(sentence) || (RENEWAL.containsMatchIn(sentence) && MONEY_WORD.containsMatchIn(sentence))) && !FEWER_LICENCES.containsMatchIn(sentence)
+        val tiedToMoney = AT_RENEWAL.containsMatchIn(sentence) || (
+            RENEWAL.containsMatchIn(sentence) &&
+                (MONEY_WORD.containsMatchIn(sentence) || MONEY_FIGURE.containsMatchIn(sentence) || CURRENCY.containsMatchIn(sentence))
+            )
+        tiedToMoney && !RENEWAL_CONDITION.containsMatchIn(sentence)
     }
 
     fun saysPerYear(s: String) = PER_YEAR.containsMatchIn(s)

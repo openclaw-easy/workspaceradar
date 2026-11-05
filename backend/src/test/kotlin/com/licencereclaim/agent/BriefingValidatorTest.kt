@@ -160,6 +160,15 @@ class BriefingValidatorTest {
         assertThat(withLead(flexible, "The saving comes at renewal.")).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
     }
 
+    @Test fun `money tied to renewal in a wording no list would hold is rejected, on either plan`() {
+        for (f in listOf(annual, flexible)) {
+            val minor = f.idle.monthlyMinor!!
+            val amount = com.licencereclaim.money.MoneyText.grouped(minor)
+            assertThat(withLead(f, "That is $amount EUR a month, which comes off at your annual renewal.")).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+            assertThat(withLead(f, "Worth $amount EUR a month at contract renewal.")).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+        }
+    }
+
     @Test fun `a mention of renewal that promises no saving is not touched`() {
         assertThat(withLead(annual, "Your plan renews on 1 March 2027.")).isNull()
         assertThat(withLead(annual, "60 seats are likely unused by renewal.")).isNull()

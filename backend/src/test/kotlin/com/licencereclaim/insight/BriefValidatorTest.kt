@@ -181,6 +181,15 @@ class BriefValidatorTest {
         assertThat(BriefValidator.validate(facts(atRenewalOnly = true), title)).isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
     }
 
+    @Test fun `money tied to renewal in a wording no list would hold is rejected, on either plan`() {
+        for (atRenewalOnly in listOf(true, false)) {
+            assertThat(BriefValidator.validate(facts(atRenewalOnly), text(a1 = "7 seats, 1,200.00 EUR a month, which comes off at your annual renewal.")))
+                .isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+            assertThat(BriefValidator.validate(facts(atRenewalOnly), text(a1 = "7 seats, worth 1,200.00 EUR a month at contract renewal.")))
+                .isEqualTo(RejectReason.RENEWAL_SAVING_NOT_CONDITIONAL)
+        }
+    }
+
     @Test fun `the template passes the validator and fits, and the prompt asks for what the validator wants`() {
         for (atRenewalOnly in listOf(true, false)) {
             val f = facts(atRenewalOnly)
@@ -307,7 +316,7 @@ class BriefValidatorTest {
             headline = "Things to act on",
             a1 = "7 inactive seats cost 1,200.00 EUR a month.",
             a2 = "2 admins have no 2-step verification.",
-            a3 = "3 seats, about 15 EUR, may go unused by the renewal.",
+            a3 = "3 seats, about 15 EUR, may go unused.",
         )
         assertThat(BriefValidator.validate(factsWithRenewal(), withDate)).isEqualTo(RejectReason.UNKNOWN_NUMBER)
         assertThat(BriefValidator.validate(factsWithRenewal(), withDate.copy(headline = "2026 EUR at stake"))).isEqualTo(RejectReason.UNKNOWN_NUMBER)

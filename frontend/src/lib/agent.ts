@@ -382,6 +382,9 @@ export function messageStatus(m: Pick<MessageDto, "sentAt" | "lastError">): {
 } {
   if (m.sentAt !== null) return { label: "Sent", tone: "success", detail: null };
   if (m.lastError === null) return { label: "Queued", tone: "default", detail: "Waiting to be sent." };
+  if (m.lastError === "RENEWAL_DATE_PASSED") {
+    return { label: "Not sent", tone: "default", detail: "The renewal date passed before it could go out, so it was dropped." };
+  }
   const detail =
     m.lastError === "RECIPIENT_CHANGED"
       ? "The routine was switched off, or its recipient changed, before it went out."

@@ -240,6 +240,11 @@ describe("messageStatus", () => {
       tone: "warning",
       detail: "The routine was switched off, or its recipient changed, before it went out.",
     });
+    expect(messageStatus({ ...m, lastError: "RENEWAL_DATE_PASSED" })).toMatchObject({
+      label: "Not sent",
+      tone: "default",
+      detail: "The renewal date passed before it could go out, so it was dropped.",
+    });
     expect(messageStatus({ ...m, lastError: "MailSendFailed: 503" }).detail).toBe(
       "The mail service didn't accept it. We retry for a few days before giving up.",
     );

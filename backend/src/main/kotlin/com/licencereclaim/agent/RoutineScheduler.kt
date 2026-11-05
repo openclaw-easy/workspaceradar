@@ -11,8 +11,11 @@ import com.licencereclaim.scan.MonitoringScheduler
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * The calendar routines (spec §2.4): every [sweep] queues what is due for each enabled routine of
@@ -70,6 +73,8 @@ class RoutineScheduler(
         // A fresh scan is on its way (a plan just renewed): the briefing waits for it, rather than saying rescans have paused.
         // A renewal notice says no such thing and has a date to keep, so it does not wait.
         if (stale && !countdown && monitoring?.rescanIsComing(tenant.id, now) == true) return false
+        // The sweep runs the weekly briefing first, so what it did today is already recorded. A stale notice has its own body, and is not held.
+        if (countdown && !stale && heldForWeekly(routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING), local, tenant.renewalDate, tenant.timeZone)) return false
         val result = when {
             // The date and the step need no scan: a reminder is never lost to an old one, and it quotes nothing from it.
             stale && countdown -> composer.composeRenewalNotice(tenant, job, period, routine.recipient, local.toLocalDate())
@@ -98,6 +103,20 @@ class RoutineScheduler(
 
         /** The routines with a fixed notice for a stale scan. The others speak money, so they wait for a fresh one. */
         fun speaksFromStaleScan(kind: RoutineKind) = kind == RoutineKind.WEEKLY_BRIEFING || kind == RoutineKind.RENEWAL_COUNTDOWN
+
+        /**
+         * Whether a countdown due at [local] waits for the next day, because the weekly briefing, with nearly the same body,
+         * opens or went today. It stays due and unmarked, so it goes the next day, under whichever threshold that day has.
+         * Bounded so it is never lost: only the day the briefing opens (Monday) or a day it really went, so a briefing that
+         * cannot go holds nothing for long, and never when the next day has no period, which is the renewal day itself.
+         */
+        fun heldForWeekly(weekly: Routine?, local: LocalDateTime, renewalDate: LocalDate?, zone: ZoneId): Boolean {
+            if (weekly?.enabled != true) return false
+            if (RoutineClock.periodKey(RoutineKind.RENEWAL_COUNTDOWN, local.plusDays(1), renewalDate) == null) return false
+            val wentToday = weekly.lastRunAt?.atZone(zone)?.toLocalDate() == local.toLocalDate()
+            val opensToday = local.dayOfWeek == DayOfWeek.MONDAY && RoutineClock.isDue(RoutineKind.WEEKLY_BRIEFING, local, weekly.lastPeriod, null)
+            return wentToday || opensToday
+        }
 
         /** A Flexible plan has nothing to renew, and an undeclared plan may not either: the countdown is for a declared commitment only. */
         fun hasRenewal(planType: PlanType) = planType == PlanType.ANNUAL_COMMITMENT

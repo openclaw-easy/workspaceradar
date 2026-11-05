@@ -404,6 +404,85 @@ class RoutineFlowTest : AgentTestBase() {
             .contains("Your annual plan renews on 2 November 2026, the date of this reminder.").doesNotContain("days after")
     }
 
+    /** Weekly briefing and countdown both on, for a renewal on [renewal], with a fresh scan; [stale] ages it instead. */
+    private fun weeklyAndCountdown(tag: String, renewal: LocalDate, stale: Boolean = false): UUID {
+        val tenantId = connected(tag)
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, renewal)
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
+        val startedAt = if (stale) mondayAt0700InBerlin.minus(Duration.ofDays(200)) else mondayAt0700InBerlin.minus(Duration.ofHours(1))
+        jobs.backdateStartedAt(scan(tenantId).id, startedAt)
+        return tenantId
+    }
+
+    private val tuesdayAt0700InBerlin = Instant.parse("2026-11-03T06:00:00Z")
+
+    @Test
+    fun `on a Monday the countdown waits a day for the weekly briefing, stays due, and goes on Tuesday`() {
+        val tenantId = weeklyAndCountdown("hold", LocalDate.of(2026, 12, 2))
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("the weekly alone").isEqualTo(1)
+        assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING)).hasSize(1)
+        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN)).isEmpty()
+        assertThat(routines.find(tenantId, RoutineKind.RENEWAL_COUNTDOWN)!!.lastPeriod).describedAs("not marked run").isNull()
+
+        assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofMinutes(15)))).describedAs("the next sweep that day, too").isZero()
+
+        assertThat(scheduler.runDue(tuesdayAt0700InBerlin)).isEqualTo(1)
+        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R30|2026-12-02")
+        assertThat(scheduler.runDue(tuesdayAt0700InBerlin.plus(Duration.ofMinutes(15)))).isZero()
+    }
+
+    @Test
+    fun `a countdown held across a threshold goes under the next one, so one reminder goes and none is lost`() {
+        // Monday is 31 days out, the 90-day period; Tuesday is 30 days out, the next one.
+        val thirty = weeklyAndCountdown("hold-30", LocalDate.of(2026, 12, 3))
+        assertThat(RoutineClock.periodKey(RoutineKind.RENEWAL_COUNTDOWN, mondayAt0700InBerlin.atZone(java.time.ZoneId.of("Europe/Berlin")).toLocalDateTime(), LocalDate.of(2026, 12, 3))).isEqualTo("R90|2026-12-03")
+        scheduler.runDue(mondayAt0700InBerlin)
+        assertThat(rows(thirty, RoutineKind.RENEWAL_COUNTDOWN)).isEmpty()
+        scheduler.runDue(tuesdayAt0700InBerlin)
+        assertThat(rows(thirty, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R30|2026-12-03")
+        assertThat(routines.find(thirty, RoutineKind.RENEWAL_COUNTDOWN)!!.lastPeriod).isEqualTo("R30|2026-12-03")
+
+        // The same at the last threshold.
+        val sixteen = weeklyAndCountdown("hold-16", LocalDate.of(2026, 11, 19))
+        scheduler.runDue(mondayAt0700InBerlin)
+        assertThat(rows(sixteen, RoutineKind.RENEWAL_COUNTDOWN)).isEmpty()
+        scheduler.runDue(tuesdayAt0700InBerlin)
+        assertThat(rows(sixteen, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R16|2026-11-19")
+    }
+
+    @Test
+    fun `the renewal day has no tomorrow, so the countdown is not held then, and the day before it holds to the day itself`() {
+        val onTheDay = weeklyAndCountdown("hold-day", LocalDate.of(2026, 11, 2))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("both").isEqualTo(2)
+        assertThat(rows(onTheDay, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R16|2026-11-02")
+
+        val dayBefore = weeklyAndCountdown("hold-eve", LocalDate.of(2026, 11, 3))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(rows(dayBefore, RoutineKind.RENEWAL_COUNTDOWN)).isEmpty()
+        assertThat(scheduler.runDue(tuesdayAt0700InBerlin)).isEqualTo(1)
+        assertThat(rows(dayBefore, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R16|2026-11-03")
+    }
+
+    @Test
+    fun `no weekly briefing means no hold, and a stale scan's notice is never held`() {
+        val noWeekly = connected("hold-none")
+        tenants.updatePlan(noWeekly, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+        switchOn(noWeekly, RoutineKind.RENEWAL_COUNTDOWN)
+        routines.set(noWeekly, RoutineKind.WEEKLY_BRIEFING, false, admin(noWeekly), admin(noWeekly), Instant.now())
+        jobs.backdateStartedAt(scan(noWeekly).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(rows(noWeekly, RoutineKind.RENEWAL_COUNTDOWN)).hasSize(1)
+
+        // A rescan is coming, so no weekly goes at all; the notice has nothing to wait for.
+        val waiting = weeklyAndCountdown("hold-stale", LocalDate.of(2026, 12, 2), stale = true)
+        assertThat(monitoring.rescanIsComing(waiting, mondayAt0700InBerlin)).isTrue()
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        assertThat(rows(waiting, RoutineKind.WEEKLY_BRIEFING)).isEmpty()
+        assertThat(rows(waiting, RoutineKind.RENEWAL_COUNTDOWN)).hasSize(1)
+    }
+
     /** A countdown queued for this tenant, its period moved to a renewal on [renewal]. */
     private fun queuedCountdown(tag: String, renewal: LocalDate): UUID {
         val tenantId = connected(tag)

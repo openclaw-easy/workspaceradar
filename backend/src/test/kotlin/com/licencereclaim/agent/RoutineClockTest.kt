@@ -133,4 +133,42 @@ class RoutineClockTest {
         assertThat(RoutineClock.renewalDateOf("R30|soon")).isNull()
         assertThat(RoutineClock.renewalDateOf("R30")).isNull()
     }
+
+    // ---- the countdown and the weekly briefing on one day ----
+
+    private val tenant = java.util.UUID.randomUUID()
+    private val utc = java.time.ZoneOffset.UTC
+    private val renewalAhead = monday.plusDays(20)
+
+    private fun weeklyRoutine(enabled: Boolean = true, lastPeriod: String? = null, lastRunOn: LocalDate? = null) = com.licencereclaim.persistence.Routine(
+        tenant, weekly, enabled, "a@x.test", java.time.Instant.EPOCH, null, lastPeriod, lastRunOn?.atTime(7, 0)?.toInstant(utc),
+    )
+
+    private fun held(routine: com.licencereclaim.persistence.Routine?, at: LocalDateTime, renewalDate: LocalDate = renewalAhead) =
+        RoutineScheduler.heldForWeekly(routine, at, renewalDate, utc)
+
+    @Test
+    fun `the countdown is held on the day the weekly briefing opens or went, and no other day`() {
+        val morning = monday.atTime(7, 0)
+        assertThat(held(weeklyRoutine(), morning)).describedAs("due on Monday").isTrue()
+        assertThat(held(weeklyRoutine(lastPeriod = "2026-W44", lastRunOn = monday), morning)).describedAs("went this sweep or earlier today").isTrue()
+        assertThat(held(weeklyRoutine(lastPeriod = "2026-W44", lastRunOn = monday), monday.plusDays(1).atTime(7, 0))).describedAs("went yesterday").isFalse()
+        assertThat(held(weeklyRoutine(lastPeriod = "2026-W44", lastRunOn = monday.plusDays(2)), monday.plusDays(2).atTime(7, 0))).describedAs("a catch-up that went today").isTrue()
+        assertThat(held(null, morning)).isFalse()
+        assertThat(held(weeklyRoutine(enabled = false), morning)).isFalse()
+        assertThat(held(weeklyRoutine(lastPeriod = "2026-W44"), morning)).describedAs("switched on with this week skipped: no weekly goes, so nothing to wait for").isFalse()
+    }
+
+    @Test
+    fun `a weekly briefing that cannot go holds the countdown one day at most, however long it stays due`() {
+        for (d in 1L..6L) {
+            assertThat(held(weeklyRoutine(), monday.plusDays(d).atTime(7, 0))).describedAs("day $d of a weekly stuck as due").isFalse()
+        }
+    }
+
+    @Test
+    fun `the last day with a period is never held, since tomorrow has none`() {
+        assertThat(held(weeklyRoutine(), monday.atTime(7, 0), renewalDate = monday)).isFalse()
+        assertThat(held(weeklyRoutine(), monday.atTime(7, 0), renewalDate = monday.plusDays(1))).describedAs("tomorrow is the renewal day itself").isTrue()
+    }
 }

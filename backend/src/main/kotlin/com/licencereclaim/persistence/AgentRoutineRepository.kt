@@ -1,6 +1,7 @@
 package com.licencereclaim.persistence
 
 import com.licencereclaim.agent.RoutineKind
+import com.licencereclaim.agent.RoutineVia
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
@@ -11,6 +12,7 @@ import java.util.UUID
 data class Routine(
     val tenantId: UUID, val kind: RoutineKind, val enabled: Boolean, val recipient: String,
     val enabledAt: Instant, val enabledBy: String?, val lastPeriod: String?, val lastRunAt: Instant?,
+    val via: RoutineVia = RoutineVia.APP,
 )
 
 /** A routine per (tenant, kind) (`agent_routine`, V24). An absent row means the default; see the spec §2.4. */
@@ -31,6 +33,14 @@ class AgentRoutineRepository(private val jdbc: JdbcClient) {
                  enabled_by = case when excluded.enabled then excluded.enabled_by else agent_routine.enabled_by end""",
         ).params(tenantId, kind.name, enabled, recipient, Timestamp.from(at), by).update()
     }
+
+    /** Inserts an enabled row only when none exists (an admin's explicit off stays off); true when it inserted. */
+    fun enableIfAbsent(tenantId: UUID, kind: RoutineKind, recipient: String, by: String?, at: Instant, via: RoutineVia): Boolean =
+        jdbc.sql(
+            """insert into agent_routine (tenant_id, kind, enabled, recipient, enabled_at, enabled_by, set_via)
+               values (?, ?, true, ?, ?, ?, ?)
+               on conflict (tenant_id, kind) do nothing""",
+        ).params(tenantId, kind.name, recipient, Timestamp.from(at), by, via.name).update() > 0
 
     fun list(tenantId: UUID): List<Routine> =
         jdbc.sql("select * from agent_routine where tenant_id = ? order by kind").param(tenantId).query { rs, _ -> map(rs) }.list()
@@ -73,5 +83,6 @@ class AgentRoutineRepository(private val jdbc: JdbcClient) {
         enabledBy = rs.getString("enabled_by"),
         lastPeriod = rs.getString("last_period"),
         lastRunAt = rs.getTimestamp("last_run_at")?.toInstant(),
+        via = RoutineVia.valueOf(rs.getString("set_via")),
     )
 }

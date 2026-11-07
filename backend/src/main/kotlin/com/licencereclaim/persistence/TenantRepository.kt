@@ -27,6 +27,8 @@ data class Tenant(
     val sampleBriefingSentAt: Instant? = null,
     /** Whether emails may name a seat (spec §3.7). Off: proposal buttons open the app. */
     val namesInEmail: Boolean = false,
+    /** When the admin answered or dismissed "your domain as I see it". */
+    val profileAnsweredAt: Instant? = null,
 )
 
 /** A tenant the abandoned-domain sweep is about to warn. */
@@ -78,6 +80,7 @@ class TenantRepository(private val jdbc: JdbcClient) {
         timeZone = ZoneId.of(rs.getString("time_zone")),
         sampleBriefingSentAt = rs.getTimestamp("sample_briefing_sent_at")?.toInstant(),
         namesInEmail = rs.getBoolean("names_in_email"),
+        profileAnsweredAt = rs.getTimestamp("profile_answered_at")?.toInstant(),
     )
 
     /** An admin opened the app: restarts the idle clock that pauses monitoring and, after a
@@ -98,6 +101,10 @@ class TenantRepository(private val jdbc: JdbcClient) {
     fun setNamesInEmail(tenantId: UUID, on: Boolean, by: String?) {
         jdbc.sql("update tenant set names_in_email = ?, names_in_email_set_by = ?, names_in_email_set_at = now() where id = ?")
             .params(on, by, tenantId).update()
+    }
+
+    fun markProfileAnswered(tenantId: UUID, at: Instant) {
+        jdbc.sql("update tenant set profile_answered_at = ? where id = ?").params(Timestamp.from(at), tenantId).update()
     }
 
     /** True the first time only: the sample briefing is sent once per tenant (spec §3.6). */
@@ -206,6 +213,6 @@ class TenantRepository(private val jdbc: JdbcClient) {
 
         private const val SELECT = """select id, google_customer_id, primary_domain, currency,
                                      plan_type, renewal_date, monitoring_enabled, last_admin_seen_at,
-                                     time_zone, sample_briefing_sent_at, names_in_email from tenant"""
+                                     time_zone, sample_briefing_sent_at, names_in_email, profile_answered_at from tenant"""
     }
 }

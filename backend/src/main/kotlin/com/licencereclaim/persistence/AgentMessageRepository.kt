@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import com.licencereclaim.agent.BriefingFacts
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.insight.WrittenBy
+import com.licencereclaim.mail.SesMessageIds
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
@@ -24,6 +25,10 @@ data class QueuedMessage(
     val sample: Boolean, val createdAt: Instant, val attempts: Int, val sentAt: Instant?, val lastError: String?,
     /** The body names seats: the names-in-email setting was on when it was queued, and it had lines to name. */
     val namesSeats: Boolean = false,
+    /** The release proposals the one "approve all" link in this message covers, frozen at queue time. */
+    val batchProposalIds: List<UUID> = emptyList(),
+    /** The Message-ID the recipient sees (SES replaces ours); set once sent. */
+    val sentMessageId: String? = null,
 )
 
 /**
@@ -38,16 +43,17 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
         tenantId: UUID, routineKind: RoutineKind, periodKey: String, scanJobId: UUID?, recipient: String,
         messageId: String, subject: String, facts: BriefingFacts, text: String, html: String,
         writtenBy: WrittenBy, proposalIds: List<UUID>, sample: Boolean, namesSeats: Boolean = false,
+        id: UUID = UUID.randomUUID(), batchProposalIds: List<UUID> = emptyList(),
     ): UUID? {
-        val id = UUID.randomUUID()
         val written = jdbc.sql(
             """insert into agent_message (id, tenant_id, routine_kind, period_key, scan_job_id, recipient, message_id, subject,
-                 facts, rendered_text, rendered_html, written_by, proposal_ids, sample, names_seats)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
+                 facts, rendered_text, rendered_html, written_by, proposal_ids, sample, names_seats, batch_proposal_ids)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?)
                on conflict (tenant_id, routine_kind, period_key) do nothing""",
         ).params(
             id, tenantId, routineKind.name, periodKey, scanJobId, recipient, messageId, subject,
             mapper.writeValueAsString(facts), text, html, writtenBy.name, proposalIds.toTypedArray(), sample, namesSeats,
+            batchProposalIds.toTypedArray(),
         ).update()
         return if (written > 0) id else null
     }
@@ -76,8 +82,8 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
     fun parseFacts(m: QueuedMessage): BriefingFacts = mapper.readValue(m.factsJson)
 
     fun markSent(id: UUID, providerMessageId: String?) {
-        jdbc.sql("update agent_message set sent_at = now(), provider_message_id = ?, last_error = null where id = ?")
-            .params(providerMessageId, id).update()
+        jdbc.sql("update agent_message set sent_at = now(), provider_message_id = ?, sent_message_id = ?, last_error = null where id = ?")
+            .params(providerMessageId, providerMessageId?.let(SesMessageIds::header), id).update()
     }
 
     /** The template's version of a row about to be sent, naming no seat: what it holds stays what went out. */
@@ -100,13 +106,25 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
         jdbc.sql("select max(sent_at) from agent_message where tenant_id = ? and routine_kind = ?")
             .params(tenantId, kind.name).query { rs, _ -> rs.getTimestamp(1)?.toInstant() }.single()
 
+    /** Latest real weekly briefing sent: not the sample, not the paused notice, not another routine. */
+    fun lastBriefingSentAt(tenantId: UUID): Instant? =
+        jdbc.sql(
+            """select max(sent_at) from agent_message
+               where tenant_id = ? and routine_kind = 'WEEKLY_BRIEFING' and not sample and period_key not like 'paused|%'""",
+        ).param(tenantId).query { rs, _ -> rs.getTimestamp(1)?.toInstant() }.single()
+
     /** Newest first, without bodies. [page] is zero-based. */
     fun page(tenantId: UUID, page: Int, size: Int): List<QueuedMessage> =
         jdbc.sql(
             """select id, tenant_id, routine_kind, period_key, scan_job_id, recipient, message_id, subject, facts,
-                      '' as rendered_text, '' as rendered_html, written_by, proposal_ids, sample, created_at, attempts, sent_at, last_error, names_seats
+                      '' as rendered_text, '' as rendered_html, written_by, proposal_ids, sample, created_at, attempts, sent_at, last_error, names_seats, batch_proposal_ids, sent_message_id
                from agent_message where tenant_id = ? order by created_at desc, id limit ? offset ?""",
         ).params(tenantId, size, page.toLong() * size).query { rs, _ -> map(rs, bodies = false) }.list()
+
+    /** By id alone: the link page knows the tenant only from the token, and compares. */
+    fun findById(id: UUID): QueuedMessage? =
+        jdbc.sql("select * from agent_message where id = ?").param(id)
+            .query { rs, _ -> map(rs, bodies = true) }.optional().orElse(null)
 
     fun find(tenantId: UUID, id: UUID): QueuedMessage? =
         jdbc.sql("select * from agent_message where tenant_id = ? and id = ?").params(tenantId, id)
@@ -143,5 +161,7 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
         sentAt = rs.getTimestamp("sent_at")?.toInstant(),
         lastError = rs.getString("last_error"),
         namesSeats = rs.getBoolean("names_seats"),
+        batchProposalIds = (rs.getArray("batch_proposal_ids").array as Array<*>).map { it as UUID },
+        sentMessageId = rs.getString("sent_message_id"),
     )
 }

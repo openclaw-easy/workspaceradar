@@ -150,6 +150,8 @@ data class Proposal(
 )
 
 enum class RoutineKind { WEEKLY_BRIEFING, RENEWAL_COUNTDOWN, CHANGES, MONTHLY_SAVINGS_STATEMENT }
+/** How a routine came on: by the admin in the app, or with the first paid subscription. */
+enum class RoutineVia { APP, UPGRADE }
 enum class PreferenceKind { IGNORE_SEAT, IGNORE_OU, IGNORE_KIND }
 
 data class Preference(

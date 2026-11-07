@@ -13,7 +13,10 @@ data class BriefingText(val headline: String, val leads: Map<BriefingPart, Strin
 object BriefingTemplate {
     const val CLEAN_HEADLINE = "Nothing needs your attention"
 
+    const val QUIET_HEADLINE_PREFIX = "A quiet week on"
+
     fun write(f: BriefingFacts): BriefingText {
+        if (f.quiet) return BriefingText("$QUIET_HEADLINE_PREFIX ${f.primaryDomain}", emptyMap())
         val parts = f.parts()
         // A scan that could not judge every seat cannot say nothing needs attention (Rule 9).
         val quiet = if (f.partlyJudged) partlyJudgedHeadline(f) else CLEAN_HEADLINE
@@ -208,6 +211,7 @@ object BriefingEmail {
         // Fixed, outside the model's words: the reader must know how old the figures are.
         lines += scanLine(f.scanOn) to null
         BriefingTemplate.coverageNote(f)?.let { lines += it to null }
+        if (f.quiet) return assemble(quietLines(f, lines, links), whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
         renewalLead?.let { lines += it to null }
         for (part in f.parts()) {
             lines += (text.leads[part] ?: BriefingTemplate.lead(part, f)) to null
@@ -227,7 +231,11 @@ object BriefingEmail {
             }
         }
         if (f.figureEstimated) lines += SavingsLabels.listPriceNote(f.planType) to null
-        val why = if (f.sample) {
+        return assemble(lines, whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
+    }
+
+    private fun whyLine(f: BriefingFacts, routine: RoutineKind): String {
+        return if (f.sample) {
             "This is the one sample briefing I send after a first scan of ${f.primaryDomain}. You can turn the weekly briefing on or off in Settings."
         } else if (f.cameOnWithSubscription && routine == RoutineKind.WEEKLY_BRIEFING) {
             "You're getting this because the weekly briefing came on with your subscription for ${f.primaryDomain}."
@@ -239,7 +247,18 @@ object BriefingEmail {
                 RoutineKind.RENEWAL_COUNTDOWN -> "the renewal countdown"
             } + " ${if (routine == RoutineKind.CHANGES) "are" else "is"} on for ${f.primaryDomain}."
         }
-        return assemble(lines, why, links, agentName, recipient, subject(f, headline, routine))
+    }
+
+    /** A quiet week: the headline, the scan, the coverage note, what has not changed and what still waits. */
+    private fun quietLines(f: BriefingFacts, lines: MutableList<Pair<String, String?>>, links: Links): List<Pair<String, String?>> {
+        lines += "Nothing changed since ${(f.quietSince ?: f.scanOn).format(SavingsLabels.dayMonth)}." to null
+        val open = maxOf(f.openProposalCount, f.proposals.size)
+        if (open > 0) {
+            val worth = f.proposals.sumOf { it.monthlyMinor ?: 0L }.takeIf { f.proposals.size == open && it > 0 }
+                ?.let { " worth ${MoneyText.grouped(it)} ${f.currency} a month" } ?: ""
+            lines += "$open ${if (open == 1) "proposal" else "proposals"}$worth ${if (open == 1) "is" else "are"} still waiting in the app." to links.home
+        }
+        return lines
     }
 
     fun scanLine(scanOn: LocalDate) = "From the scan of ${scanOn.format(SavingsLabels.longDate)}."
@@ -327,7 +346,7 @@ object BriefingEmail {
     fun subject(f: BriefingFacts, headline: String, routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING): String {
         val prefix = subjectPrefix(f, routine)
         // A headline that is the prefix itself (the changes-only template, a countdown with nothing else to say): say it once.
-        return if (headline == prefix) prefix else "$prefix: $headline"
+        return if (headline == prefix || f.quiet) headline else "$prefix: $headline"
     }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

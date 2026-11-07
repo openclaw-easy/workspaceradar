@@ -126,6 +126,49 @@ class BriefingFactsBuilderTest {
         assertThat(facts.stable().done).isEqualTo(BriefingDone.NONE)
     }
 
+    private val prev = Instant.parse("2026-10-21T06:00:00Z")
+    private fun quietInputs(renewal: LocalDate? = null, proposals: List<Proposal> = emptyList(), previous: Instant? = prev) =
+        inputs(proposals = proposals, renewal = renewal).copy(previousBriefingAt = previous, actionsWindowStart = prev, now = Instant.parse("2026-10-28T06:00:00Z"))
+
+    @Test
+    fun `a week with nothing new is quiet`() {
+        val old = proposal(ProposalKind.RELEASE_LICENCE, 1380, createdAt = prev.minusSeconds(3600))
+        val f = BriefingFactsBuilder.build(quietInputs(proposals = listOf(old)))
+        assertThat(f.quiet).isTrue()
+        assertThat(f.quietSince).isEqualTo(LocalDate.of(2026, 10, 21))
+        assertThat(f.stable().quiet).isFalse()
+    }
+
+    @Test
+    fun `the first weekly is never quiet`() {
+        assertThat(BriefingFactsBuilder.build(quietInputs(previous = null)).quiet).isFalse()
+    }
+
+    @Test
+    fun `a new proposal makes it not quiet`() {
+        val fresh = proposal(ProposalKind.RELEASE_LICENCE, 1380, createdAt = prev.plusSeconds(3600))
+        assertThat(BriefingFactsBuilder.build(quietInputs(proposals = listOf(fresh))).quiet).isFalse()
+    }
+
+    @Test
+    fun `renewal within 30 days makes it not quiet`() {
+        assertThat(BriefingFactsBuilder.build(quietInputs(renewal = today.plusDays(30))).quiet).isFalse()
+        assertThat(BriefingFactsBuilder.build(quietInputs(renewal = today.plusDays(31))).quiet).isTrue()
+    }
+
+    @Test
+    fun `a release by Radar makes it not quiet`() {
+        val done = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE, seatA, "std", "Google-Apps", null, null,
+            ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, Instant.parse("2026-10-25T06:00:00Z"))
+        val f = BriefingFactsBuilder.build(quietInputs().copy(actionsSince = listOf(done), proposalFigures = mapOf(done.proposalId to 1380L)))
+        assertThat(f.quiet).isFalse()
+    }
+
+    @Test
+    fun `the sample is never quiet`() {
+        assertThat(BriefingFactsBuilder.build(quietInputs().copy(sample = true)).quiet).isFalse()
+    }
+
     @Test
     fun `old frozen facts still parse`() {
         val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()

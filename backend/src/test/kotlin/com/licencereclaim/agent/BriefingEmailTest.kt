@@ -244,4 +244,25 @@ class BriefingEmailTest {
         val mail = BriefingEmail.render(f, model, emptyMap(), links, "Radar", "admin@example.test", RoutineKind.RENEWAL_COUNTDOWN)
         assertThat(mail.text).contains("Model lead.").contains("Your annual plan renews on 1 March 2027.")
     }
+
+    private fun quiet(open: Int = 0) = BriefingFixtures.priced().copy(
+        quiet = true, quietSince = java.time.LocalDate.of(2026, 11, 2),
+        proposals = if (open > 0) listOf(BriefingFixtures.proposal(1440)) else emptyList(),
+        openProposalCount = open,
+    ).let { if (open > 0) it.copy(proposals = List(open) { _ -> BriefingFixtures.proposal(1440).copy(id = UUID.randomUUID()) }) else it }
+
+    @Test
+    fun `a quiet briefing is short`() {
+        val mail = render(quiet(3))
+        assertThat(mail.text).contains("Nothing changed since 2 November.")
+            .contains("3 proposals worth 43.20 EUR a month are still waiting in the app.")
+            .doesNotContain("You're paying").doesNotContain("•")
+        assertThat(mail.subject).isEqualTo("A quiet week on example.test")
+        assertThat(render(quiet(0)).text).doesNotContain("still waiting")
+    }
+
+    @Test
+    fun `a quiet briefing on a partial scan keeps the coverage note`() {
+        assertThat(render(quiet().copy(unknownSeats = 4)).text).contains("I could not judge 4 seats on this scan")
+    }
 }

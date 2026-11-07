@@ -175,6 +175,23 @@ class RoutineFlowTest : AgentTestBase() {
     }
 
     @Test
+    fun `two Mondays with nothing new - the second briefing is quiet`() {
+        val tenantId = connected("quiet")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        scheduler.runDue(mondayAt0700InBerlin)
+        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(mail.sent.single().subject).startsWith("Your weekly briefing for ")
+
+        scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))
+        assertThat(sender.sendDue()).isEqualTo(1)
+        val second = mail.sent.last()
+        assertThat(second.subject).isEqualTo("A quiet week on routine-quiet.test")
+        assertThat(second.text).contains("Nothing changed since ").doesNotContain("You're paying")
+        assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING).last()["written_by"]).isEqualTo("TEMPLATE")
+    }
+
+    @Test
     fun `the weekly briefing follows the tenant's own time zone`() {
         val tenantId = connected("zone")
         switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
@@ -204,6 +221,8 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(email.html).doesNotContain("@fixture.example")
 
         tenants.setNamesInEmail(tenantId, true, admin(tenantId))
+        // Say the first went out before these proposals existed, so the second is not a quiet week.
+        jdbc.sql("update agent_message set sent_at = ? where tenant_id = ?").params(java.sql.Timestamp.from(Instant.now().minus(Duration.ofDays(30))), tenantId).update()
         scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))
         assertThat(sender.sendDue()).isEqualTo(1)
         assertThat(mail.sent.last().text).contains("@fixture.example")

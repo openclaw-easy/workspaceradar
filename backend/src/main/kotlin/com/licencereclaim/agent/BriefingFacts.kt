@@ -92,6 +92,10 @@ data class BriefingFacts(
     val cameOnWithSubscription: Boolean = false,
     /** What Radar did since the last weekly briefing; none on Home and in old frozen facts. */
     val done: BriefingDone = BriefingDone.NONE,
+    /** Nothing new since the previous weekly briefing: a one-line email, in the template's words only. */
+    val quiet: Boolean = false,
+    /** The day the previous weekly briefing went out; what a quiet week says nothing has changed since. */
+    val quietSince: LocalDate? = null,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -105,7 +109,7 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
@@ -158,6 +162,8 @@ data class BriefingInputs(
     val now: Instant = Instant.EPOCH,
     /** Monthly figure of each action's proposal, in the tenant's currency only. */
     val proposalFigures: Map<UUID, Long> = emptyMap(),
+    /** When the previous weekly briefing was sent; null for the first one, which is never quiet. */
+    val previousBriefingAt: Instant? = null,
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -191,26 +197,8 @@ object BriefingFactsBuilder {
                 val sku = p.skuId?.let { i.skuNames[it] }
                 BriefingProposal(p.id, p.kind, sku, p.monthlyMinor, p.realisable, days, describe(p.kind, sku, days), p.currency)
             }
-        return BriefingFacts(
-            primaryDomain = i.primaryDomain,
-            currency = i.summary.currency,
-            planType = i.planType,
-            renewalDate = i.renewalDate,
-            scanOn = i.scanStartedAt.atZone(i.zone).toLocalDate(),
-            previousScanOn = change?.from?.startedAt?.atZone(i.zone)?.toLocalDate(),
-            thresholdDays = i.thresholdDays,
-            idle = BriefingAmount(
-                // "Paying for" counts only the seats that hold a licence; the money is the dashboard's whatever the count (ruling 9).
-                count = i.summary.licensedDormantSeatCount,
-                monthlyMinor = (i.summary.realisableNow ?: i.summary.realisableAtRenewal)?.minorUnits?.takeIf { i.summary.licensedDormantSeatCount > 0 },
-                unpricedCount = i.summary.unpricedDormantSeatCount,
-                estimated = (listPrice?.minorUnits ?: 0) > 0,
-            ),
-            idleIgnored = idleIgnored,
-            realisableNowMinor = i.summary.realisableNow?.minorUnits,
-            realisableAtRenewalMinor = i.summary.realisableAtRenewal?.minorUnits,
-            figureEstimated = listPrice != null && listPrice.minorUnits > 0,
-            changes = BriefingChanges(
+        val doneNow = i.actionsWindowStart?.let { BriefingDoneBuilder.build(i.actionsSince, it, i.zone, i.now) { a -> i.proposalFigures[a.proposalId] } } ?: BriefingDone.NONE
+        val changesNow = BriefingChanges(
                 becameDormant = BriefingAmount(
                     dormantSeats.size,
                     dormantLines.values.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
@@ -230,7 +218,32 @@ object BriefingFactsBuilder {
                 // a finding row created now may only mean the first scan, or a first one that could read it.
                 newAdminRoles = created.count { it.kind == FindingKind.ADMIN_ROLE && it.newSinceLastScan },
                 newOutsideForwarding = created.count { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE && it.newSinceLastScan },
+            )
+        val daysToRenewal = i.renewalDate?.let { java.time.temporal.ChronoUnit.DAYS.between(i.today, it) }?.takeIf { it >= 0 }
+        val previous = i.previousBriefingAt
+        // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told.
+        val quiet = !i.sample && previous != null && changesNow.empty && doneNow.empty &&
+            ranked.none { it.createdAt.isAfter(previous) } && !(daysToRenewal != null && daysToRenewal <= 30)
+        return BriefingFacts(
+            primaryDomain = i.primaryDomain,
+            currency = i.summary.currency,
+            planType = i.planType,
+            renewalDate = i.renewalDate,
+            scanOn = i.scanStartedAt.atZone(i.zone).toLocalDate(),
+            previousScanOn = change?.from?.startedAt?.atZone(i.zone)?.toLocalDate(),
+            thresholdDays = i.thresholdDays,
+            idle = BriefingAmount(
+                // "Paying for" counts only the seats that hold a licence; the money is the dashboard's whatever the count (ruling 9).
+                count = i.summary.licensedDormantSeatCount,
+                monthlyMinor = (i.summary.realisableNow ?: i.summary.realisableAtRenewal)?.minorUnits?.takeIf { i.summary.licensedDormantSeatCount > 0 },
+                unpricedCount = i.summary.unpricedDormantSeatCount,
+                estimated = (listPrice?.minorUnits ?: 0) > 0,
             ),
+            idleIgnored = idleIgnored,
+            realisableNowMinor = i.summary.realisableNow?.minorUnits,
+            realisableAtRenewalMinor = i.summary.realisableAtRenewal?.minorUnits,
+            figureEstimated = listPrice != null && listPrice.minorUnits > 0,
+            changes = changesNow,
             proposals = proposals,
             openProposalCount = ranked.size,
             watch = BriefingWatch(
@@ -238,14 +251,16 @@ object BriefingFactsBuilder {
                 neverUsedInGrace = open.count { it.kind == FindingKind.NEVER_USED_LICENCE },
                 withoutTwoSv = open.count { it.kind == FindingKind.NO_2SV },
                 adminRoles = open.count { it.kind == FindingKind.ADMIN_ROLE },
-                daysToRenewal = i.renewalDate?.let { java.time.temporal.ChronoUnit.DAYS.between(i.today, it) }?.takeIf { it >= 0 },
+                daysToRenewal = daysToRenewal,
             ),
             sample = i.sample,
             unknownSeats = i.summary.unknownSeatCount,
             degradedSeats = i.degradedSeats,
             idleSuspended = i.summary.licensedSuspendedSeatCount,
             cameOnWithSubscription = i.cameOnWithSubscription,
-            done = i.actionsWindowStart?.let { BriefingDoneBuilder.build(i.actionsSince, it, i.zone, i.now) { a -> i.proposalFigures[a.proposalId] } } ?: BriefingDone.NONE,
+            done = doneNow,
+            quiet = quiet,
+            quietSince = previous?.takeIf { quiet }?.atZone(i.zone)?.toLocalDate(),
         )
     }
 

@@ -234,4 +234,12 @@ class BriefingTemplateTest {
         assertThat(tomorrow.stable()).isEqualTo(today.stable())
         assertThat(tomorrow.stable().hash()).isEqualTo(today.stable().hash())
     }
+
+    @Test
+    fun `a quiet week is one headline and no leads`() {
+        val f = BriefingFixtures.priced().copy(quiet = true, quietSince = java.time.LocalDate.of(2026, 11, 2))
+        val t = BriefingTemplate.write(f)
+        assertThat(t.headline).isEqualTo("A quiet week on example.test")
+        assertThat(t.leads).isEmpty()
+    }
 }

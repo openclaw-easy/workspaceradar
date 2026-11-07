@@ -72,6 +72,7 @@ class BriefingComposer(
             val done = actions.finishedBetween(tenant.id, start, base.now)
             val figures = proposals.byIds(tenant.id, done.map { it.proposalId }.distinct()).associateBy { it.id }
             base.copy(
+                previousBriefingAt = lastSent,
                 actionsWindowStart = start,
                 actionsSince = done,
                 // Only the figure of a proposal priced in the tenant's own currency: nothing is ever converted.
@@ -81,14 +82,18 @@ class BriefingComposer(
             )
         } else base
         val facts = BriefingFactsBuilder.build(inputs)
-        val stored = briefings.textFor(tenant, job, facts)
+        // A quiet week is the template's alone: the model never writes it.
+        val quietText = if (facts.quiet) BriefingTemplate.write(facts) else null
+        val stored = if (quietText == null) briefings.textFor(tenant, job, facts) else null
+        val text = quietText ?: stored!!.text
+        val writtenBy = if (quietText != null) WrittenBy.TEMPLATE else stored!!.writtenBy
         val labels = labels(tenant, inputs, facts, sample)
-        val email = BriefingEmail.render(facts, stored.text, labels, links(tenant.id, to), props.agentName, to, routine)
+        val email = BriefingEmail.render(facts, text, labels, links(tenant.id, to), props.agentName, to, routine)
         return result(
             messages.enqueue(
                 tenantId = tenant.id, routineKind = routine, periodKey = periodKey, scanJobId = job.id, recipient = to,
                 messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
-                writtenBy = stored.writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample, namesSeats = labels.isNotEmpty(),
+                writtenBy = writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample, namesSeats = labels.isNotEmpty(),
             ),
         )
     }

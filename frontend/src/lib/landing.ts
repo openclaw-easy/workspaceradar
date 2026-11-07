@@ -113,7 +113,7 @@ export const GUIDE_LINKS = [
  * Directory listings with a badge on the site: Findly's free tier requires one; SaaSHub's says
  * "Approved", so it went up only once the listing was approved (2026-10-25, Rule 9). The image is self-hosted
  * (frontend/public/badges/) so the CSP's img-src 'self' holds and visitors make no third-party
- * request; the link is the listing's own (rendered by screens/LegalLinks.tsx). index.html carries the same badge for crawlers and the
+ * request; the link is the listing's own (rendered by screens/LegalLinks.tsx on the landing page only, never in the signed-in app). index.html carries the same badge for crawlers and the
  * directory's verifier; src/landing.test.tsx keeps the two identical.
  */
 export const DIRECTORY_BADGES = [

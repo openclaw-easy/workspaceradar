@@ -216,6 +216,11 @@ describe("App", () => {
     expect(within(legal).getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
     expect(within(legal).getByRole("link", { name: "Support" })).toHaveAttribute("href", "/support");
     expect(within(legal).getByRole("link", { name: "Impressum" })).toHaveAttribute("href", "/impressum");
+    expect(screen.getByText(/not affiliated with or endorsed by google/i)).toBeVisible();
+    // The directory badges are for the landing page's visitors, not for a signed-in admin.
+    expect(document.querySelector(".directory-badges")).toBeNull();
+    expect(screen.queryByRole("img", { name: /findly|saashub/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /findly|saashub/i })).toBeNull();
   });
 
   it("attaches to the scan already running when starting one is refused as in progress", async () => {

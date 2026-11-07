@@ -5,7 +5,16 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
-## 2026-11-07: dark scheme, following the system setting (branch `dark-mode`, not deployed)
+## 2026-11-07: the directory badges only on the landing page
+
+The owner noticed the Findly and SaaSHub badges under every signed-in screen. They are for a visitor deciding whether to
+trust the product; a signed-in admin has already decided, and links off the site do not belong under a screen where
+changes are approved. `LegalLinks` takes `badges` (off by default) and only Connect passes it; the legal links and the
+not-affiliated note stay everywhere. `index.html` keeps its badges, so Findly's verifier still finds its own. App.test
+checks that a signed-in screen has none (and fails with the old default). End to end: badges on `/` in light and dark,
+none on Home, People, AI seats, Activity, Security and Settings, `outboundRefused` empty.
+
+## 2026-11-07: dark scheme, following the system setting (deployed the same day, 90c45a5)
 
 The owner asked whether the site should have a dark theme, and on the recommendation (system setting only, no toggle,
 deploy after the Marketplace verdict) asked for it built carefully. `src/theme.ts` now builds a light and a dark

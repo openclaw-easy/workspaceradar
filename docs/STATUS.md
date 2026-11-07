@@ -10,7 +10,7 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
-**2026-11-07: dark scheme built on branch `dark-mode`, not merged or deployed.** Light or dark by the visitor's system setting, no toggle, across the app, `index.html`, the guides, legal pages and unsubscribe page; held to WCAG AA by tests and by an end-to-end contrast sweep (`progress.md`, 2026-11-07). Deploy after the Marketplace verdict, so the reviewer sees an unchanged app.
+**2026-11-07: dark scheme live (90c45a5, Deploy run 42386965822).** Light or dark by the visitor's system setting, no toggle, across the app, `index.html`, the guides, legal pages and unsubscribe page; held to WCAG AA by tests and by an end-to-end contrast sweep (`progress.md`, 2026-11-07). Deployed before the Marketplace verdict on the owner's word: a reviewer with a dark system setting sees it. The directory badges show on the landing page only, not in the signed-in app (same day).
 
 **2026-11-05: new findings merged** (spec `docs/superpowers/specs/2026-11-05-agent-findings-design.md`, rulings 95 to 134): renewal condition in all copy, renewal countdown offered, super admin continuity, storage check before a release, leaver check read per suspended licensed account. A negative storage total from Google no longer costs a scan its storage figure. Not built: third-party app list (deferred), external-sharing counts (Google's counters do not show sharing changes). Verified locally with `scripts/e2e-server.sh` (`docs/E2E.md`), which is now required before every deploy. Not yet checked against real Google: the spec's last section.
 

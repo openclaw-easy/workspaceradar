@@ -349,7 +349,7 @@ function Connect({ analytics = true }: Props): ReactNode {
             </Link>
           ))}
         </Box>
-        <LegalLinks />
+        <LegalLinks badges />
         {analytics && analyticsAllowedHere() && (
           <Link component="button" type="button" variant="body2" color="text.secondary" underline="hover" onClick={() => setConsentReopen((n) => n + 1)} sx={{ mb: 3 }}>
             Cookie settings

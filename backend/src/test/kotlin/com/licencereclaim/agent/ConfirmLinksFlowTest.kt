@@ -21,6 +21,7 @@ class ConfirmLinksFlowTest : ActionsTestBase() {
     @Autowired lateinit var proposalsRepo: ProposalRepository
     @Autowired lateinit var composer: BriefingComposer
     @Autowired lateinit var decisions: ProposalDecisionService
+    @Autowired lateinit var messages: com.licencereclaim.persistence.AgentMessageRepository
 
     private val tokens = AgentTokens(AGENT_TEST_KEY)
 
@@ -57,7 +58,12 @@ class ConfirmLinksFlowTest : ActionsTestBase() {
             assertThat((it.target as LinkTarget.One).proposalId).isIn(open)
             assertThat(Duration.between(Instant.now().plus(AgentTokens.LINK_VALIDITY), it.expires).abs()).isLessThan(Duration.ofMinutes(1))
         }
-        assertThat(r["rendered_text"] as String).contains("Nothing happens until you approve one.").contains("1. ")
+        assertThat(r["rendered_text"] as String).contains("Nothing happens until you approve one.").contains("1. ").doesNotContain("turn on names")
+        // A REVIEW proposal, if the briefing lists one, keeps its in-app link.
+        val listed = (r["proposal_ids"] as java.sql.Array).array.let { (it as Array<*>).map { x -> x as UUID } }
+        proposalsRepo.open(tenantId, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.REVIEW && it.id in listed }.forEach {
+            assertThat(r["rendered_text"] as String).contains("Review in the app: https://app.test/p/${it.id}")
+        }
     }
 
     @Test
@@ -111,5 +117,35 @@ class ConfirmLinksFlowTest : ActionsTestBase() {
         decisions.approveAll(t, listOf(b.id), "admin@links-chan.test", DecisionChannel.SIGNED_LINK)
         decisions.decide(t, c.id, ProposalDecision.DECLINE, null, 0, false, "admin@links-chan.test", DecisionChannel.SIGNED_LINK)
         listOf(a, b, c).forEach { assertThat(proposalsRepo.find(tenant.id, it.id)!!.decidedVia).isEqualTo(DecisionChannel.SIGNED_LINK) }
+    }
+
+    @Test
+    fun `rendering again drops the links, the seat addresses and the hint, and sends the admin to the app`() {
+        val tenantId = weekly("again", names = true)
+        val queued = row(tenantId)
+        val seatEmails = jdbc.sql("select primary_email as email from seat where tenant_id = ?").param(tenantId).query().listOfRows().map { it["email"] as String }
+        assertThat(queued["rendered_text"] as String).contains("agent/a?t=").containsAnyOf(*seatEmails.toTypedArray())
+        val queuedRow = messages.findById(queued["id"] as UUID)!!
+        val again = composer.renderAgain(queuedRow)
+        for (body in listOf(again.text, again.html)) {
+            assertThat(body).doesNotContain("agent/a?t=").doesNotContain("turn on names").doesNotContain(*seatEmails.toTypedArray())
+        }
+        assertThat(again.text).contains("Nothing happens until you approve one in the app.")
+    }
+
+    @Test
+    fun `a quiet weekly with names on freezes no batch and carries no link`() {
+        val tenantId = weekly("quiet", names = true)
+        val t = tenants.find(tenantId)!!
+        messages.markSent(UUID.fromString(row(tenantId)["id"].toString()), null)
+        orchestrator.runNow(tenantId, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val job = jobs.latestFinished(tenantId)!!
+        // Nothing moves between two briefings of the same scan: the next one is quiet.
+        composer.compose(t, job, RoutineKind.WEEKLY_BRIEFING, "2026-W46", "admin@links-quiet.test", sample = false)
+        val quiet = jdbc.sql("select * from agent_message where tenant_id = ? and period_key = '2026-W46'").param(tenantId).query().listOfRows().single()
+        assertThat(quiet["facts"].toString()).containsPattern("\"quiet\"\\s*:\\s*true")
+        assertThat((quiet["batch_proposal_ids"] as java.sql.Array).array as Array<*>).isEmpty()
+        assertThat(quiet["rendered_text"] as String).doesNotContain("agent/a?t=")
+        assertThat(quiet["facts"].toString()).containsPattern("\"approveFromEmail\"\\s*:\\s*false")
     }
 }

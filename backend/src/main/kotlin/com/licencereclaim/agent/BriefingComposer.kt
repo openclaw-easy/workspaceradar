@@ -84,7 +84,7 @@ class BriefingComposer(
         val built = BriefingFactsBuilder.build(inputs)
         val labels = labels(tenant, inputs, built, sample)
         // Confirm links only when seat addresses are named and actions are on; a sample and a quiet briefing carry none.
-        val linksOn = props.actionsEnabled && !sample && tenant.namesInEmail && labels.isNotEmpty()
+        val linksOn = props.actionsEnabled && !sample && !built.quiet && tenant.namesInEmail && labels.isNotEmpty()
         val facts = built.copy(approveFromEmail = linksOn)
         // A quiet week is the template's alone: the model never writes it.
         val quietText = if (facts.quiet) BriefingTemplate.write(facts) else null
@@ -126,7 +126,8 @@ class BriefingComposer(
         val facts = messages.parseFacts(row)
         // Only the renewal countdown has such a notice (the paused notice is known by its period, and never comes here).
         if (facts.fixedNotice) return OutgoingEmail(row.recipient, BriefingEmail.renewalSubject(facts.primaryDomain), row.renderedText, row.renderedHtml)
-        return BriefingEmail.render(facts.copy(approveFromEmail = false), BriefingTemplate.write(facts.copy(approveFromEmail = false)), emptyMap(), links(row.tenantId, row.recipient), props.agentName, row.recipient, row.routineKind)
+        val plain = facts.copy(approveFromEmail = false)
+        return BriefingEmail.render(plain, BriefingTemplate.write(plain), emptyMap(), links(row.tenantId, row.recipient), props.agentName, row.recipient, row.routineKind)
     }
 
     /**

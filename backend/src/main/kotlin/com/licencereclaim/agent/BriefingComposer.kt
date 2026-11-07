@@ -81,19 +81,39 @@ class BriefingComposer(
                     lastSent == null,
             )
         } else base
-        val facts = BriefingFactsBuilder.build(inputs)
+        val built = BriefingFactsBuilder.build(inputs)
+        val labels = labels(tenant, inputs, built, sample)
+        // Confirm links only when seat addresses are named and actions are on; a sample and a quiet briefing carry none.
+        val linksOn = props.actionsEnabled && !sample && tenant.namesInEmail && labels.isNotEmpty()
+        val facts = built.copy(approveFromEmail = linksOn)
         // A quiet week is the template's alone: the model never writes it.
         val quietText = if (facts.quiet) BriefingTemplate.write(facts) else null
         val stored = if (quietText == null) briefings.textFor(tenant, job, facts) else null
         val text = quietText ?: stored!!.text
         val writtenBy = if (quietText != null) WrittenBy.TEMPLATE else stored!!.writtenBy
-        val labels = labels(tenant, inputs, facts, sample)
-        val email = BriefingEmail.render(facts, text, labels, links(tenant.id, to), props.agentName, to, routine)
+        val id = UUID.randomUUID()
+        val expires = clock.instant().plus(AgentTokens.LINK_VALIDITY)
+        val batchIds = if (linksOn) {
+            inputs.openProposals.filter { it.kind == ProposalKind.RELEASE_LICENCE }
+                .sortedWith(compareByDescending<Proposal> { it.monthlyMinor ?: -1L }.thenBy { it.createdAt })
+                .take(MAX_BATCH).map { it.id }.takeIf { it.size >= 2 }.orEmpty()
+        } else emptyList()
+        val links = links(tenant.id, to).copy(
+            confirm = if (linksOn) { pid -> linkUrl(tokens.issueLink(tenant.id, id, LinkTarget.One(pid), expires)) } else null,
+            batch = batchIds.takeIf { it.isNotEmpty() }?.let { ids ->
+                BriefingEmail.BatchLink(
+                    linkUrl(tokens.issueLink(tenant.id, id, LinkTarget.Batch, expires)), ids.size, batchFigure(ids, inputs, tenant), tenant.currency,
+                )
+            },
+            namesHint = props.actionsEnabled && !sample && !tenant.namesInEmail && facts.proposals.any { it.kind.approvableByLink },
+        )
+        val email = BriefingEmail.render(facts, text, labels, links, props.agentName, to, routine)
         return result(
             messages.enqueue(
                 tenantId = tenant.id, routineKind = routine, periodKey = periodKey, scanJobId = job.id, recipient = to,
                 messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
                 writtenBy = writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample, namesSeats = labels.isNotEmpty(),
+                id = id, batchProposalIds = batchIds,
             ),
         )
     }
@@ -106,7 +126,7 @@ class BriefingComposer(
         val facts = messages.parseFacts(row)
         // Only the renewal countdown has such a notice (the paused notice is known by its period, and never comes here).
         if (facts.fixedNotice) return OutgoingEmail(row.recipient, BriefingEmail.renewalSubject(facts.primaryDomain), row.renderedText, row.renderedHtml)
-        return BriefingEmail.render(facts, BriefingTemplate.write(facts), emptyMap(), links(row.tenantId, row.recipient), props.agentName, row.recipient, row.routineKind)
+        return BriefingEmail.render(facts.copy(approveFromEmail = false), BriefingTemplate.write(facts.copy(approveFromEmail = false)), emptyMap(), links(row.tenantId, row.recipient), props.agentName, row.recipient, row.routineKind)
     }
 
     /**
@@ -187,6 +207,15 @@ class BriefingComposer(
         return facts.proposals.mapNotNull { p -> subjects[p.id]?.let(emails::get)?.let { p.id to it } }.toMap()
     }
 
+    private fun linkUrl(token: String) = props.appBaseUrl.trimEnd('/') + "/agent/a?t=" + URLEncoder.encode(token, StandardCharsets.UTF_8)
+
+    /** The batch's monthly figure: null unless every proposal in it is priced in the tenant's own currency. */
+    private fun batchFigure(ids: List<UUID>, inputs: BriefingInputs, tenant: Tenant): Long? {
+        val chosen = inputs.openProposals.filter { it.id in ids }
+        if (chosen.any { it.monthlyMinor == null || it.currency != tenant.currency }) return null
+        return chosen.sumOf { it.monthlyMinor!! }
+    }
+
     private fun links(tenantId: UUID, recipient: String): BriefingEmail.Links {
         val base = props.appBaseUrl.trimEnd('/')
         return BriefingEmail.Links(
@@ -203,6 +232,9 @@ class BriefingComposer(
             URLEncoder.encode(tokens.issue(tenantId, recipient.trim().lowercase()), StandardCharsets.UTF_8)
 
     companion object {
+        /** The most licences one email's approve-all link covers. */
+        const val MAX_BATCH = 50
+
         fun pausedPeriod(jobId: UUID) = "paused|$jobId"
     }
 

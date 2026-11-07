@@ -95,15 +95,15 @@ class BriefingEmailTest {
         val mail = render(BriefingFixtures.manyProposals(113))
         assertThat(mail.subject).isEqualTo("Your weekly briefing for example.test: 113 things to decide")
         assertThat(mail.text).contains("113 proposals are waiting for your decision; here are the 5 biggest. Nothing happens until you approve one in the app.")
-        assertThat(mail.text.lines().filter { it.startsWith("• ") }).hasSize(BriefingFactsBuilder.MAX_PROPOSALS)
+        assertThat(mail.text.lines().filter { it.matches(Regex("\\d+\\. .*")) }).hasSize(BriefingFactsBuilder.MAX_PROPOSALS)
     }
 
     @Test
     fun `each proposal line carries its link and the next step`() {
         val f = BriefingFixtures.everything()
         val mail = render(f)
-        for (p in f.proposals) {
-            assertThat(mail.text).contains("• ${p.description}").contains("Review in the app: https://app.test/proposals/${p.id}")
+        for ((i, p) in f.proposals.withIndex()) {
+            assertThat(mail.text).contains("${i + 1}. ${p.description}").contains("Review in the app: https://app.test/proposals/${p.id}")
             assertThat(mail.html).contains("<a href=\"https://app.test/proposals/${p.id}\">Review in the app</a>")
         }
         assertThat(mail.text).contains("(13.80 EUR a month, at renewal if you renew for fewer licences)")
@@ -113,8 +113,8 @@ class BriefingEmailTest {
     fun `a label leads the line only when given`() {
         val f = BriefingFixtures.everything()
         val id = f.proposals.first().id
-        assertThat(render(f, mapOf(id to "Seat 4")).text).contains("• Seat 4: ${f.proposals.first().description}")
-        assertThat(render(f).text).doesNotContain("Seat 4").doesNotContain("•  ").doesNotContain(": Release")
+        assertThat(render(f, mapOf(id to "Seat 4")).text).contains("1. Seat 4: ${f.proposals.first().description}")
+        assertThat(render(f).text).doesNotContain("Seat 4").doesNotContain("1.  ").doesNotContain(": Release")
     }
 
     @Test
@@ -280,5 +280,64 @@ class BriefingEmailTest {
         assertThat(html).contains("<h2 style=\"font-size:18px\">A quiet week on example.test</h2>")
             .contains("<p>Nothing changed since 2 November.</p>")
             .contains("still waiting in the app. <a href=\"https://app.test/\">Review in the app</a></p>")
+    }
+
+    private fun withLinks(l: BriefingEmail.Links, f: BriefingFacts, labels: Map<UUID, String> = emptyMap()) =
+        BriefingEmail.render(f, BriefingTemplate.write(f), labels, l, "Radar", "admin@example.test")
+
+    private val confirmLinks = links.copy(confirm = { "https://app.test/agent/a?t=$it&x=1" })
+
+    @Test
+    fun `with confirm links each approvable line links to its confirm page`() {
+        val review = BriefingFixtures.proposal().copy(id = UUID.randomUUID(), kind = ProposalKind.REVIEW)
+        val f = BriefingFixtures.proposeOnly().copy(proposals = listOf(BriefingFixtures.proposal(), review), openProposalCount = 2)
+        val mail = withLinks(confirmLinks, f)
+        assertThat(mail.text).contains("Approve or decline: https://app.test/agent/a?t=${f.proposals[0].id}&x=1")
+        assertThat(mail.text).contains("Review in the app: https://app.test/proposals/${review.id}")
+        assertThat(mail.text).doesNotContain("agent/a?t=${review.id}")
+    }
+
+    @Test
+    fun `lines are numbered`() {
+        val f = BriefingFixtures.proposeOnly().copy(proposals = listOf(BriefingFixtures.proposal(), BriefingFixtures.proposal().copy(id = UUID.randomUUID())), openProposalCount = 2)
+        val id = f.proposals[0].id
+        val mail = render(f, mapOf(id to "alex@example.com"))
+        assertThat(mail.text).contains("1. alex@example.com: Release a Business Standard licence")
+        assertThat(mail.text).contains("\n2. Release a Business Standard licence")
+    }
+
+    @Test
+    fun `the batch line states the count and the figure`() {
+        val f = BriefingFixtures.proposeOnly()
+        val batch = BriefingEmail.BatchLink("https://app.test/agent/a?t=B&y=2", 23, 33120, com.licencereclaim.money.Currency.EUR)
+        val mail = withLinks(confirmLinks.copy(batch = batch), f)
+        assertThat(mail.text).contains("Approve all 23 licence releases (331.20 EUR a month)\n  Open: https://app.test/agent/a?t=B&y=2")
+        assertThat(mail.text.indexOf("Approve all")).isGreaterThan(mail.text.indexOf("1. "))
+        assertThat(mail.html).contains("<a href=\"https://app.test/agent/a?t=B&amp;y=2\">Open</a>")
+        val noFigure = withLinks(confirmLinks.copy(batch = batch.copy(monthlyMinor = null)), f)
+        assertThat(noFigure.text).contains("Approve all 23 licence releases\n")
+    }
+
+    @Test
+    fun `with names off the hint is shown once, and no confirm link`() {
+        val mail = withLinks(links.copy(namesHint = true), BriefingFixtures.proposeOnly())
+        val hint = "To approve straight from this email, turn on names in email in Settings."
+        assertThat(mail.text.windowed(hint.length).count { it == hint }).isEqualTo(1)
+        assertThat(mail.text).contains("Settings: https://app.test/settings").doesNotContain("agent/a?t=")
+        assertThat(render(BriefingFixtures.proposeOnly()).text).doesNotContain(hint)
+    }
+
+    @Test
+    fun `the PROPOSE lead no longer says only in the app when links are present`() {
+        val f = BriefingFixtures.proposeOnly()
+        assertThat(BriefingTemplate.lead(BriefingPart.PROPOSE, f)).endsWith("Nothing happens until you approve one in the app.")
+        assertThat(BriefingTemplate.lead(BriefingPart.PROPOSE, f.copy(approveFromEmail = true))).endsWith("Nothing happens until you approve one.")
+        assertThat(f.copy(approveFromEmail = true).stable().approveFromEmail).isFalse()
+    }
+
+    @Test
+    fun `HTML escapes the link labels and urls`() {
+        val mail = withLinks(confirmLinks, BriefingFixtures.proposeOnly())
+        assertThat(mail.html).contains("&amp;x=1\">Approve or decline</a>").doesNotContain("&x=1")
     }
 }

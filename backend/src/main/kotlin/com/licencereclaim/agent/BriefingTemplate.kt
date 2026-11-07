@@ -75,7 +75,7 @@ object BriefingTemplate {
                 f.proposals.size == 1 -> "; here is the biggest"
                 else -> "; here are the ${f.proposals.size} biggest"
             }
-            "$waiting for your decision$listed. Nothing happens until you approve one in the app."
+            "$waiting for your decision$listed. Nothing happens until you approve one${if (f.approveFromEmail) "" else " in the app"}."
         }
         BriefingPart.WATCH -> {
             val w = f.watch
@@ -196,27 +196,39 @@ object BriefingTemplate {
 
 /** The briefing as an email. Pure. */
 object BriefingEmail {
-    data class Links(val home: String, val proposal: (UUID) -> String, val unsubscribe: String, val settings: String)
+    data class Links(
+        val home: String, val proposal: (UUID) -> String, val unsubscribe: String, val settings: String,
+        /** A signed confirm page for one proposal; null when the email carries none. */
+        val confirm: ((UUID) -> String)? = null,
+        val batch: BatchLink? = null,
+        /** Names are off: say once how to approve from the email. */
+        val namesHint: Boolean = false,
+    )
+
+    data class BatchLink(val url: String, val count: Int, val monthlyMinor: Long?, val currency: com.licencereclaim.money.Currency)
+
+    /** One paragraph; [link] is printed under it, labelled [linkLabel]. */
+    data class Line(val text: String, val link: String? = null, val linkLabel: String = "Review in the app")
 
     /** [routine] picks the subject and the "why you're getting this" line; the body is the briefing's either way, under the renewal countdown's own lead. */
     fun render(
         f: BriefingFacts, text: BriefingText, labels: Map<UUID, String>, links: Links, agentName: String, recipient: String,
         routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING,
     ): OutgoingEmail {
-        val lines = mutableListOf<Pair<String, String?>>() // paragraph text, optional link
+        val lines = mutableListOf<Line>()
         val renewalLead = BriefingTemplate.renewalLead(f).takeIf { routine == RoutineKind.RENEWAL_COUNTDOWN && !f.sample }
         // A renewal with a step to take is not "nothing needs your attention": the countdown's own name stands in.
         val headline = if (renewalLead != null && text.headline == BriefingTemplate.CLEAN_HEADLINE) subjectPrefix(f, routine) else text.headline
-        lines += headline to null
+        lines += Line(headline)
         // Fixed, outside the model's words: the reader must know how old the figures are.
-        lines += scanLine(f.scanOn) to null
-        BriefingTemplate.coverageNote(f)?.let { lines += it to null }
+        lines += Line(scanLine(f.scanOn))
+        BriefingTemplate.coverageNote(f)?.let { lines += Line(it) }
         if (f.quiet) return assemble(quietLines(f, lines, links), whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
-        renewalLead?.let { lines += it to null }
+        renewalLead?.let { lines += Line(it) }
         for (part in f.parts()) {
-            lines += (text.leads[part] ?: BriefingTemplate.lead(part, f)) to null
+            lines += Line(text.leads[part] ?: BriefingTemplate.lead(part, f))
             if (part == BriefingPart.PROPOSE) {
-                for (p in f.proposals) {
+                f.proposals.forEachIndexed { i, p ->
                     val label = labels[p.id]?.let { "$it: " } ?: ""
                     val figure = p.monthlyMinor?.let {
                         val timing = when (p.realisable) {
@@ -226,11 +238,17 @@ object BriefingEmail {
                         }
                         " (${MoneyText.grouped(it)} ${p.currency ?: f.currency} a month$timing)"
                     } ?: ""
-                    lines += "• $label${p.description}$figure" to links.proposal(p.id)
+                    val confirm = links.confirm?.takeIf { p.kind.approvableByLink }?.invoke(p.id)
+                    lines += Line("${i + 1}. $label${p.description}$figure", confirm ?: links.proposal(p.id), if (confirm != null) "Approve or decline" else "Review in the app")
                 }
+                links.batch?.let { b ->
+                    val figure = b.monthlyMinor?.let { " (${MoneyText.grouped(it)} ${b.currency} a month)" } ?: ""
+                    lines += Line("Approve all ${b.count} licence releases$figure", b.url, "Open")
+                }
+                if (links.namesHint) lines += Line("To approve straight from this email, turn on names in email in Settings.", links.settings, "Settings")
             }
         }
-        if (f.figureEstimated) lines += SavingsLabels.listPriceNote(f.planType) to null
+        if (f.figureEstimated) lines += Line(SavingsLabels.listPriceNote(f.planType))
         return assemble(lines, whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
     }
 
@@ -250,12 +268,12 @@ object BriefingEmail {
     }
 
     /** A quiet week: the headline, the scan, the coverage note, what has not changed and what still waits. */
-    private fun quietLines(f: BriefingFacts, lines: MutableList<Pair<String, String?>>, links: Links): List<Pair<String, String?>> {
-        lines += "Nothing changed since ${(f.quietSince ?: f.scanOn).format(SavingsLabels.dayMonth)}." to null
+    private fun quietLines(f: BriefingFacts, lines: MutableList<Line>, links: Links): List<Line> {
+        lines += Line("Nothing changed since ${(f.quietSince ?: f.scanOn).format(SavingsLabels.dayMonth)}.")
         val open = maxOf(f.openProposalCount, f.proposals.size)
         if (open > 0) {
             val worth = f.openProposalsMonthlyMinor?.let { " worth ${MoneyText.grouped(it)} ${f.currency} a month" } ?: ""
-            lines += "$open ${if (open == 1) "proposal" else "proposals"}$worth ${if (open == 1) "is" else "are"} still waiting in the app." to links.home
+            lines += Line("$open ${if (open == 1) "proposal" else "proposals"}$worth ${if (open == 1) "is" else "are"} still waiting in the app.", links.home)
         }
         return lines
     }
@@ -269,11 +287,11 @@ object BriefingEmail {
      * old it is and what restarts the briefing. Fixed text, no figures.
      */
     fun pausedNotice(domain: String, scanOn: LocalDate, links: Links, agentName: String, recipient: String): OutgoingEmail {
-        val lines = listOf<Pair<String, String?>>(
-            pausedSubject(domain) to null,
-            "The latest scan of $domain is from ${scanOn.format(SavingsLabels.longDate)}. Weekly rescans pause after 90 days without a visit to the app, " +
+        val lines = listOf(
+            Line(pausedSubject(domain)),
+            Line("The latest scan of $domain is from ${scanOn.format(SavingsLabels.longDate)}. Weekly rescans pause after 90 days without a visit to the app, " +
                 "when they are switched off on the History page, or when Google stops accepting the connection. " +
-                "Open the app to run a scan, and I'll pick the weekly briefing up from the next one." to null,
+                "Open the app to run a scan, and I'll pick the weekly briefing up from the next one."),
         )
         val why = "You're getting this because the weekly briefing is on for $domain."
         return assemble(lines, why, links, agentName, recipient, pausedSubject(domain))
@@ -302,26 +320,26 @@ object BriefingEmail {
             scanDate != null -> "The latest scan of $domain, from $scanDate, has no savings figure to quote"
             else -> "The latest scan of $domain has no savings figure to quote"
         }
-        val lines = listOf<Pair<String, String?>>(
-            renewalSubject(domain) to null,
-            "Your annual plan renews on ${renewalDate.format(SavingsLabels.longDate)}, $counted." to null,
-            BriefingTemplate.renewalStep() to null,
-            "$why, so this reminder has none. Open the app to run a scan." to null,
+        val lines = listOf(
+            Line(renewalSubject(domain)),
+            Line("Your annual plan renews on ${renewalDate.format(SavingsLabels.longDate)}, $counted."),
+            Line(BriefingTemplate.renewalStep()),
+            Line("$why, so this reminder has none. Open the app to run a scan."),
         )
         return assemble(lines, "You're getting this because the renewal countdown is on for $domain.", links, agentName, recipient, renewalSubject(domain))
     }
 
-    private fun assemble(lines: List<Pair<String, String?>>, why: String, links: Links, agentName: String, recipient: String, subject: String): OutgoingEmail {
+    private fun assemble(lines: List<Line>, why: String, links: Links, agentName: String, recipient: String, subject: String): OutgoingEmail {
         val promise = "I change nothing without your approval, and I log every change."
         val body = buildString {
-            lines.forEach { (t, l) -> append(t).append("\n"); if (l != null) append("  Review in the app: $l\n"); append("\n") }
+            lines.forEach { (t, l, label) -> append(t).append("\n"); if (l != null) append("  $label: $l\n"); append("\n") }
             append("Open the app: ${links.home}\n\n\u2014 $agentName\n\n$why\n$promise\nSettings: ${links.settings}\nStop these emails: ${links.unsubscribe}\n")
         }
         val html = buildString {
             append("<!DOCTYPE html><html lang=\"en-GB\"><body style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1a1a1a;line-height:1.5\">")
-            lines.forEachIndexed { i, (t, l) ->
+            lines.forEachIndexed { i, (t, l, label) ->
                 if (i == 0) append("<h2 style=\"font-size:18px\">${esc(t)}</h2>")
-                else append("<p>${esc(t)}${if (l != null) " <a href=\"${esc(l)}\">Review in the app</a>" else ""}</p>")
+                else append("<p>${esc(t)}${if (l != null) " <a href=\"${esc(l)}\">${esc(label)}</a>" else ""}</p>")
             }
             append("<p><a href=\"${esc(links.home)}\">Open the app</a></p><p>\u2014 ${esc(agentName)}</p><hr style=\"border:0;border-top:1px solid #ddd\"/>")
             append("<p style=\"font-size:12px;color:#666\">${esc(why)}<br/>${esc(promise)}<br/><a href=\"${esc(links.settings)}\" style=\"color:#666\">Settings</a> · <a href=\"${esc(links.unsubscribe)}\" style=\"color:#666\">Stop these emails</a></p></body></html>")
@@ -350,3 +368,6 @@ object BriefingEmail {
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }
+
+/** Proposals an email link may approve. Suspensions stay off (ruling 91); widen only with them. */
+val ProposalKind.approvableByLink: Boolean get() = this == ProposalKind.RELEASE_LICENCE

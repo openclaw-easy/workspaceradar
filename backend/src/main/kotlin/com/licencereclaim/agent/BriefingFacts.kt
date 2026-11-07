@@ -98,6 +98,8 @@ data class BriefingFacts(
     val quietSince: LocalDate? = null,
     /** Every open proposal's monthly figure summed, when each is priced in [currency]; null otherwise. Said by the quiet email. */
     val openProposalsMonthlyMinor: Long? = null,
+    /** The email carries signed confirm links, so the PROPOSE lead does not send the admin to the app. Not a figure; reset by [stable]. */
+    val approveFromEmail: Boolean = false,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -111,7 +113,7 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)

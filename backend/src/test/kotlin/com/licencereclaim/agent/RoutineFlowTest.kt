@@ -99,6 +99,19 @@ class RoutineFlowTest : AgentTestBase() {
     }
 
     @Test
+    fun `actions off - no confirm link and no hint, even with names on`() {
+        val tenantId = connected("noactions")
+        tenants.setNamesInEmail(tenantId, true, "admin@routine-noactions.test")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
+        scan(tenantId)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenantId).update()
+        composer.compose(tenants.find(tenantId)!!, jobs.latestFinished(tenantId)!!, RoutineKind.WEEKLY_BRIEFING, "2026-W45", admin(tenantId), sample = false)
+        val text = rows(tenantId).single()["rendered_text"] as String
+        assertThat(text).doesNotContain("agent/a?t=").doesNotContain("turn on names").contains("approve one in the app.")
+    }
+
+    @Test
     fun `the sample names no seat`() {
         val tenantId = connected("sample-names")
         // Even with names allowed: nobody asked for the sample.

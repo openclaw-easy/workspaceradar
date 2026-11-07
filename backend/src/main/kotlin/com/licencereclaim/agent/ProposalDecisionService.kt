@@ -62,7 +62,7 @@ class ProposalDecisionService(
     private val clock: Clock = Clock.systemUTC(),
 ) {
     /** [snoozeDays] and [reason] are already validated by the caller. */
-    fun decide(tenant: Tenant, id: UUID, decision: ProposalDecision, reason: String?, snoozeDays: Int, never: Boolean, by: String?): ProposalOutcome {
+    fun decide(tenant: Tenant, id: UUID, decision: ProposalDecision, reason: String?, snoozeDays: Int, never: Boolean, by: String?, channel: DecisionChannel = DecisionChannel.APP): ProposalOutcome {
         jobs.lockTenant(tenant.id)
         val p = proposals.find(tenant.id, id) ?: return ProposalOutcome.NotFound
         val now = clock.instant()
@@ -70,7 +70,7 @@ class ProposalDecisionService(
             // An approval is followed by a run, which must start after this transaction commits: see [approve].
             ProposalDecision.APPROVE -> throw IllegalArgumentException("an approval goes through approve()")
             ProposalDecision.DECLINE -> {
-                val declined = declineOrWithdraw(tenant, id, by, reason, now)
+                val declined = declineOrWithdraw(tenant, id, by, reason, now, channel)
                 if (declined && never) learnNever(tenant, p, reason, by, now)
                 declined
             }
@@ -132,13 +132,13 @@ class ProposalDecisionService(
     private fun seatAction(p: Proposal) = p.kind == ProposalKind.RELEASE_LICENCE || p.kind == ProposalKind.SUSPEND_USER
 
     private fun withdraw(tenant: Tenant, rows: List<Proposal>, reason: String?, by: String?, now: Instant) {
-        rows.forEach { declineOrWithdraw(tenant, it.id, by, reason, now) }
+        rows.forEach { declineOrWithdraw(tenant, it.id, by, reason, now, DecisionChannel.APP) }
     }
 
     /** An open proposal is declined; an approval is taken back if it is only waiting ([ProposalRepository.withdrawApproval]). The caller holds the tenant lock. */
-    private fun declineOrWithdraw(tenant: Tenant, id: UUID, by: String?, reason: String?, now: Instant): Boolean =
-        proposals.decide(tenant.id, id, ProposalState.DECLINED, by, DecisionChannel.APP, reason, null, now) ||
-            proposals.withdrawApproval(tenant.id, id, by, DecisionChannel.APP, reason, now)
+    private fun declineOrWithdraw(tenant: Tenant, id: UUID, by: String?, reason: String?, now: Instant, channel: DecisionChannel): Boolean =
+        proposals.decide(tenant.id, id, ProposalState.DECLINED, by, channel, reason, null, now) ||
+            proposals.withdrawApproval(tenant.id, id, by, channel, reason, now)
 
     /**
      * A release ([skuId] required) or a suspension the admin asks for. Judged by the rules' own
@@ -188,7 +188,7 @@ class ProposalDecisionService(
      * refused before the paid check, so a free admin sees the real reason.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    fun approve(tenant: Tenant, id: UUID, by: String?): ApproveOutcome {
+    fun approve(tenant: Tenant, id: UUID, by: String?, channel: DecisionChannel = DecisionChannel.APP): ApproveOutcome {
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
             val p = proposals.find(tenant.id, id) ?: return@inTenantLock ApproveOutcome.NotFound
             if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
@@ -198,7 +198,7 @@ class ProposalDecisionService(
             if (p.state != ProposalState.PROPOSED) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
             if (!p.expiresAt.isAfter(now)) return@inTenantLock ApproveOutcome.Refused(EXPIRED)
             if (!entitlement.isPaid(tenant)) return@inTenantLock ApproveOutcome.PaidFeature
-            if (!proposals.decide(tenant.id, id, ProposalState.APPROVED, by, DecisionChannel.APP, null, null, now)) {
+            if (!proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, now)) {
                 return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
             }
             ApproveOutcome.Approved(id, needsGrant = needsGrant(tenant, p.kind))
@@ -215,7 +215,7 @@ class ProposalDecisionService(
      * so the executor, which runs oldest approval first, runs them as the admin listed them.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    fun approveAll(tenant: Tenant, ids: List<UUID>, by: String?): ApproveAllOutcome? {
+    fun approveAll(tenant: Tenant, ids: List<UUID>, by: String?, channel: DecisionChannel = DecisionChannel.APP): ApproveAllOutcome? {
         if (!entitlement.isPaid(tenant)) return null
         val approved = mutableListOf<UUID>()
         val refused = mutableListOf<Pair<UUID, String>>()
@@ -232,7 +232,7 @@ class ProposalDecisionService(
                     stale -> refused += id to SIGN_IN_AGAIN
                     p.state != ProposalState.PROPOSED -> refused += id to ALREADY_DECIDED
                     !p.expiresAt.isAfter(now) -> refused += id to EXPIRED
-                    proposals.decide(tenant.id, id, ProposalState.APPROVED, by, DecisionChannel.APP, null, null, now.plus(i.toLong(), ChronoUnit.MICROS)) -> {
+                    proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, now.plus(i.toLong(), ChronoUnit.MICROS)) -> {
                         approved += id
                         grant = grant || needsGrant(tenant, p.kind)
                     }

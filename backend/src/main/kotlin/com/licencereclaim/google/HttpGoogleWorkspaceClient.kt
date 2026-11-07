@@ -2,6 +2,7 @@ package com.licencereclaim.google
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.slf4j.LoggerFactory
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
 import org.springframework.web.util.UriUtils
@@ -49,6 +50,7 @@ class HttpGoogleWorkspaceClient(
     /** The most pages any one listing may run to ([PageCursor]); a parameter so tests can reach it. */
     private val maxPages: Int = DEFAULT_MAX_PAGES,
 ) : GoogleWorkspaceClient {
+    private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceClient::class.java)
 
     private val json = ObjectMapper()
 
@@ -157,11 +159,23 @@ class HttpGoogleWorkspaceClient(
         val paramsCsv = parameters.joinToString(",")
         val url = "$adminBaseUrl/admin/reports/v1/usage/users/${UriUtils.encodePathSegment(userId, Charsets.UTF_8)}/dates/$dateStr?parameters=$paramsCsv"
         val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "userId" to userId)
-        return when (val page = fetchReportPage(requestParams, url, isFirstPage = true) { if (isOnlyAbout(userId, it)) it else NOT_ONLY_THIS_USER }) {
+        // Checked once, as the evidence is written; a success ends the retries, so the last check is of the body returned.
+        var onlyThisUser = false
+        val page = fetchReportPage(requestParams, url, isFirstPage = true) { body ->
+            onlyThisUser = isOnlyAbout(userId, body)
+            if (onlyThisUser) body else NOT_ONLY_THIS_USER
+        }
+        return when (page) {
             is ReportPage.NotFound -> UsageReport(date, emptyList())
             is ReportPage.Data -> {
+                // Parsed before the check is read: an answer that is not JSON throws, rather than reading as no data.
                 val rows = parsePage("reports.userUsageReport.get", page.body, "usageReports", ::parseUsageRow).items
-                if (isOnlyAbout(userId, page.body)) UsageReport(date, rows, incomplete = hasAvailabilityWarning(page.body)) else UsageReport(date, emptyList())
+                if (onlyThisUser) UsageReport(date, rows, incomplete = hasAvailabilityWarning(page.body))
+                else {
+                    // Otherwise indistinguishable from a date not landed, which the caller walks back from: said once, naming nobody.
+                    log.warn("reports.userUsageReport.get for one user on {} answered with {} rows not shown to be that user's alone: not kept, read as no data", dateStr, rows.size)
+                    UsageReport(date, emptyList())
+                }
             }
         }
     }

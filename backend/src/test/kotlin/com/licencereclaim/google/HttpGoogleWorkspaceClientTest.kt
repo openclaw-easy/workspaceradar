@@ -144,6 +144,24 @@ class HttpGoogleWorkspaceClientTest {
     }
 
     @Test
+    fun `an answer that is not kept is logged as a warning naming no user, so a silent walk-back can be seen`() {
+        val logger = org.slf4j.LoggerFactory.getLogger(HttpGoogleWorkspaceClient::class.java) as ch.qos.logback.classic.Logger
+        val appender = ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[${quotaRow("1001")},${quotaRow("9009", "7777")}]}"""))
+            client().getSingleUserUsageReport(onDate, quota, "1001")
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[${quotaRow("1001")}]}"""))
+            client().getSingleUserUsageReport(onDate, quota, "1001")
+        } finally {
+            logger.detachAppender(appender)
+        }
+        val warnings = appender.list.filter { it.level == ch.qos.logback.classic.Level.WARN }.map { it.formattedMessage }
+        assertThat(warnings).describedAs("one warning, for the answer not kept").hasSize(1)
+        assertThat(warnings.single()).contains("2026-09-16").contains("2 rows").doesNotContain("1001").doesNotContain("9009").doesNotContain("7777")
+    }
+
+    @Test
     fun `an answer about someone else alone is an empty report`() {
         val (bodies, recorder) = recordingBodies()
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"usageReports":[${quotaRow("9009", "7777")}]}"""))

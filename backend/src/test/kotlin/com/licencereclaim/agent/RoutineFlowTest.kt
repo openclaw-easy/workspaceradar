@@ -610,6 +610,25 @@ class RoutineFlowTest : AgentTestBase() {
     }
 
     @Test
+    fun `a renewal notice whose frozen subject no longer holds goes out as the notice, never as a briefing`() {
+        val tenantId = connected("notice-subject")
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+        switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
+        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofDays(200)))
+        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
+        jdbc.sql("update agent_message set subject = ? where tenant_id = ?").params("Your renewal countdown\r\nBcc: x", tenantId).update()
+
+        assertThat(sender.sendDue()).isEqualTo(1)
+
+        val email = mail.sent.single()
+        assertThat(email.subject).isEqualTo("Your renewal countdown for routine-notice-subject.test")
+        assertThat(email.text).contains("too old to quote figures from, so this reminder has none.").doesNotContain("From the scan of")
+        val row = rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()
+        assertThat(row["subject"]).isEqualTo(email.subject)
+        assertThat(row["rendered_text"] as String).contains("too old to quote figures from")
+    }
+
+    @Test
     fun `send re-checks consent`() {
         val tenantId = connected("consent")
         switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)

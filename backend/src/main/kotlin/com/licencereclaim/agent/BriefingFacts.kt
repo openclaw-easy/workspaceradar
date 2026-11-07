@@ -85,6 +85,8 @@ data class BriefingFacts(
     val degradedSeats: Int = 0,
     /** Of [idle], the seats that are suspended: idle because of that, whether or not anyone used them lately. */
     val idleSuspended: Int = 0,
+    /** A fixed notice quoting no scan ([withoutFigures]): its body is never rendered as a briefing, not even again. */
+    val fixedNotice: Boolean = false,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -116,6 +118,7 @@ data class BriefingFacts(
             idle = BriefingAmount.NONE, idleIgnored = 0, realisableNowMinor = null, realisableAtRenewalMinor = null, figureEstimated = false,
             changes = BriefingChanges(BriefingAmount.NONE, 0, BriefingAmount.NONE, 0, 0, 0, 0),
             proposals = emptyList(), openProposalCount = 0, watch = BriefingWatch(BriefingAmount.NONE, 0, 0, 0, daysToRenewal), sample = false,
+            fixedNotice = true,
         )
     }
 }

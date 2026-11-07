@@ -252,9 +252,10 @@ object BriefingEmail {
     /**
      * The renewal countdown when there is no scan fit to speak from: the date, how far off it is counted from a date
      * given, and the step. All of that needs no scan, so a reminder is never lost to an old one. Fixed text, no figures.
+     * Why there is none is said as it is: the scan is too old to quote ([stale]), or fresh but without a savings figure.
      * [scanOn] null: a scan with no start time, so no date is claimed for it.
      */
-    fun renewalNotice(domain: String, renewalDate: LocalDate, today: LocalDate, scanOn: LocalDate?, links: Links, agentName: String, recipient: String): OutgoingEmail {
+    fun renewalNotice(domain: String, renewalDate: LocalDate, today: LocalDate, scanOn: LocalDate?, links: Links, agentName: String, recipient: String, stale: Boolean): OutgoingEmail {
         val left = java.time.temporal.ChronoUnit.DAYS.between(today, renewalDate)
         val written = today.format(SavingsLabels.longDate)
         val counted = when {
@@ -262,12 +263,18 @@ object BriefingEmail {
             left == 1L -> "1 day after $written, the date of this reminder"
             else -> "$left days after $written, the date of this reminder"
         }
-        val scan = scanOn?.let { "The latest scan of $domain is from ${it.format(SavingsLabels.longDate)}, too old" } ?: "The latest scan of $domain is too old"
+        val scanDate = scanOn?.format(SavingsLabels.longDate)
+        val why = when {
+            stale && scanDate != null -> "The latest scan of $domain is from $scanDate, too old to quote figures from"
+            stale -> "The latest scan of $domain is too old to quote figures from"
+            scanDate != null -> "The latest scan of $domain, from $scanDate, has no savings figure to quote"
+            else -> "The latest scan of $domain has no savings figure to quote"
+        }
         val lines = listOf<Pair<String, String?>>(
             renewalSubject(domain) to null,
             "Your annual plan renews on ${renewalDate.format(SavingsLabels.longDate)}, $counted." to null,
             BriefingTemplate.renewalStep() to null,
-            "$scan to quote figures from, so this reminder has none. Open the app to run a scan." to null,
+            "$why, so this reminder has none. Open the app to run a scan." to null,
         )
         return assemble(lines, "You're getting this because the renewal countdown is on for $domain.", links, agentName, recipient, renewalSubject(domain))
     }

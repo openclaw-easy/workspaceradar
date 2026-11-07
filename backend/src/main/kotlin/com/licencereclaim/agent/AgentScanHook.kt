@@ -1,6 +1,5 @@
 package com.licencereclaim.agent
 
-import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.FindingRepository
@@ -34,7 +33,6 @@ class AgentScanHook(
     private val proposals: ProposalRepository,
     private val actions: ActionRepository,
     private val contexts: ProposalContexts,
-    private val calendar: BusinessCalendar,
     private val runner: ActionRunner,
     private val figures: OpenProposalFigures,
     /** Routines hook in here (Task 10) without this class knowing them. */
@@ -59,11 +57,12 @@ class AgentScanHook(
         if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return null
         val tenant = tenants.find(tenantId) ?: return null
         val now = Instant.now()
-        val today = calendar.today()
 
         val result = jobs.inTenantLock(tenantId) {
             // Read under the lock: a plan or currency change that landed since must not be overwritten by what this scan read first.
             val locked = tenants.find(tenantId) ?: tenant
+            // The one date this run judges by, the tenant's own: a snooze wakes on the day the proposal rules call today.
+            val today = now.atZone(locked.timeZone).toLocalDate()
             val inputs = loader.load(locked, job)
             val candidates = FindingProducers.produce(inputs)
             // A seat judged DEGRADED this scan cannot resolve its own findings: the scan could not see enough.
@@ -86,10 +85,7 @@ class AgentScanHook(
             proposals.skipWhoseFindingResolved(tenantId, rec.resolved, now)
             proposals.skipReleasesOfLicencesGone(tenantId, job.id, now)
             job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
-            val ctx = contexts.build(
-                locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene,
-                now = now, today = now.atZone(locked.timeZone).toLocalDate(),
-            )
+            val ctx = contexts.build(locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene, now = now, today = today)
             // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.

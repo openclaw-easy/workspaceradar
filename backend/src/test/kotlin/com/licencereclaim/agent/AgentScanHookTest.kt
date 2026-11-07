@@ -34,6 +34,37 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(openProposals(tenant.id).any { it.kind == ProposalKind.RELEASE_LICENCE }).describedAs("others still get one").isTrue()
     }
 
+    @Autowired lateinit var calendar: com.licencereclaim.config.BusinessCalendar
+
+    /**
+     * Snoozes wake on the tenant's own date, the one the proposal rules judge by, not the business calendar's.
+     * The tenant's zone is picked so that the two dates differ at this very moment: far ahead of UTC when the
+     * calendar's day is still young, far behind it otherwise.
+     */
+    @Test
+    fun `a snooze wakes on the tenant's local date, not the business calendar's`() {
+        val (tenantId, _) = runFixtureScan("hook-snooze-zone")
+        val utcHour = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).hour
+        val zone = java.time.ZoneId.of(if (utcHour in 10..22) "Pacific/Kiritimati" else "Pacific/Pago_Pago")
+        tenants.setTimeZone(tenantId, zone)
+        val tenantToday = java.time.LocalDate.now(zone)
+        val calendarToday = calendar.today()
+        assertThat(tenantToday).describedAs("the zone is chosen so the dates differ now").isNotEqualTo(calendarToday)
+        val finding = findings.open(tenantId).first { it.kind == FindingKind.DORMANT_SEAT }
+
+        if (tenantToday.isAfter(calendarToday)) {
+            // The tenant's day has come: the snooze set for it is over there, though not yet on the calendar.
+            findings.setAdminState(tenantId, finding.id, AdminState.SNOOZED, tenantToday, null)
+            scan(tenantId, FixtureDomain.client)
+            assertThat(findings.find(tenantId, finding.id)!!.adminState).isEqualTo(AdminState.OPEN)
+        } else {
+            // The calendar's day has come, but not the tenant's: the snooze set for it still holds there.
+            findings.setAdminState(tenantId, finding.id, AdminState.SNOOZED, calendarToday, null)
+            scan(tenantId, FixtureDomain.client)
+            assertThat(findings.find(tenantId, finding.id)!!.adminState).isEqualTo(AdminState.SNOOZED)
+        }
+    }
+
     @Test
     fun `the fixture domain yields its 60 dormant seats as findings and priced releases as proposals`() {
         val (tenantId, _) = runFixtureScan("hook")

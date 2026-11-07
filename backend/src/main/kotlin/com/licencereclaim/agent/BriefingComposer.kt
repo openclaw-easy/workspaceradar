@@ -73,9 +73,14 @@ class BriefingComposer(
         )
     }
 
-    /** [row]'s email again, from its frozen facts, in the template's words and naming no seat: for the sender, when what was frozen no longer holds. */
+    /**
+     * [row]'s email again, from its frozen facts, in the template's words and naming no seat: for the sender, when what
+     * was frozen no longer holds. A fixed notice has no briefing to render in its place: its body stands, under its own subject.
+     */
     fun renderAgain(row: QueuedMessage): OutgoingEmail {
         val facts = messages.parseFacts(row)
+        // Only the renewal countdown has such a notice (the paused notice is known by its period, and never comes here).
+        if (facts.fixedNotice) return OutgoingEmail(row.recipient, BriefingEmail.renewalSubject(facts.primaryDomain), row.renderedText, row.renderedHtml)
         return BriefingEmail.render(facts, BriefingTemplate.write(facts), emptyMap(), links(row.tenantId, row.recipient), props.agentName, row.recipient, row.routineKind)
     }
 
@@ -98,14 +103,14 @@ class BriefingComposer(
     }
 
     /**
-     * Queues the renewal countdown of [periodKey] as a fixed notice, for a scan too old to speak from, or one with no figure:
-     * the same period as the full email, so a threshold gets one or the other. [today] is the tenant's.
+     * Queues the renewal countdown of [periodKey] as a fixed notice, for a scan too old to speak from ([stale]), or a fresh
+     * one with no figure: the same period as the full email, so a threshold gets one or the other. [today] is the tenant's.
      */
-    fun composeRenewalNotice(tenant: Tenant, job: ScanJob, periodKey: String, recipient: String, today: LocalDate): ComposeResult {
+    fun composeRenewalNotice(tenant: Tenant, job: ScanJob, periodKey: String, recipient: String, today: LocalDate, stale: Boolean): ComposeResult {
         val renewal = tenant.renewalDate ?: return ComposeResult.NothingToSay
         val to = recipient.trim().lowercase()
         val scanOn = job.startedAt?.atZone(tenant.timeZone)?.toLocalDate()
-        val email = BriefingEmail.renewalNotice(tenant.primaryDomain, renewal, today, scanOn, links(tenant.id, to), props.agentName, to)
+        val email = BriefingEmail.renewalNotice(tenant.primaryDomain, renewal, today, scanOn, links(tenant.id, to), props.agentName, to, stale)
         val facts = BriefingFacts.withoutFigures(
             tenant.primaryDomain, tenant.currency, tenant.planType, renewal, scanOn ?: today, job.thresholdDays, ChronoUnit.DAYS.between(today, renewal),
         )

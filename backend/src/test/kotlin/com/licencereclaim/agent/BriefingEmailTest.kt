@@ -54,6 +54,22 @@ class BriefingEmailTest {
     }
 
     @Test
+    fun `the renewal notice says why it quotes no figure, an old scan or a fresh one with none`() {
+        val renewal = java.time.LocalDate.of(2026, 12, 2)
+        val today = java.time.LocalDate.of(2026, 11, 2)
+        val scanOn = java.time.LocalDate.of(2026, 11, 1)
+        val stale = BriefingEmail.renewalNotice("example.test", renewal, today, scanOn, links, "Radar", "admin@example.test", stale = true)
+        assertThat(stale.text).contains("The latest scan of example.test is from 1 November 2026, too old to quote figures from, so this reminder has none. Open the app to run a scan.")
+        val fresh = BriefingEmail.renewalNotice("example.test", renewal, today, scanOn, links, "Radar", "admin@example.test", stale = false)
+        assertThat(fresh.text)
+            .contains("The latest scan of example.test, from 1 November 2026, has no savings figure to quote, so this reminder has none. Open the app to run a scan.")
+            .doesNotContain("too old")
+        assertThat(fresh.subject).isEqualTo(stale.subject)
+        assertThat(BriefingEmail.renewalNotice("example.test", renewal, today, null, links, "Radar", "admin@example.test", stale = false).text)
+            .contains("The latest scan of example.test has no savings figure to quote, so this reminder has none.")
+    }
+
+    @Test
     fun `each routine names itself in the subject and in why the email came`() {
         fun mail(f: BriefingFacts, r: RoutineKind) = BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), links, "Radar", "admin@example.test", r)
         val changes = mail(BriefingFixtures.priced(), RoutineKind.CHANGES)

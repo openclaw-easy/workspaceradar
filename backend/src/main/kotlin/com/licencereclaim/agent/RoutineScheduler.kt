@@ -77,11 +77,12 @@ class RoutineScheduler(
         if (countdown && !stale && heldForWeekly(routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING), local, tenant.renewalDate, tenant.timeZone)) return false
         val result = when {
             // The date and the step need no scan: a reminder is never lost to an old one, and it quotes nothing from it.
-            stale && countdown -> composer.composeRenewalNotice(tenant, job, period, routine.recipient, local.toLocalDate())
+            stale && countdown -> composer.composeRenewalNotice(tenant, job, period, routine.recipient, local.toLocalDate(), stale = true)
             // A stale scan's figures are not this week's news: one notice per stale scan, then silence until a fresh one.
             stale -> composer.composePaused(tenant, job, routine.recipient)
             else -> composer.compose(tenant, job, routine.kind, period, routine.recipient, sample = false).let {
-                if (it == ComposeResult.NothingToSay && countdown) composer.composeRenewalNotice(tenant, job, period, routine.recipient, local.toLocalDate()) else it
+                // A fresh scan with no figure to quote: the notice says that, not that the scan is old.
+                if (it == ComposeResult.NothingToSay && countdown) composer.composeRenewalNotice(tenant, job, period, routine.recipient, local.toLocalDate(), stale = false) else it
             }
         }
         return when (result) {

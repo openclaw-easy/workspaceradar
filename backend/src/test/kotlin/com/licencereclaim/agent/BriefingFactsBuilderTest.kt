@@ -169,6 +169,24 @@ class BriefingFactsBuilderTest {
         assertThat(BriefingFactsBuilder.build(quietInputs().copy(sample = true)).quiet).isFalse()
     }
 
+    private fun priced(n: Int, monthly: Long? = 1000, currency: Currency = Currency.EUR) =
+        proposal(ProposalKind.RELEASE_LICENCE, monthly, createdAt = prev.minusSeconds(60L * n)).copy(currency = currency)
+
+    @Test
+    fun `the open proposals figure sums every open proposal, not only the five listed`() {
+        val f = BriefingFactsBuilder.build(quietInputs(proposals = (1..7).map { priced(it, 100L * it) }))
+        assertThat(f.proposals).hasSize(5)
+        assertThat(f.openProposalsMonthlyMinor).isEqualTo(2800L)
+        assertThat(f.stable().openProposalsMonthlyMinor).isNull()
+    }
+
+    @Test
+    fun `an unpriced or other-currency open proposal leaves the figure out`() {
+        assertThat(BriefingFactsBuilder.build(quietInputs(proposals = listOf(priced(1), priced(2, monthly = null)))).openProposalsMonthlyMinor).isNull()
+        assertThat(BriefingFactsBuilder.build(quietInputs(proposals = listOf(priced(1), priced(2, currency = Currency.USD)))).openProposalsMonthlyMinor).isNull()
+        assertThat(BriefingFactsBuilder.build(quietInputs()).openProposalsMonthlyMinor).isNull()
+    }
+
     @Test
     fun `old frozen facts still parse`() {
         val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()

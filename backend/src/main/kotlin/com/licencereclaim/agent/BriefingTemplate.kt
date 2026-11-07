@@ -254,8 +254,7 @@ object BriefingEmail {
         lines += "Nothing changed since ${(f.quietSince ?: f.scanOn).format(SavingsLabels.dayMonth)}." to null
         val open = maxOf(f.openProposalCount, f.proposals.size)
         if (open > 0) {
-            val worth = f.proposals.sumOf { it.monthlyMinor ?: 0L }.takeIf { f.proposals.size == open && it > 0 }
-                ?.let { " worth ${MoneyText.grouped(it)} ${f.currency} a month" } ?: ""
+            val worth = f.openProposalsMonthlyMinor?.let { " worth ${MoneyText.grouped(it)} ${f.currency} a month" } ?: ""
             lines += "$open ${if (open == 1) "proposal" else "proposals"}$worth ${if (open == 1) "is" else "are"} still waiting in the app." to links.home
         }
         return lines

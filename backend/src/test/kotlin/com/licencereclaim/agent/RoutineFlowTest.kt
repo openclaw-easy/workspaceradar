@@ -221,8 +221,9 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(email.html).doesNotContain("@fixture.example")
 
         tenants.setNamesInEmail(tenantId, true, admin(tenantId))
-        // Say the first went out before these proposals existed, so the second is not a quiet week.
-        jdbc.sql("update agent_message set sent_at = ? where tenant_id = ?").params(java.sql.Timestamp.from(Instant.now().minus(Duration.ofDays(30))), tenantId).update()
+        // Say the first briefing went out before these proposals existed, so the second is not a quiet week.
+        jdbc.sql("update agent_message set sent_at = ? where tenant_id = ? and period_key = '2026-W45'")
+            .params(java.sql.Timestamp.from(mondayAt0700InBerlin.minus(Duration.ofDays(30))), tenantId).update()
         scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))
         assertThat(sender.sendDue()).isEqualTo(1)
         assertThat(mail.sent.last().text).contains("@fixture.example")

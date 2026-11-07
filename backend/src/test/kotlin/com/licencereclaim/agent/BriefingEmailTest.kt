@@ -245,11 +245,11 @@ class BriefingEmailTest {
         assertThat(mail.text).contains("Model lead.").contains("Your annual plan renews on 1 March 2027.")
     }
 
-    private fun quiet(open: Int = 0) = BriefingFixtures.priced().copy(
+    private fun quiet(open: Int = 0, total: Long? = open * 1440L) = BriefingFixtures.priced().copy(
         quiet = true, quietSince = java.time.LocalDate.of(2026, 11, 2),
-        proposals = if (open > 0) listOf(BriefingFixtures.proposal(1440)) else emptyList(),
-        openProposalCount = open,
-    ).let { if (open > 0) it.copy(proposals = List(open) { _ -> BriefingFixtures.proposal(1440).copy(id = UUID.randomUUID()) }) else it }
+        proposals = List(minOf(open, BriefingFactsBuilder.MAX_PROPOSALS)) { BriefingFixtures.proposal(1440).copy(id = UUID.randomUUID()) },
+        openProposalCount = open, openProposalsMonthlyMinor = total.takeIf { open > 0 },
+    )
 
     @Test
     fun `a quiet briefing is short`() {
@@ -264,5 +264,21 @@ class BriefingEmailTest {
     @Test
     fun `a quiet briefing on a partial scan keeps the coverage note`() {
         assertThat(render(quiet().copy(unknownSeats = 4)).text).contains("I could not judge 4 seats on this scan")
+    }
+
+    @Test
+    fun `the quiet waiting sentence states the figure over every open proposal, or none`() {
+        assertThat(render(quiet(7, 7 * 1440L)).text).contains("7 proposals worth 100.80 EUR a month are still waiting in the app.")
+        assertThat(render(quiet(2, null)).text).contains("2 proposals are still waiting in the app.").doesNotContain("worth")
+        assertThat(render(quiet(1)).text).contains("1 proposal worth 14.40 EUR a month is still waiting in the app.")
+        assertThat(render(quiet(1, null)).text).contains("1 proposal is still waiting in the app.")
+    }
+
+    @Test
+    fun `a quiet briefing in html has the headline, the unchanged line and the waiting link`() {
+        val html = render(quiet(3)).html
+        assertThat(html).contains("<h2 style=\"font-size:18px\">A quiet week on example.test</h2>")
+            .contains("<p>Nothing changed since 2 November.</p>")
+            .contains("still waiting in the app. <a href=\"https://app.test/\">Review in the app</a></p>")
     }
 }

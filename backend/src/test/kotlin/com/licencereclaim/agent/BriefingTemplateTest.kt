@@ -242,4 +242,13 @@ class BriefingTemplateTest {
         assertThat(t.headline).isEqualTo("A quiet week on example.test")
         assertThat(t.leads).isEmpty()
     }
+
+    @Test
+    fun `a quiet week on a partial scan is still headed quiet, and the email keeps the coverage note`() {
+        val f = BriefingFixtures.priced().copy(quiet = true, quietSince = java.time.LocalDate.of(2026, 11, 2), unknownSeats = 4)
+        assertThat(BriefingTemplate.write(f).headline).isEqualTo("A quiet week on example.test")
+        val links = BriefingEmail.Links("https://app.test/", { "https://app.test/p/$it" }, "https://app.test/u", "https://app.test/s")
+        assertThat(BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), links, "Radar", "a@example.test").text)
+            .contains("I could not judge 4 seats on this scan")
+    }
 }

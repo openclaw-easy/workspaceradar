@@ -44,7 +44,10 @@ object BriefingDoneBuilder {
     }
 
     /** (seat, SKU) pairs Radar released in the window: the CHANGES part does not count them again. */
-    fun releasedSeatSkus(actions: List<ActionRecord>): Set<Pair<UUID, String>> =
-        actions.filter { it.kind == ProposalKind.RELEASE_LICENCE && it.undoOfActionId == null && it.outcome == ActionOutcome.DONE }
+    fun releasedSeatSkus(actions: List<ActionRecord>): Set<Pair<UUID, String>> {
+        // An undone release is the undo's to report, as in [build]: the seat is then in one part, not none.
+        val undoneIds = actions.filter { it.outcome == ActionOutcome.DONE && it.undoOfActionId != null }.mapNotNull { it.undoOfActionId }.toSet()
+        return actions.filter { it.id !in undoneIds && it.kind == ProposalKind.RELEASE_LICENCE && it.undoOfActionId == null && it.outcome == ActionOutcome.DONE }
             .mapNotNull { a -> a.subjectId?.let { s -> a.skuId?.let { k -> s to k } } }.toSet()
+    }
 }

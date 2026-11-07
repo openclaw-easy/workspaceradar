@@ -44,6 +44,12 @@ class BriefingTemplateTest {
     }
 
     @Test
+    fun `a briefing with only what Radar did is headed by it, not by nothing needing attention`() {
+        val f = BriefingFixtures.empty().copy(done = BriefingDone(BriefingAmount(1, 1440, 0, false), 0, 0, null, LocalDate.of(2026, 11, 2)))
+        assertThat(BriefingTemplate.write(f).headline).isEqualTo("What I did on example.test")
+    }
+
+    @Test
     fun `DONE is never a model part`() {
         assertThat(BriefingPart.DONE).isNotIn(BriefingTemplate.MODEL_PARTS)
     }

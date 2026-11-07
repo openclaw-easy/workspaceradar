@@ -157,13 +157,20 @@ class RoutineFlowTest : AgentTestBase() {
         switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
         scan(tenantId)
         val release = proposalsRepo.open(tenantId, Instant.now(), FixtureDomain.TODAY).first { it.kind == ProposalKind.RELEASE_LICENCE }
-        val now = Instant.now()
-        val id = actionsRepo.claim(tenantId, release, "Google-Apps", admin(tenantId), now, now)!!
-        actionsRepo.finish(tenantId, id, null, null, ActionOutcome.DONE, null, now)
+        // A previous briefing went out a week ago; the release started before it was sent and finished after.
+        val sentAt = Instant.now().minus(Duration.ofDays(7))
+        messages.enqueue(
+            tenantId = tenantId, routineKind = RoutineKind.WEEKLY_BRIEFING, periodKey = "2026-W44", scanJobId = null, recipient = admin(tenantId),
+            messageId = "<prev@routine-done.test>", subject = "Your weekly briefing", facts = BriefingFixtures.priced(), text = "t", html = "h",
+            writtenBy = com.licencereclaim.insight.WrittenBy.TEMPLATE, proposalIds = emptyList(), sample = false,
+        )?.let { messages.markSent(it, null) }
+        jdbc.sql("update agent_message set sent_at = ? where tenant_id = ? and period_key = '2026-W44'")
+            .params(java.sql.Timestamp.from(sentAt), tenantId).update()
+        val id = actionsRepo.claim(tenantId, release, "Google-Apps", admin(tenantId), sentAt, sentAt.minusSeconds(60))!!
+        actionsRepo.finish(tenantId, id, null, null, ActionOutcome.DONE, null, Instant.now().minusSeconds(60))
 
         scheduler.runDue(mondayAt0700InBerlin)
         assertThat(sender.sendDue()).isEqualTo(1)
-        assertThat(mail.sent.single().text).contains("I released 1 licence you approved")
         assertThat(mail.sent.single().text).containsPattern("Since \\d+ \\w+, I released 1 licence you approved")
     }
 

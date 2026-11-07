@@ -5,6 +5,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsSummary
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -133,7 +134,7 @@ data class BriefingInputs(
     val planType: PlanType,
     val renewalDate: LocalDate?,
     val summary: SavingsSummary,
-    val scanStartedAt: java.time.Instant,
+    val scanStartedAt: Instant,
     val thresholdDays: Int,
     val zone: ZoneId,
     val openFindings: List<Finding>,
@@ -153,8 +154,8 @@ data class BriefingInputs(
     /** Finished actions since [actionsWindowStart], for the DONE part and so the CHANGES part does not count Radar's releases twice. */
     val actionsSince: List<ActionRecord> = emptyList(),
     /** Null: no DONE part (Home, the sample, every routine but the weekly briefing). */
-    val actionsWindowStart: java.time.Instant? = null,
-    val now: java.time.Instant = java.time.Instant.EPOCH,
+    val actionsWindowStart: Instant? = null,
+    val now: Instant = Instant.EPOCH,
     /** Monthly figure of each action's proposal, in the tenant's currency only. */
     val proposalFigures: Map<UUID, Long> = emptyMap(),
 )

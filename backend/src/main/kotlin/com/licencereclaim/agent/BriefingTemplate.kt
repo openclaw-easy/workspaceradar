@@ -26,6 +26,7 @@ object BriefingTemplate {
             f.proposals.isNotEmpty() -> "${openProposals(f)} ${if (openProposals(f) == 1) "thing" else "things"} to decide"
             !f.changes.empty -> "What changed on ${f.primaryDomain}"
             !f.watch.empty -> "Worth keeping an eye on"
+            !f.done.empty -> "What I did on ${f.primaryDomain}"
             else -> quiet
         }
         return BriefingText(headline, parts.associateWith { lead(it, f) })

@@ -72,10 +72,17 @@ class BriefingDoneTest {
     }
 
     @Test
+    fun `a release that was undone is in neither released set, so the seat is in one part`() {
+        val a = release(Instant.parse("2026-11-03T10:00:00Z"))
+        val undo = action(ProposalKind.REASSIGN_LICENCE, ActionOutcome.DONE, Instant.parse("2026-11-04T10:00:00Z"), undoOf = a.id)
+        assertThat(BriefingDoneBuilder.releasedSeatSkus(listOf(a, undo))).isEmpty()
+    }
+
+    @Test
     fun `released seat and SKU pairs leave out undos and failures`() {
         val a = release(Instant.parse("2026-11-03T10:00:00Z"))
         val failed = release(Instant.parse("2026-11-03T10:00:00Z"), ActionOutcome.FAILED)
-        val undo = action(ProposalKind.REASSIGN_LICENCE, ActionOutcome.DONE, Instant.parse("2026-11-04T10:00:00Z"), undoOf = a.id)
-        assertThat(BriefingDoneBuilder.releasedSeatSkus(listOf(a, failed, undo))).containsExactly(a.subjectId!! to "1010020027")
+        val undoOfOther = action(ProposalKind.REASSIGN_LICENCE, ActionOutcome.DONE, Instant.parse("2026-11-04T10:00:00Z"), undoOf = UUID.randomUUID())
+        assertThat(BriefingDoneBuilder.releasedSeatSkus(listOf(a, failed, undoOfOther))).containsExactly(a.subjectId!! to "1010020027")
     }
 }

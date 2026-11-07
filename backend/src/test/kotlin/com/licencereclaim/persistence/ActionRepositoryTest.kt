@@ -79,6 +79,23 @@ class ActionRepositoryTest(
     }
 
     @Test
+    fun `finishedBetween windows on the finish, however early the action started, and has no limit`() {
+        val t = tenants.create("C-act-fb", "actfb.test").id
+        val from = now
+        fun run(startedAt: Instant, finishedAt: Instant): UUID {
+            val p = proposals.find(t, approved(t, seat(t)))!!
+            val id = actions.claim(t, p, "Google-Apps", "admin@t.test", p.decidedAt, startedAt)!!
+            actions.finish(t, id, null, null, ActionOutcome.DONE, null, finishedAt)
+            return id
+        }
+        val across = run(from.minusSeconds(60), from.plusSeconds(60))
+        run(from.minusSeconds(300), from.minusSeconds(120))
+        val running = proposals.find(t, approved(t, seat(t)))!!.also { actions.claim(t, it, null, null, null, from.plusSeconds(10)) }
+        assertThat(running).isNotNull()
+        assertThat(actions.finishedBetween(t, from, from.plus(Duration.ofDays(7))).map { it.id }).containsExactly(across)
+    }
+
+    @Test
     fun `another tenant's action is not found, and a stale claim is reaped as unknown`() {
         val a = tenants.create("C-act-a", "acta.test").id
         val b = tenants.create("C-act-b", "actb.test").id

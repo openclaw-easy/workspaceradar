@@ -70,6 +70,11 @@ class ActionRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? and outcome <> 'RUNNING' and started_at >= ? order by started_at desc, id limit ?")
             .params(tenantId, Timestamp.from(since), limit).query { rs, _ -> map(rs) }.list()
 
+    /** Actions that finished from [from] to [to], oldest first, however early they started. No limit: the executor runs at most 50 a day. */
+    fun finishedBetween(tenantId: UUID, from: Instant, to: Instant): List<ActionRecord> =
+        jdbc.sql("$SELECT where tenant_id = ? and outcome <> 'RUNNING' and finished_at >= ? and finished_at <= ? order by finished_at, id")
+            .params(tenantId, Timestamp.from(from), Timestamp.from(to)).query { rs, _ -> map(rs) }.list()
+
     fun latestForProposal(tenantId: UUID, proposalId: UUID): ActionRecord? =
         jdbc.sql("$SELECT where tenant_id = ? and proposal_id = ? order by started_at desc, id limit 1")
             .params(tenantId, proposalId).query { rs, _ -> map(rs) }.optional().orElse(null)

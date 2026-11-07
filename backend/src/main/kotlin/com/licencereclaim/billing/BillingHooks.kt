@@ -13,6 +13,12 @@ import java.util.UUID
 fun interface Entitlement {
     fun isPaid(tenant: Tenant): Boolean
 
+    /**
+     * Paid for by a live Stripe subscription of its own: not billing off, not complimentary. The one
+     * question behind switching the weekly briefing on at the first paid subscription.
+     */
+    fun paidBySubscription(tenant: Tenant): Boolean = false
+
     companion object {
         /** Billing absent: everyone is paid, today's behaviour. */
         val EVERYONE = Entitlement { true }

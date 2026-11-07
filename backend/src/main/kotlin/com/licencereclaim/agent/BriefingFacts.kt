@@ -87,6 +87,8 @@ data class BriefingFacts(
     val idleSuspended: Int = 0,
     /** A fixed notice quoting no scan ([withoutFigures]): its body is never rendered as a briefing, not even again. */
     val fixedNotice: Boolean = false,
+    /** The weekly came on with the first paid subscription and this is its first briefing: the email says so. */
+    val cameOnWithSubscription: Boolean = false,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -100,7 +102,7 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
@@ -144,6 +146,7 @@ data class BriefingInputs(
     /** Seats the admin said to leave alone, directly or by org unit ([ProposalContexts.ignoredSeats]). */
     val ignoredSeats: Set<UUID> = emptySet(),
     val ignoredKinds: Set<FindingKind> = emptySet(),
+    val cameOnWithSubscription: Boolean = false,
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -227,6 +230,7 @@ object BriefingFactsBuilder {
             unknownSeats = i.summary.unknownSeatCount,
             degradedSeats = i.degradedSeats,
             idleSuspended = i.summary.licensedSuspendedSeatCount,
+            cameOnWithSubscription = i.cameOnWithSubscription,
         )
     }
 

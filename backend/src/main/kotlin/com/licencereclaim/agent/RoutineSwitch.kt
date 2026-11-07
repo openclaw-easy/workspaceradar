@@ -24,6 +24,9 @@ data class RoutineStatus(
     val nextRunAt: Instant?,
     /** On, with a period due now: the next sweep sends it, within [AgentProperties.sweepIntervalMs]. */
     val firstSendSoon: Boolean,
+    val enabledVia: RoutineVia = RoutineVia.APP,
+    /** When the stored row was last switched on; null with no row. */
+    val enabledAt: Instant? = null,
 )
 
 sealed interface SwitchResult {
@@ -68,6 +71,18 @@ class RoutineSwitch(
         return SwitchResult.Done(status(tenant, kind, routines.find(tenant.id, kind), routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING), jobs.latestFinished(tenant.id), now))
     }
 
+    /** Spec 2026-11-07 §1.1: on once, at the first paid subscription; never over an existing row (an explicit off wins). */
+    fun enableOnUpgrade(tenant: Tenant, sessionEmail: String?): Boolean {
+        val recipient = sessionEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+        val now = clock.instant()
+        if (unavailableReason(tenant, RoutineKind.WEEKLY_BRIEFING, now) != null) return false
+        if (!routines.enableIfAbsent(tenant.id, RoutineKind.WEEKLY_BRIEFING, recipient, recipient, now, RoutineVia.UPGRADE)) return false
+        val stored = routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)
+        RoutineClock.periodToSkipOnEnable(RoutineKind.WEEKLY_BRIEFING, LocalDateTime.ofInstant(now, tenant.timeZone), stored?.lastPeriod, tenant.renewalDate)
+            ?.let { routines.skipPeriod(tenant.id, RoutineKind.WEEKLY_BRIEFING, it) }
+        return true
+    }
+
     private fun status(tenant: Tenant, kind: RoutineKind, routine: Routine?, weekly: Routine?, latest: ScanJob?, now: Instant): RoutineStatus {
         val reason = unavailableReason(tenant, kind, now)
         val on = routine?.enabled == true
@@ -86,7 +101,7 @@ class RoutineSwitch(
             due -> null // waiting for a scan it may speak from
             else -> RoutineClock.nextPeriodAfter(kind, local, lastPeriod, tenant.renewalDate)?.atZone(tenant.timeZone)?.toInstant()
         }
-        return RoutineStatus(kind, on, routine?.recipient, routine?.lastRunAt, reason == null, reason, next, soon)
+        return RoutineStatus(kind, on, routine?.recipient, routine?.lastRunAt, reason == null, reason, next, soon, routine?.via ?: RoutineVia.APP, routine?.enabledAt)
     }
 
     private fun unavailableReason(tenant: Tenant, kind: RoutineKind, now: Instant): String? = when {

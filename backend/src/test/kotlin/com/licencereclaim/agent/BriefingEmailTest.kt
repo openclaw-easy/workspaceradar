@@ -21,6 +21,14 @@ class BriefingEmailTest {
     }
 
     @Test
+    fun `the first briefing after upgrade says why it came`() {
+        val f = BriefingFixtures.priced()
+        assertThat(render(f.copy(cameOnWithSubscription = true)).text)
+            .contains("You're getting this because the weekly briefing came on with your subscription for example.test.")
+        assertThat(render(f).text).contains("You're getting this because the weekly briefing is on for example.test.")
+    }
+
+    @Test
     fun `the email says which scan it comes from, right after the headline, outside the model's words`() {
         val f = BriefingFixtures.priced()
         val mail = render(f)

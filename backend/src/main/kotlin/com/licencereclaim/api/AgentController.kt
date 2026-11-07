@@ -10,6 +10,7 @@ import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.agent.BriefingAmount
 import com.licencereclaim.agent.BriefingComposer
 import com.licencereclaim.agent.BriefingFacts
+import com.licencereclaim.agent.WeeklyOnUpgrade
 import com.licencereclaim.agent.BriefingFactsBuilder
 import com.licencereclaim.agent.BriefingPart
 import com.licencereclaim.agent.BriefingService
@@ -123,6 +124,7 @@ class AgentController(
     private val composer: BriefingComposer,
     private val briefings: BriefingService,
     private val routineSwitch: RoutineSwitch,
+    private val weeklyOnUpgrade: WeeklyOnUpgrade,
     private val decisions: ProposalDecisionService,
     private val actions: ActionRepository,
     private val executor: ActionExecutor,
@@ -136,6 +138,8 @@ class AgentController(
     @GetMapping("/home")
     fun home(@RequestParam(required = false) jobId: UUID?, http: HttpServletRequest): ResponseEntity<HomeDto> {
         val tenant = tenant(http) ?: return unauthorized()
+        // A lost return from checkout: the weekly comes on here instead, once, and never over an explicit off.
+        weeklyOnUpgrade.maybeEnable(tenant, http.adminEmail())
         val job = if (jobId != null) {
             jobs.find(tenant.id, jobId)?.takeIf { it.finished } ?: return ResponseEntity.notFound().build()
         } else jobs.latestFinished(tenant.id)
@@ -422,7 +426,7 @@ class AgentController(
     }
 
     private fun routineDto(s: RoutineStatus) =
-        RoutineDto(s.kind, s.enabled, s.recipient, s.lastRunAt, s.available, s.unavailableReason, s.nextRunAt, s.firstSendSoon)
+        RoutineDto(s.kind, s.enabled, s.recipient, s.lastRunAt, s.available, s.unavailableReason, s.nextRunAt, s.firstSendSoon, s.enabledVia.name, s.enabledAt)
 
     // ---- activity ----
 

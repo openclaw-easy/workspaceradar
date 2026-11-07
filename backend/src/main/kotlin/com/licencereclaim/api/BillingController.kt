@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.agent.WeeklyOnUpgrade
 import com.licencereclaim.api.dto.BillingDto
 import com.licencereclaim.api.dto.BillingReasonDto
 import com.licencereclaim.api.dto.CheckoutRequestDto
@@ -20,7 +21,11 @@ import org.springframework.web.bind.annotation.RestController
 /** `/api/v1/billing` (spec §4.4). Tenant from the session, as everywhere in this package. */
 @RestController
 @RequestMapping("/api/v1/billing")
-class BillingController(private val billing: BillingService, private val tenants: TenantRepository) {
+class BillingController(
+    private val billing: BillingService,
+    private val tenants: TenantRepository,
+    private val weeklyOnUpgrade: WeeklyOnUpgrade,
+) {
 
     @GetMapping
     fun status(http: HttpServletRequest): ResponseEntity<BillingDto> {
@@ -57,6 +62,7 @@ class BillingController(private val billing: BillingService, private val tenants
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         if (!billing.syncCheckout(tenant, sessionId)) return ResponseEntity.notFound().build()
+        weeklyOnUpgrade.maybeEnable(tenant, http.adminEmail())
         return ResponseEntity.ok(billing.status(tenant).toDto())
     }
 }

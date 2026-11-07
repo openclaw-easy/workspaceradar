@@ -169,6 +169,11 @@ class BillingService(
 
     override fun isPaid(tenant: Tenant): Boolean = isPaid(tenant, Instant.now())
 
+    override fun paidBySubscription(tenant: Tenant): Boolean {
+        val status = status(tenant)
+        return status.active && status.paid && !status.complimentary && status.account?.status in EntitlementRules.PAID_STATUSES
+    }
+
     fun isPaid(tenant: Tenant, now: Instant): Boolean {
         val active = active(tenant, now)
         return paid(tenant, active, if (active) accounts.find(tenant.googleCustomerId) else null, now)

@@ -169,6 +169,9 @@ data class RoutineDto(
     val nextRunAt: Instant?,
     /** On with a period due now: the first email goes within the next sweep (15 minutes). */
     val firstSendSoon: Boolean,
+    /** `APP` (switched on in Settings) or `UPGRADE` (came on with the first paid subscription). */
+    val enabledVia: String,
+    val enabledAt: Instant?,
 )
 
 /** An email the agent queued. [renderedText] only from `GET /activity/{id}`. */

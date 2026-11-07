@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.insight.WrittenBy
 import com.licencereclaim.mail.OutgoingEmail
 import com.licencereclaim.persistence.AgentMessageRepository
+import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.QueuedMessage
@@ -40,6 +41,7 @@ sealed interface ComposeResult {
 class BriefingComposer(
     private val props: AgentProperties,
     private val messages: AgentMessageRepository,
+    private val routines: AgentRoutineRepository,
     private val findings: FindingRepository,
     private val proposals: ProposalRepository,
     private val results: ScanResultRepository,
@@ -59,7 +61,14 @@ class BriefingComposer(
     /** Queues the briefing email for [job] under [periodKey]. */
     fun compose(tenant: Tenant, job: ScanJob, routine: RoutineKind, periodKey: String, recipient: String, sample: Boolean): ComposeResult {
         val to = recipient.trim().lowercase()
-        val inputs = inputsFor(tenant, job, sample) ?: return ComposeResult.NothingToSay
+        val base = inputsFor(tenant, job, sample) ?: return ComposeResult.NothingToSay
+        // The first weekly after the upgrade says why it came; asked before this message is queued.
+        val inputs = if (routine == RoutineKind.WEEKLY_BRIEFING && !sample) {
+            base.copy(
+                cameOnWithSubscription = routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)?.via == RoutineVia.UPGRADE &&
+                    messages.lastBriefingSentAt(tenant.id) == null,
+            )
+        } else base
         val facts = BriefingFactsBuilder.build(inputs)
         val stored = briefings.textFor(tenant, job, facts)
         val labels = labels(tenant, inputs, facts, sample)

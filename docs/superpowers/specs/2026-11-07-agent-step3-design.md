@@ -93,7 +93,7 @@ CHANGES are unaffected.
 Only when the tenant's **names in email** is on (agent spec §3.7, unchanged) and actions are on:
 
 - each approvable proposal line (`RELEASE_LICENCE` today; `SUSPEND_USER` stays off with ruling 91)
-  links to its own **confirm page**, `/a/{token}`, instead of `/p/{id}`;
+  links to its own **confirm page**, `/agent/a?t={token}`, instead of `/p/{id}`;
 - under the list, one batch line when two or more approvable proposals are open: "Approve all
   {N} releases ({X} a month)", linking to a batch confirm page. The batch covers **every** open
   release proposal at the moment the email is queued, frozen on the message
@@ -114,8 +114,9 @@ is not in the token; it is the message row's, read on use.
 
 ### 2.3 The page
 
-A signed-out SPA route `/a/:token`, backed by two sessionless endpoints under `/api/agent/link`
-(the same CSRF exemption and rate limit as one-click unsubscribe):
+A signed-out page at `/agent/a?t={token}`, rendered by the server like the unsubscribe page
+(`AgentUnsubscribeController`: no session, no SPA, light and dark by the system setting); its
+button is a same-origin form POST, which `SameOriginWriteFilter` already allows:
 
 - `GET ?t=` **only reads.** It returns the proposal(s): seat address, SKU, figure and when it is
   realisable under the declared plan, days inactive with the last activity date, the proposal's
@@ -131,7 +132,8 @@ A signed-out SPA route `/a/:token`, backed by two sessionless endpoints under `/
   tenant has names in email off now, or a proposal not in that message. Each refusal links to the
   app.
 - After APPROVE the page says "Approved. I'm releasing it now; you can undo it in the app for 14
-  days." and polls `GET` for the outcome for up to a minute, as the in-app card does.
+  days." and reloads the `GET` page after a few seconds (`<meta http-equiv="refresh">`, no
+  script), which then shows the action's outcome.
 - The batch page lists every seat with its figure and the total, and runs once over that list.
   It changes no setting (ruling 75), and reports per seat what was approved and what was refused
   and why.

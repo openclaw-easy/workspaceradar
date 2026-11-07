@@ -171,6 +171,7 @@ class BillingService(
 
     override fun paidBySubscription(tenant: Tenant): Boolean {
         val status = status(tenant)
+        // active && paid also holds for a canceled subscription still inside its period; only a PAID_STATUSES one is a new upgrade.
         return status.active && status.paid && !status.complimentary && status.account?.status in EntitlementRules.PAID_STATUSES
     }
 

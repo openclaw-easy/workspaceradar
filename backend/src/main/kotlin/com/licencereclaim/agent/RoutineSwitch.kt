@@ -71,6 +71,9 @@ class RoutineSwitch(
         return SwitchResult.Done(status(tenant, kind, routines.find(tenant.id, kind), routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING), jobs.latestFinished(tenant.id), now))
     }
 
+    /** Any stored weekly row, on or off: an admin's choice or an earlier upgrade. */
+    fun hasWeeklyRow(tenant: Tenant): Boolean = routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING) != null
+
     /** Spec 2026-11-07 §1.1: on once, at the first paid subscription; never over an existing row (an explicit off wins). */
     fun enableOnUpgrade(tenant: Tenant, sessionEmail: String?): Boolean {
         val recipient = sessionEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false

@@ -57,7 +57,10 @@ class WeeklyOnUpgradeBillingTest : BillingTestBase() {
         mockMvc.get("/api/v1/agent/home") {
             signedIn(tenantId)
             sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "admin@home.test")
-        }.andExpect { status { isOk() } }
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.routines[?(@.kind=='WEEKLY_BRIEFING')].enabledVia") { value("UPGRADE") }
+        }
 
         val row = routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!
         assertThat(row.enabled).isTrue()

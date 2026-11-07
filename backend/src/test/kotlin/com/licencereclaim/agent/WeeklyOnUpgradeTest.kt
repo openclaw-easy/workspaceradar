@@ -3,6 +3,7 @@ package com.licencereclaim.agent
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.ScanJobRepository
+import com.licencereclaim.persistence.Tenant
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -15,8 +16,8 @@ class WeeklyOnUpgradeTest : AgentTestBase() {
     @Autowired lateinit var scanJobs: ScanJobRepository
 
     private val subscribed = object : Entitlement {
-        override fun isPaid(tenant: com.licencereclaim.persistence.Tenant) = true
-        override fun paidBySubscription(tenant: com.licencereclaim.persistence.Tenant) = true
+        override fun isPaid(tenant: Tenant) = true
+        override fun paidBySubscription(tenant: Tenant) = true
     }
 
     private fun upgrade(entitlement: Entitlement) =
@@ -71,10 +72,60 @@ class WeeklyOnUpgradeTest : AgentTestBase() {
     fun `a failure is swallowed, not thrown`() {
         val (tenantId, _) = runFixtureScan("upgrade-throws")
         val broken = object : Entitlement {
-            override fun isPaid(tenant: com.licencereclaim.persistence.Tenant) = true
-            override fun paidBySubscription(tenant: com.licencereclaim.persistence.Tenant): Boolean = error("boom")
+            override fun isPaid(tenant: Tenant) = true
+            override fun paidBySubscription(tenant: Tenant): Boolean = error("boom")
         }
 
         assertThat(upgrade(broken).maybeEnable(tenants.find(tenantId)!!, "admin@x.test")).isFalse()
+    }
+
+    @Test
+    fun `an existing row ends the question before billing is consulted`() {
+        val (tenantId, _) = runFixtureScan("upgrade-cheap")
+        routines.set(tenantId, RoutineKind.WEEKLY_BRIEFING, false, "admin@x.test", "admin@x.test", Instant.now())
+        var asked = 0
+        val counting = object : Entitlement {
+            override fun isPaid(tenant: Tenant) = true
+            override fun paidBySubscription(tenant: Tenant): Boolean { asked++; return true }
+        }
+
+        assertThat(upgrade(counting).maybeEnable(tenants.find(tenantId)!!, "admin@x.test")).isFalse()
+
+        assertThat(asked).isZero()
+    }
+
+    @Autowired lateinit var composer: BriefingComposer
+    @Autowired lateinit var messages: com.licencereclaim.persistence.AgentMessageRepository
+
+    private fun composed(tenantId: java.util.UUID, jobId: java.util.UUID, kind: RoutineKind, period: String, sample: Boolean = false): String {
+        val tenant = tenants.find(tenantId)!!
+        val id = (composer.compose(tenant, scanJobs.find(tenantId, jobId)!!, kind, period, "admin@x.test", sample) as ComposeResult.Queued).id
+        val text = jdbc.sql("select rendered_text from agent_message where id = ?").param(id).query(String::class.java).single()
+        if (!sample) messages.markSent(id, "ses-$period")
+        return text
+    }
+
+    private fun line(domain: String) = "You're getting this because the weekly briefing came on with your subscription for $domain."
+
+    @Test
+    fun `the first weekly after an upgrade says why it came, the second does not`() {
+        val (tenantId, jobId) = runFixtureScan("upgrade-why")
+        val domain = tenants.find(tenantId)!!.primaryDomain
+        assertThat(upgrade(subscribed).maybeEnable(tenants.find(tenantId)!!, "admin@x.test")).isTrue()
+
+        assertThat(composed(tenantId, jobId, RoutineKind.WEEKLY_BRIEFING, "2026-W45")).contains(line(domain))
+        assertThat(composed(tenantId, jobId, RoutineKind.WEEKLY_BRIEFING, "2026-W46")).doesNotContain("came on with your subscription")
+    }
+
+    @Test
+    fun `an app-enabled weekly, the sample and a changes email never say it`() {
+        val (tenantId, jobId) = runFixtureScan("upgrade-never")
+        routines.set(tenantId, RoutineKind.WEEKLY_BRIEFING, true, "admin@x.test", "admin@x.test", Instant.now())
+        assertThat(composed(tenantId, jobId, RoutineKind.WEEKLY_BRIEFING, "2026-W45")).doesNotContain("came on with your subscription")
+
+        val (upTenant, upJob) = runFixtureScan("upgrade-never2")
+        assertThat(upgrade(subscribed).maybeEnable(tenants.find(upTenant)!!, "admin@x.test")).isTrue()
+        assertThat(composed(upTenant, upJob, RoutineKind.WEEKLY_BRIEFING, "sample", sample = true)).doesNotContain("came on with your subscription")
+        assertThat(composed(upTenant, upJob, RoutineKind.CHANGES, "job-$upJob")).doesNotContain("came on with your subscription")
     }
 }

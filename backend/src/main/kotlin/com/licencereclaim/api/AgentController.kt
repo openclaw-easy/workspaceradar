@@ -10,7 +10,6 @@ import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.agent.BriefingAmount
 import com.licencereclaim.agent.BriefingComposer
 import com.licencereclaim.agent.BriefingFacts
-import com.licencereclaim.agent.WeeklyOnUpgrade
 import com.licencereclaim.agent.BriefingFactsBuilder
 import com.licencereclaim.agent.BriefingPart
 import com.licencereclaim.agent.BriefingService
@@ -31,6 +30,7 @@ import com.licencereclaim.agent.RoutineScheduler
 import com.licencereclaim.agent.RoutineStatus
 import com.licencereclaim.agent.RoutineSwitch
 import com.licencereclaim.agent.SwitchResult
+import com.licencereclaim.agent.WeeklyOnUpgrade
 import com.licencereclaim.api.dto.ActionCallDto
 import com.licencereclaim.api.dto.ActionDto
 import com.licencereclaim.api.dto.ActionSummaryDto

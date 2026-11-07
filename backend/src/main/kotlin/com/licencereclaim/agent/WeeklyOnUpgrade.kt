@@ -12,6 +12,7 @@ class WeeklyOnUpgrade(private val props: AgentProperties, private val entitlemen
 
     /** Never throws: a failure here must not fail the checkout sync or Home. */
     fun maybeEnable(tenant: Tenant, sessionEmail: String?): Boolean = runCatching {
-        props.enabled && entitlement.paidBySubscription(tenant) && routines.enableOnUpgrade(tenant, sessionEmail)
+        // The cheap check first: Home asks on every visit, and any existing row (on or an explicit off) ends the question.
+        props.enabled && !routines.hasWeeklyRow(tenant) && entitlement.paidBySubscription(tenant) && routines.enableOnUpgrade(tenant, sessionEmail)
     }.onFailure { log.warn("tenant {}: weekly briefing not switched on at upgrade", tenant.id, it) }.getOrDefault(false)
 }

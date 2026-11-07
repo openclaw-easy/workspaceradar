@@ -35,6 +35,8 @@ class RoutineFlowTest : AgentTestBase() {
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var routines: AgentRoutineRepository
     @Autowired lateinit var messages: AgentMessageRepository
+    @Autowired lateinit var proposalsRepo: com.licencereclaim.persistence.ProposalRepository
+    @Autowired lateinit var actionsRepo: com.licencereclaim.persistence.ActionRepository
     @Autowired lateinit var scheduler: RoutineScheduler
     @Autowired lateinit var sender: AgentMessageSender
     @Autowired lateinit var changes: ChangesRoutine
@@ -147,6 +149,22 @@ class RoutineFlowTest : AgentTestBase() {
 
         assertThat(scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))).isEqualTo(1)
         assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING).map { it["period_key"] }).containsExactly("2026-W45", "2026-W46")
+    }
+
+    @Test
+    fun `the weekly briefing reports the release Radar made`() {
+        val tenantId = connected("done")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        scan(tenantId)
+        val release = proposalsRepo.open(tenantId, Instant.now(), FixtureDomain.TODAY).first { it.kind == ProposalKind.RELEASE_LICENCE }
+        val now = Instant.now()
+        val id = actionsRepo.claim(tenantId, release, "Google-Apps", admin(tenantId), now, now)!!
+        actionsRepo.finish(tenantId, id, null, null, ActionOutcome.DONE, null, now)
+
+        scheduler.runDue(mondayAt0700InBerlin)
+        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(mail.sent.single().text).contains("I released 1 licence you approved")
+        assertThat(mail.sent.single().text).containsPattern("Since \\d+ \\w+, I released 1 licence you approved")
     }
 
     @Test

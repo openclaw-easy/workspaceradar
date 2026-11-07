@@ -2,6 +2,7 @@ package com.licencereclaim.agent
 
 import com.licencereclaim.insight.WrittenBy
 import com.licencereclaim.mail.OutgoingEmail
+import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.AgentRoutineRepository
 import com.licencereclaim.persistence.FindingRepository
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -44,6 +46,7 @@ class BriefingComposer(
     private val routines: AgentRoutineRepository,
     private val findings: FindingRepository,
     private val proposals: ProposalRepository,
+    private val actions: ActionRepository,
     private val results: ScanResultRepository,
     private val seats: SeatRepository,
     private val savings: SavingsReader,
@@ -64,7 +67,15 @@ class BriefingComposer(
         val base = inputsFor(tenant, job, sample) ?: return ComposeResult.NothingToSay
         // The first weekly after the upgrade says why it came; asked before this message is queued.
         val inputs = if (routine == RoutineKind.WEEKLY_BRIEFING && !sample) {
+            val start = messages.lastBriefingSentAt(tenant.id) ?: base.now.minus(Duration.ofDays(7))
+            val done = actions.recent(tenant.id, start, 200)
             base.copy(
+                actionsWindowStart = start,
+                actionsSince = done,
+                // Only the figure of a proposal priced in the tenant's own currency: nothing is ever converted.
+                proposalFigures = done.map { it.proposalId }.distinct().mapNotNull { id ->
+                    proposals.find(tenant.id, id)?.takeIf { it.currency == tenant.currency }?.monthlyMinor?.let { id to it }
+                }.toMap(),
                 cameOnWithSubscription = routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)?.via == RoutineVia.UPGRADE &&
                     messages.lastBriefingSentAt(tenant.id) == null,
             )
@@ -155,6 +166,7 @@ class BriefingComposer(
             // Only when the latest change ends at this very scan: otherwise it is not "what just changed".
             latestChange = history.history(tenant.id).latestChange?.takeIf { it.to.jobId == job.id },
             today = today,
+            now = now,
             sample = sample,
             degradedSeats = reading.judgedOnIncompleteEvidence,
             ignoredSeats = contexts.ignoredSeats(tenant.id),

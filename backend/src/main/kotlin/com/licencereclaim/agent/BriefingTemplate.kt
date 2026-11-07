@@ -38,6 +38,17 @@ object BriefingTemplate {
             val unpriced = if (f.idle.unpricedCount > 0) " ${f.idle.unpricedCount} of them ${if (f.idle.unpricedCount == 1) "holds" else "hold"} a licence we could not price." else ""
             "$base$unpriced ${qualifier(f)}"
         }
+        BriefingPart.DONE -> {
+            val d = f.done
+            val since = "Since " + (d.since?.format(SavingsLabels.dayMonth) ?: "the last briefing") + ","
+            val released = d.released.count.takeIf { it > 0 }?.let { n ->
+                "I released ${licences(n)} you approved" + (d.released.monthlyMinor?.let { " (${money(it, f)} a month)" } ?: "") + "."
+            }
+            val undo = d.undoUntil?.let { "You can undo ${if (d.released.count == 1) "it" else "each"} in the app until ${it.format(SavingsLabels.dayMonth)}." }
+            val undone = d.undone.takeIf { it > 0 }?.let { "I undid ${if (it == 1) "1 change" else "$it changes"} you asked me to." }
+            val failed = d.notThrough.takeIf { it > 0 }?.let { "${if (it == 1) "1 approved change" else "$it approved changes"} did not go through; Activity says why." }
+            "$since " + listOfNotNull(released, undo, undone, failed).joinToString(" ")
+        }
         BriefingPart.CHANGES -> {
             val c = f.changes
             val bits = listOfNotNull(

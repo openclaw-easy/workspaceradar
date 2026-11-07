@@ -14,6 +14,8 @@ object SavingsLabels {
 
     val longDate: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)
 
+    val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale.UK)
+
     fun showsThisMonth(planType: PlanType) = planType != PlanType.ANNUAL_COMMITMENT
 
     fun showsAtRenewal(planType: PlanType) = planType != PlanType.FLEXIBLE

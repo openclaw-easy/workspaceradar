@@ -35,6 +35,20 @@ class BriefingTemplateTest {
     }
 
     @Test
+    fun `the done lead says what was released, until when to undo, and what did not go through`() {
+        val f = BriefingFixtures.priced().copy(done = BriefingDone(BriefingAmount(2, 2880, 0, false), 0, 1, LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 2)))
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, f)).isEqualTo(
+            "Since 2 November, I released 2 licences you approved (28.80 EUR a month). You can undo each in the app until 17 November. " +
+                "1 approved change did not go through; Activity says why.",
+        )
+    }
+
+    @Test
+    fun `DONE is never a model part`() {
+        assertThat(BriefingPart.DONE).isNotIn(BriefingTemplate.MODEL_PARTS)
+    }
+
+    @Test
     fun `the template's own words always pass the validator`() {
         for ((name, facts) in cases()) {
             assertThat(BriefingValidator.validate(facts, BriefingTemplate.write(facts.stable()))).describedAs(name).isNull()

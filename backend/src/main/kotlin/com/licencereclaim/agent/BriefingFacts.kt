@@ -9,7 +9,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class BriefingPart { NUMBER, CHANGES, PROPOSE, WATCH }
+enum class BriefingPart { NUMBER, DONE, CHANGES, PROPOSE, WATCH }
 
 /** A counted, priced group: how many, what a month, how many unpriced, whether a list price fed it. */
 data class BriefingAmount(val count: Int, val monthlyMinor: Long?, val unpricedCount: Int, val estimated: Boolean) {
@@ -89,6 +89,8 @@ data class BriefingFacts(
     val fixedNotice: Boolean = false,
     /** The weekly came on with the first paid subscription and this is its first briefing: the email says so. */
     val cameOnWithSubscription: Boolean = false,
+    /** What Radar did since the last weekly briefing; none on Home and in old frozen facts. */
+    val done: BriefingDone = BriefingDone.NONE,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -102,10 +104,11 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
+        if (!done.empty) add(BriefingPart.DONE)
         if (!changes.empty) add(BriefingPart.CHANGES)
         if (proposals.isNotEmpty()) add(BriefingPart.PROPOSE)
         if (!watch.empty) add(BriefingPart.WATCH)
@@ -147,6 +150,13 @@ data class BriefingInputs(
     val ignoredSeats: Set<UUID> = emptySet(),
     val ignoredKinds: Set<FindingKind> = emptySet(),
     val cameOnWithSubscription: Boolean = false,
+    /** Finished actions since [actionsWindowStart], for the DONE part and so the CHANGES part does not count Radar's releases twice. */
+    val actionsSince: List<ActionRecord> = emptyList(),
+    /** Null: no DONE part (Home, the sample, every routine but the weekly briefing). */
+    val actionsWindowStart: java.time.Instant? = null,
+    val now: java.time.Instant = java.time.Instant.EPOCH,
+    /** Monthly figure of each action's proposal, in the tenant's currency only. */
+    val proposalFigures: Map<UUID, Long> = emptyMap(),
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -164,6 +174,9 @@ object BriefingFactsBuilder {
         val created = i.createdThisScan.filterNot(::ignored)
         val listPrice = i.summary.byProvenance[PriceProvenance.LIST_PRICE_ESTIMATE]
         val change = i.latestChange
+        // A licence Radar released is in the DONE part; the scans' release list would count it again.
+        val byRadar = BriefingDoneBuilder.releasedSeatSkus(i.actionsSince)
+        val otherReleases = change?.released?.filter { (it.seatId to it.skuId) !in byRadar }.orEmpty()
         // A changed threshold makes the two scans' verdicts incomparable: no dormancy transitions. Releases still stand.
         val transitions = change?.takeIf { !it.thresholdChanged && FindingKind.DORMANT_SEAT !in i.ignoredKinds }
         val dormantSeats = transitions?.becameDormant?.toSet().orEmpty() - i.ignoredSeats
@@ -205,10 +218,10 @@ object BriefingFactsBuilder {
                 ),
                 returnedToActivity = transitions?.returnedToActivity?.count { it !in i.ignoredSeats } ?: 0,
                 released = BriefingAmount(
-                    change?.released?.size ?: 0,
-                    change?.released?.mapNotNull { it.monthlyMinor }?.takeIf { it.isNotEmpty() }?.sum(),
-                    change?.released?.filter { it.monthlyMinor == null }?.map { it.seatId }?.toSet()?.size ?: 0,
-                    change?.released?.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE } ?: false,
+                    otherReleases.size,
+                    otherReleases.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
+                    otherReleases.filter { it.monthlyMinor == null }.map { it.seatId }.toSet().size,
+                    otherReleases.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 ),
                 newUsers = created.count { it.kind == FindingKind.NEW_USER },
                 usersGone = created.count { it.kind == FindingKind.USER_GONE },
@@ -231,6 +244,7 @@ object BriefingFactsBuilder {
             degradedSeats = i.degradedSeats,
             idleSuspended = i.summary.licensedSuspendedSeatCount,
             cameOnWithSubscription = i.cameOnWithSubscription,
+            done = i.actionsWindowStart?.let { BriefingDoneBuilder.build(i.actionsSince, it, i.zone, i.now) { a -> i.proposalFigures[a.proposalId] } } ?: BriefingDone.NONE,
         )
     }
 

@@ -98,6 +98,46 @@ class BriefingFactsBuilderTest {
     }
 
     @Test
+    fun `a seat Radar released is not also counted as released outside Radar`() {
+        val s1 = UUID.randomUUID()
+        val s2 = UUID.randomUUID()
+        val base = change()
+        val two = base.copy(released = listOf(
+            ReleasedLicence(s1, "std", 1500, PriceProvenance.ADMIN_DECLARED, fromJob, toJob, Instant.parse("2026-10-21T06:00:00Z")),
+            ReleasedLicence(s2, "std", 1500, PriceProvenance.ADMIN_DECLARED, fromJob, toJob, Instant.parse("2026-10-21T06:00:00Z")),
+        ))
+        val done = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE, s1, "std", "Google-Apps", null, null,
+            ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, t0)
+        val facts = BriefingFactsBuilder.build(inputs(change = two).copy(actionsSince = listOf(done)))
+        assertThat(facts.changes.released).isEqualTo(BriefingAmount(1, 1500, 0, false))
+    }
+
+    @Test
+    fun `the done part appears after the number when actions finished in the window`() {
+        val done = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE, seatA, "std", "Google-Apps", null, null,
+            ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, Instant.parse("2026-10-25T06:00:00Z"))
+        val i = inputs().copy(
+            actionsSince = listOf(done), actionsWindowStart = Instant.parse("2026-10-21T06:00:00Z"),
+            now = Instant.parse("2026-10-28T06:00:00Z"), proposalFigures = mapOf(done.proposalId to 1380L),
+        )
+        val facts = BriefingFactsBuilder.build(i)
+        assertThat(facts.done.released).isEqualTo(BriefingAmount(1, 1380, 0, false))
+        assertThat(facts.parts()).containsExactly(BriefingPart.NUMBER, BriefingPart.DONE)
+        assertThat(facts.stable().done).isEqualTo(BriefingDone.NONE)
+    }
+
+    @Test
+    fun `old frozen facts still parse`() {
+        val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+        val tree = mapper.readTree(mapper.writeValueAsString(BriefingFixtures.everything())) as com.fasterxml.jackson.databind.node.ObjectNode
+        tree.remove("done")
+        tree.remove("cameOnWithSubscription")
+        val parsed = mapper.readValue(tree.toString(), BriefingFacts::class.java)
+        assertThat(parsed.done).isEqualTo(BriefingDone.NONE)
+    }
+
+    @Test
     fun `a full tenant has all four parts in order`() {
         val facts = full()
         assertThat(facts.parts()).containsExactly(BriefingPart.NUMBER, BriefingPart.CHANGES, BriefingPart.PROPOSE, BriefingPart.WATCH)

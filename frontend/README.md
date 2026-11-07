@@ -1,7 +1,12 @@
 # Frontend
 
-React + TypeScript + MUI v9 (Emotion), built with Vite. One typed theme in `src/theme.ts`; fonts
-are self-hosted. See the root `README.md` for the backend and the whole product.
+React + TypeScript + MUI v9 (Emotion), built with Vite. One typed theme in `src/theme.ts`, in a light
+and a dark scheme chosen by the system setting (`src/AppTheme.tsx`); fonts are self-hosted. See the
+root `README.md` for the backend and the whole product.
+
+Colours come from the theme, never a literal in a screen (`src/test/no-hard-coded-colours.test.ts`).
+A status colour used as text goes through `toneText`, which picks the shade readable in each scheme;
+`src/theme.test.tsx` holds both schemes to WCAG AA.
 
 ## Commands
 

@@ -17,6 +17,7 @@ import { fetchJson } from "../api/client";
 import type { HistoryDto, ReleasedSummaryDto } from "../api/types";
 import { bankedCopy } from "../lib/banked";
 import { PRODUCT_NAME } from "../lib/copy";
+import { toneText } from "../theme";
 
 export interface BankedSavingsCardProps {
   /** Opens the History screen, where each released licence is listed. */
@@ -84,7 +85,7 @@ export default function BankedSavingsCard({ onOpenHistory, onDeclarePlan }: Bank
           <SavingsOutlinedIcon />
         </Box>
         <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-          <Typography id="banked-heading" variant="overline" component="h2" sx={{ color: empty ? "text.secondary" : "success.main", lineHeight: 1.6 }}>
+          <Typography id="banked-heading" variant="overline" component="h2" sx={{ color: empty ? "text.secondary" : toneText("success"), lineHeight: 1.6 }}>
             Saved with {PRODUCT_NAME}
           </Typography>
           {empty || copy === null ? (

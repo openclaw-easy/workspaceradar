@@ -14,8 +14,17 @@
  *
  * Fonts are IBM Plex, self-hosted (styles/fonts.css). MUI's default is Roboto from Google Fonts,
  * which would reintroduce the third-party request removed on 2026-09-25 for GDPR reasons.
+ *
+ * Two schemes, light and dark, built from the same function so they cannot drift apart in
+ * anything but colour. Which one a visitor gets follows their system setting
+ * (`AppTheme.tsx`); there is no toggle. The dark scheme keeps the brand where it carries the
+ * brand (the gradient surfaces and the contained buttons stay indigo with white text) and
+ * lightens every colour that is read as text, since indigo and the status colours at their
+ * light-scheme shades fall below WCAG AA on a dark ground. `theme.test.ts` holds both
+ * schemes to AA, pair by pair. The server-rendered pages (backend `PublicPage.kt`) and the
+ * static landing in `index.html` carry the same colours by hand.
  */
-import { alpha, createTheme } from "@mui/material/styles";
+import { alpha, createTheme, type PaletteMode, type Theme } from "@mui/material/styles";
 
 declare module "@mui/material/styles" {
   interface TypographyVariants {
@@ -45,124 +54,251 @@ const SANS = '"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif'
 const SERIF = '"IBM Plex Serif", Georgia, serif';
 
 const indigo = "#4F46E5";
+const indigoDeep = "#4338CA";
 const violet = "#7C3AED";
 const slate = {
   50: "#F8FAFC",
   100: "#F1F5F9",
   200: "#E2E8F0",
   300: "#CBD5E1",
+  400: "#94A3B8",
   500: "#64748B",
   700: "#334155",
   900: "#0F172A",
 };
 
-export const theme = createTheme({
-  palette: {
-    mode: "light",
-    primary: { main: indigo, dark: "#4338CA", light: "#818CF8", contrastText: "#fff" },
-    secondary: { main: violet },
-    success: { main: "#059669" },
-    warning: { main: "#D97706" },
-    error: { main: "#DC2626" },
-    info: { main: "#2563EB" },
-    background: { default: slate[50], paper: "#FFFFFF" },
-    text: { primary: slate[900], secondary: slate[500] },
-    divider: slate[200],
-    brand: {
-      gradient: `linear-gradient(135deg, ${indigo} 0%, ${violet} 100%)`,
-      soft: alpha(indigo, 0.06),
+/** Every colour that differs between the two schemes, and nothing else. */
+interface SchemeColours {
+  primary: { main: string; dark: string; light: string; contrastText: string };
+  secondary: string;
+  /** `light` is given only in the dark scheme, where it is the shade read as text (`toneText`). */
+  success: { main: string; light?: string };
+  warning: { main: string; light?: string };
+  error: { main: string; light?: string };
+  info: { main: string; light?: string };
+  background: { default: string; paper: string };
+  text: { primary: string; secondary: string };
+  divider: string;
+  brandSoft: string;
+  /** The keyboard focus ring: 3:1 or better against both grounds (WCAG 2.2, 1.4.11). */
+  focus: string;
+  selection: string;
+  cardShadow: string;
+  appBar: string;
+  tableHead: { color: string; background: string };
+}
+
+const LIGHT: SchemeColours = {
+  primary: { main: indigo, dark: indigoDeep, light: "#818CF8", contrastText: "#fff" },
+  secondary: violet,
+  success: { main: "#059669" },
+  warning: { main: "#D97706" },
+  error: { main: "#DC2626" },
+  info: { main: "#2563EB" },
+  background: { default: slate[50], paper: "#FFFFFF" },
+  text: { primary: slate[900], secondary: slate[500] },
+  divider: slate[200],
+  brandSoft: alpha(indigo, 0.06),
+  focus: indigo,
+  selection: alpha(indigo, 0.18),
+  cardShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10)",
+  appBar: alpha("#FFFFFF", 0.85),
+  tableHead: { color: slate[700], background: slate[50] },
+};
+
+/**
+ * A deep slate ground, a step lighter for cards, and the Tailwind 300/400 shades for everything
+ * read as text. `primary.dark` stays the light scheme's deep indigo: it is the contained
+ * button's hover, and the text colour of the white buttons on the gradient surfaces.
+ */
+const DARK_GROUND = "#0B1120";
+const DARK_PAPER = "#131C2E";
+const DARK: SchemeColours = {
+  primary: { main: "#818CF8", dark: indigoDeep, light: "#A5B4FC", contrastText: DARK_GROUND },
+  secondary: "#A78BFA",
+  success: { main: "#34D399", light: "#6EE7B7" },
+  warning: { main: "#FBBF24", light: "#FCD34D" },
+  error: { main: "#F87171", light: "#FCA5A5" },
+  info: { main: "#60A5FA", light: "#93C5FD" },
+  background: { default: DARK_GROUND, paper: DARK_PAPER },
+  text: { primary: slate[100], secondary: slate[400] },
+  divider: "#273449",
+  brandSoft: alpha("#818CF8", 0.12),
+  focus: "#818CF8",
+  selection: alpha("#818CF8", 0.35),
+  cardShadow: "0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px -12px rgba(0, 0, 0, 0.50)",
+  appBar: alpha(DARK_GROUND, 0.85),
+  tableHead: { color: slate[300], background: "#0F1729" },
+};
+
+/** The status colours a screen may tint a label with. */
+export type Tone = "success" | "warning" | "error" | "info" | "primary";
+
+/**
+ * The shade of a status colour to set text in, for an `sx` value: the darker shade on the light
+ * scheme, the lighter one on the dark. A status colour's `main` is tuned for fills, borders and
+ * icons; as text it falls below 4.5:1 on its own tint in the light scheme (green and amber), and
+ * `dark` is unreadable on the dark scheme's ground. `theme.test.ts` checks both on every tone.
+ */
+export function toneText(tone: Tone): (theme: Theme) => string {
+  return (theme) => (theme.palette.mode === "dark" ? theme.palette[tone].light : theme.palette[tone].dark);
+}
+
+function buildTheme(mode: PaletteMode) {
+  const c = mode === "dark" ? DARK : LIGHT;
+  return createTheme({
+    palette: {
+      mode,
+      primary: c.primary,
+      secondary: { main: c.secondary },
+      success: c.success,
+      warning: c.warning,
+      error: c.error,
+      info: c.info,
+      background: c.background,
+      text: c.text,
+      divider: c.divider,
+      brand: {
+        // The same in both schemes: white text on it measures 6.3:1 at its indigo end and 5.7:1
+        // at the violet end, and the brand should look like itself in the dark too.
+        gradient: `linear-gradient(135deg, ${indigo} 0%, ${violet} 100%)`,
+        soft: c.brandSoft,
+      },
     },
-  },
-  shape: { borderRadius: 12 },
-  typography: {
-    fontFamily: SANS,
-    h1: { fontSize: "clamp(2.25rem, 5vw, 3.5rem)", fontWeight: 600, lineHeight: 1.1, letterSpacing: "-0.02em" },
-    h2: { fontSize: "1.5rem", fontWeight: 600, lineHeight: 1.25, letterSpacing: "-0.01em" },
-    h3: { fontSize: "1.125rem", fontWeight: 600, lineHeight: 1.35 },
-    h4: { fontSize: "1rem", fontWeight: 600 },
-    subtitle1: { fontSize: "1.125rem", lineHeight: 1.6 },
-    body1: { fontSize: "1rem", lineHeight: 1.6 },
-    body2: { fontSize: "0.875rem", lineHeight: 1.55 },
-    button: { textTransform: "none", fontWeight: 600, letterSpacing: 0 },
-    overline: { fontWeight: 600, letterSpacing: "0.08em" },
-    figure: { fontFamily: SERIF, fontVariantNumeric: "tabular-nums lining-nums", fontWeight: 500 },
-    figureLarge: {
-      fontFamily: SERIF,
-      fontVariantNumeric: "tabular-nums lining-nums",
-      fontWeight: 600,
-      fontSize: "clamp(2.25rem, 6vw, 3.25rem)",
-      lineHeight: 1.05,
-      letterSpacing: "-0.02em",
+    shape: { borderRadius: 12 },
+    typography: {
+      fontFamily: SANS,
+      h1: { fontSize: "clamp(2.25rem, 5vw, 3.5rem)", fontWeight: 600, lineHeight: 1.1, letterSpacing: "-0.02em" },
+      h2: { fontSize: "1.5rem", fontWeight: 600, lineHeight: 1.25, letterSpacing: "-0.01em" },
+      h3: { fontSize: "1.125rem", fontWeight: 600, lineHeight: 1.35 },
+      h4: { fontSize: "1rem", fontWeight: 600 },
+      subtitle1: { fontSize: "1.125rem", lineHeight: 1.6 },
+      body1: { fontSize: "1rem", lineHeight: 1.6 },
+      body2: { fontSize: "0.875rem", lineHeight: 1.55 },
+      button: { textTransform: "none", fontWeight: 600, letterSpacing: 0 },
+      overline: { fontWeight: 600, letterSpacing: "0.08em" },
+      figure: { fontFamily: SERIF, fontVariantNumeric: "tabular-nums lining-nums", fontWeight: 500 },
+      figureLarge: {
+        fontFamily: SERIF,
+        fontVariantNumeric: "tabular-nums lining-nums",
+        fontWeight: 600,
+        fontSize: "clamp(2.25rem, 6vw, 3.25rem)",
+        lineHeight: 1.05,
+        letterSpacing: "-0.02em",
+      },
     },
-  },
-  components: {
-    MuiCssBaseline: {
-      styleOverrides: {
-        body: { WebkitFontSmoothing: "antialiased", MozOsxFontSmoothing: "grayscale" },
-        "::selection": { background: alpha(indigo, 0.18) },
-        // Accessibility floor, carried over from the old base.css when the hand-written styles
-        // were retired: visible keyboard focus everywhere, in the accent colour, never
-        // suppressed...
-        ":focus-visible": { outline: `2px solid ${indigo}`, outlineOffset: 2 },
-        // ...except inside MUI text fields, whose outlined border already turns the accent colour
-        // on focus -- a second ring there would just be noise.
-        ".MuiInputBase-input:focus-visible": { outline: "none" },
-        // prefers-reduced-motion: every animation and transition collapses to its final state.
-        // More important now than before the migration, since MUI adds motion of its own (the
-        // drawer's slide, button ripples). The dashboard's write-in animation is also skipped in
-        // component code under this same query; this is the safety net for anything else.
-        "@media (prefers-reduced-motion: reduce)": {
-          "*, *::before, *::after": {
-            animationDuration: "0.001ms !important",
-            animationIterationCount: "1 !important",
-            transitionDuration: "0.001ms !important",
-            scrollBehavior: "auto !important",
+    components: {
+      MuiCssBaseline: {
+        styleOverrides: {
+          body: { WebkitFontSmoothing: "antialiased", MozOsxFontSmoothing: "grayscale" },
+          "::selection": { background: c.selection },
+          // Accessibility floor, carried over from the old base.css when the hand-written styles
+          // were retired: visible keyboard focus everywhere, in the accent colour, never
+          // suppressed...
+          ":focus-visible": { outline: `2px solid ${c.focus}`, outlineOffset: 2 },
+          // ...except inside MUI text fields, whose outlined border already turns the accent colour
+          // on focus -- a second ring there would just be noise.
+          ".MuiInputBase-input:focus-visible": { outline: "none" },
+          // prefers-reduced-motion: every animation and transition collapses to its final state.
+          // More important now than before the migration, since MUI adds motion of its own (the
+          // drawer's slide, button ripples). The dashboard's write-in animation is also skipped in
+          // component code under this same query; this is the safety net for anything else.
+          "@media (prefers-reduced-motion: reduce)": {
+            "*, *::before, *::after": {
+              animationDuration: "0.001ms !important",
+              animationIterationCount: "1 !important",
+              transitionDuration: "0.001ms !important",
+              scrollBehavior: "auto !important",
+            },
           },
         },
       },
-    },
-    MuiButton: {
-      defaultProps: { disableElevation: true },
-      styleOverrides: {
-        root: { borderRadius: 10, paddingInline: 18, paddingBlock: 9 },
-        sizeLarge: { paddingInline: 26, paddingBlock: 13, fontSize: "1rem" },
-      },
-    },
-    MuiCard: {
-      defaultProps: { elevation: 0 },
-      styleOverrides: {
-        root: {
-          border: `1px solid ${slate[200]}`,
-          boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10)",
+      MuiButton: {
+        defaultProps: { disableElevation: true },
+        styleOverrides: {
+          root: {
+            borderRadius: 10,
+            paddingInline: 18,
+            paddingBlock: 9,
+            // The dark scheme's primary is a light indigo, right for text and outlines but too pale
+            // to carry white text. A contained primary button keeps the brand indigo and white
+            // text in both schemes; its hover is `primary.dark`, the deeper indigo, in both.
+            variants: [
+              {
+                props: { variant: "contained", color: "primary" },
+                style: { "--variant-containedBg": indigo, "--variant-containedColor": "#fff" },
+              },
+            ],
+          },
+          sizeLarge: { paddingInline: 26, paddingBlock: 13, fontSize: "1rem" },
         },
       },
-    },
-    MuiPaper: { styleOverrides: { rounded: { borderRadius: 12 } } },
-    MuiChip: { styleOverrides: { root: { fontWeight: 500 } } },
-    MuiAppBar: {
-      defaultProps: { elevation: 0, color: "inherit" },
-      styleOverrides: {
-        root: {
-          backgroundColor: alpha("#FFFFFF", 0.85),
-          backdropFilter: "saturate(180%) blur(12px)",
-          borderBottom: `1px solid ${slate[200]}`,
+      MuiCard: {
+        defaultProps: { elevation: 0 },
+        styleOverrides: {
+          root: {
+            border: `1px solid ${c.divider}`,
+            boxShadow: c.cardShadow,
+          },
         },
       },
-    },
-    // A column header with no visible text is absolutely positioned (`styles/visuallyHidden.ts`).
-    // Without a positioned ancestor it lands outside the table's scroll box, and a table wider than
-    // a phone then made the whole page scroll sideways.
-    MuiTableContainer: {
-      styleOverrides: {
-        root: { position: "relative" },
+      MuiPaper: {
+        styleOverrides: {
+          // MUI lightens an elevated surface in the dark scheme with a white overlay, up to 16% on a
+          // dialog. On that lighter ground the dark scheme's links and secondary text fell to 3.4
+          // and 4.0:1 (seen in the approve dialog and the evidence drawer, 2026-11-07). Every
+          // surface keeps its own colour instead; a gradient set in `sx` still wins over this.
+          root: { backgroundImage: "none" },
+          rounded: { borderRadius: 12 },
+        },
       },
-    },
-    MuiTableCell: {
-      styleOverrides: {
-        head: { fontWeight: 600, color: slate[700], backgroundColor: slate[50] },
+      // Without the overlay, a menu or popover over a card would be the card's own colour, so in
+      // the dark scheme it takes a border to stand apart. The light scheme's shadow does that job.
+      MuiPopover: {
+        styleOverrides: { paper: mode === "dark" ? { border: `1px solid ${c.divider}` } : {} },
       },
+      MuiChip: {
+        styleOverrides: {
+          root: ({ theme }) => ({
+            fontWeight: 500,
+            // An outlined status chip sets its label in the tone's text shade, not its fill colour:
+            // MUI's default, `main`, put green and amber labels at 3.2 to 3.8:1 in the light scheme
+            // ("Used Gemini", the outcome chips on Activity). The border stays `main`.
+            variants: (["success", "warning", "error", "info"] as const).map((tone) => ({
+              props: { variant: "outlined", color: tone },
+              style: { color: toneText(tone)(theme) },
+            })),
+          }),
+        },
+      },
+      MuiAppBar: {
+        defaultProps: { elevation: 0, color: "inherit" },
+        styleOverrides: {
+          root: {
+            backgroundColor: c.appBar,
+            backdropFilter: "saturate(180%) blur(12px)",
+            borderBottom: `1px solid ${c.divider}`,
+          },
+        },
+      },
+      // A column header with no visible text is absolutely positioned (`styles/visuallyHidden.ts`).
+      // Without a positioned ancestor it lands outside the table's scroll box, and a table wider than
+      // a phone then made the whole page scroll sideways.
+      MuiTableContainer: {
+        styleOverrides: {
+          root: { position: "relative" },
+        },
+      },
+      MuiTableCell: {
+        styleOverrides: {
+          head: { fontWeight: 600, color: c.tableHead.color, backgroundColor: c.tableHead.background },
+        },
+      },
+      MuiAlert: { styleOverrides: { root: { borderRadius: 10 } } },
+      MuiTooltip: { styleOverrides: { tooltip: { fontSize: "0.8125rem" } } },
     },
-    MuiAlert: { styleOverrides: { root: { borderRadius: 10 } } },
-    MuiTooltip: { styleOverrides: { tooltip: { fontSize: "0.8125rem" } } },
-  },
-});
+  });
+}
+
+export const lightTheme = buildTheme("light");
+export const darkTheme = buildTheme("dark");

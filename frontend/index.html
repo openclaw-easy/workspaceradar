@@ -7,6 +7,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="theme-color" content="#4F46E5" />
+    <!-- Light or dark, following the system setting (src/AppTheme.tsx). Said here as well, so the
+         browser's own canvas, scrollbars and form controls are right before any script runs. -->
+    <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://workspaceradar.com/" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI agent for unused Google Workspace licenses — WorkspaceRadar</title>
@@ -266,6 +269,18 @@
       .static-landing .legal-note { font-size: 0.75rem; color: #64748b; margin-top: 12px; }
       .static-landing .directory-badges { margin-top: 24px; opacity: 0.7; display: flex; flex-wrap: wrap; gap: 12px; }
       .static-landing .directory-badges img { display: block; }
+      /* The page's ground before the bundle runs, in the theme's colours (src/theme.ts), so a dark
+         system gets no white flash: not for a first-time visitor reading the copy above, and not
+         for a signed-in admin, whose browser hides that copy and shows only the ground until the
+         app paints. The dark values are the theme's DARK scheme, by hand. */
+      body { margin: 0; background: #f8fafc; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #0b1120; }
+        .static-landing { color: #f1f5f9; }
+        .static-landing p, .static-landing li { color: #cbd5e1; }
+        .static-landing a:not(.connect__action) { color: #a5b4fc; }
+        .static-landing .legal-links a, .static-landing .legal-note { color: #94a3b8; }
+      }
     </style>
 
     <!-- IBM Plex is self-hosted (src/styles/fonts.css, files in public/fonts/). It used to load

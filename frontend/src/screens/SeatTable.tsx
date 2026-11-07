@@ -79,7 +79,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { alpha } from "@mui/material/styles";
+import { alpha, type Theme } from "@mui/material/styles";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
@@ -97,6 +97,7 @@ import {
   SCAN_STATUS_LABEL,
 } from "../lib/copy";
 import { licenceName } from "../lib/licence";
+import { toneText } from "../theme";
 
 export interface SeatTableProps {
   page: SeatPageDto;
@@ -186,6 +187,9 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
  * DORMANT is the finding this product exists for, so it carries the brand colour; ACTIVE is calm.
  * The money column, not the state column, is where a seat's cost genuinely differs.
  */
+/** A line under a seat's state chip, in a theme colour or in a tone's text shade (`toneText`). */
+type Qualifier = { text: string; color: string | ((t: Theme) => string) };
+
 const STATE_CHIP: Record<DormancyState, { label: string; color: "primary" | "success" | "default" }> = {
   DORMANT: { label: "Dormant", color: "primary" },
   ACTIVE: { label: "Active", color: "success" },
@@ -226,12 +230,12 @@ function SeatRow({
   const estimated = seat.provenance === "LIST_PRICE_ESTIMATE";
   // What the chip alone doesn't say. "not signed in recently" qualifies ACTIVE (a last-sign-in
   // tool would have called it dormant); "at risk" is a projection, never a verdict (CLAUDE.md §6).
-  const qualifiers = [
+  const qualifiers = ([
     seat.lastLoginMisleading && { text: "not signed in recently", color: "text.secondary" },
-    seat.atRisk && { text: `at risk by ${formatShortDate(seat.atRisk.projectedDormantOn)}`, color: "warning.dark" },
+    seat.atRisk && { text: `at risk by ${formatShortDate(seat.atRisk.projectedDormantOn)}`, color: toneText("warning") },
     seat.neverUsed && { text: "never used", color: "text.secondary" },
     seat.suspended && { text: "suspended", color: "text.secondary" },
-  ].filter((q): q is { text: string; color: string } => Boolean(q));
+  ] as (Qualifier | false | null)[]).filter((q): q is Qualifier => Boolean(q));
 
   return (
     <TableRow
@@ -272,7 +276,7 @@ function SeatRow({
           color={chip.color}
           size="small"
           variant={tone ? "filled" : "outlined"}
-          sx={tone ? { bgcolor: (t) => alpha(t.palette[tone].main, 0.12), color: `${tone}.dark` } : undefined}
+          sx={tone ? { bgcolor: (t) => alpha(t.palette[tone].main, 0.12), color: toneText(tone) } : undefined}
         />
         {qualifiers.length > 0 && (
           // Qualifiers sit under the chip, so a seat with several never stretches the row sideways.

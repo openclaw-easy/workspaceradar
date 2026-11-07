@@ -44,6 +44,9 @@ class AgentUnsubscribeTest : AgentTestBase() {
             .andExpect { status { isOk() } }.andReturn().response.contentAsString
         // Not the token: it is random base64url, which can hold "--" by chance (failed CI once, 2026-11-03).
         assertThat(page.replace(Regex("t=[^\"&]+"), "t=")).contains("<form method=\"post\"").contains("Radar").doesNotContain("--")
+        // Light or dark by the system setting, in the public pages' dark ground (PublicPageTest ties that to the app's theme).
+        assertThat(page).contains("<meta name=\"color-scheme\" content=\"light dark\"/>")
+            .contains("@media (prefers-color-scheme:dark){:root{color-scheme:dark}body{color:#f1f5f9;background:#0b1120}}")
         // A GET, such as a mail scanner following the link, changes nothing.
         assertThat(enabled(tenantId)).hasSize(2)
         val action = Regex("action=\"([^\"]+)\"").find(page)!!.groupValues[1]

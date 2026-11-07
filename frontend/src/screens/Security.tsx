@@ -35,6 +35,7 @@ import {
 } from "@mui/material";
 import Grid from "@mui/material/Grid";
 import type { ReactNode } from "react";
+import { toneText } from "../theme";
 
 export interface SecurityProps {
   jobId: string;
@@ -295,7 +296,7 @@ function Fact({
             {known === 0 ? "Unknown" : `${tally.yes} of ${known}`}
           </Typography>
           {tone && (
-            <Typography component="span" variant="caption" sx={{ color: `${tone}.dark`, fontWeight: 600 }}>
+            <Typography component="span" variant="caption" sx={{ color: toneText(tone), fontWeight: 600 }}>
               {tone === "success" ? "Good" : tone === "warning" ? "Needs attention" : "At risk"}
             </Typography>
           )}

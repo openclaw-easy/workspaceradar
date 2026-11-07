@@ -8,11 +8,12 @@ import { Alert, Card, CardContent, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 import type { SaveState } from "../lib/saveState";
 import { SignInAgainAlert } from "./SignInAgain";
+import { toneText } from "../theme";
 
 export function SaveNotice({ state }: { state: SaveState }) {
   if (state === "saved") {
     return (
-      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", color: "success.main" }}>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", color: toneText("success") }}>
         <CheckCircleRoundedIcon fontSize="small" aria-hidden />
         <Typography component="p" variant="body2" sx={{ fontWeight: 500 }}>
           Saved.

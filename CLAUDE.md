@@ -84,7 +84,7 @@ engines and schema underneath.
 |---|---|
 | Backend | Kotlin + Spring Boot |
 | DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
-| Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, fonts self-hosted |
+| Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, light and dark by the system setting (`AppTheme.tsx`), fonts self-hosted |
 | Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
 | Hosting | **AWS `eu-west-1` (Ireland)**, the same region as Bedrock (decided 2026-09-27). **Live on one Amazon Lightsail instance** (app + Postgres 16 + Caddy via Docker Compose, data on an encrypted attached disk; `infra/lightsail/`) since 2026-10-05, chosen for cost. The ECS Fargate + RDS + ALB CloudFormation stack in `infra/aws/` was deployed and deleted the same day; kept for a future scale-up |
 | AI / LLM | **AWS Bedrock**, Claude Opus 5 (`anthropic.claude-opus-5`) on the `bedrock-mantle` endpoint, in-region in `eu-west-1`; AWS stays the only sub-processor (decided 2026-09-27; see the AI insights spec) |

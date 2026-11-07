@@ -5,6 +5,33 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-07: dark scheme, following the system setting (branch `dark-mode`, not deployed)
+
+The owner asked whether the site should have a dark theme, and on the recommendation (system setting only, no toggle,
+deploy after the Marketplace verdict) asked for it built carefully. `src/theme.ts` now builds a light and a dark
+scheme from one function, and `src/AppTheme.tsx` picks one from `prefers-color-scheme`, from the first render. The
+brand gradient and the indigo contained buttons are the same in both; every colour read as text is lighter in the
+dark. Status colours set as text go through `toneText` (the `dark` shade on light, the `light` shade on dark), and
+outlined status chips do it in the theme. `index.html` paints the same ground before the bundle runs; the
+server-rendered pages (`PublicPage.kt`) and the unsubscribe page moved from a neutral grey dark style, or none, onto
+the app's colours, and `PublicPageTest` reads `theme.ts` so they cannot drift.
+
+Tests: `theme.test.tsx` holds both schemes to WCAG AA pair by pair and renders MUI's parts to measure what the DOM
+resolves; `no-hard-coded-colours.test.ts` fails on a colour literal outside the theme and the gradient surfaces, or a
+tone's `dark` shade used directly. Driven end to end with `scripts/e2e-server.sh` in headless Chrome forced to each
+scheme, at 1280 and 390 px, every screen plus the approve dialogs, the evidence drawer, the seat menu, the guides,
+legal pages, contact, 404 and unsubscribe, with every visible text measured against what is painted behind it. That
+found what the unit tests could not: MUI's dark overlay lightened dialogs and the drawer until links read 3.4:1; the
+overlay is now off and menus take a border instead. Dark: no text below AA anywhere.
+
+Light-scheme changes, deliberate: green and amber status text (the "Saved" notice, the banked-savings heading, the
+stale-scan line, outlined status chips) is now its darker shade, from 3.2-3.8:1 to above 5:1. Left as they were and
+recorded in the tests as known gaps, both older than this: the hero's translucent white text on its stat tiles
+(3.5-4.6:1, both schemes), and in the light scheme grey text on the brand tint (4.2-4.35:1) and the "—" placeholder
+in the seat table (2.7:1).
+
+---
+
 ## 2026-11-05: findings from the admin pain point research
 
 The owner asked for the recommended fixes and must-have features. Built with tests, reviewed independently (10 findings, all real, all fixed), then driven end to end in a browser against a local stand-in for Google, which found two bugs no unit test had: a negative storage total failing the edition stage (also on the earlier release) and a longer label pushing the seat table's Propose column out of its card. Reddit could not be read by any route, so the research has no Reddit evidence. Spec, rulings 95 to 134, `docs/E2E.md`.

@@ -85,11 +85,16 @@ class AgentUnsubscribeController(
 
     private fun page(title: String, body: String) = """<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-<meta name="robots" content="noindex"/><title>${esc(title)}</title>${PublicPage.ICONS}</head>
-<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.5;color:#1a1a1a">
+<meta name="robots" content="noindex"/><meta name="color-scheme" content="light dark"/><title>${esc(title)}</title>${PublicPage.ICONS}
+<style>$STYLE</style></head>
+<body>
 <h1 style="font-size:1.4rem">${esc(title)}</h1>
 $body
 </body></html>"""
+
+    /** Light or dark by the system setting, in the public pages' colours ([PublicPage.DARK_GROUND]). */
+    private val STYLE = "body{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.5;color:#1a1a1a;background:#fff}" +
+        "@media (prefers-color-scheme:dark){:root{color-scheme:dark}body{color:${PublicPage.DARK_TEXT};background:${PublicPage.DARK_GROUND}}}"
 
     private fun esc(text: String): String =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

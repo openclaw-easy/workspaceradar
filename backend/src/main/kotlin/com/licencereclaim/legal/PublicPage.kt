@@ -6,7 +6,8 @@ import java.time.LocalDate
  * The plain, server-rendered page the public pages share: the legal pages, the contact form and
  * the guides.
  * No JavaScript, so it works for crawlers and for visitors with scripts off, and the CSP
- * (SecurityHeadersFilter) allows its inline style.
+ * (SecurityHeadersFilter) allows its inline style. Light or dark by the visitor's system
+ * setting, in the app's colours ([DARK_GROUND] and the rest).
  */
 object PublicPage {
 
@@ -53,7 +54,8 @@ object PublicPage {
         }
         val note = if (lang.startsWith("de")) NOT_AFFILIATED_DE else NOT_AFFILIATED_EN
         return """<!DOCTYPE html>
-<html lang="${esc(lang)}"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>$robots
+<html lang="${esc(lang)}"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="color-scheme" content="light dark"/>$robots
 <title>${esc(title)} — WorkspaceRadar</title>
 <meta name="description" content="${esc(description)}"/>
 ${if (canonical) "<link rel=\"canonical\" href=\"$url\"/>\n" else ""}$article<meta property="og:site_name" content="WorkspaceRadar"/>
@@ -90,7 +92,31 @@ $body</main>
     fun esc(text: String): String =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
+    /**
+     * The dark scheme's colours, the app's own (frontend `src/theme.ts`, its `DARK` scheme): the
+     * same slate ground, light indigo links and slate text, so a visitor moving between the app and
+     * a guide or the privacy policy stays in one look. `PublicPageTest` reads theme.ts and fails if
+     * the ground, the text or the link colour drifts from it. Every pair is 4.5:1 or better
+     * (the faintest, muted text on the ground, is 7.3:1); form borders are 3:1 against the field.
+     */
+    const val DARK_GROUND = "#0b1120"
+    const val DARK_TEXT = "#f1f5f9"
+    const val DARK_MUTED = "#94a3b8"
+    const val DARK_LINK = "#a5b4fc"
+
+    /** `color-scheme` tells the browser too, so its scrollbars and form controls follow. */
+    private val DARK_STYLE = ":root{color-scheme:dark}" +
+        "body{background:$DARK_GROUND;color:$DARK_TEXT}a{color:$DARK_LINK}.brand{color:inherit}" +
+        "th,td{border-color:#334155}" +
+        ".draft{background:#2b2110;border-color:#a07020}" +
+        "input,textarea,select{background:#131c2e;color:$DARK_TEXT;border-color:#64748b}" +
+        ".error{background:#3a1515;border-color:#b33}" +
+        ".hint,.dates,.legal-note{color:$DARK_MUTED}" +
+        ".result{background:#1e1b4b;border-color:#3730a3}" +
+        ".cta,.cta:visited{color:#fff}"
+
     private val STYLE = """
+        :root{color-scheme:light dark}
         body{font-family:system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:1.5rem 1rem 4rem;line-height:1.6;color:#1a1a1a;background:#fff}
         .brand{display:inline-flex;align-items:center;gap:.55rem;font-weight:700;font-size:1.1rem;color:inherit;text-decoration:none;margin-bottom:.75rem}
         .brand img{border-radius:7px}
@@ -114,6 +140,6 @@ $body</main>
         .result{background:#eef2ff;border:1px solid #c7d2fe;padding:1rem 1.25rem;border-radius:8px;margin-top:1.25rem}
         .result p{margin:.4rem 0}
         .cta{display:inline-block;font-weight:600;padding:.7rem 1.2rem;border-radius:8px;background:#4f46e5;color:#fff;text-decoration:none}
-        @media (prefers-color-scheme:dark){body{background:#121212;color:#e8e8e8}a{color:#8ab4f8}th,td{border-color:#444}.draft{background:#3a2a10;border-color:#a07020}input,textarea,select{background:#1e1e1e;color:#e8e8e8;border-color:#555}.error{background:#3a1515;border-color:#a33}.hint{color:#aaa}.dates{color:#aaa}.legal-note{color:#999}.result{background:#1e1b4b;border-color:#3730a3}.cta{color:#fff}}
+        @media (prefers-color-scheme:dark){$DARK_STYLE}
     """.trimIndent().replace("\n", "")
 }

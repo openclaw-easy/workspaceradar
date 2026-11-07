@@ -14,6 +14,7 @@ import { useBilling } from "../hooks/useBilling";
 import { nextRunText, SIGN_IN_AGAIN_HREF, SIGN_IN_AGAIN_LABEL, SIGN_IN_AGAIN_TEXT } from "../lib/agent";
 import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
 import { PaidButton } from "./PaidFeature";
+import { toneText } from "../theme";
 
 /** Why the switch can't be used, or was refused, and where the admin goes about it. */
 interface SwitchNotice {
@@ -139,7 +140,7 @@ export default function BriefingSwitch({ routine: initial, timeZone }: { routine
             {when ? `${when}${to}` : "One email a week: the number, what changed and what I propose."}
           </Typography>
           {(blocked ?? paused) && !paidGate && (
-            <Typography component="p" variant="body2" sx={{ mt: 0.5, color: (blocked ?? paused)!.severity === "warning" ? "warning.main" : "text.primary" }}>
+            <Typography component="p" variant="body2" sx={{ mt: 0.5, color: (blocked ?? paused)!.severity === "warning" ? toneText("warning") : "text.primary" }}>
               <NoticeText notice={(blocked ?? paused)!} />
             </Typography>
           )}

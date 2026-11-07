@@ -47,6 +47,7 @@ import BriefingSwitch from "./BriefingSwitch";
 import ProposalCard from "./ProposalCard";
 import RecentActions from "./RecentActions";
 import SaidList from "./SaidList";
+import { toneText } from "../theme";
 
 export interface AgentPanelProps {
   /** The scan the dashboard shows; Home speaks from it. */
@@ -308,7 +309,7 @@ function Lead({ home }: { home: HomeDto }) {
         </Typography>
       )}
       {home.stale && (
-        <Stack direction="row" spacing={0.75} sx={{ mt: 1, alignItems: "center", color: "warning.main" }}>
+        <Stack direction="row" spacing={0.75} sx={{ mt: 1, alignItems: "center", color: toneText("warning") }}>
           <ScheduleRoundedIcon fontSize="small" aria-hidden />
           <Typography component="p" variant="body2" sx={{ color: "inherit", fontWeight: 500 }}>
             {staleText}

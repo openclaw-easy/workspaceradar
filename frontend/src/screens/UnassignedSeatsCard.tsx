@@ -13,6 +13,7 @@ import type { UnassignedSeatsDto } from "../api/types";
 import { shortLicenceName } from "../lib/licence";
 import { unassignedCopy } from "../lib/unassigned";
 import ProvenanceFigure from "./ProvenanceFigure";
+import { toneText } from "../theme";
 
 export interface UnassignedSeatsCardProps {
   /** Opens Settings, where the seat counts and the plan are declared. */
@@ -56,14 +57,14 @@ export default function UnassignedSeatsCard({ onOpenSettings }: UnassignedSeatsC
             borderRadius: "50%",
             alignItems: "center",
             justifyContent: "center",
-            color: t.palette.warning.dark,
+            color: toneText("warning")(t),
             backgroundColor: alpha(t.palette.warning.main, 0.12),
           })}
         >
           <EventSeatOutlinedIcon />
         </Box>
         <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-          <Typography id="unassigned-heading" variant="overline" component="h2" sx={{ color: "warning.dark", lineHeight: 1.6 }}>
+          <Typography id="unassigned-heading" variant="overline" component="h2" sx={{ color: toneText("warning"), lineHeight: 1.6 }}>
             Paid but unassigned
           </Typography>
           <Typography variant="figure" component="p" sx={{ fontSize: "1.75rem", lineHeight: 1.2 }}>

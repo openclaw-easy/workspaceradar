@@ -128,12 +128,17 @@ describe("Connect -- the licence permission disclosure", () => {
       expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
     });
 
-    it.each(["failed", "cancelled"])(
-      "draws the %s notice with text that meets WCAG AA contrast (4.5:1) on its own background",
-      (reason) => {
+    it.each([
+      ["failed", "light"],
+      ["cancelled", "light"],
+      ["failed", "dark"],
+      ["cancelled", "dark"],
+    ] as const)(
+      "draws the %s notice with text that meets WCAG AA contrast (4.5:1) on its own background, %s scheme",
+      (reason, scheme) => {
         // The filled warning alert put white text on #D97706: about 3.2:1.
         window.history.replaceState(null, "", `/?connect_error=${reason}`);
-        render(<Connect />);
+        render(<Connect />, { scheme });
 
         const alert = screen.getByRole("alert");
         const style = getComputedStyle(alert);

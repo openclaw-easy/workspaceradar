@@ -7,23 +7,31 @@
  * the tests exercise what actually ships.
  *
  * Import from here instead of "@testing-library/react". Everything else is re-exported unchanged.
+ *
+ * Light by default, whatever `matchMedia` a test stubs: the scheme is chosen here, not by the
+ * system query `AppTheme` reads, so a test stubbing `matchMedia` for reduced motion does not
+ * also flip the colours. Pass `{ scheme: "dark" }` to render in the dark scheme.
  */
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { render as rtlRender, type RenderOptions } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
-import { theme } from "../theme";
+import type { Theme } from "@mui/material/styles";
+import { darkTheme, lightTheme } from "../theme";
 
-function WithTheme({ children }: { children: ReactNode }) {
-  return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      {children}
-    </ThemeProvider>
-  );
+function withTheme(theme: Theme) {
+  return function WithTheme({ children }: { children: ReactNode }) {
+    return (
+      <ThemeProvider theme={theme}>
+        <CssBaseline enableColorScheme />
+        {children}
+      </ThemeProvider>
+    );
+  };
 }
 
-export function render(ui: ReactElement, options?: Omit<RenderOptions, "wrapper">) {
-  return rtlRender(ui, { wrapper: WithTheme, ...options });
+export function render(ui: ReactElement, options?: Omit<RenderOptions, "wrapper"> & { scheme?: "light" | "dark" }) {
+  const { scheme = "light", ...rest } = options ?? {};
+  return rtlRender(ui, { wrapper: withTheme(scheme === "dark" ? darkTheme : lightTheme), ...rest });
 }
 
 export * from "@testing-library/react";

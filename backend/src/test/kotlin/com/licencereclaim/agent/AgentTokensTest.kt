@@ -2,6 +2,7 @@ package com.licencereclaim.agent
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 import javax.crypto.Mac
@@ -57,5 +58,51 @@ class AgentTokensTest {
         val other = "${enc.encodeToString(tenant.toString().toByteArray())}.${enc.encodeToString(mac)}"
         assertThat(tokens.tenantOf(other)).isEqualTo(tenant)
         assertThat(tokens.verify(other, tenant, "a@example.test")).isFalse()
+    }
+
+    private val expires = Instant.ofEpochSecond(1_800_000_000L)
+    private val message = UUID.randomUUID()
+    private val proposal = UUID.randomUUID()
+
+    /** Flips the first character of one half of a token, so the half decodes to different bytes. */
+    private fun flipFirst(s: String) = (if (s[0] == 'A') 'B' else 'A') + s.substring(1)
+
+    @Test
+    fun `a link token round-trips`() {
+        val one = tokens.issueLink(tenant, message, LinkTarget.One(proposal), expires)
+        assertThat(tokens.readLink(one)).isEqualTo(LinkClaim(tenant, message, LinkTarget.One(proposal), expires))
+
+        val batch = tokens.issueLink(tenant, message, LinkTarget.Batch, expires)
+        assertThat(tokens.readLink(batch)).isEqualTo(LinkClaim(tenant, message, LinkTarget.Batch, expires))
+    }
+
+    @Test
+    fun `a tampered payload or signature does not read`() {
+        val token = tokens.issueLink(tenant, message, LinkTarget.One(proposal), expires)
+        val payload = token.substringBefore('.')
+        val signature = token.substringAfter('.')
+        assertThat(tokens.readLink(flipFirst(payload) + "." + signature)).isNull()
+        assertThat(tokens.readLink(payload + "." + flipFirst(signature))).isNull()
+    }
+
+    @Test
+    fun `an unsubscribe token is not a link token and the reverse`() {
+        assertThat(tokens.readLink(tokens.issue(tenant, "a@example.test"))).isNull()
+        val link = tokens.issueLink(tenant, message, LinkTarget.Batch, expires)
+        assertThat(tokens.verify(link, tenant, "a@example.test")).isFalse()
+    }
+
+    @Test
+    fun `a token from another key does not read`() {
+        val otherKey = AgentTokens(Base64.getEncoder().encodeToString(ByteArray(32) { 7 }))
+        assertThat(tokens.readLink(otherKey.issueLink(tenant, message, LinkTarget.Batch, expires))).isNull()
+    }
+
+    @Test
+    fun `garbage does not throw`() {
+        assertThat(tokens.readLink("")).isNull()
+        assertThat(tokens.readLink(".")).isNull()
+        assertThat(tokens.readLink("a.b")).isNull()
+        assertThat(tokens.readLink("x".repeat(10_000))).isNull()
     }
 }

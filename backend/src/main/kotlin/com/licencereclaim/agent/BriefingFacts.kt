@@ -159,14 +159,19 @@ data class BriefingInputs(
     val ignoredSeats: Set<UUID> = emptySet(),
     val ignoredKinds: Set<FindingKind> = emptySet(),
     val cameOnWithSubscription: Boolean = false,
-    /** Finished actions since [actionsWindowStart], for the DONE part and so the CHANGES part does not count Radar's releases twice. */
+    /** Finished actions since [actionsWindowStart], for the DONE part. */
     val actionsSince: List<ActionRecord> = emptyList(),
     /** Null: no DONE part (Home, the sample, every routine but the weekly briefing). */
     val actionsWindowStart: Instant? = null,
     val now: Instant = Instant.EPOCH,
-    /** Monthly figure of each action's proposal, in the tenant's currency only. */
-    val proposalFigures: Map<UUID, Long> = emptyMap(),
-    /** When the previous weekly briefing was sent; null for the first one, which is never quiet. */
+    /** The proposal behind each of [actionsSince], by id: its figure, currency and provenance price the DONE part. */
+    val doneProposals: Map<UUID, Proposal> = emptyMap(),
+    /**
+     * Actions that finished between [latestChange]'s two scans, whatever briefing reported them: Radar's releases among them
+     * are not counted again as released outside Radar. Not [actionsSince]: rescans do not follow the briefing's week.
+     */
+    val radarReleasesInChange: List<ActionRecord> = emptyList(),
+    /** When the previous weekly briefing was queued (composed); null for the first one, which is never quiet. */
     val previousBriefingAt: Instant? = null,
 )
 
@@ -185,8 +190,8 @@ object BriefingFactsBuilder {
         val created = i.createdThisScan.filterNot(::ignored)
         val listPrice = i.summary.byProvenance[PriceProvenance.LIST_PRICE_ESTIMATE]
         val change = i.latestChange
-        // A licence Radar released is in the DONE part; the scans' release list would count it again.
-        val byRadar = BriefingDoneBuilder.releasedSeatSkus(i.actionsSince)
+        // A licence Radar released is in a DONE part, this one or an earlier one; the scans' release list would count it again.
+        val byRadar = BriefingDoneBuilder.releasedSeatSkus(i.radarReleasesInChange)
         val otherReleases = change?.released?.filter { (it.seatId to it.skuId) !in byRadar }.orEmpty()
         // A changed threshold makes the two scans' verdicts incomparable: no dormancy transitions. Releases still stand.
         val transitions = change?.takeIf { !it.thresholdChanged && FindingKind.DORMANT_SEAT !in i.ignoredKinds }
@@ -255,16 +260,24 @@ object BriefingFactsBuilder {
             degradedSeats = i.degradedSeats,
             idleSuspended = i.summary.licensedSuspendedSeatCount,
             cameOnWithSubscription = i.cameOnWithSubscription,
-            done = i.actionsWindowStart?.let { BriefingDoneBuilder.build(i.actionsSince, it, i.zone, i.now) { a -> i.proposalFigures[a.proposalId] } } ?: BriefingDone.NONE,
+            done = i.actionsWindowStart?.let { BriefingDoneBuilder.build(i.actionsSince, it, i.zone, i.now) { a -> doneFigure(i.doneProposals[a.proposalId], i.summary.currency) } }
+                ?: BriefingDone.NONE,
             openProposalsMonthlyMinor = ranked.takeIf { r -> r.all { it.monthlyMinor != null && (it.currency == null || it.currency == i.summary.currency) } }
                 ?.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor!! },
         )
-        // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told.
+        // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told. CHANGES compares
+        // only the last two scans, so it must reach back to the previous briefing: after a scan in between, an empty change
+        // set says nothing about what moved before that scan.
         val previous = i.previousBriefingAt
-        val quiet = !i.sample && previous != null && facts.changes.empty && facts.done.empty &&
+        val reachesBack = previous != null && (change == null || !change.from.startedAt.isAfter(previous))
+        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty &&
             ranked.none { it.createdAt.isAfter(previous) } && !(facts.watch.daysToRenewal != null && facts.watch.daysToRenewal <= 30)
         return if (quiet) facts.copy(quiet = true, quietSince = previous!!.atZone(i.zone).toLocalDate()) else facts
     }
+
+    /** A release's figure only in the facts' [currency]: nothing is ever converted, so any other is unpriced here. */
+    private fun doneFigure(p: Proposal?, currency: Currency): DoneFigure? =
+        p?.monthlyMinor?.takeIf { p.currency == currency }?.let { DoneFigure(it, p.provenance == PriceProvenance.LIST_PRICE_ESTIMATE) }
 
     /** What a seat rule covers beside the idle pair: the watch list's licence lines. */
     private val LICENCE_KINDS = FindingKind.IDLE_KINDS + setOf(FindingKind.NEVER_USED_LICENCE, FindingKind.AT_RISK_BEFORE_RENEWAL)

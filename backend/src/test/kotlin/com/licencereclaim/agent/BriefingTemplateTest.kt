@@ -36,11 +36,36 @@ class BriefingTemplateTest {
 
     @Test
     fun `the done lead says what was released, until when to undo, and what did not go through`() {
-        val f = BriefingFixtures.priced().copy(done = BriefingDone(BriefingAmount(2, 2880, 0, false), 0, 1, LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 2)))
+        val f = BriefingFixtures.priced(PlanType.FLEXIBLE).copy(done = BriefingDone(BriefingAmount(2, 2880, 0, false), 0, 1, LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 2)))
         assertThat(BriefingTemplate.lead(BriefingPart.DONE, f)).isEqualTo(
             "Since 2 November, I released 2 licences you approved (28.80 EUR a month). You can undo each in the app until 17 November. " +
                 "1 approved change did not go through; Activity says why.",
         )
+    }
+
+    private fun done(released: BriefingAmount, plan: PlanType = PlanType.FLEXIBLE) =
+        BriefingFixtures.priced(plan).copy(done = BriefingDone(released, 0, 0, null, LocalDate.of(2026, 11, 2)))
+
+    @Test
+    fun `a done figure is stated only when every release is priced, otherwise the unpriced count is said`() {
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, done(BriefingAmount(3, 2880, 1, false))))
+            .isEqualTo("Since 2 November, I released 3 licences you approved; 1 of them we could not price.")
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, done(BriefingAmount(3, 1440, 2, false))))
+            .isEqualTo("Since 2 November, I released 3 licences you approved; 2 of them we could not price.")
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, done(BriefingAmount(1, null, 1, false))))
+            .isEqualTo("Since 2 November, I released 1 licence you approved; we could not price it.")
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, done(BriefingAmount(2, null, 2, false))))
+            .isEqualTo("Since 2 November, I released 2 licences you approved; we could not price them.")
+    }
+
+    @Test
+    fun `a done figure carries the plan's qualifier, as the single lines do`() {
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, done(BriefingAmount(2, 2880, 0, false))))
+            .isEqualTo("Since 2 November, I released 2 licences you approved (28.80 EUR a month).")
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, done(BriefingAmount(2, 2880, 0, false), PlanType.ANNUAL_COMMITMENT)))
+            .isEqualTo("Since 2 November, I released 2 licences you approved (28.80 EUR a month, at renewal if you renew for fewer licences).")
+        assertThat(BriefingTemplate.lead(BriefingPart.DONE, done(BriefingAmount(2, 2880, 0, false), PlanType.UNKNOWN)))
+            .isEqualTo("Since 2 November, I released 2 licences you approved (28.80 EUR a month, if you're on the Flexible plan).")
     }
 
     @Test

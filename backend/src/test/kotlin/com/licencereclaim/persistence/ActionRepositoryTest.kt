@@ -96,6 +96,24 @@ class ActionRepositoryTest(
     }
 
     @Test
+    fun `finishedBetween includes an action finishing exactly at either bound`() {
+        val t = tenants.create("C-act-fb-edge", "actfbedge.test").id
+        val from = now
+        val to = now.plus(Duration.ofDays(7))
+        fun run(finishedAt: Instant): UUID {
+            val p = proposals.find(t, approved(t, seat(t)))!!
+            val id = actions.claim(t, p, "Google-Apps", "admin@t.test", p.decidedAt, from.minusSeconds(600))!!
+            actions.finish(t, id, null, null, ActionOutcome.DONE, null, finishedAt)
+            return id
+        }
+        val atFrom = run(from)
+        val atTo = run(to)
+        run(from.minusMillis(1))
+        run(to.plusMillis(1))
+        assertThat(actions.finishedBetween(t, from, to).map { it.id }).containsExactly(atFrom, atTo)
+    }
+
+    @Test
     fun `another tenant's action is not found, and a stale claim is reaped as unknown`() {
         val a = tenants.create("C-act-a", "acta.test").id
         val b = tenants.create("C-act-b", "actb.test").id

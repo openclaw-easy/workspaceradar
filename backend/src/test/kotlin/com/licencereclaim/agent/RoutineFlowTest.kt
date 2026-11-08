@@ -164,27 +164,57 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(rows(tenantId, RoutineKind.WEEKLY_BRIEFING).map { it["period_key"] }).containsExactly("2026-W45", "2026-W46")
     }
 
+    /** A previous weekly briefing, composed at [composedAt] and sent at [sentAt]. */
+    private fun previousWeekly(tenantId: UUID, composedAt: Instant, sentAt: Instant) {
+        messages.enqueue(
+            tenantId = tenantId, routineKind = RoutineKind.WEEKLY_BRIEFING, periodKey = "2026-W44", scanJobId = null, recipient = admin(tenantId),
+            messageId = "<prev@${tenants.find(tenantId)!!.primaryDomain}>", subject = "Your weekly briefing", facts = BriefingFixtures.priced(), text = "t", html = "h",
+            writtenBy = com.licencereclaim.insight.WrittenBy.TEMPLATE, proposalIds = emptyList(), sample = false, createdAt = composedAt,
+        )?.let { messages.markSent(it, null) }
+        jdbc.sql("update agent_message set sent_at = ? where tenant_id = ? and period_key = '2026-W44'")
+            .params(java.sql.Timestamp.from(sentAt), tenantId).update()
+    }
+
     @Test
     fun `the weekly briefing reports the release Radar made`() {
         val tenantId = connected("done")
         switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
         scan(tenantId)
         val release = proposalsRepo.open(tenantId, Instant.now(), FixtureDomain.TODAY).first { it.kind == ProposalKind.RELEASE_LICENCE }
-        // A previous briefing went out a week ago; the release started before it was sent and finished after.
-        val sentAt = Instant.now().minus(Duration.ofDays(7))
-        messages.enqueue(
-            tenantId = tenantId, routineKind = RoutineKind.WEEKLY_BRIEFING, periodKey = "2026-W44", scanJobId = null, recipient = admin(tenantId),
-            messageId = "<prev@routine-done.test>", subject = "Your weekly briefing", facts = BriefingFixtures.priced(), text = "t", html = "h",
-            writtenBy = com.licencereclaim.insight.WrittenBy.TEMPLATE, proposalIds = emptyList(), sample = false,
-        )?.let { messages.markSent(it, null) }
-        jdbc.sql("update agent_message set sent_at = ? where tenant_id = ? and period_key = '2026-W44'")
-            .params(java.sql.Timestamp.from(sentAt), tenantId).update()
-        val id = actionsRepo.claim(tenantId, release, "Google-Apps", admin(tenantId), sentAt, sentAt.minusSeconds(60))!!
-        actionsRepo.finish(tenantId, id, null, null, ActionOutcome.DONE, null, Instant.now().minusSeconds(60))
+        // A previous briefing was composed a week ago and sent an hour later; the release finished between the two, so the
+        // previous briefing's DONE window (ending when it was composed) did not hold it, and this one's must.
+        val composedAt = Instant.now().minus(Duration.ofDays(7))
+        val sentAt = composedAt.plus(Duration.ofHours(1))
+        previousWeekly(tenantId, composedAt, sentAt)
+        val id = actionsRepo.claim(tenantId, release, "Google-Apps", admin(tenantId), composedAt, composedAt.plusSeconds(60))!!
+        actionsRepo.finish(tenantId, id, null, null, ActionOutcome.DONE, null, composedAt.plus(Duration.ofMinutes(30)))
 
         scheduler.runDue(mondayAt0700InBerlin)
         assertThat(sender.sendDue()).isEqualTo(1)
         assertThat(mail.sent.single().text).containsPattern("Since \\d+ \\w+, I released 1 licence you approved")
+    }
+
+    @Test
+    fun `a release an earlier briefing reported, still between this briefing's two scans, is not said again as released outside Radar`() {
+        val tenantId = connected("twice")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        val first = scan(tenantId)
+        val now = Instant.now()
+        // The first scan three days ago; Radar released a licence two days ago; the previous briefing, composed and sent a day
+        // ago, reported it. The rescan (its rolling week, not Monday's) now sees the licence gone.
+        jobs.backdateStartedAt(first.id, now.minus(Duration.ofDays(3)))
+        val seat = seats.emails(tenantId).entries.first { it.value.startsWith("bs-dormant-0@") }.key
+        val release = proposalsRepo.open(tenantId, now, FixtureDomain.TODAY)
+            .first { it.kind == ProposalKind.RELEASE_LICENCE && it.subjectId == seat && it.skuId == FixtureDomain.SKU_STANDARD }
+        val id = actionsRepo.claim(tenantId, release, "Google-Apps", admin(tenantId), now.minus(Duration.ofDays(2)), now.minus(Duration.ofDays(2)))!!
+        actionsRepo.finish(tenantId, id, null, null, ActionOutcome.DONE, null, now.minus(Duration.ofDays(2)).plusSeconds(5))
+        previousWeekly(tenantId, now.minus(Duration.ofDays(1)), now.minus(Duration.ofDays(1)).plusSeconds(60))
+        scan(tenantId, FixtureDomain.clientWithLicences(withoutLicence = setOf("bs-dormant-0" to FixtureDomain.SKU_STANDARD)))
+
+        val job = jobs.latestFinished(tenantId)!!
+        val queued = composer.compose(tenants.find(tenantId)!!, job, RoutineKind.WEEKLY_BRIEFING, "2026-W45", admin(tenantId), sample = false)
+        val text = jdbc.sql("select rendered_text from agent_message where id = ?").param((queued as ComposeResult.Queued).id).query(String::class.java).single()
+        assertThat(text).doesNotContain("licence released").doesNotContain("licences released").doesNotContain("I released")
     }
 
     @Test
@@ -234,9 +264,9 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(email.html).doesNotContain("@fixture.example")
 
         tenants.setNamesInEmail(tenantId, true, admin(tenantId))
-        // Say the first briefing went out before these proposals existed, so the second is not a quiet week.
-        jdbc.sql("update agent_message set sent_at = ? where tenant_id = ? and period_key = '2026-W45'")
-            .params(java.sql.Timestamp.from(mondayAt0700InBerlin.minus(Duration.ofDays(30))), tenantId).update()
+        // Say the first briefing was composed and went out before these proposals existed, so the second is not a quiet week.
+        jdbc.sql("update agent_message set created_at = ?, sent_at = ? where tenant_id = ? and period_key = '2026-W45'")
+            .params(java.sql.Timestamp.from(mondayAt0700InBerlin.minus(Duration.ofDays(30))), java.sql.Timestamp.from(mondayAt0700InBerlin.minus(Duration.ofDays(30))), tenantId).update()
         scheduler.runDue(mondayAt0700InBerlin.plus(Duration.ofDays(7)))
         assertThat(sender.sendDue()).isEqualTo(1)
         assertThat(mail.sent.last().text).contains("@fixture.example")

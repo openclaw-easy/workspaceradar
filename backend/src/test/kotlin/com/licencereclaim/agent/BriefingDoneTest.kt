@@ -22,7 +22,7 @@ class BriefingDoneTest {
     fun `releases done in the window are counted and priced`() {
         val a = release(Instant.parse("2026-11-03T10:00:00Z"))
         val b = release(Instant.parse("2026-11-05T10:00:00Z"))
-        val d = BriefingDoneBuilder.build(listOf(a, b), since, zone, now) { 1440L }
+        val d = BriefingDoneBuilder.build(listOf(a, b), since, zone, now) { DoneFigure(1440L, false) }
         assertThat(d.released).isEqualTo(BriefingAmount(2, 2880L, 0, false))
         assertThat(d.undoUntil).isEqualTo(LocalDate.of(2026, 11, 17))
         assertThat(d.since).isEqualTo(LocalDate.of(2026, 11, 2))
@@ -32,7 +32,7 @@ class BriefingDoneTest {
     fun `an undone release is not counted as released, the undo is`() {
         val a = release(Instant.parse("2026-11-03T10:00:00Z"))
         val undo = action(ProposalKind.REASSIGN_LICENCE, ActionOutcome.DONE, Instant.parse("2026-11-04T10:00:00Z"), undoOf = a.id)
-        val d = BriefingDoneBuilder.build(listOf(a, undo), since, zone, now) { 1440L }
+        val d = BriefingDoneBuilder.build(listOf(a, undo), since, zone, now) { DoneFigure(1440L, false) }
         assertThat(d.released.count).isEqualTo(0)
         assertThat(d.undone).isEqualTo(1)
         assertThat(d.undoUntil).isNull()
@@ -44,7 +44,7 @@ class BriefingDoneTest {
         val d = BriefingDoneBuilder.build(
             listOf(release(t, ActionOutcome.FAILED), release(t, ActionOutcome.UNKNOWN_OUTCOME), release(t, ActionOutcome.SKIPPED_CHANGED)),
             since, zone, now,
-        ) { 1440L }
+        ) { DoneFigure(1440L, false) }
         assertThat(d.notThrough).isEqualTo(3)
         assertThat(d.released.empty).isTrue()
     }
@@ -54,7 +54,7 @@ class BriefingDoneTest {
         val d = BriefingDoneBuilder.build(
             listOf(release(null, ActionOutcome.RUNNING), release(Instant.parse("2026-11-01T10:00:00Z"))),
             since, zone, now,
-        ) { 1440L }
+        ) { DoneFigure(1440L, false) }
         assertThat(d.empty).isTrue()
     }
 
@@ -65,8 +65,28 @@ class BriefingDoneTest {
     }
 
     @Test
+    fun `a list-price figure marks the sum estimated`() {
+        val a = release(Instant.parse("2026-11-03T10:00:00Z"))
+        val b = release(Instant.parse("2026-11-04T10:00:00Z"))
+        val d = BriefingDoneBuilder.build(listOf(a, b), since, zone, now) { r -> DoneFigure(1440L, r.id == b.id) }
+        assertThat(d.released).isEqualTo(BriefingAmount(2, 2880L, 0, true))
+        assertThat(d.statedMonthlyMinor()).isEqualTo(2880L)
+        assertThat(d.statedFigureEstimated()).isTrue()
+    }
+
+    @Test
+    fun `with one release unpriced no figure is stated`() {
+        val a = release(Instant.parse("2026-11-03T10:00:00Z"))
+        val b = release(Instant.parse("2026-11-04T10:00:00Z"))
+        val d = BriefingDoneBuilder.build(listOf(a, b), since, zone, now) { r -> DoneFigure(1440L, true).takeIf { r.id == a.id } }
+        assertThat(d.released).isEqualTo(BriefingAmount(2, 1440L, 1, true))
+        assertThat(d.statedMonthlyMinor()).isNull()
+        assertThat(d.statedFigureEstimated()).isFalse()
+    }
+
+    @Test
     fun `no undo date once every window has closed`() {
-        val d = BriefingDoneBuilder.build(listOf(release(now.minusSeconds(20L * 86400))), now.minusSeconds(30L * 86400), zone, now) { 1440L }
+        val d = BriefingDoneBuilder.build(listOf(release(now.minusSeconds(20L * 86400))), now.minusSeconds(30L * 86400), zone, now) { DoneFigure(1440L, false) }
         assertThat(d.released.count).isEqualTo(1)
         assertThat(d.undoUntil).isNull()
     }

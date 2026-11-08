@@ -308,7 +308,7 @@ class BriefingEmailTest {
 
     @Test
     fun `the batch line states the count and the figure`() {
-        val f = BriefingFixtures.proposeOnly()
+        val f = BriefingFixtures.proposeOnly().copy(planType = com.licencereclaim.savings.PlanType.FLEXIBLE)
         val batch = BriefingEmail.BatchLink("https://app.test/agent/a?t=B&y=2", 23, 33120, com.licencereclaim.money.Currency.EUR)
         val mail = withLinks(confirmLinks.copy(batch = batch), f)
         assertThat(mail.text).contains("Approve all 23 licence releases (331.20 EUR a month)\n  Open: https://app.test/agent/a?t=B&y=2")
@@ -316,6 +316,29 @@ class BriefingEmailTest {
         assertThat(mail.html).contains("<a href=\"https://app.test/agent/a?t=B&amp;y=2\">Open</a>")
         val noFigure = withLinks(confirmLinks.copy(batch = batch.copy(monthlyMinor = null)), f)
         assertThat(noFigure.text).contains("Approve all 23 licence releases\n")
+    }
+
+    @Test
+    fun `the batch figure carries the plan's qualifier on an annual or undeclared plan`() {
+        val batch = BriefingEmail.BatchLink("https://app.test/agent/a?t=B", 2, 2880, com.licencereclaim.money.Currency.EUR)
+        val annual = withLinks(confirmLinks.copy(batch = batch), BriefingFixtures.proposeOnly().copy(planType = com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT))
+        assertThat(annual.text).contains("Approve all 2 licence releases (28.80 EUR a month, at renewal if you renew for fewer licences)\n")
+        val unknown = withLinks(confirmLinks.copy(batch = batch), BriefingFixtures.proposeOnly().copy(planType = com.licencereclaim.savings.PlanType.UNKNOWN))
+        assertThat(unknown.text).contains("Approve all 2 licence releases (28.80 EUR a month, if you're on the Flexible plan)\n")
+    }
+
+    private fun doneOnly(estimated: Boolean, unpriced: Int = 0) = BriefingFixtures.empty().copy(
+        done = BriefingDone(BriefingAmount(2, 2880, unpriced, estimated), 0, 0, null, java.time.LocalDate.of(2026, 11, 2)),
+    )
+
+    @Test
+    fun `a list-price estimate in the done figure brings the list-price note`() {
+        val note = com.licencereclaim.savings.SavingsLabels.listPriceNote(com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT)
+        assertThat(doneOnly(estimated = true).figureEstimated).isFalse()
+        assertThat(render(doneOnly(estimated = true)).text).contains("(28.80 EUR a month").contains(note)
+        assertThat(render(doneOnly(estimated = false)).text).doesNotContain(note)
+        // No figure is stated beside an unpriced release, so no note is owed for one.
+        assertThat(render(doneOnly(estimated = true, unpriced = 1)).text).doesNotContain(note).doesNotContain("28.80")
     }
 
     @Test

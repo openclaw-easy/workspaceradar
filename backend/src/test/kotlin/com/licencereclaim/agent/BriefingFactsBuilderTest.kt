@@ -108,8 +108,74 @@ class BriefingFactsBuilderTest {
         ))
         val done = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE, s1, "std", "Google-Apps", null, null,
             ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, t0)
-        val facts = BriefingFactsBuilder.build(inputs(change = two).copy(actionsSince = listOf(done)))
+        val facts = BriefingFactsBuilder.build(inputs(change = two).copy(radarReleasesInChange = listOf(done)))
         assertThat(facts.changes.released).isEqualTo(BriefingAmount(1, 1500, 0, false))
+    }
+
+    @Test
+    fun `a release reported by the previous briefing but between this briefing's two scans is not said again`() {
+        // Rescans keep their own rolling week: the release finished before the previous briefing (so not in this DONE
+        // window), yet after this change set's first scan (so in the change set's release list).
+        val release = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE, seatB, "std", "Google-Apps", null, null,
+            ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, Instant.parse("2026-10-16T06:00:00Z"))
+        val facts = BriefingFactsBuilder.build(inputs(change = change()).copy(
+            actionsSince = emptyList(), actionsWindowStart = Instant.parse("2026-10-18T06:00:00Z"), now = Instant.parse("2026-10-21T07:00:00Z"),
+            radarReleasesInChange = listOf(release),
+        ))
+        assertThat(facts.changes.released.empty).isTrue()
+        assertThat(facts.done.empty).isTrue()
+    }
+
+    @Test
+    fun `releases in the DONE window are not what CHANGES subtracts`() {
+        val release = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE, seatB, "std", "Google-Apps", null, null,
+            ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, Instant.parse("2026-10-22T06:00:00Z"))
+        val facts = BriefingFactsBuilder.build(inputs(change = change()).copy(actionsSince = listOf(release)))
+        assertThat(facts.changes.released.count).isEqualTo(1)
+    }
+
+    private fun figured(id: UUID, minor: Long?, currency: Currency = Currency.EUR, provenance: PriceProvenance = PriceProvenance.ADMIN_DECLARED) =
+        proposal(ProposalKind.RELEASE_LICENCE, minor).copy(id = id, currency = minor?.let { currency }, provenance = minor?.let { provenance })
+
+    private fun doneInputs(vararg figures: Pair<ActionRecord, Proposal?>) = inputs().copy(
+        actionsSince = figures.map { it.first }, actionsWindowStart = Instant.parse("2026-10-21T06:00:00Z"), now = Instant.parse("2026-10-28T06:00:00Z"),
+        doneProposals = figures.mapNotNull { (a, p) -> p?.let { a.proposalId to it } }.toMap(),
+    )
+
+    private fun released(at: String = "2026-10-25T06:00:00Z") = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE,
+        UUID.randomUUID(), "std", "Google-Apps", null, null, ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, Instant.parse(at))
+
+    @Test
+    fun `a done release priced in another currency is counted as unpriced, never summed`() {
+        val eur = released()
+        val usd = released()
+        val f = BriefingFactsBuilder.build(doneInputs(eur to figured(eur.proposalId, 1440), usd to figured(usd.proposalId, 1600, Currency.USD)))
+        assertThat(f.done.released).isEqualTo(BriefingAmount(2, 1440, 1, false))
+        assertThat(f.done.statedMonthlyMinor()).isNull()
+    }
+
+    @Test
+    fun `a done figure fed by a list price is estimated`() {
+        val a = released()
+        val b = released()
+        val f = BriefingFactsBuilder.build(doneInputs(a to figured(a.proposalId, 1440), b to figured(b.proposalId, 1360, provenance = PriceProvenance.LIST_PRICE_ESTIMATE)))
+        assertThat(f.done.released).isEqualTo(BriefingAmount(2, 2800, 0, true))
+        assertThat(f.done.statedFigureEstimated()).isTrue()
+    }
+
+    @Test
+    fun `a scan in between the briefings makes an empty change set no proof of a quiet week`() {
+        // The previous briefing went out on 18 October; a manual scan on 20 October and this one on 21 October found nothing
+        // between them. What moved between the 18th and the 20th is in no change set this briefing reads.
+        val between = change().copy(
+            from = snapshot(fromJob, "2026-10-20T06:00:00Z"), becameDormant = emptyList(), released = emptyList(),
+        )
+        val i = inputs(change = between).copy(previousBriefingAt = Instant.parse("2026-10-18T06:00:00Z"), actionsWindowStart = Instant.parse("2026-10-18T06:00:00Z"), now = Instant.parse("2026-10-28T06:00:00Z"))
+        assertThat(BriefingFactsBuilder.build(i).changes.empty).isTrue()
+        assertThat(BriefingFactsBuilder.build(i).quiet).isFalse()
+        // The same empty change set from a scan before the previous briefing reaches back to it: quiet.
+        val reaching = between.copy(from = snapshot(fromJob, "2026-10-18T06:00:00Z"))
+        assertThat(BriefingFactsBuilder.build(i.copy(latestChange = reaching)).quiet).isTrue()
     }
 
     @Test
@@ -118,7 +184,7 @@ class BriefingFactsBuilderTest {
             ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, Instant.parse("2026-10-25T06:00:00Z"))
         val i = inputs().copy(
             actionsSince = listOf(done), actionsWindowStart = Instant.parse("2026-10-21T06:00:00Z"),
-            now = Instant.parse("2026-10-28T06:00:00Z"), proposalFigures = mapOf(done.proposalId to 1380L),
+            now = Instant.parse("2026-10-28T06:00:00Z"), doneProposals = mapOf(done.proposalId to figured(done.proposalId, 1380L)),
         )
         val facts = BriefingFactsBuilder.build(i)
         assertThat(facts.done.released).isEqualTo(BriefingAmount(1, 1380, 0, false))
@@ -160,7 +226,7 @@ class BriefingFactsBuilderTest {
     fun `a release by Radar makes it not quiet`() {
         val done = ActionRecord(UUID.randomUUID(), tenant, UUID.randomUUID(), ProposalKind.RELEASE_LICENCE, seatA, "std", "Google-Apps", null, null,
             ActionOutcome.DONE, null, "admin@x.test", t0, null, t0, Instant.parse("2026-10-25T06:00:00Z"))
-        val f = BriefingFactsBuilder.build(quietInputs().copy(actionsSince = listOf(done), proposalFigures = mapOf(done.proposalId to 1380L)))
+        val f = BriefingFactsBuilder.build(quietInputs().copy(actionsSince = listOf(done), doneProposals = mapOf(done.proposalId to figured(done.proposalId, 1380L))))
         assertThat(f.quiet).isFalse()
     }
 

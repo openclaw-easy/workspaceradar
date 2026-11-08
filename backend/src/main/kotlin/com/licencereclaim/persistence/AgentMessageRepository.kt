@@ -9,6 +9,7 @@ import com.licencereclaim.mail.SesMessageIds
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
+import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -44,16 +45,18 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
         messageId: String, subject: String, facts: BriefingFacts, text: String, html: String,
         writtenBy: WrittenBy, proposalIds: List<UUID>, sample: Boolean, namesSeats: Boolean = false,
         id: UUID = UUID.randomUUID(), batchProposalIds: List<UUID> = emptyList(),
+        /** When the message's facts were read; null for the database's now(). The weekly passes its DONE window's end. */
+        createdAt: Instant? = null,
     ): UUID? {
         val written = jdbc.sql(
             """insert into agent_message (id, tenant_id, routine_kind, period_key, scan_job_id, recipient, message_id, subject,
-                 facts, rendered_text, rendered_html, written_by, proposal_ids, sample, names_seats, batch_proposal_ids)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?)
+                 facts, rendered_text, rendered_html, written_by, proposal_ids, sample, names_seats, batch_proposal_ids, created_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, coalesce(?::timestamptz, now()))
                on conflict (tenant_id, routine_kind, period_key) do nothing""",
         ).params(
             id, tenantId, routineKind.name, periodKey, scanJobId, recipient, messageId, subject,
             mapper.writeValueAsString(facts), text, html, writtenBy.name, proposalIds.toTypedArray(), sample, namesSeats,
-            batchProposalIds.toTypedArray(),
+            batchProposalIds.toTypedArray(), createdAt?.let(Timestamp::from),
         ).update()
         return if (written > 0) id else null
     }
@@ -105,6 +108,16 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
     fun lastSentAt(tenantId: UUID, kind: RoutineKind): Instant? =
         jdbc.sql("select max(sent_at) from agent_message where tenant_id = ? and routine_kind = ?")
             .params(tenantId, kind.name).query { rs, _ -> rs.getTimestamp(1)?.toInstant() }.single()
+
+    /**
+     * When the latest real weekly briefing that went out was composed (its `created_at`): where the next one's DONE window
+     * starts and what a quiet week says nothing changed since. The same rows as [lastBriefingSentAt].
+     */
+    fun lastBriefingQueuedAt(tenantId: UUID): Instant? =
+        jdbc.sql(
+            """select max(created_at) from agent_message
+               where tenant_id = ? and routine_kind = 'WEEKLY_BRIEFING' and not sample and period_key not like 'paused|%' and sent_at is not null""",
+        ).param(tenantId).query { rs, _ -> rs.getTimestamp(1)?.toInstant() }.single()
 
     /** Latest real weekly briefing sent: not the sample, not the paused notice, not another routine. */
     fun lastBriefingSentAt(tenantId: UUID): Instant? =

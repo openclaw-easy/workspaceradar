@@ -91,6 +91,29 @@ class AgentStep3aRepositoryTest : AgentTestBase() {
     }
 
     @Test
+    fun `lastBriefingQueuedAt is the compose time of the latest real weekly that went out`() {
+        val t = tenant("lq")
+        assertThat(messages.lastBriefingQueuedAt(t.id)).isNull()
+        fun at(period: String, created: Instant, sample: Boolean = false, kind: RoutineKind = RoutineKind.WEEKLY_BRIEFING) = messages.enqueue(
+            t.id, kind, period, null, "admin@${t.primaryDomain}", "<${UUID.randomUUID()}@workspaceradar.test>",
+            "Subject $period", BriefingFixtures.priced(), "plain", "<p>html</p>", WrittenBy.TEMPLATE, emptyList(), sample, createdAt = created,
+        )!!
+        val sent = at("2026-W42", now)
+        val later = listOf(
+            at("sample", now.plusSeconds(100), sample = true), at("paused|2026-W43", now.plusSeconds(200)),
+            at("2026-W43", now.plusSeconds(300), kind = RoutineKind.CHANGES),
+        )
+        (later + sent).forEach { messages.markSent(it, "p") }
+        // Queued, not sent yet: not the previous briefing.
+        at("2026-W44", now.plusSeconds(400))
+        // Sent long after it was composed: the compose time is what counts.
+        jdbc.sql("update agent_message set sent_at = ? where id = ?").params(java.sql.Timestamp.from(now.plusSeconds(3600)), sent).update()
+        assertThat(messages.lastBriefingQueuedAt(t.id)).isEqualTo(now)
+        // Without a time given, the row is stamped by the database.
+        assertThat(messages.find(t.id, enqueue(t, "2026-W50")!!)!!.createdAt).isNotNull()
+    }
+
+    @Test
     fun `markProfileAnswered round-trips through tenants find`() {
         val t = tenant("pa")
         assertThat(tenants.find(t.id)!!.profileAnsweredAt).isNull()

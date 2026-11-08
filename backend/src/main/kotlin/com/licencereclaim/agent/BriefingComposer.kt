@@ -66,19 +66,23 @@ class BriefingComposer(
         val to = recipient.trim().lowercase()
         val base = inputsFor(tenant, job, sample) ?: return ComposeResult.NothingToSay
         // The first weekly after the upgrade says why it came; asked before this message is queued.
-        val inputs = if (routine == RoutineKind.WEEKLY_BRIEFING && !sample) {
-            val lastSent = messages.lastBriefingSentAt(tenant.id)
-            val start = lastSent ?: base.now.minus(Duration.ofDays(7))
+        val weekly = routine == RoutineKind.WEEKLY_BRIEFING && !sample
+        val inputs = if (weekly) {
+            // The previous window ended when that briefing was composed, which is its row's created_at ([enqueue] below):
+            // starting this one at its send time would lose what finished while it waited in the outbox.
+            val previous = messages.lastBriefingQueuedAt(tenant.id)
+            val start = previous ?: base.now.minus(Duration.ofDays(7))
             val done = actions.finishedBetween(tenant.id, start, base.now)
-            val figures = proposals.byIds(tenant.id, done.map { it.proposalId }.distinct()).associateBy { it.id }
+            // The change set's own window: what Radar released between its two scans, reported now or in an earlier briefing.
+            val inChange = base.latestChange?.let { actions.finishedBetween(tenant.id, it.from.startedAt, it.to.startedAt) }.orEmpty()
             base.copy(
-                previousBriefingAt = lastSent,
+                previousBriefingAt = previous,
                 actionsWindowStart = start,
                 actionsSince = done,
-                // Only the figure of a proposal priced in the tenant's own currency: nothing is ever converted.
-                proposalFigures = figures.mapNotNull { (id, p) -> p.takeIf { it.currency == tenant.currency }?.monthlyMinor?.let { id to it } }.toMap(),
+                doneProposals = proposals.byIds(tenant.id, done.map { it.proposalId }.distinct()).associateBy { it.id },
+                radarReleasesInChange = inChange,
                 cameOnWithSubscription = routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)?.via == RoutineVia.UPGRADE &&
-                    lastSent == null,
+                    previous == null,
             )
         } else base
         val built = BriefingFactsBuilder.build(inputs)
@@ -114,6 +118,8 @@ class BriefingComposer(
                 messageId = messageId(), subject = email.subject, facts = facts, text = email.text, html = email.html,
                 writtenBy = writtenBy, proposalIds = facts.proposals.map { it.id }, sample = sample, namesSeats = labels.isNotEmpty(),
                 id = id, batchProposalIds = batchIds,
+                // The DONE window's end, so the next weekly's starts exactly where this one's ended.
+                createdAt = if (weekly) base.now else null,
             ),
         )
     }

@@ -46,7 +46,15 @@ object BriefingTemplate {
             val d = f.done
             val since = "Since " + (d.since?.format(SavingsLabels.dayMonth) ?: "the last briefing") + ","
             val released = d.released.count.takeIf { it > 0 }?.let { n ->
-                "I released ${licences(n)} you approved" + (d.released.monthlyMinor?.let { " (${money(it, f)} a month)" } ?: "") + "."
+                val unpriced = d.released.unpricedCount
+                // A figure only for the whole count: a subtotal beside an unpriced release would read as the total (Rule 3).
+                "I released ${licences(n)} you approved" + when {
+                    d.statedMonthlyMinor() != null ->
+                        " (${money(d.statedMonthlyMinor()!!, f)} a month${BriefingEmail.planTiming(f.planType)?.let { ", $it" } ?: ""})."
+                    unpriced >= n -> "; we could not price ${if (n == 1) "it" else "them"}."
+                    unpriced > 0 -> "; $unpriced of them we could not price."
+                    else -> "."
+                }
             }
             val undo = d.undoUntil?.let { "You can undo ${if (d.released.count == 1) "it" else "each"} in the app until ${it.format(SavingsLabels.dayMonth)}." }
             val undone = d.undone.takeIf { it > 0 }?.let { "I undid ${if (it == 1) "1 change" else "$it changes"} you asked me to." }
@@ -238,13 +246,15 @@ object BriefingEmail {
                     lines += Line("${i + 1}. $label${p.description}$figure", confirm ?: links.proposal(p.id), if (confirm != null) "Approve or decline" else "Review in the app")
                 }
                 links.batch?.let { b ->
-                    val figure = b.monthlyMinor?.let { " (${MoneyText.grouped(it)} ${b.currency} a month)" } ?: ""
+                    val timing = planTiming(f.planType)?.let { ", $it" } ?: ""
+                    val figure = b.monthlyMinor?.let { " (${MoneyText.grouped(it)} ${b.currency} a month$timing)" } ?: ""
                     lines += Line("Approve all ${b.count} licence releases$figure", b.url, "Open")
                 }
                 if (links.namesHint) lines += Line("To approve straight from this email, turn on names in email in Settings.", links.settings, "Settings")
             }
         }
-        if (f.figureEstimated) lines += Line(SavingsLabels.listPriceNote(f.planType))
+        // The DONE figure is a sum of the proposals' own figures, so a list price can feed it when the scan's does not.
+        if (f.figureEstimated || f.done.statedFigureEstimated()) lines += Line(SavingsLabels.listPriceNote(f.planType))
         return assemble(lines, whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
     }
 
@@ -257,6 +267,12 @@ object BriefingEmail {
         Realisable.UNKNOWN_PLAN -> "if you're on the Flexible plan"
         Realisable.NOW, Realisable.NONE -> null
     }
+
+    /**
+     * When a sum of releases saves its monthly figure under the declared [planType], in the single lines' words ([timing]):
+     * for the batch line, the confirm page's total and the DONE figure (CLAUDE.md Risk 1). Null on the Flexible plan.
+     */
+    fun planTiming(planType: PlanType): String? = timing(ProposalRules.realisable(planType, 0L))
 
     private fun whyLine(f: BriefingFacts, routine: RoutineKind): String {
         return if (f.sample) {

@@ -98,6 +98,8 @@ export interface DashboardProps {
   overline?: string;
   /** The action brief card; Home hides it when the agent's lead takes its place. */
   showBrief?: boolean;
+  /** Rendered directly under the savings figure: Home's profile card. */
+  belowNumber?: ReactNode;
 }
 
 type CreationFailure = Exclude<StartScanOutcome, { kind: "started" }>;
@@ -116,6 +118,7 @@ function Dashboard({
   heading = "Licence savings",
   overline = "Dashboard",
   showBrief = true,
+  belowNumber,
 }: DashboardProps) {
   const [ownJobId, setOwnJobId] = useState<string | null>(null);
   const [creationFailure, setCreationFailure] = useState<CreationFailure | null>(null);
@@ -316,6 +319,7 @@ function Dashboard({
           reportLocked={locked}
         />
       )}
+      {belowNumber}
       {/* Billing (spec §5): after the number, never before it. */}
       {locked && billing?.nextFreeScanAt && (
         <Alert

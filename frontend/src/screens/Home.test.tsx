@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
 import type { ProposalDto, SavingsDto, ScanStatus, ScanStatusDto, SessionDto } from "../api/types";
-import { homeDto, proposalDto } from "../test/agent";
+import { homeDto, profileDto, proposalDto } from "../test/agent";
 import { jsonResponse } from "../test/billing";
 import { renderAt } from "../test/router";
 import { screen, waitFor, within } from "../test/render";
@@ -61,6 +61,7 @@ function serve(actionsEnabled = false) {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);
     if (url.startsWith("/api/v1/agent/home")) return jsonResponse(200, homeDto({ agentName: "Radar", actionsEnabled, proposals: [proposalDto({ id: "p9" })] }));
+    if (url === "/api/v1/agent/profile") return jsonResponse(200, profileDto());
     if (url === "/api/v1/scans/job-1/savings") return jsonResponse(200, savings);
     if (url === "/api/v1/scans/job-1/brief") return jsonResponse(200, { jobId: "job-1", writtenBy: "TEMPLATE", headline: "This week's brief", actions: [] });
     return new Response(null, { status: 404 });
@@ -103,6 +104,20 @@ describe("Home", () => {
     const lead = await screen.findByRole("heading", { level: 2, name: "Four seats are idle" });
     const hero = await screen.findByRole("region", { name: /releasable this month/i });
     expect(lead.compareDocumentPosition(hero) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("puts the profile card under the savings figure", async () => {
+    renderHome(session({ agentEnabled: true, agentName: "Radar" }));
+    const hero = await screen.findByRole("region", { name: /releasable this month/i });
+    const card = await screen.findByRole("heading", { name: "Your domain as I see it" });
+    expect(hero.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("has no profile card while the agent is off", async () => {
+    renderHome(session());
+    await screen.findByText("This week's brief");
+    expect(screen.queryByRole("heading", { name: "Your domain as I see it" })).not.toBeInTheDocument();
+    expect(fetched("/api/v1/agent/profile")).toBe(false);
   });
 
   it("falls back to a plain name when the session carries none", () => {

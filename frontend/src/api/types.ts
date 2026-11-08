@@ -1078,6 +1078,37 @@ export interface RoutineDto {
   nextRunAt: string | null;
   /** On with a period due now: the first email goes within the next sweep (15 minutes). */
   firstSendSoon: boolean;
+  /** How it was switched on: by the admin in the app, or by the subscription (the one-time notice). */
+  enabledVia: "APP" | "UPGRADE";
+  enabledAt: string | null;
+}
+
+/** `GET /api/v1/agent/profile`: the domain as the agent sees it. */
+export interface ProfileSkuDto {
+  skuId: string;
+  name: string;
+  count: number;
+}
+
+export interface ProfileSeatDto {
+  seatId: string;
+  email: string;
+  skuName: string | null;
+  monthlyMinor: number | null;
+  currency: string | null;
+}
+
+export interface ProfileDto {
+  answered: boolean;
+  skus: ProfileSkuDto[];
+  /** Every seat the scan saw. */
+  seats: number;
+  notJudged: number;
+  adminRoles: number;
+  soleSuperAdmin: boolean;
+  planType: PlanType;
+  renewalDate: string | null;
+  idleSeats: ProfileSeatDto[];
 }
 
 /** An email the agent queued. `renderedText` only from `GET /activity/{id}`. */

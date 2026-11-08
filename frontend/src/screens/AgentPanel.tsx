@@ -22,6 +22,7 @@ import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } fro
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
+import UpgradeNotice from "./UpgradeNotice";
 import type { AgentSettingsDto, HomeDto, PlanType, ProposalDecision, ProposalDto, ScanStatus } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
@@ -58,6 +59,8 @@ export interface AgentPanelProps {
   /** The plan the admin declared (`SessionDto`): the approve dialogs say what a release does to the bill on it. */
   planType: PlanType;
   renewalDate: string | null;
+  /** The tenant, for the one-time upgrade notice's remembered close. */
+  tenantId?: string;
   /** How often to ask whether Google has answered an approval, in ms. */
   pollMs?: number;
 }
@@ -72,7 +75,7 @@ const APPROVED_SHOWN = 10;
 /** The approvals still pending against the domain (Rule 8): read every time Home is, since `HomeDto` lists only open proposals. */
 type Approved = { items: ProposalDto[]; failed: boolean };
 
-export default function AgentPanel({ jobId, status, openProposalId = null, planType, renewalDate, pollMs = 2000 }: AgentPanelProps) {
+export default function AgentPanel({ jobId, status, openProposalId = null, planType, renewalDate, tenantId, pollMs = 2000 }: AgentPanelProps) {
   const ready = jobId !== null && (status === "COMPLETE" || status === "PARTIAL");
   // Keyed by the job it was loaded for, so a new scan reads as loading during render.
   const [loaded, setLoaded] = useState<{ jobId: string; view: View } | null>(null);
@@ -224,6 +227,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
   return (
     <Box component="section" aria-label={`What ${home.agentName} found`} sx={{ mb: 3 }}>
       {notice}
+      {tenantId && <UpgradeNotice tenantId={tenantId} routines={home.routines} />}
       <Lead home={home} />
       <Proposals
         home={home}

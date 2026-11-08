@@ -482,6 +482,8 @@ function App() {
                   element={
                     <Home
                       session={state.session}
+                      onSessionChange={(session) => setState({ kind: "authenticated", session })}
+                      onRepriced={() => setScanRefresh((n) => n + 1)}
                       jobId={jobId}
                       poll={scanPoll}
                       onScanStarted={(startedJobId) => {

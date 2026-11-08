@@ -8,15 +8,20 @@
  * card into view.
  */
 import { useSearchParams } from "react-router";
-import type { SessionDto } from "../api/types";
+import type { PlanType, SessionDto } from "../api/types";
 import AgentPanel from "./AgentPanel";
+import ProfileCard from "./ProfileCard";
 import Dashboard, { type DashboardProps } from "./Dashboard";
 
 export interface HomeProps extends DashboardProps {
   session: SessionDto;
+  /** A plan saved from the profile card replaces the session, as Settings does. */
+  onSessionChange?: (session: SessionDto) => void;
+  /** Asks for the scan to be priced again after the plan changed. */
+  onRepriced?: () => void;
 }
 
-export default function Home({ session, ...dashboard }: HomeProps) {
+export default function Home({ session, onSessionChange, onRepriced, ...dashboard }: HomeProps) {
   const [searchParams] = useSearchParams();
   if (!session.agentEnabled) return <Dashboard {...dashboard} />;
 
@@ -27,6 +32,17 @@ export default function Home({ session, ...dashboard }: HomeProps) {
       heading={session.agentName ?? "Your agent"}
       overline={session.agentName ? "Your agent" : "Home"}
       showBrief={false}
+      belowNumber={
+        <ProfileCard
+          tenantId={session.tenantId}
+          planType={session.planType}
+          renewalDate={session.renewalDate}
+          onPlanSaved={(planType: PlanType, renewalDate: string | null) => {
+            onSessionChange?.({ ...session, planType, renewalDate });
+            onRepriced?.();
+          }}
+        />
+      }
       agent={({ jobId, status }) => (
         <AgentPanel
           jobId={jobId}
@@ -34,6 +50,7 @@ export default function Home({ session, ...dashboard }: HomeProps) {
           openProposalId={openProposalId}
           planType={session.planType}
           renewalDate={session.renewalDate}
+          tenantId={session.tenantId}
         />
       )}
     />

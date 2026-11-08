@@ -1,5 +1,5 @@
 /** Agent test support: DTOs with sensible defaults. */
-import type { ActionDto, HomeDto, ProposalDto, RoutineDto } from "../api/types";
+import type { ActionDto, HomeDto, ProfileDto, ProposalDto, RoutineDto } from "../api/types";
 
 export function proposalDto(over: Partial<ProposalDto> = {}): ProposalDto {
   return {
@@ -70,6 +70,8 @@ export function routineDto(over: Partial<RoutineDto> = {}): RoutineDto {
     unavailableReason: null,
     nextRunAt: null,
     firstSendSoon: false,
+    enabledVia: "APP",
+    enabledAt: null,
     ...over,
   };
 }
@@ -119,6 +121,24 @@ export function homeDto(over: Partial<HomeDto> = {}): HomeDto {
     sampleSentAt: null,
     recentActions: [],
     canSuspend: false,
+    ...over,
+  };
+}
+
+export function profileDto(over: Partial<ProfileDto> = {}): ProfileDto {
+  return {
+    answered: false,
+    skus: [
+      { skuId: "1010020027", name: "Business Standard", count: 12 },
+      { skuId: "1010020028", name: "Business Plus", count: 3 },
+    ],
+    seats: 16,
+    notJudged: 1,
+    adminRoles: 3,
+    soleSuperAdmin: true,
+    planType: "UNKNOWN",
+    renewalDate: null,
+    idleSeats: [],
     ...over,
   };
 }

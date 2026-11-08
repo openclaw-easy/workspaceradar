@@ -137,19 +137,45 @@ class AgentProfileTest : AgentTestBase() {
         assertThat(tenants.find(tenantId)!!.profileAnsweredAt).isNull()
     }
 
+    /** Leaves only the idle findings of [seats] open, so the profile's list shows exactly those. */
+    private fun onlyIdle(tenantId: UUID, seats: Collection<UUID>) {
+        jdbc.sql("update agent_finding set admin_state = 'IGNORED' where tenant_id = ? and kind in ('DORMANT_SEAT', 'SUSPENDED_STILL_LICENSED') and not (subject_id = any(?))")
+            .params(tenantId, seats.toTypedArray()).update()
+    }
+
     @Test
-    fun `an idle finding with no SKU has a null skuName, and a non-EUR figure keeps its currency`() {
+    fun `an idle finding with no SKU has a null skuName, and a non-EUR figure keeps its currency, after every EUR one`() {
         val (tenantId, jobId) = scanned("odd")
-        val seat = seatRepo.emails(tenantId).keys.first()
+        val eur = findingRepo.open(tenantId).first { it.kind == FindingKind.DORMANT_SEAT && it.monthlyMinor != null && it.currency == Currency.EUR }
+        val seat = seatRepo.emails(tenantId).keys.first { it != eur.subjectId }
+        val unpricedSeat = seatRepo.emails(tenantId).keys.first { it != eur.subjectId && it != seat }
         val keep = findingRepo.open(tenantId).map { it.key }.toSet()
         findingRepo.reconcile(
             tenantId, jobId, Instant.now(),
-            listOf(FindingCandidate(FindingKind.SUSPENDED_STILL_LICENSED, SubjectType.SEAT, seat, null, 9_999_999L, Currency.USD, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH)),
-            keep - findingRepo.open(tenantId).filter { it.subjectId == seat }.map { it.key }.toSet(),
+            listOf(
+                FindingCandidate(FindingKind.SUSPENDED_STILL_LICENSED, SubjectType.SEAT, seat, null, 9_999_999L, Currency.USD, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH),
+                FindingCandidate(FindingKind.SUSPENDED_STILL_LICENSED, SubjectType.SEAT, unpricedSeat, "x", null, null, null, Confidence.HIGH),
+            ),
+            keep - findingRepo.open(tenantId).filter { it.subjectId == seat || it.subjectId == unpricedSeat }.map { it.key }.toSet(),
         )
-        val row = profile(tenantId)["idleSeats"].first { it["seatId"].asText() == seat.toString() }
+        onlyIdle(tenantId, listOf(eur.subjectId!!, seat, unpricedSeat))
+        val rows = profile(tenantId)["idleSeats"]
+        // The tenant's currency first, whatever the size of a figure in another; unpriced last.
+        assertThat(rows.map { it["seatId"].asText() }).containsExactly(eur.subjectId.toString(), seat.toString(), unpricedSeat.toString())
+        val row = rows[1]
         assertThat(row["skuName"].isNull).isTrue()
         assertThat(row["currency"].asText()).isEqualTo("USD")
         assertThat(row["monthlyMinor"].asLong()).isEqualTo(9_999_999L)
+    }
+
+    @Test
+    fun `a dormant seat that holds no licence is not in the idle list`() {
+        val (tenantId, _) = scanned("nolicence")
+        val idle = findingRepo.open(tenantId).filter { it.kind == FindingKind.DORMANT_SEAT && it.monthlyMinor != null }
+        val (bare, kept) = idle[0] to idle[1]
+        // The biggest figure, and no licence listed: it would head the list if a licence-less seat counted.
+        jdbc.sql("update agent_finding set details = jsonb_set(details, '{skuIds}', '[]'::jsonb), monthly_minor = 99999999 where id = ?").param(bare.id).update()
+        onlyIdle(tenantId, listOf(bare.subjectId!!, kept.subjectId!!))
+        assertThat(profile(tenantId)["idleSeats"].map { it["seatId"].asText() }).containsExactly(kept.subjectId.toString())
     }
 }

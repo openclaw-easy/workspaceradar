@@ -49,6 +49,12 @@ describe("ProfileCard", () => {
     expect(screen.getByText("I'm assuming an annual plan, the lower figure, so I never overstate a saving.")).toBeVisible();
   });
 
+  it("says one admin role in the singular", async () => {
+    serve(profileDto({ adminRoles: 1, soleSuperAdmin: false }));
+    renderCard();
+    expect(await screen.findByText("1 admin role")).toBeVisible();
+  });
+
   it("saves Flexible at once, marks the card answered and says so", async () => {
     serve(profileDto());
     const onPlanSaved = renderCard();

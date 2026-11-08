@@ -37,8 +37,8 @@ class DomainProfile(
         val counts = findings.countsByKind(tenant.id)
         val ignored = contexts.ignoredSeats(tenant.id)
         val idle = findings.open(tenant.id)
-            .filter { it.kind in FindingKind.IDLE_KINDS && it.adminState == AdminState.OPEN && it.subjectId != null && it.subjectId !in ignored }
-            .sortedWith(compareByDescending<Finding> { it.monthlyMinor ?: -1L }.thenBy { it.key })
+            .filter { it.kind in FindingKind.IDLE_KINDS && it.adminState == AdminState.OPEN && it.subjectId != null && it.subjectId !in ignored && it.holdsLicence }
+            .sortedWith(idleOrder(tenant.currency))
             .take(MAX_IDLE)
         val emails = if (idle.isEmpty()) emptyMap() else seats.emails(tenant.id)
         return ProfileDto(
@@ -59,5 +59,17 @@ class DomainProfile(
 
     companion object {
         const val MAX_IDLE = 10
+
+        /**
+         * The biggest first, within the tenant's [currency]; figures in another currency (kept from before a currency change)
+         * after them, never compared with them; unpriced last. Ties by key, so the list is stable.
+         */
+        fun idleOrder(currency: com.licencereclaim.money.Currency): Comparator<Finding> =
+            compareBy<Finding> { if (it.monthlyMinor == null) 2 else if (it.currency == currency) 0 else 1 }
+                .thenByDescending { it.monthlyMinor ?: -1L }
+                .thenBy { it.key }
+
+        /** False only when the finding says it lists no licence: a dormant seat holding none costs nothing to leave alone. */
+        private val Finding.holdsLicence: Boolean get() = (details["skuIds"] as? List<*>)?.isNotEmpty() ?: true
     }
 }

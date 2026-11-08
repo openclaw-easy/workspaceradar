@@ -149,7 +149,8 @@ export function useProfileCard({ enabled = true, planType, renewalDate, onPlanSa
           {judged} of {profile.seats} seats judged{profile.notJudged > 0 ? ` · ${profile.notJudged} I couldn't judge` : ""}
         </Typography>
         <Typography component="li">
-          {profile.adminRoles} admin roles{profile.soleSuperAdmin ? " · only one super admin" : ""}
+          {profile.adminRoles} admin {profile.adminRoles === 1 ? "role" : "roles"}
+          {profile.soleSuperAdmin ? " · only one super admin" : ""}
         </Typography>
         <Typography component="li">{planLine(plan.planType, plan.renewalDate)}</Typography>
       </Stack>

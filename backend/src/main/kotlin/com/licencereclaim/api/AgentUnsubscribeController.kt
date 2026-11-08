@@ -2,6 +2,7 @@ package com.licencereclaim.api
 
 import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.agent.AgentTokens
+import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.api.AgentPages.esc
 import com.licencereclaim.api.AgentPages.notFound
 import com.licencereclaim.api.AgentPages.page
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Clock
 
 /**
  * The unsubscribe link in every agent email (spec §3.3). No session: the signed token is the
@@ -25,8 +27,9 @@ import java.nio.charset.StandardCharsets
  *  - `POST` is the button and RFC 8058's one-click (`List-Unsubscribe-Post`). It switches off
  *    every routine of the tenant addressed to the recipient the token was issued for, and only
  *    when that recipient still receives them, so an earlier recipient's link cannot stop a newer
- *    recipient's emails. A sample's link (the connected admin, no routine on) is accepted and
- *    changes nothing: the sample was once-only.
+ *    recipient's emails. A sample's link (the connected admin, no routine row yet) is accepted and
+ *    stores the weekly briefing as explicitly off for that admin, so a later subscription never
+ *    switches it on for an address that asked to stop ([com.licencereclaim.agent.WeeklyOnUpgrade]).
  *
  * With the agent off, nothing here is served.
  */
@@ -35,6 +38,7 @@ class AgentUnsubscribeController(
     private val props: AgentProperties,
     private val routines: AgentRoutineRepository,
     private val credentials: CredentialRepository,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentUnsubscribeController::class.java)
     private val tokens by lazy { AgentTokens(props.linkKey) }
@@ -66,7 +70,12 @@ class AgentUnsubscribeController(
             return done()
         }
         val admin = credentials.adminEmail(tenantId)?.trim()?.lowercase()
-        if (all.isEmpty() && admin != null && tokens.verify(token, tenantId, admin)) return done()
+        if (all.isEmpty() && admin != null && tokens.verify(token, tenantId, admin)) {
+            // An explicit off: an absent row is the default, which the first paid subscription may switch on (Rule 4).
+            routines.set(tenantId, RoutineKind.WEEKLY_BRIEFING, false, admin, admin, clock.instant())
+            log.info("tenant {}: weekly briefing stored off by the sample's unsubscribe link", tenantId)
+            return done()
+        }
         return invalid()
     }
 

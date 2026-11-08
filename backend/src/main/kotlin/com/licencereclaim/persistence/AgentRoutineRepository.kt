@@ -20,17 +20,19 @@ data class Routine(
 class AgentRoutineRepository(private val jdbc: JdbcClient) {
 
     /**
-     * Upserts the routine. Disabling keeps the recipient and `enabled_at`/`enabled_by` (who turned it
-     * on and when stays true), so re-enabling needs no new address; enabling refreshes both.
+     * Upserts the routine, as the admin's own choice. Disabling keeps the recipient, `enabled_at`/`enabled_by` and `set_via`
+     * (who turned it on, when and how stays true), so re-enabling needs no new address; enabling refreshes them, and an
+     * enable is the app's (`APP`), whatever came before ([enableIfAbsent] is the upgrade's).
      */
     fun set(tenantId: UUID, kind: RoutineKind, enabled: Boolean, recipient: String, by: String?, at: Instant) {
         jdbc.sql(
-            """insert into agent_routine (tenant_id, kind, enabled, recipient, enabled_at, enabled_by)
-               values (?, ?, ?, ?, ?, ?)
+            """insert into agent_routine (tenant_id, kind, enabled, recipient, enabled_at, enabled_by, set_via)
+               values (?, ?, ?, ?, ?, ?, 'APP')
                on conflict (tenant_id, kind) do update set
                  enabled = excluded.enabled, recipient = excluded.recipient,
                  enabled_at = case when excluded.enabled then excluded.enabled_at else agent_routine.enabled_at end,
-                 enabled_by = case when excluded.enabled then excluded.enabled_by else agent_routine.enabled_by end""",
+                 enabled_by = case when excluded.enabled then excluded.enabled_by else agent_routine.enabled_by end,
+                 set_via = case when excluded.enabled then excluded.set_via else agent_routine.set_via end""",
         ).params(tenantId, kind.name, enabled, recipient, Timestamp.from(at), by).update()
     }
 

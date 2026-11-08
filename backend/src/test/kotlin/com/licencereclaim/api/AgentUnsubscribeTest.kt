@@ -111,12 +111,20 @@ class AgentUnsubscribeTest : AgentTestBase() {
     }
 
     @Test
-    fun `a sample's link is accepted when no routine exists, and records nothing`() {
+    fun `a sample's link is accepted when no routine exists, and stores the weekly as explicitly off`() {
         val tenant = tenants.create("C-unsub-sample", "unsub-sample.test")
         credentials.save(tenant.id, "Admin@unsub-sample.test", "refresh-sample", listOf("scope"))
         mockMvc.post("/agent/unsubscribe") { param("t", tokens.issue(tenant.id, "admin@unsub-sample.test")) }.andExpect { status { isOk() } }
-        assertThat(routines.list(tenant.id)).isEmpty()
+        // An absent row is the default the first subscription switches on; this one is the admin's own off.
+        val row = routines.list(tenant.id).single()
+        assertThat(row.kind).isEqualTo(RoutineKind.WEEKLY_BRIEFING)
+        assertThat(row.enabled).isFalse()
+        assertThat(row.recipient).isEqualTo("admin@unsub-sample.test")
+        // A second click is still done, and stores nothing more.
+        mockMvc.post("/agent/unsubscribe") { param("t", tokens.issue(tenant.id, "admin@unsub-sample.test")) }.andExpect { status { isOk() } }
+        assertThat(routines.list(tenant.id)).hasSize(1)
         mockMvc.post("/agent/unsubscribe") { param("t", tokens.issue(tenant.id, "someone@unsub-sample.test")) }.andExpect { status { isBadRequest() } }
+        assertThat(routines.list(tenant.id).single().enabled).isFalse()
     }
 
     @Test

@@ -169,10 +169,14 @@ class BillingService(
 
     override fun isPaid(tenant: Tenant): Boolean = isPaid(tenant, Instant.now())
 
+    /**
+     * Asked by Home on every visit until the weekly has a row, so it reads only what it needs: billing active, not
+     * complimentary, and a stored subscription in [EntitlementRules.PAID_STATUSES] (which [EntitlementRules.isPaid] counts
+     * as paid). A canceled one still inside its period is paid, but not a new upgrade.
+     */
     override fun paidBySubscription(tenant: Tenant): Boolean {
-        val status = status(tenant)
-        // active && paid also holds for a canceled subscription still inside its period; only a PAID_STATUSES one is a new upgrade.
-        return status.active && status.paid && !status.complimentary && status.account?.status in EntitlementRules.PAID_STATUSES
+        if (!active(tenant, Instant.now()) || complimentary(tenant)) return false
+        return accounts.find(tenant.googleCustomerId)?.status in EntitlementRules.PAID_STATUSES
     }
 
     fun isPaid(tenant: Tenant, now: Instant): Boolean {

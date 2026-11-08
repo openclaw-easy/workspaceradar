@@ -14,6 +14,7 @@ class WeeklyOnUpgradeTest : AgentTestBase() {
     @Autowired lateinit var props: AgentProperties
     @Autowired lateinit var routines: AgentRoutineRepository
     @Autowired lateinit var scanJobs: ScanJobRepository
+    @Autowired lateinit var credentials: com.licencereclaim.persistence.CredentialRepository
 
     private val subscribed = object : Entitlement {
         override fun isPaid(tenant: Tenant) = true
@@ -21,7 +22,7 @@ class WeeklyOnUpgradeTest : AgentTestBase() {
     }
 
     private fun upgrade(entitlement: Entitlement) =
-        WeeklyOnUpgrade(props, entitlement, RoutineSwitch(props, routines, scanJobs, entitlement))
+        WeeklyOnUpgrade(props, entitlement, RoutineSwitch(props, routines, scanJobs, entitlement), credentials)
 
     @Test
     fun `the first paid subscription switches the weekly on for the admin who paid`() {
@@ -37,6 +38,36 @@ class WeeklyOnUpgradeTest : AgentTestBase() {
         // A second call finds the row and does nothing.
         assertThat(upgrade(subscribed).maybeEnable(tenant, "other@x.test")).isFalse()
         assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.recipient).isEqualTo("admin@x.test")
+    }
+
+    @Test
+    fun `a session of a replaced admin switches nothing on, and the connected admin's is addressed to the connected address`() {
+        val (tenantId, _) = runFixtureScan("upgrade-replaced")
+        credentials.save(tenantId, "Current@X.test", "refresh", listOf("scope"))
+        val tenant = tenants.find(tenantId)!!
+
+        assertThat(upgrade(subscribed).maybeEnable(tenant, "earlier@x.test")).isFalse()
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)).isNull()
+
+        assertThat(upgrade(subscribed).maybeEnable(tenant, " current@x.TEST ")).isTrue()
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.recipient).isEqualTo("current@x.test")
+    }
+
+    @Test
+    fun `switched on again in the app after an upgrade's row was switched off, the row is the app's`() {
+        val (tenantId, _) = runFixtureScan("upgrade-then-app")
+        val tenant = tenants.find(tenantId)!!
+        val switch = RoutineSwitch(props, routines, scanJobs, subscribed)
+        assertThat(upgrade(subscribed).maybeEnable(tenant, "admin@x.test")).isTrue()
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.via).isEqualTo(RoutineVia.UPGRADE)
+
+        switch.set(tenant, RoutineKind.WEEKLY_BRIEFING, false, "admin@x.test")
+        assertThat(routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!.via).describedAs("an off keeps how it came on").isEqualTo(RoutineVia.UPGRADE)
+
+        switch.set(tenant, RoutineKind.WEEKLY_BRIEFING, true, "admin@x.test")
+        val row = routines.find(tenantId, RoutineKind.WEEKLY_BRIEFING)!!
+        assertThat(row.enabled).isTrue()
+        assertThat(row.via).isEqualTo(RoutineVia.APP)
     }
 
     @Test

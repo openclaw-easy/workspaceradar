@@ -86,6 +86,20 @@ class AgentTokensTest {
     }
 
     @Test
+    fun `a valid, parseable payload under the original signature does not read`() {
+        // Unlike a flipped character, these payloads parse: only the signature check can refuse them.
+        val token = tokens.issueLink(tenant, message, LinkTarget.One(proposal), expires)
+        val signature = token.substringAfter('.')
+        fun enc(s: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(s.toByteArray())
+        val otherProposal = enc("$tenant|$message|${UUID.randomUUID()}|${expires.epochSecond}")
+        val later = enc("$tenant|$message|$proposal|${expires.epochSecond + 86_400}")
+        val batch = enc("$tenant|$message|BATCH|${expires.epochSecond}")
+        for (payload in listOf(otherProposal, later, batch)) {
+            assertThat(tokens.readLink("$payload.$signature")).isNull()
+        }
+    }
+
+    @Test
     fun `an unsubscribe token is not a link token and the reverse`() {
         assertThat(tokens.readLink(tokens.issue(tenant, "a@example.test"))).isNull()
         val link = tokens.issueLink(tenant, message, LinkTarget.Batch, expires)

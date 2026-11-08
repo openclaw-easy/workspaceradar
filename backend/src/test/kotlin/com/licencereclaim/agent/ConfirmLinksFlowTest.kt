@@ -59,11 +59,32 @@ class ConfirmLinksFlowTest : ActionsTestBase() {
             assertThat(Duration.between(Instant.now().plus(AgentTokens.LINK_VALIDITY), it.expires).abs()).isLessThan(Duration.ofMinutes(1))
         }
         assertThat(r["rendered_text"] as String).contains("Nothing happens until you approve one.").contains("1. ").doesNotContain("turn on names")
-        // A REVIEW proposal, if the briefing lists one, keeps its in-app link.
+    }
+
+    @Test
+    fun `names on - a REVIEW line the briefing lists keeps its in-app link, never a confirm link`() {
+        seedPrices()
+        val tenant = tenants.create("C-links-review", "links-review.test")
+        credentials.save(tenant.id, "admin@links-review.test", "refresh-review", OAuthScopes.SENSITIVE)
+        tenants.setNamesInEmail(tenant.id, true, "admin@links-review.test")
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenant.id).update()
+        // The biggest figure of all, so it is among the lines listed whatever the fixture proposes.
+        val seat = jdbc.sql("select id from seat where tenant_id = ? limit 1").param(tenant.id).query(UUID::class.java).single()
+        val review = proposalsRepo.insertAll(
+            tenant.id,
+            listOf(ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seat, null, emptyList(), 9_999_999L, com.licencereclaim.money.Currency.EUR,
+                com.licencereclaim.pricing.PriceProvenance.ADMIN_DECLARED, Realisable.UNKNOWN_PLAN, "Review it", "https://admin.google.com/", FindingKind.ADMIN_ROLE)),
+            Instant.now(), Instant.now().plus(Duration.ofDays(14)),
+        ).single()
+        composer.compose(tenants.find(tenant.id)!!, jobs.latestFinished(tenant.id)!!, RoutineKind.WEEKLY_BRIEFING, "2026-W45", "admin@links-review.test", sample = false)
+        val r = row(tenant.id)
         val listed = (r["proposal_ids"] as java.sql.Array).array.let { (it as Array<*>).map { x -> x as UUID } }
-        proposalsRepo.open(tenantId, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.REVIEW && it.id in listed }.forEach {
-            assertThat(r["rendered_text"] as String).contains("Review in the app: https://app.test/p/${it.id}")
-        }
+        assertThat(listed).contains(review)
+        val text = r["rendered_text"] as String
+        assertThat(text).contains("Review in the app: https://app.test/p/$review")
+        assertThat(tokensIn(text).map { tokens.readLink(it)!!.target }).doesNotContain(LinkTarget.One(review))
+        assertThat(text).contains("Approve or decline: https://app.test/agent/a?t=")
     }
 
     @Test

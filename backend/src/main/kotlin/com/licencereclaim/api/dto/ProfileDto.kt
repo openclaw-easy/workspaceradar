@@ -1,0 +1,24 @@
+package com.licencereclaim.api.dto
+
+import com.licencereclaim.savings.PlanType
+import java.time.LocalDate
+import java.util.UUID
+
+/** "Your domain as I see it" (agent step 3a, spec §3): what the scan read, for the admin to confirm or correct. */
+data class ProfileDto(
+    val answered: Boolean,
+    val skus: List<ProfileSkuDto>,
+    /** Seats the scan judged (active or dormant). */
+    val seats: Int,
+    /** Seats it could not judge for want of usage data. */
+    val notJudged: Int,
+    val adminRoles: Int,
+    val soleSuperAdmin: Boolean,
+    val planType: PlanType,
+    val renewalDate: LocalDate?,
+    val idleSeats: List<ProfileSeatDto>,
+)
+
+data class ProfileSkuDto(val skuId: String, val name: String, val count: Int)
+
+data class ProfileSeatDto(val seatId: UUID, val email: String, val skuName: String?, val monthlyMinor: Long?, val currency: String?)

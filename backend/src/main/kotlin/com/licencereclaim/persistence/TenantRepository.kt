@@ -103,8 +103,9 @@ class TenantRepository(private val jdbc: JdbcClient) {
             .params(on, by, tenantId).update()
     }
 
+    /** Keeps the first time: a second answer changes nothing. */
     fun markProfileAnswered(tenantId: UUID, at: Instant) {
-        jdbc.sql("update tenant set profile_answered_at = ? where id = ?").params(Timestamp.from(at), tenantId).update()
+        jdbc.sql("update tenant set profile_answered_at = ? where id = ? and profile_answered_at is null").params(Timestamp.from(at), tenantId).update()
     }
 
     /** True the first time only: the sample briefing is sent once per tenant (spec §3.6). */

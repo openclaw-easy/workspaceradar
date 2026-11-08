@@ -13,6 +13,7 @@ import com.licencereclaim.agent.BriefingFacts
 import com.licencereclaim.agent.BriefingFactsBuilder
 import com.licencereclaim.agent.BriefingPart
 import com.licencereclaim.agent.BriefingService
+import com.licencereclaim.agent.DomainProfile
 import com.licencereclaim.agent.BriefingTemplate
 import com.licencereclaim.agent.Finding
 import com.licencereclaim.agent.FindingKind
@@ -49,6 +50,7 @@ import com.licencereclaim.api.dto.LeadDto
 import com.licencereclaim.api.dto.MessageDto
 import com.licencereclaim.api.dto.NumberDto
 import com.licencereclaim.api.dto.PreferenceDto
+import com.licencereclaim.api.dto.ProfileDto
 import com.licencereclaim.api.dto.PreferenceRequestDto
 import com.licencereclaim.api.dto.ProposalDto
 import com.licencereclaim.api.dto.RefusedDto
@@ -129,9 +131,27 @@ class AgentController(
     private val actions: ActionRepository,
     private val executor: ActionExecutor,
     private val entitlement: Entitlement,
+    private val profile: DomainProfile,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
+
+    // ---- Profile ----
+
+    @GetMapping("/profile")
+    fun profile(http: HttpServletRequest): ResponseEntity<ProfileDto> {
+        val tenant = tenant(http) ?: return unauthorized()
+        val dto = profile.read(tenant) ?: return ResponseEntity.noContent().build()
+        return ResponseEntity.ok(dto)
+    }
+
+    /** The admin answered "your domain as I see it"; the first time is kept. */
+    @PutMapping("/profile/answered")
+    fun profileAnswered(http: HttpServletRequest): ResponseEntity<Void> {
+        val tenant = tenant(http) ?: return unauthorized()
+        tenants.markProfileAnswered(tenant.id, clock.instant())
+        return ResponseEntity.noContent().build()
+    }
 
     // ---- Home ----
 

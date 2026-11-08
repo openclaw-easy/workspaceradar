@@ -22,7 +22,6 @@ import com.licencereclaim.api.AgentPages.page
 import com.licencereclaim.money.MoneyText
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentMessageRepository
-import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.QueuedMessage
@@ -58,6 +57,8 @@ import java.util.UUID
  *    actions on, the signature, the link's 14 days, the message (and that it is the token's
  *    tenant's), names in email still on, and the proposal being one that message carried.
  *
+ * A link whose recipient is no longer the connected admin reads and decides nothing (ruling 7).
+ *
  * Nothing here logs a seat's or the recipient's address.
  */
 @RestController
@@ -70,7 +71,6 @@ class AgentLinkController(
     private val results: ScanResultRepository,
     private val findings: FindingRepository,
     private val actions: ActionRepository,
-    private val credentials: CredentialRepository,
     private val decisions: ProposalDecisionService,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -88,7 +88,7 @@ class AgentLinkController(
 
     @GetMapping("/agent/a", produces = [MediaType.TEXT_HTML_VALUE])
     fun show(@RequestParam(name = "t", required = false) token: String?): ResponseEntity<String> {
-        val link = when (val c = check(token)) {
+        val link = when (val c = check(token, post = false)) {
             is Checked.Refused -> return c.response
             is Checked.Ok -> c.link
         }
@@ -103,7 +103,7 @@ class AgentLinkController(
         @RequestParam(name = "t", required = false) token: String?,
         @RequestParam(name = "decision", required = false) decision: String?,
     ): ResponseEntity<String> {
-        val (response, outcome, claim) = when (val c = check(token)) {
+        val (response, outcome, claim) = when (val c = check(token, post = true)) {
             is Checked.Refused -> Triple(c.response, c.why, c.claim)
             is Checked.Ok -> {
                 val (r, o) = act(c.link, decision)
@@ -117,8 +117,12 @@ class AgentLinkController(
         return response
     }
 
-    /** The checks in front of any read or decision, in the order the spec gives. */
-    private fun check(token: String?): Checked {
+    /**
+     * The checks in front of any read or decision, in the order the spec gives, then (ruling 7) that the message's recipient is
+     * still the connected admin: a former admin's link reads nothing. [post] picks the refusal's words: the click names the
+     * address the link was sent to, as the spec says; a GET, which anyone holding the link can make, names nobody.
+     */
+    private fun check(token: String?, post: Boolean): Checked {
         if (!props.enabled || !props.actionsEnabled) return Checked.Refused(AgentPages.notFound(), "OFF", null)
         val claim = token?.let(tokens::readLink) ?: return Checked.Refused(invalid(), "BAD_TOKEN", null)
         if (claim.expires.isBefore(clock.instant())) return Checked.Refused(expired(), "LINK_EXPIRED", claim)
@@ -131,6 +135,9 @@ class AgentLinkController(
             LinkTarget.Batch -> message.batchProposalIds.isNotEmpty()
         }
         if (!carried) return Checked.Refused(invalid(), "NOT_IN_MESSAGE", claim)
+        if (decisions.isReplaced(tenant, message.recipient)) {
+            return Checked.Refused(if (post) replacedAdmin(message.recipient) else replacedAdminQuiet(), ProposalDecisionService.SIGN_IN_AGAIN, claim)
+        }
         return Checked.Ok(Link(token, claim, message, tenant))
     }
 
@@ -197,8 +204,7 @@ class AgentLinkController(
                 is ApproveOutcome.Refused -> refusedOne(link, p.id, o.reason) to o.reason
             }
         }
-        // decide() has no admin check of its own (the app's gate is the signed-in admin): the link adds approve's.
-        if (replaced(link)) return replacedAdmin(link) to ProposalDecisionService.SIGN_IN_AGAIN
+        // decide() refuses a decider who is no longer the connected admin on this channel, under the tenant lock.
         return when (val o = decisions.decide(link.tenant, p.id, ProposalDecision.DECLINE, null, 0, false, by, DecisionChannel.SIGNED_LINK)) {
             ProposalOutcome.Done -> ok(page("Declined", Seen.of(this, link.tenant).block(p) + "<p>Declined. Nothing changes in Google Workspace.</p>$HOME")) to "DECLINED"
             is ProposalOutcome.Refused -> refusedOne(link, p.id, o.reason) to o.reason
@@ -210,7 +216,7 @@ class AgentLinkController(
         val p = proposals.find(link.tenant.id, id) ?: return invalid()
         val now = clock.instant()
         return when (reason) {
-            ProposalDecisionService.SIGN_IN_AGAIN -> replacedAdmin(link)
+            ProposalDecisionService.SIGN_IN_AGAIN -> replacedAdmin(link.message.recipient)
             ProposalDecisionService.ALREADY_DECIDED, ProposalDecisionService.EXPIRED ->
                 ok(page(if (reason == ProposalDecisionService.EXPIRED) "This proposal has expired" else "Already decided", Seen.of(this, link.tenant).block(p) + closedWords(link.tenant, p, now) + HOME))
             else -> decideInApp()
@@ -225,7 +231,7 @@ class AgentLinkController(
         val r = decisions.approveAll(link.tenant, open.map { it.id }, link.message.recipient, DecisionChannel.SIGNED_LINK)
             ?: return paid() to "PAID_FEATURE"
         if (r.approved.isEmpty() && r.refused.all { it.second == ProposalDecisionService.SIGN_IN_AGAIN }) {
-            return replacedAdmin(link) to ProposalDecisionService.SIGN_IN_AGAIN
+            return replacedAdmin(link.message.recipient) to ProposalDecisionService.SIGN_IN_AGAIN
         }
         val seen = Seen.of(this, link.tenant)
         val byId = open.associateBy { it.id }
@@ -358,12 +364,6 @@ class AgentLinkController(
 
     private fun day(tenant: Tenant, at: Instant) = at.atZone(tenant.timeZone).toLocalDate().format(SavingsLabels.dayMonth)
 
-    /** The link's recipient is no longer the connected admin: approve's own check, run here before a decline too. */
-    private fun replaced(link: Link): Boolean {
-        val current = credentials.adminEmail(link.tenant.id) ?: return false
-        return !link.message.recipient.trim().equals(current.trim(), ignoreCase = true)
-    }
-
     private fun form(token: String, buttons: String) =
         "<form method=\"post\" action=\"/agent/a\"><input type=\"hidden\" name=\"t\" value=\"${esc(token)}\"/>$buttons</form>"
 
@@ -379,12 +379,15 @@ class AgentLinkController(
         page("Approving needs a paid plan", "<p>Nothing was changed. You can subscribe in <a href=\"/settings\">Settings</a>, then approve from this email or in the app.</p>$HOME"),
     )
 
-    private fun replacedAdmin(link: Link) = ok(
+    private fun replacedAdmin(recipient: String) = ok(
         page(
             "Sign in to decide",
-            "<p>${esc("This link was sent to ${link.message.recipient}, who is no longer the connected admin. Sign in to decide.")}</p>$HOME",
+            "<p>${esc("This link was sent to $recipient, who is no longer the connected admin. Sign in to decide.")}</p>$HOME",
         ),
     )
+
+    /** The GET's refusal for a former admin's link: no seat and no address. */
+    private fun replacedAdminQuiet() = ok(page("Sign in to decide", "<p>This link was sent to an earlier admin. Sign in to decide.</p>$HOME"))
 
     private fun decideInApp() = ok(page("Decide in the app", "<p>This link can't be used to decide. Open the app to see what's waiting.</p>$HOME"))
 
@@ -397,9 +400,9 @@ class AgentLinkController(
 
     private fun ok(body: String) = respond(HttpStatus.OK, body)
 
-    /** UTF-8 said out loud: the page's dashes and the seat addresses are not Latin-1. Never cached (it names a seat) and never sent on as a referrer (its address carries the token). */
+    /** UTF-8 ([AgentPages.HTML]). Never cached (it names a seat) and never sent on as a referrer (its address carries the token). */
     private fun respond(status: HttpStatus, body: String): ResponseEntity<String> =
-        ResponseEntity.status(status).contentType(HTML)
+        ResponseEntity.status(status).contentType(AgentPages.HTML)
             .header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer").body(body)
 
     private fun wire(t: LinkTarget) = when (t) {
@@ -409,7 +412,6 @@ class AgentLinkController(
 
     private companion object {
         const val HOME = "<p><a href=\"/home\">Open the app</a></p>"
-        val HTML = MediaType("text", "html", StandardCharsets.UTF_8)
         val RAN = setOf(ProposalState.APPROVED, ProposalState.EXECUTED, ProposalState.FAILED, ProposalState.SKIPPED_CHANGED)
     }
 }

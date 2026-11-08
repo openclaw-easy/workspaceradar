@@ -14,7 +14,12 @@ import com.licencereclaim.agent.LinkTarget
 import com.licencereclaim.agent.ProposalContexts
 import com.licencereclaim.agent.ProposalDecision
 import com.licencereclaim.agent.ProposalDecisionService
+import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.ProposalCandidate
 import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.ProposalOutcome
+import com.licencereclaim.agent.Realisable
+import com.licencereclaim.agent.SubjectType
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.auth.OAuthScopes
@@ -204,6 +209,69 @@ class AgentLinkTest : ActionsTestBase() {
     }
 
     @Test
+    fun `a replaced admin's link shows no seat on GET`() {
+        val s = staged("replaced-get")
+        val (token, id) = oneLink(s)
+        credentials.save(s.tenantId, "someone.else@link-replaced-get.test", "refresh-new", OAuthScopes.SENSITIVE)
+        val seatEmails = seats.emails(s.tenantId).values
+        for (page in listOf(get(token).andExpect { status { isOk() } }.body(), get(batchLink(s)).andExpect { status { isOk() } }.body())) {
+            assertThat(page).contains("Sign in to decide").contains("href=\"/home\"")
+                .doesNotContain(*seatEmails.toTypedArray()).doesNotContain(s.recipient).doesNotContain("Release this licence")
+        }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a replaced admin's batch POST with nothing open shows no seat and decides nothing`() {
+        val s = staged("replaced-closed")
+        val token = batchLink(s)
+        val only = proposalsRepo.open(s.tenantId, Instant.now(), FixtureDomain.TODAY).first { it.kind == ProposalKind.RELEASE_LICENCE }.id
+        jdbc.sql("update agent_message set batch_proposal_ids = ? where id = ?").params(arrayOf(only), s.messageId).update()
+        decisions.decide(tenants.find(s.tenantId)!!, only, ProposalDecision.DECLINE, null, 0, false, s.recipient, DecisionChannel.APP)
+        credentials.save(s.tenantId, "someone.else@link-replaced-closed.test", "refresh-new", OAuthScopes.SENSITIVE)
+        val page = post(token).andExpect { status { isOk() } }.body()
+        assertThat(page).contains("who is no longer the connected admin").doesNotContain(*seats.emails(s.tenantId).values.toTypedArray())
+        assertThat(state(s.tenantId, only)).isEqualTo(ProposalState.DECLINED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    /** No window between the page's check and the decision: decide() itself refuses a replaced decider on the email channels. */
+    @Test
+    fun `decide refuses a replaced decider on a link, and the app channel is unchanged`() {
+        val s = staged("replaced-decide")
+        val open = proposalsRepo.open(s.tenantId, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.RELEASE_LICENCE }
+        credentials.save(s.tenantId, "someone.else@link-replaced-decide.test", "refresh-new", OAuthScopes.SENSITIVE)
+        val t = tenants.find(s.tenantId)!!
+        for (channel in listOf(DecisionChannel.SIGNED_LINK, DecisionChannel.EMAIL_REPLY)) {
+            assertThat(decisions.decide(t, open[0].id, ProposalDecision.DECLINE, null, 0, false, s.recipient, channel))
+                .isEqualTo(ProposalOutcome.Refused(ProposalDecisionService.SIGN_IN_AGAIN))
+        }
+        assertThat(state(s.tenantId, open[0].id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(decisions.decide(t, open[0].id, ProposalDecision.DECLINE, null, 0, false, "someone.else@link-replaced-decide.test", DecisionChannel.SIGNED_LINK))
+            .isEqualTo(ProposalOutcome.Done)
+        assertThat(decisions.decide(t, open[1].id, ProposalDecision.DECLINE, null, 0, false, s.recipient, DecisionChannel.APP)).isEqualTo(ProposalOutcome.Done)
+    }
+
+    @Test
+    fun `a link to a review the message lists is refused`() {
+        val s = staged("review")
+        val review = ProposalCandidate(
+            ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, emptyList(), null, null, null, Realisable.NONE, "Have a look.", about = FindingKind.NO_2SV,
+        )
+        val now = Instant.now()
+        val id = proposalsRepo.insertAll(s.tenantId, listOf(review), now, now.plusSeconds(86_400)).single()
+        jdbc.sql("update agent_message set proposal_ids = array_append(proposal_ids, ?) where id = ?").params(id, s.messageId).update()
+        assertThat(messages.findById(s.messageId)!!.proposalIds).contains(id)
+        val token = tokens.issueLink(s.tenantId, s.messageId, LinkTarget.One(id), now.plusSeconds(3600))
+        get(token).andExpect { status { isBadRequest() } }
+        post(token).andExpect { status { isBadRequest() } }
+        post(token, "DECLINE").andExpect { status { isBadRequest() } }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
     fun `an expired link decides nothing`() {
         val s = staged("expired")
         val (_, id) = oneLink(s)
@@ -278,7 +346,7 @@ class AgentLinkTest : ActionsTestBase() {
         val free = ProposalDecisionService(
             props, jobs, proposalsRepo, findingRepo, prefs, seats, results, contexts, { false }, runner, actionRepo, executor, credentials,
         )
-        val page = AgentLinkController(props, messages, tenants, proposalsRepo, seats, results, findingRepo, actionRepo, credentials, free)
+        val page = AgentLinkController(props, messages, tenants, proposalsRepo, seats, results, findingRepo, actionRepo, free)
         for (response in listOf(page.decide(token, "APPROVE"), page.decide(batchLink(s), "APPROVE"))) {
             assertThat(response.statusCode.value()).isEqualTo(200)
             assertThat(response.body).contains("Approving needs a paid plan").contains("href=\"/settings\"")
@@ -332,6 +400,8 @@ class AgentLinkActionsOffTest : AgentTestBase() {
     fun `actions off - 404`() {
         val token = tokens.issueLink(UUID.randomUUID(), UUID.randomUUID(), LinkTarget.One(UUID.randomUUID()), Instant.now().plusSeconds(3600))
         mockMvc.get("/agent/a") { param("t", token) }.andExpect { status { isNotFound() } }
+            .andExpect { content { contentType("text/html;charset=UTF-8") } }
+            .andExpect { header { string("Cache-Control", "no-store") } }
         mockMvc.post("/agent/a") { param("t", token); param("decision", "APPROVE") }.andExpect { status { isNotFound() } }
         assertThat(writer.calls).isEmpty()
     }

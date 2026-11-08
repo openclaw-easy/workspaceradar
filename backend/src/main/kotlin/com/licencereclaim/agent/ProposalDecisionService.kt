@@ -65,6 +65,9 @@ class ProposalDecisionService(
     fun decide(tenant: Tenant, id: UUID, decision: ProposalDecision, reason: String?, snoozeDays: Int, never: Boolean, by: String?, channel: DecisionChannel = DecisionChannel.APP): ProposalOutcome {
         jobs.lockTenant(tenant.id)
         val p = proposals.find(tenant.id, id) ?: return ProposalOutcome.NotFound
+        // In the app the signed-in admin is checked by the request's guard; from an email only the decider named on the message is
+        // known, so it is checked here, under the lock the credential swap also takes.
+        if (channel != DecisionChannel.APP && isReplaced(tenant, by)) return ProposalOutcome.Refused(SIGN_IN_AGAIN)
         val now = clock.instant()
         val ok = when (decision) {
             // An approval is followed by a run, which must start after this transaction commits: see [approve].
@@ -193,7 +196,7 @@ class ProposalDecisionService(
             val p = proposals.find(tenant.id, id) ?: return@inTenantLock ApproveOutcome.NotFound
             if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
             if (!props.actionsEnabled || suspensionOff(p.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
-            if (replaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
+            if (isReplaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
             val now = clock.instant()
             if (p.state != ProposalState.PROPOSED) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
             if (!p.expiresAt.isAfter(now)) return@inTenantLock ApproveOutcome.Refused(EXPIRED)
@@ -222,7 +225,7 @@ class ProposalDecisionService(
         var grant = false
         jobs.inTenantLock(tenant.id) {
             val now = clock.instant()
-            val stale = replaced(tenant, by)
+            val stale = isReplaced(tenant, by)
             ids.distinct().forEachIndexed { i, id ->
                 val p = proposals.find(tenant.id, id)
                 when {
@@ -254,7 +257,7 @@ class ProposalDecisionService(
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
             val a = actions.find(tenant.id, actionId) ?: return@inTenantLock ApproveOutcome.NotFound
             if (!props.actionsEnabled || suspensionOff(a.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
-            if (replaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
+            if (isReplaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
             val now = clock.instant()
             val later = actions.laterActionBlocksUndo(tenant.id, a)
             if (!ActionRules.undoable(a, later, now)) return@inTenantLock ApproveOutcome.Refused(NOT_UNDOABLE)
@@ -274,11 +277,13 @@ class ProposalDecisionService(
     }
 
     /**
-     * Under the tenant lock, which the credential swap also takes: the request's gate ([com.licencereclaim.api.CurrentAdminGuard])
-     * checked the session outside it, and another admin's connect can land between that check and this approval. An approval
-     * stored after the swap would run on the new admin's grant.
+     * [by] is not the connected admin. Every decision checks it under the tenant lock, which the credential swap also takes: the
+     * request's gate ([com.licencereclaim.api.CurrentAdminGuard]) checked the session outside it, and another admin's connect can
+     * land between that check and this approval. An approval stored after the swap would run on the new admin's grant. The
+     * confirm page also asks it before reading anything, so a former admin's link shows no seat.
      */
-    private fun replaced(tenant: Tenant, by: String?): Boolean {
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    fun isReplaced(tenant: Tenant, by: String?): Boolean {
         val current = credentials.adminEmail(tenant.id) ?: return false
         return by != null && !by.trim().equals(current.trim(), ignoreCase = true)
     }

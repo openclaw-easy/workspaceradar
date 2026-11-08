@@ -301,7 +301,10 @@ class AgentLinkController(
         val currencies = priced.map { it.currency ?: tenant.currency }.distinct()
         if (priced.size < 2 || currencies.size != 1) return ""
         val sum = "${MoneyText.grouped(priced.sumOf { it.monthlyMinor!! })} ${currencies.single()} a month"
-        return if (priced.size == open.size) "<p>Together: ${esc(sum)}.</p>" else "<p>Together: ${esc(sum)} for the ${priced.size} with a price.</p>"
+        val which = if (priced.size == open.size) "" else " for the ${priced.size} with a price"
+        // The single lines' qualifier for the plan declared now (CLAUDE.md Risk 1): a sum is never stated without it.
+        val timing = BriefingEmail.planTiming(tenant.planType) ?: "starting this month"
+        return "<p>Together: ${esc("$sum$which, $timing")}.</p>"
     }
 
     private fun alreadyDecided(seen: Seen, tenant: Tenant, closed: List<Proposal>, now: Instant): String =
@@ -403,7 +406,10 @@ class AgentLinkController(
     /** UTF-8 ([AgentPages.HTML]). Never cached (it names a seat) and never sent on as a referrer (its address carries the token). */
     private fun respond(status: HttpStatus, body: String): ResponseEntity<String> =
         ResponseEntity.status(status).contentType(AgentPages.HTML)
-            .header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer").body(body)
+            // No Referrer-Policy of its own: the global same-origin one ([com.licencereclaim.config.SecurityHeadersFilter]) keeps
+            // the token out of other sites' logs, and a stricter one makes older browsers send `Origin: null` on the form POST,
+            // which SameOriginWriteFilter refuses.
+            .header("Cache-Control", "no-store").body(body)
 
     private fun wire(t: LinkTarget) = when (t) {
         is LinkTarget.One -> t.proposalId.toString()

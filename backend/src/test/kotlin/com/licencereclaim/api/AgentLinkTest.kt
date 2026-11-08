@@ -120,6 +120,28 @@ class AgentLinkTest : ActionsTestBase() {
     }
 
     @Test
+    fun `the page sends one Referrer-Policy, the app's same-origin, on GET and on POST`() {
+        val s = staged("referrer")
+        val (token, _) = oneLink(s)
+        for (r in listOf(get(token), post(token, "DECLINE"))) {
+            assertThat(r.andReturn().response.getHeaders("Referrer-Policy")).containsExactly("same-origin")
+        }
+    }
+
+    @Test
+    fun `the batch page's total carries the plan's qualifier, as each line does`() {
+        val s = staged("together")
+        val token = batchLink(s)
+        val tenantId = s.tenantId
+        tenants.updatePlan(tenantId, com.licencereclaim.savings.PlanType.FLEXIBLE, null)
+        assertThat(get(token).body()).containsPattern("Together: [\\d.,]+ EUR a month, starting this month\\.")
+        tenants.updatePlan(tenantId, com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT, java.time.LocalDate.of(2027, 3, 1))
+        assertThat(get(token).body()).containsPattern("Together: [\\d.,]+ EUR a month, at renewal if you renew for fewer licences\\.")
+        tenants.updatePlan(tenantId, com.licencereclaim.savings.PlanType.UNKNOWN, null)
+        assertThat(get(token).body()).containsPattern("Together: [\\d.,]+ EUR a month, if you(&#39;|')re on the Flexible plan\\.")
+    }
+
+    @Test
     fun `POST approve releases the licence through the executor`() {
         val s = staged("approve")
         val (token, id) = oneLink(s)

@@ -231,11 +231,7 @@ object BriefingEmail {
                 f.proposals.forEachIndexed { i, p ->
                     val label = labels[p.id]?.let { "$it: " } ?: ""
                     val figure = p.monthlyMinor?.let {
-                        val timing = when (p.realisable) {
-                            Realisable.AT_RENEWAL -> ", at renewal ${SavingsLabels.RENEW_FOR_FEWER}"
-                            Realisable.UNKNOWN_PLAN -> ", if you're on the Flexible plan"
-                            else -> ""
-                        }
+                        val timing = timing(p.realisable)?.let { t -> ", $t" } ?: ""
                         " (${MoneyText.grouped(it)} ${p.currency ?: f.currency} a month$timing)"
                     } ?: ""
                     val confirm = links.confirm?.takeIf { p.kind.approvableByLink }?.invoke(p.id)
@@ -250,6 +246,16 @@ object BriefingEmail {
         }
         if (f.figureEstimated) lines += Line(SavingsLabels.listPriceNote(f.planType))
         return assemble(lines, whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
+    }
+
+    /**
+     * When a proposal's monthly figure can be saved, under the declared plan: the words the email and the confirm page
+     * share. Null when it is now (the confirm page says so itself) or never.
+     */
+    fun timing(realisable: Realisable): String? = when (realisable) {
+        Realisable.AT_RENEWAL -> "at renewal ${SavingsLabels.RENEW_FOR_FEWER}"
+        Realisable.UNKNOWN_PLAN -> "if you're on the Flexible plan"
+        Realisable.NOW, Realisable.NONE -> null
     }
 
     private fun whyLine(f: BriefingFacts, routine: RoutineKind): String {

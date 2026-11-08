@@ -1,0 +1,347 @@
+package com.licencereclaim.api
+
+import com.licencereclaim.agent.AGENT_TEST_KEY
+import com.licencereclaim.agent.ActionRunner
+import com.licencereclaim.agent.ActionsTestBase
+import com.licencereclaim.agent.AgentProperties
+import com.licencereclaim.agent.AgentTestBase
+import com.licencereclaim.agent.AgentTokens
+import com.licencereclaim.agent.BriefingComposer
+import com.licencereclaim.agent.DecisionChannel
+import com.licencereclaim.agent.FakeWriterConfig
+import com.licencereclaim.agent.LinkClaim
+import com.licencereclaim.agent.LinkTarget
+import com.licencereclaim.agent.ProposalContexts
+import com.licencereclaim.agent.ProposalDecision
+import com.licencereclaim.agent.ProposalDecisionService
+import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.ProposalState
+import com.licencereclaim.agent.RoutineKind
+import com.licencereclaim.auth.OAuthScopes
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.write.FakeGoogleWorkspaceWriter
+import com.licencereclaim.persistence.ActionRepository
+import com.licencereclaim.persistence.AgentMessageRepository
+import com.licencereclaim.persistence.AgentPreferenceRepository
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.FindingRepository
+import com.licencereclaim.persistence.ProposalRepository
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.util.UUID
+
+/** The signed confirm page a briefing email links to (step 3 spec §2.3): GET only reads, the button decides through every approval gate. */
+class AgentLinkTest : ActionsTestBase() {
+    @Autowired lateinit var credentials: CredentialRepository
+    @Autowired lateinit var proposalsRepo: ProposalRepository
+    @Autowired lateinit var composer: BriefingComposer
+    @Autowired lateinit var decisions: ProposalDecisionService
+    @Autowired lateinit var messages: AgentMessageRepository
+    @Autowired lateinit var props: AgentProperties
+    @Autowired lateinit var findingRepo: FindingRepository
+    @Autowired lateinit var prefs: AgentPreferenceRepository
+    @Autowired lateinit var contexts: ProposalContexts
+    @Autowired lateinit var runner: ActionRunner
+    @Autowired lateinit var actionRepo: ActionRepository
+
+    private val tokens = AgentTokens(AGENT_TEST_KEY)
+
+    private data class Staged(val tenantId: UUID, val messageId: UUID, val recipient: String, val text: String)
+
+    /** A names-on tenant, scanned, with a weekly briefing queued by the real composer. */
+    private fun staged(tag: String): Staged {
+        seedPrices()
+        val recipient = "admin@link-$tag.test"
+        val tenant = tenants.create("C-link-$tag", "link-$tag.test")
+        credentials.save(tenant.id, recipient, "refresh-$tag", OAuthScopes.SENSITIVE)
+        tenants.setNamesInEmail(tenant.id, true, recipient)
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        jdbc.sql("delete from agent_message where tenant_id = ?").param(tenant.id).update()
+        composer.compose(tenants.find(tenant.id)!!, jobs.latestFinished(tenant.id)!!, RoutineKind.WEEKLY_BRIEFING, "2026-W45", recipient, sample = false)
+        val row = jdbc.sql("select id, rendered_text from agent_message where tenant_id = ?").param(tenant.id).query().listOfRows().single()
+        writer.reset()
+        return Staged(tenant.id, row["id"] as UUID, recipient, row["rendered_text"] as String)
+    }
+
+    /** The tokens the email text carries, as the recipient's mail client would follow them. */
+    private fun linksIn(text: String): List<Pair<String, LinkClaim>> =
+        Regex("agent/a\\?t=([^\\s\"&]+)").findAll(text)
+            .map { URLDecoder.decode(it.groupValues[1], StandardCharsets.UTF_8) }
+            .map { it to tokens.readLink(it)!! }.toList()
+
+    private fun oneLink(s: Staged): Pair<String, UUID> =
+        linksIn(s.text).first { it.second.target is LinkTarget.One }.let { (t, c) -> t to (c.target as LinkTarget.One).proposalId }
+
+    private fun batchLink(s: Staged): String = linksIn(s.text).single { it.second.target == LinkTarget.Batch }.first
+
+    private fun address(tenantId: UUID, proposalId: UUID): String =
+        seats.emails(tenantId)[proposalsRepo.find(tenantId, proposalId)!!.subjectId]!!
+
+    private fun state(tenantId: UUID, id: UUID) = proposalsRepo.find(tenantId, id)!!.state
+
+    private fun get(token: String?): ResultActionsDsl = mockMvc.get("/agent/a") { if (token != null) param("t", token) }
+
+    private fun post(token: String?, decision: String = "APPROVE", crossSite: Boolean = false): ResultActionsDsl = mockMvc.post("/agent/a") {
+        if (token != null) param("t", token)
+        param("decision", decision)
+        if (crossSite) header("Sec-Fetch-Site", "cross-site")
+    }
+
+    private fun ResultActionsDsl.body(): String = andReturn().response.contentAsString
+
+    @Test
+    fun `GET shows the seat and changes nothing`() {
+        val s = staged("get")
+        val (token, id) = oneLink(s)
+        repeat(3) {
+            val page = get(token).andExpect { status { isOk() } }
+                .andExpect { content { contentType("text/html;charset=UTF-8") } }
+                .andExpect { header { string("Cache-Control", "no-store") } }.body()
+            assertThat(page).contains(address(s.tenantId, id)).contains("Release this licence").contains("Not this one")
+                .contains("You can undo this in the app for 14 days.").contains("No activity for ").contains("href=\"/home\"")
+                .contains("<meta name=\"robots\" content=\"noindex\"/>").contains("<meta name=\"color-scheme\" content=\"light dark\"/>")
+                .contains("<form method=\"post\" action=\"/agent/a\">")
+        }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `POST approve releases the licence through the executor`() {
+        val s = staged("approve")
+        val (token, id) = oneLink(s)
+        val page = post(token).andExpect { status { isOk() } }.body()
+        assertThat(page).contains("Approved. I'm releasing it now; you can undo it in the app for 14 days.")
+            .contains("<meta http-equiv=\"refresh\" content=\"5;url=/agent/a?t=")
+        val p = proposalsRepo.find(s.tenantId, id)!!
+        assertThat(p.state).isEqualTo(ProposalState.EXECUTED)
+        assertThat(p.decidedVia).isEqualTo(DecisionChannel.SIGNED_LINK)
+        assertThat(p.decidedBy).isEqualTo(s.recipient)
+        assertThat(writer.writes).hasSize(1)
+        // The page the refresh lands on says what happened.
+        assertThat(get(token).andExpect { status { isOk() } }.body()).contains("released").doesNotContain("Release this licence")
+    }
+
+    @Test
+    fun `POST decline declines`() {
+        val s = staged("decline")
+        val (token, id) = oneLink(s)
+        assertThat(post(token, "DECLINE").andExpect { status { isOk() } }.body()).contains("Declined")
+        val p = proposalsRepo.find(s.tenantId, id)!!
+        assertThat(p.state).isEqualTo(ProposalState.DECLINED)
+        assertThat(p.decidedVia).isEqualTo(DecisionChannel.SIGNED_LINK)
+        assertThat(p.decidedBy).isEqualTo(s.recipient)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a second POST is refused politely`() {
+        val s = staged("twice")
+        val (token, _) = oneLink(s)
+        post(token).andExpect { status { isOk() } }
+        assertThat(post(token).andExpect { status { isOk() } }.body()).contains("Already decided").contains("released")
+        assertThat(post(token, "DECLINE").andExpect { status { isOk() } }.body()).contains("Already decided")
+        assertThat(writer.writes).hasSize(1)
+    }
+
+    @Test
+    fun `the batch runs only what is still open`() {
+        val s = staged("batch")
+        val token = batchLink(s)
+        val three = proposalsRepo.open(s.tenantId, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.RELEASE_LICENCE }.take(3).map { it.id }
+        assertThat(three).hasSize(3)
+        jdbc.sql("update agent_message set batch_proposal_ids = ? where id = ?").params(three.toTypedArray(), s.messageId).update()
+        val t = tenants.find(s.tenantId)!!
+        decisions.decide(t, three[0], ProposalDecision.DECLINE, null, 0, false, s.recipient, DecisionChannel.APP)
+
+        val before = get(token).andExpect { status { isOk() } }.body()
+        assertThat(before).contains("Release these 2 licences").contains("Already decided").contains(" — ")
+            .contains(address(s.tenantId, three[1])).contains(address(s.tenantId, three[2])).contains(address(s.tenantId, three[0]))
+        assertThat(writer.calls).isEmpty()
+
+        val after = post(token).andExpect { status { isOk() } }.body()
+        assertThat(after).contains("Approved").contains("Already decided").contains(address(s.tenantId, three[0]))
+        assertThat(three.drop(1).map { state(s.tenantId, it) }).containsOnly(ProposalState.EXECUTED)
+        assertThat(state(s.tenantId, three[0])).isEqualTo(ProposalState.DECLINED)
+        assertThat(writer.writes).hasSize(2)
+        // Declining a batch is not on offer.
+        post(token, "DECLINE").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `a link stops working when names are switched off`() {
+        val s = staged("namesoff")
+        val (token, id) = oneLink(s)
+        tenants.setNamesInEmail(s.tenantId, false, s.recipient)
+        val seatEmails = seats.emails(s.tenantId).values
+        for (page in listOf(get(token).andExpect { status { isOk() } }.body(), post(token).andExpect { status { isOk() } }.body(), post(batchLink(s)).body())) {
+            assertThat(page).contains("Decide in the app").doesNotContain(*seatEmails.toTypedArray()).doesNotContain("Release this licence")
+        }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a link to a replaced admin decides nothing`() {
+        val s = staged("replaced")
+        val (token, id) = oneLink(s)
+        credentials.save(s.tenantId, "someone.else@link-replaced.test", "refresh-new", OAuthScopes.SENSITIVE)
+        for (decision in listOf("APPROVE", "DECLINE")) {
+            assertThat(post(token, decision).andExpect { status { isOk() } }.body())
+                .contains("This link was sent to ${s.recipient}, who is no longer the connected admin. Sign in to decide.")
+        }
+        assertThat(post(batchLink(s)).andExpect { status { isOk() } }.body()).contains("who is no longer the connected admin")
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `an expired link decides nothing`() {
+        val s = staged("expired")
+        val (_, id) = oneLink(s)
+        val expired = tokens.issueLink(s.tenantId, s.messageId, LinkTarget.One(id), Instant.now().minusSeconds(60))
+        assertThat(get(expired).andExpect { status { isGone() } }.body()).contains("This link has expired")
+            .contains("Links in an email work for 14 days. Decide in the app.").doesNotContain(address(s.tenantId, id))
+        post(expired).andExpect { status { isGone() } }
+        post(expired, "DECLINE").andExpect { status { isGone() } }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a proposal not in the message is refused`() {
+        val s = staged("notlisted")
+        val (_, id) = oneLink(s)
+        val listed = proposalsRepo.open(s.tenantId, Instant.now(), FixtureDomain.TODAY).map { it.id }.filter { it != id }
+        jdbc.sql("update agent_message set proposal_ids = ? where id = ?").params(listed.toTypedArray(), s.messageId).update()
+        val token = tokens.issueLink(s.tenantId, s.messageId, LinkTarget.One(id), Instant.now().plusSeconds(3600))
+        assertThat(get(token).andExpect { status { isBadRequest() } }.body()).contains("This link doesn't work").doesNotContain(address(s.tenantId, id))
+        post(token).andExpect { status { isBadRequest() } }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `another tenant's message is refused`() {
+        val a = staged("tenant-a")
+        val b = staged("tenant-b")
+        val (_, bId) = oneLink(b)
+        val crossed = tokens.issueLink(a.tenantId, b.messageId, LinkTarget.One(bId), Instant.now().plusSeconds(3600))
+        get(crossed).andExpect { status { isBadRequest() } }
+        post(crossed).andExpect { status { isBadRequest() } }
+        val crossedBatch = tokens.issueLink(a.tenantId, b.messageId, LinkTarget.Batch, Instant.now().plusSeconds(3600))
+        post(crossedBatch).andExpect { status { isBadRequest() } }
+        assertThat(state(b.tenantId, bId)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a tampered token is refused`() {
+        val s = staged("tampered")
+        val (token, id) = oneLink(s)
+        val flipped = token.dropLast(2) + (if (token.endsWith("AA")) "BB" else "AA")
+        get(flipped).andExpect { status { isBadRequest() } }
+        post(flipped).andExpect { status { isBadRequest() } }
+        // A link to the unsubscribe page is not a confirm link.
+        post(tokens.issue(s.tenantId, s.recipient)).andExpect { status { isBadRequest() } }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+    }
+
+    @Test
+    fun `no token is refused`() {
+        get(null).andExpect { status { isBadRequest() } }
+        post(null).andExpect { status { isBadRequest() } }
+        get("garbage").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `an unknown decision decides nothing`() {
+        val s = staged("unknown")
+        val (token, id) = oneLink(s)
+        post(token, "SNOOZE").andExpect { status { isBadRequest() } }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+    }
+
+    /** The test contexts run with billing off, so the Spring Entitlement says everyone is paid: this page is built around a service whose does not. */
+    @Test
+    fun `not paid - nothing approved`() {
+        val s = staged("free")
+        val (token, id) = oneLink(s)
+        val free = ProposalDecisionService(
+            props, jobs, proposalsRepo, findingRepo, prefs, seats, results, contexts, { false }, runner, actionRepo, executor, credentials,
+        )
+        val page = AgentLinkController(props, messages, tenants, proposalsRepo, seats, results, findingRepo, actionRepo, credentials, free)
+        for (response in listOf(page.decide(token, "APPROVE"), page.decide(batchLink(s), "APPROVE"))) {
+            assertThat(response.statusCode.value()).isEqualTo(200)
+            assertThat(response.body).contains("Approving needs a paid plan").contains("href=\"/settings\"")
+        }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `the page carries no script and no external resource`() {
+        val s = staged("noscript")
+        val (token, _) = oneLink(s)
+        val pages = listOf(
+            get(token).body(), get(batchLink(s)).body(), get("garbage").body(),
+            post(token).body(), get(token).body(), post(token).body(),
+        )
+        for (page in pages) {
+            assertThat(page).doesNotContain("<script").doesNotContain("http://")
+            assertThat(Regex("https://[^\"'\\s<]*").findAll(page).map { it.value }.toList()).allMatch { it.startsWith(props.appBaseUrl) }
+            assertThat(page.replace(Regex("t=[^\"&;]+"), "t=").replace(Regex("value=\"[^\"]*\""), "")).doesNotContain("--")
+        }
+    }
+
+    @Test
+    fun `a seat address is escaped`() {
+        val s = staged("escape")
+        val (token, id) = oneLink(s)
+        val seat = proposalsRepo.find(s.tenantId, id)!!.subjectId!!
+        jdbc.sql("update seat set primary_email = ? where id = ?").params("<b>x</b>&\"@link-escape.test", seat).update()
+        val page = get(token).andExpect { status { isOk() } }.body()
+        assertThat(page).contains("&lt;b&gt;x&lt;/b&gt;&amp;&quot;@link-escape.test").doesNotContain("<b>x</b>")
+    }
+
+    @Test
+    fun `a cross-site POST is refused by the filter`() {
+        val s = staged("crosssite")
+        val (token, id) = oneLink(s)
+        post(token, crossSite = true).andExpect { status { isForbidden() } }
+        assertThat(state(s.tenantId, id)).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+}
+
+/** The agent on, actions off: the confirm page does not exist, whatever the token. */
+@Import(FakeWriterConfig::class)
+class AgentLinkActionsOffTest : AgentTestBase() {
+    @Autowired lateinit var writer: FakeGoogleWorkspaceWriter
+    private val tokens = AgentTokens(AGENT_TEST_KEY)
+
+    @Test
+    fun `actions off - 404`() {
+        val token = tokens.issueLink(UUID.randomUUID(), UUID.randomUUID(), LinkTarget.One(UUID.randomUUID()), Instant.now().plusSeconds(3600))
+        mockMvc.get("/agent/a") { param("t", token) }.andExpect { status { isNotFound() } }
+        mockMvc.post("/agent/a") { param("t", token); param("decision", "APPROVE") }.andExpect { status { isNotFound() } }
+        assertThat(writer.calls).isEmpty()
+    }
+}
+
+/** The agent off: nothing is served. */
+class AgentLinkOffTest : ApiTestBase() {
+    @Test
+    fun `the agent off serves nothing`() {
+        mockMvc.get("/agent/a") { param("t", "anything.sig") }.andExpect { status { isNotFound() } }
+        mockMvc.post("/agent/a") { param("t", "anything.sig"); param("decision", "APPROVE") }.andExpect { status { isNotFound() } }
+    }
+}

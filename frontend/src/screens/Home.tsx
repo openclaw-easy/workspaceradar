@@ -7,10 +7,12 @@
  * `?proposal=<id>` (from `/p/:id`, an email's link) is handed to the panel, which brings that
  * card into view.
  */
+import { useState } from "react";
 import { useSearchParams } from "react-router";
-import type { PlanType, SessionDto } from "../api/types";
+import type { PlanType, RoutineDto, SessionDto } from "../api/types";
 import AgentPanel from "./AgentPanel";
-import ProfileCard from "./ProfileCard";
+import { useProfileCard } from "./useProfileCard";
+import UpgradeNotice from "./UpgradeNotice";
 import Dashboard, { type DashboardProps } from "./Dashboard";
 
 export interface HomeProps extends DashboardProps {
@@ -23,6 +25,18 @@ export interface HomeProps extends DashboardProps {
 
 export default function Home({ session, onSessionChange, onRepriced, ...dashboard }: HomeProps) {
   const [searchParams] = useSearchParams();
+  // Both live here, in a parent the dashboard's branches cannot unmount: a plan save reprices the
+  // scan, and the card must still be open, saying "Saved.", when the figure is back.
+  const [routines, setRoutines] = useState<RoutineDto[]>([]);
+  const profileCard = useProfileCard({
+    enabled: session.agentEnabled,
+    planType: session.planType,
+    renewalDate: session.renewalDate,
+    onPlanSaved: (planType: PlanType, renewalDate: string | null) => {
+      onSessionChange?.({ ...session, planType, renewalDate });
+      onRepriced?.();
+    },
+  });
   if (!session.agentEnabled) return <Dashboard {...dashboard} />;
 
   const openProposalId = searchParams.get("proposal");
@@ -33,15 +47,10 @@ export default function Home({ session, onSessionChange, onRepriced, ...dashboar
       overline={session.agentName ? "Your agent" : "Home"}
       showBrief={false}
       belowNumber={
-        <ProfileCard
-          tenantId={session.tenantId}
-          planType={session.planType}
-          renewalDate={session.renewalDate}
-          onPlanSaved={(planType: PlanType, renewalDate: string | null) => {
-            onSessionChange?.({ ...session, planType, renewalDate });
-            onRepriced?.();
-          }}
-        />
+        <>
+          <UpgradeNotice tenantId={session.tenantId} routines={routines} />
+          {profileCard}
+        </>
       }
       agent={({ jobId, status }) => (
         <AgentPanel
@@ -50,7 +59,7 @@ export default function Home({ session, onSessionChange, onRepriced, ...dashboar
           openProposalId={openProposalId}
           planType={session.planType}
           renewalDate={session.renewalDate}
-          tenantId={session.tenantId}
+          onRoutines={setRoutines}
         />
       )}
     />

@@ -3,10 +3,11 @@
  * it is on. The session says which; the brief card and the agent's lead never show together.
  */
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
 import type { ProposalDto, SavingsDto, ScanStatus, ScanStatusDto, SessionDto } from "../api/types";
-import { homeDto, profileDto, proposalDto } from "../test/agent";
+import { homeDto, profileDto, proposalDto, routineDto } from "../test/agent";
 import { jsonResponse } from "../test/billing";
 import { renderAt } from "../test/router";
 import { screen, waitFor, within } from "../test/render";
@@ -57,10 +58,11 @@ const savings: SavingsDto = {
   lastLoginMisleadingCount: 0,
 };
 
-function serve(actionsEnabled = false) {
-  vi.mocked(fetch).mockImplementation(async (input) => {
+function serve(actionsEnabled = false, routines = [routineDto()]) {
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = String(input);
-    if (url.startsWith("/api/v1/agent/home")) return jsonResponse(200, homeDto({ agentName: "Radar", actionsEnabled, proposals: [proposalDto({ id: "p9" })] }));
+    if (init?.method === "PUT") return new Response(null, { status: 204 });
+    if (url.startsWith("/api/v1/agent/home")) return jsonResponse(200, homeDto({ agentName: "Radar", actionsEnabled, routines, proposals: [proposalDto({ id: "p9" })] }));
     if (url === "/api/v1/agent/profile") return jsonResponse(200, profileDto());
     if (url === "/api/v1/scans/job-1/savings") return jsonResponse(200, savings);
     if (url === "/api/v1/scans/job-1/brief") return jsonResponse(200, { jobId: "job-1", writtenBy: "TEMPLATE", headline: "This week's brief", actions: [] });
@@ -111,6 +113,46 @@ describe("Home", () => {
     const hero = await screen.findByRole("region", { name: /releasable this month/i });
     const card = await screen.findByRole("heading", { name: "Your domain as I see it" });
     expect(hero.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("puts the upgrade notice under the savings figure, above the card", async () => {
+    const recent = new Date(Date.now() - 86_400_000).toISOString();
+    serve(false, [routineDto({ enabled: true, recipient: "admin@example.com", enabledVia: "UPGRADE", enabledAt: recent })]);
+    renderHome(session({ agentEnabled: true, agentName: "Radar" }));
+    const hero = await screen.findByRole("region", { name: /releasable this month/i });
+    const notice = await screen.findByText(/Your weekly briefing is on: Mondays from 07:00 to admin@example\.com/);
+    const card = await screen.findByRole("heading", { name: "Your domain as I see it" });
+    expect(hero.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(notice.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the card open and saying Saved. when a plan save reprices the scan", async () => {
+    serve();
+    function Harness() {
+      const [s, setS] = useState(session({ agentEnabled: true, agentName: "Radar" }));
+      const [polling, setPolling] = useState(false);
+      return (
+        <Home
+          session={s}
+          jobId="job-1"
+          poll={{ data: polling ? null : status, error: null }}
+          sessionCurrency="EUR"
+          onSessionChange={setS}
+          onRepriced={() => {
+            setPolling(true);
+            setTimeout(() => setPolling(false), 20);
+          }}
+        />
+      );
+    }
+    renderAt("/home", <Harness />);
+    await userEvent.click(await screen.findByRole("button", { name: "Flexible" }));
+    expect(await screen.findByText("Saved.")).toBeVisible();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(screen.getByText("Saved.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Your domain as I see it" })).toBeVisible();
+    const profileReads = vi.mocked(fetch).mock.calls.filter(([u, i]) => String(u) === "/api/v1/agent/profile" && !i?.method);
+    expect(profileReads).toHaveLength(1);
   });
 
   it("has no profile card while the agent is off", async () => {

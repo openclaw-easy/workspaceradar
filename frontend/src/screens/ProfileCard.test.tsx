@@ -28,7 +28,7 @@ function serve(profile: ProfileDto | null, writes: Record<string, Handler> = {})
 const calls = (method: string, url: string) => vi.mocked(fetch).mock.calls.filter(([u, i]) => String(u) === url && (i?.method ?? "GET") === method);
 
 function renderCard(onPlanSaved = vi.fn()) {
-  render(<ProfileCard tenantId="t1" planType="UNKNOWN" renewalDate={null} onPlanSaved={onPlanSaved} />);
+  render(<ProfileCard planType="UNKNOWN" renewalDate={null} onPlanSaved={onPlanSaved} />);
   return onPlanSaved;
 }
 
@@ -123,6 +123,19 @@ describe("ProfileCard", () => {
     expect(screen.getByRole("checkbox", { name: /box1@/ })).toBeInTheDocument();
   });
 
+  it("shows no figure for a currency it does not know", async () => {
+    serve(profileDto({ idleSeats: [seat(1, { currency: "CHF" })] }));
+    renderCard();
+    expect(await screen.findByRole("checkbox", { name: "box1@example.com · Business Standard" })).toBeInTheDocument();
+  });
+
+  it("says an error as an alert", async () => {
+    serve(profileDto(), { "PUT /api/v1/tenant/plan": () => new Response(null, { status: 500 }) });
+    renderCard();
+    await userEvent.click(await screen.findByRole("button", { name: "Flexible" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That didn't save.");
+  });
+
   it("asks no third question without idle seats", async () => {
     serve(profileDto());
     renderCard();
@@ -132,11 +145,11 @@ describe("ProfileCard", () => {
 
   it("renders nothing once answered, or without a scan", async () => {
     serve(profileDto({ answered: true }));
-    const { container } = render(<ProfileCard tenantId="t1" planType="UNKNOWN" renewalDate={null} onPlanSaved={vi.fn()} />);
+    const { container } = render(<ProfileCard planType="UNKNOWN" renewalDate={null} onPlanSaved={vi.fn()} />);
     await waitFor(() => expect(calls("GET", "/api/v1/agent/profile")).toHaveLength(1));
     expect(container).toBeEmptyDOMElement();
     serve(null);
-    const second = render(<ProfileCard tenantId="t1" planType="UNKNOWN" renewalDate={null} onPlanSaved={vi.fn()} />);
+    const second = render(<ProfileCard planType="UNKNOWN" renewalDate={null} onPlanSaved={vi.fn()} />);
     await waitFor(() => expect(calls("GET", "/api/v1/agent/profile")).toHaveLength(2));
     expect(second.container).toBeEmptyDOMElement();
   });

@@ -10,6 +10,8 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-07: agent step 3a built on branch `agent-step3a`, not yet merged or deployed** (spec `docs/superpowers/specs/2026-11-07-agent-step3-design.md`, rulings 95 to 112 in `docs/decisions/2026-11-07-agent-step3a-rulings.md`). The weekly briefing switches on at the first paid subscription (never with billing off, never complimentary, never over an explicit off); "What I did" part; a one-line quiet week; numbered proposal lines with signed confirm links and an "approve all N releases" batch link (names in email on only); the confirm page `/agent/a?t=` (GET reads, POST decides through every approval gate); "Your domain as I see it" card with three questions on Home; the upgrade notice. The renewal countdown is offered (90, 30, 16 days). Step 3b (replies by email) is designed, not built. Verified end to end on the local harness (`task-10-report.md` in `.superpowers/sdd/2026-11-07-agent-step3a/`); the upgrade auto-enable is covered by tests only, as the harness domain is complimentary.
+
 **2026-11-07: dark scheme live (90c45a5, Deploy run 42386965822).** Light or dark by the visitor's system setting, no toggle, across the app, `index.html`, the guides, legal pages and unsubscribe page; held to WCAG AA by tests and by an end-to-end contrast sweep (`progress.md`, 2026-11-07). Deployed before the Marketplace verdict on the owner's word: a reviewer with a dark system setting sees it. The directory badges show on the landing page only, not in the signed-in app (same day).
 
 **2026-11-05: new findings merged** (spec `docs/superpowers/specs/2026-11-05-agent-findings-design.md`, rulings 95 to 134): renewal condition in all copy, renewal countdown offered, super admin continuity, storage check before a release, leaver check read per suspended licensed account. A negative storage total from Google no longer costs a scan its storage figure. Not built: third-party app list (deferred), external-sharing counts (Google's counters do not show sharing changes). Verified locally with `scripts/e2e-server.sh` (`docs/E2E.md`), which is now required before every deploy. Not yet checked against real Google: the spec's last section.
@@ -307,10 +309,9 @@ the frontend lint warnings cleared (`progress.md`, 2026-10-10). Nothing code-sid
   add it there if it ever needs changing.
 
 **Agent step 1, known and accepted (2026-10-28)**
-- The `Message-ID` is stored on every `agent_message` but not yet sent as a header; step 3
-  (reply matching) adds it.
-- The monthly savings statement and the renewal countdown are not offered in step 1: the API lists
-  and switches only `WEEKLY_BRIEFING` and `CHANGES` (`AgentController.SUPPORTED_ROUTINES`), since
+- The `Message-ID` is stored on every `agent_message`; SES overwrites it, so 3a records `sent_message_id` and 3b matches replies by a Reply-To token.
+- (Step 1 note, out of date: the renewal countdown is offered since 2026-11-05, `AgentController.SUPPORTED_ROUTINES`; the monthly statement is not.) The API once listed
+  and switched only `WEEKLY_BRIEFING` and `CHANGES`, since
   both would send the weekly briefing's body under another name. The scheduler's code for them
   stays; their own bodies are step 2.
 - Routines stay off until the admin switches one on (ruling #16); auto-enabling the weekly

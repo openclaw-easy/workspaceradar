@@ -421,9 +421,18 @@ Google write has run live yet (no test user on the domain).
     what Google shows.
   - **No rescan after an action** (quota). The finding stays until the next scan resolves it;
     Done recently covers the gap.
-  - The renewal countdown's and the monthly statement's own bodies, auto-enabling the weekly
-    briefing on upgrade, and the briefing's "what I did" line are not built.
-  - Signed approval links and reply-by-email are step 3; conversation is step 4.
+  - The renewal countdown (offered since 2026-11-05: 90, 30, 16 days before renewal) and the monthly statement's own bodies are not built.
+  - Reply-by-email is step 3b; conversation is step 4.
+
+### 21. The agent, step 3a — built 2026-11-07, not yet deployed
+
+Spec `docs/superpowers/specs/2026-11-07-agent-step3-design.md`; rulings in `docs/decisions/2026-11-07-agent-step3a-rulings.md`.
+
+- **Weekly briefing on at upgrade** (`WeeklyOnUpgrade`): switched on at the first paid subscription, checked at checkout sync and on Home. Never with billing off, never for a complimentary domain, never over an explicit off.
+- **"What I did"**: a part listing actions finished since the last real weekly, from `action_evidence`, never model text; a week with only that is headed "What I did on <domain>".
+- **Quiet week**: one line when nothing is new, only after a previous real weekly, with the open proposals' figure when all are priced in one currency.
+- **Approve from the email**: numbered proposal lines with signed confirm links and an "approve all N releases" batch link (batch frozen at queue time, capped at 50), `RELEASE_LICENCE` only, names in email on only. The confirm page `/agent/a?t=` is server-rendered: GET reads and changes nothing, POST decides through every approval gate.
+- **Your domain as I see it**: a card on Home with three questions (plan, seats to leave alone), saved to Settings, and an upgrade notice, both under the savings number.
 
 ---
 

@@ -1,7 +1,7 @@
 # WorkspaceRadar as an agent: design
 
 **Date:** 2026-10-28 · **Status:** design approved in chat section by section (2026-10-28);
-written spec awaiting the owner's review. Nothing in it is built.
+written spec awaiting the owner's review. Steps 1 and 2 are built and live since 2026-10-31; step 3 is redesigned in `2026-11-07-agent-step3-design.md`.
 
 This spec reshapes the product. It supersedes the framing of
 [`2026-09-21-licence-reclamation-design.md`](2026-09-21-licence-reclamation-design.md) (the
@@ -138,8 +138,8 @@ A routine is a named schedule per tenant; a message is one delivery.
 
 | Routine | Default | When | Content |
 |---|---|---|---|
-| `WEEKLY_BRIEFING` | on for paid tenants; one free sample after the first scan | Monday 07:00 in the tenant's zone | §3.1 |
-| `RENEWAL_COUNTDOWN` | on when a renewal date is declared | 90, 30, 7 days before renewal | the renewal planner's ordered list, one bulk release proposal |
+| `WEEKLY_BRIEFING` | on at the first paid subscription (2026-11-07 spec §1.1); one free sample after the first scan | Monday 07:00 in the tenant's zone | §3.1 |
+| `RENEWAL_COUNTDOWN` | on when a renewal date is declared | 90, 30, 16 days before renewal (`RoutineClock.kt:22`) | the renewal planner's ordered list, one bulk release proposal |
 | `CHANGES` | on for paid tenants | after a scheduled scan that produced a new finding or resolved one; suppressed within 2 days of a weekly briefing | the diff |
 | `MONTHLY_SAVINGS_STATEMENT` | off | the 1st, 07:00 | banked savings, PDF attached |
 
@@ -158,8 +158,9 @@ applies.
 ### 2.5 Preference
 
 What the agent has learned, explicitly. A small table, every row visible and deletable in
-Settings: `IGNORE_SEAT`, `IGNORE_OU`, `IGNORE_KIND`, `SNOOZE` (with `until`), `QUIET_HOURS`,
-`LANGUAGE` (`en` / `de`), `NAMES_IN_EMAIL` (§3.7), each with `created_at`, `created_via`, and
+Settings: `IGNORE_SEAT`, `IGNORE_OU`, `IGNORE_KIND` (the three built kinds, `PreferenceKind`).
+**Not built:** `SNOOZE` (a date on the proposal instead), `QUIET_HOURS`, `LANGUAGE` (`en` / `de`).
+`NAMES_IN_EMAIL` (§3.7) is a tenant setting, not a preference row. Each row has `created_at`, `created_via`, and
 the reason the admin gave.
 No model memory exists. Nothing about a person leaves the tenant through a preference.
 
@@ -168,6 +169,8 @@ No model memory exists. Nothing about a person leaves the tenant through a prefe
 ## 3. Routines in detail
 
 ### 3.1 The weekly briefing
+
+*Superseded in part by `2026-11-07-agent-step3-design.md` (§1: what I did, quiet week, upgrade).*
 
 Four parts in a fixed order; an empty part is omitted.
 
@@ -208,9 +211,9 @@ rewrite means the template goes out. One call per message: cost scales with tena
 
 ### 3.3 Sending
 
-Sender: `<agent name> <agent@workspaceradar.com>`, name fixed in `copy.ts` and the backend's
+Sender: `Radar <radar@workspaceradar.com>`, name fixed in `copy.ts` and the backend's
 `AgentPersona` constant (one place each, pinned equal by a test as the landing copy is). The
-name is the owner's to choose before step 1 ships; the spec uses "the agent".
+name is "Radar" (chosen by the owner); the spec's "the agent" means it.
 Every message carries `Message-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post`. Unsubscribe
 turns every routine off for that recipient and is honoured before any send.
 
@@ -218,6 +221,8 @@ Recipient: the signed-in admin's OAuth email when they switch a routine on. Anot
 (a finance contact) may be added and receives nothing until it confirms by signed link.
 
 ### 3.4 Signed links
+
+*Superseded by `2026-11-07-agent-step3-design.md` §2 (a server-rendered confirm page, `/agent/a?t=`).*
 
 Each button is a link signed like the unsubscribe token: HMAC-SHA256 over
 `tenant | proposal | verb | expires`, key from the environment. `GET` renders a signed-out page
@@ -228,6 +233,8 @@ say so and link to the app. A signed-in admin landing on the link is sent to the
 in-app instead. Links never execute on `GET`.
 
 ### 3.5 Inbound replies
+
+*Superseded by `2026-11-07-agent-step3-design.md` §3 (step 3b, Reply-To token matching).*
 
 SES receives mail for the agent's address in `eu-west-1`, stores it in an S3 bucket (SSE-S3,
 7-day lifecycle), and the app polls the bucket every minute (`InboundMailPoller`, batch 20,
@@ -442,10 +449,12 @@ All calls through the existing `insight/` client (`AiConfig`: eu-west-1, Mantle 
 
 ## 8. Data (migrations, expand-only)
 
+*Superseded in part by `2026-11-07-agent-step3-design.md` §8 (V38 for 3a).*
+
 - `V24__spring_session.sql`
 - `V25__agent_core.sql`: `agent_finding`, `agent_proposal`, `agent_preference`, `agent_routine`,
   `agent_message`, `action_evidence`, `tenant.time_zone`, `tenant.sample_briefing_sent_at`
-- `V26__agent_reply.sql`: `agent_reply`
+- a later migration (V26 is taken): `agent_reply`
 - later: drop `digest_outbox`, `tenant.digest_recipient`, `tenant.digest_opted_in_at` once
   nothing reads them
 
@@ -486,6 +495,8 @@ senders, the poller and the UI's agent surfaces; off, the app behaves as today. 
 ---
 
 ## 11. Rollout
+
+*Step 3 is superseded by `2026-11-07-agent-step3-design.md` §9 (3a then 3b).*
 
 | Step | Ships | Flag | Gate |
 |---|---|---|---|

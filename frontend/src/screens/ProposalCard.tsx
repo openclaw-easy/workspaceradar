@@ -426,7 +426,7 @@ export default function ProposalCard({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             slotProps={{ htmlInput: { maxLength: MAX_REASON } }}
-            helperText="It helps me propose better next time."
+            helperText="I'll keep it with the decision."
           />
           <FormControlLabel
             sx={{ mt: 0.5 }}

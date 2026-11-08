@@ -26,7 +26,7 @@
 > **Agent steps 1 and 2 built (2026-10-28, 2026-10-31), behind `AGENT_ENABLED` and `AGENT_ACTIONS_ENABLED`, both on in production since 2026-10-31; steps 3–4 pending (spec §11).** The
 > product is reshaped around an agent ([agent spec](docs/superpowers/specs/2026-10-28-workspace-agent-design.md)):
 > findings, proposals (executable once an admin approves one, when actions are on), routines, the weekly briefing email (Amazon
-> SES; Bedrock may reword it), Home, Activity and the agent's Settings, and sessions in Postgres.
+> SES; Bedrock may reword it (AI off in production: every email is the template)), Home, Activity and the agent's Settings, and sessions in Postgres.
 > `AGENT_ENABLED=false` by default in the code: off, no agent feature runs; either way the navigation is renamed (Home,
 > People, Activity) and the change-digest email no longer exists. **In production both flags are on
 > since 2026-10-31** (agent "Radar", sender `radar@workspaceradar.com`, SES out of the sandbox; the
@@ -38,6 +38,8 @@
 > for an approved proposal by `ActionExecutor`, recorded in `action_evidence`; `ArchitectureTest`
 > allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
+>
+> **2026-11-07:** step 3a built (briefing on at upgrade, what I did, quiet week, approve from the email by a signed confirm page, the domain profile on Home); 3b (replies by email) designed, not built.
 >
 > **2026-11-05:** every change is verified end to end with `scripts/e2e-server.sh` before a deploy ([docs/E2E.md](docs/E2E.md)), owner's rule.
 >
@@ -69,7 +71,7 @@ engines and schema underneath.
   briefing's headline and lead sentences, under a validator, and can execute nothing.
 - **What it does today (steps 1 and 2):** findings and proposals, the weekly briefing and the sample
   briefing, Home and Activity. With `AGENT_ACTIONS_ENABLED`, a paying admin approves a proposal (or
-  "approve all" over a listed set) and the app releases the licence or suspends the user, after a
+  "approve all" over a listed set) and the app releases the licence or suspends the user (suspensions off in production, ruling 91), after a
   fresh read of the seat, with Google's request and response kept verbatim; each action can be
   undone. The write scope is requested only at that moment. With the flag off, approving is
   refused and the app changes nothing.

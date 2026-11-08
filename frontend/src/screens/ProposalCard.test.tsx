@@ -494,6 +494,13 @@ describe("ProposalCard", () => {
     });
   });
 
+  it("promises only what is true in the decline dialog", async () => {
+    renderCard();
+    await userEvent.click(screen.getByRole("button", { name: "Not this one" }));
+    expect(screen.getByText("I'll keep it with the decision.")).toBeInTheDocument();
+    expect(screen.queryByText(/propose better/i)).not.toBeInTheDocument();
+  });
+
   it("declines with the admin's reason", async () => {
     const { onDecided } = renderCard();
     await userEvent.click(screen.getByRole("button", { name: "Not this one" }));

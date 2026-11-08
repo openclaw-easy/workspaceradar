@@ -218,6 +218,29 @@ class RoutineFlowTest : AgentTestBase() {
     }
 
     @Test
+    fun `the first weekly reports a Radar release older than a week that its change set leaves out`() {
+        val tenantId = connected("first-old")
+        switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)
+        val first = scan(tenantId)
+        val now = Instant.now()
+        // No briefing yet. The first scan ten days ago; Radar released a licence nine days ago; the rescan now sees it gone.
+        // The change set leaves the release to the DONE part, so the DONE window must reach back to the change's first scan.
+        jobs.backdateStartedAt(first.id, now.minus(Duration.ofDays(10)))
+        val seat = seats.emails(tenantId).entries.first { it.value.startsWith("bs-dormant-0@") }.key
+        val release = proposalsRepo.open(tenantId, now, FixtureDomain.TODAY)
+            .first { it.kind == ProposalKind.RELEASE_LICENCE && it.subjectId == seat && it.skuId == FixtureDomain.SKU_STANDARD }
+        val at = now.minus(Duration.ofDays(9))
+        val id = actionsRepo.claim(tenantId, release, "Google-Apps", admin(tenantId), at, at)!!
+        actionsRepo.finish(tenantId, id, null, null, ActionOutcome.DONE, null, at.plusSeconds(5))
+        scan(tenantId, FixtureDomain.clientWithLicences(withoutLicence = setOf("bs-dormant-0" to FixtureDomain.SKU_STANDARD)))
+
+        val job = jobs.latestFinished(tenantId)!!
+        val queued = composer.compose(tenants.find(tenantId)!!, job, RoutineKind.WEEKLY_BRIEFING, "2026-W45", admin(tenantId), sample = false)
+        val text = jdbc.sql("select rendered_text from agent_message where id = ?").param((queued as ComposeResult.Queued).id).query(String::class.java).single()
+        assertThat(text).containsPattern("Since \\d+ \\w+, I released 1 licence you approved")
+    }
+
+    @Test
     fun `two Mondays with nothing new - the second briefing is quiet`() {
         val tenantId = connected("quiet")
         switchOn(tenantId, RoutineKind.WEEKLY_BRIEFING)

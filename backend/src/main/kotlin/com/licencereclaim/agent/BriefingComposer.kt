@@ -71,7 +71,9 @@ class BriefingComposer(
             // The previous window ended when that briefing was composed, which is its row's created_at ([enqueue] below):
             // starting this one at its send time would lose what finished while it waited in the outbox.
             val previous = messages.lastBriefingQueuedAt(tenant.id)
-            val start = previous ?: base.now.minus(Duration.ofDays(7))
+            // The first weekly reaches back to its change set's first scan too: the CHANGES part leaves Radar's releases in that
+            // window to this part, and no earlier briefing reported them (ruling 163).
+            val start = previous ?: listOfNotNull(base.now.minus(Duration.ofDays(7)), base.latestChange?.from?.startedAt).min()
             val done = actions.finishedBetween(tenant.id, start, base.now)
             // The change set's own window: what Radar released between its two scans, reported now or in an earlier briefing.
             val inChange = base.latestChange?.let { actions.finishedBetween(tenant.id, it.from.startedAt, it.to.startedAt) }.orEmpty()

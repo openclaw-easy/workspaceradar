@@ -44,7 +44,7 @@ class DomainProfile(
         return ProfileDto(
             answered = tenant.profileAnsweredAt != null,
             skus = skus,
-            seats = summary?.let { it.activeSeatCount + it.dormantSeatCount } ?: 0,
+            seats = summary?.let { it.activeSeatCount + it.dormantSeatCount + it.unknownSeatCount } ?: 0,
             notJudged = summary?.unknownSeatCount ?: 0,
             adminRoles = counts[FindingKind.ADMIN_ROLE] ?: 0,
             soleSuperAdmin = (counts[FindingKind.SOLE_SUPER_ADMIN] ?: 0) > 0,

@@ -8,9 +8,9 @@ import java.util.UUID
 data class ProfileDto(
     val answered: Boolean,
     val skus: List<ProfileSkuDto>,
-    /** Seats the scan judged (active or dormant). */
+    /** Every seat the scan saw, judged or not. */
     val seats: Int,
-    /** Seats it could not judge for want of usage data. */
+    /** Of [seats], those it could not judge for want of usage data. */
     val notJudged: Int,
     val adminRoles: Int,
     val soleSuperAdmin: Boolean,

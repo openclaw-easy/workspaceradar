@@ -50,8 +50,8 @@ import com.licencereclaim.api.dto.LeadDto
 import com.licencereclaim.api.dto.MessageDto
 import com.licencereclaim.api.dto.NumberDto
 import com.licencereclaim.api.dto.PreferenceDto
-import com.licencereclaim.api.dto.ProfileDto
 import com.licencereclaim.api.dto.PreferenceRequestDto
+import com.licencereclaim.api.dto.ProfileDto
 import com.licencereclaim.api.dto.ProposalDto
 import com.licencereclaim.api.dto.RefusedDto
 import com.licencereclaim.api.dto.RoutineDto

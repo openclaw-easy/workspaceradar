@@ -2,27 +2,28 @@ package com.licencereclaim.api
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.agent.AgentTestBase
-import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.agent.FindingCandidate
 import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.PreferenceKind
 import com.licencereclaim.agent.SubjectType
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.SeatRepository
-import com.licencereclaim.agent.PreferenceKind
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.signedIn
-import com.licencereclaim.auth.OAuthController
+import java.time.Instant
+import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.web.servlet.MockHttpServletRequestDsl
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.put
-import java.time.Instant
-import java.util.UUID
 
 /** "Your domain as I see it" (agent step 3a, spec §3), through the real request pipeline. */
 class AgentProfileTest : AgentTestBase() {
@@ -68,7 +69,7 @@ class AgentProfileTest : AgentTestBase() {
             FixtureDomain.SKU_STANDARD to 204, FixtureDomain.SKU_PLUS to 80, FixtureDomain.SKU_ENTERPRISE to 30, FixtureDomain.SKU_FRONTLINE to 2,
         )
         assertThat(p["skus"].all { it["name"].asText().isNotBlank() }).isTrue()
-        assertThat(p["seats"].asInt()).isEqualTo(FixtureDomain.EXPECTED_ACTIVE_SEATS + FixtureDomain.EXPECTED_DORMANT_SEATS)
+        assertThat(p["seats"].asInt()).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS)
         assertThat(p["notJudged"].asInt()).isEqualTo(FixtureDomain.EXPECTED_UNKNOWN_SEATS)
         assertThat(p["adminRoles"].asInt()).isEqualTo(2)
         assertThat(p["soleSuperAdmin"].asBoolean()).isTrue()
@@ -97,10 +98,9 @@ class AgentProfileTest : AgentTestBase() {
     fun `answered is remembered and the first time is kept`() {
         val (tenantId, _) = scanned("ans")
         mockMvc.put("$base/profile/answered") { admin(tenantId) }.andExpect { status { isNoContent() } }
-        val first = tenants.find(tenantId)!!.profileAnsweredAt
-        assertThat(first).isNotNull()
+        val first = Instant.parse("2026-01-01T00:00:00Z")
+        jdbc.sql("update tenant set profile_answered_at = ? where id = ?").params(java.sql.Timestamp.from(first), tenantId).update()
         assertThat(profile(tenantId)["answered"].asBoolean()).isTrue()
-        Thread.sleep(20)
         mockMvc.put("$base/profile/answered") { admin(tenantId) }.andExpect { status { isNoContent() } }
         assertThat(tenants.find(tenantId)!!.profileAnsweredAt).isEqualTo(first)
     }
@@ -125,5 +125,31 @@ class AgentProfileTest : AgentTestBase() {
     fun `no finished scan is 204`() {
         val t = tenants.create("C-profile-none", "profile-none.test").id
         mockMvc.get("$base/profile") { admin(t) }.andExpect { status { isNoContent() } }
+    }
+
+    @Test
+    fun `a signed-in admin who is not the credential holder is refused and nothing is stored`() {
+        val (tenantId, _) = scanned("guard")
+        mockMvc.put("$base/profile/answered") {
+            signedIn(tenantId)
+            sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "someone-else@profile.test")
+        }.andExpect { status { isConflict() } }
+        assertThat(tenants.find(tenantId)!!.profileAnsweredAt).isNull()
+    }
+
+    @Test
+    fun `an idle finding with no SKU has a null skuName, and a non-EUR figure keeps its currency`() {
+        val (tenantId, jobId) = scanned("odd")
+        val seat = seatRepo.emails(tenantId).keys.first()
+        val keep = findingRepo.open(tenantId).map { it.key }.toSet()
+        findingRepo.reconcile(
+            tenantId, jobId, Instant.now(),
+            listOf(FindingCandidate(FindingKind.SUSPENDED_STILL_LICENSED, SubjectType.SEAT, seat, null, 9_999_999L, Currency.USD, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH)),
+            keep - findingRepo.open(tenantId).filter { it.subjectId == seat }.map { it.key }.toSet(),
+        )
+        val row = profile(tenantId)["idleSeats"].first { it["seatId"].asText() == seat.toString() }
+        assertThat(row["skuName"].isNull).isTrue()
+        assertThat(row["currency"].asText()).isEqualTo("USD")
+        assertThat(row["monthlyMinor"].asLong()).isEqualTo(9_999_999L)
     }
 }

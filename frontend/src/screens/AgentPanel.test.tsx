@@ -918,7 +918,9 @@ describe("AgentPanel", () => {
     });
 
     it("finds one Home doesn't list and shows it first", async () => {
-      const deep: ProposalDto = proposalDto({ id: "deep", primaryEmail: "deep@example.com" });
+      // Open means not expired by the clock, so its expiry sits far ahead: the fixture's default date
+      // (2026-11-09) has passed, and the panel then rightly calls the proposal gone.
+      const deep: ProposalDto = proposalDto({ id: "deep", primaryEmail: "deep@example.com", expiresAt: "2999-01-01T00:00:00Z" });
       serve(homeDto({ proposalCount: 7 }), (url) => (url === "/api/v1/agent/proposals/deep" ? jsonResponse(200, deep) : new Response(null, { status: 404 })));
       renderPanel({ openProposalId: "deep" });
       expect(await screen.findByText("The proposal you opened:")).toBeVisible();

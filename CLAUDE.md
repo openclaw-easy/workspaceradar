@@ -39,6 +39,8 @@
 > allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
 >
+> **2026-11-10:** the Marketplace listing is approved and live (https://workspace.google.com/marketplace/app/workspaceradar/914438602226); the reviewer account is deleted and Demo User's licence released. The site links the listing (sameAs, `llms.txt`, a landing-page link).
+>
 > **2026-11-07:** step 3a built (briefing on at upgrade, what I did, quiet week, approve from the email by a signed confirm page, the domain profile on Home); 3b (replies by email) designed, not built.
 >
 > **2026-11-05:** every change is verified end to end with `scripts/e2e-server.sh` before a deploy ([docs/E2E.md](docs/E2E.md)), owner's rule.

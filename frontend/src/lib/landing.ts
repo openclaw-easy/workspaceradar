@@ -116,6 +116,17 @@ export const GUIDE_LINKS = [
  * request; the link is the listing's own (rendered by screens/LegalLinks.tsx on the landing page only, never in the signed-in app). index.html carries the same badge for crawlers and the
  * directory's verifier; src/landing.test.tsx keeps the two identical.
  */
+/**
+ * The Google Workspace Marketplace listing, live since 2026-11-10. A text link, not a badge: no image of
+ * Google's to self-host, and the words say only what is true (it is listed). Rendered by
+ * screens/LegalLinks.tsx on the landing page only; index.html carries the same link for crawlers, and
+ * src/landing.test.tsx keeps the two identical. The same URL is in the organisation's sameAs.
+ */
+export const MARKETPLACE_LISTING = {
+  href: "https://workspace.google.com/marketplace/app/workspaceradar/914438602226",
+  label: "Listed on the Google Workspace Marketplace",
+} as const;
+
 export const DIRECTORY_BADGES = [
   {
     href: "https://findly.tools/workspaceradar?utm_source=workspaceradar",

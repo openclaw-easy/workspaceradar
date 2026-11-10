@@ -117,6 +117,10 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
 
 ## 3. The Marketplace SDK
 
+**Listing live since 2026-11-10:** https://workspace.google.com/marketplace/app/workspaceradar/914438602226 (rejected once on
+2026-11-06 for missing ™ marks and test credentials; `progress.md`). Visibility is Public and locked. Any later change to the
+Store Listing goes through Google's review again.
+
 Console → Google Workspace Marketplace SDK → App configuration. Docs:
 <https://developers.google.com/workspace/marketplace/enable-configure-sdk>.
 

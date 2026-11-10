@@ -5,6 +5,26 @@ A dated record of what was done each day and why. For **where things stand now**
 
 ---
 
+## 2026-11-10: the Marketplace listing approved and live
+
+Google's Marketplace review rejected the first submission on 2026-11-06: every Google product name in the listing needed ™
+plus a trademark footnote, and the reviewers wanted test credentials and a video. Fixed and resubmitted on 2026-11-07, with
+a super admin reviewer account (`marketplace.review@`, Cloud Identity Free) and Demo User licensed again so a release
+proposal existed. **Approved 2026-11-10 14:21**; the listing is live at https://workspace.google.com/marketplace/app/workspaceradar/914438602226.
+
+After the verdict, the same day: the reviewer account is deleted (the Admin console showed it never signed in, so it never
+connected the app and the owner's grant and routines were untouched), and Demo User's Business Starter licence is released
+again in the Admin console. The storage-read justification was **not** saved: the Data Access page has one empty "How will
+the scopes be used?" box for all four scopes plus a video field, not per-scope text to append to, and the Verification
+Center shows data access verified. A save there would most likely open a new verification request. The read uses the
+already verified `admin.reports.usage.readonly`, so the sentence waits in `OAUTH-VERIFICATION.md` for the next request.
+
+The site now names the listing: the organisation's `sameAs` (index.html and the guides' `Guide.SAME_AS`), a Facts line in
+`llms.txt`, and a "Listed on the Google Workspace Marketplace" text link above the directory badges on the landing page
+only (static page and Connect, kept identical by `landing.test.tsx`; absent in the signed-in app). Also fixed: an
+`AgentPanel` test whose fixture proposal expired on 2026-11-09 by the real clock, and so failed on `master` from that day.
+Checked end to end with `scripts/e2e-server.sh`; not yet deployed.
+
 ## 2026-11-07: the directory badges only on the landing page
 
 The owner noticed the Findly and SaaSHub badges under every signed-in screen. They are for a visitor deciding whether to

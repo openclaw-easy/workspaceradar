@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
-import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS } from "./lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING } from "./lib/landing";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -110,6 +110,21 @@ describe("the static landing copy in index.html", () => {
     for (const { src } of DIRECTORY_BADGES) {
       expect(existsSync(resolve(__dirname, "..", "public", src.replace(/^\//, "")))).toBe(true);
     }
+  });
+
+  it("links the Marketplace listing exactly as the Connect screen does, and lists it in sameAs", () => {
+    const { container } = render(<Connect />);
+    const listing = (root: ParentNode) =>
+      [...root.querySelectorAll(".marketplace-listing a")].map((a) => [
+        a.getAttribute("href"),
+        a.getAttribute("target"),
+        a.getAttribute("rel"),
+        a.textContent?.trim(),
+      ]);
+
+    expect(listing(container)).toEqual([[MARKETPLACE_LISTING.href, "_blank", "noopener", MARKETPLACE_LISTING.label]]);
+    expect(listing(staticLanding())).toEqual(listing(container));
+    expect(INDEX_HTML).toContain(`"${MARKETPLACE_LISTING.href}"`);
   });
 
   it("links the guides exactly as the Connect screen does, so crawlers reach them from the home page", () => {
@@ -210,6 +225,7 @@ describe("the page's machine-readable description", () => {
       "https://www.kaggle.com/datasets/OWNER/google-workspace-list-prices-in-eur-2026",
       "https://www.wikidata.org/wiki/Q141841196",
       "https://www.saashub.com/workspaceradar",
+      "https://workspace.google.com/marketplace/app/workspaceradar/914438602226",
     ]);
     const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
     expect(site["@id"]).toBe("https://workspaceradar.com/#website");

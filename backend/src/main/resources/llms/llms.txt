@@ -33,6 +33,7 @@ Facts:
 
 - Permissions: Admin SDK Directory (read) and Reports usage and audit (read); Enterprise License Manager (listed by Google as "view and manage"; used to release a licence, or put one back on undo, only on the administrator's approval). No Gmail, Drive or Calendar content scopes. The app makes only two changing requests to Google, release a licence and re-assign it on undo; the build fails if any other is added, or if anything but the action executor calls them.
 - Price: finding the number is free (one full scan every 30 days). WorkspaceRadar Paid, for scans any time, weekly rescans with the weekly briefing, approved actions, history, AI seats and exports, is €5 a month per domain up to 25 licensed users and €15 a month from 26 (€50 and €150 a year), sold through Stripe.
+- Google Workspace Marketplace: listed since 10 November 2026, https://workspace.google.com/marketplace/app/workspaceradar/914438602226 (installed by a Google Workspace administrator for the domain).
 - Google Workspace list prices the guides quote are Google's published standard EUR prices for Business Starter, Standard and Plus, on the annual and Flexible plans, each with the date they were checked.
 
 ## Guides

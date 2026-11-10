@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-11-08 (agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-11-10 (the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -9,6 +9,11 @@ This file is the **current state**. What happened each day, and why, is in
 ---
 
 ## 0. Where it stands
+
+**2026-11-10: the Marketplace listing is approved and live** (https://workspace.google.com/marketplace/app/workspaceradar/914438602226). Reviewer account deleted, Demo User's licence released
+again. The storage-read justification is held, not saved: why in `OAUTH-VERIFICATION.md` and `progress.md`. The site's link
+to the listing (sameAs, `llms.txt`, a landing-page link) is merged to `master` and checked end to end, but **not deployed**:
+run the Deploy workflow.
 
 **2026-11-07: agent step 3a built on branch `agent-step3a`, not yet merged or deployed** (spec `docs/superpowers/specs/2026-11-07-agent-step3-design.md`, rulings 135 to 162 in `docs/decisions/2026-11-07-agent-step3a-rulings.md`; 152 to 162 are the final review's fix wave of 2026-11-08). The weekly briefing switches on at the first paid subscription (never with billing off, never complimentary, never over an explicit off); "What I did" part; a one-line quiet week; numbered proposal lines with signed confirm links and an "approve all N releases" batch link (names in email on only); the confirm page `/agent/a?t=` (GET reads, POST decides through every approval gate); "Your domain as I see it" card with three questions on Home; the upgrade notice. The renewal countdown is offered (90, 30, 16 days). Step 3b (replies by email) is designed, not built. Verified end to end on the local harness (`task-10-report.md` in `.superpowers/sdd/2026-11-07-agent-step3a/`); the upgrade auto-enable is covered by tests only, as the harness domain is complimentary.
 
@@ -148,8 +153,7 @@ This file is the **current state**. What happened each day, and why, is in
    usage reports, since the proposal needs a HIGH-confidence finding and scans so far are partial
    (`OAUTH-VERIFICATION.md`). After approval: the
    Marketplace listing (item 3), and the Workspace subscription decision.
-3. **The Marketplace listing** (`GOOGLE-SETUP.md`): needs the verified app, the listing copy and
-   the three legal URLs, which exist.
+3. **The Marketplace listing: LIVE since 2026-11-10** (https://workspace.google.com/marketplace/app/workspaceradar/914438602226). Done.
 4. **Billing: one switch left.** On or after 2026-11-15, run
    `BILLING_ENABLED=true LIGHTSAIL_HOST=203.0.113.10 ./infra/lightsail/sync-billing.sh`, and empty
    `BILLING_PREVIEW_CUSTOMER_IDS` if it is no longer wanted. Until then only the owner's domain can buy.

@@ -26,6 +26,15 @@ draft first (`docs/legal/README.md`).
 
 **Conditions in Google's email:** any new scope, or any change to the OAuth consent screen configuration, needs a new verification request, so check with this file before saving anything there. Keep the project's Owner and Editor accounts current so Google's mail arrives.
 
+**Storage read, held for the next request (2026-11-10).** The leaver check reads one suspended, still-licensed user's
+storage (`userUsageReport.get` with `parameters=accounts:used_quota_in_mb`, proven live 2026-11-08) under the already
+verified `admin.reports.usage.readonly`, so it needs no new approval. The submitted justification does not name it. It
+was not added on 2026-11-10: the Data Access page has one shared justification box and a video field, and a save there
+would most likely open a new verification request for a just-listed app. Add this to the `admin.reports.usage.readonly`
+text with the next request Google needs: "…and, for a suspended account that still holds a licence, that one user's
+storage use (accounts:used_quota_in_mb), so the administrator knows how much data the account holds before releasing its
+licence."
+
 **December suspension review: dropped for now, owner's decision 2026-11-05.** Text below about December describes that plan. To revive it: a non-admin test user at least 30 days old, a scan with complete usage reports, the film, `AGENT_SUSPENSIONS_ENABLED=true`, and the suspension copy restored (`docs/legal/README.md`).
 
 ## Scope justifications (paste one per sensitive scope)

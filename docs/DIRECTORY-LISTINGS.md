@@ -76,6 +76,36 @@ Workspace tools · Cost optimisation
 - In "What it does", replace "Read-only: it never removes or changes a licence." with "Changes nothing without your approval:
   it releases a licence only when you approve that change, and can put it back for 14 days."
 
+## Where to list (tracker, 2026-11-10)
+
+Picked for reputation and fit with B2B software, free tier only (CLAUDE.md Rule 7), no social networks (Rule 6). DA is
+Moz Domain Authority from memory, approximate and unverified; it orders the list, nothing more. A free tier can change:
+check before you sign up. The owner creates each account (or signs in with Google); Claude fills the form from the copy above.
+When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS).
+
+| # | Site | ~DA | Why | Status |
+|---|---|---|---|---|
+| 1 | G2 (sell.g2.com) | 91 | The B2B review site AI answers cite most | to do |
+| 2 | Capterra + GetApp + Software Advice (digitalmarkets.gartner.com) | 88–92 | One free vendor listing, three sites; also capterra.de | to do |
+| 3 | SourceForge business software (sourceforge.net/software/vendors) | 93 | Free listing, syndicated to Slashdot's directory | to do |
+| 4 | Crunchbase (company profile) | 91 | Entity data many AI answers and data vendors read | to do |
+| 5 | TrustRadius (vendor portal) | 80 | B2B reviews, free vendor profile | to do |
+| 6 | Trustpilot (business account) | 93 | Free company profile; reviews later from customers | to do |
+| 7 | OMR Reviews (omr.com/reviews) | 70 | The German B2B software review site; DE market | to do |
+| 8 | Wellfound (company profile) | 90 | Startup entity profile | to do |
+| 9 | SoftwareSuggest | 70 | Free listing, software comparison traffic | to do |
+| 10 | GoodFirms (software listing) | 75 | Free software listing | to do |
+| 11 | SaaSworthy | 55 | SaaS directory, free listing | to do |
+| 12 | Crozdesk | 55 | SaaS directory, free vendor listing | to do |
+| 13 | F6S (startup profile) | 78 | Startup database | to do |
+| 14 | Uneed | 50 | Free launch queue | to do |
+| 15 | BetaList | 70 | Free but slow queue; prefers pre-launch, may decline a live product | maybe |
+| — | SaaSHub | 70 | Listed, approved 2026-10-25 | live, text stale |
+| — | Findly.tools | 40 | Listed 2026-10-23 | live, text + banner stale |
+| — | AlternativeTo | 80 | Submitted 2026-10-16, normal queue; owner waits (card declined for the $9 priority review) | text fixed 2026-11-10 |
+| — | Product Hunt | 91 | A community launch: owner's call under Rule 6 | ask owner |
+| — | There's An AI For That, Futurepedia, Toolify | 50–70 | AI directories; submission is paid | skip (spend) |
+
 ## New listings (owner creates the vendor accounts; free tiers only)
 
 | Directory | Where | Notes |

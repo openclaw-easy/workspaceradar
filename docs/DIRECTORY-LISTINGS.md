@@ -88,6 +88,7 @@ When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS
 | 1 | G2 (sell.g2.com) | 91 | The B2B review site AI answers cite most | to do |
 | 2 | Capterra + GetApp + Software Advice (app.g2digitalmarkets.com) | 88–92 | One free vendor listing, three sites; also capterra.de | requested 2026-11-10 ("Request to Add a Product" in the owner's ViralMint vendor account, category SaaS Management); fill the full profile once approved |
 | 3 | SourceForge business software (sourceforge.net/software/vendors) | 93 | Free listing, syndicated to Slashdot's directory | requested 2026-11-10 (SaaS Management, logo + 978-character description), awaiting their review |
+| 3b | SourceForge open-source project for the open-data repo | 93 | Imported from GitHub (code only, no auto-sync: re-import or push when the price CSV changes) | live 2026-11-10, https://sourceforge.net/projects/workspaceradar-open-data/ (CC BY, Business » Data Management) |
 | 4 | Crunchbase (company profile) | 91 | Entity data many AI answers and data vendors read | live 2026-11-10, https://www.crunchbase.com/organization/workspaceradar, with logo, in sameAs |
 | 5 | TrustRadius (vendor portal) | 80 | B2B reviews, free vendor profile | to do |
 | 6 | Trustpilot (business account) | 93 | Free company profile; reviews later from customers | to do |

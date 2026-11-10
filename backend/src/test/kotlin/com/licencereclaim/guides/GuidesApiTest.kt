@@ -31,6 +31,8 @@ class GuidesApiTest : ApiTestBase() {
         "/microsoft-365-license-optimization, en-GB",
         "/google-workspace-archived-user-license, en-GB",
         "/de/google-workspace-archivierte-nutzer-lizenz, de",
+        "/gmail-for-business-pricing, en-GB",
+        "/de/gmail-business-kosten, de",
     )
     fun `each guide is public HTML with its own canonical URL, language, description and Article data`(path: String, lang: String) {
         val html = page(path)
@@ -46,14 +48,19 @@ class GuidesApiTest : ApiTestBase() {
         val graph = ObjectMapper().readTree(json)["@graph"].toList()
         val article = graph.single { it["@type"].asText() in setOf("Article", "TechArticle") }
         assertThat(article["inLanguage"].asText()).isEqualTo(lang)
-        // The first seven guides went live on 2026-10-13, the Archived User pair on 2026-11-03.
-        assertThat(article["datePublished"].asText()).isEqualTo(if (path.contains("archiv")) "2026-11-03" else "2026-10-13")
+        // The first seven guides went live on 2026-10-13, the Archived User pair on 2026-11-03, the Gmail pair on 2026-11-10.
+        val published = when {
+            path.contains("archiv") -> "2026-11-03"
+            path.contains("gmail") -> "2026-11-10"
+            else -> "2026-10-13"
+        }
+        assertThat(article["datePublished"].asText()).isEqualTo(published)
         assertThat(article["mainEntityOfPage"]["@id"].asText()).isEqualTo("https://workspaceradar.com$path")
         assertThat(article.has("offers") || article.has("aggregateRating")).isFalse()
         assertThat(graph.single { it["@type"].asText() == "Organization" }["@id"].asText()).endsWith("#organization")
         assertThat(graph.count { it["@type"].asText() == "BreadcrumbList" }).isEqualTo(1)
-        // The how-to guides are TechArticles; the two pricing guides are plain Articles.
-        val expectedType = if (path.endsWith("pricing") || path.endsWith("preise")) "Article" else "TechArticle"
+        // The how-to guides are TechArticles; the pricing guides (Workspace and Gmail) are plain Articles.
+        val expectedType = if (path.endsWith("pricing") || path.endsWith("preise") || path.contains("gmail")) "Article" else "TechArticle"
         assertThat(article["@type"].asText()).describedAs(path).isEqualTo(expectedType)
 
         val main = html.substringAfter("<main>")
@@ -101,6 +108,50 @@ class GuidesApiTest : ApiTestBase() {
                 "<link rel=\"alternate\" hreflang=\"x-default\" href=\"https://workspaceradar.com/google-workspace-archived-user-license\"/>",
             )
         }
+        listOf("/gmail-for-business-pricing", "/de/gmail-business-kosten").forEach { path ->
+            assertThat(page(path)).contains(
+                "<link rel=\"alternate\" hreflang=\"en\" href=\"https://workspaceradar.com/gmail-for-business-pricing\"/>",
+                "<link rel=\"alternate\" hreflang=\"de\" href=\"https://workspaceradar.com/de/gmail-business-kosten\"/>",
+                "<link rel=\"alternate\" hreflang=\"x-default\" href=\"https://workspaceradar.com/gmail-for-business-pricing\"/>",
+            )
+        }
+    }
+
+    /**
+     * Search Console, 60 days to 2026-11-10: 16 Gmail-for-business queries, 107 impressions, no click, all on
+     * the pricing guide at positions 70 to 92. The Gmail pair answers them with the table's own prices,
+     * cites Google for every feature it names, and the pricing guides' Gmail sections send readers to it.
+     */
+    @Test
+    fun `the Gmail guides price a mailbox from the table, cite Google, and are linked from the pricing guides`() {
+        val en = page("/gmail-for-business-pricing")
+        val de = page("/de/gmail-business-kosten")
+        val year = prices.asOf.year.toString()
+        val starter = prices.of(Edition.STARTER)
+        val standard = prices.of(Edition.STANDARD)
+
+        assertThat(en.substringBefore("</head>")).contains("<title>Gmail for business pricing $year: cost per user — WorkspaceRadar</title>")
+        assertThat(de.substringBefore("</head>")).contains("<title>Gmail Business Kosten $year: Geschäftskonto pro Nutzer — WorkspaceRadar</title>")
+        assertThat(en).contains(
+            GuideLocale.EN.money(starter.annualMinor), GuideLocale.EN.money(starter.flexibleMinor),
+            GuideLocale.EN.money(standard.annualMinor * 12), GuideLocale.EN.money(standard.annualMinor * 10),
+            "included at no cost", "up to 30 email aliases", "Collaborative Inbox",
+        )
+        assertThat(de).contains(
+            GuideLocale.DE.money(starter.annualMinor), GuideLocale.DE.money(starter.flexibleMinor),
+            GuideLocale.DE.money(standard.annualMinor * 12), GuideLocale.DE.money(standard.annualMinor * 10),
+            "zählen nicht als Nutzer", "bis zu 30 E-Mail-Aliasse", "gemeinsamer Posteingang",
+        )
+        assertThat(en.substringBefore("</head>")).contains(
+            "\"citation\":[\"https://workspace.google.com/intl/en_ie/pricing.html\"",
+            "https://workspace.google.com/intl/en_ie/faq/", "add-or-delete-an-alternate-email-address-email-alias",
+        )
+        assertThat(de.substringBefore("</head>")).contains("https://workspace.google.com/intl/de/faq/", "how-licensing-works?hl=de")
+        assertThat(page("/google-workspace-pricing")).contains("href=\"/gmail-for-business-pricing\"")
+        assertThat(page("/de/google-workspace-preise")).contains("href=\"/de/gmail-business-kosten\"")
+        assertThat(en).contains("href=\"/google-workspace-pricing\"", "href=\"/unused-google-workspace-licenses\"", "href=\"/google-workspace-archived-user-license\"", "class=\"cta\"")
+        assertThat(de).contains("href=\"/de/google-workspace-preise\"", "href=\"/de/ungenutzte-google-workspace-lizenzen\"", "href=\"/de/google-workspace-archivierte-nutzer-lizenz\"", "class=\"cta\"")
+        assertThat(en + de).doesNotContain("{{", "no competitor", "kein Wettbewerber")
     }
 
     /**

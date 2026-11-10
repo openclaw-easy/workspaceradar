@@ -106,6 +106,8 @@ export const GUIDE_LINKS = [
   { href: "/de/ungenutzte-google-workspace-lizenzen", label: "Ungenutzte Google Workspace Lizenzen finden (Deutsch)" },
   { href: "/google-workspace-archived-user-license", label: "Archived User license: cost and how it works" },
   { href: "/de/google-workspace-archivierte-nutzer-lizenz", label: "Lizenz für archivierte Nutzer (Deutsch)" },
+  { href: "/gmail-for-business-pricing", label: "Gmail for business pricing" },
+  { href: "/de/gmail-business-kosten", label: "Gmail Business Kosten (Deutsch)" },
   { href: "/microsoft-365-license-optimization", label: "Microsoft 365 license optimization" },
 ] as const;
 

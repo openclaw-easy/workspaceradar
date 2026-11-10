@@ -3,7 +3,7 @@ path: /google-workspace-pricing
 lang: en-GB
 title: Google Workspace pricing {{AS_OF_YEAR}}: cost per user in euros
 description: Google Workspace prices {{AS_OF_YEAR}} per user in euros, annual and Flexible plans, what a team of 5, 10 or 25 pays, what each edition includes, plus a calculator.
-updated: 2026-11-03
+updated: 2026-11-10
 published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
@@ -64,7 +64,8 @@ Google doesn't sell a business Gmail account on its own. Email on your own domai
 Flexible plan. That license includes the mailbox, 30 GB of pooled storage, Drive, Meet, Calendar and
 the office apps; there is no cheaper "email only" business edition. Google Workspace Individual, a
 plan for one person on an existing Google account without a company domain, is priced separately on
-Google's page and isn't covered here.
+Google's page and isn't covered here. What each edition gives Gmail users, and how to run an info@
+inbox without paying for another license, is in [Gmail for business pricing](/gmail-for-business-pricing).
 
 ## Annual or Flexible plan: which is cheaper?
 

@@ -3,7 +3,7 @@ path: /de/google-workspace-preise
 lang: de
 title: Google Workspace Preise {{AS_OF_YEAR}}: Kosten pro Nutzer und Team
 description: Google Workspace Preise {{AS_OF_YEAR}} pro Nutzer in Euro, Jahresvertrag und flexibler Tarif, was ein Team mit 10 Nutzern zahlt, was jede Edition enthält, plus Rechner.
-updated: 2026-11-03
+updated: 2026-11-10
 published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
@@ -68,7 +68,9 @@ Starter für {{PRICE:starter:annual}} pro Nutzer und Monat im Jahresvertrag oder
 {{PRICE:starter:flexible}} im flexiblen Tarif. Darin stecken das Postfach, 30 GB gemeinsamer
 Speicher, Drive, Meet, Kalender und die Office-Apps; eine günstigere Edition „nur E-Mail“ gibt es
 nicht. Google Workspace Individual, ein Tarif für eine Person mit bestehendem Google-Konto ohne
-Firmendomain, hat auf Googles Seite einen eigenen Preis und ist hier nicht behandelt.
+Firmendomain, hat auf Googles Seite einen eigenen Preis und ist hier nicht behandelt. Was jede Edition
+für Gmail bietet und wie ein info@-Postfach ohne weitere Lizenz geht, steht unter
+[Gmail Business Kosten](/de/gmail-business-kosten).
 
 ## Jahresvertrag oder flexibler Tarif: was ist günstiger?
 

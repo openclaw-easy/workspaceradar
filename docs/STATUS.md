@@ -228,6 +228,10 @@ run the Deploy workflow.
 
 ## 2. Needs the owner (nothing here is code)
 
+- **Gmail for business guide pair, 2026-11-10** (branch `guide-gmail-for-business`, not merged or deployed):
+  `/gmail-for-business-pricing` and `/de/gmail-business-kosten`, for 16 Gmail-pricing queries that reached
+  only the pricing guide (107 impressions, positions 70 to 92, `docs/SEO-KEYWORDS.md`). Re-check those
+  queries two to three weeks after it is deployed.
 - **Search Console review 2026-11-03** (`docs/SEO-REVIEW-2026-11-03.md`): 1,746 impressions and 5 clicks
   in the first month, impressions 3.6× between the two halves, average position 57 → 33. It added the
   Archived User guide pair, worked team-cost examples and a Gmail-for-business section on the pricing

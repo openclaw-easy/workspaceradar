@@ -18,6 +18,13 @@ month of Search Console data, and what it changed, is in [SEO-REVIEW-2026-11-03.
 the pricing family is where the impressions are, as §2 predicted, but the page-one positions are
 the long tail ("pricing ireland", "pricing euro", "archive user license cost"), not the head terms.*
 
+*2026-11-10: eleven guides (built on branch `guide-gmail-for-business`, not deployed). Search Console's last
+60 days showed 16 Gmail-for-business queries ("gmail for business pricing", "google email cost per user",
+"gmail business kosten", "gmail geschäftskonto kosten") with 107 impressions and no click, all on
+`/google-workspace-pricing` at positions 70 to 92. New pair `/gmail-for-business-pricing` and
+`/de/gmail-business-kosten`, copying the Archived User pattern: one narrow question, prices from the
+table, every Gmail fact cited to a Google page; the pricing guides' Gmail sections link to it.*
+
 **How the name moved, 2026-10-03 to 2026-10-05**
 1. **`licensecosts.com` was dropped:** its search volume is driver's licences, and the name
    doesn't say "Google Workspace" (below).

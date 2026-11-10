@@ -66,7 +66,7 @@ $ICONS
 <style>$STYLE</style></head>
 <body>
 <a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"/>WorkspaceRadar</a>
-<nav><a href="/">Home</a> · <a href="/google-workspace-pricing">Pricing guide</a> · <a href="/unused-google-workspace-licenses">Unused licenses</a> · <a href="/google-workspace-license-management">License management</a> · <a href="/google-workspace-archived-user-license">Archived User license</a> · <a href="/microsoft-365-license-optimization">Microsoft 365</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/dpa">DPA</a> · <a href="/impressum">Impressum</a> · <a href="/contact">Contact</a></nav>
+<nav><a href="/">Home</a> · <a href="/google-workspace-pricing">Pricing guide</a> · <a href="/unused-google-workspace-licenses">Unused licenses</a> · <a href="/google-workspace-license-management">License management</a> · <a href="/google-workspace-archived-user-license">Archived User license</a> · <a href="/gmail-for-business-pricing">Gmail for business</a> · <a href="/microsoft-365-license-optimization">Microsoft 365</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/dpa">DPA</a> · <a href="/impressum">Impressum</a> · <a href="/contact">Contact</a></nav>
 <main>
 $body</main>
 <footer><p class="legal-note">$note</p></footer>

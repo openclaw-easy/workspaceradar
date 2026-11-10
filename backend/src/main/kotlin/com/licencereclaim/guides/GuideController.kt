@@ -67,6 +67,12 @@ class GuideController {
     @GetMapping(ARCHIVED_USER_DE, produces = [MediaType.TEXT_HTML_VALUE])
     fun archivedUserDe() = serve(ARCHIVED_USER_DE, emptyMap())
 
+    @GetMapping(GMAIL, produces = [MediaType.TEXT_HTML_VALUE])
+    fun gmail() = serve(GMAIL, emptyMap())
+
+    @GetMapping(GMAIL_DE, produces = [MediaType.TEXT_HTML_VALUE])
+    fun gmailDe() = serve(GMAIL_DE, emptyMap())
+
     /** `/de` has no page of its own; a visitor who trims a German URL to its prefix lands on the German pricing guide. */
     @GetMapping("/de", "/de/")
     fun germanIndex(): ResponseEntity<Void> =
@@ -103,7 +109,15 @@ class GuideController {
         /** Added 2026-11-03: Search Console showed "archive user license cost" queries landing on three pages that only mention it (docs/SEO-REVIEW-2026-11-03.md). */
         const val ARCHIVED_USER = "/google-workspace-archived-user-license"
         const val ARCHIVED_USER_DE = "/de/google-workspace-archivierte-nutzer-lizenz"
-        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365, ARCHIVED_USER, ARCHIVED_USER_DE)
+
+        /**
+         * Added 2026-11-10: Search Console showed 16 Gmail-for-business queries ("gmail for business pricing",
+         * "google email cost per user", "gmail business kosten") with 107 impressions and no click, all on the
+         * pricing guide at positions 70 to 92. This pair answers that one question.
+         */
+        const val GMAIL = "/gmail-for-business-pricing"
+        const val GMAIL_DE = "/de/gmail-business-kosten"
+        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365, ARCHIVED_USER, ARCHIVED_USER_DE, GMAIL, GMAIL_DE)
         val FILES = listOf(
             "google-workspace-pricing.md",
             "google-workspace-preise.md",
@@ -114,6 +128,8 @@ class GuideController {
             "microsoft-365-license-optimization.md",
             "google-workspace-archived-user-license.md",
             "google-workspace-archivierte-nutzer-lizenz.md",
+            "gmail-for-business-pricing.md",
+            "gmail-business-kosten.md",
         )
     }
 }

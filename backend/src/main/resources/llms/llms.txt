@@ -46,6 +46,8 @@ Facts:
 - [Google Workspace Lizenzmanagement (Deutsch)](https://workspaceradar.com/de/google-workspace-lizenzmanagement): the license management guide in German
 - [Google Workspace Archived User license](https://workspaceradar.com/google-workspace-archived-user-license): what the Archived User license costs (Google publishes no price; where yours appears), what an archived account keeps, how to archive a leaver, and when deleting is cheaper
 - [Lizenz für archivierte Nutzer (Deutsch)](https://workspaceradar.com/de/google-workspace-archivierte-nutzer-lizenz): the Archived User guide in German
+- [Gmail for business pricing](https://workspaceradar.com/gmail-for-business-pricing): what Gmail on your own domain costs per user (a Google Workspace license, annual and Flexible), what each Business edition gives Gmail, why free Gmail can't use a company domain, and the free options for an info@ inbox (a Google Group or an alias)
+- [Gmail Business Kosten (Deutsch)](https://workspaceradar.com/de/gmail-business-kosten): the Gmail for business guide in German
 - [Microsoft 365 license optimization](https://workspaceradar.com/microsoft-365-license-optimization): finding inactive users and unused licenses in Microsoft 365 by hand (WorkspaceRadar itself covers Google Workspace only)
 
 ## Product

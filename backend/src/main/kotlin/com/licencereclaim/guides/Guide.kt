@@ -153,6 +153,7 @@ class Guide private constructor(
             "https://www.wikidata.org/wiki/Q141841196",
             "https://www.saashub.com/workspaceradar",
             "https://workspace.google.com/marketplace/app/workspaceradar/914438602226",
+            "https://www.crunchbase.com/organization/workspaceradar",
         )
         const val WEBSITE_ID = PublicPage.SITE + "/#website"
 

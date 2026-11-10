@@ -86,9 +86,9 @@ When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS
 | # | Site | ~DA | Why | Status |
 |---|---|---|---|---|
 | 1 | G2 (sell.g2.com) | 91 | The B2B review site AI answers cite most | to do |
-| 2 | Capterra + GetApp + Software Advice (digitalmarkets.gartner.com) | 88–92 | One free vendor listing, three sites; also capterra.de | to do |
-| 3 | SourceForge business software (sourceforge.net/software/vendors) | 93 | Free listing, syndicated to Slashdot's directory | to do |
-| 4 | Crunchbase (company profile) | 91 | Entity data many AI answers and data vendors read | to do |
+| 2 | Capterra + GetApp + Software Advice (app.g2digitalmarkets.com) | 88–92 | One free vendor listing, three sites; also capterra.de | requested 2026-11-10 ("Request to Add a Product" in the owner's ViralMint vendor account, category SaaS Management); fill the full profile once approved |
+| 3 | SourceForge business software (sourceforge.net/software/vendors) | 93 | Free listing, syndicated to Slashdot's directory | requested 2026-11-10 (SaaS Management, logo + 978-character description), awaiting their review |
+| 4 | Crunchbase (company profile) | 91 | Entity data many AI answers and data vendors read | live 2026-11-10, https://www.crunchbase.com/organization/workspaceradar, in sameAs; logo still to add (owner: Edit, click the image) |
 | 5 | TrustRadius (vendor portal) | 80 | B2B reviews, free vendor profile | to do |
 | 6 | Trustpilot (business account) | 93 | Free company profile; reviews later from customers | to do |
 | 7 | OMR Reviews (omr.com/reviews) | 70 | The German B2B software review site; DE market | to do |

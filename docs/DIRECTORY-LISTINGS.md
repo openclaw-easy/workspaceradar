@@ -90,11 +90,11 @@ When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS
 | 3 | SourceForge business software (sourceforge.net/software/vendors) | 93 | Free listing, syndicated to Slashdot's directory | requested 2026-11-10 (SaaS Management, logo + 978-character description), awaiting their review |
 | 3b | SourceForge open-source project for the open-data repo | 93 | Imported from GitHub (code only, no auto-sync: re-import or push when the price CSV changes) | live 2026-11-10, https://sourceforge.net/projects/workspaceradar-open-data/ (CC BY, Business » Data Management) |
 | 4 | Crunchbase (company profile) | 91 | Entity data many AI answers and data vendors read | live 2026-11-10, https://www.crunchbase.com/organization/workspaceradar, with logo, in sameAs |
-| 5 | TrustRadius (vendor portal) | 80 | B2B reviews, free vendor profile | to do |
+| 5 | TrustRadius (vendor portal) | 80 | B2B reviews, free vendor profile | not eligible (2026-11-11): a new vendor needs a LinkedIn company page with at least 10 employees on LinkedIn; no LinkedIn page (Rule 6), sole trader. Not submitted |
 | 6 | Trustpilot (business account) | 93 | Free company profile; reviews later from customers | to do |
-| 7 | OMR Reviews (omr.com/reviews) | 70 | The German B2B software review site; DE market | to do |
+| 7 | OMR Reviews (omr.com/reviews) | 70 | The German B2B software review site; DE market | requested 2026-11-11 ("Suggest a software" form at omr.com/en/reviews/b2b/list-software: company WorkspaceRadar, 1–5 employees, contact@workspaceradar.com, no phone); OMR replies by email in a few business days, then the profile is filled from the copy above |
 | 8 | Wellfound (company profile) | 90 | Startup entity profile | to do |
-| 9 | SoftwareSuggest | 70 | Free listing, software comparison traffic | to do |
+| 9 | SoftwareSuggest | 70 | Free listing, software comparison traffic | to do: the vendor portal (softwaresuggest.com/vendors) is a separate account from the buyer site; it signs in by an emailed code, and a new vendor registers with name, business email, organisation, phone, website and country. The owner registers or signs in, then Claude fills the listing |
 | 10 | GoodFirms (software listing) | 75 | Free software listing | to do |
 | 11 | SaaSworthy | 55 | SaaS directory, free listing | to do |
 | 12 | Crozdesk | 55 | SaaS directory, free vendor listing | to do |

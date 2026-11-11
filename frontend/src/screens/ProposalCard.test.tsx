@@ -36,6 +36,11 @@ function renderCard(over: Partial<ProposalDto> = {}, props: Partial<CardProps> =
   return { ...utils, onDecided, onApproving, openPlan };
 }
 
+/** A card's figure as it reads: the amount and what it depends on, joined. */
+function figureOf(root: ParentNode = document): string | undefined {
+  return root.querySelector("[data-figure]")?.textContent?.replace(/\s+/g, " ").trim();
+}
+
 function decisionCall() {
   const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/decision"));
   expect(call).toBeDefined();
@@ -77,30 +82,56 @@ describe("ProposalCard", () => {
     const card = screen.getByRole("article", { name: "Release the Business Standard licence" });
     expect(within(card).getByText("alex@example.com")).toBeVisible();
     expect(within(card).getByText(/No activity for 94 days/)).toBeVisible();
-    expect(within(card).getByText("14.40 EUR a month")).toBeVisible();
+    expect(figureOf(card)).toBe("14.40 EUR a month");
+  });
+
+  it("sets the amount large and what it depends on beneath it, reading together as the whole figure", () => {
+    renderCard({ realisable: "UNKNOWN_PLAN", provenance: "LIST_PRICE_ESTIMATE" }, { planType: "UNKNOWN" });
+    expect(screen.getByText("14.40 EUR")).toBeVisible();
+    expect(screen.getByText("a month, if you're on the Flexible plan (estimate)")).toBeVisible();
+    expect(figureOf()).toBe("14.40 EUR a month, if you're on the Flexible plan (estimate)");
+  });
+
+  it("says why in one sentence, and the rest on Details", async () => {
+    renderCard();
+    const why = screen.getByText("No activity for 94 days.");
+    expect(why).toBeVisible();
+    expect(screen.queryByText(/Releasing the licence stops the charge/)).toBeNull();
+    const details = screen.getByRole("button", { name: "Details" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(details);
+    expect(screen.getByText("No activity for 94 days. Releasing the licence stops the charge.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Less" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("offers no Details for a one-sentence reason", () => {
+    renderCard({ explanation: "Releasing it saves 14.40 EUR a month." });
+    expect(screen.getByText("Releasing it saves 14.40 EUR a month.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
   });
 
   it("says when the saving can be had, and when it is an estimate", () => {
     const { unmount } = renderCard({ realisable: "AT_RENEWAL" }, { planType: "ANNUAL_COMMITMENT" });
-    expect(screen.getByText("14.40 EUR a month at renewal if you renew for fewer licences")).toBeVisible();
+    expect(figureOf()).toBe("14.40 EUR a month at renewal if you renew for fewer licences");
     unmount();
     renderCard({ realisable: "UNKNOWN_PLAN", provenance: "LIST_PRICE_ESTIMATE" }, { planType: "UNKNOWN" });
-    expect(screen.getByText("14.40 EUR a month, if you're on the Flexible plan (estimate)")).toBeVisible();
+    expect(figureOf()).toBe("14.40 EUR a month, if you're on the Flexible plan (estimate)");
   });
 
   it("reads the figure from the plan declared now, not the one the row was made under", () => {
     const { unmount } = renderCard({ realisable: "NOW" }, { planType: "ANNUAL_COMMITMENT" });
-    expect(screen.getByText("14.40 EUR a month at renewal if you renew for fewer licences")).toBeVisible();
+    expect(figureOf()).toBe("14.40 EUR a month at renewal if you renew for fewer licences");
     unmount();
     renderCard({ realisable: "AT_RENEWAL" }, { planType: "FLEXIBLE" });
-    expect(screen.getByText("14.40 EUR a month")).toBeVisible();
+    expect(figureOf()).toBe("14.40 EUR a month");
     expect(screen.queryByText(/at renewal/)).toBeNull();
   });
 
   it("wraps its figure rather than cutting off the qualifier on a phone", () => {
     renderCard({ realisable: "UNKNOWN_PLAN", provenance: "LIST_PRICE_ESTIMATE" }, { planType: "UNKNOWN" });
-    const label = screen.getByText("14.40 EUR a month, if you're on the Flexible plan (estimate)");
-    expect(getComputedStyle(label).whiteSpace).toBe("normal");
+    const qualifier = screen.getByText("a month, if you're on the Flexible plan (estimate)");
+    expect(getComputedStyle(qualifier).whiteSpace).not.toBe("nowrap");
+    expect(getComputedStyle(qualifier).display).toBe("block");
   });
 
   it("shows no figure when the proposal has none", () => {
@@ -583,7 +614,8 @@ describe("ProposalCard", () => {
   });
 
   it("shows the reason Approve is off to a keyboard user", async () => {
-    renderCard({}, { actionsEnabled: false });
+    // A one-sentence reason, so no Details link comes first in the tab order.
+    renderCard({ explanation: "No activity for 94 days." }, { actionsEnabled: false });
     await userEvent.tab();
     expect(document.activeElement).toHaveAttribute("aria-label", "Approve");
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Approved actions are switched off right now.");

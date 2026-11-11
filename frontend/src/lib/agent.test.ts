@@ -283,3 +283,23 @@ describe("proposals and preferences in words", () => {
     expect(preferenceValueText({ kind: "IGNORE_KIND", value: "RETIRED_KIND", label: "RETIRED_KIND" })).toBe("RETIRED_KIND");
   });
 });
+
+describe("figureParts and leadSentence", () => {
+  it("splits the figure into the amount and what it depends on, which join into figureText", async () => {
+    const { figureParts, figureText } = await import("./agent");
+    const p = { monthlyMinor: 1440, currency: "EUR" as const, realisable: "UNKNOWN_PLAN" as const, provenance: "LIST_PRICE_ESTIMATE" as const };
+    expect(figureParts(p)).toEqual({ amount: "14.40 EUR", qualifier: "a month, if you're on the Flexible plan (estimate)" });
+    expect(figureText(p)).toBe("14.40 EUR a month, if you're on the Flexible plan (estimate)");
+    expect(figureParts({ ...p, realisable: "NONE" })).toBeNull();
+  });
+
+  it("ends the first sentence at a full stop and a space, never at a decimal point", async () => {
+    const { leadSentence } = await import("./agent");
+    expect(leadSentence("No activity for 117 days. Releasing it saves 13.60 EUR a month.")).toEqual({
+      lead: "No activity for 117 days.",
+      rest: "Releasing it saves 13.60 EUR a month.",
+    });
+    expect(leadSentence("Releasing it saves 13.60 EUR a month.")).toEqual({ lead: "Releasing it saves 13.60 EUR a month.", rest: null });
+    expect(leadSentence("Is it used? Nobody signed in.")).toEqual({ lead: "Is it used?", rest: "Nobody signed in." });
+  });
+});

@@ -295,7 +295,8 @@ function Lead({ home }: { home: HomeDto }) {
         </>
       )}
       <Stack direction="row" spacing={1} useFlexGap sx={{ mt: home.lead ? 1.5 : 0, flexWrap: "wrap", alignItems: "center" }}>
-        {chip && <Chip size="small" color="primary" label={chip} sx={{ ...wrappingChip, fontWeight: 600 }} />}
+        {/* Outlined, not filled: the dark scheme's primary fill is a bright lavender that outshone the lead it sums up. */}
+        {chip && <Chip size="small" color="primary" variant="outlined" label={chip} sx={{ ...wrappingChip, fontWeight: 600 }} />}
         {home.lead && (
           <Chip size="small" variant="outlined" label={home.lead.writtenBy === "AI" ? "Written by AI" : "Summary"} />
         )}

@@ -276,10 +276,31 @@ export function decisionErrorText(reason: string | null | undefined): string {
  * is never shown as zero, and `NONE` means nothing to release.
  */
 export function figureText(p: Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable" | "provenance">): string | null {
+  const parts = figureParts(p);
+  return parts === null ? null : `${parts.amount} ${parts.qualifier}`;
+}
+
+/**
+ * The same figure in two parts, for a card that sets the amount large ("14.40 EUR") and what it
+ * depends on small beneath it ("a month, if you're on the Flexible plan (estimate)"). Joined with
+ * one space they are exactly `figureText`.
+ */
+export function figureParts(
+  p: Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable" | "provenance">,
+): { amount: string; qualifier: string } | null {
   if (p.monthlyMinor === null || p.currency === null || p.realisable === "NONE") return null;
   const when = p.realisable === "AT_RENEWAL" ? " at renewal if you renew for fewer licences" : p.realisable === "UNKNOWN_PLAN" ? ", if you're on the Flexible plan" : "";
   const estimate = p.provenance === "LIST_PRICE_ESTIMATE" ? " (estimate)" : "";
-  return `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency} a month${when}${estimate}`;
+  return { amount: `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency}`, qualifier: `a month${when}${estimate}` };
+}
+
+/**
+ * An explanation's first sentence, and the rest. A sentence ends at ".", "!" or "?" followed by
+ * whitespace, so the decimal point in "14.40 EUR" never ends one. One sentence: no rest.
+ */
+export function leadSentence(text: string): { lead: string; rest: string | null } {
+  const m = /^([\s\S]+?[.!?])\s+([\s\S]+)$/.exec(text.trim());
+  return m ? { lead: m[1], rest: m[2] } : { lead: text.trim(), rest: null };
 }
 
 const RUN_FORMAT: Intl.DateTimeFormatOptions = {

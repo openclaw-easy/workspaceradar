@@ -18,9 +18,9 @@ import {
   Button,
   Card,
   Checkbox,
-  Chip,
   FormControlLabel,
   LinearProgress,
+  Link,
   Stack,
   TextField,
   Tooltip,
@@ -52,9 +52,8 @@ import {
   withdrawApproval,
   WITHDRAWN,
 } from "../lib/actions";
-import { ACTIONS_OFF, decisionErrorText, figureText, planRealisable, proposalTitle, realisableOn } from "../lib/agent";
+import { ACTIONS_OFF, decisionErrorText, figureParts, leadSentence, planRealisable, proposalTitle, realisableOn } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
-import { wrappingChip } from "../styles/wrappingChip";
 import ApproveDialog from "./ApproveDialog";
 import EvidenceDrawer from "./EvidenceDrawer";
 import { PaidButton } from "./PaidFeature";
@@ -148,6 +147,7 @@ export default function ProposalCard({
   const [reason, setReason] = useState("");
   const [never, setNever] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [approving, setApproving] = useState<Approving>(() => approvingFrom(p, canSuspend, resume));
   const [withdrawing, setWithdrawing] = useState(false);
   // A withdrawal found the row no longer approved: what the card said about its hold is over.
@@ -182,7 +182,9 @@ export default function ProposalCard({
   }, [approving]);
 
   const title = proposalTitle(p.kind, p.skuName);
-  const figure = figureText({ ...p, realisable: realisableOn(p, planType) });
+  const explanationId = `${titleId}-why`;
+  const figure = figureParts({ ...p, realisable: realisableOn(p, planType) });
+  const { lead, rest } = leadSentence(p.explanation);
   const isReview = p.kind === "REVIEW";
   const closed = failure !== null && CLOSED.has(failure.code);
   const waiting = approving === "sending" || approving === "checking" || approving === "polling";
@@ -349,18 +351,44 @@ export default function ProposalCard({
           )}
         </Box>
         {figure && (
-          <Chip
-            label={figure}
-            color="primary"
-            variant="outlined"
-            sx={{ ...wrappingChip, alignSelf: { xs: "flex-start", sm: "auto" }, fontWeight: 600 }}
+          // The amount large, in the serif the app sets money in; what it depends on small beneath.
+          // One space joins them, so the block reads as the whole figure ("14.40 EUR a month, if ...").
+          <Box
+            data-figure
+            sx={{ flexShrink: 0, maxWidth: { sm: 300 }, textAlign: { sm: "right" } }}
             {...(p.provenance === "LIST_PRICE_ESTIMATE" ? { title: ESTIMATE_SOURCE } : {})}
-          />
+          >
+            <Typography component="span" variant="figure" sx={{ display: "block", fontSize: "1.5rem", lineHeight: 1.15, color: "text.primary" }}>
+              {figure.amount}
+            </Typography>{" "}
+            <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary", lineHeight: 1.4, mt: 0.25 }}>
+              {figure.qualifier}
+            </Typography>
+          </Box>
         )}
       </Stack>
+      {/* An open proposal says why in its first sentence; the rest (the plan's timing, storage, what to do
+          first) is one click away. An approved or held one keeps all of it: that is when it matters. */}
       {!wordsOutdated && (
-        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1, maxWidth: "75ch" }}>
-          {p.explanation}
+        <Typography id={explanationId} component="p" variant="body2" sx={{ color: "text.secondary", mt: 1, maxWidth: "75ch" }}>
+          {rest === null || pending || detailsOpen ? p.explanation : lead}
+          {rest !== null && !pending && (
+            <>
+              {" "}
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                underline="hover"
+                aria-expanded={detailsOpen}
+                aria-controls={explanationId}
+                onClick={() => setDetailsOpen((open) => !open)}
+                sx={{ verticalAlign: "baseline", fontWeight: 500 }}
+              >
+                {detailsOpen ? "Less" : "Details"}
+              </Link>
+            </>
+          )}
         </Typography>
       )}
 

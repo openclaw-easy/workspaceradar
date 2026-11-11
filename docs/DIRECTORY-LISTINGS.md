@@ -85,7 +85,7 @@ When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS
 
 | # | Site | ~DA | Why | Status |
 |---|---|---|---|---|
-| 1 | G2 (sell.g2.com) | 91 | The B2B review site AI answers cite most | to do |
+| 1 | G2 (sell.g2.com) | 91 | The B2B review site AI answers cite most | profile exists since the Capterra approval (G2 Digital Markets syncs it): https://www.g2.com/products/workspaceradar/reviews, public, categories SaaS Management Platforms + Google Workspace Administration, 0 reviews, **unclaimed**, seller shown as "ViralMint" and the logo is ViralMint's (taken from the G2 Digital Markets vendor). Claiming is free but accepts G2's Master Service Agreement: owner's call. Then fix logo, seller and text |
 | 2 | Capterra + GetApp + Software Advice (app.g2digitalmarkets.com) | 88–92 | One free vendor listing, three sites; also capterra.de | approved 2026-11-11 (owner's G2 Digital Markets account, beside ViralMint; category SaaS Management, 13 features). Capterra published; Software Advice and GetApp submitted for review 2026-11-11 (1–2 business days, email). Profile 90%: two paid plans + free version in EUR, per-channel descriptions (Capterra rewrote ours: "immediately" corrected to "from the next billing cycle"), 4 Marketplace screenshots with captions per channel, English only, company size 1–500. The portal rejects email addresses in descriptions. Add the Capterra URL to sameAs once found |
 | 3 | SourceForge business software (sourceforge.net/software/vendors) | 93 | Free listing, syndicated to Slashdot's directory | requested 2026-11-10 (SaaS Management, logo + 978-character description), awaiting their review |
 | 3b | SourceForge open-source project for the open-data repo | 93 | Imported from GitHub (code only, no auto-sync: re-import or push when the price CSV changes) | live 2026-11-10, https://sourceforge.net/projects/workspaceradar-open-data/ (CC BY, Business » Data Management) |
@@ -102,8 +102,8 @@ When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS
 | 13 | F6S (startup profile) | 78 | Startup database | to do |
 | 14 | Uneed | 50 | Free launch queue | to do |
 | 15 | BetaList | 70 | Free but slow queue; prefers pre-launch, may decline a live product | maybe |
-| — | SaaSHub | 70 | Listed, approved 2026-10-25 | live, text stale |
-| — | Findly.tools | 40 | Listed 2026-10-23 | live, text + banner stale |
+| — | SaaSHub | 70 | Listed, approved 2026-10-25 | text fix submitted 2026-11-11 through the public "Suggest changes" form (tagline + long description from this file, LinkedIn page added, note explains the approval-based releases; contact@workspaceradar.com for the approval mail); awaits SaaSHub moderation |
+| — | Findly.tools | 40 | Listed 2026-10-23 | live, text + banner stale. The listing belongs to a Findly account other than the owner's personal one (that one shows 0 tools on 2026-11-11): the owner signs in with the account that submitted it, or asks Findly via its contact page |
 | — | AlternativeTo | 80 | Submitted 2026-10-16, normal queue; owner waits (card declined for the $9 priority review) | text fixed 2026-11-10 |
 | — | Product Hunt | 91 | A community launch: owner's call under Rule 6 | ask owner |
 | — | There's An AI For That, Futurepedia, Toolify | 50–70 | AI directories; submission is paid | skip (spend) |

@@ -48,7 +48,7 @@ class PublicPageTest {
     }
 
     @Test
-    fun `keeps the light scheme as it was`() {
-        assertThat(page).contains("color:#1a1a1a;background:#fff}")
+    fun `paints the light scheme in the app's text colour on white`() {
+        assertThat(page).contains("color:#0f172a;background:#fff;")
     }
 }

@@ -237,13 +237,13 @@ class Guide private constructor(
             return locale.money(perUser * count * months)
         }
 
-        /** The one call to action: the home page, which explains the permissions before Google's screen does. */
+        /** The one call to action, in the ink panel (PublicPage's `.cta-box`): the home page, which explains the permissions before Google's screen does. */
         private fun cta(locale: GuideLocale): String = if (locale == GuideLocale.DE) {
-            "<p><a class=\"cta\" href=\"/\">Ungenutzte Lizenzen kostenlos finden</a></p>\n" +
-                "<p class=\"hint\">WorkspaceRadar ändert nichts ohne Ihre Freigabe der einzelnen Änderung und fragt weder nach E-Mail noch nach Karte.</p>\n"
+            "<div class=\"cta-box\">\n<p><a class=\"cta\" href=\"/\">Ungenutzte Lizenzen kostenlos finden</a></p>\n" +
+                "<p class=\"hint\">WorkspaceRadar ändert nichts ohne Ihre Freigabe der einzelnen Änderung und fragt weder nach E-Mail noch nach Karte.</p>\n</div>\n"
         } else {
-            "<p><a class=\"cta\" href=\"/\">Find your unused licenses, free</a></p>\n" +
-                "<p class=\"hint\">WorkspaceRadar changes nothing without your approval of that specific change, and asks for no email and no card.</p>\n"
+            "<div class=\"cta-box\">\n<p><a class=\"cta\" href=\"/\">Find your unused licenses, free</a></p>\n" +
+                "<p class=\"hint\">WorkspaceRadar changes nothing without your approval of that specific change, and asks for no email and no card.</p>\n</div>\n"
         }
     }
 }

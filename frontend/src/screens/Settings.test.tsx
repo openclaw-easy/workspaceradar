@@ -258,7 +258,7 @@ describe("Settings", () => {
     await user.click(screen.getByRole("button", { name: /save price/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "That SKU id isn't one of your domain's licences. Copy it from your seat list or CSV export.",
+      "That SKU id isn't one of your domain's licences. Copy it from the licence list above or your CSV export.",
     );
     expect(screen.queryByText(/try again/i)).toBeNull();
   });

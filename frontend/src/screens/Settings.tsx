@@ -224,7 +224,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
     setPriceSaveState("idle");
 
     if (skuId.trim() === "") {
-      setPriceValidationError("Enter the SKU id from your seat list or CSV export.");
+      setPriceValidationError("Enter the SKU id from the licence list above or your CSV export.");
       return;
     }
 
@@ -258,7 +258,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
   async function handleClearPrice() {
     setPriceSaveState("idle");
     if (skuId.trim() === "") {
-      setPriceValidationError("Enter the SKU id from your seat list or CSV export.");
+      setPriceValidationError("Enter the SKU id from the licence list above or your CSV export.");
       return;
     }
     setPriceValidationError(null);

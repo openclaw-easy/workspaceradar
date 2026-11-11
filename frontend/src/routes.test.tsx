@@ -75,7 +75,7 @@ describe("routes", () => {
   it("opens /people on the filter in its query", async () => {
     signedIn();
     renderAt("/people?filter=DORMANT_ENABLED", <App />);
-    expect(await screen.findByLabelText("Show")).toHaveValue("DORMANT_ENABLED");
+    expect(await screen.findByLabelText("More views")).toHaveValue("DORMANT_ENABLED");
   });
 
   it("shows the AI seats screen at /people/ai, with AI seats active and People not", async () => {

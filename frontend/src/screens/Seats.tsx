@@ -28,6 +28,7 @@ import { fetchJson } from "../api/client";
 import type { Currency, DormancyState, ScanStatus, SeatPageDto } from "../api/types";
 import EvidenceDrawer from "./EvidenceDrawer";
 import SeatTable from "./SeatTable";
+import { visuallyHidden } from "../styles/visuallyHidden";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { Alert, Box, Button, Chip, LinearProgress, Stack, TextField, Typography } from "@mui/material";
@@ -97,6 +98,9 @@ const QUICK_FILTERS: ReadonlyArray<{ value: SeatsFilterValue; label: string }> =
   { value: "NEVER_USED", label: "Never used" },
 ];
 
+/** Every view the quick filters don't cover, for the menu beside them. */
+const MORE_FILTERS = FILTER_OPTIONS.filter((option) => !QUICK_FILTERS.some((quick) => quick.value === option.value));
+
 type SeatsError = "unauthenticated" | "notFound" | "scanFailed" | "error" | null;
 
 function buildSeatsUrl(jobId: string, page: number, size: number, filter: SeatsFilterValue): string {
@@ -144,6 +148,7 @@ function filterFromParam(raw: string | null): SeatsFilterValue {
 function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false, suspensionsEnabled = false }: SeatsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const stateFilter = filterFromParam(searchParams.get("filter"));
+  const moreSelected = MORE_FILTERS.some((option) => option.value === stateFilter);
   // The page we ask for. Rendering (the "Page X of Y" text, the Previous/Next disabled state)
   // trusts `data.page` -- the server's own echo of the page it actually returned, after its own
   // clamping (`SeatController.normalizedPage`) -- rather than this local request value, so the
@@ -224,28 +229,16 @@ function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false
           </Typography>
         </Box>
 
-        {/* A native <select>, styled by MUI: the browser's own control is better on mobile and
-            with assistive technology than a hand-built listbox. */}
-        <TextField
-          select
-          id="seats-state-filter"
-          label="Show"
-          size="small"
-          value={stateFilter}
-          onChange={(event) => handleStateFilterChange(event.target.value as SeatsFilterValue)}
-          // `shrink`: the "All" option's value is the empty string, which MUI reads as an empty
-          // field -- it would leave the label sitting inside the box, on top of the word "All".
-          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-          sx={{ minWidth: { sm: 300 }, bgcolor: "background.paper" }}
-        >
-          {FILTER_OPTIONS.map((option) => (
-            <option key={option.value || "ALL"} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </TextField>
+        {data !== null && !stillScanning && (
+          <Typography component="p" variant="body2" sx={{ color: "text.secondary", m: 0 }} aria-live="polite">
+            {data.totalCount} {data.totalCount === 1 ? "seat" : "seats"}
+          </Typography>
+        )}
       </Stack>
 
+      {/* One filter control, not two (2026-11-11): the common views as chips, the narrower ones (which
+          the dashboard's links open on) in a menu beside them. The menu shows its placeholder while a
+          chip's view is on. */}
       <Stack
         direction="row"
         spacing={1}
@@ -269,11 +262,32 @@ function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false
             />
           );
         })}
-        {data !== null && !stillScanning && (
-          <Typography component="span" variant="body2" sx={{ color: "text.secondary", ml: { sm: "auto" } }} aria-live="polite">
-            {data.totalCount} {data.totalCount === 1 ? "seat" : "seats"}
-          </Typography>
-        )}
+        {/* A native <select>, styled by MUI: the browser's own control is better on mobile and
+            with assistive technology than a hand-built listbox. */}
+        <TextField
+          select
+          id="seats-state-filter"
+          label="More views"
+          size="small"
+          value={moreSelected ? stateFilter : ""}
+          onChange={(event) => handleStateFilterChange(event.target.value as SeatsFilterValue)}
+          slotProps={{ select: { native: true }, inputLabel: { sx: visuallyHidden } }}
+          sx={{
+            minWidth: 200,
+            bgcolor: "background.paper",
+            "& .MuiOutlinedInput-root": { borderRadius: 999 },
+            "& select": { py: "5px", fontSize: "0.8125rem", fontWeight: moreSelected ? 600 : 400 },
+            "& legend": { display: "none" },
+            "& fieldset": { top: 0, ...(moreSelected ? { borderColor: "primary.main", borderWidth: 2 } : {}) },
+          }}
+        >
+          <option value="">More views</option>
+          {MORE_FILTERS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </TextField>
       </Stack>
 
       {error && (

@@ -43,10 +43,10 @@
  * `page.status` is rendered through `SCAN_STATUS_LABEL`, never as the bare enum: `PARTIAL` and
  * `COMPLETE` are wire values, and they were reaching the caption as user-facing text.
  *
- * `skuIds` is a real column (same review, important 4). `Settings` tells the admin to take "the
- * SKU id from your seat list" to declare a price override -- the only route to `ADMIN_DECLARED`
- * provenance, and the documented workaround for the empty `sku_price` table -- and that
- * instruction was false while this table rendered no SKU id anywhere.
+ * `skuIds` is a real column (same review, important 4), shown by licence name. The raw id used to
+ * sit under each name because Settings told the admin to copy it from here to declare a price;
+ * since Settings lists every licence with its id and fills the form itself (SkuPriceList), the id
+ * is only a hover title here, and stays in the CSV export (2026-11-11).
  *
  * Rows carry `data-seat-id` and a `tabIndex` so they are keyboard-reachable and individually
  * identifiable. `onSelectSeat` (Task 24) is the click/Enter/Space activation hook `EvidenceDrawer`
@@ -228,6 +228,9 @@ function SeatRow({
   // A soft tint for the two meaningful states; UNKNOWN stays an uncoloured outline.
   const tone = chip.color === "default" ? null : chip.color;
   const estimated = seat.provenance === "LIST_PRICE_ESTIMATE";
+  // An active seat has no figure because only idle seats are priced: say so, rather than a dash that
+  // reads as missing data. An UNKNOWN seat keeps the dash (Rule 3: not judged, so no figure).
+  const inUse = seat.state === "ACTIVE" && seat.monthlyLicenceCost === null;
   // What the chip alone doesn't say. "not signed in recently" qualifies ACTIVE (a last-sign-in
   // tool would have called it dormant); "at risk" is a projection, never a verdict (CLAUDE.md §6).
   const qualifiers = ([
@@ -306,15 +309,11 @@ function SeatRow({
         {seat.skuIds.length === 0 ? (
           "—"
         ) : (
-          <>
-            <Box component="span" sx={{ display: "block", color: "text.primary" }}>
-              {seat.skuIds.map((id) => licenceName(id, skuNames)).join(", ")}
-            </Box>
-            {/* The id stays visible: Settings asks for it to declare a price. */}
-            <Box component="span" sx={{ display: "block", color: "text.secondary", fontFamily: "monospace", fontSize: "0.75rem" }}>
-              {seat.skuIds.join(", ")}
-            </Box>
-          </>
+          // The name only; the id is on hover and in the CSV export. Settings lists every licence
+          // with its id and fills the price form from it, so no one copies an id from here (2026-11-11).
+          <Box component="span" title={`SKU ${seat.skuIds.join(", ")}`} sx={{ display: "block", color: "text.primary" }}>
+            {seat.skuIds.map((id) => licenceName(id, skuNames)).join(", ")}
+          </Box>
         )}
       </TableCell>
       <TableCell align="right">
@@ -328,9 +327,10 @@ function SeatRow({
           // `aria-description` is ARIA 1.3 and not reliably announced by every screen reader
           // (VoiceOver/Safari in particular), so `title` is not decoration, it is the fallback.
           {...(estimated ? { "aria-description": ESTIMATE_SOURCE, title: ESTIMATE_SOURCE } : {})}
+          {...(inUse ? { title: "Only idle seats are priced. This one is in use." } : {})}
           sx={{
-            typography: "figure",
-            color: seat.monthlyLicenceCost === null ? "text.disabled" : "text.primary",
+            typography: inUse ? "body2" : "figure",
+            color: inUse ? "text.secondary" : seat.monthlyLicenceCost === null ? "text.disabled" : "text.primary",
             ...(estimated && {
               textDecorationLine: "underline",
               textDecorationStyle: "dotted",
@@ -338,7 +338,7 @@ function SeatRow({
             }),
           }}
         >
-          {formatMoneyOrDash(seat.monthlyLicenceCost)}
+          {inUse ? "in use" : formatMoneyOrDash(seat.monthlyLicenceCost)}
         </Box>
         {unpriced && (
           <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>

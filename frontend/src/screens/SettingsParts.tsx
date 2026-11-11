@@ -31,7 +31,7 @@ export function SaveNotice({ state }: { state: SaveState }) {
   if (state === "unknownSku") {
     return (
       <Alert severity="error" variant="outlined">
-        That SKU id isn't one of your domain's licences. Copy it from your seat list or CSV export.
+        That SKU id isn't one of your domain's licences. Copy it from the licence list above or your CSV export.
       </Alert>
     );
   }

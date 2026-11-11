@@ -797,7 +797,7 @@ describe("App", () => {
     expect(await screen.findByRole("rowheader", { name: "bs-gmail-active-0@example.com" })).toBeVisible();
     const sent = new URL(seatRequests.at(-1)!, "http://localhost");
     expect(sent.searchParams.get("lastLoginMisleading")).toBe("true");
-    expect(screen.getByLabelText("Show")).toHaveValue("MISSED_BY_LAST_LOGIN");
+    expect(screen.getByLabelText("More views")).toHaveValue("MISSED_BY_LAST_LOGIN");
   });
 
   it("the nav's own Seats button does not inherit the drill-down filter", async () => {
@@ -848,7 +848,8 @@ describe("App", () => {
     await screen.findByRole("heading", { name: /^seats$/i, level: 1 });
     const last = new URL(seatRequests.at(-1)!, "http://localhost");
     expect(last.searchParams.has("lastLoginMisleading")).toBe(false);
-    expect(screen.getByLabelText("Show")).toHaveValue("");
+    expect(screen.getByLabelText("More views")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("opens the screen a link asks for with ?view=, then drops it from the address", async () => {

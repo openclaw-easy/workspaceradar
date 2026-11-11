@@ -288,10 +288,9 @@ describe("SeatTable", () => {
     expect(caption).toHaveAttribute("data-scan-status", "PARTIAL");
   });
 
-  it("names each seat's licences and keeps the SKU ids, which is where Settings tells the admin to find them", () => {
-    // Final whole-branch review, important 4: the price-override flow (the only route to
-    // ADMIN_DECLARED provenance) tells the admin to take "the SKU id from your seat list", and
-    // this table rendered no SKU id at all.
+  it("names each seat's licences, with the SKU ids on hover rather than in the cell", () => {
+    // The ids used to sit under each name because Settings sent the admin here for them; Settings now
+    // lists every licence with its id and fills the price form itself (2026-11-11).
     const page = seatPage({
       totalCount: 2,
       seats: [
@@ -305,14 +304,23 @@ describe("SeatTable", () => {
     expect(screen.getByRole("columnheader", { name: "Licence" })).toBeVisible();
     // Google's name, without the prefix; an unnamed SKU falls back to its id...
     expect(screen.getByText("Enterprise Plus, 1010060001")).toBeVisible();
-    // ...and the ids themselves stay visible, because Settings asks for them.
-    expect(screen.getByText("1010020020, 1010060001")).toBeVisible();
+    // ...and the ids are on hover, not set out as a second line of code under every name.
+    expect(screen.getByText("Enterprise Plus, 1010060001")).toHaveAttribute("title", "SKU 1010020020, 1010060001");
+    expect(screen.queryByText("1010020020, 1010060001")).toBeNull();
 
     // A seat holding no licence at all gets an em dash, never an empty cell that reads as a
     // rendering failure.
     const emptyRow = screen.getByRole("rowheader", { name: "b@example.com" }).closest("tr") as HTMLElement;
     const skuCell = emptyRow.querySelector('[data-cell="skus"]') as HTMLElement;
     expect(skuCell.textContent).toBe("—");
+  });
+
+  it("says an active seat's cost is not counted because it is in use, not a bare dash", () => {
+    const page = seatPage({ totalCount: 1, seats: [seat({ seatId: "seat-a", primaryEmail: "a@example.com", state: "ACTIVE", monthlyLicenceCost: null, provenance: null })] });
+    render(<SeatTable page={page} currency="EUR" />);
+    const cost = screen.getByRole("rowheader", { name: "a@example.com" }).closest("tr")!.querySelector('[data-cell="cost"]') as HTMLElement;
+    expect(cost.textContent).toBe("in use");
+    expect(cost).toHaveAttribute("title", "Only idle seats are priced. This one is in use.");
   });
 
   it("calls onSelectSeat with the seat's id when its row is clicked", async () => {

@@ -9,7 +9,7 @@
  * covers the drawer's content and focus-trap behaviour in isolation; this only proves the two
  * are actually connected end to end.
  */
-import { act, screen } from "../test/render";
+import { act, screen, within } from "../test/render";
 import { MemoryRouter } from "react-router";
 import { renderAt } from "../test/router";
 import userEvent from "@testing-library/user-event";
@@ -88,6 +88,28 @@ describe("Seats", () => {
     expect(calledUrl).toContain("size=50");
   });
 
+  it("offers one filter control: the common views as chips, only the narrower ones in the menu", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, seatPage({})));
+    await act(async () => {
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    const group = screen.getByRole("group", { name: "Quick filters" });
+    for (const name of ["All", "Dormant", "Active", "Unknown", "Never used"]) {
+      expect(within(group).getByRole("button", { name })).toBeVisible();
+    }
+    const menu = screen.getByLabelText("More views");
+    const options = [...menu.querySelectorAll("option")].map((o) => o.textContent);
+    expect(options).toEqual([
+      "More views",
+      "Dormant, suspended",
+      "Dormant, not suspended",
+      "In use, but not signed in recently",
+      "At risk",
+      "Likely unused by renewal",
+    ]);
+    expect(screen.queryByLabelText("Show")).toBeNull();
+  });
+
   it("never shows the old filter's rows under the new filter while the new page loads (B25)", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse(200, seatPage({})))
@@ -99,7 +121,7 @@ describe("Seats", () => {
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByLabelText(/show/i), "ACTIVE");
+    await user.click(screen.getByRole("button", { name: "Active" }));
 
     expect(screen.queryByRole("rowheader", { name: "a.person@example.com" })).toBeNull();
     expect(screen.getByText("Loading seats…")).toBeVisible();
@@ -130,7 +152,7 @@ describe("Seats", () => {
     const midUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
     expect(midUrl).toContain("page=1");
 
-    await user.selectOptions(screen.getByLabelText(/show/i), "DORMANT");
+    await user.click(screen.getByRole("button", { name: "Dormant" }));
 
     await act(async () => {
       await Promise.resolve();
@@ -159,7 +181,8 @@ describe("Seats", () => {
     expect(lastUrl).toContain("neverUsed=true");
     expect(screen.getByRole("button", { name: "Never used" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByLabelText(/show/i)).toHaveValue("NEVER_USED");
+    expect(screen.getByRole("button", { name: "Never used" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("More views")).toHaveValue("");
   });
 
   it("hides pagination controls entirely when everything fits on one page", async () => {
@@ -357,7 +380,7 @@ describe("Seats -- the last-login drill-down", () => {
     // It is a subset of ACTIVE, not a state. Sending it as `state=` would be a 400 from the
     // backend's enum binding -- and sending nothing would silently show every seat.
     expect(url.searchParams.has("state")).toBe(false);
-    expect(screen.getByLabelText("Show")).toHaveValue("MISSED_BY_LAST_LOGIN");
+    expect(screen.getByLabelText("More views")).toHaveValue("MISSED_BY_LAST_LOGIN");
   });
 
   it("choosing it from the menu sends the same request", async () => {
@@ -370,7 +393,7 @@ describe("Seats -- the last-login drill-down", () => {
     });
     expect(urlOf(0).searchParams.has("lastLoginMisleading")).toBe(false);
 
-    await user.selectOptions(screen.getByLabelText("Show"), "MISSED_BY_LAST_LOGIN");
+    await user.selectOptions(screen.getByLabelText("More views"), "MISSED_BY_LAST_LOGIN");
 
     const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
     expect(last.searchParams.get("lastLoginMisleading")).toBe("true");
@@ -385,7 +408,7 @@ describe("Seats -- the last-login drill-down", () => {
     await act(async () => {
       renderAt("/people?filter=MISSED_BY_LAST_LOGIN", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
-    await user.selectOptions(screen.getByLabelText("Show"), "DORMANT");
+    await user.click(screen.getByRole("button", { name: "Dormant" }));
 
     const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
     expect(last.searchParams.get("state")).toBe("DORMANT");
@@ -417,7 +440,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
-    await user.selectOptions(screen.getByLabelText("Show"), "AT_RISK");
+    await user.selectOptions(screen.getByLabelText("More views"), "AT_RISK");
 
     const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
     expect(last.searchParams.get("atRisk")).toBe("true");
@@ -451,7 +474,7 @@ describe("Seats -- at-risk and never-used filters (Task 11)", () => {
     });
     await screen.findByRole("rowheader", { name: "a.person@example.com" });
 
-    await user.selectOptions(screen.getByLabelText("Show"), "NEVER_USED");
+    await user.click(screen.getByRole("button", { name: "Never used" }));
 
     const last = urlOf(vi.mocked(fetch).mock.calls.length - 1);
     expect(last.searchParams.get("neverUsed")).toBe("true");

@@ -97,7 +97,7 @@ When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS
 | 8 | Wellfound (company profile) | 90 | Startup entity profile | to do |
 | 9 | SoftwareSuggest | 70 | Free listing, software comparison traffic | to do: the vendor portal (softwaresuggest.com/vendors) is a separate account from the buyer site; it signs in by an emailed code, and a new vendor registers with name, business email, organisation, phone, website and country. The owner registers or signs in, then Claude fills the listing |
 | 10 | GoodFirms (software listing) | 75 | Free software listing | to do |
-| 11 | SaaSworthy | 55 | SaaS directory, free listing | to do |
+| 11 | SaaSworthy | 55 | SaaS directory, free listing | **blocked on a phone number** (2026-11-11): not listed yet (/product/workspaceradar is 404). The free "Standard" listing is a sales-lead form (saasworthy.com/offerings → Get Free Listing: name, business email, phone, company, website, funding), and their team builds the profile; the vendor portal is a separate account with an emailed-code login (not the buyer login). Tried name "WorkspaceRadar", contact@workspaceradar.com, no phone: refused ("Please enter your phone number"), nothing sent. Needs the owner's phone, or skip |
 | 12 | Crozdesk | 55 | SaaS directory, free vendor listing | to do |
 | 13 | F6S (startup profile) | 78 | Startup database | to do |
 | 14 | Uneed | 50 | Free launch queue | to do |

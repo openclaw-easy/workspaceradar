@@ -156,6 +156,7 @@ class Guide private constructor(
             "https://www.crunchbase.com/organization/workspaceradar",
             // The company page (2026-11-11). The public URL only, never an /admin/ one.
             "https://www.linkedin.com/company/workspaceradar/",
+            "https://www.g2.com/products/workspaceradar/reviews",
         )
         const val WEBSITE_ID = PublicPage.SITE + "/#website"
 

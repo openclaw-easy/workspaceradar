@@ -129,6 +129,15 @@ export const MARKETPLACE_LISTING = {
   label: "Listed on the Google Workspace Marketplace",
 } as const;
 
+/**
+ * Review sites where the product is listed but has no badge to show yet (2026-11-11): G2's only badge on a free
+ * profile, "Users Love Us", is earned at 20 reviews averaging 4 stars, and Capterra's are earned from reviews too.
+ * Until then a plain text link, like the Marketplace one: no image of theirs, no claim beyond "listed". Rendered in
+ * the footer of screens/Connect.tsx; index.html carries the same links, and landing.test.tsx keeps them identical.
+ * Capterra joins once its public URL is known.
+ */
+export const REVIEW_LISTINGS = [{ href: "https://www.g2.com/products/workspaceradar/reviews", label: "WorkspaceRadar on G2" }] as const;
+
 export const DIRECTORY_BADGES = [
   {
     href: "https://findly.tools/workspaceradar?utm_source=workspaceradar",

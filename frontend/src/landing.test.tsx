@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
-import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING } from "./lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "./lib/landing";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -127,6 +127,16 @@ describe("the static landing copy in index.html", () => {
     expect(INDEX_HTML).toContain(`"${MARKETPLACE_LISTING.href}"`);
   });
 
+  it("links the review sites exactly as the Connect screen does, as text, and lists each in sameAs", () => {
+    const { container } = render(<Connect />);
+    const links = (root: ParentNode) =>
+      [...root.querySelectorAll(".review-listings a")].map((a) => [a.getAttribute("href"), a.getAttribute("rel"), a.textContent?.trim(), a.querySelector("img")]);
+
+    expect(links(container)).toEqual(REVIEW_LISTINGS.map(({ href, label }) => [href, "noopener", label, null]));
+    expect(links(staticLanding())).toEqual(links(container));
+    for (const { href } of REVIEW_LISTINGS) expect(INDEX_HTML).toContain(`"${href}"`);
+  });
+
   it("links the guides exactly as the Connect screen does, so crawlers reach them from the home page", () => {
     const { container } = render(<Connect />);
     const links = (root: ParentNode) =>
@@ -228,6 +238,7 @@ describe("the page's machine-readable description", () => {
       "https://workspace.google.com/marketplace/app/workspaceradar/914438602226",
       "https://www.crunchbase.com/organization/workspaceradar",
       "https://www.linkedin.com/company/workspaceradar/",
+      "https://www.g2.com/products/workspaceradar/reviews",
     ]);
     const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
     expect(site["@id"]).toBe("https://workspaceradar.com/#website");

@@ -40,7 +40,7 @@
  * differs, in either direction.
  */
 import { PRODUCT_NAME } from "../lib/copy";
-import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING } from "../lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "../lib/landing";
 import AlternateEmailRoundedIcon from "@mui/icons-material/AlternateEmailRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
@@ -524,6 +524,13 @@ function Connect({ analytics = true }: Props): ReactNode {
                   {PRODUCT_NAME}
                 </Box>
               </Stack>
+              <Box className="review-listings" sx={{ display: "flex", flexWrap: "wrap", gap: 2, mb: 2 }}>
+                {REVIEW_LISTINGS.map(({ href, label }) => (
+                  <Link key={href} href={href} target="_blank" rel="noopener" variant="body2" underline="hover" color="text.secondary">
+                    {label}
+                  </Link>
+                ))}
+              </Box>
               <Box className="directory-badges" sx={{ opacity: 0.75, display: "flex", flexWrap: "wrap", gap: 1.5 }}>
                 {DIRECTORY_BADGES.map(({ href, src, alt, width, height }) => (
                   <a key={href} href={href} target="_blank" rel="noopener">

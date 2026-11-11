@@ -35,10 +35,10 @@ describe("Connect", () => {
     // in plain words, which is information, not a prompt.
     expect(screen.queryByText(/book a demo|credit card|free trial|upgrade|checkout/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /upgrade/i })).toBeNull();
-    expect(screen.getByRole("link", { name: /connect google workspace/i })).toHaveAttribute(
-      "href",
-      "/oauth2/authorize",
-    );
+    // The top bar, the hero and the closing section each offer the same action, by the same name.
+    const actions = screen.getAllByRole("link", { name: /connect google workspace/i });
+    expect(actions).toHaveLength(3);
+    for (const action of actions) expect(action).toHaveAttribute("href", "/oauth2/authorize");
   });
 
   it("answers the Admin console objection on the page, not behind a link", () => {
@@ -125,7 +125,7 @@ describe("Connect -- the licence permission disclosure", () => {
       window.history.replaceState(null, "", `/?connect_error=${reason}`);
       render(<Connect />);
       expect(screen.getByRole("alert")).toHaveTextContent(text);
-      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.getAllByRole("link", { name: /connect google workspace/i })[0]).toBeVisible();
     });
 
     it.each([

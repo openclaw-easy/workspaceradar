@@ -6,10 +6,13 @@
  * `/oauth2/authorize`, not a click handler, so it works without JavaScript and middle-clicks
  * correctly -- MUI's Button renders it as a real <a> because it is given an `href`.
  *
- * Layout, since the 2026-09-25 MUI redesign: a gradient hero carrying the promise and the one
- * action, beside a card that states what makes the product different; then the objection answer
- * and the permission list as two cards. The hero is where the product has to look trustworthy in
- * seconds, so it gets the brand gradient; everything below it is deliberately quiet.
+ * Layout, since the 2026-11-11 redesign (the owner found the full-width indigo-to-violet hero too
+ * bright): a top bar and a hero on the calm deep-indigo `brand.ink` surface, the promise and the one
+ * action beside the radar picture (`RadarScope`); the three promises as a strip under it; what one
+ * scan finds, then what the agent does with it on a tinted band; the objection answer beside the
+ * permission list; the questions; a closing action on the ink surface again; and a footer with the
+ * guides, the legal links and the directory badges. Headings are set in IBM Plex Serif, the face the
+ * app sets its money in, so the page's statements and the product's figures speak in one voice.
  *
  * **No figure appears on this screen, not even an illustrative one.** A plausible-looking sample
  * saving in a hero is the standard landing-page move, and it is exactly what this product exists
@@ -37,12 +40,23 @@
  * differs, in either direction.
  */
 import { PRODUCT_NAME } from "../lib/copy";
-import { FAQ, FINDINGS, GUIDE_LINKS } from "../lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING } from "../lib/landing";
+import AlternateEmailRoundedIcon from "@mui/icons-material/AlternateEmailRounded";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import EventSeatRoundedIcon from "@mui/icons-material/EventSeatRounded";
+import GppMaybeRoundedIcon from "@mui/icons-material/GppMaybeRounded";
 import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import Logo from "./Logo";
+import LayersRoundedIcon from "@mui/icons-material/LayersRounded";
+import MarkEmailReadRoundedIcon from "@mui/icons-material/MarkEmailReadRounded";
+import PersonOffRoundedIcon from "@mui/icons-material/PersonOffRounded";
+import SavingsRoundedIcon from "@mui/icons-material/SavingsRounded";
 import SellRoundedIcon from "@mui/icons-material/SellRounded";
 import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
+import StorefrontRoundedIcon from "@mui/icons-material/StorefrontRounded";
+import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
+import Logo from "./Logo";
+import RadarScope from "./RadarScope";
 import {
   Alert,
   Box,
@@ -59,16 +73,38 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
+import { alpha, type SxProps, type Theme } from "@mui/material/styles";
 import { useState, type ReactNode } from "react";
 import LegalLinks from "./LegalLinks";
 import ConsentBanner from "./ConsentBanner";
 import { analyticsAllowedHere, connectSourceQuery } from "../lib/analytics";
+
+const SERIF = '"IBM Plex Serif", Georgia, serif';
+const WHITE = "#FFFFFF";
 
 const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
   { icon: <InsightsRoundedIcon />, text: "Idle seats judged by real Workspace activity, not last sign-in" },
   { icon: <SellRoundedIcon />, text: "Every saving priced by the licence it actually holds, and honest about your plan" },
   { icon: <ShieldRoundedIcon />, text: "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads." },
 ];
+
+/**
+ * An icon per finding, by title. The first six are what one scan finds; the last three are what the
+ * agent does with it, and get a section of their own (FINDINGS keeps the order).
+ */
+const FINDING_ICONS: Record<string, ReactNode> = {
+  "Idle seats": <PersonOffRoundedIcon />,
+  "Paid but unassigned licences": <EventSeatRoundedIcon />,
+  "A plan bigger than you need": <LayersRoundedIcon />,
+  "Shared mailboxes on paid seats": <AlternateEmailRoundedIcon />,
+  "Unused Gemini add-ons": <AutoAwesomeRoundedIcon />,
+  "Security gaps": <GppMaybeRoundedIcon />,
+  "What you've already saved": <SavingsRoundedIcon />,
+  "A weekly briefing": <MarkEmailReadRoundedIcon />,
+  "Changes you approve": <TaskAltRoundedIcon />,
+};
+const SCAN_FINDS = FINDINGS.slice(0, 6);
+const AGENT_DOES = FINDINGS.slice(6);
 
 const SCOPES = [
   "See your users, which org unit they sit in, when they last signed in, and who is an administrator",
@@ -78,6 +114,13 @@ const SCOPES = [
   // forwarding outside the domain (only the destination's domain is kept), and Vault (yes or no).
   "See whether Gemini add-ons are used, whether any account forwards mail outside your domain, and whether anyone used Google Vault",
 ];
+
+/** The top bar's in-page links. */
+const SECTIONS = [
+  { href: "#findings", label: "What it finds" },
+  { href: "#permissions", label: "Permissions" },
+  { href: "#faq", label: "Questions" },
+] as const;
 
 /** What each `connect_error` reason from the OAuth callback means to the admin. Nothing was connected in any of them. */
 const CONNECT_ERRORS: Record<string, { severity: "info" | "warning"; text: string }> = {
@@ -124,6 +167,67 @@ function takeConnectError(): string | null {
   return reason;
 }
 
+/** A section heading, in the serif the app sets its figures in. */
+const SECTION_HEADING_SX: SxProps<Theme> = {
+  fontFamily: SERIF,
+  fontWeight: 500,
+  fontSize: { xs: "1.75rem", md: "2.125rem" },
+  lineHeight: 1.2,
+  letterSpacing: "-0.01em",
+};
+
+/** The icon in its tinted square, beside a finding or a promise. */
+function IconTile({ children, onInk = false }: { children: ReactNode; onInk?: boolean }) {
+  return (
+    <Box
+      sx={{
+        width: 40,
+        height: 40,
+        flexShrink: 0,
+        borderRadius: "10px",
+        display: "grid",
+        placeItems: "center",
+        color: onInk ? WHITE : "primary.main",
+        bgcolor: onInk ? alpha(WHITE, 0.1) : "brand.soft",
+        "& svg": { fontSize: 22 },
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/**
+ * The one action, on the ink surface: a plain link to the OAuth route (crawlers and no-JS visitors
+ * follow the href as it is); a click adds where the visit came from, for the funnel count
+ * (lib/analytics connectSourceQuery). [compact] is the top bar's smaller, outlined version.
+ */
+function ConnectButton({ compact = false }: { compact?: boolean }) {
+  return (
+    <Button
+      className={compact ? undefined : "connect__action"}
+      href="/oauth2/authorize"
+      onClick={(event) => {
+        event.currentTarget.setAttribute("href", `/oauth2/authorize?${connectSourceQuery()}`);
+      }}
+      size={compact ? "medium" : "large"}
+      variant={compact ? "outlined" : "contained"}
+      sx={
+        compact
+          ? { color: WHITE, borderColor: alpha(WHITE, 0.35), "&:hover": { borderColor: WHITE, bgcolor: alpha(WHITE, 0.08) } }
+          : {
+              bgcolor: WHITE,
+              color: "primary.dark",
+              boxShadow: "0 10px 30px -12px rgba(0,0,0,0.6)",
+              "&:hover": { bgcolor: alpha(WHITE, 0.9) },
+            }
+      }
+    >
+      Connect Google Workspace
+    </Button>
+  );
+}
+
 type Props = {
   /**
    * Whether this page may offer Google Analytics. App passes false when Connect follows a
@@ -141,39 +245,38 @@ function Connect({ analytics = true }: Props): ReactNode {
 
   return (
     <Box component="main">
-      {/* Hero */}
+      {/* Top bar and hero, on the ink surface. */}
       <Box
         sx={{
-          background: (t) => t.palette.brand.gradient,
-          color: "common.white",
-          pt: { xs: 7, md: 10 },
-          pb: { xs: 8, md: 12 },
-          position: "relative",
-          overflow: "hidden",
-          // A soft light bloom so the gradient reads as depth rather than a flat fill.
-          "&::after": {
-            content: '""',
-            position: "absolute",
-            inset: "-40% -10% auto auto",
-            width: 520,
-            height: 520,
-            borderRadius: "50%",
-            background: "radial-gradient(closest-side, rgba(255,255,255,0.18), transparent)",
-            pointerEvents: "none",
-          },
+          background: (t) => t.palette.brand.ink,
+          color: WHITE,
+          pb: { xs: 7, md: 11 },
+          borderBottom: (t) => `1px solid ${t.palette.brand.inkLine}`,
         }}
       >
-        <Container maxWidth="lg" sx={{ position: "relative", zIndex: 1 }}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: { xs: 5, md: 7 } }}>
-            <Logo size={32} onColour />
-            <Box component="span" sx={{ fontWeight: 600, letterSpacing: "-0.01em" }}>
-              {PRODUCT_NAME}
-            </Box>
+        <Container maxWidth="lg">
+          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", py: { xs: 2.5, md: 3 }, mb: { xs: 4, md: 7 } }}>
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
+              <Logo size={32} onColour />
+              <Box component="span" sx={{ fontWeight: 600, fontSize: "1.0625rem", letterSpacing: "-0.01em" }}>
+                {PRODUCT_NAME}
+              </Box>
+            </Stack>
+            <Stack direction="row" spacing={3} sx={{ alignItems: "center", display: { xs: "none", md: "flex" } }}>
+              <Box component="nav" aria-label="On this page" sx={{ display: "flex", gap: 3 }}>
+                {SECTIONS.map(({ href, label }) => (
+                  <Link key={href} href={href} underline="hover" variant="body2" sx={{ color: alpha(WHITE, 0.8), fontWeight: 500, "&:hover": { color: WHITE } }}>
+                    {label}
+                  </Link>
+                ))}
+              </Box>
+              <ConnectButton compact />
+            </Stack>
           </Stack>
 
           {/* Standard, not filled: the filled warning put white text on the theme's amber, about
               3.2:1 against WCAG AA's 4.5:1. The standard alert's dark text on its own pale
-              ground reads on the gradient behind it, and the amber stays the warning colour
+              ground reads on the ink behind it, and the amber stays the warning colour
               for every other use of it. */}
           {errorNotice && (
             <Alert severity={errorNotice.severity} variant="standard" role="alert" sx={{ mb: { xs: 4, md: 5 }, maxWidth: 760 }}>
@@ -181,123 +284,155 @@ function Connect({ analytics = true }: Props): ReactNode {
             </Alert>
           )}
 
-          <Grid container spacing={{ xs: 5, md: 8 }} sx={{ alignItems: "center" }}>
+          <Grid container spacing={{ xs: 6, md: 8 }} sx={{ alignItems: "center" }}>
             <Grid size={{ xs: 12, md: 7 }}>
-              <Typography variant="h1" component="h1" sx={{ mb: 2.5 }}>
+              <Typography
+                variant="h1"
+                component="h1"
+                sx={{ fontFamily: SERIF, fontWeight: 500, letterSpacing: "-0.015em", lineHeight: 1.08, mb: 3, maxWidth: "15em" }}
+              >
                 Find the Google Workspace licences you pay for and nobody uses
               </Typography>
-              <Typography variant="subtitle1" component="p" sx={{ opacity: 0.92, maxWidth: 560, mb: 4 }}>
+              <Typography variant="subtitle1" component="p" sx={{ color: alpha(WHITE, 0.78), maxWidth: "36em", mb: 4.5 }}>
                 WorkspaceRadar is an app that finds the Google Workspace (formerly G Suite) licences
                 nobody uses and prices each one in euros. Connect your domain and see what idle seats,
                 unassigned licences and an oversized plan cost you, usually under a minute. WorkspaceRadar watches your domain, briefs you, and proposes what to do. It changes nothing without your approval of that specific change, and every change is logged.
               </Typography>
-              <Button
-                className="connect__action"
-                href="/oauth2/authorize"
-                // The href stays plain for crawlers and no-JS visitors; a click adds where the
-                // visit came from, for the funnel count (lib/analytics connectSourceQuery).
-                onClick={(event) => {
-                  event.currentTarget.setAttribute("href", `/oauth2/authorize?${connectSourceQuery()}`);
-                }}
-                size="large"
-                variant="contained"
-                sx={{
-                  bgcolor: "common.white",
-                  color: "primary.dark",
-                  boxShadow: "0 10px 30px -10px rgba(15,23,42,0.45)",
-                  "&:hover": { bgcolor: "rgba(255,255,255,0.92)" },
-                }}
-              >
-                Connect Google Workspace
-              </Button>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 2, sm: 3 }} sx={{ alignItems: { xs: "flex-start", sm: "center" } }}>
+                <ConnectButton />
+                <Stack className="marketplace-listing" direction="row" spacing={1} sx={{ alignItems: "center", color: alpha(WHITE, 0.8) }}>
+                  <StorefrontRoundedIcon sx={{ fontSize: 18 }} />
+                  <Link href={MARKETPLACE_LISTING.href} target="_blank" rel="noopener" variant="body2" underline="always" sx={{ color: "inherit", textDecorationColor: alpha(WHITE, 0.35), "&:hover": { color: WHITE } }}>
+                    {MARKETPLACE_LISTING.label}
+                  </Link>
+                </Stack>
+              </Stack>
             </Grid>
 
             <Grid size={{ xs: 12, md: 5 }}>
-              <Card
-                sx={{
-                  bgcolor: "rgba(255,255,255,0.10)",
-                  color: "common.white",
-                  border: "1px solid rgba(255,255,255,0.22)",
-                  backdropFilter: "blur(8px)",
-                  boxShadow: "0 20px 50px -20px rgba(15,23,42,0.55)",
-                }}
-              >
-                <CardContent sx={{ p: { xs: 3, md: 3.5 } }}>
-                  <List disablePadding>
-                    {HIGHLIGHTS.map(({ icon, text }) => (
-                      <ListItem key={text} disableGutters sx={{ alignItems: "flex-start", py: 1.25 }}>
-                        <ListItemIcon sx={{ color: "common.white", minWidth: 40, mt: 0.25 }}>{icon}</ListItemIcon>
-                        <ListItemText primary={text} slotProps={{ primary: { sx: { fontWeight: 500 } } }} />
-                      </ListItem>
-                    ))}
-                  </List>
-                </CardContent>
-              </Card>
+              <RadarScope />
             </Grid>
           </Grid>
         </Container>
       </Box>
 
-      {/* What one scan finds */}
-      <Container maxWidth="lg" sx={{ pt: { xs: 6, md: 9 } }}>
-        <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
-          What it finds
-        </Typography>
-        <Typography variant="body1" component="p" sx={{ color: "text.secondary", mb: 3, maxWidth: 720 }}>
-          One scan checks your whole domain. Every figure says when you can actually save it: this month on a
-          Flexible plan, at renewal on an annual one.
-        </Typography>
-        <Grid container spacing={{ xs: 2, md: 2.5 }}>
-          {FINDINGS.map((f) => (
-            <Grid key={f.title} size={{ xs: 12, sm: 6, md: 4 }}>
-              <Card sx={{ height: "100%" }}>
-                <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
-                  <Typography variant="h3" component="h3" sx={{ mb: 0.75 }}>
-                    {f.title}
-                  </Typography>
-                  <Typography variant="body2" component="p" sx={{ color: "text.secondary" }}>
-                    {f.text}
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Grid>
+      {/* The three promises. */}
+      <Container maxWidth="lg">
+        <Box
+          component="ul"
+          sx={{
+            listStyle: "none",
+            m: 0,
+            p: 0,
+            py: { xs: 4, md: 5 },
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1.4fr" },
+            gap: { xs: 3, md: 5 },
+            borderBottom: 1,
+            borderColor: "divider",
+          }}
+        >
+          {HIGHLIGHTS.map(({ icon, text }) => (
+            <Box component="li" key={text} sx={{ display: "flex", gap: 2, alignItems: "flex-start" }}>
+              <IconTile>{icon}</IconTile>
+              <Typography component="span" variant="body2" sx={{ color: "text.primary", fontWeight: 500, pt: 0.25 }}>
+                {text}
+              </Typography>
+            </Box>
           ))}
+        </Box>
+      </Container>
+
+      {/* What one scan finds */}
+      <Container maxWidth="lg" component="section" id="findings" aria-labelledby="findings-heading" sx={{ py: { xs: 7, md: 11 }, scrollMarginTop: 16 }}>
+        <Grid container spacing={{ xs: 4, md: 8 }}>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <Typography id="findings-heading" variant="h2" component="h2" sx={{ ...SECTION_HEADING_SX, mb: 2 }}>
+              What it finds
+            </Typography>
+            <Typography variant="body1" component="p" sx={{ color: "text.secondary" }}>
+              One scan checks your whole domain. Every figure says when you can actually save it: this month on a
+              Flexible plan, at renewal on an annual one.
+            </Typography>
+          </Grid>
+          <Grid size={{ xs: 12, md: 8 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, columnGap: 5 }}>
+              {SCAN_FINDS.map((f) => (
+                <Box key={f.title} sx={{ display: "flex", gap: 2, py: 3, borderTop: 1, borderColor: "divider" }}>
+                  <IconTile>{FINDING_ICONS[f.title]}</IconTile>
+                  <Box>
+                    <Typography variant="h3" component="h3" sx={{ mb: 0.5 }}>
+                      {f.title}
+                    </Typography>
+                    <Typography variant="body2" component="p" sx={{ color: "text.secondary" }}>
+                      {f.text}
+                    </Typography>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          </Grid>
         </Grid>
       </Container>
 
+      {/* What the agent does with it, on a tinted band. */}
+      <Box component="section" aria-labelledby="agent-heading" sx={{ bgcolor: "brand.soft", borderBlock: 1, borderColor: "divider" }}>
+        <Container maxWidth="lg" sx={{ py: { xs: 7, md: 10 } }}>
+          <Typography id="agent-heading" variant="h2" component="h2" sx={{ ...SECTION_HEADING_SX, mb: 1.5 }}>
+            What the agent does with it
+          </Typography>
+          <Typography variant="body1" component="p" sx={{ color: "text.secondary", maxWidth: "40em", mb: { xs: 4, md: 5 } }}>
+            With WorkspaceRadar Paid, the agent rescans every week, tells you what changed, and acts only on the proposals you approve.
+          </Typography>
+          <Grid container spacing={{ xs: 2, md: 3 }}>
+            {AGENT_DOES.map((f) => (
+              <Grid key={f.title} size={{ xs: 12, md: 4 }}>
+                <Card sx={{ height: "100%" }}>
+                  <CardContent sx={{ p: { xs: 3, md: 3.5 } }}>
+                    <IconTile>{FINDING_ICONS[f.title]}</IconTile>
+                    <Typography variant="h3" component="h3" sx={{ mt: 2.5, mb: 0.75 }}>
+                      {f.title}
+                    </Typography>
+                    <Typography variant="body2" component="p" sx={{ color: "text.secondary" }}>
+                      {f.text}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+            ))}
+          </Grid>
+        </Container>
+      </Box>
+
       {/* The objection, and what we ask for */}
-      <Container maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
-        <Grid container spacing={{ xs: 3, md: 4 }}>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card sx={{ height: "100%" }}>
-              <CardContent sx={{ p: { xs: 3, md: 4 } }}>
-                <Typography variant="h2" component="h2" sx={{ mb: 2 }}>
-                  Can't I just use the Admin console?
-                </Typography>
-                <Typography variant="body1" component="p" sx={{ mb: 2, color: "text.secondary" }}>
-                  Partly. The console shows last sign-in and will export a user list. What it won't tell you
-                  is whether someone has actually <em>used</em> Gmail or Drive since that sign-in — a mailbox
-                  left open on a phone keeps a login fresh for months — or what each idle seat costs, because
-                  the user list carries no price.
-                </Typography>
-                <Typography variant="body1" component="p" sx={{ color: "text.secondary" }}>
-                  WorkspaceRadar joins the two: real activity from Google's Reports API, against the licence
-                  each seat actually holds and what it costs.
-                </Typography>
-              </CardContent>
-            </Card>
+      <Container maxWidth="lg" component="section" id="permissions" aria-label="The Admin console, and the permissions we ask for" sx={{ py: { xs: 7, md: 11 }, scrollMarginTop: 16 }}>
+        <Grid container spacing={{ xs: 5, md: 8 }}>
+          <Grid size={{ xs: 12, md: 5 }}>
+            <Typography variant="h2" component="h2" sx={{ ...SECTION_HEADING_SX, mb: 2.5 }}>
+              Can't I just use the Admin console?
+            </Typography>
+            <Typography variant="body1" component="p" sx={{ mb: 2, color: "text.secondary" }}>
+              Partly. The console shows last sign-in and will export a user list. What it won't tell you
+              is whether someone has actually <em>used</em> Gmail or Drive since that sign-in — a mailbox
+              left open on a phone keeps a login fresh for months — or what each idle seat costs, because
+              the user list carries no price.
+            </Typography>
+            <Typography variant="body1" component="p" sx={{ color: "text.primary", fontWeight: 500, pl: 2, borderLeft: 3, borderColor: "primary.main" }}>
+              WorkspaceRadar joins the two: real activity from Google's Reports API, against the licence
+              each seat actually holds and what it costs.
+            </Typography>
           </Grid>
 
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card sx={{ height: "100%" }}>
+          <Grid size={{ xs: 12, md: 7 }}>
+            <Card>
               <CardContent sx={{ p: { xs: 3, md: 4 } }}>
-                <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+                <Typography variant="h2" component="h2" sx={{ ...SECTION_HEADING_SX, fontSize: { xs: "1.5rem", md: "1.625rem" }, mb: 1.5 }}>
                   What we ask for
                 </Typography>
                 <List disablePadding sx={{ mb: 2 }}>
                   {SCOPES.map((scope) => (
-                    <ListItem key={scope} disableGutters sx={{ py: 0.75 }}>
-                      <ListItemIcon sx={{ minWidth: 36, color: "success.main" }}>
+                    <ListItem key={scope} disableGutters sx={{ py: 0.75, alignItems: "flex-start" }}>
+                      <ListItemIcon sx={{ minWidth: 34, mt: 0.5, color: "success.main" }}>
                         <CheckCircleRoundedIcon fontSize="small" />
                       </ListItemIcon>
                       <ListItemText primary={scope} />
@@ -325,37 +460,103 @@ function Connect({ analytics = true }: Props): ReactNode {
             </Card>
           </Grid>
         </Grid>
-
-        {/* Plain answers, also FAQPage structured data in index.html (GEO). */}
-        <Box component="section" aria-labelledby="faq-heading" sx={{ mt: { xs: 6, md: 8 }, maxWidth: 860 }}>
-          <Typography id="faq-heading" variant="h2" component="h2" sx={{ mb: 2 }}>
-            Questions
-          </Typography>
-          {FAQ.map(({ q, a }) => (
-            <Box key={q} sx={{ mb: 2.5 }}>
-              <Typography variant="h3" component="h3" sx={{ mb: 0.5 }}>
-                {q}
-              </Typography>
-              <Typography variant="body1" component="p" sx={{ color: "text.secondary" }}>
-                {a}
-              </Typography>
-            </Box>
-          ))}
-        </Box>
-        <Box component="nav" aria-label="Guides" sx={{ display: "flex", flexWrap: "wrap", gap: 2.5, mt: { xs: 4, md: 6 } }}>
-          {GUIDE_LINKS.map(({ href, label }) => (
-            <Link key={href} href={href} variant="body2" underline="hover">
-              {label}
-            </Link>
-          ))}
-        </Box>
-        <LegalLinks badges />
-        {analytics && analyticsAllowedHere() && (
-          <Link component="button" type="button" variant="body2" color="text.secondary" underline="hover" onClick={() => setConsentReopen((n) => n + 1)} sx={{ mb: 3 }}>
-            Cookie settings
-          </Link>
-        )}
       </Container>
+
+      {/* Plain answers, also FAQPage structured data in index.html (GEO). */}
+      <Container maxWidth="lg" component="section" id="faq" aria-labelledby="faq-heading" sx={{ pb: { xs: 7, md: 11 }, scrollMarginTop: 16 }}>
+        <Grid container spacing={{ xs: 3, md: 8 }}>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <Typography id="faq-heading" variant="h2" component="h2" sx={{ ...SECTION_HEADING_SX, position: { md: "sticky" }, top: { md: 24 } }}>
+              Questions
+            </Typography>
+          </Grid>
+          <Grid size={{ xs: 12, md: 8 }}>
+            {FAQ.map(({ q, a }, i) => (
+              <Box key={q} sx={{ py: 3, borderTop: 1, borderBottom: i === FAQ.length - 1 ? 1 : 0, borderColor: "divider" }}>
+                <Typography variant="h3" component="h3" sx={{ mb: 1 }}>
+                  {q}
+                </Typography>
+                <Typography variant="body1" component="p" sx={{ color: "text.secondary", maxWidth: "42em" }}>
+                  {a}
+                </Typography>
+              </Box>
+            ))}
+          </Grid>
+        </Grid>
+      </Container>
+
+      {/* The closing action, on the ink surface again. */}
+      <Container maxWidth="lg" component="section" aria-labelledby="closing-heading" sx={{ pb: { xs: 7, md: 10 } }}>
+        <Box
+          sx={{
+            background: (t) => t.palette.brand.ink,
+            color: WHITE,
+            borderRadius: "20px",
+            px: { xs: 3, md: 7 },
+            py: { xs: 5, md: 7 },
+            display: "flex",
+            flexDirection: { xs: "column", md: "row" },
+            alignItems: { xs: "flex-start", md: "center" },
+            justifyContent: "space-between",
+            gap: 4,
+          }}
+        >
+          <Box sx={{ maxWidth: "34em" }}>
+            <Typography id="closing-heading" variant="h2" component="h2" sx={{ ...SECTION_HEADING_SX, mb: 1.5 }}>
+              See what your unused licences cost
+            </Typography>
+            <Typography variant="body1" component="p" sx={{ color: alpha(WHITE, 0.78) }}>
+              Free for one full scan every 30 days, with no card needed. Nothing in your Workspace changes without your approval.
+            </Typography>
+          </Box>
+          <ConnectButton />
+        </Box>
+      </Container>
+
+      {/* Footer: the guides, the legal links, the directory badges. */}
+      <Box component="footer" sx={{ borderTop: 1, borderColor: "divider" }}>
+        <Container maxWidth="lg" sx={{ pt: { xs: 5, md: 7 } }}>
+          <Grid container spacing={{ xs: 4, md: 8 }}>
+            <Grid size={{ xs: 12, md: 4 }}>
+              <Stack direction="row" spacing={1.25} sx={{ alignItems: "center", mb: 2.5 }}>
+                <Logo size={28} />
+                <Box component="span" sx={{ fontWeight: 600, letterSpacing: "-0.01em" }}>
+                  {PRODUCT_NAME}
+                </Box>
+              </Stack>
+              <Box className="directory-badges" sx={{ opacity: 0.75, display: "flex", flexWrap: "wrap", gap: 1.5 }}>
+                {DIRECTORY_BADGES.map(({ href, src, alt, width, height }) => (
+                  <a key={href} href={href} target="_blank" rel="noopener">
+                    <img src={src} alt={alt} width={width} height={height} loading="lazy" style={{ display: "block" }} />
+                  </a>
+                ))}
+              </Box>
+            </Grid>
+            <Grid size={{ xs: 12, md: 8 }}>
+              <Box sx={{ fontWeight: 600, fontSize: "0.875rem", mb: 1.5 }}>Guides</Box>
+              <Box
+                component="nav"
+                aria-label="Guides"
+                sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, columnGap: 4, rowGap: 1.25 }}
+              >
+                {GUIDE_LINKS.map(({ href, label }) => (
+                  <Link key={href} href={href} variant="body2" underline="hover" color="text.secondary">
+                    {label}
+                  </Link>
+                ))}
+              </Box>
+            </Grid>
+          </Grid>
+          <Box sx={{ mt: { xs: 4, md: 6 }, borderTop: 1, borderColor: "divider" }}>
+            <LegalLinks />
+            {analytics && analyticsAllowedHere() && (
+              <Link component="button" type="button" variant="body2" color="text.secondary" underline="hover" onClick={() => setConsentReopen((n) => n + 1)} sx={{ mb: 3 }}>
+                Cookie settings
+              </Link>
+            )}
+          </Box>
+        </Container>
+      </Box>
       {analytics && <ConsentBanner reopen={consentReopen} />}
     </Box>
   );

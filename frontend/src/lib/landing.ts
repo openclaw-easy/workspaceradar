@@ -115,13 +115,13 @@ export const GUIDE_LINKS = [
  * Directory listings with a badge on the site: Findly's free tier requires one; SaaSHub's says
  * "Approved", so it went up only once the listing was approved (2026-10-25, Rule 9). The image is self-hosted
  * (frontend/public/badges/) so the CSP's img-src 'self' holds and visitors make no third-party
- * request; the link is the listing's own (rendered by screens/LegalLinks.tsx on the landing page only, never in the signed-in app). index.html carries the same badge for crawlers and the
+ * request; the link is the listing's own (rendered in the footer of screens/Connect.tsx, the landing page, never in the signed-in app). index.html carries the same badge for crawlers and the
  * directory's verifier; src/landing.test.tsx keeps the two identical.
  */
 /**
  * The Google Workspace Marketplace listing, live since 2026-11-10. A text link, not a badge: no image of
- * Google's to self-host, and the words say only what is true (it is listed). Rendered by
- * screens/LegalLinks.tsx on the landing page only; index.html carries the same link for crawlers, and
+ * Google's to self-host, and the words say only what is true (it is listed). Rendered in the
+ * hero of screens/Connect.tsx, the landing page only; index.html carries the same link for crawlers, and
  * src/landing.test.tsx keeps the two identical. The same URL is in the organisation's sameAs.
  */
 export const MARKETPLACE_LISTING = {

@@ -65,7 +65,7 @@ describe("App and Google Analytics", () => {
 
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
 
-    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    expect((await screen.findAllByRole("link", { name: /connect google workspace/i }))[0]).toBeVisible();
     expect(screen.queryByRole("region", { name: "Cookie consent" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cookie settings" })).toBeNull();
     expect(document.querySelector("script[src*='googletagmanager']")).toBeNull();

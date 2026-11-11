@@ -8,11 +8,16 @@ import { colourLiterals, toneDarkUses } from "./colour-guard";
  * scheme (2026-11-07) made this a rule: a literal colour renders the same on a dark ground as on
  * a light one, which is exactly how a dark scheme goes wrong without any test noticing.
  *
- * Allowed: `theme.ts` itself, and the three files that draw on the brand gradient, which is the
- * same in both schemes, so white on it is right in both (`theme.test.tsx` measures it).
+ * Allowed: `theme.ts` itself, and the files that draw on a brand surface (the gradient, or the
+ * landing page's ink), which is the same in both schemes, so white on it is right in both (`theme.test.tsx` measures it).
  * The file-list assertion is deliberate: a glob that matches nothing passes vacuously.
  */
-const ON_THE_GRADIENT = ["src/screens/Connect.tsx", "src/screens/SavingsHero.tsx", "src/screens/Logo.tsx"];
+const ON_THE_GRADIENT = [
+  "src/screens/Connect.tsx",
+  "src/screens/RadarScope.tsx",
+  "src/screens/SavingsHero.tsx",
+  "src/screens/Logo.tsx",
+];
 
 async function sources() {
   const files = (await glob("src/**/*.{ts,tsx}", { ignore: ["**/*.test.*", "src/test/**"] })).sort();

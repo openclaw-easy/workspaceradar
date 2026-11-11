@@ -216,7 +216,7 @@ describe("routes", () => {
   it("shows Connect at any path when signed out", async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 401 }));
     renderAt("/settings", <App />);
-    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    expect((await screen.findAllByRole("link", { name: /connect google workspace/i }))[0]).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
   });
 });

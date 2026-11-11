@@ -9,7 +9,8 @@
  * Direction: first impression first. The buyer is an SMB Workspace admin arriving from the
  * Marketplace or a search result, and they decide in seconds whether this looks like something to
  * trust with their domain. So: a confident indigo-to-violet brand gradient where it counts (the
- * hero), and restraint everywhere else -- white cards on a soft slate ground, generous spacing,
+ * dashboard's savings hero), the calmer deep-indigo `brand.ink` for the landing page's large
+ * surfaces (the gradient there was too bright, 2026-11-11), and restraint everywhere else -- white cards on a soft slate ground, generous spacing,
  * and money set in IBM Plex Serif with tabular figures so amounts line up and read as statements.
  *
  * Fonts are IBM Plex, self-hosted (styles/fonts.css). MUI's default is Roboto from Google Fonts,
@@ -36,10 +37,23 @@ declare module "@mui/material/styles" {
     figureLarge?: React.CSSProperties;
   }
   interface Palette {
-    brand: { gradient: string; soft: string };
+    brand: Brand;
   }
   interface PaletteOptions {
-    brand?: { gradient: string; soft: string };
+    brand?: Brand;
+  }
+  /**
+   * `gradient`: the app's bright indigo-to-violet (the dashboard's savings hero and its totals).
+   * `ink`: the landing page's calm deep-indigo surface, darker and far less saturated, so a first
+   * visit does not open on a glaring full-width colour field (owner, 2026-11-11). `inkLine`: a
+   * hairline on it. `signal`: the logo's amber blip, the idle seat. All the same in both schemes.
+   */
+  interface Brand {
+    gradient: string;
+    soft: string;
+    ink: string;
+    inkLine: string;
+    signal: string;
   }
 }
 
@@ -54,6 +68,9 @@ const SANS = '"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif'
 const SERIF = '"IBM Plex Serif", Georgia, serif';
 
 const indigo = "#4F46E5";
+/** The landing page's ink surface: indigo's hue, most of its brightness and saturation taken out. */
+const inkTop = "#252960";
+const inkBottom = "#161939";
 const indigoDeep = "#4338CA";
 const violet = "#7C3AED";
 const slate = {
@@ -163,6 +180,9 @@ function buildTheme(mode: PaletteMode) {
         // at the violet end, and the brand should look like itself in the dark too.
         gradient: `linear-gradient(135deg, ${indigo} 0%, ${violet} 100%)`,
         soft: c.brandSoft,
+        ink: `linear-gradient(165deg, ${inkTop} 0%, ${inkBottom} 100%)`,
+        inkLine: alpha("#FFFFFF", 0.12),
+        signal: "#FBBF24",
       },
     },
     shape: { borderRadius: 12 },

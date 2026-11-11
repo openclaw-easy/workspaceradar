@@ -1,6 +1,5 @@
 import { Box, Link, Typography } from "@mui/material";
 import { NOT_AFFILIATED_NOTE } from "../lib/copy";
-import { DIRECTORY_BADGES, MARKETPLACE_LISTING } from "../lib/landing";
 
 /**
  * The privacy policy, terms, support page, DPA and Impressum, served by the backend (LegalController) from
@@ -22,11 +21,11 @@ const LEGAL_LINKS = [
 ] as const;
 
 /**
- * [badges] adds the Marketplace listing link and the directory badges, which are for visitors deciding whether to trust the product:
- * only the landing page (Connect) shows them. A signed-in admin has already decided, and links off
- * the site have no place under a screen where they approve changes; so they are off by default.
+ * The legal links and the not-affiliated note. The landing page (Connect) shows the Marketplace listing
+ * and the directory badges as well, in its own hero and footer: they are for visitors deciding whether
+ * to trust the product, and have no place under a screen where an admin approves changes.
  */
-function LegalLinks({ badges = false }: { badges?: boolean }) {
+function LegalLinks() {
   return (
     <Box sx={{ py: 3 }}>
       <Box component="nav" aria-label="Legal" sx={{ display: "flex", flexWrap: "wrap", gap: 2.5 }}>
@@ -39,22 +38,6 @@ function LegalLinks({ badges = false }: { badges?: boolean }) {
       <Typography variant="caption" component="p" sx={{ color: "text.secondary", mt: 1.5 }}>
         {NOT_AFFILIATED_NOTE}
       </Typography>
-      {badges && (
-        <Box className="marketplace-listing" sx={{ mt: 3 }}>
-          <Link href={MARKETPLACE_LISTING.href} target="_blank" rel="noopener" variant="body2" underline="hover">
-            {MARKETPLACE_LISTING.label}
-          </Link>
-        </Box>
-      )}
-      {badges && (
-        <Box className="directory-badges" sx={{ mt: 3, opacity: 0.7, display: "flex", gap: 1.5 }}>
-          {DIRECTORY_BADGES.map(({ href, src, alt, width, height }) => (
-            <a key={href} href={href} target="_blank" rel="noopener">
-              <img src={src} alt={alt} width={width} height={height} loading="lazy" style={{ display: "block" }} />
-            </a>
-          ))}
-        </Box>
-      )}
     </Box>
   );
 }

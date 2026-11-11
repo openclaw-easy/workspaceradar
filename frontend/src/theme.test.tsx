@@ -106,6 +106,16 @@ describe.each(SCHEMES)("the %s scheme", (_, theme) => {
     for (const end of ends) expect(getContrastRatio("#fff", end)).toBeGreaterThanOrEqual(AA);
   });
 
+  it("keeps white readable across the landing page's ink surface, and its hero text too", () => {
+    const ends = [...theme.palette.brand.ink.matchAll(/#[0-9A-Fa-f]{6}/g)].map((m) => m[0]);
+    expect(ends).toHaveLength(2);
+    for (const end of ends) {
+      expect(getContrastRatio("#fff", end)).toBeGreaterThanOrEqual(AA);
+      // The hero's paragraph is white at 0.78 on the ink (screens/Connect.tsx).
+      expect(getContrastRatio(over(alpha("#fff", 0.78), end), end)).toBeGreaterThanOrEqual(AA);
+    }
+  });
+
   it("keeps the white button on the gradient readable: deep indigo on white", () => {
     expect(getContrastRatio(palette.primary.dark, "#fff")).toBeGreaterThanOrEqual(AA);
   });
@@ -130,6 +140,7 @@ describe("the two schemes differ in colour only", () => {
     expect(darkTheme.shape).toEqual(lightTheme.shape);
     expect(darkTheme.spacing(3)).toBe(lightTheme.spacing(3));
     expect(darkTheme.palette.brand.gradient).toBe(lightTheme.palette.brand.gradient);
+    expect(darkTheme.palette.brand.ink).toBe(lightTheme.palette.brand.ink);
   });
 
   it("names its mode, so MUI's own parts (alerts, overlays, inputs) follow it", () => {

@@ -6,7 +6,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#4F46E5" />
+    <meta name="theme-color" content="#252960" />
     <!-- Light or dark, following the system setting (src/AppTheme.tsx). Said here as well, so the
          browser's own canvas, scrollbars and form controls are right before any script runs. -->
     <meta name="color-scheme" content="light dark" />
@@ -259,17 +259,18 @@
          deliberately small, and in the same palette as the theme. */
       .static-landing { font-family: "IBM Plex Sans", system-ui, sans-serif; color: #0f172a;
         max-width: 720px; margin: 0 auto; padding: 48px 20px; line-height: 1.6; }
-      .static-landing h1 { font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 16px; }
+      .static-landing h1 { font-family: "IBM Plex Serif", Georgia, serif; font-weight: 500; font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.015em; margin: 0 0 16px; }
+      .static-landing h2 { font-family: "IBM Plex Serif", Georgia, serif; font-weight: 500; }
       .static-landing h2 { font-size: 1.375rem; margin: 40px 0 8px; }
       .static-landing p, .static-landing li { color: #334155; }
       .static-landing .connect__action { display: inline-block; margin: 8px 0 24px; padding: 12px 24px;
-        border-radius: 10px; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff;
+        border-radius: 10px; background: #252960; color: #fff;
         font-weight: 600; text-decoration: none; }
       .static-landing .guide-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 40px; font-size: 0.875rem; }
       .static-landing .legal-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 40px; font-size: 0.875rem; }
       .static-landing .legal-links a { color: #475569; }
       .static-landing .legal-note { font-size: 0.75rem; color: #64748b; margin-top: 12px; }
-      .static-landing .marketplace-listing { margin-top: 24px; font-size: 0.875rem; }
+      .static-landing .marketplace-listing { margin: -8px 0 24px; font-size: 0.875rem; }
       .static-landing .directory-badges { margin-top: 24px; opacity: 0.7; display: flex; flex-wrap: wrap; gap: 12px; }
       .static-landing .directory-badges img { display: block; }
       /* The page's ground before the bundle runs, in the theme's colours (src/theme.ts), so a dark
@@ -324,6 +325,13 @@
 
         <a class="connect__action" href="/oauth2/authorize">Connect Google Workspace</a>
 
+        <!-- The Marketplace listing, live since 2026-11-10 (CLAUDE.md, Rule 6: Marketplace distribution), beside
+             the action as on the Connect screen. src/lib/landing.ts MARKETPLACE_LISTING holds the same link;
+             landing.test.tsx keeps the two identical. -->
+        <div class="marketplace-listing">
+          <a href="https://workspace.google.com/marketplace/app/workspaceradar/914438602226" target="_blank" rel="noopener">Listed on the Google Workspace Marketplace</a>
+        </div>
+
         <ul>
           <li>Idle seats judged by real Workspace activity, not last sign-in</li>
           <li>Every saving priced by the licence it actually holds, and honest about your plan</li>
@@ -354,6 +362,9 @@
 
         <h3>Security gaps</h3>
         <p>Admin accounts without 2-step verification, accounts with weak passwords, and mail forwarded to addresses outside your domain.</p>
+
+        <h2>What the agent does with it</h2>
+        <p>With WorkspaceRadar Paid, the agent rescans every week, tells you what changed, and acts only on the proposals you approve.</p>
 
         <h3>What you've already saved</h3>
         <p>A weekly rescan shows what changed, and adds up the licences you removed as money saved.</p>
@@ -432,6 +443,10 @@
         <h3>What does it cost?</h3>
         <p>WorkspaceRadar is free for one full scan every 30 days, with every idle seat and its cost shown; no card is needed. WorkspaceRadar Paid costs €5 a month per domain up to 25 licensed users and €15 a month from 26, or €50 and €150 a year, and adds scans at any time, weekly rescans with the weekly briefing, approved actions, history, AI seats and exports.</p>
 
+        <h2>See what your unused licences cost</h2>
+        <p>Free for one full scan every 30 days, with no card needed. Nothing in your Workspace changes without your approval.</p>
+        <a class="connect__action" href="/oauth2/authorize">Connect Google Workspace</a>
+
         <nav class="guide-links" aria-label="Guides">
           <a href="/google-workspace-pricing">Google Workspace pricing in euros</a>
           <a href="/de/google-workspace-preise">Google Workspace Preise (Deutsch)</a>
@@ -463,11 +478,6 @@
              The free Findly listing requires its badge on the site; SaaSHub's says "Approved", so it went up
              only once the listing was approved; the SVG is self-hosted so the CSP's
              img-src 'self' holds and visitors make no third-party request. -->
-        <!-- The Marketplace listing, live since 2026-11-10 (CLAUDE.md, Rule 6: Marketplace distribution).
-             src/lib/landing.ts MARKETPLACE_LISTING holds the same link; landing.test.tsx keeps the two identical. -->
-        <div class="marketplace-listing">
-          <a href="https://workspace.google.com/marketplace/app/workspaceradar/914438602226" target="_blank" rel="noopener">Listed on the Google Workspace Marketplace</a>
-        </div>
         <div class="directory-badges">
           <a href="https://findly.tools/workspaceradar?utm_source=workspaceradar" target="_blank" rel="noopener">
             <img src="/badges/findly-tools-badge-light.svg" alt="Featured on Findly.tools" width="139" height="44" loading="lazy">

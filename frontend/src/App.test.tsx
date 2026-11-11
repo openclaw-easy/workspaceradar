@@ -70,7 +70,7 @@ describe("App", () => {
       renderAt("/", <App />);
     });
 
-    expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    expect(screen.getAllByRole("link", { name: /connect google workspace/i })[0]).toBeVisible();
   });
 
   describe("a browser the server marked as signed in (wr_app=1)", () => {
@@ -90,7 +90,7 @@ describe("App", () => {
       renderAt("/", <App />);
 
       expect(await screen.findByText(/can't reach the service right now/i)).toBeVisible();
-      expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+      expect(screen.queryAllByRole("link", { name: /connect google workspace/i })).toHaveLength(0);
     });
 
     it("treats a server error like an outage, and Retry asks again", async () => {
@@ -101,7 +101,7 @@ describe("App", () => {
       await user.click(await screen.findByRole("button", { name: "Retry" }));
 
       // The retry got the real answer: not signed in, so Connect.
-      expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect((await screen.findAllByRole("link", { name: /connect google workspace/i }))[0]).toBeVisible();
       expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/v1/session")).toHaveLength(2);
     });
 
@@ -112,10 +112,10 @@ describe("App", () => {
 
       const { container } = renderAt("/", <App />);
 
-      expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+      expect(screen.queryAllByRole("link", { name: /connect google workspace/i })).toHaveLength(0);
       expect(container).toBeEmptyDOMElement();
       await act(async () => answer(emptyResponse(401)));
-      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.getAllByRole("link", { name: /connect google workspace/i })[0]).toBeVisible();
     });
   });
 
@@ -128,10 +128,10 @@ describe("App", () => {
 
       renderAt("/", <App />);
 
-      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.getAllByRole("link", { name: /connect google workspace/i })[0]).toBeVisible();
       expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
       await act(async () => answer(emptyResponse(401)));
-      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.getAllByRole("link", { name: /connect google workspace/i })[0]).toBeVisible();
       expect(screen.queryByText(/can't reach the service right now/i)).toBeNull();
     });
 
@@ -153,7 +153,7 @@ describe("App", () => {
         renderAt("/", <App />);
       });
 
-      expect(screen.getByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect(screen.getAllByRole("link", { name: /connect google workspace/i })[0]).toBeVisible();
       expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
       expect(screen.queryByText(/can't reach the service right now/i)).toBeNull();
     });
@@ -210,7 +210,7 @@ describe("App", () => {
     // didn't render.
     expect(await screen.findByRole("columnheader", { name: "USD" })).toBeVisible();
     expect(await screen.findByText("2,500.00")).toBeVisible();
-    expect(screen.queryByRole("link", { name: /connect google workspace/i })).toBeNull();
+    expect(screen.queryAllByRole("link", { name: /connect google workspace/i })).toHaveLength(0);
     // A signed-in admin can still reach the privacy policy and support from every view.
     const legal = screen.getByRole("navigation", { name: "Legal" });
     expect(within(legal).getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
@@ -320,7 +320,7 @@ describe("App", () => {
       expect(screen.queryByText(/reading your directory/i)).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
       await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === "/api/v1/session/logout")).toBe(true));
-      expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+      expect((await screen.findAllByRole("link", { name: /connect google workspace/i }))[0]).toBeVisible();
       expect(scanPosts()).toHaveLength(1);
     });
 
@@ -409,7 +409,7 @@ describe("App", () => {
 
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
 
-    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    expect((await screen.findAllByRole("link", { name: /connect google workspace/i }))[0]).toBeVisible();
     const calls = vi.mocked(fetch).mock.calls;
     const logout = calls.find((c) => String(c[0]) === "/api/v1/session/logout");
     expect(logout?.[1]?.method).toBe("POST");
@@ -1053,7 +1053,7 @@ describe("App", () => {
 
     // "Return to the start" is the way back to Connect.
     await user.click(screen.getByRole("link", { name: /return to the start/i }));
-    expect(await screen.findByRole("link", { name: /connect google workspace/i })).toBeVisible();
+    expect((await screen.findAllByRole("link", { name: /connect google workspace/i }))[0]).toBeVisible();
   });
 
   it("reaches the AI seats screen through the nav switch, for the same job", async () => {

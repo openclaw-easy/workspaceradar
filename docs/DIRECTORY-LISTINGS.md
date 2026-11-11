@@ -108,6 +108,51 @@ When a page goes public, add it to `sameAs` (frontend/index.html + Guide.SAME_AS
 | — | Product Hunt | 91 | A community launch: owner's call under Rule 6 | ask owner |
 | — | There's An AI For That, Futurepedia, Toolify | 50–70 | AI directories; submission is paid | skip (spend) |
 
+## Work log 2026-11-11
+
+Everything done on 2026-11-11, one line per site. Public URL first, then where it is edited. Details stay in the tracker
+rows above; this is the overview with links.
+
+**Live (public now)**
+
+| Site | Public URL | Edited at | What was done |
+|---|---|---|---|
+| LinkedIn, WorkspaceRadar | https://www.linkedin.com/company/workspaceradar/ | LinkedIn page admin (owner's account; never link the admin URL) | Page created and polished: banner ("The AI agent for Google Workspace admins"), broader tagline (owner approved), About in sections with links, German About + tagline, "Visit website" button. No posts (owner's rule) |
+| LinkedIn, ViralMint | https://www.linkedin.com/company/viralmint-net/ | same | Banner ("Open-source AI video studio"), About in sections with links, "Visit website" button. No posts |
+| G2 | https://www.g2.com/products/workspaceradar/reviews | https://my.g2.com/workspaceradar/home | Claimed; logo, pricing (EUR), 13 features, 4 screenshots, long description, G2's AI prefill applied. Seller record still the shared "ViralMint" one (needs G2 support) |
+| Capterra (+ GetApp, Software Advice in review) | Capterra listing published (URL to find) | https://app.g2digitalmarkets.com | Approved; profile 90%, EUR plans, screenshots per channel |
+| F6S, WorkspaceRadar | https://www.f6s.com/workspaceradar | F6S, owner's account | Company page: tagline, description, markets, Erlangen, logo, 4 screenshots. Lists the owner under People |
+| F6S, ViralMint | https://www.f6s.com/viralmint.net | same | Company page (f6s.com/viralmint is an unrelated agency) |
+| Trustpilot | https://www.trustpilot.com/review/workspaceradar.com | https://businessapp.b2b.trustpilot.com | Claimed; name fixed to WorkspaceRadar, logo, 226-word description, category Software Company, contact email, Erlangen, Germany. Verification ticks skipped (ID, Google Business Profile, paid bank check) |
+| Wellfound, company | https://wellfound.com/company/workspaceradar | https://wellfound.com/recruit/dashboard | Company created: pitch, logo, Erlangen, markets SaaS / AI-ML / IT Management, 1–10 employees. To check: whether the owner shows as founder |
+| Wellfound, job post | job 5035242, "Founding Full-Stack Engineer (Kotlin + React, part-time)" | https://wellfound.com/recruit/jobs/5035242 | Published on the owner's request: Contractor, remote anywhere, no visa, no salary/equity shown, applicants to admin@workspaceradar.com. Paid promotion declined |
+| Uneed | https://www.uneed.best/tool/workspaceradar | Uneed, owner's account | Scheduled for the free launch on 17 January 2027 (needs 10 upvotes that day). ViralMint only after that date |
+
+**Submitted, waiting for the directory**
+
+| Site | Edited at | Status |
+|---|---|---|
+| TrustRadius | https://vendor.trustradius.com (product PRODUCT_ID) | Pending TrustRadius approval |
+| GoodFirms | https://myaccount.goodfirms.co | Software listing in review; GoodFirms emails when live |
+| SoftwareSuggest | https://www.softwaresuggest.com/vendorsportal/index.php?r=software | "Unapproved", review up to 3 business days. Euro prices in one custom plan (their plans are USD/INR only) |
+| Crozdesk (via Revleads) | https://vendor.revleads.com/app/workspaceradar/status | "Listing under review", edits still allowed. Paid plans show "Custom", euro prices as plan features |
+| SaaSworthy | https://www.saasworthy.com/offerings (lead form) | Free listing requested; their team builds the profile and may call. Not live (saasworthy.com/product/workspaceradar was 404) |
+| OMR Reviews | https://omr.com/en/reviews/b2b/list-software | Suggested; awaiting OMR |
+| SaaSHub | https://www.saashub.com/workspaceradar | Text fix submitted via "Suggest changes"; awaiting moderation |
+| SourceForge (business software) | https://sourceforge.net/software/vendors | Requested 2026-11-10; awaiting review |
+
+**Still open**
+- Findly (https://findly.tools/workspaceradar): text + banner stale; needs the Findly account that owns the listing.
+- Uneed for ViralMint: after 17 January 2027 (one scheduled launch per free account).
+- G2: a support request to give WorkspaceRadar its own seller record, if the owner wants it.
+- Skipped on purpose: BetaList (prefers pre-launch), Product Hunt (owner's call under Rule 6), paid AI directories (spend).
+
+**`sameAs` queue** (frontend/index.html + Guide.SAME_AS; next deploy, needs e2e and the owner's word):
+- Now: https://www.linkedin.com/company/workspaceradar/, https://www.g2.com/products/workspaceradar/reviews,
+  https://www.f6s.com/workspaceradar, https://www.trustpilot.com/review/workspaceradar.com (owner to check the page first).
+- Once public: Capterra, TrustRadius, GoodFirms, SoftwareSuggest, Crozdesk, SaaSworthy, Wellfound (company page, if it
+  doesn't show the owner as a person).
+
 ## New listings (owner creates the vendor accounts; free tiers only)
 
 | Directory | Where | Notes |

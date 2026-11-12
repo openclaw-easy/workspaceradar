@@ -168,6 +168,10 @@ ${footer(de, note)}
     const val DARK_MUTED = "#94a3b8"
     const val DARK_LINK = "#a5b4fc"
 
+    /** The app's dark contained button (theme.ts `DARK_BUTTON`): muted, as the bright indigo glared there (owner, 2026-11-12). */
+    const val DARK_BUTTON = "#3d429a"
+    const val DARK_BUTTON_HOVER = "#4a50ae"
+
     /** `color-scheme` tells the browser too, so its scrollbars and form controls follow. */
     private val DARK_STYLE = ":root{color-scheme:dark}" +
         "body{background:$DARK_GROUND;color:$DARK_TEXT}a{color:$DARK_LINK}.brand{color:inherit}" +
@@ -179,7 +183,9 @@ ${footer(de, note)}
         ".hint,.dates,.legal-note,.foot-h{color:$DARK_MUTED}" +
         ".result{background:#1e1b4b;border-color:#3730a3}" +
         "footer{border-color:#273449}footer a{color:#cbd5e1}" +
-        ".cta,.cta:visited{color:#fff}.cta-box .cta,.cta-box .cta:visited{color:#4338ca}"
+        "button{background:$DARK_BUTTON}button:hover{background:$DARK_BUTTON_HOVER}" +
+        ".cta{background:$DARK_BUTTON}.cta,.cta:visited{color:#fff}" +
+        ".cta-box .cta,.cta-box .cta:visited{background:#fff;color:#4338ca}"
 
     /**
      * The landing page's look (frontend `Connect.tsx`, `theme.ts`): IBM Plex, self-hosted (font-src

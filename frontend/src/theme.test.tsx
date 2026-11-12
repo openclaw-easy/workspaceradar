@@ -106,6 +106,19 @@ describe.each(SCHEMES)("the %s scheme", (_, theme) => {
     for (const end of ends) expect(getContrastRatio("#fff", end)).toBeGreaterThanOrEqual(AA);
   });
 
+  it("keeps white readable across the dashboard hero", () => {
+    const ends = [...palette.brand.hero.matchAll(/#[0-9A-Fa-f]{6}/g)].map((m) => m[0]);
+    expect(ends).toHaveLength(2);
+    for (const end of ends) expect(getContrastRatio("#fff", end)).toBeGreaterThanOrEqual(AA);
+  });
+
+  it("sets the totals' brand figure readable on the brand-tinted total row", () => {
+    const row = over(palette.brand.soft, palette.background.paper);
+    const ends = [...palette.brand.figure.matchAll(/#[0-9A-Fa-f]{6}/g)].map((m) => m[0]);
+    expect(ends).toHaveLength(2);
+    for (const end of ends) expect(getContrastRatio(end, row), end).toBeGreaterThanOrEqual(AA);
+  });
+
   it("keeps white readable across the landing page's ink surface, and its hero text too", () => {
     const ends = [...theme.palette.brand.ink.matchAll(/#[0-9A-Fa-f]{6}/g)].map((m) => m[0]);
     expect(ends).toHaveLength(2);
@@ -130,6 +143,26 @@ describe.each(SCHEMES)("the %s scheme", (_, theme) => {
     for (const tone of ["primary", "error"] as const) {
       expect(getContrastRatio(palette[tone].contrastText, palette[tone].main), tone).toBeGreaterThanOrEqual(AA);
     }
+  });
+});
+
+/** The bright indigo and violet the owner found too glaring on a dark ground (2026-11-11 landing, 2026-11-12 app). */
+const BRIGHT = ["#4F46E5", "#7C3AED"];
+const brightIn = (value: string) => BRIGHT.filter((hex) => value.toUpperCase().includes(hex));
+
+describe("the dark scheme keeps the bright brand colours off its surfaces (owner, 2026-11-12)", () => {
+  const { brand } = darkTheme.palette;
+
+  it("fills the dashboard hero with the landing page's ink, as the light scheme keeps its gradient", () => {
+    expect(brand.hero).toBe(brand.ink);
+    expect(lightTheme.palette.brand.hero).toBe(lightTheme.palette.brand.gradient);
+  });
+
+  it("draws the hero's accent strip and the totals' figure without the bright indigo or violet", () => {
+    expect(brightIn(brand.accent)).toEqual([]);
+    expect(brightIn(brand.figure)).toEqual([]);
+    expect(lightTheme.palette.brand.accent).toBe(lightTheme.palette.brand.gradient);
+    expect(lightTheme.palette.brand.figure).toBe(lightTheme.palette.brand.gradient);
   });
 });
 
@@ -169,11 +202,11 @@ describe.each([["light"], ["dark"]] as const)("MUI's parts, rendered in the %s s
     expect(getComputedStyle(document.documentElement).colorScheme).toBe(scheme);
   });
 
-  it("keeps the contained primary button brand indigo with white text", () => {
+  it("fills the contained primary button in the scheme's indigo, muted in the dark, with white text", () => {
     render(<Button variant="contained">Approve</Button>, { scheme });
     const button = screen.getByRole("button", { name: "Approve" });
     const [text, ground] = [resolved(button, "color"), resolved(button, "backgroundColor")];
-    expect(getContrastRatio(ground, "#4F46E5")).toBe(1);
+    expect(getContrastRatio(ground, scheme === "dark" ? "#3D429A" : "#4F46E5")).toBe(1);
     expect(getContrastRatio(text, ground)).toBeGreaterThanOrEqual(AA);
   });
 

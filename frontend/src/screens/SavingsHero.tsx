@@ -66,8 +66,10 @@ export default function SavingsHero({ savings, committedMonthly, thresholdDays =
       sx={(t) => ({
         mb: 2.5,
         color: "#fff",
-        background: t.palette.brand.gradient,
-        border: "none",
+        background: t.palette.brand.hero,
+        // On the dark ground the ink needs an edge, as the landing's ink surfaces have; the light
+        // scheme's bright gradient stands out on its own.
+        border: t.palette.mode === "dark" ? `1px solid ${t.palette.brand.inkLine}` : "none",
         position: "relative",
         overflow: "hidden",
       })}

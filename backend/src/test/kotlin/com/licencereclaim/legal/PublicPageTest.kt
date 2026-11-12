@@ -47,6 +47,21 @@ class PublicPageTest {
         assertThat(dark).contains("a{color:${PublicPage.DARK_LINK}}")
     }
 
+    /** The bright indigo glared on the dark ground (owner, 2026-11-12): the form's button and a lone call to action take the app's muted one. */
+    @Test
+    fun `fills the dark scheme's buttons in the app's muted button indigo, not the bright one`() {
+        val dark = page.substringAfter("@media (prefers-color-scheme:dark){")
+        val button = colour(theme, Regex("""const DARK_BUTTON = "(#[0-9A-Fa-f]{6})""""))
+        val hover = colour(theme, Regex("""const DARK_BUTTON_HOVER = "(#[0-9A-Fa-f]{6})""""))
+        assertThat(PublicPage.DARK_BUTTON).isEqualTo(button)
+        assertThat(PublicPage.DARK_BUTTON_HOVER).isEqualTo(hover)
+        assertThat(dark).contains("button{background:$button}button:hover{background:$hover}")
+        assertThat(dark).contains(".cta{background:$button}")
+        assertThat(dark).doesNotContain("#4f46e5")
+        // The call to action inside the ink panel stays white, as on the landing page.
+        assertThat(dark).contains(".cta-box .cta,.cta-box .cta:visited{background:#fff;color:#4338ca}")
+    }
+
     @Test
     fun `paints the light scheme in the app's text colour on white`() {
         assertThat(page).contains("color:#0f172a;background:#fff;")

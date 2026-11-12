@@ -142,7 +142,7 @@ function Reconciliation({
     <Card sx={{ overflow: "hidden" }}>
       {/* The brand accent: this card is the dashboard's hero, and the strip says so without a
           single extra word competing with the figures. */}
-      <Box aria-hidden sx={{ height: 4, background: (t) => t.palette.brand.gradient }} />
+      <Box aria-hidden sx={{ height: 4, background: (t) => t.palette.brand.accent }} />
       <Box sx={{ px: { xs: 2.5, md: 4 }, pt: { xs: 2, md: 3 }, pb: { xs: 2.5, md: 3.5 } }}>
         <Table aria-label="Savings reconciliation" sx={TABLE_SX}>
           <TableHead>
@@ -432,9 +432,9 @@ const VALUE_SX: Record<"base" | "sub" | "total", SystemStyleObject<Theme>> = {
   total: { typography: "figureLarge", fontSize: { xs: "1.75rem", md: "2.25rem" } },
 };
 
-/** Gradient text: the one place the brand colour touches a figure, and only on the totals. */
+/** Gradient text: the one place the brand colour touches a figure, and only on the totals. Soft tints in the dark. */
 const GRADIENT_TEXT_SX: SystemStyleObject<Theme> = {
-  background: (t) => t.palette.brand.gradient,
+  background: (t) => t.palette.brand.figure,
   WebkitBackgroundClip: "text",
   backgroundClip: "text",
   color: "transparent",

@@ -9,7 +9,7 @@
  * Direction: first impression first. The buyer is an SMB Workspace admin arriving from the
  * Marketplace or a search result, and they decide in seconds whether this looks like something to
  * trust with their domain. So: a confident indigo-to-violet brand gradient where it counts (the
- * dashboard's savings hero), the calmer deep-indigo `brand.ink` for the landing page's large
+ * dashboard's savings hero, in the light scheme; the dark scheme paints it in the ink, 2026-11-12), the calmer deep-indigo `brand.ink` for the landing page's large
  * surfaces (the gradient there was too bright, 2026-11-11), and restraint everywhere else -- white cards on a soft slate ground, generous spacing,
  * and money set in IBM Plex Serif with tabular figures so amounts line up and read as statements.
  *
@@ -46,7 +46,12 @@ declare module "@mui/material/styles" {
    * `gradient`: the app's bright indigo-to-violet (the dashboard's savings hero and its totals).
    * `ink`: the landing page's calm deep-indigo surface, darker and far less saturated, so a first
    * visit does not open on a glaring full-width colour field (owner, 2026-11-11). `inkLine`: a
-   * hairline on it. `signal`: the logo's amber blip, the idle seat. All the same in both schemes.
+   * hairline on it. `signal`: the logo's amber blip, the idle seat. Those are the same in both schemes.
+   *
+   * What the app paints with them, per scheme (owner, 2026-11-12: the bright indigo was still glaring
+   * in the app's dark scheme after the landing calmed down): `hero`, the dashboard's savings hero;
+   * `accent`, the thin strip on its reconciliation card; `figure`, the totals' gradient text. The light
+   * scheme keeps the bright gradient for all three; the dark one uses the ink and soft tints instead.
    */
   interface Brand {
     gradient: string;
@@ -54,6 +59,9 @@ declare module "@mui/material/styles" {
     ink: string;
     inkLine: string;
     signal: string;
+    hero: string;
+    accent: string;
+    figure: string;
   }
 }
 
@@ -71,8 +79,16 @@ const indigo = "#4F46E5";
 /** The landing page's ink surface: indigo's hue, most of its brightness and saturation taken out. */
 const inkTop = "#252960";
 const inkBottom = "#161939";
+const ink = `linear-gradient(165deg, ${inkTop} 0%, ${inkBottom} 100%)`;
+/**
+ * The dark scheme's contained button: the ink's hue at about half indigo's saturation, so a button
+ * reads as one on the dark ground (2.2:1) without glaring; white on it is 8.6:1, on its hover 6.9:1.
+ */
+const DARK_BUTTON = "#3D429A";
+const DARK_BUTTON_HOVER = "#4A50AE";
 const indigoDeep = "#4338CA";
 const violet = "#7C3AED";
+const gradient = `linear-gradient(135deg, ${indigo} 0%, ${violet} 100%)`;
 const slate = {
   50: "#F8FAFC",
   100: "#F1F5F9",
@@ -103,6 +119,12 @@ interface SchemeColours {
   cardShadow: string;
   appBar: string;
   tableHead: { color: string; background: string };
+  /** A contained primary button's fill and its hover; white text on both. */
+  button: { main: string; hover: string };
+  /** See `Brand`: the dashboard hero, its accent strip, and the totals' figure. */
+  hero: string;
+  accent: string;
+  figure: string;
 }
 
 const LIGHT: SchemeColours = {
@@ -121,6 +143,10 @@ const LIGHT: SchemeColours = {
   cardShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.10)",
   appBar: alpha("#FFFFFF", 0.85),
   tableHead: { color: slate[700], background: slate[50] },
+  button: { main: indigo, hover: indigoDeep },
+  hero: gradient,
+  accent: gradient,
+  figure: gradient,
 };
 
 /**
@@ -146,6 +172,12 @@ const DARK: SchemeColours = {
   cardShadow: "0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px -12px rgba(0, 0, 0, 0.50)",
   appBar: alpha(DARK_GROUND, 0.85),
   tableHead: { color: slate[300], background: "#0F1729" },
+  button: { main: DARK_BUTTON, hover: DARK_BUTTON_HOVER },
+  hero: ink,
+  // A muted indigo-to-violet: a strip of colour on the card's edge, not a bright line.
+  accent: `linear-gradient(90deg, ${DARK_BUTTON} 0%, #5B4BA8 100%)`,
+  // The dark scheme's light indigo and violet tints, as its links and text accents are.
+  figure: "linear-gradient(135deg, #A5B4FC 0%, #C4B5FD 100%)",
 };
 
 /** The status colours a screen may tint a label with. */
@@ -178,9 +210,12 @@ function buildTheme(mode: PaletteMode) {
       brand: {
         // The same in both schemes: white text on it measures 6.3:1 at its indigo end and 5.7:1
         // at the violet end, and the brand should look like itself in the dark too.
-        gradient: `linear-gradient(135deg, ${indigo} 0%, ${violet} 100%)`,
+        gradient,
         soft: c.brandSoft,
-        ink: `linear-gradient(165deg, ${inkTop} 0%, ${inkBottom} 100%)`,
+        ink,
+        hero: c.hero,
+        accent: c.accent,
+        figure: c.figure,
         inkLine: alpha("#FFFFFF", 0.12),
         signal: "#FBBF24",
       },
@@ -241,12 +276,17 @@ function buildTheme(mode: PaletteMode) {
             paddingInline: 18,
             paddingBlock: 9,
             // The dark scheme's primary is a light indigo, right for text and outlines but too pale
-            // to carry white text. A contained primary button keeps the brand indigo and white
-            // text in both schemes; its hover is `primary.dark`, the deeper indigo, in both.
+            // to carry white text. A contained primary button takes the scheme's own button indigo
+            // with white text: the brand indigo in the light scheme, a muted one in the dark
+            // (owner, 2026-11-12), each with its own hover.
             variants: [
               {
                 props: { variant: "contained", color: "primary" },
-                style: { "--variant-containedBg": indigo, "--variant-containedColor": "#fff" },
+                style: {
+                  "--variant-containedBg": c.button.main,
+                  "--variant-containedColor": "#fff",
+                  "&:hover": { "--variant-containedBg": c.button.hover },
+                },
               },
             ],
           },

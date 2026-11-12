@@ -44,7 +44,9 @@ class WithdrawnGrantBillingTest : BillingTestBase() {
     /** Spied, never called for real: a test must not reach Google's token endpoint. */
     @SpyBean lateinit var oauth: GoogleOAuthService
 
-    private val now = Instant.now()
+    // Whole seconds: Postgres rounds a nanosecond Instant (Linux clocks) to the microsecond, so a truncated
+    // comparison failed on CI only (as BillingTestBase.subscribe notes).
+    private val now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
 
     @BeforeEach
     fun quiet() {
@@ -83,7 +85,7 @@ class WithdrawnGrantBillingTest : BillingTestBase() {
 
         withdrawn.sweep(now)
 
-        assertThat(refusedSince(tenant)).isEqualTo(now.truncatedTo(java.time.temporal.ChronoUnit.MICROS))
+        assertThat(refusedSince(tenant)).isEqualTo(now)
         assertThat(stripe.cancelled).isEmpty()
         assertThat(mail.sent).isEmpty()
     }
@@ -152,8 +154,8 @@ class WithdrawnGrantBillingTest : BillingTestBase() {
 
         assertThat(stripe.cancelled).isEmpty()
         assertThat(mail.sent).isEmpty()
-        assertThat(refusedSince(down)).isEqualTo(longEnough.truncatedTo(java.time.temporal.ChronoUnit.MICROS))
-        assertThat(refusedSince(misconfigured)).isEqualTo(longEnough.truncatedTo(java.time.temporal.ChronoUnit.MICROS))
+        assertThat(refusedSince(down)).isEqualTo(longEnough)
+        assertThat(refusedSince(misconfigured)).isEqualTo(longEnough)
     }
 
     @Test

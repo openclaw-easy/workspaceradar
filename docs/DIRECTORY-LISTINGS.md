@@ -12,8 +12,10 @@ Written 2026-11-10. One place for every third-party listing's text, so they all 
   a year). Paid can be bought by everyone once `BILLING_ENABLED` is on (from 2026-11-15, STATUS §1 item 4).
 - Links: site https://workspaceradar.com/ · Marketplace https://workspace.google.com/marketplace/app/workspaceradar/914438602226
   · support https://workspaceradar.com/support · privacy https://workspaceradar.com/privacy · contact contact@workspaceradar.com
-- Logo: `frontend/public/icon-512.png`. Screenshots: `~/Desktop/WorkspaceRadar-Marketplace/` (the Marketplace set, fake
-  e2e.example domain).
+- Logo: `frontend/public/icon-512.png`. Screenshots: `~/Desktop/WorkspaceRadar-Marketplace/screenshots-2026-11-12/` (current set:
+  Home, People, Security, Activity; 2560x1600, light, fake e2e.example domain, Flexible plan, two releases approved for
+  Activity). Live on Capterra, Software Advice, GetApp and G2 since 2026-11-12, same captions as before. The older set (the
+  Marketplace's, 2026-11-05) is still in the folder above; only the Google Workspace Marketplace listing still shows it.
 
 ## Shared copy
 

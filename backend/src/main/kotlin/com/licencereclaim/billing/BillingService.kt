@@ -38,11 +38,26 @@ class BillingService(
      * leave one unstored. Throws if Stripe can't list them; the caller logs it, and [cancelOrphans] retries.
      */
     override fun tenantDisconnected(googleCustomerId: String) {
-        if (!props.stripeConfigured) return
-        val account = accounts.find(googleCustomerId) ?: return
-        expireOpenCheckout(account)
-        val ended = endLiveSubscriptions(account)
+        val ended = endBilling(googleCustomerId)
         if (ended > 0) log.info("{} subscription(s) of a disconnected domain set to end", ended)
+    }
+
+    /**
+     * Google has refused the domain's grant for good (scan/WithdrawnGrantBilling): the admin removed
+     * the app at Google instead of disconnecting here, so billing ends exactly as a disconnect ends it,
+     * while the domain itself stays. Returns how many subscriptions it ended or set to end, and the
+     * account as Stripe then left it. Throws if Stripe can't list them; the next sweep retries.
+     */
+    fun endForWithdrawnGrant(googleCustomerId: String): Pair<Int, BillingAccount?> {
+        val ended = endBilling(googleCustomerId)
+        return ended to accounts.find(googleCustomerId)
+    }
+
+    private fun endBilling(googleCustomerId: String): Int {
+        if (!props.stripeConfigured) return 0
+        val account = accounts.find(googleCustomerId) ?: return 0
+        expireOpenCheckout(account)
+        return endLiveSubscriptions(account)
     }
 
     /** So a checkout tab left open can't start a subscription for a domain that has gone. Never throws. */

@@ -13,13 +13,14 @@ Revised 2026-11-02 after the review: §1 and §2 state the approved changes (Ann
 the paid exception and the warning before deletion for inactivity, SSH during a deployment (Annex 2).
 Revised 2026-11-03: a licence write is checked by two reads, so Annex 1 says "each check".
 Revised 2026-11-05, owner's approval: Annex 1 lists the super administrator flag and suspended licensed accounts' storage.
+Revised 2026-11-12, billing audit: Annex 3's SES row adds the notice when a paid plan ends because Google refused our access.
 -->
 
 # Data Processing Agreement
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-5 October 2026, last updated 5 November 2026. It forms part of the Terms of Service.
+5 October 2026, last updated 12 November 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 
@@ -192,7 +193,7 @@ the content of email, files, calendars, chats or AI prompts.
 
 | Sub-processor | Service | Location |
 |---|---|---|
-| Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting, database, backups and logs; delivery of the agent's emails and of the notice before a domain is deleted for inactivity (Amazon SES) | EU, Ireland (`eu-west-1`) |
+| Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting, database, backups and logs; delivery of the agent's emails, of the notice before a domain is deleted for inactivity, and of the notice when a paid plan ends because Google refused our access (Amazon SES) | EU, Ireland (`eu-west-1`) |
 
 Google is not a sub-processor. It is the source of the data, and the Controller's own provider.
 GitHub hosts the Processor's source code and build pipeline and receives no personal data of the

@@ -15,11 +15,12 @@ Revised 2026-11-02 after the review: the warning before deletion for inactivity 
 Revised 2026-11-03 against the merged fixes: what the action evidence and the raw responses hold (administrator status), the
 warning's date and the period's price (§4), an overdue subscription ending at once on disconnect (§5).
 Revised 2026-11-05, owner's approval: the super administrator flag and suspended licensed accounts' storage (§3).
+Revised 2026-11-12, billing audit: a paid plan ends when Google refuses our access for 7 days, and the one email about it (§4, §5, §6).
 -->
 
 # Privacy Policy
 
-**{{PRODUCT_NAME}}** · Last updated: 5 November 2026
+**{{PRODUCT_NAME}}** · Last updated: 12 November 2026
 
 This policy explains what {{PRODUCT_NAME}} ("we", "the app") reads from your Google Workspace
 domain, what we keep, for how long, and who sees it.
@@ -71,8 +72,8 @@ if any other part of our code makes a changing request to Google.
 
 | Data | Why we keep it | How long |
 |---|---|---|
-| Your domain's Google customer id and primary domain; the plan type, renewal date and billing currency you tell us; whether weekly scans are on; when we sent the warning before the deletion in section 5 | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
-| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly rescans are on, the weekly rescan; to carry out a change you approved; to warn that administrator before the deletion in section 5 | Until you disconnect, or 12 months without use (section 5) |
+| Your domain's Google customer id and primary domain; the plan type, renewal date and billing currency you tell us; whether weekly scans are on; when we sent the warning before the deletion in section 5; for a paid plan, since when Google has refused our access, if it has | To identify your domain and show savings you can realise now vs at renewal | Until you disconnect, or 12 months without use (section 5) |
+| The connecting administrator's email, and an access token that lets us scan again without you signing in (encrypted at rest) | To run the scans you ask for and, if weekly rescans are on, the weekly rescan; to carry out a change you approved; to warn that administrator before the deletion in section 5; for a paid plan, to check once a day that Google still accepts our access, and to tell that administrator if the plan ends because it does not (section 5) | Until you disconnect, or 12 months without use (section 5) |
 | Per-user directory details, licences, usage timestamps and counts, the resulting verdict and the licence cost | To produce the dormant-licence list, the savings figure and the history | 12 months, except that your two most recent completed scans are always kept. A person's directory details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
 | Per-user account security facts (listed in section 3) | The Security screen | Same as the row above |
 | For Gemini add-on holders: number of Gemini uses and the latest time | The AI seats screen | Same as the row above |
@@ -138,6 +139,12 @@ send one email to the administrator who connected the domain, at the address the
 signing in once before the date in that email keeps everything. If the email cannot be sent, we
 keep trying, and the deletion goes ahead at most 60 days late.
 
+**Access withdrawn at Google.** If Google refuses our access to a domain with a paid plan at every
+check over 7 days, for example because the app was removed in the Google Admin console instead of
+disconnected, we end the subscription as a disconnect does, so you are not charged again, and send one
+email to the administrator who connected the domain. Your data is kept as it is, and the rules in this section
+still apply to it; connecting again lets you renew the plan.
+
 **Backups.** Deletion removes your data from our live database at once. Copies remain in our
 encrypted database backups for **up to 7 days** until those backups are overwritten; they cannot
 be edited to remove one domain. If we move or shut down our hosting, any copy of the database made
@@ -152,7 +159,7 @@ taken.
 | Provider | What for | Where |
 |---|---|---|
 | Amazon Web Services (Amazon Web Services EMEA SARL, Luxembourg) | Hosting the app, its database, backups and logs | EU, Ireland (AWS region `eu-west-1`) |
-| Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message; when the agent is on, delivering its emails: the recipient's address and the email itself; and delivering the notice before a domain is deleted for inactivity: the connecting administrator's address and the domain name | EU, Ireland (eu-west-1) |
+| Amazon Web Services (Amazon SES) | Delivering contact-form messages to our mailbox: your name, email address and message; when the agent is on, delivering its emails: the recipient's address and the email itself; delivering the notice before a domain is deleted for inactivity, and the notice when a paid plan ends because Google refused our access: the connecting administrator's address and the domain name | EU, Ireland (eu-west-1) |
 | Google Ireland Limited (Google Workspace, under Google's Cloud Data Processing Addendum) | Our mailbox, where contact-form messages and emails to us arrive and from which we reply | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Google Ireland Limited (Google Analytics 4) | Counting visits and sign-up steps from our server, with no personal data; and, only if you accept the cookie banner on the start page, measuring how visitors use that page (see "Visit statistics" below) | Google's data centres, which may be outside the EU, including the USA (Google LLC is certified under the EU-US Data Privacy Framework) |
 | Link, Stripe's checkout service, as merchant of record under Stripe's Managed Payments (named at checkout and on your receipt) | Selling and billing {{PRODUCT_NAME}} Paid. Stripe collects your payment details and billing email itself; we never see them. We send Stripe only your Google customer id and your domain name | The EU and Stripe's data centres outside it. Transfers outside the EU are covered by the safeguards described in Stripe's privacy policy |

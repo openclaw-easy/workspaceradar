@@ -198,6 +198,17 @@ since the server picks the tier.
   every account whose Google customer has no tenant row, whatever its stored status. An ended
   account of a gone domain is deleted 30 days after its period only once Stripe confirms its
   customer has no live subscription left.
+- **Removed at Google instead (2026-11-12, billing audit).** An admin who removes or blocks the app
+  in the Google Admin console never reaches the disconnect, and a paying domain is never swept as
+  abandoned, so it was charged for ever. `scan/WithdrawnGrantBilling` asks Google daily for a token
+  for every domain billing would still charge (live and not set to end, or overdue). Only
+  `invalid_grant` counts; an outage or our own client's error changes nothing, and an accepted grant
+  clears the clock (`tenant.google_refused_since`). Refused at every check over 7 days and again on
+  the day (unless most paying domains are refused at once, which points at our own OAuth app: then
+  nothing ends and it is logged at error): billing ends exactly as above (`BillingService.endForWithdrawnGrant`), the domain and its
+  data stay, and the connecting admin gets one email (`tenant.grant_loss_notice_pending`, retried
+  until SES accepts it; not sent if the plan was renewed since). Not covered on purpose: a 403 on a
+  scan (the connecting admin lost the role), which a reconnect by another admin fixes.
 
 ## 5. Frontend
 

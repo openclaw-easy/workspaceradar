@@ -27,7 +27,30 @@ describe("billing copy", () => {
       "Part of WorkspaceRadar Paid: weekly rescans with the weekly briefing, approved actions, history, AI seats and exports. €5 a month for your domain.",
     );
     expect(paidFeatureLine(billingDto({ tier: "BUSINESS" }))).toContain("€15 a month for your domain.");
-    expect(paidFeatureLine(null)).toContain("€5 a month for your domain.");
+  });
+
+  it("never quotes one amount for a domain whose size or price it does not know", () => {
+    const both = "€5 a month per domain, or €15 from 26 licensed users (€50 and €150 a year).";
+    expect(paidFeatureLine(null)).toContain(both);
+    expect(paidFeatureLine(billingDto({ tier: null }))).toContain(both);
+    expect(paidFeatureLine(null)).not.toContain("for your domain");
+  });
+
+  it("states both of Stripe's prices, when loaded, for a domain of unknown size", () => {
+    const prices = billingDto().prices.map((p) =>
+      p.lookupKey === "wr_small_month" ? { ...p, amount: { minorUnits: 600, currency: "EUR" as const } } : p,
+    );
+    expect(paidFeatureLine(billingDto({ tier: null, prices }))).toContain(
+      "€6 a month per domain, or €15 from 26 licensed users (€50 and €150 a year).",
+    );
+  });
+
+  it("falls back to the tier's published price when Stripe's prices did not load", () => {
+    expect(paidFeatureLine(billingDto({ tier: "BUSINESS", prices: [] }))).toContain("€15 a month for your domain.");
+    expect(paidFeatureLine(billingDto({ tier: "SMALL", prices: [] }))).toContain("€5 a month for your domain.");
+    expect(paidFeatureLine(billingDto({ tier: null, prices: [] }))).toContain(
+      "€5 a month per domain, or €15 from 26 licensed users (€50 and €150 a year).",
+    );
   });
 
   it("says when the next free scan is, as a date", () => {

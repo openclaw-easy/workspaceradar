@@ -34,6 +34,9 @@ data class Tenant(
 /** A tenant the abandoned-domain sweep is about to warn. */
 data class AbandonCandidate(val id: UUID, val primaryDomain: String, val lastAdminSeenAt: Instant)
 
+/** A paying domain whose grant [com.licencereclaim.scan.WithdrawnGrantBilling] checks, or must still tell about. */
+data class GrantCheckCandidate(val id: UUID, val googleCustomerId: String, val primaryDomain: String, val refusedSince: Instant?)
+
 @Repository
 class TenantRepository(private val jdbc: JdbcClient) {
 
@@ -176,6 +179,58 @@ class TenantRepository(private val jdbc: JdbcClient) {
         ).param(Timestamp.from(seenBefore)).query { rs, _ ->
             AbandonCandidate(rs.getObject("id", UUID::class.java), rs.getString("primary_domain"), rs.getTimestamp("last_admin_seen_at").toInstant())
         }.list()
+
+    /**
+     * Domains billing would still charge, whose grant [com.licencereclaim.scan.WithdrawnGrantBilling]
+     * checks: the stored subscription is live and not already set to end, or it is overdue (which a
+     * disconnect cancels now even when set to end). An incomplete one can't charge by itself and
+     * expires within a day, so it is left out, as a disconnect leaves it.
+     */
+    fun payingGrantCheckCandidates(): List<GrantCheckCandidate> =
+        jdbc.sql(
+            """select t.id, t.google_customer_id, t.primary_domain, t.google_refused_since from tenant t
+               join billing_account b on b.google_customer_id = t.google_customer_id
+               where (b.status in (${(EntitlementRules.LIVE_STATUSES - "incomplete").joinToString { "'$it'" }}) and not b.cancel_at_period_end)
+                  or b.status in (${EntitlementRules.OVERDUE_STATUSES.joinToString { "'$it'" }})
+               order by t.id""",
+        ).query { rs, _ -> grantCheckCandidate(rs) }.list()
+
+    /** Domains whose billing was ended over a refused grant, and whose admin has not been told yet. */
+    fun grantLossNoticesPending(): List<GrantCheckCandidate> =
+        jdbc.sql("select id, google_customer_id, primary_domain, google_refused_since from tenant where grant_loss_notice_pending order by id")
+            .query { rs, _ -> grantCheckCandidate(rs) }.list()
+
+    private fun grantCheckCandidate(rs: java.sql.ResultSet) = GrantCheckCandidate(
+        rs.getObject("id", UUID::class.java), rs.getString("google_customer_id"), rs.getString("primary_domain"),
+        rs.getTimestamp("google_refused_since")?.toInstant(),
+    )
+
+    /** Google refused the grant: the clock starts at the first refusal and is never moved forward by a later one. */
+    fun markGoogleRefused(tenantId: UUID, at: Instant) {
+        jdbc.sql("update tenant set google_refused_since = coalesce(google_refused_since, ?) where id = ?")
+            .params(Timestamp.from(at), tenantId).update()
+    }
+
+    /**
+     * A clock left on a domain that is no longer checked (its plan was set to end, or ended) is stale:
+     * if it pays again later, the grace must start over. A notice still to send keeps its clock, which
+     * its email quotes.
+     */
+    fun clearStaleGoogleRefusals(stillChecked: Set<UUID>) {
+        jdbc.sql("select id from tenant where google_refused_since is not null and not grant_loss_notice_pending")
+            .query(UUID::class.java).list()
+            .filterNot { it in stillChecked }
+            .forEach(::clearGoogleRefused)
+    }
+
+    /** Google accepted the grant again. */
+    fun clearGoogleRefused(tenantId: UUID) {
+        jdbc.sql("update tenant set google_refused_since = null where id = ?").param(tenantId).update()
+    }
+
+    fun setGrantLossNoticePending(tenantId: UUID, pending: Boolean) {
+        jdbc.sql("update tenant set grant_loss_notice_pending = ? where id = ?").params(pending, tenantId).update()
+    }
 
     fun markAbandonWarned(tenantId: UUID, at: Instant) {
         jdbc.sql("update tenant set abandon_warned_at = ? where id = ?").params(Timestamp.from(at), tenantId).update()

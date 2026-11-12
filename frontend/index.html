@@ -315,8 +315,11 @@
       .static-landing .legal-links a { color: #475569; }
       .static-landing .legal-note { font-size: 0.75rem; color: #64748b; margin-top: 12px; }
       .static-landing .review-listings { margin-top: 24px; font-size: 0.875rem; display: flex; flex-wrap: wrap; gap: 16px; }
-      .static-landing .directory-badges { margin-top: 24px; opacity: 0.7; display: flex; flex-wrap: wrap; gap: 12px; }
-      .static-landing .directory-badges img { display: block; }
+      .static-landing .directory-badges { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px; }
+      .static-landing .directory-badges img { display: block; max-width: 100%; height: auto; opacity: 0.7; }
+      /* Google's badge is never altered, so never dimmed (create-badge rules). */
+      .static-landing .directory-badges img.badge-google { opacity: 1; }
+      .static-landing .badge-note { margin-top: 12px; font-size: 0.75rem; color: #64748b; }
       /* The page's ground before the bundle runs, in the theme's colours (src/theme.ts), so a dark
          system gets no white flash: not for a first-time visitor reading the copy above, and not
          for a signed-in admin, whose browser hides that copy and shows only the ground until the
@@ -545,13 +548,14 @@
           <a href="https://www.g2.com/products/workspaceradar/reviews" target="_blank" rel="noopener">WorkspaceRadar on G2</a>
         </div>
         <div class="directory-badges">
-          <a href="https://findly.tools/workspaceradar?utm_source=workspaceradar" target="_blank" rel="noopener">
-            <img src="/badges/findly-tools-badge-light.svg" alt="Featured on Findly.tools" width="139" height="44" loading="lazy">
+          <a href="https://workspace.google.com/marketplace/app/workspaceradar/914438602226" target="_blank" rel="noopener">
+            <img class="badge-google" src="/badges/google-workspace-marketplace-badge.svg" alt="Get it from the Google Workspace Marketplace" width="268" height="44" loading="lazy">
           </a>
           <a href="https://www.saashub.com/workspaceradar?utm_source=workspaceradar" target="_blank" rel="noopener">
             <img src="/badges/saashub-approved-color.png" alt="WorkspaceRadar on SaaSHub" width="132" height="44" loading="lazy">
           </a>
         </div>
+        <div class="badge-note">Google Workspace Marketplace and the Google Workspace Marketplace logo are trademarks of Google LLC.</div>
       </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>

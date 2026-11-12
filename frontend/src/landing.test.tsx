@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
-import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "./lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_BADGE_NOTE, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "./lib/landing";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -110,6 +110,19 @@ describe("the static landing copy in index.html", () => {
     for (const { src } of DIRECTORY_BADGES) {
       expect(existsSync(resolve(__dirname, "..", "public", src.replace(/^\//, "")))).toBe(true);
     }
+  });
+
+  it("shows Google's Marketplace badge first, undimmed, with Google's trademark line, on both copies", () => {
+    const { container } = render(<Connect />);
+    for (const root of [container, staticLanding()]) {
+      const first = root.querySelector(".directory-badges a");
+      expect(first?.getAttribute("href")).toBe(MARKETPLACE_LISTING.href);
+      expect(first?.querySelector("img")?.getAttribute("src")).toBe("/badges/google-workspace-marketplace-badge.svg");
+      expect(root.querySelector(".badge-note")?.textContent?.trim()).toBe(MARKETPLACE_BADGE_NOTE);
+    }
+    expect(DIRECTORY_BADGES[0].dimmed).toBe(false);
+    const google = container.querySelector<HTMLImageElement>(".directory-badges a img");
+    expect(google?.style.opacity).toBe("1");
   });
 
   it("links the Marketplace listing exactly as the Connect screen does, and lists it in sameAs", () => {

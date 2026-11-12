@@ -112,7 +112,7 @@ export const GUIDE_LINKS = [
 ] as const;
 
 /**
- * Directory listings with a badge on the site: Findly's free tier requires one; SaaSHub's says
+ * Directory listings with a badge on the site (Findly's was removed 2026-11-12, owner's call: its listing still says "read-only"). SaaSHub's says
  * "Approved", so it went up only once the listing was approved (2026-10-25, Rule 9). The image is self-hosted
  * (frontend/public/badges/) so the CSP's img-src 'self' holds and visitors make no third-party
  * request; the link is the listing's own (rendered in the footer of screens/Connect.tsx, the landing page, never in the signed-in app). index.html carries the same badge for crawlers and the
@@ -138,13 +138,24 @@ export const MARKETPLACE_LISTING = {
  */
 export const REVIEW_LISTINGS = [{ href: "https://www.g2.com/products/workspaceradar/reviews", label: "WorkspaceRadar on G2" }] as const;
 
+/**
+ * Google's own badge comes first (owner, 2026-11-12): the Marketplace is where an admin installs the app, and Google
+ * reviewed it. Google's file, unaltered (frontend/public/badges/google-workspace-marketplace-badge.svg, from
+ * workspace.google.com/static/img/marketplace/en/gwmBadge.svg), self-hosted for the CSP's img-src 'self' and so visitors
+ * make no request to Google. Google's rules: never altered (so never dimmed, unlike the directory badges), at least as
+ * large as the other badges, clear space of a quarter of its height, linked to the listing, and the trademark line
+ * below (MARKETPLACE_BADGE_NOTE). developers.google.com/workspace/marketplace/create-badge
+ */
+export const MARKETPLACE_BADGE_NOTE = "Google Workspace Marketplace and the Google Workspace Marketplace logo are trademarks of Google LLC.";
+
 export const DIRECTORY_BADGES = [
   {
-    href: "https://findly.tools/workspaceradar?utm_source=workspaceradar",
-    src: "/badges/findly-tools-badge-light.svg",
-    alt: "Featured on Findly.tools",
-    width: 139,
+    href: MARKETPLACE_LISTING.href,
+    src: "/badges/google-workspace-marketplace-badge.svg",
+    alt: "Get it from the Google Workspace Marketplace",
+    width: 268,
     height: 44,
+    dimmed: false,
   },
   {
     href: "https://www.saashub.com/workspaceradar?utm_source=workspaceradar",
@@ -152,5 +163,6 @@ export const DIRECTORY_BADGES = [
     alt: "WorkspaceRadar on SaaSHub",
     width: 132,
     height: 44,
+    dimmed: true,
   },
 ] as const;

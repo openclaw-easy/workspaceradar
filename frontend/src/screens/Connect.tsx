@@ -40,7 +40,7 @@
  * differs, in either direction.
  */
 import { PRODUCT_NAME } from "../lib/copy";
-import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "../lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_BADGE_NOTE, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "../lib/landing";
 import AlternateEmailRoundedIcon from "@mui/icons-material/AlternateEmailRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
@@ -531,12 +531,16 @@ function Connect({ analytics = true }: Props): ReactNode {
                   </Link>
                 ))}
               </Box>
-              <Box className="directory-badges" sx={{ opacity: 0.75, display: "flex", flexWrap: "wrap", gap: 1.5 }}>
-                {DIRECTORY_BADGES.map(({ href, src, alt, width, height }) => (
+              {/* Gap 1.5 (12px) keeps Google's required clear space, a quarter of the 44px badge height. */}
+              <Box className="directory-badges" sx={{ display: "flex", flexWrap: "wrap", gap: 1.5 }}>
+                {DIRECTORY_BADGES.map(({ href, src, alt, width, height, dimmed }) => (
                   <a key={href} href={href} target="_blank" rel="noopener">
-                    <img src={src} alt={alt} width={width} height={height} loading="lazy" style={{ display: "block" }} />
+                    <img src={src} alt={alt} width={width} height={height} loading="lazy" style={{ display: "block", maxWidth: "100%", height: "auto", opacity: dimmed ? 0.75 : 1 }} />
                   </a>
                 ))}
+              </Box>
+              <Box className="badge-note" sx={{ mt: 1.5, fontSize: "0.75rem", color: "text.secondary", maxWidth: 320 }}>
+                {MARKETPLACE_BADGE_NOTE}
               </Box>
             </Grid>
             <Grid size={{ xs: 12, md: 8 }}>

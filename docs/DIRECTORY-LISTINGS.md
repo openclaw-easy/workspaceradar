@@ -142,7 +142,7 @@ rows above; this is the overview with links.
 | SourceForge (business software) | https://sourceforge.net/software/vendors | Requested 2026-11-10; awaiting review |
 
 **Still open**
-- Findly (https://findly.tools/workspaceradar): text + banner stale; needs the Findly account that owns the listing.
+- Findly (https://findly.tools/workspaceradar): text + banner stale; needs the Findly account that owns the listing. Its footer badge was removed 2026-11-12 (owner: "don't like it"); Findly's free tier requires the badge, so the listing may go, and its URL is still in sameAs.
 - Uneed for ViralMint: after 17 January 2027 (one scheduled launch per free account).
 - G2: a support request to give WorkspaceRadar its own seller record, if the owner wants it.
 - Skipped on purpose: BetaList (prefers pre-launch), Product Hunt (owner's call under Rule 6), paid AI directories (spend).

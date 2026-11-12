@@ -4,6 +4,7 @@ listed in docs/legal/README.md. Product claims (acts only on your approval, esti
 provenance) are the product's own rules in CLAUDE.md §8 and must stay true in code.
 §1 and §4 revised 2026-10-28 for the agent, and 2026-10-31 when approved actions shipped.
 §4 revised 2026-11-03: disconnecting ends an overdue subscription at once (rulings 47 and 79).
+§1 revised 2026-11-12: names the security facts the app reports (landing wording 5447d68).
 §4 revised 2026-11-12: Google refusing our access for 7 days ends billing as a disconnect does (billing audit, scan/WithdrawnGrantBilling).
 §2 price wording and the §3 employee-information and works-council duty revised 2026-10-02
 after the pre-launch audit; see docs/legal/README.md.
@@ -21,9 +22,11 @@ for that organisation. The service is for businesses, not consumers.
 
 ## 1. What the service does
 
-{{PRODUCT_NAME}} reads your Google Workspace directory, usage reports and licence assignments.
-From them, it identifies licences that appear to be unused and estimates what they cost, and its
-agent briefs you by email and proposes what to do. **It changes nothing without your approval.** A licence is released, or put back, only when an administrator approves that specific proposal in the app; every change is
+{{PRODUCT_NAME}} reads your Google Workspace directory, usage and audit reports and licence assignments.
+From them, it identifies licences that appear to be unused and estimates what they cost, reports
+account security facts such as 2-step verification, admin roles and mail forwarded outside your
+domain, and its agent briefs you by email and proposes what to do. The security facts are what
+Google reports, for you to review; they are not a security audit. **It changes nothing without your approval.** A licence is released, or put back, only when an administrator approves that specific proposal in the app; every change is
 logged with Google's response. You remain responsible for each approval and for its effect on your
 Google contract.
 

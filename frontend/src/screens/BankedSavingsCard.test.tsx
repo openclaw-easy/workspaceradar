@@ -120,6 +120,34 @@ describe("BankedSavingsCard", () => {
     expect(screen.queryByText(/EUR/)).toBeNull();
   });
 
+  it("asks for a review once something was saved: G2 first, the Marketplace only for domains that installed from it", async () => {
+    mockHistory(200, history(released()));
+    render(<BankedSavingsCard />);
+
+    await screen.findByText("27.20 EUR a month");
+    const g2 = screen.getByRole("link", { name: "review it on G2" });
+    expect(g2).toHaveAttribute("href", "https://www.g2.com/products/workspaceradar/reviews");
+    expect(g2).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Google Workspace Marketplace" })).toHaveAttribute(
+      "href",
+      "https://workspace.google.com/marketplace/app/workspaceradar/914438602226",
+    );
+    expect(document.querySelector("[data-review-ask]")).toHaveTextContent("if your domain installed it from there.");
+  });
+
+  it("asks for no review while nothing is released, or while no plan says the release saved anything", async () => {
+    mockHistory(200, history(released({ monthlyValue: null, accruedToDate: null, countingFrom: null }, { count: 0, monthlyValue: null, since: null })));
+    const { unmount } = render(<BankedSavingsCard />);
+    await screen.findByText(/No licences released yet/);
+    expect(screen.queryByRole("link", { name: "review it on G2" })).toBeNull();
+    unmount();
+
+    mockHistory(200, history(released({ realisation: "DEPENDS_ON_PLAN", accruedToDate: null })));
+    render(<BankedSavingsCard onDeclarePlan={() => {}} />);
+    await screen.findByRole("button", { name: "Declare your plan" });
+    expect(screen.queryByRole("link", { name: "review it on G2" })).toBeNull();
+  });
+
   it("hides itself when history can't be read", async () => {
     mockHistory(500);
     const { container } = render(<BankedSavingsCard />);

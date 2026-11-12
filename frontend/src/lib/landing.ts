@@ -136,7 +136,10 @@ export const MARKETPLACE_LISTING = {
  * the footer of screens/Connect.tsx; index.html carries the same links, and landing.test.tsx keeps them identical.
  * Capterra joins once its public URL is known.
  */
-export const REVIEW_LISTINGS = [{ href: "https://www.g2.com/products/workspaceradar/reviews", label: "WorkspaceRadar on G2" }] as const;
+/** The G2 listing. Anyone can review there (G2 checks the reviewer itself), unlike the Marketplace. */
+export const G2_LISTING = { href: "https://www.g2.com/products/workspaceradar/reviews", label: "WorkspaceRadar on G2" } as const;
+
+export const REVIEW_LISTINGS = [G2_LISTING] as const;
 
 /**
  * Google's own badge comes first (owner, 2026-11-12): the Marketplace is where an admin installs the app, and Google

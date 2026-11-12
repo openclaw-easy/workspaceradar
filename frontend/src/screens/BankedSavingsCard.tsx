@@ -10,13 +10,14 @@
  * `BankedSavingsCalculator`; this component does no arithmetic (Rule 9).
  */
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
-import { Box, Button, Card, Skeleton, Stack, Typography } from "@mui/material";
+import { Box, Button, Card, Link, Skeleton, Stack, Typography } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { HistoryDto, ReleasedSummaryDto } from "../api/types";
 import { bankedCopy } from "../lib/banked";
 import { PRODUCT_NAME } from "../lib/copy";
+import { G2_LISTING, MARKETPLACE_LISTING } from "../lib/landing";
 import { toneText } from "../theme";
 
 export interface BankedSavingsCardProps {
@@ -113,6 +114,24 @@ export default function BankedSavingsCard({ onOpenHistory, onDeclarePlan }: Bank
                   </Button>
                 )}
               </Stack>
+              {/* The review ask, once and only here: after the app has saved money, the moment a review is
+                  earned (owner, 2026-11-12). G2 first, since anyone can review there. The Marketplace takes
+                  reviews only from domains that installed the app from it (support.google.com/a/answer/9281422),
+                  and most admins connect from the website instead, so it says so. Asking is allowed;
+                  rewarding a review is not, and nothing here does. */}
+              {!copy.needsPlan && (
+                <Typography component="p" variant="body2" data-review-ask sx={{ color: "text.secondary", mt: 1.5, maxWidth: "70ch" }}>
+                  Has {PRODUCT_NAME} been useful? A short review helps other admins find it:{" "}
+                  <Link href={G2_LISTING.href} target="_blank" rel="noopener" underline="hover">
+                    review it on G2
+                  </Link>
+                  , or on the{" "}
+                  <Link href={MARKETPLACE_LISTING.href} target="_blank" rel="noopener" underline="hover">
+                    Google Workspace Marketplace
+                  </Link>{" "}
+                  if your domain installed it from there.
+                </Typography>
+              )}
             </>
           )}
         </Box>

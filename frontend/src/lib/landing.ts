@@ -5,7 +5,8 @@
  */
 
 /**
- * What one scan checks, then what the agent does with it (docs/FEATURES.md, features 19 and 20).
+ * What one scan checks (the first eight, Connect's SCAN_FINDS), then what the agent does with it on
+ * the paid plan (docs/FEATURES.md, features 17 to 21).
  * Each claim is a feature that exists and is tested; no figure appears here, not even an example
  * (Rule 9: nothing has been scanned yet). index.html's featureList is this list, word for word.
  */
@@ -13,6 +14,14 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
   {
     title: "Idle seats",
     text: "Licences held by people who haven't used Gmail, Drive or Chat for months, including suspended accounts that still hold one.",
+  },
+  {
+    title: "Licences never used",
+    text: "Licences assigned to someone who hasn't used them once.",
+  },
+  {
+    title: "Seats going quiet",
+    text: "People still counted as active whose last activity is more than a month old, so you see them before your renewal.",
   },
   {
     title: "Paid but unassigned licences",
@@ -28,23 +37,35 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
   },
   {
     title: "Unused Gemini add-ons",
-    text: "Paid Gemini add-on licences that show no Gemini activity in Workspace apps.",
+    text: "Paid Gemini add-on licences that show no Gemini activity in Workspace apps. On the paid plan.",
   },
   {
     title: "Security gaps",
-    text: "Admin accounts without 2-step verification, accounts with weak passwords, and mail forwarded to addresses outside your domain.",
+    text: "Admin accounts without 2-step verification, a domain only one account can administer, weak passwords, third-party apps people have authorised, and mail forwarded to addresses outside your domain.",
+  },
+  {
+    title: "A weekly briefing",
+    text: "On the paid plan, each Monday brings an email: the number, what changed, what the agent proposes, what it did and what to watch. Every email names the scan it comes from.",
+  },
+  {
+    title: "Changes you approve",
+    text: "Approve a proposal, or a listed set, and the app releases the licence after a fresh check of the seat, keeping Google's answer. Automatic licensing has to be off first. For a security gap, it proposes the step to take in the Admin console.",
+  },
+  {
+    title: "Undo for 14 days",
+    text: "A released licence can be put back for 14 days, free and with no new scan, unless a later change touched the same licence.",
+  },
+  {
+    title: "A renewal countdown",
+    text: "On an annual plan, an email 90, 30 and 16 days before renewal: the date, what you could save and the step that lowers the bill.",
+  },
+  {
+    title: "Rules it remembers",
+    text: "Tell it never to propose a seat or an org unit, or to ignore a kind of finding, and it keeps to that on every scan.",
   },
   {
     title: "What you've already saved",
     text: "A weekly rescan shows what changed, and adds up the licences you removed as money saved.",
-  },
-  {
-    title: "A weekly briefing",
-    text: "Switch it on and each Monday brings an email: the number, what changed, what the agent proposes and what to watch. Every email names the scan it comes from.",
-  },
-  {
-    title: "Changes you approve",
-    text: "Approve a proposal, or a listed set, and the app releases the licence after a fresh check of the seat. Google's answer is kept, and a release can be undone for 14 days. Automatic licensing has to be off first.",
   },
 ];
 
@@ -56,7 +77,7 @@ export const FINDINGS: ReadonlyArray<{ title: string; text: string }> = [
 export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "What does the AI agent do?",
-    a: "It watches your domain: a scan when you connect, then a rescan every week on the paid plan. It emails a briefing and proposes what to do, each proposal with its euro effect and when your plan lets you have it. Code computes every figure and decides what to propose; a language model may only reword the briefing's headline and opening sentences, and can change nothing.",
+    a: "It watches your domain: a scan when you connect, then a rescan every week on the paid plan. It finds the licences nobody uses and the security gaps worth a look, emails a briefing and proposes what to do: a licence to release, with its euro effect and when your plan lets you have it, or a step to take in the Admin console. Code computes every figure and decides what to propose; a language model may only reword the briefing's headline and opening sentences, and can change nothing.",
   },
   {
     q: "Does WorkspaceRadar remove licences?",

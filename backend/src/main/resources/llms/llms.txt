@@ -1,6 +1,6 @@
 # WorkspaceRadar
 
-> WorkspaceRadar is an AI agent for the Google Workspace (formerly G Suite) admin. It finds the licences an organisation pays for and nobody uses and shows what each costs in euros, judging idle seats by Google's Admin SDK Reports API activity (sign-ins, Gmail, Drive and Chat on four report dates over 90 days), not by last sign-in alone. It emails the admin a briefing and proposes actions with their euro effect. It changes nothing in a Workspace without the administrator's explicit approval of that specific change: on approval it releases the licence after a fresh read of the seat, keeps Google's request and response verbatim, and can undo the change.
+> WorkspaceRadar is an AI agent for the Google Workspace (formerly G Suite) admin that watches the domain for wasted licences and security gaps. It finds the licences an organisation pays for and nobody uses and shows what each costs in euros, judging idle seats by Google's Admin SDK Reports API activity (sign-ins, Gmail, Drive and Chat on four report dates over 90 days), not by last sign-in alone. It also flags security gaps: admins without 2-step verification, a domain only one account can administer, weak passwords, third-party app authorisations and mail forwarded outside the domain. It emails the admin a briefing and proposes actions with their euro effect. It changes nothing in a Workspace without the administrator's explicit approval of that specific change: on approval it releases the licence after a fresh read of the seat, keeps Google's request and response verbatim, and can undo the change.
 
 Built for small and mid-sized Google Workspace admins who want a number in minutes, with no sales call, no card and no email sign-up. Hosted in the EU (Ireland). Operated by a sole trader in Erlangen, Germany. Not affiliated with or endorsed by Google; Google Workspace is a trademark of Google LLC.
 
@@ -9,11 +9,13 @@ The full text of every guide and the support page, in one file: https://workspac
 What one scan finds:
 
 - Idle seats: licences held by accounts that show no Gmail, Drive or Chat activity for months, including suspended accounts that still hold one.
+- Licences never used: licences assigned to someone who hasn't used them once.
+- Seats going quiet: people still counted as active whose last activity is more than a month old, shown before the renewal.
 - Paid but unassigned licences: seats on the invoice that sit on no one (the admin enters how many they pay for).
 - A plan bigger than you need: whether the whole domain would fit a cheaper Business edition, judged from its real pooled storage, with what to check first (Meet recording, meeting size).
 - Shared mailboxes on paid seats: info@ and office@ inboxes that receive mail but never create a file; a free Google Group or an alias does the same job.
-- Unused Gemini add-ons: paid Gemini licences that show no Gemini activity in Workspace apps.
-- Security gaps: admin accounts without 2-step verification, weak passwords, and mail forwarded to addresses outside the domain.
+- Unused Gemini add-ons (paid plan): paid Gemini licences that show no Gemini activity in Workspace apps.
+- Security gaps: admin accounts without 2-step verification, a domain only one account can administer, weak passwords, third-party apps people have authorised, and mail forwarded to addresses outside the domain. Each comes with the step to take in the Admin console.
 - What you've already saved: a weekly rescan shows what changed and adds up removed licences as money saved.
 
 Every figure is qualified by the admin's plan: savings on a Flexible plan are realisable this month; on an annual commitment, at renewal.
@@ -21,9 +23,11 @@ Every figure is qualified by the admin's plan: savings on a Flexible plan are re
 What the agent does (approved actions live since 31 October 2026):
 
 - Watches the domain: a scan after connecting, then a rescan every week on the paid plan.
-- Emails a weekly briefing (Monday morning, in the admin's time zone, once switched on): the number, what changed since the last scan, what it proposes and what to watch. Each email names the scan it comes from. One free sample briefing follows the first scan.
-- Proposes actions, each with its euro effect: release a licence, or a review step with a link to the Admin console. Releases are proposed only for priced, high-confidence, non-admin seats. Releasing a licence lowers the bill when the plan allows.
-- Acts only on approval, of one proposal or of an explicitly listed set. Before each write it re-reads the seat from Google and skips the action if the seat no longer looks as the proposal says. Google's request and response are kept verbatim with who approved and when. An approval still waiting to run can be withdrawn.
+- Emails a weekly briefing (Monday morning, in the admin's time zone; on the paid plan, switched on when the admin subscribes and off at any time): the number, what changed since the last scan, what it proposes, what it did and what to watch. Each email names the scan it comes from. One free sample briefing follows the first scan.
+- Renewal countdown (annual plans): an email 90, 30 and 16 days before renewal with the date, what could be saved and the step that lowers the bill.
+- Proposes actions, each with its euro effect: release a licence, or a review step with a link to the Admin console (security gaps get the review step). Releases are proposed only for priced, high-confidence, non-admin seats. Releasing a licence lowers the bill when the plan allows.
+- Remembers the admin's rules: never propose a seat or an org unit, or ignore a kind of finding.
+- Acts only on approval, of one proposal or of an explicitly listed set, in the app, or from the briefing email when the admin lets emails name people. Before each write it re-reads the seat from Google and skips the action if the seat no longer looks as the proposal says. Google's request and response are kept verbatim with who approved and when. An approval still waiting to run can be withdrawn.
 - Limit Google sets: while automatic licensing is on, Google refuses to remove one person's licence, so a release fails, nothing changes and the app says why. It has to be off in the Admin console (Billing, Licence settings). On a domain with one subscription that page can stay closed until the free Cloud Identity edition is added, which means accepting Google Cloud's agreement. Finding and pricing idle seats does not need this.
 - Undo: a released licence can be put back for 14 days, unless a later action changed that same licence. Undoing is free and needs no new scan.
 - Code computes every figure and decides what the agent proposes; a language model may only reword the briefing's headline and opening sentences, and can execute nothing.

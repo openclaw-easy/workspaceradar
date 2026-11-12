@@ -44,17 +44,22 @@ import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_BADGE_NOTE, M
 import AlternateEmailRoundedIcon from "@mui/icons-material/AlternateEmailRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import EventRepeatRoundedIcon from "@mui/icons-material/EventRepeatRounded";
 import EventSeatRoundedIcon from "@mui/icons-material/EventSeatRounded";
+import FiberNewRoundedIcon from "@mui/icons-material/FiberNewRounded";
 import GppMaybeRoundedIcon from "@mui/icons-material/GppMaybeRounded";
+import HourglassBottomRoundedIcon from "@mui/icons-material/HourglassBottomRounded";
 import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
 import LayersRoundedIcon from "@mui/icons-material/LayersRounded";
 import MarkEmailReadRoundedIcon from "@mui/icons-material/MarkEmailReadRounded";
 import PersonOffRoundedIcon from "@mui/icons-material/PersonOffRounded";
+import RuleRoundedIcon from "@mui/icons-material/RuleRounded";
 import SavingsRoundedIcon from "@mui/icons-material/SavingsRounded";
 import SellRoundedIcon from "@mui/icons-material/SellRounded";
 import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import StorefrontRoundedIcon from "@mui/icons-material/StorefrontRounded";
 import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
+import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
 import Logo from "./Logo";
 import RadarScope from "./RadarScope";
 import {
@@ -94,17 +99,23 @@ const HIGHLIGHTS: Array<{ icon: ReactNode; text: string }> = [
  */
 const FINDING_ICONS: Record<string, ReactNode> = {
   "Idle seats": <PersonOffRoundedIcon />,
+  "Licences never used": <FiberNewRoundedIcon />,
+  "Seats going quiet": <HourglassBottomRoundedIcon />,
   "Paid but unassigned licences": <EventSeatRoundedIcon />,
   "A plan bigger than you need": <LayersRoundedIcon />,
   "Shared mailboxes on paid seats": <AlternateEmailRoundedIcon />,
   "Unused Gemini add-ons": <AutoAwesomeRoundedIcon />,
   "Security gaps": <GppMaybeRoundedIcon />,
-  "What you've already saved": <SavingsRoundedIcon />,
   "A weekly briefing": <MarkEmailReadRoundedIcon />,
   "Changes you approve": <TaskAltRoundedIcon />,
+  "Undo for 14 days": <UndoRoundedIcon />,
+  "A renewal countdown": <EventRepeatRoundedIcon />,
+  "Rules it remembers": <RuleRoundedIcon />,
+  "What you've already saved": <SavingsRoundedIcon />,
 };
-const SCAN_FINDS = FINDINGS.slice(0, 6);
-const AGENT_DOES = FINDINGS.slice(6);
+/** The first eight are what one scan finds; the rest are what the agent does with them (paid). */
+const SCAN_FINDS = FINDINGS.slice(0, 8);
+const AGENT_DOES = FINDINGS.slice(8);
 
 const SCOPES = [
   "See your users, which org unit they sit in, when they last signed in, and who is an administrator",
@@ -291,12 +302,15 @@ function Connect({ analytics = true }: Props): ReactNode {
                 component="h1"
                 sx={{ fontFamily: SERIF, fontWeight: 500, letterSpacing: "-0.015em", lineHeight: 1.08, mb: 3, maxWidth: "15em" }}
               >
-                Find the Google Workspace licences you pay for and nobody uses
+                An AI agent that watches your Google Workspace for wasted licences and security gaps
               </Typography>
               <Typography variant="subtitle1" component="p" sx={{ color: alpha(WHITE, 0.78), maxWidth: "36em", mb: 4.5 }}>
-                WorkspaceRadar is an app that finds the Google Workspace (formerly G Suite) licences
-                nobody uses and prices each one in euros. Connect your domain and see what idle seats,
-                unassigned licences and an oversized plan cost you, usually under a minute. WorkspaceRadar watches your domain, briefs you, and proposes what to do. It changes nothing without your approval of that specific change, and every change is logged.
+                WorkspaceRadar is an AI agent that finds the Google Workspace (formerly G Suite) licences
+                nobody uses and prices each one in euros: idle seats judged by real activity, licences on no
+                one, a plan bigger than you need, shared mailboxes on paid seats. It also flags security gaps,
+                such as admins without 2-step verification, a lone super admin and mail forwarded outside your
+                domain. Free: one full scan every 30 days, usually in under a minute. On the paid plan it rescans
+                every week, briefs you by email and proposes what to do. It changes nothing without your approval of that specific change, and every change is logged.
               </Typography>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 2, sm: 3 }} sx={{ alignItems: { xs: "flex-start", sm: "center" } }}>
                 <ConnectButton />
@@ -503,7 +517,7 @@ function Connect({ analytics = true }: Props): ReactNode {
         >
           <Box sx={{ maxWidth: "34em" }}>
             <Typography id="closing-heading" variant="h2" component="h2" sx={{ ...SECTION_HEADING_SX, mb: 1.5 }}>
-              See what your unused licences cost
+              See what your Google Workspace is wasting
             </Typography>
             <Typography variant="body1" component="p" sx={{ color: alpha(WHITE, 0.78) }}>
               Free for one full scan every 30 days, with no card needed. Nothing in your Workspace changes without your approval.

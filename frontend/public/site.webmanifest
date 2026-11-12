@@ -1,7 +1,7 @@
 {
   "name": "WorkspaceRadar",
   "short_name": "WorkspaceRadar",
-  "description": "Find the Google Workspace licences nobody is using, and what they cost.",
+  "description": "An AI agent that watches your Google Workspace for wasted licences and security gaps.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F8FAFC",

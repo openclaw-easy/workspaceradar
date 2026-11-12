@@ -264,13 +264,13 @@ describe("the page's machine-readable description", () => {
 
   it("opens with a definition sentence that says what the product is, and names the old product name once", () => {
     const firstParagraph = staticLanding().querySelector("h1 + p")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
-    expect(firstParagraph).toMatch(/^WorkspaceRadar is an app that finds the Google Workspace \(formerly G Suite\) licences/);
+    expect(firstParagraph).toMatch(/^WorkspaceRadar is an AI agent that finds the Google Workspace \(formerly G Suite\) licences/);
     expect(staticLanding().textContent).toContain("looks at licences, not at people");
   });
 
   it("makes the same promise in both copies: it proposes, and changes nothing without approval of that specific change", () => {
     const promise =
-      "WorkspaceRadar watches your domain, briefs you, and proposes what to do. It changes nothing without your approval of that specific change, and every change is logged.";
+      "On the paid plan it rescans every week, briefs you by email and proposes what to do. It changes nothing without your approval of that specific change, and every change is logged.";
     const { container } = render(<Connect />);
     expect(container.textContent?.replace(/\s+/g, " ")).toContain(promise);
     expect(staticLanding().textContent?.replace(/\s+/g, " ")).toContain(promise);

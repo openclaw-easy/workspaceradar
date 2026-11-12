@@ -4,6 +4,7 @@ Written 2026-11-10. One place for every third-party listing's text, so they all 
 `backend/src/main/resources/llms/llms.txt` and `CLAUDE.md`; when those change, change this file and the listings with it.
 
 **Rules for every listing**
+- Never give the owner's phone number. A required phone field is a reason to skip the site.
 - Never "read-only" any more: since 2026-10-31 the app releases a licence, or puts one back on undo, when the admin approves
   that specific proposal. The true promise is "changes nothing without your approval of that specific change".
 - Never claim that no other product joins activity to cost (CLAUDE.md §5, not for publication).

@@ -134,12 +134,15 @@ export const MARKETPLACE_LISTING = {
  * profile, "Users Love Us", is earned at 20 reviews averaging 4 stars, and Capterra's are earned from reviews too.
  * Until then a plain text link, like the Marketplace one: no image of theirs, no claim beyond "listed". Rendered in
  * the footer of screens/Connect.tsx; index.html carries the same links, and landing.test.tsx keeps them identical.
- * Capterra joins once its public URL is known.
+ * Capterra joined on 2026-11-12.
  */
 /** The G2 listing. Anyone can review there (G2 checks the reviewer itself), unlike the Marketplace. */
 export const G2_LISTING = { href: "https://www.g2.com/products/workspaceradar/reviews", label: "WorkspaceRadar on G2" } as const;
 
-export const REVIEW_LISTINGS = [G2_LISTING] as const;
+/** The Capterra listing (public since 2026-11-11, URL found 2026-11-12). Capterra's badges need reviews too (5 for "Star Rating"). */
+export const CAPTERRA_LISTING = { href: "https://www.capterra.com/p/10285715/WorkspaceRadar/", label: "WorkspaceRadar on Capterra" } as const;
+
+export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING] as const;
 
 /**
  * Google's own badge comes first (owner, 2026-11-12): the Marketplace is where an admin installs the app, and Google

@@ -120,7 +120,7 @@ rows above; this is the overview with links.
 | LinkedIn, WorkspaceRadar | https://www.linkedin.com/company/workspaceradar/ | LinkedIn page admin (owner's account; never link the admin URL) | Page created and polished: banner ("The AI agent for Google Workspace admins"), broader tagline (owner approved), About in sections with links, German About + tagline, "Visit website" button. No posts (owner's rule) |
 | LinkedIn, ViralMint | https://www.linkedin.com/company/viralmint-net/ | same | Banner ("Open-source AI video studio"), About in sections with links, "Visit website" button. No posts |
 | G2 | https://www.g2.com/products/workspaceradar/reviews | https://my.g2.com/workspaceradar/home | Claimed; logo, pricing (EUR), 13 features, 4 screenshots, long description, G2's AI prefill applied. Seller record still the shared "ViralMint" one (needs G2 support) |
-| Capterra (+ GetApp, Software Advice in review) | Capterra listing published (URL to find) | https://app.g2digitalmarkets.com | Approved; profile 90%, EUR plans, screenshots per channel |
+| Capterra (+ GetApp, Software Advice in review) | https://www.capterra.com/p/10285715/WorkspaceRadar/ | https://app.g2digitalmarkets.com | Approved; profile 90%, EUR plans, screenshots per channel |
 | F6S, WorkspaceRadar | https://www.f6s.com/workspaceradar | F6S, owner's account | Company page: tagline, description, markets, Erlangen, logo, 4 screenshots. Lists the owner under People |
 | F6S, ViralMint | https://www.f6s.com/viralmint.net | same | Company page (f6s.com/viralmint is an unrelated agency) |
 | Trustpilot | https://www.trustpilot.com/review/workspaceradar.com | https://businessapp.b2b.trustpilot.com | Claimed; name fixed to WorkspaceRadar, logo, 226-word description, category Software Company, contact email, Erlangen, Germany. Verification ticks skipped (ID, Google Business Profile, paid bank check) |
@@ -150,7 +150,9 @@ rows above; this is the overview with links.
 **`sameAs` queue** (frontend/index.html + Guide.SAME_AS; next deploy, needs e2e and the owner's word):
 - Done 2026-11-11: LinkedIn (1ae9208), G2 (also a footer text link, `REVIEW_LISTINGS` in frontend/src/lib/landing.ts).
 - Now: https://www.f6s.com/workspaceradar, https://www.trustpilot.com/review/workspaceradar.com (owner to check the page first).
-- Once public: Capterra (also a footer text link beside G2's, once its public URL is known), TrustRadius, GoodFirms, SoftwareSuggest, Crozdesk, SaaSworthy, Wellfound (company page, if it
+- Done 2026-11-12: Capterra (https://www.capterra.com/p/10285715/WorkspaceRadar/, also a footer text link). Its review link
+  (reviews.capterra.com/products/new/13ee8216-…) now opens G2's review form with source_brand=capterra.
+- Once public: TrustRadius, GoodFirms, SoftwareSuggest, Crozdesk, SaaSworthy, Wellfound (company page, if it
   doesn't show the owner as a person).
 
 ## New listings (owner creates the vendor accounts; free tiers only)

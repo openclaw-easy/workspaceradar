@@ -157,6 +157,7 @@ class Guide private constructor(
             // The company page (2026-11-11). The public URL only, never an /admin/ one.
             "https://www.linkedin.com/company/workspaceradar/",
             "https://www.g2.com/products/workspaceradar/reviews",
+            "https://www.capterra.com/p/10285715/WorkspaceRadar/",
         )
         const val WEBSITE_ID = PublicPage.SITE + "/#website"
 

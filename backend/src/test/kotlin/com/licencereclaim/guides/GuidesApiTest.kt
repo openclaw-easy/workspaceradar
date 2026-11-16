@@ -177,6 +177,20 @@ class GuidesApiTest : ApiTestBase() {
     }
 
     /**
+     * Search Console, 4–16 Nov 2026: the Archived User guide sat at position 7 with ~1,000 impressions and a 0.4%
+     * click rate; its top queries ask whether archived users cost money. The title carries the year, the first
+     * sentence answers the question, and the page offers the scan twice, named for the suspended-user case the
+     * scan really prices (DormancyEngine: a suspended seat is dormant, high confidence).
+     */
+    @Test
+    fun `the Archived User guide answers whether archived users cost money and offers the scan for suspended users`() {
+        val en = page("/google-workspace-archived-user-license")
+
+        assertThat(en).contains("<title>Google Workspace Archived User license cost (20", "Yes, an archived user still costs money:")
+        assertThat(en.split(">Find suspended users still billed in full, free</a>")).hasSize(3)
+    }
+
+    /**
      * Search Console, 2026-11-03: the pricing pages drew "cost for a team of 10" and "gmail for business
      * pricing" queries they didn't answer. The worked examples are computed from the price table (never
      * typed), and the year in the title is the year the prices were confirmed.

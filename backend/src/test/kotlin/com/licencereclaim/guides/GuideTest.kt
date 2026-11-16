@@ -71,6 +71,18 @@ class GuideTest {
         assertThat(body).doesNotContain("{{")
     }
 
+    /** A guide can name what the scan finds for its own reader; the text is escaped, and every `{{CTA}}` gets it. */
+    @Test
+    fun `front matter cta replaces the button text in every call to action, as text`() {
+        val custom = Guide.render("g", source("{{CTA}}\n\nMiddle.\n\n{{CTA}}").replace("published:", "cta: Find <b>this</b> & that\npublished:"), prices)
+            .body { "" }
+        val plain = Guide.render("g", source("{{CTA}}"), prices).body { "" }
+
+        assertThat(custom.split("class=\"cta\" href=\"/\">Find &lt;b&gt;this&lt;/b&gt; &amp; that</a>")).hasSize(3)
+        assertThat(custom).doesNotContain("<b>", "Find your unused licenses, free")
+        assertThat(plain).contains("class=\"cta\" href=\"/\">Find your unused licenses, free</a>")
+    }
+
     /** Most invoices are annual, and "cost per user" searches want a yearly figure: the table carries it, computed, never typed. */
     @Test
     fun `the price table shows the annual plan per user per year, in the guide's language`() {

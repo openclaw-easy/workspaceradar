@@ -2,9 +2,10 @@
 path: /google-workspace-archived-user-license
 lang: en-GB
 type: TechArticle
-title: Google Workspace Archived User license: cost, how it works
-description: What an Archived User license costs in Google Workspace, which editions have it, what an archived account keeps, how to archive, and when deleting is cheaper.
-updated: 2026-11-03
+title: Google Workspace Archived User license cost ({{AS_OF_YEAR}})
+description: Archived users still cost money: an Archived User license every month. Suspended users cost a full license. Where to see your price, and when to delete.
+cta: Find suspended users still billed in full, free
+updated: 2026-11-16
 published: 2026-11-03
 alternate-en: /google-workspace-archived-user-license
 alternate-de: /de/google-workspace-archivierte-nutzer-lizenz
@@ -13,7 +14,9 @@ alternate-x-default: /google-workspace-archived-user-license
 
 # Google Workspace Archived User license: what it costs and how it works
 
-An **Archived User license** keeps a former employee's Gmail, Drive and other Workspace data without
+**Yes, an archived user still costs money:** Google bills an Archived User license for it every
+month until you delete the account, and a suspended user costs more, a full license. An
+**Archived User license** keeps a former employee's Gmail, Drive and other Workspace data without
 a full license: the account can't sign in, it leaves the address list, and its full license can go to
 someone else within 24 hours. **Google publishes no price for it.** On the Flexible plan an Archived
 User license is added to your next monthly payment when you archive someone; on an annual plan you
@@ -91,6 +94,8 @@ user stays archived. After unarchiving, assign the Workspace license by hand.
 Suspending is the expensive option: Google bills a suspended user like an active one, so a leaver
 who is "only suspended" costs the full {{PRICE:standard:annual}} a month on Business Standard. It is
 the right state for a few days while you decide, not for a year.
+
+{{CTA}}
 
 ## When archiving is worth it, and when deleting is cheaper
 

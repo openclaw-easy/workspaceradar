@@ -25,7 +25,9 @@ import java.time.LocalDate
  *   `{{MAX_USERS}}`. `{{AS_OF_YEAR}}` is also filled in the title and description, so a year in a
  *   title is the year the prices were confirmed, never a typed one that goes stale.
  * - Blocks, each alone in its own paragraph: `{{PRICE_TABLE}}`, `{{CTA}}` and `{{CALCULATOR}}`.
- *   The calculator is filled per request, the rest at startup.
+ *   The calculator is filled per request, the rest at startup. `{{CTA}}` may appear more than once;
+ *   the optional front-matter key `cta` replaces its button text for that guide, so a page can name
+ *   what the scan finds for its own reader (only a thing the product really shows: Rule 9).
  *
  * Anything else in double braces stops the app from starting, as a broken legal page does.
  */
@@ -191,7 +193,7 @@ class Guide private constructor(
 
             val html = LegalPage.followInternalLinks(renderer.render(parser.parse(markdown)))
                 .replace("<p>{{PRICE_TABLE}}</p>", locale.priceTable(prices))
-                .replace("<p>{{CTA}}</p>", cta(locale))
+                .replace("<p>{{CTA}}</p>", cta(locale, meta["cta"]))
             val left = ANY_PLACEHOLDER.findAll(html).map { it.value }.filter { "<p>$it</p>" != CALCULATOR }.toList()
             require(left.isEmpty()) { "guide $name has unknown or misplaced placeholders: $left" }
 
@@ -241,13 +243,19 @@ class Guide private constructor(
             return locale.money(perUser * count * months)
         }
 
-        /** The one call to action, in the ink panel (PublicPage's `.cta-box`): the home page, which explains the permissions before Google's screen does. */
-        private fun cta(locale: GuideLocale): String = if (locale == GuideLocale.DE) {
-            "<div class=\"cta-box\">\n<p><a class=\"cta\" href=\"/\">Ungenutzte Lizenzen kostenlos finden</a></p>\n" +
+        /**
+         * The call to action, in the ink panel (PublicPage's `.cta-box`): the home page, which explains the permissions
+         * before Google's screen does. [label] is the guide's own button text (front matter `cta`), escaped as text.
+         */
+        private fun cta(locale: GuideLocale, label: String?): String = if (locale == GuideLocale.DE) {
+            "<div class=\"cta-box\">\n<p><a class=\"cta\" href=\"/\">${escape(label ?: "Ungenutzte Lizenzen kostenlos finden")}</a></p>\n" +
                 "<p class=\"hint\">WorkspaceRadar ändert nichts ohne Ihre Freigabe der einzelnen Änderung und fragt weder nach E-Mail noch nach Karte.</p>\n</div>\n"
         } else {
-            "<div class=\"cta-box\">\n<p><a class=\"cta\" href=\"/\">Find your unused licenses, free</a></p>\n" +
+            "<div class=\"cta-box\">\n<p><a class=\"cta\" href=\"/\">${escape(label ?: "Find your unused licenses, free")}</a></p>\n" +
                 "<p class=\"hint\">WorkspaceRadar changes nothing without your approval of that specific change, and asks for no email and no card.</p>\n</div>\n"
         }
+
+        private fun escape(text: String): String =
+            text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
     }
 }

@@ -31,6 +31,10 @@ keyword research with Bing Webmaster Tools, Google Trends and Search Console is 
 delete or suspend a user) and "google workspace security" chose four English guides; Trends shows no
 German demand for them.*
 
+*2026-11-16, second batch: eighteen guides. Google Workspace vs Gmail, Flexible vs annual plan, and Starter vs
+Standard vs Plus, from Trends comparisons and SERP gaps; offboarding and 2-step verification dropped for lack of
+demand ([SEO-RESEARCH-2026-11-16.md](SEO-RESEARCH-2026-11-16.md) §6).*
+
 **How the name moved, 2026-10-03 to 2026-10-05**
 1. **`licensecosts.com` was dropped:** its search volume is driver's licences, and the name
    doesn't say "Google Workspace" (below).

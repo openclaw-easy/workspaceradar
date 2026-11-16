@@ -162,3 +162,122 @@ Request indexing in Search Console, and submit in Bing, for:
 Check in three weeks: whether the Bing removal queries move to the removal guide; whether "suspended
 user" and "delete user" queries appear in Search Console at all; the security checklist's first
 positions.
+
+## 6. Second batch, 2026-11-16 (later the same day)
+
+*Sources: Search Console API (`sc-domain:workspaceradar.com`, `dataState: all`, 2026-10-05 to 2026-11-16, query
+and page), Google Trends (worldwide, past 12 months; the new Explore page for comparisons, the classic page
+for related queries), Bing Webmaster Tools Search Performance (last 30 days, read only), and SERP checks by web
+search. Six candidates were tested; three became pages, two were dropped, one was merged.*
+
+### Trends, worldwide, past year (average interest within each comparison)
+
+| Comparison | Average interest |
+|---|---|
+| vs gmail / flexible plan / business starter vs standard / offboarding / delete user | 25 / 1 / 1 / 0 / 2 |
+| vs gmail / plans / business starter vs business standard / annual plan / 2fa | 25 / 16 / 2 / 2 / 1 |
+| pricing / vs gmail / business standard vs business plus / security / flexible vs annual | 54 / 18 / 4 / 30 / 0 |
+| delete user / reduce licenses / downgrade / renewal / offboarding | 30 / 0 / 36 / 45 / 1 |
+
+(Every term but "business starter vs business standard" and "business standard vs business plus" is
+prefixed "google workspace".)
+
+- **"google workspace vs gmail" is a third of "google workspace pricing"**, above "google workspace plans",
+  and about ten times "delete user" (which got a page in the first batch). Its rising related query is
+  "gmail for business" (+150%). The weekly series is spiky (peaks in May and September), and the last six
+  weeks read near zero for this and every other low-volume term checked, which looks like a Trends data
+  gap rather than a fall; the 12-month averages are what this round relies on.
+- **Edition comparisons** ("business standard vs business plus" 4, "business starter vs business
+  standard" 2) sit at or above "delete user" in the same comparisons.
+- **Payment plans**: "annual plan" 2 and "flexible plan" 1, at the level of "delete user"; "flexible vs
+  annual" 0.
+- **"downgrade" and "renewal" are broad-match noise**: their region and related-topic lists are led by
+  the Netherlands and South Korea with "credit rating", "ransomware", "news" and "updates"; not used as
+  evidence.
+- **Offboarding** (0–1) and **2-step verification** (2fa 1; "2 step verification" 0 in the first batch)
+  show no demand of their own.
+
+### Search Console
+
+Little for these candidates, as expected for a site this young, but consistent with Trends: "annual payment
+plan" (pos 13) and "annual" (14) on the license-management guide; "google workspace reduce licenses" (10);
+"google workspace plans" (pos 75) and "business standard" (10) on the pricing guide; and one German
+long-tail query asking which package a ten-person team should choose (pos 7). No query mentions
+offboarding or 2-step verification.
+
+### Bing Webmaster Tools
+
+Same 58 keywords as the first batch's read (119 impressions in 30 days). New relative to §1: "google
+workspace reduce contract means" (pos 5) and "google workspace 1 license can manage how many seats" (4),
+both on the license-management guide; plan and licence-count questions, not removal.
+
+### SERP checks
+
+- **google workspace vs gmail:** vendor blogs (WiseStamp, Intradyn, Bluehost, Jatheon), an old TechRepublic
+  URL, and Capterra/GetApp comparison pages; no Google page. Gap: none of them sources its claims to Google,
+  states who controls a managed account, has euro prices, or gives the Admin console path to import a
+  personal Gmail account. Google now lets one person start Business Starter on an @gmail.com address; no
+  result mentions it.
+- **flexible vs annual plan:** Google's own "Compare Flexible and Annual/Fixed-Term payment plans" and
+  "Manage your payment plan and renewal" lead, then a Revolgy help article. Gap: Google's pages are split
+  across four articles (comparison, switching, renewal, reducing), give no break-even, and the
+  annual-plan downgrade rule sits on the edition pages.
+- **starter vs standard vs plus:** Google's "Compare Business editions" (a long feature matrix), TechRepublic,
+  reseller pages. Gap: a decision order (storage, meetings, retention), the storage check Google gives only
+  on its downgrade page, and the rule that an annual-plan customer can downgrade only via Flexible.
+- **offboarding checklist:** vendor blogs (Promevo, Patronum, buralog.jp, Spin.ai). Our delete-user guide
+  already has an offboarding routine.
+- **enforce 2-step verification:** Google's "About 2SV enforcement for admins" and "Deploy 2-Step
+  Verification", plus vendors. Our security checklist covers enforcement.
+
+### Pages built
+
+| Path | Target queries | Evidence |
+|---|---|---|
+| `/google-workspace-vs-gmail` | google workspace vs gmail, difference between gmail and google workspace, is gmail free for business, move gmail to workspace | Trends 18 vs pricing 54, above "plans"; was a single FAQ on the Gmail guide, now a link to this page |
+| `/google-workspace-flexible-vs-annual-plan` | flexible vs annual plan, which plan, switch plan, what happens at renewal, reduce licenses at renewal | Trends "annual plan"/"flexible plan" at "delete user" level; GSC "annual payment plan" pos 13; Bing "reduce contract" pos 5 |
+| `/google-workspace-starter-vs-standard-vs-plus` | business starter vs standard, standard vs plus, which edition, downgrade edition | Trends 2 and 4, at or above "delete user"; GSC "google workspace plans", "business standard", the DE "which package" query |
+
+All three: TechArticle, English only, answer in the first paragraph, every Google fact linked to Google's
+Admin Help, Google Account/One/Gmail Help, the FAQ or the pricing page, every price a placeholder (the
+plan page's break-even table is `{{COST}}` figures, and GuidesApiTest fails if a repricing reverses its
+order). Product claims checked against the code: the plan page against `RenewalPlanner`,
+`SavingsEngine` (now vs at renewal) and `UnassignedSeatsCalculator` (annual only), all free per the billing
+spec (only the renewal-plan CSV is paid); the editions page against `EditionFitEngine`/`EditionStage`
+(pooled storage with 20% headroom, Vault activity over 180 days, caveats it can't measure, advice only); the
+Gmail page against the idle-seat, suspended and shared-mailbox findings. Button texts: "Find Workspace
+licenses nobody uses, free", "See which idle licenses to drop at renewal, free", "Check whether a smaller
+edition fits, free".
+
+**Cannibalisation:** candidate 3 (reducing licenses on an annual plan) was merged into the plan page's
+renewal section rather than given a page: the license-management guide keeps the reduction how-to and its
+Bing positions, and links the plan page for the plan choice; the plan page links back for the routine.
+The pricing guide keeps price queries and links both comparisons from its plan and edition sections.
+
+**Internal links added:** Gmail guide FAQ → vs Gmail; pricing → all three; license management → plans and
+editions; remove-license → plans; the three link each other; footer nav, home-page guide list and llms.txt.
+
+### Dropped
+
+- **Offboarding checklist:** Trends 0–1 against "delete user" 2–30; the SERP is vendor blogs; the
+  delete-user guide's "offboarding routine" and its links to suspend/archive already answer it. A parent
+  page would mostly repeat its children.
+- **Enforcing 2-step verification:** Trends 0–1; Google's own enforcement pages rank and are complete; the
+  security checklist covers where to check and enforce. Not distinct enough.
+- **German twins:** still no German demand outside pricing; one DE edition query is not enough.
+
+### After deploy
+
+Request indexing in Search Console, and submit in Bing, for:
+
+- https://workspaceradar.com/google-workspace-vs-gmail
+- https://workspaceradar.com/google-workspace-flexible-vs-annual-plan
+- https://workspaceradar.com/google-workspace-starter-vs-standard-vs-plus
+- https://workspaceradar.com/gmail-for-business-pricing (links changed)
+- https://workspaceradar.com/google-workspace-pricing (links changed)
+- https://workspaceradar.com/google-workspace-license-management (links changed)
+- https://workspaceradar.com/google-workspace-remove-license (links changed)
+
+Check in three weeks: whether "google workspace vs gmail" queries appear in Search Console for the new page
+rather than the Gmail guide, and whether "annual payment plan" moves from the license-management guide to
+the plan page.

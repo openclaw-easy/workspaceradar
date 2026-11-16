@@ -99,7 +99,9 @@ the payment stays the same until renewal. To pay for fewer from the next term:
    User or Cloud Identity license.
 
 On the renewal date the commitment renews for the number of user accounts you have that day. That
-makes the weeks before renewal the moment that decides the next year's bill.
+makes the weeks before renewal the moment that decides the next year's bill. Whether to stay on the
+annual plan at all, and how to switch to Flexible at renewal, is in
+[Flexible vs annual plan](/google-workspace-flexible-vs-annual-plan).
 
 ## A license management routine
 
@@ -115,7 +117,8 @@ A short check once a month, and a careful one before each annual renewal, catche
 4. **Shared mailboxes.** info@ or office@ on a paid license can usually be a Google Group or an alias.
 5. **New accounts.** With automatic licensing on, check what was created since last time.
 6. **The edition.** If the organisation's pooled storage and meeting needs fit a smaller edition,
-   the step down applies to every license.
+   the step down applies to every license
+   ([Starter vs Standard vs Plus](/google-workspace-starter-vs-standard-vs-plus)).
 7. **Before renewal.** Settle the list a month or two ahead, then renew with the number you need.
 
 {{CTA}}

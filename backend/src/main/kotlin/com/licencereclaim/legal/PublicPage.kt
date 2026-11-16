@@ -129,6 +129,9 @@ ${footer(de, note)}
         "/google-workspace-delete-user" to "Delete a user: data and license",
         "/google-workspace-suspended-user" to "Suspended users: billing",
         "/google-workspace-security-checklist" to "Google Workspace security checklist",
+        "/google-workspace-vs-gmail" to "Google Workspace vs Gmail",
+        "/google-workspace-flexible-vs-annual-plan" to "Flexible vs annual plan",
+        "/google-workspace-starter-vs-standard-vs-plus" to "Starter vs Standard vs Plus",
         "/microsoft-365-license-optimization" to "Microsoft 365 license optimization",
     )
 

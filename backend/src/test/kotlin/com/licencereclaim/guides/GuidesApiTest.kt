@@ -37,6 +37,9 @@ class GuidesApiTest : ApiTestBase() {
         "/google-workspace-delete-user, en-GB",
         "/google-workspace-suspended-user, en-GB",
         "/google-workspace-security-checklist, en-GB",
+        "/google-workspace-vs-gmail, en-GB",
+        "/google-workspace-flexible-vs-annual-plan, en-GB",
+        "/google-workspace-starter-vs-standard-vs-plus, en-GB",
     )
     fun `each guide is public HTML with its own canonical URL, language, description and Article data`(path: String, lang: String) {
         val html = page(path)
@@ -53,9 +56,9 @@ class GuidesApiTest : ApiTestBase() {
         val article = graph.single { it["@type"].asText() in setOf("Article", "TechArticle") }
         assertThat(article["inLanguage"].asText()).isEqualTo(lang)
         // The first seven guides went live on 2026-10-13, the Archived User pair on 2026-11-03, the Gmail pair on 2026-11-10,
-        // the four admin how-tos on 2026-11-16.
+        // the four admin how-tos and the three comparisons (second batch) on 2026-11-16.
         val published = when {
-            path in ADMIN_HOW_TOS -> "2026-11-16"
+            path in ADMIN_HOW_TOS || path in COMPARISONS -> "2026-11-16"
             path.contains("archiv") -> "2026-11-03"
             path.contains("gmail") -> "2026-11-10"
             else -> "2026-10-13"
@@ -66,7 +69,7 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(graph.single { it["@type"].asText() == "Organization" }["@id"].asText()).endsWith("#organization")
         assertThat(graph.count { it["@type"].asText() == "BreadcrumbList" }).isEqualTo(1)
         // The how-to guides are TechArticles; the pricing guides (Workspace and Gmail) are plain Articles.
-        val expectedType = if (path.endsWith("pricing") || path.endsWith("preise") || path.contains("gmail")) "Article" else "TechArticle"
+        val expectedType = if (path !in COMPARISONS && (path.endsWith("pricing") || path.endsWith("preise") || path.contains("gmail"))) "Article" else "TechArticle"
         assertThat(article["@type"].asText()).describedAs(path).isEqualTo(expectedType)
 
         val main = html.substringAfter("<main>")
@@ -119,6 +122,54 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(page("/google-workspace-pricing")).contains("href=\"/google-workspace-suspended-user\"")
         // Every public page's footer reaches them.
         assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString).contains(*ADMIN_HOW_TOS.map { "href=\"$it\"" }.toTypedArray())
+    }
+
+    /**
+     * The second batch of 2026-11-16 (docs/SEO-RESEARCH-2026-11-16.md §6): Google Trends put "google workspace vs gmail" at a
+     * third of "pricing", and the edition and payment-plan comparisons at the level of "delete user". Each answers first,
+     * cites Google, prices from the table, and is reached from the guides whose readers ask the question.
+     */
+    @Test
+    fun `the comparisons answer first, cite Google, price from the table, and are linked from the older guides`() {
+        val vsGmail = page(GuideController.VS_GMAIL)
+        val plans = page(GuideController.PAYMENT_PLANS)
+        val editions = page(GuideController.EDITIONS)
+        fun lead(html: String) = html.substringAfter("<main>").substringAfter("</h1>").substringAfter("<p>").substringBefore("</p>")
+        val starter = prices.of(Edition.STARTER)
+        val standard = prices.of(Edition.STANDARD)
+        val plus = prices.of(Edition.PLUS)
+        val saving = prices.annualSavingPercent(Edition.STANDARD)
+        fun eur(minor: Long) = GuideLocale.EN.money(minor)
+
+        assertThat(lead(vsGmail)).contains("15 GB", "own domain", "Admin console", eur(starter.annualMinor))
+        assertThat(vsGmail).contains("answer/181692", "answer/9312312", "choose-your-google-workspace-edition", "Data import", "January 2027")
+        assertThat(lead(plans)).contains("$saving%", eur(standard.annualMinor), eur(standard.flexibleMinor), "renewal")
+        assertThat(plans).contains(
+            "compare-flexible-and-annual-fixed-term-payment-plans", "renew-your-annual-fixed-term-plan-contract",
+            "Auto-renew my contract with fewer licenses", "Switch to the flexible payment plan", "30 days and 3 days",
+        )
+        assertThat(lead(editions)).contains(eur(starter.annualMinor), eur(standard.annualMinor), eur(plus.annualMinor), "Vault", "same edition")
+        assertThat(editions).contains("compare-business-editions", "switch-to-business-starter-edition", "More &gt; Downgrade", "51 days")
+        listOf(plans, editions).forEach { html -> prices.editions.forEach { assertThat(html).contains(eur(it.annualMinor), eur(it.flexibleMinor)) } }
+
+        // The break-even table says ten committed annual licenses cost less than ten or nine Flexible users all year, and more
+        // than eight. A repricing that breaks that order has to rewrite the paragraph under the table, not leave it wrong.
+        val annualTen = standard.annualMinor * 10 * 12
+        assertThat(annualTen).isLessThan(standard.flexibleMinor * 9 * 12).isGreaterThan(standard.flexibleMinor * 8 * 12)
+        assertThat(plans).contains(eur(annualTen), eur(standard.flexibleMinor * 9 * 12), eur(standard.flexibleMinor * 8 * 12))
+
+        listOf(vsGmail, plans, editions).forEach { html ->
+            assertThat(html).contains("class=\"cta\"", "Sources:").doesNotContain("{{", "no competitor", "hreflang")
+        }
+        // The comparisons link each other where a reader moves on, and the older guides send their readers here.
+        assertThat(vsGmail).contains("href=\"/gmail-for-business-pricing\"", "href=\"/google-workspace-starter-vs-standard-vs-plus\"", "href=\"/google-workspace-delete-user\"")
+        assertThat(plans).contains("href=\"/google-workspace-starter-vs-standard-vs-plus\"", "href=\"/google-workspace-license-management\"", "href=\"/unused-google-workspace-licenses\"")
+        assertThat(editions).contains("href=\"/google-workspace-flexible-vs-annual-plan\"", "href=\"/google-workspace-pricing\"")
+        assertThat(page(GuideController.GMAIL)).contains("href=\"/google-workspace-vs-gmail\"")
+        assertThat(page(GuideController.PRICING)).contains(*COMPARISONS.map { "href=\"$it\"" }.toTypedArray())
+        assertThat(page(GuideController.LICENSE_MANAGEMENT)).contains("href=\"/google-workspace-flexible-vs-annual-plan\"", "href=\"/google-workspace-starter-vs-standard-vs-plus\"")
+        assertThat(page(GuideController.REMOVE_LICENSE)).contains("href=\"/google-workspace-flexible-vs-annual-plan\"")
+        assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString).contains(*COMPARISONS.map { "href=\"$it\"" }.toTypedArray())
     }
 
     /** A guide is an article to a social card, with the dates its structured data states. */
@@ -390,5 +441,8 @@ class GuidesApiTest : ApiTestBase() {
         val ADMIN_HOW_TOS = setOf(
             GuideController.REMOVE_LICENSE, GuideController.DELETE_USER, GuideController.SUSPENDED_USER, GuideController.SECURITY_CHECKLIST,
         )
+
+        /** The second batch of 2026-11-16, English only: the comparisons a buyer or an admin makes before paying. */
+        val COMPARISONS = setOf(GuideController.VS_GMAIL, GuideController.PAYMENT_PLANS, GuideController.EDITIONS)
     }
 }

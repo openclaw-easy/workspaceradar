@@ -85,6 +85,15 @@ class GuideController {
     @GetMapping(SECURITY_CHECKLIST, produces = [MediaType.TEXT_HTML_VALUE])
     fun securityChecklist() = serve(SECURITY_CHECKLIST, emptyMap())
 
+    @GetMapping(VS_GMAIL, produces = [MediaType.TEXT_HTML_VALUE])
+    fun vsGmail() = serve(VS_GMAIL, emptyMap())
+
+    @GetMapping(PAYMENT_PLANS, produces = [MediaType.TEXT_HTML_VALUE])
+    fun paymentPlans() = serve(PAYMENT_PLANS, emptyMap())
+
+    @GetMapping(EDITIONS, produces = [MediaType.TEXT_HTML_VALUE])
+    fun editions() = serve(EDITIONS, emptyMap())
+
     /** `/de` has no page of its own; a visitor who trims a German URL to its prefix lands on the German pricing guide. */
     @GetMapping("/de", "/de/")
     fun germanIndex(): ResponseEntity<Void> =
@@ -140,9 +149,20 @@ class GuideController {
         const val DELETE_USER = "/google-workspace-delete-user"
         const val SUSPENDED_USER = "/google-workspace-suspended-user"
         const val SECURITY_CHECKLIST = "/google-workspace-security-checklist"
+
+        /**
+         * The second batch, 2026-11-16 (docs/SEO-RESEARCH-2026-11-16.md §6), English only. Google Trends, past year:
+         * "google workspace vs gmail" at a third of "google workspace pricing" and above "google workspace plans";
+         * "business standard vs business plus" and "business starter vs business standard" at or above "delete user";
+         * "annual plan" and "flexible plan" at the level of "delete user", with Search Console's "annual payment plan"
+         * and Bing's "reduce contract" queries on the license-management guide.
+         */
+        const val VS_GMAIL = "/google-workspace-vs-gmail"
+        const val PAYMENT_PLANS = "/google-workspace-flexible-vs-annual-plan"
+        const val EDITIONS = "/google-workspace-starter-vs-standard-vs-plus"
         val PATHS = setOf(
             PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365, ARCHIVED_USER, ARCHIVED_USER_DE,
-            GMAIL, GMAIL_DE, REMOVE_LICENSE, DELETE_USER, SUSPENDED_USER, SECURITY_CHECKLIST,
+            GMAIL, GMAIL_DE, REMOVE_LICENSE, DELETE_USER, SUSPENDED_USER, SECURITY_CHECKLIST, VS_GMAIL, PAYMENT_PLANS, EDITIONS,
         )
         val FILES = listOf(
             "google-workspace-pricing.md",
@@ -160,6 +180,9 @@ class GuideController {
             "google-workspace-delete-user.md",
             "google-workspace-suspended-user.md",
             "google-workspace-security-checklist.md",
+            "google-workspace-vs-gmail.md",
+            "google-workspace-flexible-vs-annual-plan.md",
+            "google-workspace-starter-vs-standard-vs-plus.md",
         )
     }
 }

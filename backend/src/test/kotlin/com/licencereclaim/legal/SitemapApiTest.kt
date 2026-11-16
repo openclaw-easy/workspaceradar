@@ -27,10 +27,10 @@ class SitemapApiTest : ApiTestBase() {
         val xml = sitemap()
         val locs = Regex("<loc>([^<]+)</loc>").findAll(xml).map { it.groupValues[1] }.toList()
 
-        assertThat(locs).doesNotHaveDuplicates().hasSize(22)
+        assertThat(locs).doesNotHaveDuplicates().hasSize(25)
         assertThat(locs).contains("https://workspaceradar.com/", "https://workspaceradar.com/privacy", "https://workspaceradar.com/impressum", "https://workspaceradar.com/contact")
         GuideController.PATHS.forEach { assertThat(locs).contains("https://workspaceradar.com$it") }
-        assertThat(Regex("<lastmod>([^<]+)</lastmod>").findAll(xml).count()).isEqualTo(22)
+        assertThat(Regex("<lastmod>([^<]+)</lastmod>").findAll(xml).count()).isEqualTo(25)
         Regex("<lastmod>([^<]+)</lastmod>").findAll(xml).forEach { assertThat(it.groupValues[1]).matches("""\d{4}-\d{2}-\d{2}""") }
         assertThat(xml).doesNotContain("changefreq", "priority", "/api/", "/oauth2/", "/agent/")
     }

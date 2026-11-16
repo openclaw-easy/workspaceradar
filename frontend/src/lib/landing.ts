@@ -133,6 +133,9 @@ export const GUIDE_LINKS = [
   { href: "/google-workspace-delete-user", label: "Delete a user: data and license" },
   { href: "/google-workspace-suspended-user", label: "Suspended users: billing" },
   { href: "/google-workspace-security-checklist", label: "Google Workspace security checklist" },
+  { href: "/google-workspace-vs-gmail", label: "Google Workspace vs Gmail" },
+  { href: "/google-workspace-flexible-vs-annual-plan", label: "Flexible vs annual plan" },
+  { href: "/google-workspace-starter-vs-standard-vs-plus", label: "Starter vs Standard vs Plus" },
   { href: "/microsoft-365-license-optimization", label: "Microsoft 365 license optimization" },
 ] as const;
 

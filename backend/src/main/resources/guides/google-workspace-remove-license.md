@@ -87,7 +87,8 @@ It depends on your payment plan, not on the click:
   removing it from one user and giving it to another in the same month can mean paying for two.
 
 [Google Workspace license management](/google-workspace-license-management) covers the renewal step
-by step, and the [pricing guide](/google-workspace-pricing) has every edition's price.
+by step, [Flexible vs annual plan](/google-workspace-flexible-vs-annual-plan) shows which plan suits
+a changing team, and the [pricing guide](/google-workspace-pricing) has every edition's price.
 
 ## Before you remove a license
 

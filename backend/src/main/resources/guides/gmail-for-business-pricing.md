@@ -131,7 +131,8 @@ that specific change.
 Gmail is the email service; a free Gmail account gives you an @gmail.com address. Google Workspace is
 the paid subscription that puts Gmail on your own domain, together with Drive, Meet, Calendar and the
 office apps, managed from an Admin console. Business email on your domain is one of the services
-Workspace adds to the free apps.
+Workspace adds to the free apps. [Google Workspace vs Gmail](/google-workspace-vs-gmail) compares the
+two in full, including who controls the account and how to move mail across.
 
 **Is there an email-only Gmail plan for business?**
 No. Google's pricing page lists no email-only edition; every Business edition includes Gmail with

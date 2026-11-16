@@ -65,7 +65,9 @@ Flexible plan. That license includes the mailbox, 30 GB of pooled storage, Drive
 the office apps; there is no cheaper "email only" business edition. Google Workspace Individual, a
 plan for one person on an existing Google account without a company domain, is priced separately on
 Google's page and isn't covered here. What each edition gives Gmail users, and how to run an info@
-inbox without paying for another license, is in [Gmail for business pricing](/gmail-for-business-pricing).
+inbox without paying for another license, is in [Gmail for business pricing](/gmail-for-business-pricing);
+whether you need Workspace at all, or free Gmail will do, is in
+[Google Workspace vs Gmail](/google-workspace-vs-gmail).
 
 ## Annual or Flexible plan: which is cheaper?
 
@@ -81,6 +83,8 @@ each month for the licenses you held that month.
 So the annual plan is cheaper only if your headcount stays put. A team that hires and loses people
 through the year, or that hasn't checked which licenses are in use, can end up paying more on
 the "cheaper" plan, for seats nobody needs.
+[Flexible vs annual plan](/google-workspace-flexible-vs-annual-plan) works out the break-even, and
+shows how to switch and what happens at renewal.
 
 ## What each edition includes
 
@@ -94,7 +98,8 @@ the "cheaper" plan, for seats nobody needs.
 
 Above {{MAX_USERS}} users, Google sells only Enterprise editions, priced through its sales team.
 Storage is pooled: everyone draws from one shared allowance, so a few heavy users don't need a
-bigger edition as long as the organisation's total fits.
+bigger edition as long as the organisation's total fits. How to choose between the three, and how to
+downgrade, is in [Starter vs Standard vs Plus](/google-workspace-starter-vs-standard-vs-plus).
 
 ## What actually drives your Workspace bill
 

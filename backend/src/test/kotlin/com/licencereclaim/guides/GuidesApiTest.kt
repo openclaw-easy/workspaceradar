@@ -244,6 +244,13 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(en.split(">Find suspended users still billed in full, free</a>")).hasSize(3)
     }
 
+    /** The suspended-user and security guides offer the scan for what their reader came for, both free (the security view has no plan gate). */
+    @Test
+    fun `the suspended-user and security guides name what the scan finds on their button`() {
+        assertThat(page("/google-workspace-suspended-user")).contains(">Find suspended users still billed in full, free</a>")
+        assertThat(page("/google-workspace-security-checklist")).contains(">Check your domain for these security gaps, free</a>")
+    }
+
     /**
      * Search Console, 2026-11-03: the pricing pages drew "cost for a team of 10" and "gmail for business
      * pricing" queries they didn't answer. The worked examples are computed from the price table (never

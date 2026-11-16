@@ -5,6 +5,7 @@ type: TechArticle
 title: Google Workspace suspended user: billing and what happens
 description: A suspended Google Workspace user is billed like an active one. What suspending blocks and keeps, why Google suspends accounts, and when to archive instead.
 updated: 2026-11-16
+cta: Find suspended users still billed in full, free
 published: 2026-11-16
 ---
 

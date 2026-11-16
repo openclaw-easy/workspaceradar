@@ -5,6 +5,7 @@ type: TechArticle
 title: Google Workspace security checklist: 8 admin checks
 description: Check your Google Workspace security in the Admin console: 2-step verification, super admins, admin roles, third-party apps, mail forwarding and passwords.
 updated: 2026-11-16
+cta: Check your domain for these security gaps, free
 published: 2026-11-16
 ---
 

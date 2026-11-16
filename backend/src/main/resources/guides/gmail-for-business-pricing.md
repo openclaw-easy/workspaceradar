@@ -3,7 +3,7 @@ path: /gmail-for-business-pricing
 lang: en-GB
 title: Gmail for business pricing {{AS_OF_YEAR}}: cost per user
 description: What Gmail for business costs per user in euros on the annual and Flexible plans, what each edition gives Gmail, and the free options for an info@ inbox.
-updated: 2026-11-10
+updated: 2026-11-16
 published: 2026-11-10
 alternate-en: /gmail-for-business-pricing
 alternate-de: /de/gmail-business-kosten
@@ -126,6 +126,12 @@ that specific change.
 {{PRICE:starter:annual}} per user per month on Business Starter with an annual plan, or
 {{PRICE:starter:flexible}} on the Flexible plan, excluding VAT. Business Standard costs
 {{PRICE:standard:annual}} and Business Plus {{PRICE:plus:annual}} on the annual plan.
+
+**What is the difference between Google Workspace and Gmail?**
+Gmail is the email service; a free Gmail account gives you an @gmail.com address. Google Workspace is
+the paid subscription that puts Gmail on your own domain, together with Drive, Meet, Calendar and the
+office apps, managed from an Admin console. Business email on your domain is one of the services
+Workspace adds to the free apps.
 
 **Is there an email-only Gmail plan for business?**
 No. Google's pricing page lists no email-only edition; every Business edition includes Gmail with

@@ -33,6 +33,10 @@ class GuidesApiTest : ApiTestBase() {
         "/de/google-workspace-archivierte-nutzer-lizenz, de",
         "/gmail-for-business-pricing, en-GB",
         "/de/gmail-business-kosten, de",
+        "/google-workspace-remove-license, en-GB",
+        "/google-workspace-delete-user, en-GB",
+        "/google-workspace-suspended-user, en-GB",
+        "/google-workspace-security-checklist, en-GB",
     )
     fun `each guide is public HTML with its own canonical URL, language, description and Article data`(path: String, lang: String) {
         val html = page(path)
@@ -48,8 +52,10 @@ class GuidesApiTest : ApiTestBase() {
         val graph = ObjectMapper().readTree(json)["@graph"].toList()
         val article = graph.single { it["@type"].asText() in setOf("Article", "TechArticle") }
         assertThat(article["inLanguage"].asText()).isEqualTo(lang)
-        // The first seven guides went live on 2026-10-13, the Archived User pair on 2026-11-03, the Gmail pair on 2026-11-10.
+        // The first seven guides went live on 2026-10-13, the Archived User pair on 2026-11-03, the Gmail pair on 2026-11-10,
+        // the four admin how-tos on 2026-11-16.
         val published = when {
+            path in ADMIN_HOW_TOS -> "2026-11-16"
             path.contains("archiv") -> "2026-11-03"
             path.contains("gmail") -> "2026-11-10"
             else -> "2026-10-13"
@@ -65,6 +71,54 @@ class GuidesApiTest : ApiTestBase() {
 
         val main = html.substringAfter("<main>")
         assertThat(main).contains("class=\"dates\"", if (lang == "de") "Veröffentlicht am" else "Published")
+    }
+
+    /**
+     * 2026-11-16 (docs/SEO-RESEARCH-2026-11-16.md): Bing showed a dozen "remove license from user" queries at positions 3
+     * to 9 on the license-management guide; Google Trends put "delete user" and "suspend user" above "archive user", and
+     * "google workspace security" at about half of "pricing". Each guide answers its question in the first paragraph,
+     * cites Google's Admin Help for it, takes every price from the table, and is reached from the guides that drew the queries.
+     */
+    @Test
+    fun `the admin how-tos answer their question first, cite Google, price from the table, and are linked from the older guides`() {
+        val remove = page("/google-workspace-remove-license")
+        val delete = page("/google-workspace-delete-user")
+        val suspended = page("/google-workspace-suspended-user")
+        val security = page("/google-workspace-security-checklist")
+        fun lead(html: String) = html.substringAfter("<main>").substringAfter("</h1>").substringAfter("<p>").substringBefore("</p>")
+        val standard = prices.of(Edition.STANDARD)
+
+        assertThat(lead(remove)).contains("Directory &gt; Users", "<strong>Licenses</strong>", "More &gt; Remove Licenses", "automatic licensing", "Billing &gt; License settings")
+        assertThat(remove).contains("can't remove them", "up to 24 hours", "Cloud Identity", "assign-remove-and-reassign-licenses", "how-licensing-works-for-cloud-identity")
+        assertThat(remove).contains(GuideLocale.EN.money(standard.flexibleMinor), GuideLocale.EN.money(standard.annualMinor * 12))
+        assertThat(lead(delete)).contains("20 days", "transfer")
+        assertThat(delete).contains("Delete user", "Data in other apps", "delete-or-remove-a-user-from-your-organization", "Litigation holds", "wipe")
+        assertThat(lead(suspended)).contains("still billed", GuideLocale.EN.money(standard.annualMinor))
+        prices.editions.forEach {
+            assertThat(suspended).contains(GuideLocale.EN.money(it.annualMinor), GuideLocale.EN.money(it.flexibleMinor), GuideLocale.EN.money(it.annualMinor * 12))
+        }
+        assertThat(suspended).contains(GuideLocale.EN.money(standard.annualMinor * 12 * 5), "Reactivate", "suspend-a-user-temporarily", "restore-a-suspended-user")
+        assertThat(lead(security)).contains("2-step verification", "more than one super admin", "automatic forwarding", "Accounts")
+        assertThat(security).contains(
+            "security-checklist-for-small-businesses-1-100-users", "security-best-practices-for-administrator-accounts",
+            "End User Access", "Manage Third-Party App Access", "User log events", "Password strength",
+        )
+
+        listOf(remove, delete, suspended, security).forEach { html ->
+            assertThat(html).contains("class=\"cta\"", "Sources: Google Workspace Admin Help").doesNotContain("{{", "no competitor", "hreflang")
+        }
+        // Each links the guides it hands the reader to, and the older guides send their readers here.
+        assertThat(remove).contains("href=\"/google-workspace-delete-user\"", "href=\"/google-workspace-suspended-user\"", "href=\"/google-workspace-archived-user-license\"")
+        assertThat(delete).contains("href=\"/google-workspace-suspended-user\"", "href=\"/google-workspace-remove-license\"", "href=\"/google-workspace-security-checklist\"")
+        assertThat(suspended).contains("href=\"/google-workspace-delete-user\"", "href=\"/google-workspace-archived-user-license\"")
+        assertThat(security).contains("href=\"/unused-google-workspace-licenses\"", "href=\"/google-workspace-delete-user\"")
+        assertThat(page("/google-workspace-license-management"))
+            .contains("href=\"/google-workspace-remove-license\"", "href=\"/google-workspace-delete-user\"", "href=\"/google-workspace-suspended-user\"")
+        assertThat(page("/unused-google-workspace-licenses"))
+            .contains("href=\"/google-workspace-remove-license\"", "href=\"/google-workspace-delete-user\"", "href=\"/google-workspace-suspended-user\"")
+        assertThat(page("/google-workspace-pricing")).contains("href=\"/google-workspace-suspended-user\"")
+        // Every public page's footer reaches them.
+        assertThat(mockMvc.get("/privacy").andReturn().response.contentAsString).contains(*ADMIN_HOW_TOS.map { "href=\"$it\"" }.toTypedArray())
     }
 
     /** A guide is an article to a social card, with the dates its structured data states. */
@@ -308,5 +362,12 @@ class GuidesApiTest : ApiTestBase() {
             assertThat(sitemap).contains("<loc>https://workspaceradar.com$path</loc>")
             assertThat(llms).contains("(https://workspaceradar.com$path)")
         }
+    }
+
+    private companion object {
+        /** The English-only admin how-tos added on 2026-11-16. */
+        val ADMIN_HOW_TOS = setOf(
+            GuideController.REMOVE_LICENSE, GuideController.DELETE_USER, GuideController.SUSPENDED_USER, GuideController.SECURITY_CHECKLIST,
+        )
     }
 }

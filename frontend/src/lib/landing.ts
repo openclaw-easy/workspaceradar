@@ -129,6 +129,10 @@ export const GUIDE_LINKS = [
   { href: "/de/google-workspace-archivierte-nutzer-lizenz", label: "Lizenz für archivierte Nutzer (Deutsch)" },
   { href: "/gmail-for-business-pricing", label: "Gmail for business pricing" },
   { href: "/de/gmail-business-kosten", label: "Gmail Business Kosten (Deutsch)" },
+  { href: "/google-workspace-remove-license", label: "Remove a license from a user" },
+  { href: "/google-workspace-delete-user", label: "Delete a user: data and license" },
+  { href: "/google-workspace-suspended-user", label: "Suspended users: billing" },
+  { href: "/google-workspace-security-checklist", label: "Google Workspace security checklist" },
   { href: "/microsoft-365-license-optimization", label: "Microsoft 365 license optimization" },
 ] as const;
 

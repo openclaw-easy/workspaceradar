@@ -4,7 +4,7 @@ lang: en-GB
 type: TechArticle
 title: How to find unused Google Workspace licenses
 description: Find the Google Workspace licenses you pay for and nobody uses: why last sign-in isn't enough, how to check activity in the Admin console, and what to do next.
-updated: 2026-11-03
+updated: 2026-11-16
 published: 2026-10-13
 alternate-en: /unused-google-workspace-licenses
 alternate-de: /de/ungenutzte-google-workspace-lizenzen
@@ -75,7 +75,8 @@ part, and it goes stale the day you finish.
 
 - **Idle users.** Accounts with no real activity for months: people who left without being
   offboarded, interns, test accounts, "just in case" accounts.
-- **Suspended users.** Suspended to block sign-in, still billed in full.
+- **Suspended users.** Suspended to block sign-in, still billed in full
+  ([what a suspended user costs](/google-workspace-suspended-user)).
 - **Shared mailboxes on a paid seat.** info@, office@, jobs@: accounts that receive mail but never
   create a file. A Google Group or an alias does the same for free.
 - **Licenses on no one.** On an annual plan, licenses you pay for but haven't assigned to anyone.
@@ -89,8 +90,9 @@ part, and it goes stale the day you finish.
   have to buy Archived User licenses first; the Admin console asks when you archive.
   [What an Archived User license costs](/google-workspace-archived-user-license) has the details.
 - **Delete** an account you don't need, after transferring its Drive files and, if required, its
-  email to someone else.
-- **Reassign** the license to a new hire instead of buying another.
+  email to someone else. [Deleting a user](/google-workspace-delete-user) lists what to transfer first.
+- **Reassign** the license to a new hire instead of buying another: remove it from the idle account
+  ([how to remove a license](/google-workspace-remove-license)), then assign it.
 - **Replace** a shared mailbox with a Google Group or an alias on another account, then delete it.
 
 Google warns that removing a license from a user can lose their data: when in doubt, archive.

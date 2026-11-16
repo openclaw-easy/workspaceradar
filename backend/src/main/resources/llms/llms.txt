@@ -52,6 +52,10 @@ Facts:
 - [Lizenz für archivierte Nutzer (Deutsch)](https://workspaceradar.com/de/google-workspace-archivierte-nutzer-lizenz): the Archived User guide in German
 - [Gmail for business pricing](https://workspaceradar.com/gmail-for-business-pricing): what Gmail on your own domain costs per user (a Google Workspace license, annual and Flexible), what each Business edition gives Gmail, why free Gmail can't use a company domain, and the free options for an info@ inbox (a Google Group or an alias)
 - [Gmail Business Kosten (Deutsch)](https://workspaceradar.com/de/gmail-business-kosten): the Gmail for business guide in German
+- [How to remove a Google Workspace license from a user](https://workspaceradar.com/google-workspace-remove-license): the Admin console steps for one user and many, why the Remove option is missing while automatic licensing is on, what happens to the account and its data, and when the bill goes down on Flexible and annual plans
+- [Delete a user in Google Workspace](https://workspaceradar.com/google-workspace-delete-user): what deleting removes and what stays, what to transfer first, the 20-day restore window, what happens to the license and the bill, and an offboarding routine
+- [Suspended users in Google Workspace](https://workspaceradar.com/google-workspace-suspended-user): a suspended user is billed like an active one; what suspension blocks and keeps, what it costs per edition, why Google suspends accounts itself, and when to archive or delete instead
+- [Google Workspace security checklist](https://workspaceradar.com/google-workspace-security-checklist): eight admin checks in the Admin console (2-step verification, more than one super admin, admin roles, third-party apps, mail forwarded outside the domain, passwords, recovery options), each with where to look and how to fix it
 - [Microsoft 365 license optimization](https://workspaceradar.com/microsoft-365-license-optimization): finding inactive users and unused licenses in Microsoft 365 by hand (WorkspaceRadar itself covers Google Workspace only)
 
 ## Product

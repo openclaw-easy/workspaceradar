@@ -73,6 +73,18 @@ class GuideController {
     @GetMapping(GMAIL_DE, produces = [MediaType.TEXT_HTML_VALUE])
     fun gmailDe() = serve(GMAIL_DE, emptyMap())
 
+    @GetMapping(REMOVE_LICENSE, produces = [MediaType.TEXT_HTML_VALUE])
+    fun removeLicense() = serve(REMOVE_LICENSE, emptyMap())
+
+    @GetMapping(DELETE_USER, produces = [MediaType.TEXT_HTML_VALUE])
+    fun deleteUser() = serve(DELETE_USER, emptyMap())
+
+    @GetMapping(SUSPENDED_USER, produces = [MediaType.TEXT_HTML_VALUE])
+    fun suspendedUser() = serve(SUSPENDED_USER, emptyMap())
+
+    @GetMapping(SECURITY_CHECKLIST, produces = [MediaType.TEXT_HTML_VALUE])
+    fun securityChecklist() = serve(SECURITY_CHECKLIST, emptyMap())
+
     /** `/de` has no page of its own; a visitor who trims a German URL to its prefix lands on the German pricing guide. */
     @GetMapping("/de", "/de/")
     fun germanIndex(): ResponseEntity<Void> =
@@ -117,7 +129,21 @@ class GuideController {
          */
         const val GMAIL = "/gmail-for-business-pricing"
         const val GMAIL_DE = "/de/gmail-business-kosten"
-        val PATHS = setOf(PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365, ARCHIVED_USER, ARCHIVED_USER_DE, GMAIL, GMAIL_DE)
+
+        /**
+         * Added 2026-11-16 (docs/SEO-RESEARCH-2026-11-16.md), English only: German Trends showed no demand for them.
+         * Bing: a dozen "remove license from user" queries at positions 3 to 9 on the license-management guide, which
+         * only touches them. Google Trends, past year: "google workspace delete user" about 7 times "archive user", and
+         * "suspend user" about twice; "google workspace security" about half of "google workspace pricing".
+         */
+        const val REMOVE_LICENSE = "/google-workspace-remove-license"
+        const val DELETE_USER = "/google-workspace-delete-user"
+        const val SUSPENDED_USER = "/google-workspace-suspended-user"
+        const val SECURITY_CHECKLIST = "/google-workspace-security-checklist"
+        val PATHS = setOf(
+            PRICING, PRICING_DE, UNUSED, LICENSE_MANAGEMENT, LICENSE_MANAGEMENT_DE, UNUSED_DE, MICROSOFT_365, ARCHIVED_USER, ARCHIVED_USER_DE,
+            GMAIL, GMAIL_DE, REMOVE_LICENSE, DELETE_USER, SUSPENDED_USER, SECURITY_CHECKLIST,
+        )
         val FILES = listOf(
             "google-workspace-pricing.md",
             "google-workspace-preise.md",
@@ -130,6 +156,10 @@ class GuideController {
             "google-workspace-archivierte-nutzer-lizenz.md",
             "gmail-for-business-pricing.md",
             "gmail-business-kosten.md",
+            "google-workspace-remove-license.md",
+            "google-workspace-delete-user.md",
+            "google-workspace-suspended-user.md",
+            "google-workspace-security-checklist.md",
         )
     }
 }

@@ -3,7 +3,7 @@ path: /google-workspace-pricing
 lang: en-GB
 title: Google Workspace pricing {{AS_OF_YEAR}}: cost per user in euros
 description: Google Workspace prices {{AS_OF_YEAR}} per user in euros, annual and Flexible plans, what a team of 5, 10 or 25 pays, what each edition includes, plus a calculator.
-updated: 2026-11-10
+updated: 2026-11-16
 published: 2026-10-13
 alternate-en: /google-workspace-pricing
 alternate-de: /de/google-workspace-preise
@@ -143,7 +143,8 @@ Business edition is paid per user after that.
 
 **Does Google charge for suspended users?**
 Yes, the same as for active users. To stop paying for a former employee's full license and keep
-their data, archive the account instead.
+their data, archive the account instead
+([what a suspended user costs](/google-workspace-suspended-user)).
 
 **Can I reduce licenses on an annual plan?**
 Not during the term. Google's Annual/Fixed-Term Plan lets you add licenses at any time, but the

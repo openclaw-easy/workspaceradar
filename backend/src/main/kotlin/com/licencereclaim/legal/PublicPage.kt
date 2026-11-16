@@ -125,6 +125,10 @@ ${footer(de, note)}
         "/de/google-workspace-archivierte-nutzer-lizenz" to "Lizenz für archivierte Nutzer (Deutsch)",
         "/gmail-for-business-pricing" to "Gmail for business pricing",
         "/de/gmail-business-kosten" to "Gmail Business Kosten (Deutsch)",
+        "/google-workspace-remove-license" to "Remove a license from a user",
+        "/google-workspace-delete-user" to "Delete a user: data and license",
+        "/google-workspace-suspended-user" to "Suspended users: billing",
+        "/google-workspace-security-checklist" to "Google Workspace security checklist",
         "/microsoft-365-license-optimization" to "Microsoft 365 license optimization",
     )
 

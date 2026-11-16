@@ -4,7 +4,7 @@ lang: en-GB
 type: TechArticle
 title: Google Workspace license management: assign, remove, reduce
 description: How Google Workspace licenses work, where to assign and remove them in the Admin console, what automatic licensing does, and how to reduce them on each plan.
-updated: 2026-11-03
+updated: 2026-11-16
 published: 2026-10-13
 alternate-en: /google-workspace-license-management
 alternate-de: /de/google-workspace-lizenzmanagement
@@ -51,7 +51,8 @@ an annual plan, a license that does nothing is a recurring cost, not a one-off.
 | Change what you buy at renewal | **Billing > Subscriptions**, your subscription, then **Renewal options** |
 
 Managing licenses needs the License management privilege, and changing a subscription's renewal
-needs Billing management.
+needs Billing management. [How to remove a license from a user](/google-workspace-remove-license)
+has the steps for one user and for many, and what to do when the Remove option isn't there.
 
 ## Automatic licensing: convenient, and easy to forget
 
@@ -137,9 +138,10 @@ You can remove users, but you keep paying for the committed number until renewal
 subscription to renew with fewer licenses and reduce the accounts before the renewal date.
 
 **What is the difference between suspending, archiving and deleting a user?**
-Suspending blocks sign-in and still costs a full license. Archiving keeps the data on a cheaper
+Suspending blocks sign-in and still costs a full license
+([suspended users](/google-workspace-suspended-user)). Archiving keeps the data on a cheaper
 Archived User license. Deleting removes the account, and its license with it, after you have
-transferred whatever you need to keep.
+transferred whatever you need to keep ([deleting a user](/google-workspace-delete-user)).
 
 Sources: Google Workspace Admin Help,
 [How licensing works](https://knowledge.workspace.google.com/admin/billing/how-licensing-works),

@@ -295,6 +295,18 @@ class GuidesApiTest : ApiTestBase() {
         assertThat(en.split(">Find suspended users still billed in full, free</a>")).hasSize(3)
     }
 
+    /** The German twin ranks for the same question (position 5, 2026-11-17) and gets the same fix. */
+    @Test
+    fun `the German Archived User guide answers the cost question first and offers the scan for suspended users`() {
+        val de = page("/de/google-workspace-archivierte-nutzer-lizenz")
+
+        assertThat(de).contains(
+            "<title>Archivierte Nutzer in Google Workspace: Lizenzkosten (20",
+            "Ja, ein archivierter Nutzer kostet weiter Geld:",
+        )
+        assertThat(de.split(">Gesperrte Nutzer mit voller Lizenz kostenlos finden</a>")).hasSize(3)
+    }
+
     /** The suspended-user and security guides offer the scan for what their reader came for, both free (the security view has no plan gate). */
     @Test
     fun `the suspended-user and security guides name what the scan finds on their button`() {

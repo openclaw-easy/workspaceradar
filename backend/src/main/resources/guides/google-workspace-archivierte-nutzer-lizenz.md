@@ -2,9 +2,10 @@
 path: /de/google-workspace-archivierte-nutzer-lizenz
 lang: de
 type: TechArticle
-title: Archivierte Nutzer in Google Workspace: Lizenz und Kosten
-description: Was die Lizenz für archivierte Nutzer in Google Workspace kostet, was ein archiviertes Konto behält, wie Sie archivieren und wann Löschen günstiger ist.
-updated: 2026-11-03
+title: Archivierte Nutzer in Google Workspace: Lizenzkosten ({{AS_OF_YEAR}})
+description: Archivierte Nutzer kosten weiter Geld: jeden Monat eine eigene Lizenz. Gesperrte kosten eine volle Lizenz. Wo Sie Ihren Preis sehen, und wann Löschen lohnt.
+cta: Gesperrte Nutzer mit voller Lizenz kostenlos finden
+updated: 2026-11-17
 published: 2026-11-03
 alternate-en: /google-workspace-archived-user-license
 alternate-de: /de/google-workspace-archivierte-nutzer-lizenz
@@ -13,6 +14,8 @@ alternate-x-default: /google-workspace-archived-user-license
 
 # Lizenz für archivierte Nutzer in Google Workspace: was sie kostet und wie sie funktioniert
 
+**Ja, ein archivierter Nutzer kostet weiter Geld:** Google berechnet dafür jeden Monat eine Lizenz für
+archivierte Nutzer, bis Sie das Konto löschen, und ein gesperrter Nutzer kostet mehr, eine volle Lizenz.
 Eine **Lizenz für archivierte Nutzer** bewahrt Gmail, Drive und die übrigen Workspace-Daten
 ehemaliger Mitarbeitender auf, ohne volle Lizenz: Das Konto kann sich nicht mehr anmelden,
 verschwindet aus dem Adressbuch, und seine volle Lizenz kann nach 24 Stunden jemand anderes
@@ -95,6 +98,8 @@ von Hand zu.
 Sperren ist die teure Variante: Google berechnet gesperrte Nutzer wie aktive, ein „nur gesperrter“
 Ex-Mitarbeiter kostet auf Business Standard also weiter {{PRICE:standard:annual}} im Monat. Sperren
 ist der richtige Zustand für ein paar Tage, bis Sie entschieden haben, nicht für ein Jahr.
+
+{{CTA}}
 
 ## Wann sich Archivieren lohnt und wann Löschen günstiger ist
 

@@ -13,6 +13,16 @@ to try it and comment is fine. Not featured is normal: the page still goes live 
 Assets: `~/Desktop/WorkspaceRadar-ProductHunt/` (logo 240×240; gallery: home, people, security, activity at
 1270×760, made from the 2026-11-12 screenshots, fake e2e.example domain).
 
+## Status
+
+**Scheduled 2026-11-17 for Tuesday 24 November 2026, 00:01 PST (09:01 CET)**, on the owner's word. Edit page:
+https://www.producthunt.com/posts/workspaceradar/edit (My launches → Scheduled → Pre-Launch dashboard). Filled exactly as
+below: logo, 4 gallery images (Home first), links (site + Marketplace), pricing Free Options, tags SaaS · Productivity ·
+Security, role "I made this", maker comment. The date can still be changed there.
+
+Gotcha: the media dialog's file inputs only exist once "Add logo" opens the Media panel; upload into them by reference
+(never click "Browse for files", it opens the system picker).
+
 ## Copy
 
 **Name:** WorkspaceRadar
@@ -30,7 +40,7 @@ licenses and admins without 2-step verification. It changes nothing without your
 
 **Pricing:** Free options (free scan every 30 days; Paid €5/month per domain up to 25 users, €15 from 26).
 
-**Launch tags (3):** SaaS · Productivity · Developer Tools (or the closest offered: IT / Admin tools, Analytics)
+**Launch tags (3):** SaaS · Productivity · Security (no "Admin" tag exists)
 
 **Maker comment (≤5,000):**
 

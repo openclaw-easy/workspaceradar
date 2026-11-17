@@ -221,7 +221,9 @@ and it ships fastest. It is a good candidate to run **in parallel** with the DAT
    Rule 9 satisfiable. See spec §2.1 and §9.
 4. **Zero-friction onboarding is a rule, not a preference** — §4.
 5. **Self-serve only.** No demo booking, no sales call.
-6. **SEO/GEO + Marketplace distribution only.** No social-network distribution.
+6. **SEO/GEO + Marketplace distribution only.** No social-network distribution. *Relaxed by the owner on
+   2026-11-17 for one **Product Hunt** launch (the owner's maker account, replies under their own name).
+   Still no posts on LinkedIn or other social networks without asking.*
 7. **No upfront legal spend before the first customer.**
 8. **We change nothing without the admin's explicit approval of that specific change, and every
    change is traceable to the approval and to Google's response.** Removing a licence is never the

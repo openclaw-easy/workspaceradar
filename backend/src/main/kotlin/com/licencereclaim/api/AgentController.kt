@@ -133,6 +133,7 @@ class AgentController(
     private val entitlement: Entitlement,
     private val profile: DomainProfile,
     private val contexts: com.licencereclaim.agent.ProposalContexts,
+    private val licences: com.licencereclaim.scan.DomainLicenceService,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
@@ -258,8 +259,10 @@ class AgentController(
 
     /**
      * Ruling 189: add-ons on idle accounts, visible outside People. Read from the open findings, not from the briefing's facts, so
-     * the weekly email is unchanged. The figure is the sum only when every finding is priced in the tenant's currency; otherwise
-     * there is none, and Home says how to get one (a partial sum would understate). Admin-declared prices are never estimates.
+     * the weekly email is unchanged. The figure is the sum only when every finding's SKU is priced in the tenant's currency;
+     * otherwise there is none, and Home says how to get one (a partial sum would understate). Ruling 196: each SKU is priced as it
+     * is now (the declared rate, else a list price), the rule a price change reprices the scan's add-on lines by, not the figure
+     * the finding stored at its scan, so a price set in Settings reaches Home at once. Only a list price is an estimate.
      */
     private fun addOnWatchLine(tenant: Tenant): List<WatchLineDto> {
         // The same exclusions as Home's idle list (DomainProfile): open, not set aside, not on an ignored seat or kind.
@@ -269,9 +272,12 @@ class AgentController(
             it.kind == FindingKind.ADDON_ON_IDLE_SEAT && it.kind !in ignoredKinds && it.adminState == AdminState.OPEN && it.subjectId != null && it.subjectId !in ignored
         }
         if (open.isEmpty()) return emptyList()
-        val allPriced = open.all { it.monthlyMinor != null && it.currency == tenant.currency }
-        val sum = if (allPriced) open.sumOf { it.monthlyMinor!! } else null
-        return listOf(WatchLineDto(FindingKind.ADDON_ON_IDLE_SEAT, open.size, sum, sum?.let { tenant.currency }, false, null))
+        val price = licences.skuPrices(tenant)
+        val priced = open.map { f -> f.skuId?.let(price) ?: (null to PriceProvenance.UNPRICED) }
+        val allPriced = priced.all { it.first != null }
+        val sum = if (allPriced) priced.sumOf { it.first!! } else null
+        val estimated = allPriced && priced.any { it.second == PriceProvenance.LIST_PRICE_ESTIMATE }
+        return listOf(WatchLineDto(FindingKind.ADDON_ON_IDLE_SEAT, open.size, sum, sum?.let { tenant.currency }, estimated, null))
     }
 
     // ---- proposals ----

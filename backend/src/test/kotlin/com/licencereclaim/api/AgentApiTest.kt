@@ -47,6 +47,7 @@ class AgentApiTest : AgentTestBase() {
     @Autowired lateinit var proposalRepo: ProposalRepository
     @Autowired lateinit var prefRepo: com.licencereclaim.persistence.AgentPreferenceRepository
     @Autowired lateinit var findingRepo: com.licencereclaim.persistence.FindingRepository
+    @Autowired lateinit var priceRepo: com.licencereclaim.persistence.SkuPriceRepository
     @Autowired lateinit var seatRepo: com.licencereclaim.persistence.SeatRepository
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var routineRepo: AgentRoutineRepository
@@ -225,13 +226,17 @@ class AgentApiTest : AgentTestBase() {
     }
 
     @Test
-    fun `the add-on watch line has a figure only when every finding is priced in the tenant's currency`() {
+    fun `the add-on watch line has a figure only when every finding's SKU is priced in the tenant's currency`() {
+        // Ruling 196: priced from the declared rates as they are now, not the figure the scan stored.
         fun line(tag: String, figures: (com.licencereclaim.money.Currency, com.licencereclaim.money.Currency) -> List<Pair<Long?, com.licencereclaim.money.Currency?>>): JsonNode {
             val (tenantId, jobId) = scanned("addon-watch-$tag")
             val currency = tenants.find(tenantId)!!.currency
             val other = com.licencereclaim.money.Currency.entries.first { it != currency }
             val seats = seatRepo.emails(tenantId).keys.toList()
-            val candidates = figures(currency, other).mapIndexed { n, (minor, cur) -> addOnFinding(seats[n], "s$n", minor, cur) }
+            figures(currency, other).forEachIndexed { n, (minor, cur) ->
+                if (minor != null) priceRepo.upsertOverride(tenantId, "s$n", com.licencereclaim.money.Money(minor, cur!!), "admin@x.test")
+            }
+            val candidates = figures(currency, other).mapIndexed { n, _ -> addOnFinding(seats[n], "s$n", null, null) }
             return watchAddOns(tenantId, jobId, *candidates.toTypedArray())
         }
         val mixed = line("mixed") { c, _ -> listOf(900L to c, null to null) }
@@ -244,6 +249,25 @@ class AgentApiTest : AgentTestBase() {
 
         val foreign = line("foreign") { c, o -> listOf(900L to c, 600L to o) }
         assertThat(foreign["monthlyMinor"].isNull).describedAs("a figure in another currency is never summed").isTrue()
+    }
+
+    @Test
+    fun `a price declared after the scan reaches the add-on watch line at once, not at the next scan (ruling 196)`() {
+        val (tenantId, jobId) = scanned("addon-watch-repriced")
+        val currency = tenants.find(tenantId)!!.currency
+        val seat = seatRepo.emails(tenantId).keys.first()
+        assertThat(watchAddOns(tenantId, jobId, addOnFinding(seat, "1010380002", null, null))["monthlyMinor"].isNull).isTrue()
+
+        priceRepo.upsertOverride(tenantId, "1010380002", com.licencereclaim.money.Money(900, currency), "admin@x.test")
+
+        val line = getJson(tenantId, "$base/home")["watch"].single { it["kind"].asText() == "ADDON_ON_IDLE_SEAT" }
+        assertThat(line["monthlyMinor"].asLong()).isEqualTo(900)
+        assertThat(line["currency"].asText()).isEqualTo(currency.name)
+        assertThat(line["estimated"].asBoolean()).describedAs("an admin's own rate").isFalse()
+
+        priceRepo.deleteOverride(tenantId, "1010380002")
+        assertThat(getJson(tenantId, "$base/home")["watch"].single { it["kind"].asText() == "ADDON_ON_IDLE_SEAT" }["monthlyMinor"].isNull)
+            .describedAs("withdrawn: no figure, though the finding was once priced").isTrue()
     }
 
     @Test

@@ -32,7 +32,7 @@ class HistoryService(
 
     fun history(tenantId: UUID): TenantHistory {
         val finished = jobs.finishedOldestFirst(tenantId)
-        val snapshots = finished.map { snapshot(tenantId, it) }
+        val snapshots = finished.mapIndexed { i, job -> snapshot(tenantId, job, mailApp = i >= finished.size - 2) }
         return TenantHistory(
             finished = finished,
             latestChange = snapshots.takeLast(2).takeIf { it.size == 2 }?.let { (a, b) -> engine.compare(a, b) },
@@ -40,7 +40,7 @@ class HistoryService(
         )
     }
 
-    private fun snapshot(tenantId: UUID, job: ScanJob): ScanSnapshot {
+    private fun snapshot(tenantId: UUID, job: ScanJob, mailApp: Boolean): ScanSnapshot {
         val verdicts = results.verdicts(tenantId, job.id)
         return ScanSnapshot(
             jobId = job.id,
@@ -56,6 +56,10 @@ class HistoryService(
             // the hygiene report could not be read.
             archivedSeats = hygiene.scan(tenantId, job.id)?.takeIf { it.fetched }
                 ?.let { hygiene.seats(tenantId, job.id).filter { it.archived }.mapTo(HashSet()) { it.seatId } },
+            mailAppSignalsRead = job.optionalSignalsDropped == false,
+            signalSetChanged = job.signalSetChanged,
+            // Only the last two scans are ever compared for a transition, so only they need the set.
+            mailAppOnlyActiveSeats = if (mailApp) results.mailAppOnlyActiveSeats(tenantId, job.id) else emptySet(),
         )
     }
 }

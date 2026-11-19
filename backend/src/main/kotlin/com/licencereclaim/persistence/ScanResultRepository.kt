@@ -4,6 +4,7 @@ import com.licencereclaim.dormancy.ActivitySignal
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.dormancy.DormancyVerdict
+import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
@@ -237,6 +238,28 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                where j.id = ? and j.tenant_id = ?""",
         ).params(optionalSignalsDropped, optionalSignalsDropped, jobId, tenantId).update()
         if (updated != 1) throw TenantMismatchException(jobId, tenantId)
+    }
+
+    /**
+     * Seats [jobId] judged ACTIVE only through a mail-app signal (spec 2026-11-19 §1): at least one inside the window, and
+     * no other use signal inside it. The window is the engine's: from the snapshot date minus the verdict's threshold, at
+     * UTC midnight. A seat ACTIVE because it is newer than the window is not one: the keys did not decide it.
+     */
+    fun mailAppOnlyActiveSeats(tenantId: UUID, jobId: UUID): Set<UUID> {
+        val mailApp = ActivitySignalMapper.MAIL_APP_SIGNAL_KEYS.toTypedArray()
+        val passive = ActivitySignalMapper.PASSIVE_SIGNAL_KEYS.toTypedArray()
+        val windowStart = "((j.usage_snapshot_date - dv.threshold_days)::timestamp at time zone 'UTC')"
+        return jdbc.sql(
+            """select dv.seat_id from dormancy_verdict dv
+               join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
+               where dv.tenant_id = ? and dv.scan_job_id = ? and dv.state = 'ACTIVE' and j.usage_snapshot_date is not null
+                 and dv.determining_signal is distinct from 'accounts:creation_time'
+                 and exists (select 1 from seat_activity a where a.tenant_id = dv.tenant_id and a.scan_job_id = dv.scan_job_id
+                             and a.seat_id = dv.seat_id and a.signal_key = any(?::text[]) and a.last_active_at >= $windowStart)
+                 and not exists (select 1 from seat_activity a where a.tenant_id = dv.tenant_id and a.scan_job_id = dv.scan_job_id
+                                 and a.seat_id = dv.seat_id and a.signal_key <> all(?::text[]) and a.signal_key <> all(?::text[])
+                                 and a.last_active_at >= $windowStart)""",
+        ).params(tenantId, jobId, mailApp, mailApp, passive).query(UUID::class.java).list().toSet()
     }
 
     /**

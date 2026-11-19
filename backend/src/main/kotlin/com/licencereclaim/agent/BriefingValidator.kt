@@ -64,7 +64,7 @@ object BriefingValidator {
         add(f.changes.becameDormant); add(f.changes.released); add(f.watch.atRiskBeforeRenewal)
         counts += listOf(
             f.idleIgnored, f.thresholdDays, f.proposals.size, f.openProposalCount, f.changes.returnedToActivity, f.changes.newUsers,
-            f.changes.usersGone, f.changes.newAdminRoles, f.changes.newOutsideForwarding,
+            f.changes.usersGone, f.changes.newAdminRoles, f.changes.newOutsideForwarding, f.changes.nowCountedActive,
             f.watch.neverUsedInGrace, f.watch.withoutTwoSv, f.watch.adminRoles,
             f.unknownSeats, f.degradedSeats, f.idleSuspended, f.idle.count - f.idleSuspended,
         ).map { it.toLong() }

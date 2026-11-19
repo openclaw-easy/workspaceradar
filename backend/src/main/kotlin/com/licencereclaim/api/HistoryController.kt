@@ -85,6 +85,7 @@ class HistoryController(
                         becameDormant = c.becameDormant.map(::ref),
                         returnedToActivity = c.returnedToActivity.map(::ref),
                         released = c.released.map(::dto),
+                        nowCountedActive = c.nowCountedActive.map(::ref),
                     )
                 },
                 released = ReleasedSummaryDto(

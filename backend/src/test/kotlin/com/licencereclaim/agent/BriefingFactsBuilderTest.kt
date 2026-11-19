@@ -514,4 +514,13 @@ class BriefingFactsBuilderTest {
         val i = inputs(findings = listOf(eur), summary = summary(null).copy(currency = Currency.USD))
         assertThat(BriefingFactsBuilder.build(i).watch.atRiskBeforeRenewal).isEqualTo(BriefingAmount(1, null, 1, false))
     }
+
+    @Test
+    fun `a seat now counted as active is its own change, not a return`() {
+        val counted = change().copy(becameDormant = emptyList(), returnedToActivity = listOf(seatB), nowCountedActive = listOf(seatA))
+        val facts = BriefingFactsBuilder.build(inputs(change = counted))
+        assertThat(facts.changes.nowCountedActive).isEqualTo(1)
+        assertThat(facts.changes.returnedToActivity).isEqualTo(1)
+        assertThat(facts.changes.empty).isFalse()
+    }
 }

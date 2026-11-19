@@ -66,6 +66,7 @@ object BriefingTemplate {
             val bits = listOfNotNull(
                 c.becameDormant.count.takeIf { it > 0 }?.let { "${seats(it)} became inactive" },
                 c.returnedToActivity.takeIf { it > 0 }?.let { "${seats(it)} returned to activity" },
+                c.nowCountedActive.takeIf { it > 0 }?.let { "${seats(it)} now counted as active: ${if (it == 1) "reads" else "read"} mail in a mail app" },
                 c.released.count.takeIf { it > 0 }?.let { "${licences(it)} released" },
                 c.newUsers.takeIf { it > 0 }?.let { "$it new ${if (it == 1) "user" else "users"}" },
                 c.usersGone.takeIf { it > 0 }?.let { "$it ${if (it == 1) "user" else "users"} gone" },

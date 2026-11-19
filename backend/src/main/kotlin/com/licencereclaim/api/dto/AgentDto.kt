@@ -128,7 +128,7 @@ data class ProposalDto(
 data class ChangeLineDto(val kind: String, val count: Int, val monthlyMinor: Long?, val currency: Currency?, val estimated: Boolean) {
     companion object {
         val KINDS = listOf(
-            "BECAME_DORMANT", "RETURNED_TO_ACTIVITY", "RELEASED", "NEW_USERS", "USERS_GONE", "NEW_ADMIN_ROLES", "NEW_OUTSIDE_FORWARDING",
+            "BECAME_DORMANT", "RETURNED_TO_ACTIVITY", "NOW_COUNTED_ACTIVE", "RELEASED", "NEW_USERS", "USERS_GONE", "NEW_ADMIN_ROLES", "NEW_OUTSIDE_FORWARDING",
         )
     }
 }

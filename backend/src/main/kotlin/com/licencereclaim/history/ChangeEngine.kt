@@ -18,6 +18,12 @@ data class ScanSnapshot(
     val archivedSeats: Set<UUID>? = emptySet(),
     /** Seats whose verdict at this scan was DEGRADED: judged on missing or partly landed reports. */
     val degradedSeats: Set<UUID> = emptySet(),
+    /** Spec 2026-11-19 §1: this scan read the mail-app signals. False for one that dropped them or came before them. */
+    val mailAppSignalsRead: Boolean = false,
+    /** V40 `signal_set_changed`: this scan read a different signal set from the finished scan before it. */
+    val signalSetChanged: Boolean = false,
+    /** Seats ACTIVE on this scan only through a mail-app signal ([com.licencereclaim.persistence.ScanResultRepository.mailAppOnlyActiveSeats]). */
+    val mailAppOnlyActiveSeats: Set<UUID> = emptySet(),
 )
 
 data class LineCost(val monthlyMinor: Long?, val provenance: PriceProvenance)
@@ -47,6 +53,8 @@ data class ChangeSet(
     val becameDormant: List<UUID>,
     val returnedToActivity: List<UUID>,
     val released: List<ReleasedLicence>,
+    /** Spec 2026-11-19 §1: DORMANT to ACTIVE only because this scan started reading mail-app use. Not in [returnedToActivity]. */
+    val nowCountedActive: List<UUID> = emptyList(),
 )
 
 /**
@@ -106,13 +114,23 @@ class ChangeEngine {
             }
             .sortedWith(compareBy({ it.seatId }, { it.skuId }))
 
+        // Spec 2026-11-19 §1 (rulings 165, 166): when the measure changed, a verdict that moved only because of it is not a
+        // person coming back or leaving. Gained: said apart, once. Lost: a seat active only through a mail app is not "became inactive".
+        val gained = to.signalSetChanged && to.mailAppSignalsRead && !from.mailAppSignalsRead
+        val lost = to.signalSetChanged && from.mailAppSignalsRead && !to.mailAppSignalsRead
+        val returned = transitions(DormancyState.DORMANT, DormancyState.ACTIVE)
+        val counted = if (gained) returned.filter { it in to.mailAppOnlyActiveSeats } else emptyList()
+        val dormant = transitions(DormancyState.ACTIVE, DormancyState.DORMANT)
+            .let { d -> if (lost) d.filterNot { it in from.mailAppOnlyActiveSeats } else d }
+
         return ChangeSet(
             from = from,
             to = to,
             thresholdChanged = thresholdChanged,
-            becameDormant = transitions(DormancyState.ACTIVE, DormancyState.DORMANT),
-            returnedToActivity = transitions(DormancyState.DORMANT, DormancyState.ACTIVE),
+            becameDormant = dormant,
+            returnedToActivity = returned - counted.toSet(),
             released = released,
+            nowCountedActive = counted,
         )
     }
 

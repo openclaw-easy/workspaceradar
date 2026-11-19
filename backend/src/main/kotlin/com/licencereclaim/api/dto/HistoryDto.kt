@@ -42,6 +42,8 @@ data class ChangeSetDto(
     val becameDormant: List<SeatRefDto>,
     val returnedToActivity: List<SeatRefDto>,
     val released: List<ReleasedLicenceDto>,
+    /** Spec 2026-11-19 §1: seats counted as active since mail-app use is read. Not in [returnedToActivity]. */
+    val nowCountedActive: List<SeatRefDto> = emptyList(),
 )
 
 data class ReleasedSummaryDto(

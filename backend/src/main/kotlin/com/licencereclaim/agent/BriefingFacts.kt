@@ -39,8 +39,11 @@ data class BriefingChanges(
     val usersGone: Int,
     val newAdminRoles: Int,
     val newOutsideForwarding: Int,
+    /** Spec 2026-11-19 §1: seats now counted as active because mail-app use is read; not people coming back. */
+    val nowCountedActive: Int = 0,
 ) {
-    val empty: Boolean get() = becameDormant.empty && returnedToActivity == 0 && released.empty && newUsers == 0 && usersGone == 0 && newAdminRoles == 0 && newOutsideForwarding == 0
+    val empty: Boolean get() = becameDormant.empty && returnedToActivity == 0 && released.empty && newUsers == 0 && usersGone == 0 &&
+        newAdminRoles == 0 && newOutsideForwarding == 0 && nowCountedActive == 0
 }
 
 data class BriefingWatch(
@@ -245,6 +248,7 @@ object BriefingFactsBuilder {
                 // a finding row created now may only mean the first scan, or a first one that could read it.
                 newAdminRoles = created.count { it.kind == FindingKind.ADMIN_ROLE && it.newSinceLastScan },
                 newOutsideForwarding = created.count { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE && it.newSinceLastScan },
+                nowCountedActive = transitions?.nowCountedActive?.count { it !in i.ignoredSeats } ?: 0,
             ),
             proposals = proposals,
             openProposalCount = ranked.size,

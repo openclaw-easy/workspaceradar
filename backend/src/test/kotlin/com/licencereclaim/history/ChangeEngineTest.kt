@@ -192,4 +192,40 @@ class ChangeEngineTest {
         assertThatThrownBy { engine.compare(snap(7, emptyMap(), emptyMap()), snap(0, emptyMap(), emptyMap())) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
+
+    // ---- Spec 2026-11-19 §1: a flip caused by the measure, not the person ----
+
+    @Test
+    fun `a flip caused by gaining the keys is counted apart, once`() {
+        val before = snap(0, mapOf(a to DormancyState.DORMANT, b to DormancyState.DORMANT), emptyMap())
+        val gained = snap(7, mapOf(a to DormancyState.ACTIVE, b to DormancyState.ACTIVE), emptyMap())
+            .copy(mailAppSignalsRead = true, signalSetChanged = true, mailAppOnlyActiveSeats = setOf(a))
+        val change = engine.compare(before, gained)
+        assertThat(change.nowCountedActive).containsExactly(a)
+        assertThat(change.returnedToActivity).containsExactly(b)
+
+        val next = snap(14, mapOf(a to DormancyState.ACTIVE, b to DormancyState.ACTIVE), emptyMap())
+            .copy(mailAppSignalsRead = true, signalSetChanged = false, mailAppOnlyActiveSeats = setOf(a))
+        val after = engine.compare(gained, next)
+        assertThat(after.nowCountedActive).isEmpty()
+        assertThat(after.returnedToActivity).isEmpty()
+    }
+
+    @Test
+    fun `losing the keys does not report a mail-app-only reader as having become inactive`() {
+        val read = snap(0, mapOf(a to DormancyState.ACTIVE, b to DormancyState.ACTIVE), emptyMap())
+            .copy(mailAppSignalsRead = true, mailAppOnlyActiveSeats = setOf(a))
+        val lost = snap(7, mapOf(a to DormancyState.DORMANT, b to DormancyState.DORMANT), emptyMap())
+            .copy(mailAppSignalsRead = false, signalSetChanged = true)
+        assertThat(engine.compare(read, lost).becameDormant).containsExactly(b)
+    }
+
+    @Test
+    fun `without a change of signal set a mail-app-only seat coming back is a plain return`() {
+        val before = snap(0, mapOf(a to DormancyState.DORMANT), emptyMap()).copy(mailAppSignalsRead = true)
+        val after = snap(7, mapOf(a to DormancyState.ACTIVE), emptyMap()).copy(mailAppSignalsRead = true, mailAppOnlyActiveSeats = setOf(a))
+        val change = engine.compare(before, after)
+        assertThat(change.returnedToActivity).containsExactly(a)
+        assertThat(change.nowCountedActive).isEmpty()
+    }
 }

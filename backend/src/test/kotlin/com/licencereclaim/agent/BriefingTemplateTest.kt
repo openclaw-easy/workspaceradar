@@ -276,4 +276,12 @@ class BriefingTemplateTest {
         assertThat(BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), links, "Radar", "a@example.test").text)
             .contains("I could not judge 4 seats on this scan")
     }
+
+    @Test
+    fun `the changes part says a flip from the new measure in its own words`() {
+        val f = BriefingFixtures.changesOnly().let { it.copy(changes = it.changes.copy(nowCountedActive = 2, returnedToActivity = 0)) }
+        assertThat(BriefingTemplate.lead(BriefingPart.CHANGES, f)).contains("2 seats now counted as active: read mail in a mail app")
+        val one = f.copy(changes = f.changes.copy(nowCountedActive = 1))
+        assertThat(BriefingTemplate.lead(BriefingPart.CHANGES, one)).contains("1 seat now counted as active: reads mail in a mail app")
+    }
 }

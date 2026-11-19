@@ -235,6 +235,7 @@ class AgentController(
         return listOf(
             line("BECAME_DORMANT", c.becameDormant),
             count("RETURNED_TO_ACTIVITY", c.returnedToActivity),
+            count("NOW_COUNTED_ACTIVE", c.nowCountedActive),
             line("RELEASED", c.released),
             count("NEW_USERS", c.newUsers),
             count("USERS_GONE", c.usersGone),

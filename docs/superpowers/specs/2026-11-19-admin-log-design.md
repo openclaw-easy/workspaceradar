@@ -462,6 +462,33 @@ the evidence. Deleting it is the owner's call (restore within 20 days). To settl
 10. The console paths for Groups, Devices, Data transfers and the admin log.
 11. Archived User: that Licensing lists `101034` assignments for archived accounts (the add-on read assumes it).
 
+### Checked live 2026-11-19
+
+On the owner's tenant (APIs Explorer, `admin.reports.audit.readonly`, `applicationName=admin`). The plan
+(`docs/superpowers/plans/2026-11-19-admin-log.md`, rulings 230 to 236) builds these in; where they change this spec, the plan wins.
+
+- `eventName` takes one name: "SUSPEND_USER,DELETE_USER" gives a 400, "Invalid request: filter.event_type doesn't follow \w+
+  pattern". One request per name, as §1.2 chose; that 400 on a name's first page is NOT_READABLE for the name (item 1 settled).
+- `id.time` is RFC 3339 with milliseconds, e.g. `2026-11-12T10:07:47.011Z`, not epoch (item 8 settled; the parser stays tolerant).
+- An unfiltered page came newest first. Nothing relies on order.
+- `USER_EMAIL` is the account acted on (`SUSPEND_USER`, `DELETE_USER`, `CREATE_USER`, `ADD_NICKNAME`) (item 2 settled for these).
+- **Making a user super admin logged `ASSIGN_ROLE`** (type `DELEGATED_ADMIN_SETTINGS`) with `ROLE_NAME` `_SEED_ADMIN_ROLE`, not
+  `GRANT_ADMIN_PRIVILEGE` (item 9). `ROLE_NAME` stays unstored; a derived `superAdminRole: true` is kept, so the timeline can
+  say "made {target} a super admin".
+- The `admin` log is returned on Business Starter (`APPLICATION_EDITION` `business_starter_2021`).
+- `actor.callerType` is `USER` for console actions and `KEY` for automated ones (item 7). Automated events are shown on the
+  timeline and never counted in the briefing.
+- **Settings are noisy and carry huge values:** a Gmail footer rule's `NEW_VALUE` was a long HTML footer, logged twice at the
+  same second (editions `business_starter_2021` and `guest`), and `CHANGE_EMAIL_SETTING` beside a Gmail
+  `CHANGE_APPLICATION_SETTING` for one change. **A setting's values are not stored at all** (tables or evidence), only its
+  application, name and scope; §1.4's settings rows and §2.3's settings line change accordingly; duplicates count once.
+- Seen live and worth reading, so the read is **42** names: `AUTHORIZE_API_CLIENT_ACCESS` and `ADD_APPLICATION` (with the
+  documented `REMOVE_API_CLIENT_ACCESS`, `REMOVE_APPLICATION`; new group `APP_ACCESS`), and `CHANGE_LICENSE_AUTO_ASSIGN` (with the
+  documented `UPDATE_DYNAMIC_LICENSE`; new group `LICENSING`): automatic licensing can hand a released licence to someone else
+  (ruling 92), so it is the briefing's first bit, with a warning.
+- No `CREATE_DATA_TRANSFER_REQUEST` was logged when the reviewer account was deleted without a transfer (expected). No
+  `RENAME_USER` was available to check (item 3 still open).
+
 ## 6. Privacy, DPA and the data inventory
 
 `docs/DATA-INVENTORY.md` gains `admin_log_scan` and `admin_log_event` (who did which of the listed admin actions to which

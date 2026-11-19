@@ -75,9 +75,9 @@ class EvidenceApiTest : ApiTestBase() {
             page++
         }
 
-        // users.list and each licensing listing (the core Google-Apps one and the separate AI
-        // add-on one) are a single, unpaginated call in the fake client, so they are counted by
-        // endpoint -- "licensing" as an api now covers both. The fixture holds no AI add-on, so
+        // users.list and each licensing listing (the core Google-Apps one, the separate AI add-on
+        // one and the other add-on products', spec 2026-11-19 §3) are a single, unpaginated call in
+        // the fake client, so they are counted by endpoint -- "licensing" as an api covers all three. The fixture holds no AI add-on, so
         // the Gemini activity log is never read. "reports" appears at least once per sampled date -- SnapshotDateResolver's own probe
         // calls (also recorded, also "reports") mean it can legitimately be more than that, so
         // this asserts a floor, not an exact count.
@@ -85,7 +85,8 @@ class EvidenceApiTest : ApiTestBase() {
         assertThat(seenApis.count { it == "directory" }).isEqualTo(1)
         assertThat(seenEndpoints.count { it == "licenseAssignments.listForProduct" }).isEqualTo(1)
         assertThat(seenEndpoints.count { it == "aiAddOns.listForProduct" }).isEqualTo(1)
-        assertThat(seenApis.count { it == "licensing" }).isEqualTo(2)
+        assertThat(seenEndpoints.count { it == "addOns.listForProduct" }).isEqualTo(1)
+        assertThat(seenApis.count { it == "licensing" }).isEqualTo(3)
         assertThat(seenEndpoints).doesNotContain("activities.list gemini_in_workspace_apps")
         assertThat(seenApis.count { it == "reports" }).isGreaterThanOrEqualTo(FixtureDomain.sampleDates.size)
         assertThat(seenIds).hasSize(totalCount)

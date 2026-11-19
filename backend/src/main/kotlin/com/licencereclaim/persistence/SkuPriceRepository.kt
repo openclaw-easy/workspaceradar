@@ -85,9 +85,10 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
         jdbc.sql(
             """select sku_id, max(sku_name) as sku_name from (
                  select sku_id, sku_name from seat_licence where tenant_id = ?
-                 union all select sku_id, sku_name from ai_seat where tenant_id = ?) s
+                 union all select sku_id, sku_name from ai_seat where tenant_id = ?
+                 union all select sku_id, sku_name from addon_licence where tenant_id = ?) s
                group by sku_id""",
-        ).params(tenantId, tenantId).query { rs, _ -> rs.getString("sku_id") to rs.getString("sku_name") }.list().toMap()
+        ).params(tenantId, tenantId, tenantId).query { rs, _ -> rs.getString("sku_id") to rs.getString("sku_name") }.list().toMap()
 
     /** Seats per SKU the admin says they pay for (paid but unassigned seats). */
     fun commitments(tenantId: UUID): Map<String, Int> =
@@ -141,12 +142,22 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                    select j.id from scan_job j
                    where j.tenant_id = ? and exists (select 1 from ai_seat x where x.scan_job_id = j.id)
                    order by j.started_at desc limit 1)
-                 group by a.sku_id)
+                 group by a.sku_id),
+               addon as (
+                 select o.sku_id, max(o.sku_name) as sku_name, count(distinct o.seat_id) as seats
+                 from addon_licence o
+                 where o.tenant_id = ? and o.scan_job_id = (
+                   select j.id from scan_job j
+                   where j.tenant_id = ? and exists (select 1 from addon_licence x where x.scan_job_id = j.id)
+                   order by j.started_at desc limit 1)
+                 group by o.sku_id)
                select sku_id, sku_name, seats from lic
                union all
                select sku_id, sku_name, seats from ai where sku_id not in (select sku_id from lic)
+               union all
+               select sku_id, sku_name, seats from addon where sku_id not in (select sku_id from lic) and sku_id not in (select sku_id from ai)
                order by seats desc, sku_id""",
-        ).params(tenantId, tenantId, tenantId, tenantId).query { rs, _ ->
+        ).params(tenantId, tenantId, tenantId, tenantId, tenantId, tenantId).query { rs, _ ->
             DomainSku(rs.getString("sku_id"), rs.getString("sku_name"), rs.getInt("seats"))
         }.list()
 
@@ -159,8 +170,9 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
         jdbc.sql(
             """select exists (select 1 from sku_price where sku_id = ?)
                    or exists (select 1 from seat_licence where tenant_id = ? and sku_id = ?)
-                   or exists (select 1 from ai_seat where tenant_id = ? and sku_id = ?)""",
-        ).params(skuId, tenantId, skuId, tenantId, skuId).query(Boolean::class.java).single()
+                   or exists (select 1 from ai_seat where tenant_id = ? and sku_id = ?)
+                   or exists (select 1 from addon_licence where tenant_id = ? and sku_id = ?)""",
+        ).params(skuId, tenantId, skuId, tenantId, skuId, tenantId, skuId).query(Boolean::class.java).single()
 }
 
 /**

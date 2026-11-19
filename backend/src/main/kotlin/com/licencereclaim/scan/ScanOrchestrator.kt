@@ -93,6 +93,7 @@ class ScanOrchestrator(
     private val forwarding: ForwardingStage,
     private val edition: EditionStage,
     private val leaver: LeaverStage,
+    private val addOns: AddOnStage,
     private val recompute: SavingsRecomputeService,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
@@ -451,6 +452,18 @@ class ScanOrchestrator(
                 throw e
             } catch (e: Exception) {
                 log.warn("leaver storage for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+            }
+
+            // Every other licence product (spec 2026-11-19 §3): the same isolation, so it can never fail a scan or move its
+            // figure. A failure is recorded as "could not check" (ruling 175).
+            if (!stillInFlight("add-on licences")) return
+            try {
+                addOns.run(tenant, job, recording, today, rosterResult.roster)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("add-on licences for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { addOns.recordUnavailable(tenant, job, "ADDON_STAGE_ERROR") }
             }
 
             // COMPLETE requires every sampled date to have been fetched with every application

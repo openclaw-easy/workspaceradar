@@ -365,6 +365,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         jdbc.sql("delete from seat_hygiene where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from hygiene_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from seat_leaver_storage where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from addon_licence where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from addon_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from ai_scan where tenant_id = ? and scan_job_id = ?")
             .params(tenantId, jobId).update()
         jdbc.sql("delete from seat_activity where tenant_id = ? and scan_job_id = ?")
@@ -474,8 +476,11 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     /** Google's own name for every SKU held in this scan, by SKU id -- for surfaces a reader
      *  outside the app sees (the PDF report), where a bare `1010020028` means nothing. */
     fun skuNames(tenantId: UUID, jobId: UUID): Map<String, String> =
-        jdbc.sql("select distinct sku_id, sku_name from seat_licence where tenant_id = ? and scan_job_id = ?")
-            .params(tenantId, jobId)
+        jdbc.sql(
+            """select distinct sku_id, sku_name from seat_licence where tenant_id = ? and scan_job_id = ?
+               union select distinct sku_id, sku_name from addon_licence where tenant_id = ? and scan_job_id = ?""",
+        )
+            .params(tenantId, jobId, tenantId, jobId)
             .query { rs, _ -> rs.getString("sku_id") to rs.getString("sku_name") }
             .list()
             .toMap()
@@ -484,10 +489,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     fun skuNamesForTenant(tenantId: UUID): Map<String, String> =
         jdbc.sql(
             """select distinct on (sl.sku_id) sl.sku_id, sl.sku_name
-               from seat_licence sl join scan_job j on j.id = sl.scan_job_id
-               where sl.tenant_id = ? order by sl.sku_id, j.started_at desc nulls last""",
+               from (select sku_id, sku_name, scan_job_id from seat_licence where tenant_id = ?
+                     union all select sku_id, sku_name, scan_job_id from addon_licence where tenant_id = ?) sl
+               join scan_job j on j.id = sl.scan_job_id
+               order by sl.sku_id, j.started_at desc nulls last""",
         )
-            .params(tenantId)
+            .params(tenantId, tenantId)
             .query { rs, _ -> rs.getString("sku_id") to rs.getString("sku_name") }
             .list()
             .toMap()

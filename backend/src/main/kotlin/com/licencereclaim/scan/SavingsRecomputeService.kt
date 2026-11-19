@@ -4,6 +4,7 @@ import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.AiSeatRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
@@ -58,6 +59,7 @@ class SavingsRecomputeService(
     private val prices: SkuPriceRepository,
     private val pricingEngine: PricingEngine,
     private val aiSeats: AiSeatRepository,
+    private val addOns: AddOnRepository,
     private val tenants: TenantRepository,
     private val calendar: BusinessCalendar,
     /** What repeats these figures elsewhere: the agent's open proposals. */
@@ -234,6 +236,10 @@ class SavingsRecomputeService(
         aiSeats.seatSkus(tenant.id, job.id).forEach { (seatId, skuId) ->
             val priced = price(seatId, skuId)
             aiSeats.reprice(tenant.id, job.id, seatId, skuId, priced.monthlyAmount?.minorUnits, tenant.currency, priced.provenance)
+        }
+        addOns.seatSkus(tenant.id, job.id).forEach { (seatId, skuId) ->
+            val priced = price(seatId, skuId)
+            addOns.reprice(tenant.id, job.id, seatId, skuId, priced.monthlyAmount?.minorUnits, tenant.currency, priced.provenance)
         }
     }
 }

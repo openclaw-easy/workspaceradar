@@ -88,6 +88,7 @@ class AddOnStageTest : ApiTestBase() {
         assertThat(addOns.scan(tenant.id, job.id)!!.fetched).isFalse()
         assertThat(addOns.scan(tenant.id, job.id)!!.unavailableReason).isEqualTo("ADDON_STAGE_ERROR")
         assertThat(addOns.licences(tenant.id, job.id)).isEmpty()
+        assertThat(results.savingsLines(tenant.id, job.id).sumOf { it.monthlyAmount?.minorUnits ?: 0 }).isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
     }
 
     @Test

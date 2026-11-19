@@ -57,6 +57,8 @@ class RetentionSchedulerTest(
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val jdbc: JdbcClient,
     @Autowired val briefs: BriefRepository,
+    @Autowired val adminLogs: com.licencereclaim.persistence.AdminLogRepository,
+    @Autowired val seatRepo: com.licencereclaim.persistence.SeatRepository,
 ) : PostgresTestBase() {
 
     /** Spied, never called for real: a test must not revoke a token at the real Google. */
@@ -416,5 +418,29 @@ class RetentionSchedulerTest(
         scheduler.pruneDecidedProposals()
         assertThat(exists("action_evidence", action)).isFalse()
         assertThat(exists("agent_proposal", executed)).isFalse()
+    }
+
+    @Test
+    fun `a seat named only by a kept admin log event is not pruned, and pruneAdminLog drops what is past its window`() {
+        val t = tenants.create("C-retention-adminlog", "retention-adminlog.test").id
+        val seat = seatRepo.upsertAll(t, listOf(com.licencereclaim.google.GoogleUser(
+            "g-gone", "gone@retention-adminlog.test", false, false, "/", Instant.parse("2024-01-01T00:00:00Z"), null,
+        ))).values.single()
+        jdbc.sql("update seat set last_seen_at = now() - interval '400 days' where id = ?").param(seat).update()
+        val job = jobs.create(t, 90).id
+        val now = Instant.now()
+        adminLogs.save(t, job, com.licencereclaim.persistence.AdminLogScanRecord(true, null, now, setOf("SUSPEND_USER"), emptySet(), emptySet(), 0), listOf(
+            com.licencereclaim.persistence.AdminLogEventRow(
+                "k1", "SUSPEND_USER", com.licencereclaim.google.AdminLogGroup.ACCOUNTS, now.minus(Duration.ofDays(10)),
+                com.licencereclaim.persistence.AdminLogActorKind.UNKNOWN, null, null, com.licencereclaim.persistence.AdminLogTargetKind.SEAT, seat,
+                emptyMap(), job, now,
+            ),
+        ))
+
+        assertThat(seatRepo.pruneUnreferenced(now)).isZero()
+
+        jdbc.sql("update admin_log_event set occurred_at = now() - interval '181 days' where tenant_id = ?").param(t).update()
+        scheduler.pruneAdminLog()
+        assertThat(jdbc.sql("select count(*) from admin_log_event where tenant_id = ?").param(t).query(Int::class.java).single()).isZero()
     }
 }

@@ -72,6 +72,15 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
             )
         }.list()
 
+    /** The endpoints [scanJobId] recorded that start with [prefix]: which admin-log names still have their evidence (ruling 218). */
+    fun endpointsLike(tenantId: UUID, scanJobId: UUID, prefix: String): Set<String> =
+        jdbc.sql("select distinct endpoint from scan_evidence where tenant_id = ? and scan_job_id = ? and starts_with(endpoint, ?)")
+            .params(tenantId, scanJobId, prefix).query(String::class.java).set()
+
+    /** One endpoint's rows of [scanJobId], in the order [all] uses. */
+    fun forEndpoint(tenantId: UUID, scanJobId: UUID, endpoint: String): List<EvidenceRow> =
+        all(tenantId, scanJobId).filter { it.endpoint == endpoint }
+
     /**
      * A page of [all], same ordering (`fetched_at, id`) so paging is stable across requests.
      * `GET /api/v1/seats/{id}/evidence` (Task 17 fix round 2) uses this instead of [all] --

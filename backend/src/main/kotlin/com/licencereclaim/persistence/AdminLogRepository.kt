@@ -1,0 +1,163 @@
+package com.licencereclaim.persistence
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.google.AdminLogGroup
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
+import java.sql.ResultSet
+import java.sql.Timestamp
+import java.time.Instant
+import java.util.UUID
+
+/** Spec 2026-11-19 (admin log) §1.3: what one scan's read of the log could see. */
+data class AdminLogScanRecord(
+    val fetched: Boolean,
+    val unavailableReason: String?,
+    val windowEnd: Instant,
+    val readEvents: Set<String>,
+    val unreadEvents: Set<String>,
+    val notReadableEvents: Set<String>,
+    val unmatchedTargets: Int,
+) {
+    /** Ruling 207: nothing of the log is known on this scan. */
+    val wholeLogUnread: Boolean get() = !fetched || readEvents.isEmpty()
+
+    fun windowStart(group: AdminLogGroup): Instant = windowEnd.minus(group.window)
+}
+
+enum class AdminLogActorKind { SEAT, OUTSIDE, SYSTEM, UNKNOWN }
+enum class AdminLogTargetKind { SEAT, UNMATCHED, NONE }
+
+/** One stored event. [actorDomain] is set only for OUTSIDE; [targetSeatId] only when matched. */
+data class AdminLogEventRow(
+    val key: String,
+    val name: String,
+    val group: AdminLogGroup,
+    val occurredAt: Instant,
+    val actorKind: AdminLogActorKind,
+    val actorSeatId: UUID?,
+    val actorDomain: String?,
+    val targetKind: AdminLogTargetKind,
+    val targetSeatId: UUID?,
+    val details: Map<String, Any?>,
+    val firstScanJobId: UUID,
+    val firstSeenAt: Instant,
+)
+
+/** A finished earlier scan's read: what "new on S" is measured against (spec §2.1, ruling 199). */
+data class EarlierAdminLogRead(val scanJobId: UUID, val windowEnd: Instant, val readEvents: Set<String>)
+
+@Repository
+class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate, private val mapper: ObjectMapper) {
+
+    /**
+     * The scan row, replacing the job's earlier one, and every event: inserted once per tenant, and on a repeat only a seat
+     * this scan can match where none was is filled in (spec §1.3). Only while the job is in flight, under its row lock.
+     */
+    @Transactional
+    fun save(tenantId: UUID, jobId: UUID, scan: AdminLogScanRecord, events: List<AdminLogEventRow>) {
+        jdbc.lockJobInFlight(tenantId, jobId)
+        jdbc.sql("delete from admin_log_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql(
+            """insert into admin_log_scan (scan_job_id, tenant_id, fetched, unavailable_reason, window_end, read_events, unread_events,
+                                           not_readable_events, unmatched_targets)
+               values (?, ?, ?, ?, ?, ?::text[], ?::text[], ?::text[], ?)""",
+        ).params(
+            jobId, tenantId, scan.fetched, scan.unavailableReason, Timestamp.from(scan.windowEnd),
+            scan.readEvents.sorted().toTypedArray(), scan.unreadEvents.sorted().toTypedArray(), scan.notReadableEvents.sorted().toTypedArray(),
+            scan.unmatchedTargets,
+        ).update()
+        val rows = events.distinctBy { it.key }
+        if (rows.isEmpty()) return
+        jdbcTemplate.batchUpdate(UPSERT, rows.map {
+            arrayOf<Any?>(
+                tenantId, it.key, it.name, it.group.name, Timestamp.from(it.occurredAt), it.actorKind.name, it.actorSeatId, it.actorDomain,
+                it.targetSeatId, it.targetKind.name, detailsJson(it.details), it.firstScanJobId, Timestamp.from(it.firstSeenAt),
+            )
+        })
+    }
+
+    fun scan(tenantId: UUID, jobId: UUID): AdminLogScanRecord? =
+        jdbc.sql(
+            """select fetched, unavailable_reason, window_end, read_events, unread_events, not_readable_events, unmatched_targets
+               from admin_log_scan where tenant_id = ? and scan_job_id = ?""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            AdminLogScanRecord(
+                rs.getBoolean("fetched"), rs.getString("unavailable_reason"), rs.getTimestamp("window_end").toInstant(),
+                texts(rs, "read_events"), texts(rs, "unread_events"), texts(rs, "not_readable_events"), rs.getInt("unmatched_targets"),
+            )
+        }.optional().orElse(null)
+
+    /**
+     * Spec §1.3, "a scan's view": events of a name [scan] read, at or before its read, after [nonSettingsFrom] (settings after
+     * [settingsFrom]). Newest first. Nothing when the scan read nothing.
+     */
+    fun view(
+        tenantId: UUID, scan: AdminLogScanRecord,
+        nonSettingsFrom: Instant = scan.windowStart(AdminLogGroup.ACCOUNTS),
+        settingsFrom: Instant = scan.windowStart(AdminLogGroup.SETTINGS),
+    ): List<AdminLogEventRow> {
+        if (scan.wholeLogUnread) return emptyList()
+        return jdbc.sql(
+            """$SELECT where tenant_id = ? and event_name = any(?::text[]) and occurred_at <= ?
+                 and occurred_at > case when event_group = 'SETTINGS' then ?::timestamptz else ?::timestamptz end
+               order by occurred_at desc, event_key""",
+        ).params(tenantId, scan.readEvents.sorted().toTypedArray(), Timestamp.from(scan.windowEnd), Timestamp.from(settingsFrom), Timestamp.from(nonSettingsFrom))
+            .query { rs, _ -> map(rs) }.list()
+    }
+
+    /** Finished scans' reads (COMPLETE or PARTIAL) whose read ran before [before], newest first. */
+    fun earlierReads(tenantId: UUID, before: Instant): List<EarlierAdminLogRead> =
+        jdbc.sql(
+            """select s.scan_job_id, s.window_end, s.read_events from admin_log_scan s
+               join scan_job j on j.tenant_id = s.tenant_id and j.id = s.scan_job_id
+               where s.tenant_id = ? and s.fetched and s.window_end < ? and j.status in ('COMPLETE', 'PARTIAL')
+               order by s.window_end desc limit 400""",
+        ).params(tenantId, Timestamp.from(before)).query { rs, _ ->
+            EarlierAdminLogRead(rs.getObject("scan_job_id", UUID::class.java), rs.getTimestamp("window_end").toInstant(), texts(rs, "read_events"))
+        }.list()
+
+    /** Spec §1.3 retention: an event goes once it is older than its group's window, never kept longer than Radar reads it. */
+    fun pruneOutsideWindows(now: Instant): Int =
+        jdbc.sql("delete from admin_log_event where occurred_at < case when event_group = 'SETTINGS' then ?::timestamptz else ?::timestamptz end")
+            .params(Timestamp.from(now.minus(AdminLogGroup.SETTINGS.window)), Timestamp.from(now.minus(AdminLogGroup.ACCOUNTS.window)))
+            .update()
+
+    private fun detailsJson(details: Map<String, Any?>): String =
+        mapper.writeValueAsString(details).takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_DETAILS_BYTES } ?: OMITTED
+
+    private fun map(rs: ResultSet): AdminLogEventRow {
+        @Suppress("UNCHECKED_CAST")
+        val details = mapper.readValue(rs.getString("details"), Map::class.java) as Map<String, Any?>
+        return AdminLogEventRow(
+            key = rs.getString("event_key"), name = rs.getString("event_name"), group = AdminLogGroup.valueOf(rs.getString("event_group")),
+            occurredAt = rs.getTimestamp("occurred_at").toInstant(), actorKind = AdminLogActorKind.valueOf(rs.getString("actor_kind")),
+            actorSeatId = rs.getObject("actor_seat_id", UUID::class.java), actorDomain = rs.getString("actor_domain"),
+            targetKind = AdminLogTargetKind.valueOf(rs.getString("target_kind")), targetSeatId = rs.getObject("target_seat_id", UUID::class.java),
+            details = details, firstScanJobId = rs.getObject("first_scan_job_id", UUID::class.java),
+            firstSeenAt = rs.getTimestamp("first_seen_at").toInstant(),
+        )
+    }
+
+    private fun texts(rs: ResultSet, column: String): Set<String> =
+        (rs.getArray(column)?.array as? Array<*>)?.map { it as String }?.toSet().orEmpty()
+
+    companion object {
+        /** The column's own check is 4000 bytes; above it the event is kept with no details (ruling 204). */
+        const val MAX_DETAILS_BYTES = 4000
+        private const val OMITTED = """{"omitted":true}"""
+        private const val SELECT = """select event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id, actor_domain,
+                                             target_kind, target_seat_id, details, first_scan_job_id, first_seen_at from admin_log_event"""
+        private const val UPSERT = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
+                                                       actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
+               on conflict (tenant_id, event_key) do update set
+                 target_seat_id = coalesce(admin_log_event.target_seat_id, excluded.target_seat_id),
+                 target_kind = case when admin_log_event.target_seat_id is null and excluded.target_seat_id is not null then 'SEAT' else admin_log_event.target_kind end,
+                 actor_seat_id = coalesce(admin_log_event.actor_seat_id, excluded.actor_seat_id),
+                 actor_kind = case when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then 'SEAT' else admin_log_event.actor_kind end,
+                 actor_domain = case when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then null else admin_log_event.actor_domain end"""
+    }
+}

@@ -356,6 +356,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      */
     @Transactional
     fun deleteResults(tenantId: UUID, jobId: UUID) {
+        // Spec 2026-11-19 (admin log) §1.3: the scan's read goes; its events stay, being Google's facts, not the scan's judgement.
+        jdbc.sql("delete from admin_log_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from mail_forwarding where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from forwarding_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from edition_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()

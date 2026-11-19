@@ -59,6 +59,7 @@ class ScanFiguresConsistencyTest(
     @Autowired val aiSeats: AiSeatRepository,
     @Autowired val hygiene: HygieneRepository,
     @Autowired val forwarding: ForwardingRepository,
+    @Autowired val adminLogs: com.licencereclaim.persistence.AdminLogRepository,
     @Autowired val editions: EditionScanRepository,
     @Autowired val leaverStorage: com.licencereclaim.persistence.LeaverStorageRepository,
     @Autowired val transactions: TransactionTemplate,
@@ -217,11 +218,14 @@ class ScanFiguresConsistencyTest(
             .isInstanceOf(JobNoLongerInFlightException::class.java)
         assertThatThrownBy { leaverStorage.save(tenant.id, job.id, LocalDate.of(2026, 9, 1), emptyMap()) }
             .isInstanceOf(JobNoLongerInFlightException::class.java)
+        assertThatThrownBy {
+            adminLogs.save(tenant.id, job.id, com.licencereclaim.persistence.AdminLogScanRecord(false, "X", now, emptySet(), emptySet(), emptySet(), 0), emptyList())
+        }.isInstanceOf(JobNoLongerInFlightException::class.java)
         // Stage 1's licence save too (2026-10-25 audit: it was the one save without the lock).
         assertThatThrownBy { results.saveLicences(tenant.id, job.id, emptyMap(), emptyList()) }
             .isInstanceOf(JobNoLongerInFlightException::class.java)
 
-        listOf("ai_scan", "hygiene_scan", "forwarding_scan", "edition_scan").forEach {
+        listOf("ai_scan", "hygiene_scan", "forwarding_scan", "edition_scan", "admin_log_scan").forEach {
             assertThat(count(it, job.id)).describedAs(it).isZero()
         }
     }

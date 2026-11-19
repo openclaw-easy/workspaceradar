@@ -83,12 +83,12 @@ import { alpha, type Theme } from "@mui/material/styles";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
-import type { AddOnChipDto, CreateProposalRequestDto, Currency, DormancyState, ProposalDto, SeatDto, SeatPageDto } from "../api/types";
+import type { AddOnChipDto, CreateProposalRequestDto, Currency, DormancyState, PriceProvenance, ProposalDto, SeatDto, SeatPageDto } from "../api/types";
 import { isSignInAgain, proposalCreateErrorText, SIGN_IN_AGAIN_TEXT } from "../lib/agent";
 import { SignInAgainLink } from "./SignInAgain";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import { formatRelativeDays, formatShortDate, formatShortDateTime } from "../format/date";
-import { formatMoneyOrDash } from "../format/money";
+import { formatMoney, formatMoneyOrDash } from "../format/money";
 import {
   atRenewalQualifier,
   archivedSkippedNote,
@@ -203,6 +203,13 @@ const STATE_CHIP: Record<DormancyState, { label: string; color: "primary" | "suc
  */
 const SECONDARY_COLUMN = { display: { xs: "none", md: "table-cell" } } as const;
 
+/** Where a priced add-on chip's cost comes from (Rule 9): on hover, so the chip stays short. */
+const ADD_ON_COST_SOURCE: Record<PriceProvenance, string | undefined> = {
+  ADMIN_DECLARED: "Your rate, from Settings",
+  LIST_PRICE_ESTIMATE: "Google's list price (estimate)",
+  UNPRICED: undefined,
+};
+
 const DASH = (
   <Box component="span" sx={{ color: "text.disabled" }}>
     —
@@ -298,11 +305,18 @@ function SeatRow({
         {addOns.length > 0 && (
           <Stack component="span" direction="row" sx={{ mt: 0.5, flexWrap: "wrap", gap: 0.5 }}>
             {addOns.map((a) => (
-              <Chip key={a.skuId} label={a.skuName} size="small" variant="outlined" />
+              <Chip
+                key={a.skuId}
+                label={a.monthlyCost ? `${a.skuName} · ${formatMoney(a.monthlyCost)} ${a.monthlyCost.currency} a month` : a.skuName}
+                title={a.monthlyCost ? ADD_ON_COST_SOURCE[a.provenance] : undefined}
+                size="small"
+                variant="outlined"
+              />
             ))}
           </Stack>
         )}
-        {addOns.some((a) => a.provenance === "UNPRICED") && (
+        {/* An inventory licence (AppSheet Core, Archived User, ...) costs nothing to keep or is kept on purpose: never asked to be priced. */}
+        {addOns.some((a) => a.provenance === "UNPRICED" && a.treatment !== "INVENTORY") && (
           <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
             Set a price in Settings to see what it costs.
           </Typography>

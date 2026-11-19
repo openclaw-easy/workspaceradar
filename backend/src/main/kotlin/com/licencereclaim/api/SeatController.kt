@@ -138,7 +138,12 @@ class SeatController(
                 archivedSkippedCount = job.archivedSkippedCount ?: 0,
                 skuNames = results.skuNames(tenantId, job.id).filterKeys { id -> rows.any { id in it.skuIds } },
                 addOns = addOnLines.filter { it.seatId in pageSeats }.groupBy { it.seatId }.mapValues { (_, ls) ->
-                    ls.map { AddOnChipDto(it.productId, it.skuId, it.skuName, it.monthlyAmountMinor?.let { m -> MoneyDto(m, it.currency) }, it.provenance) }
+                    ls.map {
+                        AddOnChipDto(
+                            it.productId, it.skuId, it.skuName, it.monthlyAmountMinor?.let { m -> MoneyDto(m, it.currency) }, it.provenance,
+                            AddOnProducts.treatment(it.productId, it.skuId),
+                        )
+                    }
                 },
                 addOnsRead = addOnScan?.fetched,
                 addOnsUnread = addOnScan?.unreadProducts.orEmpty().map(AddOnProducts::name).sorted(),

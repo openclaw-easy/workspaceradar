@@ -66,11 +66,41 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
 describe("SeatTable", () => {
   it("shows a seat's add-ons as chips, and says how to price an unpriced one", () => {
     const page = seatPage({
-      addOns: { "seat-1": [{ productId: "101038", skuId: "1010380002", skuName: "AppSheet Enterprise Standard", monthlyCost: null, provenance: "UNPRICED" }] },
+      addOns: { "seat-1": [{ productId: "101038", skuId: "1010380002", skuName: "AppSheet Enterprise Standard", monthlyCost: null, provenance: "UNPRICED", treatment: "RELEASABLE" }] },
     });
     render(<SeatTable page={page} currency="EUR" />);
     expect(screen.getByText("AppSheet Enterprise Standard")).toBeVisible();
     expect(screen.getByText("Set a price in Settings to see what it costs.")).toBeVisible();
+  });
+
+  it("never asks for a price for an inventory licence (final review I4)", () => {
+    const page = seatPage({
+      addOns: {
+        "seat-1": [
+          { productId: "101038", skuId: "1010380001", skuName: "AppSheet Core", monthlyCost: null, provenance: "UNPRICED", treatment: "INVENTORY" },
+          { productId: "101043", skuId: "1010430001", skuName: "Additional Storage", monthlyCost: null, provenance: "UNPRICED", treatment: "INVENTORY" },
+        ],
+      },
+    });
+    render(<SeatTable page={page} currency="EUR" />);
+    expect(screen.getByText("AppSheet Core")).toBeVisible();
+    expect(screen.queryByText("Set a price in Settings to see what it costs.")).toBeNull();
+  });
+
+  it("shows a priced add-on's monthly cost on its chip, and asks only about the unpriced one", () => {
+    const page = seatPage({
+      addOns: {
+        "seat-1": [
+          { productId: "101038", skuId: "1010380002", skuName: "AppSheet Enterprise Standard", monthlyCost: { minorUnits: 900, currency: "EUR" }, provenance: "ADMIN_DECLARED", treatment: "RELEASABLE" },
+          { productId: "101038", skuId: "1010380001", skuName: "AppSheet Core", monthlyCost: null, provenance: "UNPRICED", treatment: "INVENTORY" },
+        ],
+      },
+    });
+    render(<SeatTable page={page} currency="EUR" />);
+    const chip = screen.getByText("AppSheet Enterprise Standard · 9.00 EUR a month");
+    expect(chip).toBeVisible();
+    expect(chip.closest("[title]")).toHaveAttribute("title", "Your rate, from Settings");
+    expect(screen.queryByText("Set a price in Settings to see what it costs.")).toBeNull();
   });
 
   it("says how many archived users were left out, and why", () => {

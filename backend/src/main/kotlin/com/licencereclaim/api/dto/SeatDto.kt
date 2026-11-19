@@ -126,8 +126,18 @@ data class SeatPageDto(
     val vaultFormerEmployees: List<InventoryAccountDto> = emptyList(),
 )
 
-/** Spec 2026-11-19 §3: one add-on licence a seat holds, with the price it is costed at. */
-data class AddOnChipDto(val productId: String, val skuId: String, val skuName: String, val monthlyCost: MoneyDto?, val provenance: PriceProvenance)
+/**
+ * Spec 2026-11-19 §3: one add-on licence a seat holds, with the price it is costed at and what it is to the agent
+ * ([com.licencereclaim.google.AddOnProducts.treatment]): an INVENTORY licence is never asked to be priced (final review I4).
+ */
+data class AddOnChipDto(
+    val productId: String,
+    val skuId: String,
+    val skuName: String,
+    val monthlyCost: MoneyDto?,
+    val provenance: PriceProvenance,
+    val treatment: com.licencereclaim.google.AddOnTreatment,
+)
 
 /** An archived account with its Archived User SKU, or a seat on Vault Former Employee: inventory, no finding. */
 data class InventoryAccountDto(val seatId: UUID, val email: String, val skuName: String)

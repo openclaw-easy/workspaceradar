@@ -211,7 +211,11 @@ export interface AddOnChipDto {
   skuName: string;
   monthlyCost: Money | null;
   provenance: PriceProvenance;
+  /** What it is to the agent: an INVENTORY licence (AppSheet Core, Archived User, ...) is never asked to be priced. */
+  treatment: AddOnTreatment;
 }
+
+export type AddOnTreatment = "RELEASABLE" | "REVIEW" | "INVENTORY";
 
 /** An archived account with its Archived User SKU, or a Vault Former Employee seat: inventory only. */
 export interface InventoryAccountDto {

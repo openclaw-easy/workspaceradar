@@ -41,6 +41,7 @@ import java.util.UUID
 
 /** `GET /api/v1/scans/{id}/seats`: filtering, pagination, plan context, and the last-login drill-down that must match the dashboard's count. Shared setup and helpers: [ApiTestBase]. */
 class SeatApiTest : ApiTestBase() {
+    @Autowired lateinit var prices: com.licencereclaim.persistence.SkuPriceRepository
 
     /**
      * B6: releasing an Archived User licence deletes the retained mailbox and Drive, so an
@@ -506,6 +507,39 @@ class SeatApiTest : ApiTestBase() {
         assertThat(body["addOnsUnread"].map { it.asText() }).describedAs("unread is named; not readable is not").containsExactly("Google Meet Global Dialing")
         assertThat(body["archivedAccounts"].map { it["email"].asText() to it["skuName"].asText() })
             .containsExactly("archived@seats-addons.test" to "Business Standard - Archived User")
+    }
+
+    @Test
+    fun `each add-on chip carries its treatment, and a priced one its declared cost (final review I4)`() {
+        seedPrices()
+        val tenant = tenants.create("C-seats-chip-treat", "seats-chip-treat.test")
+        val users = FixtureDomain.client.listUsers()
+        val full = ActivitySignalMapper().parameterNames()
+        val client = FakeGoogleWorkspaceClient(
+            users, FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
+            addOns = AddOnListing(
+                listOf(
+                    LicenceAssignment(users[0].primaryEmail, "101038", "1010380002", "AppSheet Enterprise Standard"),
+                    LicenceAssignment(users[0].primaryEmail, "101038", AddOnProducts.APPSHEET_CORE_SKU, "AppSheet Core"),
+                    LicenceAssignment(users[0].primaryEmail, AddOnProducts.VOICE, "1010330003", "Google Voice Starter"),
+                ),
+                AddOnProducts.IDS.associateWith { AddOnRead.READ },
+            ),
+        )
+        prices.upsertOverride(tenant.id, "1010380002", com.licencereclaim.money.Money(900, com.licencereclaim.money.Currency.EUR), "admin@seats-chip-treat.test")
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        val body = objectMapper.readTree(mockMvc.get("/api/v1/scans/${job.id}/seats?size=200") { signedIn(tenant.id) }.andReturn().response.contentAsString)
+
+        val seat0 = ReclamationCalculator.seatIdFor(tenant.id, users[0].id).toString()
+        val chips = body["addOns"][seat0].associateBy { it["skuId"].asText() }
+        assertThat(chips.getValue("1010380002")["treatment"].asText()).isEqualTo("RELEASABLE")
+        assertThat(chips.getValue(AddOnProducts.APPSHEET_CORE_SKU)["treatment"].asText()).isEqualTo("INVENTORY")
+        assertThat(chips.getValue("1010330003")["treatment"].asText()).isEqualTo("REVIEW")
+        with(chips.getValue("1010380002")) {
+            assertThat(this["monthlyCost"]["minorUnits"].asLong()).isEqualTo(900L)
+            assertThat(this["provenance"].asText()).isEqualTo("ADMIN_DECLARED")
+        }
     }
 
     @Test

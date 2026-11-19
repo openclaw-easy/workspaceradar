@@ -31,6 +31,12 @@ interface GoogleWorkspaceClient {
      */
     fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability
 
+    /**
+     * Whether Google accepts [parameters] in a user usage request for [date] (spec 2026-11-19 §1), from a one-row page.
+     * A client that cannot ask answers [ParameterProbe.ACCEPTED]: the scan then reads exactly what it would without the guard.
+     */
+    fun probeUsageParameters(date: LocalDate, parameters: List<String>): ParameterProbe = ParameterProbe.ACCEPTED
+
     /** Paid AI add-on assignments. Never throws for a readable-but-refused listing: it reports
      *  `fetched = false` instead, so the core scan is never failed by the AI view. */
     fun listAiAddOnAssignments(): AiAddOnListing

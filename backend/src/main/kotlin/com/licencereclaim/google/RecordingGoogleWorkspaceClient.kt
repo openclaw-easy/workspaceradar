@@ -83,6 +83,15 @@ class RecordingGoogleWorkspaceClient(
                 )
             }
 
+    override fun probeUsageParameters(date: LocalDate, parameters: List<String>): ParameterProbe =
+        delegate.probeUsageParameters(date, parameters)
+            .also {
+                record(
+                    "reports", "userUsageReport.get optional-parameters probe",
+                    mapOf("date" to date.toString(), "parameters" to parameters, "maxResults" to 1), mapOf("outcome" to it.name),
+                )
+            }
+
     override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity =
         delegate.getGeminiActivity(start, end, userEmails)
             .also {

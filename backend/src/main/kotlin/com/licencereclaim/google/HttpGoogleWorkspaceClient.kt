@@ -211,6 +211,40 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    /**
+     * One row of [parameters] for [date], asked only to learn whether Google accepts those names (ruling 164). The answer
+     * is recorded like every other: it is what the scan's choice of signals rests on. Never throws.
+     */
+    override fun probeUsageParameters(date: LocalDate, parameters: List<String>): ParameterProbe {
+        val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val paramsCsv = parameters.joinToString(",")
+        val url = "$adminBaseUrl/admin/reports/v1/usage/users/all/dates/$dateStr?maxResults=1&parameters=$paramsCsv"
+        val requestParams = requestParamsOf("date" to dateStr, "parameters" to paramsCsv, "maxResults" to 1, "purpose" to "optional-parameters")
+        return try {
+            GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
+                val raw = performGet(url)
+                recordRaw("reports", "userUsageReport.get", requestParams, raw)
+                when {
+                    raw.status in 200..299 -> if (answeredFor(raw.body)) ParameterProbe.ACCEPTED else ParameterProbe.NOT_LANDED
+                    raw.status == 404 || isNotYetAvailable(raw) -> ParameterProbe.NOT_LANDED
+                    isRetryable(raw) ->
+                        throw RetryableGoogleException("Google reports.userUsageReport.get probe returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                    raw.status == 400 -> ParameterProbe.REJECTED
+                    else -> ParameterProbe.UNAVAILABLE
+                }
+            }
+        } catch (e: RetryableGoogleException) {
+            ParameterProbe.UNAVAILABLE
+        }
+    }
+
+    /** A 200 that answers for the parameters: rows, or no rows and no word that the date has not landed. */
+    private fun answeredFor(body: String): Boolean {
+        val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return false
+        val rows = root["usageReports"]
+        return (rows != null && rows.isArray && rows.size() > 0) || !hasAvailabilityWarning(body)
+    }
+
     override fun listAiAddOnAssignments(): AiAddOnListing =
         try {
             val assignments = mutableListOf<LicenceAssignment>()

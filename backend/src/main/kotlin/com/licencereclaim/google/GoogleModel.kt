@@ -44,6 +44,12 @@ data class UsageReportRow(val userId: String, val parameters: Map<String, String
 enum class UsageAvailability { NONE, PARTIAL, COMPLETE }
 
 /**
+ * What Google made of a one-row request for some usage parameters on one date ([GoogleWorkspaceClient.probeUsageParameters],
+ * spec 2026-11-19 §1). [NOT_LANDED] says nothing about the names: the date had no data to answer with.
+ */
+enum class ParameterProbe { ACCEPTED, REJECTED, NOT_LANDED, UNAVAILABLE }
+
+/**
  * [incomplete] is true when Google flagged the date as only partly landed (see [UsageAvailability]).
  * Its rows are still real: [ReclamationCalculator][com.licencereclaim.scan.ReclamationCalculator]
  * counts the activity in them, and never reads a missing activity in them as idleness.

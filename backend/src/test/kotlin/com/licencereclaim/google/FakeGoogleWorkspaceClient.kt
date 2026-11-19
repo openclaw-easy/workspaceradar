@@ -26,6 +26,8 @@ class FakeGoogleWorkspaceClient(
     private val partialDates: Set<LocalDate> = emptySet(),
     /** False simulates a hygiene report Google has no data for: the hygiene stage records "could not check". */
     private val hygieneAvailable: Boolean = true,
+    /** Parameters this domain's Google refuses: a probe naming one is REJECTED on a landed date, and a report naming one throws, as Google's 400 does. */
+    private val rejectedParameters: Set<String> = emptySet(),
 ) : GoogleWorkspaceClient {
 
     override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
@@ -45,6 +47,7 @@ class FakeGoogleWorkspaceClient(
     val probedParameters: MutableList<List<String>> = mutableListOf()
 
     override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability {
+        refuseRejected(parameters)
         requestedDates += date
         probedDates += date
         probedParameters += parameters
@@ -53,6 +56,7 @@ class FakeGoogleWorkspaceClient(
     }
 
     override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
+        refuseRejected(parameters)
         requestedDates += date
         reportDates += date
         if (date !in availableDates) return UsageReport(date, emptyList())
@@ -61,6 +65,19 @@ class FakeGoogleWorkspaceClient(
             UsageReportRow(row.userId, row.parameters.filterKeys { it in parameters })
         }
         return UsageReport(date, rows, incomplete = date in partialDates)
+    }
+
+    /** Each probe asked for: the date and the parameters. */
+    val probes: MutableList<Pair<LocalDate, List<String>>> = mutableListOf()
+
+    override fun probeUsageParameters(date: LocalDate, parameters: List<String>): ParameterProbe {
+        probes += date to parameters
+        if (date !in availableDates) return ParameterProbe.NOT_LANDED
+        return if (parameters.any { it in rejectedParameters }) ParameterProbe.REJECTED else ParameterProbe.ACCEPTED
+    }
+
+    private fun refuseRejected(parameters: List<String>) {
+        if (parameters.any { it in rejectedParameters }) throw PermanentGoogleException("Google reports.userUsageReport.get returned 400")
     }
 
     /** Each one-user report asked for: the date, the parameters and the user. */

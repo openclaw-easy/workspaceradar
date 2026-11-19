@@ -21,6 +21,7 @@ class AdminLogRepositoryTest(
     @Autowired val seats: SeatRepository,
     @Autowired val failures: com.licencereclaim.scan.ScanFailureWriter,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val mapper: com.fasterxml.jackson.databind.ObjectMapper,
 ) : PostgresTestBase() {
     private val end = Instant.parse("2026-11-19T08:00:00Z")
 
@@ -138,5 +139,69 @@ class AdminLogRepositoryTest(
         repo.save(t, j, record(), listOf(row(j, "CHANGE_APPLICATION_SETTING", end.minus(Duration.ofDays(1)), details = mapOf("v" to "x".repeat(5000)))))
 
         assertThat(repo.view(t, repo.scan(t, j)!!).single().details).isEqualTo(mapOf("omitted" to true))
+    }
+
+    private fun jsonbTextBytes(details: Map<String, Any?>): Int =
+        jdbc.sql("select octet_length(?::jsonb::text)").param(mapper.writeValueAsString(details)).query(Int::class.java).single()
+
+    private fun storedDetails(details: Map<String, Any?>): Map<String, Any?> {
+        val t = tenants.create("C-al-size-${UUID.randomUUID()}", "al-size.test").id
+        val j = jobs.create(t, 90).id
+        repo.save(t, j, record(), listOf(row(j, "CHANGE_APPLICATION_SETTING", end.minus(Duration.ofDays(1)), details = details)))
+        return repo.view(t, repo.scan(t, j)!!).single().details
+    }
+
+    @Test
+    fun `details under the limit as compact JSON but over it as the column prints them are omitted, and the save succeeds`() {
+        // 250 keys: jsonb prints ": " and ", ", about 500 bytes more than Jackson's compact form.
+        val details = (0 until 250).associate { "k%03d".format(it) to "v".repeat(5) }
+        assertThat(mapper.writeValueAsString(details).toByteArray(Charsets.UTF_8).size).isLessThan(AdminLogRepository.MAX_DETAILS_BYTES)
+        assertThat(jsonbTextBytes(details)).isGreaterThan(AdminLogRepository.MAX_DETAILS_BYTES)
+
+        assertThat(storedDetails(details)).isEqualTo(mapOf("omitted" to true))
+    }
+
+    @Test
+    fun `the limit counts bytes, so multi-byte details under 4000 characters but over 4000 bytes are omitted, and ones that fit are kept`() {
+        val over = mapOf("v" to "é".repeat(2500))
+        assertThat(mapper.writeValueAsString(over).length).isLessThan(AdminLogRepository.MAX_DETAILS_BYTES)
+        assertThat(jsonbTextBytes(over)).isGreaterThan(AdminLogRepository.MAX_DETAILS_BYTES)
+        assertThat(storedDetails(over)).isEqualTo(mapOf("omitted" to true))
+
+        val fits = mapOf("v" to "é".repeat(1990))
+        assertThat(jsonbTextBytes(fits)).isLessThanOrEqualTo(AdminLogRepository.MAX_DETAILS_BYTES)
+        assertThat(storedDetails(fits)).isEqualTo(fits)
+    }
+
+    @Test
+    fun `a later scan that matches the actor to a seat makes it a seat actor and drops the outside domain`() {
+        val t = tenants.create("C-al-8", "al-8.test").id
+        val j1 = jobs.create(t, 90).id
+        val at = end.minus(Duration.ofDays(2))
+        val first = row(j1, "SUSPEND_USER", at).copy(actorKind = AdminLogActorKind.OUTSIDE, actorDomain = "partner.test")
+        repo.save(t, j1, record(), listOf(first))
+        val admin = seat(t, "admin")
+        val j2 = jobs.create(t, 90).id
+        repo.save(t, j2, record(), listOf(first.copy(actorKind = AdminLogActorKind.SEAT, actorSeatId = admin, actorDomain = null, firstScanJobId = j2)))
+
+        val s = repo.view(t, repo.scan(t, j2)!!).single()
+        assertThat(s.actorKind).isEqualTo(AdminLogActorKind.SEAT)
+        assertThat(s.actorSeatId).isEqualTo(admin)
+        assertThat(s.actorDomain).isNull()
+        assertThat(s.firstScanJobId).isEqualTo(j1)
+    }
+
+    @Test
+    fun `a seat named only as an event's actor is not pruned`() {
+        val t = tenants.create("C-al-9", "al-9.test").id
+        val admin = seat(t, "admin")
+        val j = jobs.create(t, 90).id
+        repo.save(t, j, record(), listOf(row(j, "SUSPEND_USER", end.minus(Duration.ofDays(2))).copy(actorKind = AdminLogActorKind.SEAT, actorSeatId = admin)))
+        jdbc.sql("update seat set last_seen_at = now() - interval '400 days' where id = ?").param(admin).update()
+
+        assertThat(seats.pruneUnreferenced(Instant.now())).isZero()
+
+        jdbc.sql("delete from admin_log_event where tenant_id = ?").param(t).update()
+        assertThat(seats.pruneUnreferenced(Instant.now())).isOne()
     }
 }

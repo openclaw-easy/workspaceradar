@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
@@ -60,26 +61,21 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
                from scan_evidence
                where tenant_id = ? and scan_job_id = ?
                order by fetched_at, id""",
-        ).params(tenantId, scanJobId).query { rs, _ ->
-            EvidenceRow(
-                id = rs.getObject("id", UUID::class.java),
-                api = rs.getString("api"),
-                endpoint = rs.getString("endpoint"),
-                requestParams = rs.getString("request_params"),
-                responseBody = rs.getString("response_body"),
-                httpStatus = rs.getInt("http_status"),
-                fetchedAt = rs.getTimestamp("fetched_at").toInstant(),
-            )
-        }.list()
+        ).params(tenantId, scanJobId).query { rs, _ -> row(rs) }.list()
 
     /** The endpoints [scanJobId] recorded that start with [prefix]: which admin-log names still have their evidence (ruling 218). */
     fun endpointsLike(tenantId: UUID, scanJobId: UUID, prefix: String): Set<String> =
         jdbc.sql("select distinct endpoint from scan_evidence where tenant_id = ? and scan_job_id = ? and starts_with(endpoint, ?)")
             .params(tenantId, scanJobId, prefix).query(String::class.java).set()
 
-    /** One endpoint's rows of [scanJobId], in the order [all] uses. */
+    /** One endpoint's rows of [scanJobId], in the order [all] uses; one query, not the whole job read and filtered (ruling 242). */
     fun forEndpoint(tenantId: UUID, scanJobId: UUID, endpoint: String): List<EvidenceRow> =
-        all(tenantId, scanJobId).filter { it.endpoint == endpoint }
+        jdbc.sql(
+            """select id, api, endpoint, request_params, response_body, http_status, fetched_at
+               from scan_evidence
+               where tenant_id = ? and scan_job_id = ? and endpoint = ?
+               order by fetched_at, id""",
+        ).params(tenantId, scanJobId, endpoint).query { rs, _ -> row(rs) }.list()
 
     /**
      * A page of [all], same ordering (`fetched_at, id`) so paging is stable across requests.
@@ -141,17 +137,7 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
                where tenant_id = ? and scan_job_id = ?$mention
                order by fetched_at, id
                limit ? offset ?""",
-        ).params(*params.toTypedArray()).query { rs, _ ->
-            EvidenceRow(
-                id = rs.getObject("id", UUID::class.java),
-                api = rs.getString("api"),
-                endpoint = rs.getString("endpoint"),
-                requestParams = rs.getString("request_params"),
-                responseBody = rs.getString("response_body"),
-                httpStatus = rs.getInt("http_status"),
-                fetchedAt = rs.getTimestamp("fetched_at").toInstant(),
-            )
-        }.list()
+        ).params(*params.toTypedArray()).query { rs, _ -> row(rs) }.list()
     }
 
     fun count(tenantId: UUID, scanJobId: UUID, mentioning: SeatRecord? = null): Int =
@@ -163,6 +149,16 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
                 .params(tenantId, scanJobId, quoted(mentioning.primaryEmail), quoted(mentioning.googleUserId))
                 .query(Int::class.java).single()
         }
+
+    private fun row(rs: ResultSet) = EvidenceRow(
+        id = rs.getObject("id", UUID::class.java),
+        api = rs.getString("api"),
+        endpoint = rs.getString("endpoint"),
+        requestParams = rs.getString("request_params"),
+        responseBody = rs.getString("response_body"),
+        httpStatus = rs.getInt("http_status"),
+        fetchedAt = rs.getTimestamp("fetched_at").toInstant(),
+    )
 
     private companion object {
         /** Shared by [page] and [count] so the page and its total can never disagree about

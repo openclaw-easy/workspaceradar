@@ -69,12 +69,14 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
             scan.readEvents.sorted().toTypedArray(), scan.unreadEvents.sorted().toTypedArray(), scan.notReadableEvents.sorted().toTypedArray(),
             scan.unmatchedTargets,
         ).update()
-        val rows = events.distinctBy { it.key }
+        // In key order: two in-flight jobs of one tenant then take the rows' locks in the same order and cannot deadlock.
+        val rows = events.distinctBy { it.key }.sortedBy { it.key }
         if (rows.isEmpty()) return
         jdbcTemplate.batchUpdate(UPSERT, rows.map {
+            val details = mapper.writeValueAsString(it.details)
             arrayOf<Any?>(
                 tenantId, it.key, it.name, it.group.name, Timestamp.from(it.occurredAt), it.actorKind.name, it.actorSeatId, it.actorDomain,
-                it.targetSeatId, it.targetKind.name, detailsJson(it.details), it.firstScanJobId, Timestamp.from(it.firstSeenAt),
+                it.targetSeatId, it.targetKind.name, details, details, it.firstScanJobId, Timestamp.from(it.firstSeenAt),
             )
         })
     }
@@ -125,9 +127,6 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
             .params(Timestamp.from(now.minus(AdminLogGroup.SETTINGS.window)), Timestamp.from(now.minus(AdminLogGroup.ACCOUNTS.window)))
             .update()
 
-    private fun detailsJson(details: Map<String, Any?>): String =
-        mapper.writeValueAsString(details).takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_DETAILS_BYTES } ?: OMITTED
-
     private fun map(rs: ResultSet): AdminLogEventRow {
         @Suppress("UNCHECKED_CAST")
         val details = mapper.readValue(rs.getString("details"), Map::class.java) as Map<String, Any?>
@@ -145,14 +144,18 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
         (rs.getArray(column)?.array as? Array<*>)?.map { it as String }?.toSet().orEmpty()
 
     companion object {
-        /** The column's own check is 4000 bytes; above it the event is kept with no details (ruling 204). */
+        /**
+         * The column's own check is 4000 bytes of `details::text`; above it the event is kept with no details (ruling 204). Measured
+         * in SQL on the jsonb's own text, which prints ": " and ", " and so runs longer than Jackson's compact form (ruling 241).
+         */
         const val MAX_DETAILS_BYTES = 4000
         private const val OMITTED = """{"omitted":true}"""
         private const val SELECT = """select event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id, actor_domain,
                                              target_kind, target_seat_id, details, first_scan_job_id, first_seen_at from admin_log_event"""
         private const val UPSERT = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
                                                        actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?)
                on conflict (tenant_id, event_key) do update set
                  target_seat_id = coalesce(admin_log_event.target_seat_id, excluded.target_seat_id),
                  target_kind = case when admin_log_event.target_seat_id is null and excluded.target_seat_id is not null then 'SEAT' else admin_log_event.target_kind end,

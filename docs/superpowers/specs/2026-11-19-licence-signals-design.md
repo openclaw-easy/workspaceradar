@@ -129,11 +129,19 @@ chips.
 ## What is checked live, not by the stub
 
 The e2e stub validates every parameter and product, so it is extended for all of the above, but it cannot prove
-Google's names. Before deploy, on the owner's tenant (read-only, owner's own admin account):
+Google's names.
 
-1. The usage report accepts the three Gmail keys, and under which name Google answers.
-2. What Licensing answers for a product the domain does not have (200 empty, 400 or 404).
-3. That `agreedToTerms` and `changePasswordAtNextLogin` come back with the `fields` mask.
+**Checked 2026-11-19** (APIs Explorer, owner's admin account, `admin.reports.usage.readonly` only, users/all on
+2026-11-15): 200 for `gmail:timestamp_last_interaction,gmail:timestamp_last_imap,gmail:timestamp_last_pop,
+gmail:timestamp_last_webmail`. Google answered `gmail:last_interaction_time` and `gmail:last_webmail_time` as
+`datetimeValue`; no IMAP or POP row (nobody used them), so the aliases `gmail:last_imap_time` and
+`gmail:last_pop_time` follow the confirmed pattern but are unproven. Google's reference for the method also says an
+invalid parameter is ignored rather than failing the request; the guard stays as insurance.
+
+**Still to check on the first live scan after deploy** (from the stored evidence):
+
+1. What Licensing answers for a product the domain does not have (200 empty, 400 or 404).
+2. That `agreedToTerms` and `changePasswordAtNextLogin` come back with the `fields` mask.
 
 ## Privacy
 

@@ -121,7 +121,7 @@ class AddOnActionTest : ActionsTestBase() {
         orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, client(held = true), FixtureDomain.TODAY)
         assertThat(proposals.find(t, p.id)!!.state).describedAs("still assigned: the saving is still there").isEqualTo(ProposalState.PROPOSED)
         assertThat(proposals.find(t, p.id)!!.explanation).describedAs("reworded as an add-on by the figures refresh")
-            .startsWith("No activity for ").contains("This seat holds a AppSheet Enterprise Standard licence. Releasing it saves 9.00 EUR a month")
+            .startsWith("No activity for ").contains("This seat holds an AppSheet Enterprise Standard licence. Releasing it saves 9.00 EUR a month")
     }
 
     @Test

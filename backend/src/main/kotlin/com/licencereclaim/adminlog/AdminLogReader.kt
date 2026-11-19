@@ -22,6 +22,9 @@ class AdminLogReader(private val repo: AdminLogRepository, private val jobs: Sca
 
     fun view(tenantId: UUID, jobId: UUID): List<AdminLogEventRow> = repo.scan(tenantId, jobId)?.let { repo.view(tenantId, it) }.orEmpty()
 
+    /** [scan]'s view, only the events matched to one of [seats]. */
+    fun viewFor(tenantId: UUID, scan: AdminLogScanRecord, seats: Set<UUID>): List<AdminLogEventRow> = repo.view(tenantId, scan, targetSeats = seats)
+
     fun newOn(tenantId: UUID, jobId: UUID): List<AdminLogEventRow> {
         val scan = repo.scan(tenantId, jobId)?.takeIf { !it.wholeLogUnread } ?: return emptyList()
         return AdminLogNews.newOn(repo.view(tenantId, scan), scan, repo.earlierReads(tenantId, scan.windowEnd))

@@ -94,19 +94,26 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
 
     /**
      * Spec §1.3, "a scan's view": events of a name [scan] read, at or before its read, after [nonSettingsFrom] (settings after
-     * [settingsFrom]). Newest first. Nothing when the scan read nothing.
+     * [settingsFrom]). Newest first. Nothing when the scan read nothing. With [targetSeats], only the events matched to one of
+     * those seats (the leaver checklist of a few seats need not read the whole 180 days).
      */
     fun view(
         tenantId: UUID, scan: AdminLogScanRecord,
         nonSettingsFrom: Instant = scan.windowStart(AdminLogGroup.ACCOUNTS),
         settingsFrom: Instant = scan.windowStart(AdminLogGroup.SETTINGS),
+        targetSeats: Set<UUID>? = null,
     ): List<AdminLogEventRow> {
-        if (scan.wholeLogUnread) return emptyList()
+        if (scan.wholeLogUnread || targetSeats?.isEmpty() == true) return emptyList()
+        val bySeat = if (targetSeats == null) "" else " and target_kind = 'SEAT' and target_seat_id = any(?::uuid[])"
+        val params = listOfNotNull<Any>(
+            tenantId, scan.readEvents.sorted().toTypedArray(), Timestamp.from(scan.windowEnd), Timestamp.from(settingsFrom), Timestamp.from(nonSettingsFrom),
+            targetSeats?.sorted()?.toTypedArray(),
+        )
         return jdbc.sql(
             """$SELECT where tenant_id = ? and event_name = any(?::text[]) and occurred_at <= ?
-                 and occurred_at > case when event_group = 'SETTINGS' then ?::timestamptz else ?::timestamptz end
+                 and occurred_at > case when event_group = 'SETTINGS' then ?::timestamptz else ?::timestamptz end$bySeat
                order by occurred_at desc, event_key""",
-        ).params(tenantId, scan.readEvents.sorted().toTypedArray(), Timestamp.from(scan.windowEnd), Timestamp.from(settingsFrom), Timestamp.from(nonSettingsFrom))
+        ).params(params)
             .query { rs, _ -> map(rs) }.list()
     }
 

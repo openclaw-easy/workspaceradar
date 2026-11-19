@@ -152,6 +152,21 @@ class LeaverChecklistTest {
     }
 
     @Test
+    fun `forwarding matched by address is credited only on a scan that read RENAME_USER`() {
+        val fwd = ForwardingFact("agency-outside.example", Instant.parse("2026-11-07T09:30:00Z"))
+        val noRenames = build(input(LeaverKind.SUSPENDED, forwarding = fwd), sc = scan.copy(readEvents = all - "RENAME_USER", unreadEvents = setOf("RENAME_USER")))
+        assertThat(noRenames.step(LeaverStep.MAIL).status).isEqualTo(StepStatus.UNKNOWN)
+        assertThat(noRenames.step(LeaverStep.MAIL).lines).containsExactly(LeaverChecklist.UNKNOWN_LINE)
+        assertThat(build(input(LeaverKind.SUSPENDED, forwarding = fwd), sc = null).step(LeaverStep.MAIL).status).isEqualTo(StepStatus.UNKNOWN)
+        assertThat(build(input(LeaverKind.SUSPENDED, forwarding = fwd), sc = scan.copy(fetched = false)).step(LeaverStep.MAIL).status).isEqualTo(StepStatus.UNKNOWN)
+        val routedToo = build(input(LeaverKind.SUSPENDED,
+            e("MAIL_ROUTING_DESTINATION_ADDED", "2026-10-01T09:30:00Z", mapOf("destinationDomain" to "x.test")), forwarding = fwd,
+        ), sc = scan.copy(readEvents = all - "RENAME_USER"))
+        assertThat(routedToo.step(LeaverStep.MAIL).lines).describedAs("the routing event was matched to the seat; the address-matched forwarding is not")
+            .containsExactly("Routed to an address at x.test since 1 October 2026.")
+    }
+
+    @Test
     fun `a step Google or an automated process did is seen`() {
         val entry = build(input(LeaverKind.SUSPENDED, e("SUSPEND_USER", "2026-10-10T09:30:00Z", actor = AdminLogActorKind.SYSTEM)))
         assertThat(entry.step(LeaverStep.SUSPENDED).status).isEqualTo(StepStatus.SEEN)

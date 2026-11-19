@@ -95,7 +95,9 @@ object LeaverChecklist {
             "Transfer of ${if (apps.isEmpty()) "data" else apps.joinToString(", ")} to $destination requested on ${day(e.occurredAt)}. " +
                 "The log does not show whether it finished: check Data transfers in the Admin console."
         }, { w -> "No transfer requested in the admin log since $w." })
-        steps += mail(events, input.forwarding, ::day, since(ROUTING), unknown(ROUTING))
+        // The forwarding row names the account by its address then: credited only when this scan read the renames (ruling 256).
+        val forwarding = input.forwarding?.takeIf { scan != null && !scan.wholeLogUnread && AdminLogEvents.RENAME_USER in scan.readEvents }
+        steps += mail(events, forwarding, ::day, since(ROUTING), unknown(ROUTING))
         steps += logStep(LeaverStep.APP_ACCESS, "App access and sign-in", AdminLogEvents.ACCESS_REVOKED, { e ->
             if (e.name == "RESET_SIGNIN_COOKIES") "Signed out of every session on ${day(e.occurredAt)}." else "App access revoked on ${day(e.occurredAt)}."
         }, { w -> "No app access revoked in the admin log since $w." })

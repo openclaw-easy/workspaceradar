@@ -592,9 +592,10 @@ class AgentController(
             val byFinding = findings.byIds(tenantId, rows.flatMap { it.findingIds }.toSet()).associateBy { it.id }
             val latest = if (props.actionsEnabled) actions.latestForProposals(tenantId, rows.map { it.id }) else emptyMap()
             // Spec §3.1: the release of a suspended seat and the departed-account review carry the leaver's summary.
-            val onLeaver = rows.filter { p -> p.subjectId != null && leaverProposal(p, p.findingIds.mapNotNull(byFinding::get)) }.map { it.id }.toSet()
-            val leaverSummaries = if (onLeaver.isEmpty()) emptyMap()
-            else tenants.find(tenantId)?.let { t -> leaverChecklists.summaries(t, jobs.latestFinished(tenantId)) }.orEmpty()
+            val onLeaver = rows.filter { p -> p.subjectId != null && leaverProposal(p, p.findingIds.mapNotNull(byFinding::get)) }
+            val leaverSeats = onLeaver.mapNotNull { it.subjectId }.toSet()
+            val leaverSummaries = if (leaverSeats.isEmpty()) emptyMap() else leaverSummaries(leaverSeats)
+            val onLeaverIds = onLeaver.map { it.id }.toSet()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
                 ProposalDto(
@@ -609,9 +610,17 @@ class AgentController(
                     withdrawable = p.state == ProposalState.APPROVED && p.holdReason != HoldReason.UNKNOWN_OUTCOME &&
                         latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
                     addOn = AddOnRelease.of(p, p.findingIds.mapNotNull(byFinding::get)),
-                    leaver = p.subjectId?.takeIf { p.id in onLeaver }?.let(leaverSummaries::get)?.toDto(),
+                    leaver = p.subjectId?.takeIf { p.id in onLeaverIds }?.let(leaverSummaries::get)?.toDto(),
                 )
             }
+        }
+
+        /** A summary is extra: a failure building one leaves the proposal without it, never fails the answer (logged by seat id only). */
+        private fun leaverSummaries(seatIds: Set<UUID>): Map<UUID, com.licencereclaim.adminlog.LeaverSummary> = try {
+            tenants.find(tenantId)?.let { t -> leaverChecklists.summaries(t, jobs.latestFinished(tenantId), seatIds) }.orEmpty()
+        } catch (e: Exception) {
+            log.warn("tenant {}: leaver summary failed for seats {}: {}", tenantId, seatIds.sorted(), e.javaClass.simpleName)
+            emptyMap()
         }
     }
 

@@ -7,6 +7,8 @@ import com.licencereclaim.google.AdminLogEvent
 import com.licencereclaim.google.AdminLogGroup
 import com.licencereclaim.google.AdminLogListing
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.ForwardingActivity
+import com.licencereclaim.google.ForwardingEvent
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
@@ -18,6 +20,7 @@ import java.time.Instant
 /** Spec §3.1 as corrected (ruling 219): the leavers on the seat page, the one-line summary on their proposals. */
 class LeaverApiTest : AgentTestBase() {
     @org.springframework.beans.factory.annotation.Autowired lateinit var proposals: com.licencereclaim.persistence.ProposalRepository
+    @org.springframework.beans.factory.annotation.Autowired lateinit var leaverStorage: com.licencereclaim.persistence.LeaverStorageRepository
     private fun json(tenantId: java.util.UUID, path: String): JsonNode =
         objectMapper.readTree(mockMvc.get(path) { signedIn(tenantId) }.andExpect { status { isOk() } }.andReturn().response.contentAsString)
 
@@ -41,6 +44,10 @@ class LeaverApiTest : AgentTestBase() {
         assertThat(entry["steps"].single { it["step"].asText() == "SUSPENDED" }["status"].asText()).isEqualTo("SEEN")
         assertThat(entry["summary"]["seen"].asInt()).isEqualTo(1)
         assertThat(entry["summary"]["total"].asInt()).isEqualTo(4)
+        val storageDate = leaverStorage.reportDate(tenant.id, job.id)!!.format(com.licencereclaim.savings.SavingsLabels.longDate)
+        val storage = entry["steps"].single { it["step"].asText() == "STORAGE" }
+        assertThat(storage["status"].asText()).isEqualTo("INFO")
+        assertThat(storage["lines"].map { it.asText() }).containsExactly("Holds about 2 GB (Google's usage report of $storageDate).")
 
         fun releaseOf(prefix: String) = proposals.openForSeat(tenant.id, seatIdByEmailPrefix(tenant.id, prefix)).first { it.kind == ProposalKind.RELEASE_LICENCE }.id
         val release = json(tenant.id, "/api/v1/agent/proposals/${releaseOf("bs-suspended-0@")}")
@@ -77,5 +84,64 @@ class LeaverApiTest : AgentTestBase() {
         assertThat(dto["leaver"]["seen"].asInt()).isEqualTo(1)
         assertThat(dto["leaver"]["total"].asInt()).isEqualTo(4)
         assertThat(dto["leaver"]["logRead"].asBoolean()).isTrue()
+    }
+
+    private fun suspendedScan(tag: String, forwardingFrom: String? = null): Pair<java.util.UUID, java.util.UUID> {
+        seedPrices()
+        val tenant = tenants.create("C-leaver-$tag", "leaver-$tag.test")
+        val at = Instant.now().minus(Duration.ofDays(30))
+        val client = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>) = AdminLogListing.allRead(emptyList())
+            override fun getMailForwardingEvents(start: Instant, end: Instant) =
+                ForwardingActivity(listOfNotNull(forwardingFrom?.let { ForwardingEvent(it, "agency.example", at) }), true, start, end)
+        }
+        return tenant.id to orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY).id
+    }
+
+    private fun leaver(tenantId: java.util.UUID, jobId: java.util.UUID, prefix: String): JsonNode =
+        json(tenantId, "/api/v1/scans/$jobId/seats?size=1")["leavers"].single { it["email"].asText().startsWith(prefix) }
+
+    private fun JsonNode.step(name: String): JsonNode = this["steps"].single { it["step"].asText() == name }
+
+    @Test
+    fun `forwarding is matched to the leaver by address whatever its case, and only from a forwarding read that ran`() {
+        val email = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-suspended-0@") }.primaryEmail
+        val (tenantId, jobId) = suspendedScan("fwd", forwardingFrom = email.uppercase())
+        val mail = leaver(tenantId, jobId, "bs-suspended-0@").step("MAIL")
+        assertThat(mail["status"].asText()).isEqualTo("SEEN")
+        assertThat(mail["lines"].single().asText()).startsWith("Forwarding to agency.example turned on ").endsWith(" by the account itself.")
+        assertThat(leaver(tenantId, jobId, "bs-suspended-1@").step("MAIL")["status"].asText()).isEqualTo("NOT_SEEN")
+
+        // The stored rows stay, but a read that did not run is no evidence of anything.
+        jdbc.sql("update forwarding_scan set fetched = false where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        assertThat(leaver(tenantId, jobId, "bs-suspended-0@").step("MAIL")["status"].asText()).isEqualTo("NOT_SEEN")
+    }
+
+    @Test
+    fun `a scan still running sends no leavers, and a failed one answers 409`() {
+        val (tenantId, jobId) = suspendedScan("running")
+        assertThat(json(tenantId, "/api/v1/scans/$jobId/seats?size=1")["leavers"]).hasSize(5)
+        jdbc.sql("update scan_job set status = 'ROSTER_READY' where tenant_id = ? and id = ?").params(tenantId, jobId).update()
+        assertThat(json(tenantId, "/api/v1/scans/$jobId/seats?size=1")["leavers"]).isEmpty()
+        jdbc.sql("update scan_job set status = 'FAILED' where tenant_id = ? and id = ?").params(tenantId, jobId).update()
+        mockMvc.get("/api/v1/scans/$jobId/seats?size=1") { signedIn(tenantId) }.andExpect { status { isConflict() } }
+    }
+
+    @Test
+    fun `a leaver summary that cannot be built leaves the proposal without it, never fails the answer`() {
+        val (tenantId, _) = suspendedScan("broken")
+        val seat = seatIdByEmailPrefix(tenantId, "bs-suspended-0@")
+        val release = proposals.openForSeat(tenantId, seat).first { it.kind == ProposalKind.RELEASE_LICENCE }.id
+        assertThat(json(tenantId, "/api/v1/agent/proposals/$release")["leaver"]["total"].asInt()).isEqualTo(4)
+        // Forced failure: a stored row the reader cannot map (details must be an object).
+        val at = Instant.now().minus(Duration.ofDays(3))
+        val job = jobs.latestFinished(tenantId)!!.id
+        jdbc.sql(
+            """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
+               values (?, 'broken', 'REVOKE_ASP', 'OFFBOARDING', ?, 'SYSTEM', ?, 'SEAT', '[1]'::jsonb, ?, ?)""",
+        ).params(tenantId, java.sql.Timestamp.from(at), seat, job, java.sql.Timestamp.from(at)).update()
+        val dto = json(tenantId, "/api/v1/agent/proposals/$release")
+        assertThat(dto["id"].asText()).isEqualTo(release.toString())
+        assertThat(dto["leaver"]?.isNull ?: true).isTrue()
     }
 }

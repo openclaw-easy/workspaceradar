@@ -30,15 +30,16 @@ class LeaverChecklistService(
     private val leaverStorage: LeaverStorageRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    fun forScan(tenant: Tenant, job: ScanJob): List<LeaverView> {
+    /** Every leaver on [job], or only those among [only] (a proposal's seats), whose events alone are then read. */
+    fun forScan(tenant: Tenant, job: ScanJob, only: Set<UUID>? = null): List<LeaverView> {
         val leavers = findings.open(tenant.id)
-            .filter { it.kind in KINDS && it.lastScanJobId == job.id && it.subjectId != null }
+            .filter { it.kind in KINDS && it.lastScanJobId == job.id && it.subjectId != null && (only == null || it.subjectId in only) }
             .distinctBy { it.subjectId }
         if (leavers.isEmpty()) return emptyList()
         val emails = seats.emails(tenant.id)
         val scan = adminLog.scan(tenant.id, job.id)
-        // Only events matched to a seat Radar still keeps; the checklist filters again by its own seat (never `!!` a seat id).
-        val bySeat = adminLog.view(tenant.id, job.id)
+        // Only events matched to one of these seats; the checklist filters again by its own seat (never `!!` a seat id).
+        val bySeat = scan?.let { adminLog.viewFor(tenant.id, it, leavers.mapNotNull { f -> f.subjectId }.toSet()) }.orEmpty()
             .filter { it.targetKind == AdminLogTargetKind.SEAT }
             .groupBy { it.targetSeatId }
         val forwards = forwarding.scan(tenant.id, job.id)?.takeIf { it.fetched }?.let { forwarding.rows(tenant.id, job.id) }.orEmpty()
@@ -57,9 +58,9 @@ class LeaverChecklistService(
         }.sortedBy { it.email }
     }
 
-    /** Each leaver's one-line summary on [job], by seat; none without a finished scan. */
-    fun summaries(tenant: Tenant, job: ScanJob?): Map<UUID, LeaverSummary> =
-        job?.let { forScan(tenant, it).associate { v -> v.entry.seatId to v.entry.summary } }.orEmpty()
+    /** The one-line summary of each leaver among [seats] on [job], by seat; none without a finished scan. */
+    fun summaries(tenant: Tenant, job: ScanJob?, seats: Set<UUID>): Map<UUID, LeaverSummary> =
+        job?.let { forScan(tenant, it, seats).associate { v -> v.entry.seatId to v.entry.summary } }.orEmpty()
 
     companion object {
         val KINDS = setOf(FindingKind.SUSPENDED_STILL_LICENSED, FindingKind.USER_GONE)

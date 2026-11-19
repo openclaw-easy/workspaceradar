@@ -109,6 +109,39 @@ class BriefingAdminLogTest {
     }
 
     @Test
+    fun `admin changes head the briefing when every idle seat is ignored, and a change email names the domain once`() {
+        val links = BriefingEmail.Links("https://app.test/home", { "https://app.test/p/$it" }, "https://app.test/u", "https://app.test/settings")
+        val f = BriefingFixtures.priced().copy(idleIgnored = 60, adminLog = briefing(listOf(e("SUSPEND_USER", a))))
+        val text = BriefingTemplate.write(f)
+        assertThat(text.headline).isEqualTo("Admin changes on example.test")
+        assertThat(BriefingEmail.render(f, text, emptyMap(), links, "Radar", "a@b.test", RoutineKind.CHANGES).subject)
+            .isEqualTo("What changed on example.test: admin changes")
+        assertThat(BriefingEmail.render(f, text, emptyMap(), links, "Radar", "a@b.test").subject)
+            .isEqualTo("Your weekly briefing for example.test: Admin changes on example.test")
+        // Without the log nothing moves: the ignored seats still read as nothing to attend to, and CHANGES keeps its subject.
+        val none = BriefingFixtures.priced().copy(idleIgnored = 60)
+        assertThat(BriefingTemplate.write(none).headline).isEqualTo(BriefingTemplate.CLEAN_HEADLINE)
+        val changes = BriefingFixtures.changesOnly()
+        assertThat(BriefingEmail.render(changes, BriefingTemplate.write(changes), emptyMap(), links, "Radar", "a@b.test", RoutineKind.CHANGES).subject)
+            .isEqualTo("What changed on example.test")
+    }
+
+    @Test
+    fun `an app installed, removed and installed again is one install, and a sign-in setting changed twice on one scope is one`() {
+        val log = briefing(listOf(
+            e("ADD_APPLICATION", details = mapOf("application" to "Zoom"), key = "i1"),
+            e("REMOVE_APPLICATION", details = mapOf("application" to "Zoom"), key = "r1"),
+            e("ADD_APPLICATION", details = mapOf("application" to "zoom"), key = "i2"),
+            e("ADD_APPLICATION", details = mapOf("application" to "Slack"), key = "i3"),
+            e("ENFORCE_STRONG_AUTHENTICATION", details = mapOf("scope" to "DOMAIN"), key = "s1"),
+            e("ENFORCE_STRONG_AUTHENTICATION", details = mapOf("scope" to "DOMAIN"), key = "s2"),
+            e("ENFORCE_STRONG_AUTHENTICATION", details = mapOf("scope" to "Sales"), key = "s3"),
+        ))
+        assertThat(log.appsInstalled).isEqualTo(2)
+        assertThat(log.signInSettings).isEqualTo(2)
+    }
+
+    @Test
     fun `automated events, restores, renames and routing are not in the email`() {
         val log = briefing(listOf(
             e("SUSPEND_USER", a, actor = AdminLogActorKind.SYSTEM), e("UNSUSPEND_USER", a), e("UNDELETE_USER", a), e("RENAME_USER", a),

@@ -79,8 +79,10 @@ object AdminLogNews {
             adminGrants = targets(AdminLogEvents.GRANTS),
             apiClientsDelegated = counted.filter { it.name == "AUTHORIZE_API_CLIENT_ACCESS" }.map { (it.details["client"] as? String) ?: it.key }.toSet().size,
             twoSvOff = targets(setOf("TURN_OFF_2_STEP_VERIFICATION")),
-            signInSettings = count(AdminLogEvents.SIGN_IN_SETTINGS),
-            appsInstalled = count(setOf("ADD_APPLICATION")),
+            // Distinct changes, as API clients are (ruling 248): a setting changed twice on one scope, or an app installed again, is one.
+            signInSettings = counted.filter { it.name in AdminLogEvents.SIGN_IN_SETTINGS }
+                .map { listOf(it.name, (it.details["appName"] as? String)?.lowercase(), AdminLogSettings.scope(it)) }.toSet().size,
+            appsInstalled = counted.filter { it.name == "ADD_APPLICATION" }.map { (it.details["application"] as? String)?.lowercase() ?: it.key }.toSet().size,
             suspended = targets(setOf("SUSPEND_USER")),
             deleted = targets(setOf("DELETE_USER")),
             transfers = count(setOf("CREATE_DATA_TRANSFER_REQUEST")),

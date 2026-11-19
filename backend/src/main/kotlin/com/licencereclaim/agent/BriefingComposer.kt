@@ -1,5 +1,6 @@
 package com.licencereclaim.agent
 
+import com.licencereclaim.adminlog.AdminLogReader
 import com.licencereclaim.insight.WrittenBy
 import com.licencereclaim.mail.OutgoingEmail
 import com.licencereclaim.persistence.ActionRepository
@@ -53,7 +54,7 @@ class BriefingComposer(
     private val history: HistoryService,
     private val briefings: BriefingService,
     private val contexts: ProposalContexts,
-    private val adminLogs: com.licencereclaim.adminlog.AdminLogReader,
+    private val adminLogs: AdminLogReader,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val tokens by lazy { AgentTokens(props.linkKey) }

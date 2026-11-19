@@ -30,7 +30,8 @@ object BriefingTemplate {
             !f.changes.empty -> "What changed on ${f.primaryDomain}"
             !f.watch.empty -> "Worth keeping an eye on"
             !f.done.empty -> "What I did on ${f.primaryDomain}"
-            parts == listOf(BriefingPart.ADMIN_LOG) -> "Admin changes on ${f.primaryDomain}"
+            // Never "Nothing needs your attention" over security changes, even when every idle seat is ignored.
+            !f.adminLog.empty -> adminLogHeadline(f.primaryDomain)
             else -> quiet
         }
         return BriefingText(headline, parts.associateWith { lead(it, f) })
@@ -107,6 +108,9 @@ object BriefingTemplate {
             "Worth watching: " + bits.joinToString(", ") + "." + (renewalNote(f)?.let { " $it" } ?: "")
         }
     }
+
+    /** Spec 2026-11-19 (admin log) §2.2, verbatim: the headline when the admin log is the only thing to say. */
+    fun adminLogHeadline(domain: String) = "Admin changes on $domain"
 
     /** Spec 2026-11-19 (admin log) §2.2, verbatim, and rulings 211, 233, 234. */
     const val ADMIN_LOG_PARTIAL = "Part of the log could not be read on this scan."
@@ -464,6 +468,8 @@ object BriefingEmail {
 
     fun subject(f: BriefingFacts, headline: String, routine: RoutineKind = RoutineKind.WEEKLY_BRIEFING): String {
         val prefix = subjectPrefix(f, routine)
+        // Ruling 247: a change email about admin changes names the domain once, not "What changed on X: Admin changes on X".
+        if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.adminLogHeadline(f.primaryDomain)) return "$prefix: admin changes"
         // A headline that is the prefix itself (the changes-only template, a countdown with nothing else to say): say it once.
         return if (headline == prefix || f.quiet) headline else "$prefix: $headline"
     }

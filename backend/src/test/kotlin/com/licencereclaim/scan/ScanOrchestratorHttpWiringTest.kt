@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.web.client.RestClient
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
@@ -50,12 +51,12 @@ class ScanOrchestratorHttpWiringTest(
 
     private lateinit var server: MockWebServer
 
-    // The production `start` overload under test always samples against LocalDate.now() --
-    // it takes no `today` parameter (unlike `runNow`), so this test's dispatcher must key off
-    // the real clock too, not a fixed fixture date, or its routing silently falls through to
-    // the always-200 branch and the very case this test exists to catch (Item 1's 404 ->
-    // real-status recording) never fires.
-    private val today = LocalDate.now()
+    // The dispatcher below keys its routes off these dates, so the scan must sample exactly
+    // them. Every `start` call passes this `today` explicitly, so the scan does not read the
+    // clock itself; and it is derived in UTC, the zone production's BusinessCalendar.reportDay()
+    // uses, never the JVM's default zone (which disagrees with UTC for the hour after a local
+    // midnight and made this test fail every night between 00:00 and 01:00 CET).
+    private val today = LocalDate.now(ZoneOffset.UTC)
 
     // SnapshotDateResolver probes today-2 first (OLDEST_LAG_DAYS); that candidate's usage
     // report genuinely has not landed -- Google's real signal for that is a 404, and it must
@@ -109,6 +110,7 @@ class ScanOrchestratorHttpWiringTest(
             customerId = "C123",
             adminBaseUrl = baseUrl,
             licensingBaseUrl = baseUrl,
+            today = today,
         )
 
         val terminal = setOf(ScanStatus.COMPLETE, ScanStatus.PARTIAL, ScanStatus.FAILED)
@@ -175,6 +177,7 @@ class ScanOrchestratorHttpWiringTest(
             customerId = "C123",
             adminBaseUrl = baseUrl,
             licensingBaseUrl = baseUrl,
+            today = today,
         )
 
         val terminal = setOf(ScanStatus.COMPLETE, ScanStatus.PARTIAL, ScanStatus.FAILED)

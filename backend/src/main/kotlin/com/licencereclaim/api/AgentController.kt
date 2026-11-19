@@ -132,6 +132,7 @@ class AgentController(
     private val executor: ActionExecutor,
     private val entitlement: Entitlement,
     private val profile: DomainProfile,
+    private val contexts: com.licencereclaim.agent.ProposalContexts,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
@@ -261,7 +262,12 @@ class AgentController(
      * there is none, and Home says how to get one (a partial sum would understate). Admin-declared prices are never estimates.
      */
     private fun addOnWatchLine(tenant: Tenant): List<WatchLineDto> {
-        val open = findings.open(tenant.id).filter { it.kind == FindingKind.ADDON_ON_IDLE_SEAT && it.adminState == AdminState.OPEN }
+        // The same exclusions as Home's idle list (DomainProfile): open, not set aside, not on an ignored seat or kind.
+        val ignored = contexts.ignoredSeats(tenant.id)
+        val ignoredKinds = contexts.ignoredKinds(tenant.id)
+        val open = findings.open(tenant.id).filter {
+            it.kind == FindingKind.ADDON_ON_IDLE_SEAT && it.kind !in ignoredKinds && it.adminState == AdminState.OPEN && it.subjectId != null && it.subjectId !in ignored
+        }
         if (open.isEmpty()) return emptyList()
         val allPriced = open.all { it.monthlyMinor != null && it.currency == tenant.currency }
         val sum = if (allPriced) open.sumOf { it.monthlyMinor!! } else null

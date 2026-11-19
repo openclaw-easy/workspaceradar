@@ -507,4 +507,27 @@ class SeatApiTest : ApiTestBase() {
         assertThat(body["archivedAccounts"].map { it["email"].asText() to it["skuName"].asText() })
             .containsExactly("archived@seats-addons.test" to "Business Standard - Archived User")
     }
+
+    @Test
+    fun `an archived seat holding two Archived User lines is listed once`() {
+        seedPrices()
+        val tenant = tenants.create("C-seats-archived-twice", "seats-archived-twice.test")
+        val users = FixtureDomain.client.listUsers()
+        val archived = GoogleUser("u-arch2", "arch2@seats-archived-twice.test", false, true, "/", Instant.parse("2020-01-01T00:00:00Z"), null)
+        val full = ActivitySignalMapper().parameterNames()
+        val client = FakeGoogleWorkspaceClient(
+            users + archived, FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
+            addOns = AddOnListing(
+                listOf(
+                    LicenceAssignment(archived.primaryEmail, "101034", "1010340002", "Business Standard - Archived User"),
+                    LicenceAssignment(archived.primaryEmail, "101034", "1010340003", "Business Plus - Archived User"),
+                ),
+                AddOnProducts.IDS.associateWith { AddOnRead.READ },
+            ),
+        )
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        val body = objectMapper.readTree(mockMvc.get("/api/v1/scans/${job.id}/seats?size=200") { signedIn(tenant.id) }.andReturn().response.contentAsString)
+        assertThat(body["archivedAccounts"].map { it["email"].asText() }).containsExactly("arch2@seats-archived-twice.test")
+    }
 }

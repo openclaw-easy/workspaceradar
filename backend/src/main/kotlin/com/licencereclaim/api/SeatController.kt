@@ -113,7 +113,9 @@ class SeatController(
         val archivedLines = addOnLines.filter { AddOnProducts.isArchivedInventory(it, archivedIds) }
         val vaultLines = addOnLines.filter(AddOnProducts::isVaultFormerEmployee)
         val emails = if (archivedLines.isEmpty() && vaultLines.isEmpty()) emptyMap() else seats.emails(tenantId)
-        fun inventoryOf(lines: List<AddOnLicenceRecord>) = lines.map { InventoryAccountDto(it.seatId, emails[it.seatId] ?: "", it.skuName) }.sortedBy { it.email }
+        // A seat once, however many lines it holds (Home counts a seat once); a row with no known email is skipped, never rendered blank.
+        fun inventoryOf(lines: List<AddOnLicenceRecord>) = lines.distinctBy { it.seatId }
+            .mapNotNull { l -> emails[l.seatId]?.takeIf { it.isNotBlank() }?.let { InventoryAccountDto(l.seatId, it, l.skuName) } }.sortedBy { it.email }
 
         return ResponseEntity.ok(
             SeatPageDto(

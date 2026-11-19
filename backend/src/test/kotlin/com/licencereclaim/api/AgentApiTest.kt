@@ -45,6 +45,7 @@ import java.util.UUID
 /** Everything under `/api/v1/agent` with the agent on (agent spec §5), through the real request pipeline. */
 class AgentApiTest : AgentTestBase() {
     @Autowired lateinit var proposalRepo: ProposalRepository
+    @Autowired lateinit var prefRepo: com.licencereclaim.persistence.AgentPreferenceRepository
     @Autowired lateinit var findingRepo: com.licencereclaim.persistence.FindingRepository
     @Autowired lateinit var seatRepo: com.licencereclaim.persistence.SeatRepository
     @Autowired lateinit var credentials: CredentialRepository
@@ -210,6 +211,51 @@ class AgentApiTest : AgentTestBase() {
         assertThat(line["count"].asInt()).isEqualTo(1)
         assertThat(line["monthlyMinor"].isNull).isTrue()
         assertThat(line["estimated"].asBoolean()).isFalse()
+    }
+
+    private fun addOnFinding(seat: UUID, sku: String, minor: Long?, currency: com.licencereclaim.money.Currency?) = FindingCandidate(
+        FindingKind.ADDON_ON_IDLE_SEAT, SubjectType.SEAT, seat, sku, minor, currency,
+        minor?.let { com.licencereclaim.pricing.PriceProvenance.ADMIN_DECLARED }, com.licencereclaim.dormancy.Confidence.HIGH,
+        mapOf("productId" to "101038", "holder" to "DORMANT"),
+    )
+
+    private fun watchAddOns(tenantId: UUID, jobId: UUID, vararg candidates: FindingCandidate): JsonNode {
+        findingRepo.reconcile(tenantId, jobId, Instant.now(), candidates.toList(), findingRepo.open(tenantId).map { it.key }.toSet())
+        return getJson(tenantId, "$base/home")["watch"].single { it["kind"].asText() == "ADDON_ON_IDLE_SEAT" }
+    }
+
+    @Test
+    fun `the add-on watch line has a figure only when every finding is priced in the tenant's currency`() {
+        fun line(tag: String, figures: (com.licencereclaim.money.Currency, com.licencereclaim.money.Currency) -> List<Pair<Long?, com.licencereclaim.money.Currency?>>): JsonNode {
+            val (tenantId, jobId) = scanned("addon-watch-$tag")
+            val currency = tenants.find(tenantId)!!.currency
+            val other = com.licencereclaim.money.Currency.entries.first { it != currency }
+            val seats = seatRepo.emails(tenantId).keys.toList()
+            val candidates = figures(currency, other).mapIndexed { n, (minor, cur) -> addOnFinding(seats[n], "s$n", minor, cur) }
+            return watchAddOns(tenantId, jobId, *candidates.toTypedArray())
+        }
+        val mixed = line("mixed") { c, _ -> listOf(900L to c, null to null) }
+        assertThat(mixed["count"].asInt()).isEqualTo(2)
+        assertThat(mixed["monthlyMinor"].isNull).describedAs("mixed priced/unpriced: no partial figure, so the unpriced note shows").isTrue()
+
+        val priced = line("priced") { c, _ -> listOf(900L to c, 600L to c) }
+        assertThat(priced["monthlyMinor"].asLong()).isEqualTo(1500)
+        assertThat(priced["currency"].asText()).isNotBlank()
+
+        val foreign = line("foreign") { c, o -> listOf(900L to c, 600L to o) }
+        assertThat(foreign["monthlyMinor"].isNull).describedAs("a figure in another currency is never summed").isTrue()
+    }
+
+    @Test
+    fun `the add-on watch line leaves out seats the admin ignores, and set-aside findings`() {
+        val (tenantId, jobId) = scanned("addon-watch-ignored")
+        val (a, b, c) = seatRepo.emails(tenantId).keys.toList().let { Triple(it[0], it[1], it[2]) }
+        watchAddOns(tenantId, jobId, addOnFinding(a, "s1", null, null), addOnFinding(b, "s2", null, null), addOnFinding(c, "s3", null, null))
+        prefRepo.add(tenantId, com.licencereclaim.agent.PreferenceKind.IGNORE_SEAT, a.toString(), null, "admin@x.test")
+        val f = findingRepo.open(tenantId).single { it.kind == FindingKind.ADDON_ON_IDLE_SEAT && it.subjectId == b }
+        findingRepo.setAdminState(tenantId, f.id, com.licencereclaim.agent.AdminState.IGNORED, null, "set aside")
+        val line = getJson(tenantId, "$base/home")["watch"].single { it["kind"].asText() == "ADDON_ON_IDLE_SEAT" }
+        assertThat(line["count"].asInt()).isEqualTo(1)
     }
 
     // ---- proposals ----

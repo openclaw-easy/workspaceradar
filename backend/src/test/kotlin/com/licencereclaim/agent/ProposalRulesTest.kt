@@ -439,4 +439,84 @@ class ProposalRulesTest {
         assertThat(ProposalRules.propose(ctx(listOf(g))).single { it.kind == ProposalKind.RELEASE_LICENCE }.explanation)
             .contains("Nobody has ever signed in to this account (Google: first sign-in never completed), and its first password was never set.")
     }
+
+    private fun addOnFinding(product: String, sku: String, minor: Long?, holder: String = "DORMANT", firstScan: UUID = thisScan, confidence: Confidence = Confidence.HIGH) =
+        Finding(UUID.randomUUID(), tenant, FindingKind.ADDON_ON_IDLE_SEAT, SubjectType.SEAT, seat, sku, FindingKey.of(FindingKind.ADDON_ON_IDLE_SEAT, seat, sku),
+            minor, minor?.let { Currency.EUR }, minor?.let { PriceProvenance.ADMIN_DECLARED }, confidence,
+            mapOf("productId" to product, "skuName" to "x", "holder" to holder, "daysInactive" to 140), t0, t0, firstScan, firstScan, null, null, AdminState.OPEN, null, null)
+
+    @Test
+    fun `a priced releasable add-on on an idle seat is a release keyed by its SKU, and an unpriced one is not proposed`() {
+        val c = ctx(listOf(addOnFinding("101038", "1010380002", 900)), skuNames = mapOf("1010380002" to "AppSheet Enterprise Standard"))
+        val release = ProposalRules.propose(c).single()
+        assertThat(release.kind).isEqualTo(ProposalKind.RELEASE_LICENCE)
+        assertThat(release.key).isEqualTo("RELEASE_LICENCE|$seat|1010380002|")
+        assertThat(release.monthlyMinor).isEqualTo(900L)
+        assertThat(release.explanation).startsWith("No activity for 140 days. This seat holds a AppSheet Enterprise Standard licence. Releasing it saves 9.00 EUR a month")
+        assertThat(ProposalRules.propose(ctx(listOf(addOnFinding("101038", "1010380002", null))))).isEmpty()
+    }
+
+    @Test
+    fun `Vault, Voice and Assured Controls get a review with their reason, once, on the scan that found them`() {
+        val vault = addOnFinding("Google-Vault", "Google-Vault", null, holder = "SUSPENDED")
+        val voice = addOnFinding("101033", "1010330003", 500, holder = "ARCHIVED")
+        val out = ProposalRules.propose(ctx(listOf(vault, voice)))
+        assertThat(out).allSatisfy { assertThat(it.kind).isEqualTo(ProposalKind.REVIEW); assertThat(it.monthlyMinor).isNull() }
+        assertThat(out.map { it.key }).containsExactlyInAnyOrder("REVIEW|$seat|Google-Vault|ADDON_ON_IDLE_SEAT", "REVIEW|$seat|1010330003|ADDON_ON_IDLE_SEAT")
+        assertThat(out.single { it.skuId == "Google-Vault" }.explanation).contains(ProposalText.VAULT_REASON)
+        assertThat(out.single { it.skuId == "1010330003" }.explanation).contains(ProposalText.VOICE_REASON)
+        assertThat(ProposalText.addOnReview("101039", "Assured Controls")).contains(ProposalText.ASSURED_CONTROLS_REASON)
+        val later = addOnFinding("Google-Vault", "Google-Vault", null, firstScan = UUID.randomUUID())
+        assertThat(ProposalRules.propose(ctx(listOf(later)))).describedAs("not raised again by a later scan").isEmpty()
+    }
+
+    @Test
+    fun `an add-on on an admin seat, an ignored seat, or at degraded confidence gets nothing`() {
+        val f = addOnFinding("101038", "1010380002", 900)
+        assertThat(ProposalRules.propose(ctx(listOf(f), adminSeats = setOf(seat)))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(f), ignoredSeats = setOf(seat)))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(addOnFinding("101038", "1010380002", 900, confidence = Confidence.DEGRADED))))).isEmpty()
+    }
+
+    /** Ruling 186: the finding stands on a suspended seat with an ACTIVE verdict, and [ProposalRules.writeBlocker] withholds every proposal. */
+    @Test
+    fun `an add-on on a suspended seat that was active on this scan gets no release and no review`() {
+        val c = ctx(
+            listOf(addOnFinding("101038", "1010380002", 900, holder = "SUSPENDED"), addOnFinding("Google-Vault", "Google-Vault", null, holder = "SUSPENDED")),
+            suspendedSeats = setOf(seat), activeSeats = setOf(seat),
+        )
+        assertThat(ProposalRules.writeBlocker(seat, c)).isEqualTo(ProposalRules.Blocker.ACTIVE)
+        assertThat(ProposalRules.propose(c)).isEmpty()
+        assertThat(ProposalRules.propose(c.copy(activeSeats = emptySet())).map { it.kind })
+            .describedAs("the same seat, not active, is proposed on").containsExactlyInAnyOrder(ProposalKind.RELEASE_LICENCE, ProposalKind.REVIEW)
+    }
+
+    @Test
+    fun `inventory add-ons, an unknown product and a seat judged degraded get nothing, and a known add-on name wins over the finding's`() {
+        val inventory = listOf(
+            addOnFinding("101034", "1010340001", 900, holder = "ARCHIVED"),
+            addOnFinding("101043", "1010430001", 900),
+            addOnFinding("Google-Vault", "Google-Vault-Former-Employee", null, holder = "SUSPENDED"),
+            addOnFinding("101038", "1010380001", 900),
+            addOnFinding("999999", "9999990001", 900),
+        )
+        assertThat(ProposalRules.propose(ctx(inventory))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(addOnFinding("101038", "1010380002", 900)), degradedSeats = setOf(seat)))).isEmpty()
+        assertThat(ProposalRules.propose(ctx(listOf(addOnFinding("101038", "1010380002", 900)), skuNames = emptyMap())).single().explanation)
+            .describedAs("the finding's own name when no scan named the SKU").contains("holds a x licence")
+    }
+
+    @Test
+    fun `an add-on release says why the account is idle the way its holder is`() {
+        assertThat(ProposalText.addOnRelease("SUSPENDED", null, "Colab", 900, Currency.EUR, PlanType.FLEXIBLE, null))
+            .isEqualTo("This account is suspended and still holds a Colab licence. Releasing it saves 9.00 EUR a month from the next billing cycle.")
+        assertThat(ProposalText.addOnRelease("ARCHIVED", null, "Colab", 900, Currency.EUR, PlanType.FLEXIBLE, null))
+            .startsWith("This account is archived and still holds a Colab licence. ")
+        assertThat(ProposalText.addOnRelease("DORMANT", "1", "Colab", 900, Currency.EUR, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1)))
+            .startsWith("No activity for 1 day. This seat holds a Colab licence. Releasing it frees the seat for the next hire now. It lowers the bill only at renewal on ")
+        assertThat(ProposalText.addOnRelease("DORMANT", null, "Colab", null, Currency.EUR, PlanType.FLEXIBLE, null))
+            .isEqualTo("No recorded activity. This seat holds a Colab licence. No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one.")
+        assertThat(ProposalText.addOnReview(com.licencereclaim.google.AddOnProducts.VOICE, "Google Voice Standard"))
+            .isEqualTo("This account is not in use and still holds a Google Voice Standard licence. " + ProposalText.VOICE_REASON)
+    }
 }

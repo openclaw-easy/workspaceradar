@@ -1,6 +1,8 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.google.AddOnProducts
+import com.licencereclaim.google.AddOnTreatment
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.MoneyText
 import com.licencereclaim.pricing.PriceProvenance
@@ -154,6 +156,36 @@ object ProposalRules {
             val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.superAdminNotSigningIn(since), CONSOLE_ROLES, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)
             if (fresh(cand)) out += cand
         }
+        // Spec 2026-11-19 §3 (rulings 178 to 180): an add-on on an idle, suspended or archived seat. A releasable one is
+        // released like a licence, only when it has a figure; one that may hold data or a number is a review, raised once,
+        // on the scan that found it. Inventory products are never proposed on. Never on a seat [writeBlocker] rules out
+        // (an admin, the connected admin, active or judged DEGRADED on this scan: ruling 186).
+        for (f in open.filter { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }) {
+            val seat = f.subjectId ?: continue
+            val sku = f.skuId ?: continue
+            val productId = f.details["productId"] as? String ?: continue
+            if (f.confidence != Confidence.HIGH || seat in c.ignoredSeats || writeBlocker(seat, c) != null) continue
+            val skuName = c.skuNames[sku] ?: (f.details["skuName"] as? String) ?: sku
+            when (AddOnProducts.treatment(productId, sku)) {
+                AddOnTreatment.RELEASABLE -> {
+                    val minor = f.monthlyMinor ?: continue
+                    val currency = f.currency ?: continue
+                    val cand = ProposalCandidate(
+                        ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, sku, listOf(f.id), minor, currency, f.provenance, realisable(c, minor),
+                        ProposalText.addOnRelease(f.details["holder"] as? String, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate),
+                    )
+                    if (fresh(cand)) out += cand
+                }
+                AddOnTreatment.REVIEW -> if (f.firstScanJobId == c.thisScanJobId) {
+                    val cand = ProposalCandidate(
+                        ProposalKind.REVIEW, SubjectType.SEAT, seat, sku, listOf(f.id), null, null, null, Realisable.NONE,
+                        ProposalText.addOnReview(productId, skuName), CONSOLE_USERS, FindingKind.ADDON_ON_IDLE_SEAT,
+                    )
+                    if (fresh(cand)) out += cand
+                }
+                AddOnTreatment.INVENTORY -> Unit
+            }
+        }
         return out
     }
 
@@ -215,18 +247,49 @@ object ProposalText {
             days != null -> "No activity for ${plural(days)}. This seat holds a $skuName licence."
             else -> "No recorded activity. This seat holds a $skuName licence."
         }
-        val effect = when {
-            minor == null -> "No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one."
-            planType == PlanType.FLEXIBLE -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month from the next billing cycle."
-            planType == PlanType.ANNUAL_COMMITMENT -> {
-                val when_ = renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: ""
-                "Releasing it frees the seat for the next hire now. It lowers the bill only at renewal$when_, by up to ${MoneyText.grouped(minor)} $currency a month, " +
-                    "and only if you choose $REDUCE_AT_RENEWAL under Billing. Google renews for the user accounts you have that day, " +
-                    "so a released account that still exists may still count: check before renewal."
-            }
-            else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan${SavingsLabels.IF_FEWER}."
-        }
+        val effect = effect(minor, currency, planType, renewalDate)
         return listOfNotNull(why, signIn, effect, heldMb?.let(::held), tight?.let(StorageCheck::sentence)).joinToString(" ")
+    }
+
+    /** What releasing a licence worth [minor] a month does, on [planType]: one wording for every release. */
+    private fun effect(minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?): String = when {
+        minor == null -> "No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one."
+        planType == PlanType.FLEXIBLE -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month from the next billing cycle."
+        planType == PlanType.ANNUAL_COMMITMENT -> {
+            val when_ = renewalDate?.let { " on ${it.format(SavingsLabels.longDate)}" } ?: ""
+            "Releasing it frees the seat for the next hire now. It lowers the bill only at renewal$when_, by up to ${MoneyText.grouped(minor)} $currency a month, " +
+                "and only if you choose $REDUCE_AT_RENEWAL under Billing. Google renews for the user accounts you have that day, " +
+                "so a released account that still exists may still count: check before renewal."
+        }
+        else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan${SavingsLabels.IF_FEWER}."
+    }
+
+    /** Spec 2026-11-19 §3, verbatim. */
+    const val VAULT_REASON = "Vault may be what keeps this person's data under a retention rule or hold; check before removing it."
+    /** Spec 2026-11-19 §3, verbatim. */
+    const val VOICE_REASON = "Removing Voice releases the phone number; move the number first if it is still needed."
+    /** Ruling 182: the spec gives Assured Controls no sentence. */
+    const val ASSURED_CONTROLS_REASON = "Assured Controls may be part of a data-location or compliance commitment; check before removing it."
+
+    /** Spec 2026-11-19 §3: an add-on release. Why the account is idle, then the effect, as a Workspace licence's release words it. */
+    fun addOnRelease(holder: String?, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?): String {
+        val why = when (holder) {
+            "SUSPENDED" -> "This account is suspended and still holds a $skuName licence."
+            "ARCHIVED" -> "This account is archived and still holds a $skuName licence."
+            else -> (days?.let { "No activity for ${plural(it)}. " } ?: "No recorded activity. ") + "This seat holds a $skuName licence."
+        }
+        return "$why ${effect(minor, currency, planType, renewalDate)}"
+    }
+
+    /** Spec 2026-11-19 §3: a review of an add-on that may hold data or a number. Names nobody. */
+    fun addOnReview(productId: String, skuName: String): String {
+        val reason = when (productId) {
+            AddOnProducts.VAULT -> VAULT_REASON
+            AddOnProducts.VOICE -> VOICE_REASON
+            AddOnProducts.ASSURED_CONTROLS -> ASSURED_CONTROLS_REASON
+            else -> "Check whether it is still needed."
+        }
+        return "This account is not in use and still holds a $skuName licence. $reason"
     }
 
     /** What the suspended account behind a release holds: a known figure from its own finding, else null. A figure that cannot be one is unknown. */

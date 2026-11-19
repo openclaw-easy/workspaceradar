@@ -202,15 +202,15 @@ class ProposalRepository(private val jdbc: JdbcClient) {
     /**
      * A dormancy finding is per user, so it outlives a licence removed outside the app: an open release of a licence this scan
      * ([jobId]) no longer lists on the seat offers a saving that is gone. Skipped, unless the scan left an assignment of that
-     * SKU unmatched: Licensing may still name the seat's old address, so absent proves nothing (ruling 26). An approved one
-     * is left to the executor, whose read finds the licence gone.
+     * SKU unmatched: Licensing may still name the seat's old address, so absent proves nothing (ruling 26); nor when it is an
+     * add-on whose product the scan could not read (ruling 181). An approved one is left to the executor, whose read finds the licence gone.
      */
     fun skipReleasesOfLicencesGone(tenantId: UUID, jobId: UUID, now: Instant): Int =
         jdbc.sql(
             """update agent_proposal p set state = 'SKIPPED_CHANGED', decided_at = ?
                where p.tenant_id = ? and p.state = 'PROPOSED' and p.kind = 'RELEASE_LICENCE' and p.sku_id is not null and p.subject_id is not null
-                 and not $LICENSED_IN_SCAN and not $UNMATCHED_SKU_IN_SCAN""",
-        ).params(Timestamp.from(now), tenantId, jobId, jobId).update()
+                 and not $LICENSED_IN_SCAN and not $UNMATCHED_SKU_IN_SCAN and not $ADDON_UNREAD_IN_SCAN""",
+        ).params(Timestamp.from(now), tenantId, jobId, jobId, jobId).update()
 
     /** Open releases and suspensions on [seatIds] that the newest scan rules out: skipped, not declined, so a later scan may propose them again. */
     fun skipProposedOnSeats(tenantId: UUID, seatIds: Set<UUID>, now: Instant): Int =
@@ -282,7 +282,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * A finished scan ([jobId], started at [scanStartedAt]) settles the approvals whose write Google never confirmed
      * (spec §4.3): EXECUTED when the scan shows the write landed, else FAILED, so the admin may approve it again.
      * What "landed" means is read from what the write changes, as this scan measured it (ruling 23):
-     * - a release: the SKU is no longer assigned to the seat in this scan's `seat_licence`; a re-assign: it is again.
+     * - a release: the SKU is no longer assigned to the seat in this scan's `seat_licence` or `addon_licence`; a re-assign: it is
+     *   again. Not while the SKU is an add-on whose product this scan could not read: that waits for a scan that reads it (ruling 181).
      *   Not from the finding: the dormancy finding is per user, so a dormant user whose licence is gone keeps it open.
      * - a suspension or unsuspension: the seat's `suspended` flag in this scan's `dormancy_verdict` (read from the
      *   Directory) is the one the write set. A seat with no verdict (gone from the Directory, or archived) falls back:
@@ -308,9 +309,13 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                    -- No verdict and not archived: gone from the Directory (an archived user is still there, with no verdict).
                    p.subject_id is not null and v.seat_id is null
                      and not exists (select 1 from seat s where s.tenant_id = p.tenant_id and s.id = p.subject_id and s.archived) as seat_gone,
-                   p.kind in ('RELEASE_LICENCE', 'REASSIGN_LICENCE') and m.measured and not $LICENSED_IN_SCAN and $UNMATCHED_SKU_IN_SCAN
-                     and exists (select 1 from action_evidence u where u.tenant_id = p.tenant_id and u.proposal_id = p.id
-                                 and u.outcome = 'UNKNOWN_OUTCOME' and u.finished_at > ?) as ambiguous,
+                   -- Ambiguous: a missing licence whose assignment the scan left unmatched (ruling 26), or an add-on whose product
+                   -- the scan could not read (ruling 181). Neither is settled; the next scan that can tell does.
+                   p.kind in ('RELEASE_LICENCE', 'REASSIGN_LICENCE') and m.measured and (
+                     (not $LICENSED_IN_SCAN and $UNMATCHED_SKU_IN_SCAN
+                      and exists (select 1 from action_evidence u where u.tenant_id = p.tenant_id and u.proposal_id = p.id
+                                  and u.outcome = 'UNKNOWN_OUTCOME' and u.finished_at > ?))
+                     or $ADDON_UNREAD_IN_SCAN) as ambiguous,
                    case
                    when p.kind = 'RELEASE_LICENCE' and m.measured then not $LICENSED_IN_SCAN
                    when p.kind = 'REASSIGN_LICENCE' and m.measured then $LICENSED_IN_SCAN
@@ -348,7 +353,7 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                )
                select state from settled""",
         ).params(
-            jobId, jobId, Timestamp.from(scanStartedAt.minus(ActionRules.UNMATCHED_SKU_WAIT)),
+            jobId, jobId, Timestamp.from(scanStartedAt.minus(ActionRules.UNMATCHED_SKU_WAIT)), jobId,
             jobId, jobId, resolvedFindingIds.toTypedArray(), jobId, tenantId, Timestamp.from(scanStartedAt),
             Timestamp.from(now), tenantId, keepOpen, keepOpen,
         ).query { rs, _ -> rs.getString("state") }.list()
@@ -412,9 +417,20 @@ class ProposalRepository(private val jdbc: JdbcClient) {
          */
         const val UNKNOWN_SINCE = """exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id
             and a.outcome = 'UNKNOWN_OUTCOME' and (a.finished_at is null or a.finished_at >= ?))"""
-        /** The SKU of the proposal `p` is assigned to its seat in the scan named by the one `?`. */
-        const val LICENSED_IN_SCAN = """exists (select 1 from seat_licence l where l.tenant_id = p.tenant_id and l.scan_job_id = ?
-            and l.seat_id = p.subject_id and l.sku_id = p.sku_id)"""
+        /** The SKU of the proposal `p` is assigned to its seat in the scan named by the one `?`: a Workspace licence or, since spec 2026-11-19 §3, an add-on. */
+        const val LICENSED_IN_SCAN = """exists (select 1 from (
+                select l.scan_job_id, l.seat_id, l.sku_id from seat_licence l where l.tenant_id = p.tenant_id
+                union all select a.scan_job_id, a.seat_id, a.sku_id from addon_licence a where a.tenant_id = p.tenant_id) h
+            where h.scan_job_id = ? and h.seat_id = p.subject_id and h.sku_id = p.sku_id)"""
+        /**
+         * The SKU of the proposal `p` is an add-on some scan saw on its seat, and the scan named by the one `?` could not read its
+         * product: no add-on record, a read that did not run, or the product unread or not readable. Its absence there proves
+         * nothing (ruling 181). The same set as the findings kept open ([com.licencereclaim.agent.FindingInputs.addOnUnreadProducts]).
+         */
+        const val ADDON_UNREAD_IN_SCAN = """exists (select 1 from addon_licence o
+            left join addon_scan s on s.tenant_id = o.tenant_id and s.scan_job_id = ?
+            where o.tenant_id = p.tenant_id and o.seat_id = p.subject_id and o.sku_id = p.sku_id
+              and (s.scan_job_id is null or not s.fetched or o.product_id = any(s.unread_products) or o.product_id = any(s.not_readable_products)))"""
         /**
          * The scan named by the one `?` left out a Licensing assignment of the SKU of the proposal `p` because it named no
          * Directory user (a rename or a delete Licensing has not caught up with; RosterStage's `licenseAssignments.unmatched`

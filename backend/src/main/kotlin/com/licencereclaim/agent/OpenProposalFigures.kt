@@ -57,10 +57,18 @@ class OpenProposalFigures(
             val line = priced.getValue(p.subjectId!! to sku)
             val minor = line.monthlyAmount?.minorUnits
             val idle = p.findingIds.mapNotNull(rested::get)
-            val sentence = ProposalText.release(
-                idle.any { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }, idle.firstNotNullOfOrNull { it.details["daysInactive"]?.toString() },
-                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku, releases[sku] ?: 1), ProposalText.heldMb(idle), ProposalText.neverSignedIn(idle),
-            )
+            // An add-on release (spec 2026-11-19 §3) keeps its own sentence: no storage claim, no never-signed-in fact, its holder's reason.
+            val addOn = idle.firstOrNull { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }
+            val sentence = if (addOn != null) {
+                ProposalText.addOnRelease(
+                    addOn.details["holder"] as? String, addOn.details["daysInactive"]?.toString(), names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate,
+                )
+            } else {
+                ProposalText.release(
+                    idle.any { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }, idle.firstNotNullOfOrNull { it.details["daysInactive"]?.toString() },
+                    names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku, releases[sku] ?: 1), ProposalText.heldMb(idle), ProposalText.neverSignedIn(idle),
+                )
+            }
             proposals.rewriteOpenFigure(
                 tenantId, p.id, minor, minor?.let { tenant.currency }, line.provenance.takeIf { minor != null && it != PriceProvenance.UNPRICED },
                 ProposalRules.realisable(tenant.planType, minor),

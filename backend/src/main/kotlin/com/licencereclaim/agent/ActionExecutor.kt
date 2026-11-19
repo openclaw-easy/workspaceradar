@@ -5,6 +5,7 @@ import com.licencereclaim.google.write.GoogleCall
 import com.licencereclaim.google.write.GoogleWorkspaceWriter
 import com.licencereclaim.google.write.GoogleWriterFactory
 import com.licencereclaim.persistence.ActionRepository
+import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
@@ -38,6 +39,7 @@ class ActionExecutor(
     private val findings: FindingRepository,
     private val seats: SeatRepository,
     private val results: ScanResultRepository,
+    private val addOns: AddOnRepository,
     private val credentials: CredentialRepository,
     private val actions: ActionRepository,
     private val writers: GoogleWriterFactory,
@@ -163,7 +165,11 @@ class ActionExecutor(
         // An undo rests on no finding; anything else must still describe the world (spec §4.3 step 2).
         val stillHolds = isUndo || (open.size == p.findingIds.size && open.all { it.open })
         val productId = when (p.kind) {
-            ProposalKind.RELEASE_LICENCE -> p.skuId?.let { sku -> seat?.let { results.licenceProductId(tenant.id, job!!.id, it.id, sku) } }
+            // A Workspace licence, else an add-on (spec 2026-11-19 §3), as the newest scan saw it on the seat. An add-on whose
+            // product that scan could not read has no line there: no product id, so the release is skipped (ruling 181).
+            ProposalKind.RELEASE_LICENCE -> p.skuId?.let { sku ->
+                seat?.let { results.licenceProductId(tenant.id, job!!.id, it.id, sku) ?: addOns.productId(tenant.id, job.id, it.id, sku) }
+            }
             ProposalKind.REASSIGN_LICENCE -> p.undoOfActionId?.let { actions.find(tenant.id, it)?.productId }
             else -> null
         }

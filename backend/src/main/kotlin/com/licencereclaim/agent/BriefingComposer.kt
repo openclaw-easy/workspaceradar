@@ -77,11 +77,13 @@ class BriefingComposer(
             val done = actions.finishedBetween(tenant.id, start, base.now)
             // The change set's own window: what Radar released between its two scans, reported now or in an earlier briefing.
             val inChange = base.latestChange?.let { actions.finishedBetween(tenant.id, it.from.startedAt, it.to.startedAt) }.orEmpty()
+            val doneProposals = proposals.byIds(tenant.id, done.map { it.proposalId }.distinct())
             base.copy(
                 previousBriefingAt = previous,
                 actionsWindowStart = start,
                 actionsSince = done,
-                doneProposals = proposals.byIds(tenant.id, done.map { it.proposalId }.distinct()).associateBy { it.id },
+                doneProposals = doneProposals.associateBy { it.id },
+                addOnReleaseIds = base.addOnReleaseIds + addOnIds(tenant.id, doneProposals),
                 radarReleasesInChange = inChange,
                 cameOnWithSubscription = routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)?.via == RoutineVia.UPGRADE &&
                     previous == null,
@@ -107,8 +109,12 @@ class BriefingComposer(
         val links = links(tenant.id, to).copy(
             confirm = if (linksOn) { pid -> linkUrl(tokens.issueLink(tenant.id, id, LinkTarget.One(pid), expires)) } else null,
             batch = batchIds.takeIf { it.isNotEmpty() }?.let { ids ->
+                val figure = batchFigure(ids, inputs, tenant)
+                val addOns = ids.filter { it in inputs.addOnReleaseIds }
                 BriefingEmail.BatchLink(
-                    linkUrl(tokens.issueLink(tenant.id, id, LinkTarget.Batch, expires)), ids.size, batchFigure(ids, inputs, tenant), tenant.currency,
+                    linkUrl(tokens.issueLink(tenant.id, id, LinkTarget.Batch, expires)), ids.size, figure, tenant.currency,
+                    // Ruling 197: the add-on releases' part, stated apart from the plan's qualifier.
+                    addOnMonthlyMinor = figure?.takeIf { addOns.isNotEmpty() }?.let { batchFigure(addOns, inputs, tenant) }, addOns = addOns.size,
                 )
             },
             namesHint = props.actionsEnabled && !sample && !tenant.namesInEmail && facts.proposals.any { it.kind.approvableByLink },
@@ -184,6 +190,7 @@ class BriefingComposer(
         val summary = reading.summary ?: return null
         val now = clock.instant()
         val today = now.atZone(tenant.timeZone).toLocalDate()
+        val open = proposals.open(tenant.id, now, today)
         return BriefingInputs(
             primaryDomain = tenant.primaryDomain,
             planType = tenant.planType,
@@ -194,7 +201,8 @@ class BriefingComposer(
             zone = tenant.timeZone,
             // Unresolved only: the facts' ignored-idle count trusts that.
             openFindings = findings.open(tenant.id),
-            openProposals = proposals.open(tenant.id, now, today),
+            openProposals = open,
+            addOnReleaseIds = addOnIds(tenant.id, open),
             skuNames = results.skuNames(tenant.id, job.id),
             createdThisScan = findings.createdByScan(tenant.id, job.id),
             // Only when the latest change ends at this very scan: otherwise it is not "what just changed".
@@ -218,7 +226,15 @@ class BriefingComposer(
 
     private fun linkUrl(token: String) = props.appBaseUrl.trimEnd('/') + "/agent/a?t=" + URLEncoder.encode(token, StandardCharsets.UTF_8)
 
+    /** Ruling 197: which of [rows] are add-on releases, from the findings they rest on. */
+    private fun addOnIds(tenantId: UUID, rows: List<Proposal>): Set<UUID> {
+        val releases = rows.filter { it.kind == ProposalKind.RELEASE_LICENCE }
+        if (releases.isEmpty()) return emptySet()
+        return AddOnRelease.ids(releases, findings.byIds(tenantId, releases.flatMap { it.findingIds }.toSet()))
+    }
+
     /** The batch's monthly figure: null unless every proposal in it is priced in the tenant's own currency. */
+
     private fun batchFigure(ids: List<UUID>, inputs: BriefingInputs, tenant: Tenant): Long? {
         val chosen = inputs.openProposals.filter { it.id in ids }
         if (chosen.any { it.monthlyMinor == null || it.currency != tenant.currency }) return null

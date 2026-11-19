@@ -49,8 +49,13 @@ object BriefingTemplate {
                 val unpriced = d.released.unpricedCount
                 // A figure only for the whole count: a subtotal beside an unpriced release would read as the total (Rule 3).
                 "I released ${licences(n)} you approved" + when {
-                    d.statedMonthlyMinor() != null ->
-                        " (${money(d.statedMonthlyMinor()!!, f)} a month${BriefingEmail.planTiming(f.planType)?.let { ", $it" } ?: ""})."
+                    d.statedMonthlyMinor() != null -> {
+                        // Ruling 197: released add-ons are stated apart, in their own terms; the plan's qualifier covers the rest.
+                        val addOns = d.releasedAddOns.count
+                        val addOnMinor = d.releasedAddOns.monthlyMinor?.takeIf { addOns > 0 }
+                        val workspace = (d.statedMonthlyMinor()!! - (addOnMinor ?: 0)).takeIf { n > addOns }
+                        " (${BriefingEmail.releaseSum(workspace, addOnMinor, addOns, f.currency, BriefingEmail.planTiming(f.planType))})."
+                    }
                     unpriced >= n -> "; we could not price ${if (n == 1) "it" else "them"}."
                     unpriced > 0 -> "; $unpriced of them we could not price."
                     else -> "."
@@ -217,7 +222,14 @@ object BriefingEmail {
         val namesHint: Boolean = false,
     )
 
-    data class BatchLink(val url: String, val count: Int, val monthlyMinor: Long?, val currency: com.licencereclaim.money.Currency)
+    /**
+     * [monthlyMinor] is the whole batch's figure; [addOnMonthlyMinor] the part of it on [addOns] add-on releases, stated apart
+     * from the plan's qualifier (ruling 197).
+     */
+    data class BatchLink(
+        val url: String, val count: Int, val monthlyMinor: Long?, val currency: com.licencereclaim.money.Currency,
+        val addOnMonthlyMinor: Long? = null, val addOns: Int = 0,
+    )
 
     /** One paragraph; [link] is printed under it, labelled [linkLabel]. */
     data class Line(val text: String, val link: String? = null, val linkLabel: String = "Review in the app")
@@ -243,15 +255,19 @@ object BriefingEmail {
                 f.proposals.forEachIndexed { i, p ->
                     val label = labels[p.id]?.let { "$it: " } ?: ""
                     val figure = p.monthlyMinor?.let {
-                        val timing = timing(p.realisable)?.let { t -> ", $t" } ?: ""
+                        val timing = timing(p.realisable, p.addOn)?.let { t -> ", $t" } ?: ""
                         " (${MoneyText.grouped(it)} ${p.currency ?: f.currency} a month$timing)"
                     } ?: ""
                     val confirm = links.confirm?.takeIf { p.kind.approvableByLink }?.invoke(p.id)
                     lines += Line("${i + 1}. $label${p.description}$figure", confirm ?: links.proposal(p.id), if (confirm != null) "Approve or decline" else "Review in the app")
                 }
                 links.batch?.let { b ->
-                    val timing = planTiming(f.planType)?.let { ", $it" } ?: ""
-                    val figure = b.monthlyMinor?.let { " (${MoneyText.grouped(it)} ${b.currency} a month$timing)" } ?: ""
+                    // Ruling 197: the add-on releases' part of the figure is stated apart from the plan's qualifier.
+                    val addOnMinor = b.addOnMonthlyMinor?.takeIf { b.addOns > 0 }
+                    val figure = b.monthlyMinor?.let {
+                        val workspace = (it - (addOnMinor ?: 0)).takeIf { b.count > b.addOns }
+                        " (${releaseSum(workspace, addOnMinor, b.addOns, b.currency, planTiming(f.planType))})"
+                    } ?: ""
                     lines += Line("Approve all ${b.count} licence releases$figure", b.url, "Open")
                 }
                 if (links.namesHint) lines += Line("To approve straight from this email, turn on names in email in Settings.", links.settings, "Settings")
@@ -266,10 +282,33 @@ object BriefingEmail {
      * When a proposal's monthly figure can be saved, under the declared plan: the words the email and the confirm page
      * share. Null when it is now (the confirm page says so itself) or never.
      */
-    fun timing(realisable: Realisable): String? = when (realisable) {
-        Realisable.AT_RENEWAL -> "at renewal ${SavingsLabels.RENEW_FOR_FEWER}"
-        Realisable.UNKNOWN_PLAN -> "if you're on the Flexible plan"
-        Realisable.NOW, Realisable.NONE -> null
+    fun timing(realisable: Realisable, addOn: Boolean = false): String? = when {
+        // Ruling 197: an add-on is billed on a plan of its own, which the app does not know; never the Workspace plan's words.
+        addOn && realisable != Realisable.NONE -> ADDON_TIMING
+        realisable == Realisable.AT_RENEWAL -> "at renewal ${SavingsLabels.RENEW_FOR_FEWER}"
+        realisable == Realisable.UNKNOWN_PLAN -> "if you're on the Flexible plan"
+        else -> null
+    }
+
+    /** Ruling 197: what one add-on release's figure depends on, and several's. */
+    const val ADDON_TIMING = "if the add-on is billed flexibly"
+    const val ADDONS_TIMING = "if the add-ons are billed flexibly"
+
+    /**
+     * A sum of releases in words, inside its brackets or after "Together:": the Workspace releases' [workspaceMinor] with the
+     * plan's [timing] (null on the Flexible plan, as [planTiming] gives it), and the [addOns] add-on releases' [addOnMinor]
+     * stated apart, in their own terms (ruling 197). [workspaceMinor] null: all of them are add-ons; [addOns] 0: none is, and
+     * the words are what a sum of releases always said.
+     */
+    fun releaseSum(workspaceMinor: Long?, addOnMinor: Long?, addOns: Int, currency: com.licencereclaim.money.Currency, timing: String?): String {
+        fun amount(minor: Long) = "${MoneyText.grouped(minor)} $currency a month"
+        val workspace = workspaceMinor?.let { amount(it) + (timing?.let { t -> ", $t" } ?: "") }
+        val addOn = addOnMinor?.takeIf { addOns > 0 }?.let(::amount)
+        return when {
+            addOn == null -> workspace ?: ""
+            workspace == null -> "$addOn, ${if (addOns == 1) ADDON_TIMING else ADDONS_TIMING}"
+            else -> "$workspace, plus $addOn on ${if (addOns == 1) "an add-on, if it is" else "add-ons, if they are"} billed flexibly"
+        }
     }
 
     /**

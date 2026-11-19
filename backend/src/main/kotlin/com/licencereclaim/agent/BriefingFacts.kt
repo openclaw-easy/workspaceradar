@@ -29,6 +29,8 @@ data class BriefingProposal(
     val description: String,
     /** The figure's own currency: a row kept across a currency change is never labelled in the new one. Null only in a message queued before this field, or with no figure. */
     val currency: Currency? = null,
+    /** An add-on release (ruling 197): its figure takes the add-on's own condition, never the Workspace plan's. False in a message queued before this field. */
+    val addOn: Boolean = false,
 )
 
 data class BriefingChanges(
@@ -178,6 +180,8 @@ data class BriefingInputs(
     val radarReleasesInChange: List<ActionRecord> = emptyList(),
     /** When the previous weekly briefing was queued (composed); null for the first one, which is never quiet. */
     val previousBriefingAt: Instant? = null,
+    /** Ruling 197: which of [openProposals] and [doneProposals] are add-on releases ([AddOnRelease]). */
+    val addOnReleaseIds: Set<UUID> = emptySet(),
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -209,7 +213,7 @@ object BriefingFactsBuilder {
             .map { p ->
                 val days = (i.openFindings.firstOrNull { it.id in p.findingIds }?.details?.get("daysInactive") as? Number)?.toInt()
                 val sku = p.skuId?.let { i.skuNames[it] }
-                BriefingProposal(p.id, p.kind, sku, p.monthlyMinor, p.realisable, days, describe(p.kind, sku, days), p.currency)
+                BriefingProposal(p.id, p.kind, sku, p.monthlyMinor, p.realisable, days, describe(p.kind, sku, days), p.currency, addOn = p.id in i.addOnReleaseIds)
             }
         val facts = BriefingFacts(
             primaryDomain = i.primaryDomain,
@@ -268,7 +272,11 @@ object BriefingFactsBuilder {
             degradedSeats = i.degradedSeats,
             idleSuspended = i.summary.licensedSuspendedSeatCount,
             cameOnWithSubscription = i.cameOnWithSubscription,
-            done = i.actionsWindowStart?.let { BriefingDoneBuilder.build(i.actionsSince, it, i.zone, i.now) { a -> doneFigure(i.doneProposals[a.proposalId], i.summary.currency) } }
+            done = i.actionsWindowStart?.let {
+                BriefingDoneBuilder.build(i.actionsSince, it, i.zone, i.now, isAddOn = { a -> a.proposalId in i.addOnReleaseIds }) { a ->
+                    doneFigure(i.doneProposals[a.proposalId], i.summary.currency)
+                }
+            }
                 ?: BriefingDone.NONE,
             openProposalsMonthlyMinor = ranked.takeIf { r -> r.all { it.monthlyMinor != null && (it.currency == null || it.currency == i.summary.currency) } }
                 ?.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor!! },

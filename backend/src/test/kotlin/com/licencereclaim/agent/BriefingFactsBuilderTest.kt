@@ -154,6 +154,26 @@ class BriefingFactsBuilderTest {
         assertThat(f.done.statedMonthlyMinor()).isNull()
     }
 
+    // Ruling 197: an add-on release is told apart by the composer and carried to the email, its line and the DONE part alike.
+    @Test
+    fun `an add-on release is marked on its line and counted apart in the done figure`() {
+        val ws = proposal(ProposalKind.RELEASE_LICENCE, 1380)
+        val addOn = proposal(ProposalKind.RELEASE_LICENCE, 1000).copy(realisable = Realisable.UNKNOWN_PLAN)
+        val lines = BriefingFactsBuilder.build(inputs(proposals = listOf(ws, addOn)).copy(addOnReleaseIds = setOf(addOn.id))).proposals
+        assertThat(lines.single { it.id == addOn.id }.addOn).isTrue()
+        assertThat(lines.single { it.id == ws.id }.addOn).isFalse()
+
+        val a = released()
+        val b = released()
+        val f = BriefingFactsBuilder.build(
+            doneInputs(a to figured(a.proposalId, 1440), b to figured(b.proposalId, 1000)).copy(addOnReleaseIds = setOf(b.proposalId)),
+        )
+        assertThat(f.done.released).isEqualTo(BriefingAmount(2, 2440, 0, false))
+        assertThat(f.done.releasedAddOns).isEqualTo(BriefingAmount(1, 1000, 0, false))
+        // Without add-ons the part is empty, as every DONE figure was before.
+        assertThat(BriefingFactsBuilder.build(doneInputs(a to figured(a.proposalId, 1440))).done.releasedAddOns).isEqualTo(BriefingAmount.NONE)
+    }
+
     @Test
     fun `a done figure fed by a list price is estimated`() {
         val a = released()

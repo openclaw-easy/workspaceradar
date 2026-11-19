@@ -14,6 +14,8 @@ data class BriefingDone(
     val undoUntil: LocalDate?,
     /** The day the window starts, for "Since 2 November". */
     val since: LocalDate?,
+    /** Ruling 197: the add-on releases among [released], whose figure is stated apart from the plan's qualifier. Empty in a message queued before this field. */
+    val releasedAddOns: BriefingAmount = BriefingAmount.NONE,
 ) {
     val empty: Boolean get() = released.empty && undone == 0 && notThrough == 0
 
@@ -39,20 +41,28 @@ data class DoneFigure(val monthlyMinor: Long, val estimated: Boolean)
 object BriefingDoneBuilder {
     private val NOT_THROUGH = setOf(ActionOutcome.FAILED, ActionOutcome.UNKNOWN_OUTCOME, ActionOutcome.SKIPPED_CHANGED)
 
-    /** [priceOf] is null for a release whose figure is unknown or in another currency: counted, never summed. */
-    fun build(actions: List<ActionRecord>, since: Instant, zone: ZoneId, now: Instant, priceOf: (ActionRecord) -> DoneFigure?): BriefingDone {
+    /**
+     * [priceOf] is null for a release whose figure is unknown or in another currency: counted, never summed. [isAddOn]: the
+     * release was of an add-on (ruling 197), counted again apart in [BriefingDone.releasedAddOns].
+     */
+    fun build(
+        actions: List<ActionRecord>, since: Instant, zone: ZoneId, now: Instant, isAddOn: (ActionRecord) -> Boolean = { false },
+        priceOf: (ActionRecord) -> DoneFigure?,
+    ): BriefingDone {
         val window = actions.filter { a -> a.finishedAt?.let { !it.isBefore(since) && !it.isAfter(now) } == true }
         val undoneIds = window.filter { it.outcome == ActionOutcome.DONE && it.undoOfActionId != null }.mapNotNull { it.undoOfActionId }.toSet()
         val releases = window.filter {
             it.kind == ProposalKind.RELEASE_LICENCE && it.undoOfActionId == null && it.outcome == ActionOutcome.DONE && it.id !in undoneIds
         }
-        val prices = releases.map(priceOf)
-        val priced = prices.filterNotNull()
+        fun amount(of: List<ActionRecord>): BriefingAmount {
+            val prices = of.map(priceOf)
+            val priced = prices.filterNotNull()
+            return BriefingAmount(of.size, priced.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor }, prices.count { it == null }, priced.any { it.estimated })
+        }
         val undoUntil = releases.mapNotNull { it.finishedAt?.plus(ActionRules.UNDO_WINDOW) }.filter { it.isAfter(now) }.minOrNull()
         return BriefingDone(
-            released = BriefingAmount(
-                releases.size, priced.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor }, prices.count { it == null }, priced.any { it.estimated },
-            ),
+            released = amount(releases),
+            releasedAddOns = amount(releases.filter(isAddOn)),
             undone = window.count { it.undoOfActionId != null && it.outcome == ActionOutcome.DONE },
             notThrough = window.count { it.outcome in NOT_THROUGH },
             undoUntil = undoUntil?.atZone(zone)?.toLocalDate(),

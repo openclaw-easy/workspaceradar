@@ -327,6 +327,38 @@ class BriefingEmailTest {
         assertThat(unknown.text).contains("Approve all 2 licence releases (28.80 EUR a month, if you're on the Flexible plan)\n")
     }
 
+    // Ruling 197: an add-on's own plan is unknown; its line and its part of a sum never take the Workspace plan's words.
+    @Test
+    fun `an add-on release's figure states the add-on's own condition on every plan, a Workspace one beside it its plan's`() {
+        val addOn = BriefingFixtures.proposal(monthlyMinor = 1000, realisable = Realisable.UNKNOWN_PLAN).copy(id = UUID.randomUUID(), skuName = "AppSheet Enterprise Standard", addOn = true)
+        fun mail(plan: com.licencereclaim.savings.PlanType, ws: Realisable) =
+            render(BriefingFixtures.priced(plan).copy(proposals = listOf(BriefingFixtures.proposal(realisable = ws), addOn), openProposalCount = 2)).text
+        for ((plan, ws) in listOf(
+            com.licencereclaim.savings.PlanType.FLEXIBLE to "(13.80 EUR a month)",
+            com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT to "(13.80 EUR a month, at renewal if you renew for fewer licences)",
+            com.licencereclaim.savings.PlanType.UNKNOWN to "(13.80 EUR a month, if you're on the Flexible plan)",
+        )) {
+            val text = mail(plan, ProposalRules.realisable(plan, 1380))
+            assertThat(text).describedAs(plan.name).contains("(10.00 EUR a month, if the add-on is billed flexibly)").contains(ws)
+            assertThat(text.lines().single { "10.00" in it }).describedAs(plan.name).doesNotContain("Flexible plan").doesNotContain("at renewal")
+        }
+    }
+
+    @Test
+    fun `the batch figure states add-on releases apart from the plan's qualifier`() {
+        val mixed = BriefingEmail.BatchLink("https://app.test/agent/a?t=B", 3, 3880, com.licencereclaim.money.Currency.EUR, addOnMonthlyMinor = 1000, addOns = 1)
+        fun line(plan: com.licencereclaim.savings.PlanType, b: BriefingEmail.BatchLink) =
+            withLinks(confirmLinks.copy(batch = b), BriefingFixtures.proposeOnly().copy(planType = plan)).text.lines().single { it.startsWith("Approve all") }
+        assertThat(line(com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT, mixed)).isEqualTo(
+            "Approve all 3 licence releases (28.80 EUR a month, at renewal if you renew for fewer licences, plus 10.00 EUR a month on an add-on, if it is billed flexibly)",
+        )
+        assertThat(line(com.licencereclaim.savings.PlanType.FLEXIBLE, mixed))
+            .isEqualTo("Approve all 3 licence releases (28.80 EUR a month, plus 10.00 EUR a month on an add-on, if it is billed flexibly)")
+        val onlyAddOns = mixed.copy(count = 2, monthlyMinor = 2000, addOnMonthlyMinor = 2000, addOns = 2)
+        assertThat(line(com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT, onlyAddOns))
+            .isEqualTo("Approve all 2 licence releases (20.00 EUR a month, if the add-ons are billed flexibly)")
+    }
+
     private fun doneOnly(estimated: Boolean, unpriced: Int = 0) = BriefingFixtures.empty().copy(
         done = BriefingDone(BriefingAmount(2, 2880, unpriced, estimated), 0, 0, null, java.time.LocalDate.of(2026, 11, 2)),
     )

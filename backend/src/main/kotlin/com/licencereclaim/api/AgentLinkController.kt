@@ -1,12 +1,14 @@
 package com.licencereclaim.api
 
 import com.licencereclaim.agent.ActionOutcome
+import com.licencereclaim.agent.AddOnRelease
 import com.licencereclaim.agent.ActionRecord
 import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.agent.AgentTokens
 import com.licencereclaim.agent.ApproveOutcome
 import com.licencereclaim.agent.BriefingEmail
 import com.licencereclaim.agent.DecisionChannel
+import com.licencereclaim.agent.Finding
 import com.licencereclaim.agent.LinkClaim
 import com.licencereclaim.agent.LinkTarget
 import com.licencereclaim.agent.Proposal
@@ -170,7 +172,7 @@ class AgentLinkController(
         return ok(
             page(
                 title,
-                "<ul>" + open.joinToString("") { "<li>${seen.line(it)}</li>" } + "</ul>" + total(link.tenant, open) +
+                "<ul>" + open.joinToString("") { "<li>${seen.line(it)}</li>" } + "</ul>" + total(link.tenant, open, seen) +
                     "<p>You can undo each in the app for 14 days.</p>" +
                     form(link.token, "<button type=\"submit\" name=\"decision\" value=\"APPROVE\">${esc(button)}</button>") +
                     decided + HOME,
@@ -268,8 +270,18 @@ class AgentLinkController(
         return listed.partition { open(it, now) }
     }
 
-    /** What the page knows about the tenant's seats, read once per request. */
-    private class Seen(private val emails: Map<UUID, String>, private val skuNames: Map<String, String>, private val tenant: Tenant, private val days: (Proposal) -> Int?) {
+    /** What the page knows about the tenant's seats, read once per request; each proposal's findings once, when first asked. */
+    private class Seen(
+        private val emails: Map<UUID, String>, private val skuNames: Map<String, String>, private val tenant: Tenant,
+        private val findingsOf: (Proposal) -> List<Finding>,
+    ) {
+        private val rested = HashMap<UUID, List<Finding>>()
+        private fun rested(p: Proposal) = rested.getOrPut(p.id) { findingsOf(p) }
+        private fun days(p: Proposal): Int? = rested(p).firstNotNullOfOrNull { it.details["daysInactive"]?.toString()?.toIntOrNull() }
+
+        /** Ruling 197: an add-on release, billed on a plan of its own. */
+        fun addOn(p: Proposal): Boolean = AddOnRelease.of(p, rested(p))
+
         fun address(p: Proposal?): String = esc(p?.subjectId?.let { emails[it] } ?: "a seat no longer in the directory")
         private fun sku(p: Proposal) = p.skuId?.let { esc(skuNames[it] ?: it) }
 
@@ -285,26 +297,36 @@ class AgentLinkController(
         }
 
         fun figure(p: Proposal): String? = p.monthlyMinor?.let {
-            val timing = BriefingEmail.timing(p.realisable) ?: "starting this month".takeIf { p.realisable == Realisable.NOW }
+            val addOn = addOn(p)
+            val timing = BriefingEmail.timing(p.realisable, addOn) ?: "starting this month".takeIf { p.realisable == Realisable.NOW && !addOn }
             "${MoneyText.grouped(it)} ${p.currency ?: tenant.currency} a month" + (timing?.let { t -> ", $t" } ?: "")
         }
 
         companion object {
             fun of(c: AgentLinkController, tenant: Tenant) = Seen(
                 c.seats.emails(tenant.id), c.results.skuNamesForTenant(tenant.id), tenant,
-            ) { p -> c.findings.byIds(tenant.id, p.findingIds).firstNotNullOfOrNull { it.details["daysInactive"]?.toString()?.toIntOrNull() } }
+            ) { p -> c.findings.byIds(tenant.id, p.findingIds) }
         }
     }
 
-    private fun total(tenant: Tenant, open: List<Proposal>): String {
+    private fun total(tenant: Tenant, open: List<Proposal>, seen: Seen): String {
         val priced = open.filter { it.monthlyMinor != null }
         val currencies = priced.map { it.currency ?: tenant.currency }.distinct()
         if (priced.size < 2 || currencies.size != 1) return ""
-        val sum = "${MoneyText.grouped(priced.sumOf { it.monthlyMinor!! })} ${currencies.single()} a month"
-        val which = if (priced.size == open.size) "" else " for the ${priced.size} with a price"
+        val currency = currencies.single()
         // The single lines' qualifier for the plan declared now (CLAUDE.md Risk 1): a sum is never stated without it.
         val timing = BriefingEmail.planTiming(tenant.planType) ?: "starting this month"
-        return "<p>Together: ${esc("$sum$which, $timing")}.</p>"
+        val addOns = priced.filter(seen::addOn)
+        if (addOns.isEmpty()) {
+            val sum = "${MoneyText.grouped(priced.sumOf { it.monthlyMinor!! })} $currency a month"
+            val which = if (priced.size == open.size) "" else " for the ${priced.size} with a price"
+            return "<p>Together: ${esc("$sum$which, $timing")}.</p>"
+        }
+        // Ruling 197: add-on releases are on plans of their own, so the plan's qualifier covers the Workspace releases only.
+        val workspace = (priced - addOns.toSet()).takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor!! }
+        val words = BriefingEmail.releaseSum(workspace, addOns.sumOf { it.monthlyMinor!! }, addOns.size, currency, timing)
+        val which = if (priced.size == open.size) "" else ", for the ${priced.size} with a price"
+        return "<p>Together${esc(which)}: ${esc(words)}.</p>"
     }
 
     private fun alreadyDecided(seen: Seen, tenant: Tenant, closed: List<Proposal>, now: Instant): String =

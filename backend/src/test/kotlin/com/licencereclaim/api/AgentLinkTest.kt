@@ -14,7 +14,9 @@ import com.licencereclaim.agent.LinkTarget
 import com.licencereclaim.agent.ProposalContexts
 import com.licencereclaim.agent.ProposalDecision
 import com.licencereclaim.agent.ProposalDecisionService
+import com.licencereclaim.agent.FindingCandidate
 import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.ProposalText
 import com.licencereclaim.agent.ProposalCandidate
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.agent.ProposalOutcome
@@ -23,6 +25,9 @@ import com.licencereclaim.agent.SubjectType
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.auth.OAuthScopes
+import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.PlanType
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.write.FakeGoogleWorkspaceWriter
 import com.licencereclaim.persistence.ActionRepository
@@ -41,6 +46,7 @@ import org.springframework.test.web.servlet.post
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /** The signed confirm page a briefing email links to (step 3 spec §2.3): GET only reads, the button decides through every approval gate. */
@@ -61,14 +67,15 @@ class AgentLinkTest : ActionsTestBase() {
 
     private data class Staged(val tenantId: UUID, val messageId: UUID, val recipient: String, val text: String)
 
-    /** A names-on tenant, scanned, with a weekly briefing queued by the real composer. */
-    private fun staged(tag: String): Staged {
+    /** A names-on tenant, scanned, with a weekly briefing queued by the real composer; [beforeCompose] runs between the two. */
+    private fun staged(tag: String, beforeCompose: (UUID) -> Unit = {}): Staged {
         seedPrices()
         val recipient = "admin@link-$tag.test"
         val tenant = tenants.create("C-link-$tag", "link-$tag.test")
         credentials.save(tenant.id, recipient, "refresh-$tag", OAuthScopes.SENSITIVE)
         tenants.setNamesInEmail(tenant.id, true, recipient)
         orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        beforeCompose(tenant.id)
         jdbc.sql("delete from agent_message where tenant_id = ?").param(tenant.id).update()
         composer.compose(tenants.find(tenant.id)!!, jobs.latestFinished(tenant.id)!!, RoutineKind.WEEKLY_BRIEFING, "2026-W45", recipient, sample = false)
         val row = jdbc.sql("select id, rendered_text from agent_message where tenant_id = ?").param(tenant.id).query().listOfRows().single()
@@ -139,6 +146,80 @@ class AgentLinkTest : ActionsTestBase() {
         assertThat(get(token).body()).containsPattern("Together: [\\d.,]+ EUR a month, at renewal if you renew for fewer licences\\.")
         tenants.updatePlan(tenantId, com.licencereclaim.savings.PlanType.UNKNOWN, null)
         assertThat(get(token).body()).containsPattern("Together: [\\d.,]+ EUR a month, if you(&#39;|')re on the Flexible plan\\.")
+    }
+
+    /** An open add-on release (ruling 194) on the tenant's first seat, resting on its own ADDON_ON_IDLE_SEAT finding. */
+    private fun addOnRelease(tenantId: UUID, minor: Long): UUID {
+        val job = jobs.latestFinished(tenantId)!!
+        val currency = tenants.find(tenantId)!!.currency
+        val seat = seats.emails(tenantId).keys.first()
+        val candidate = FindingCandidate(
+            FindingKind.ADDON_ON_IDLE_SEAT, SubjectType.SEAT, seat, "1010380002", minor, currency, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH,
+            mapOf("productId" to "101038", "holder" to "DORMANT", "daysInactive" to 97),
+        )
+        findingRepo.reconcile(tenantId, job.id, Instant.now(), listOf(candidate), findingRepo.open(tenantId).map { it.key }.toSet())
+        val f = findingRepo.open(tenantId).single { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }
+        val release = ProposalCandidate(
+            ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, "1010380002", listOf(f.id), minor, currency, PriceProvenance.ADMIN_DECLARED,
+            Realisable.UNKNOWN_PLAN, ProposalText.addOnRelease("DORMANT", "97", "AppSheet Enterprise Standard", minor, currency),
+        )
+        val now = Instant.now()
+        return proposalsRepo.insertAll(tenantId, listOf(release), now, now.plusSeconds(86_400)).single()
+    }
+
+    private fun together(body: String) = Regex("<p>Together: ([^<]+)\\.</p>").find(body)?.groupValues?.get(1)
+
+    // Ruling 197: an add-on is its own subscription, so the confirm page states it apart from the plan's total and in its own terms.
+    @Test
+    fun `the batch page states add-on releases apart from the plan's total, and a Workspace-only total as before`() {
+        val s = staged("together-addon")
+        val token = batchLink(s)
+        tenants.updatePlan(s.tenantId, PlanType.FLEXIBLE, null)
+        val flexible = together(get(token).body())!!
+        tenants.updatePlan(s.tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
+        val annual = together(get(token).body())!!
+        assertThat(flexible).matches("[\\d.,]+ EUR a month, starting this month")
+        assertThat(annual).matches("[\\d.,]+ EUR a month, at renewal if you renew for fewer licences")
+
+        val id = addOnRelease(s.tenantId, 1000)
+        jdbc.sql("update agent_message set batch_proposal_ids = array_append(batch_proposal_ids, ?) where id = ?").params(id, s.messageId).update()
+        tenants.updatePlan(s.tenantId, PlanType.FLEXIBLE, null)
+        val flexPage = get(token).body()
+        assertThat(together(flexPage)).isEqualTo("$flexible, plus 10.00 EUR a month on an add-on, if it is billed flexibly")
+        assertThat(flexPage).contains("10.00 EUR a month, if the add-on is billed flexibly</li>").doesNotContain("10.00 EUR a month, starting this month")
+        tenants.updatePlan(s.tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
+        val annualPage = get(token).body()
+        assertThat(together(annualPage)).isEqualTo("$annual, plus 10.00 EUR a month on an add-on, if it is billed flexibly")
+        assertThat(annualPage).contains("10.00 EUR a month, if the add-on is billed flexibly</li>").doesNotContain("10.00 EUR a month, at renewal")
+    }
+
+    @Test
+    fun `an add-on release's own page states the add-on's terms, never the Workspace plan's`() {
+        val s = staged("one-addon")
+        val id = addOnRelease(s.tenantId, 1000)
+        jdbc.sql("update agent_message set proposal_ids = array_append(proposal_ids, ?) where id = ?").params(id, s.messageId).update()
+        val token = tokens.issueLink(s.tenantId, s.messageId, LinkTarget.One(id), Instant.now().plusSeconds(3600))
+        for ((plan, renewal) in listOf(PlanType.FLEXIBLE to null, PlanType.ANNUAL_COMMITMENT to LocalDate.of(2027, 3, 1), PlanType.UNKNOWN to null)) {
+            tenants.updatePlan(s.tenantId, plan, renewal)
+            assertThat(get(token).body()).describedAs(plan.name).contains("<p>Saves 10.00 EUR a month, if the add-on is billed flexibly.</p>")
+                .doesNotContain("Flexible plan").doesNotContain("starting this month")
+        }
+    }
+
+    @Test
+    fun `the email states an add-on release in its own terms, and the batch line sums it apart`() {
+        var addOn: UUID? = null
+        val s = staged("email-addon") { tenantId ->
+            tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1))
+            // The biggest figure, so the email lists it and the batch takes it.
+            addOn = addOnRelease(tenantId, 99_900)
+        }
+        assertThat(s.text).contains("(999.00 EUR a month, if the add-on is billed flexibly)")
+        val batch = s.text.lines().single { it.startsWith("Approve all ") }
+        assertThat(batch).matches(
+            "Approve all \\d+ licence releases \\([\\d.,]+ EUR a month, at renewal if you renew for fewer licences, plus 999\\.00 EUR a month on an add-on, if it is billed flexibly\\)",
+        )
+        assertThat(messages.findById(s.messageId)!!.batchProposalIds).contains(addOn)
     }
 
     @Test

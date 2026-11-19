@@ -69,6 +69,21 @@ class BriefingTemplateTest {
     }
 
     @Test
+    fun `a done figure states released add-ons apart from the plan's qualifier (ruling 197)`() {
+        fun lead(plan: PlanType, released: BriefingAmount, addOns: BriefingAmount) = BriefingTemplate.lead(
+            BriefingPart.DONE, BriefingFixtures.priced(plan).copy(done = BriefingDone(released, 0, 0, null, LocalDate.of(2026, 11, 2), releasedAddOns = addOns)),
+        )
+        assertThat(lead(PlanType.ANNUAL_COMMITMENT, BriefingAmount(3, 3880, 0, false), BriefingAmount(1, 1000, 0, false))).isEqualTo(
+            "Since 2 November, I released 3 licences you approved (28.80 EUR a month, at renewal if you renew for fewer licences, " +
+                "plus 10.00 EUR a month on an add-on, if it is billed flexibly).",
+        )
+        assertThat(lead(PlanType.FLEXIBLE, BriefingAmount(2, 2000, 0, false), BriefingAmount(2, 2000, 0, false)))
+            .isEqualTo("Since 2 November, I released 2 licences you approved (20.00 EUR a month, if the add-ons are billed flexibly).")
+        assertThat(lead(PlanType.ANNUAL_COMMITMENT, BriefingAmount(2, 2880, 0, false), BriefingAmount.NONE))
+            .isEqualTo("Since 2 November, I released 2 licences you approved (28.80 EUR a month, at renewal if you renew for fewer licences).")
+    }
+
+    @Test
     fun `a briefing with only what Radar did is headed by it, not by nothing needing attention`() {
         val f = BriefingFixtures.empty().copy(done = BriefingDone(BriefingAmount(1, 1440, 0, false), 0, 0, null, LocalDate.of(2026, 11, 2)))
         assertThat(BriefingTemplate.write(f).headline).isEqualTo("What I did on example.test")

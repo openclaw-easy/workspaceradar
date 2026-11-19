@@ -108,7 +108,7 @@ a changing team, and the [pricing guide](/google-workspace-pricing) has every ed
 
 The Admin console removes licenses one screen at a time and doesn't tell you which ones nobody uses.
 WorkspaceRadar's free scan lists every license held by an account with no Gmail, Drive or Chat
-activity, with its edition and what it costs. On the paid plan you can approve a release, one at a
+activity, mail apps such as Outlook (IMAP/POP) included, with its edition and what it costs. On the paid plan you can approve a release, one at a
 time or as a listed set: the app re-reads the seat from Google first, removes only that license, keeps
 Google's request and response, and can put the license back for 14 days. Like the Admin console, it
 can't remove a license while automatic licensing is on, and says so.

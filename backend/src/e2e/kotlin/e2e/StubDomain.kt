@@ -23,6 +23,8 @@ data class StubUser(
     val twoSv: Boolean = true,
     val authorizedApps: Int = 0,
     val adminRoles: Int = 0,
+    /** Spec 2026-11-19 §1: this person reads mail only in a mail app over IMAP; no web Gmail, nothing written. */
+    val imapOnly: Boolean = false,
 ) {
     val email: String get() = "$local@${StubDomain.DOMAIN}"
 }
@@ -68,7 +70,7 @@ object StubDomain {
         StubUser("alice", id(2), usedMb = 2_800_000, authorizedApps = 2),
         StubUser("bob", id(3), usedMb = 2_600_000),
         StubUser("carol", id(4), usedMb = 2_400_000),
-        StubUser("dave", id(5), usedMb = 2_200_000),
+        StubUser("dave", id(5), usedMb = 2_200_000, lastLoginDaysAgo = 100, writes = false, imapOnly = true),
         StubUser("erin", id(6), usedMb = 1_800_000, twoSv = false),
         StubUser("dormant1", id(7), lastUseDaysAgo = 120, lastLoginDaysAgo = 120, usedMb = 300_000),
         StubUser("dormant2", id(8), lastUseDaysAgo = 150, lastLoginDaysAgo = 150, usedMb = 150_000),
@@ -88,6 +90,8 @@ object StubDomain {
         @Volatile var label: String = "first-scan"
         /** Google documents a negative total for some customers; `POST /__stub/scenario/negative-total-quota` answers as one. */
         @Volatile var negativeTotalQuota: Boolean = false
+        /** `POST /__stub/scenario/reject-mail-app-keys`: Google answers 400 to any request naming a mail-app key. */
+        @Volatile var rejectMailAppKeys: Boolean = false
 
         fun user(key: String): StubUser? = users.firstOrNull { it.id == key || it.email.equals(key, ignoreCase = true) }
 

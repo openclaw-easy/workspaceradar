@@ -124,7 +124,7 @@ suspended, an info@ account on a full license, or a mailbox nobody has opened in
 much as an active colleague. [How to find unused Google Workspace licenses](/unused-google-workspace-licenses)
 shows where the Admin console reports activity per user.
 
-WorkspaceRadar's free scan does that check for the whole domain: it reads each account's Gmail, Drive
+WorkspaceRadar's free scan does that check for the whole domain: it reads each account's Gmail activity, mail apps such as Outlook (IMAP/POP) included, and its Drive
 and Chat activity from Google's reports over 90 days, and lists the idle licenses, suspended accounts
 that still hold one, and shared mailboxes on a paid seat, each with its edition and list price.
 

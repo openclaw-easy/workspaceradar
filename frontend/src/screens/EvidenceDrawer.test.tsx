@@ -40,6 +40,7 @@ function seatSignals(overrides: Partial<SeatSignalsDto>): SeatSignalsDto {
         ],
       },
     ],
+    mailAppSignalsRead: true,
     why: "Dormant: no activity signal in the last 120 days.",
     ...overrides,
   };
@@ -141,6 +142,33 @@ describe("EvidenceDrawer", () => {
     });
 
     expect(await screen.findByText("Dormant: no activity signal in the last 120 days.")).toBeVisible();
+  });
+
+  it("names a mail-app signal beside its key, and says when mail-app use could not be read", async () => {
+    mockFetchResponses(
+      seatSignals({
+        mailAppSignalsRead: false,
+        sampledDates: [
+          { reportDate: "2026-09-16", fetched: true, partial: false, signals: [{ signalKey: "gmail:timestamp_last_imap", lastActiveAt: "2026-09-10T08:00:00Z" }] },
+        ],
+      }),
+      jobEvidence({}),
+    );
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+    expect(await screen.findByText("gmail:timestamp_last_imap")).toBeVisible();
+    expect(screen.getByText("Mail app (IMAP)")).toBeVisible();
+    expect(screen.getByText("Mail-app use (IMAP, POP, web) could not be read on this scan.")).toBeVisible();
+  });
+
+  it("says nothing about mail apps when this scan read them", async () => {
+    mockFetchResponses(seatSignals({ mailAppSignalsRead: true }), jobEvidence({}));
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+    await screen.findByText("Signals sampled, by report date");
+    expect(screen.queryByText(/could not be read on this scan/)).toBeNull();
   });
 
   it("states which apps the verdict could and could not see", async () => {

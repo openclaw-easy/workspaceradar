@@ -259,7 +259,10 @@ function LatestChange({ history }: { history: HistoryDto }) {
   const change = history.latestChange;
   if (!change) return null;
   const nothing =
-    change.released.length === 0 && change.becameDormant.length === 0 && change.returnedToActivity.length === 0;
+    change.released.length === 0 &&
+    change.becameDormant.length === 0 &&
+    change.returnedToActivity.length === 0 &&
+    change.nowCountedActive.length === 0;
   return (
     <Box>
       <Typography variant="h5" component="h2" sx={{ mb: 1 }}>
@@ -295,6 +298,15 @@ function LatestChange({ history }: { history: HistoryDto }) {
           <Grid size={{ xs: 12, md: 4 }}>
             <ChangeList title="In use again" empty="None" items={change.returnedToActivity.map(seatLine)} />
           </Grid>
+          {change.nowCountedActive.length > 0 && (
+            <Grid size={{ xs: 12, md: 4 }}>
+              <ChangeList
+                title="Now counted as active (reads mail in a mail app)"
+                empty="None"
+                items={change.nowCountedActive.map(seatLine)}
+              />
+            </Grid>
+          )}
         </Grid>
       )}
     </Box>

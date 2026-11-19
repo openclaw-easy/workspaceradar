@@ -54,7 +54,17 @@ export function listPriceNote(planType: PlanType): string {
 const MEETINGS_ONLY_CONSEQUENCE = "so someone who only joins meetings can look inactive";
 
 /** Kept word for word with `ReportHtml`'s coverage note in the PDF report. */
-export const DORMANCY_COVERAGE_NOTE = `Activity is read from sign-ins, Gmail, Drive and Chat. Google's usage report has no Calendar or Meet activity, ${MEETINGS_ONLY_CONSEQUENCE} — check before removing their licence.`;
+export const DORMANCY_COVERAGE_NOTE = `Activity is read from sign-ins, Gmail, mail apps such as Outlook (IMAP/POP), Drive and Chat. Google's usage report has no Calendar or Meet activity, ${MEETINGS_ONLY_CONSEQUENCE} — check before removing their licence.`;
+
+/** Spec 2026-11-19 §1: said in a seat's drawer when its scan could not read mail-app use. */
+export const MAIL_APP_UNREAD_NOTE = "Mail-app use (IMAP, POP, web) could not be read on this scan.";
+
+/** Spec 2026-11-19 §1: a signal's name for the admin, beside its key. Only the mail-app keys have one. */
+export const SIGNAL_LABELS: Readonly<Record<string, string>> = {
+  "gmail:timestamp_last_imap": "Mail app (IMAP)",
+  "gmail:timestamp_last_pop": "Mail app (POP)",
+  "gmail:timestamp_last_webmail": "Gmail on the web",
+};
 
 /**
  * The same blind spot, short enough for the line under the dashboard's "Dormant seats" row:

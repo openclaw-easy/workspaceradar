@@ -103,7 +103,7 @@ Zeit für die Zweifelsfälle.
 
 | | Admin-Konsole, von Hand | WorkspaceRadar |
 |---|---|---|
-| Signal | Letzte Anmeldung; Aktivität in separaten Berichten | Aktivität in Gmail, Drive und Chat an mehreren Tagen über 90 Tage |
+| Signal | Letzte Anmeldung; Aktivität in separaten Berichten | Aktivität in Gmail (auch in Mail-Apps wie Outlook per IMAP/POP), Drive und Chat an mehreren Tagen über 90 Tage |
 | Lizenz und Preis pro Konto | Getrennte Listen, keine Preise | Edition und Kosten jeder ungenutzten Lizenz |
 | Gesperrte Konten, die weiter kosten | Nicht hervorgehoben | Mit ihren Kosten aufgelistet |
 | Bezahlte, nicht zugewiesene Lizenzen | Summen selbst vergleichen | Gezählt, sobald Sie eingeben, wie viele Sie bezahlen |

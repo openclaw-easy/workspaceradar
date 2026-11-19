@@ -48,6 +48,7 @@ const FINDING_KINDS: FindingKind[] = [
 const CHANGE_KINDS: ChangeLineKind[] = [
   "BECAME_DORMANT",
   "RETURNED_TO_ACTIVITY",
+  "NOW_COUNTED_ACTIVE",
   "RELEASED",
   "NEW_USERS",
   "USERS_GONE",
@@ -122,6 +123,14 @@ describe("agent labels", () => {
     expect(proposalTitle("RELEASE_LICENCE", "Business Plus")).toBe("Release the Business Plus licence");
     expect(proposalTitle("RELEASE_LICENCE", null)).toBe("Release the licence");
     expect(proposalTitle("REVIEW", null)).toBe("Review in the Admin console");
+  });
+});
+
+describe("now counted as active", () => {
+  it("words a seat now counted as active as the briefing does", () => {
+    expect(changeLabel("NOW_COUNTED_ACTIVE", 1)).toBe("1 seat now counted as active: reads mail in a mail app");
+    expect(changeLabel("NOW_COUNTED_ACTIVE", 3)).toBe("3 seats now counted as active: read mail in a mail app");
+    expect(filterFor("NOW_COUNTED_ACTIVE")).toBe("ACTIVE");
   });
 });
 

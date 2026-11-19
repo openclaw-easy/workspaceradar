@@ -119,7 +119,7 @@ const AGENT_DOES = FINDINGS.slice(8);
 
 const SCOPES = [
   "See your users, which org unit they sit in, when they last signed in, and who is an administrator",
-  "See per-account usage counts for Gmail, Drive and Chat, each account's security facts (2-step verification, admin roles, third-party apps, password strength, less secure access), and your domain's total storage",
+  "See per-account usage counts for Gmail (mail apps such as Outlook (IMAP/POP) included), Drive and Chat, each account's security facts (2-step verification, admin roles, third-party apps, password strength, less secure access), and your domain's total storage",
   "See which licence each user holds",
   // The audit logs: when people used Gemini (never what they asked it), and who turned on
   // forwarding outside the domain (only the destination's domain is kept), and Vault (yes or no).

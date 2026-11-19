@@ -45,6 +45,7 @@ function history(overrides: Partial<HistoryDto>): HistoryDto {
       thresholdChanged: false,
       becameDormant: [{ seatId: "s2", primaryEmail: "quiet@example.com" }],
       returnedToActivity: [],
+      nowCountedActive: [],
       released: [released({}), released({ seatId: "s3", primaryEmail: "unpriced@example.com", monthlyCost: null, provenance: "UNPRICED" })],
     },
     released: {
@@ -223,12 +224,23 @@ describe("History", () => {
     expect(screen.getByText(/different inactivity thresholds/i)).toBeVisible();
   });
 
+  it("lists seats now counted as active because they read mail in a mail app", async () => {
+    const base = history({});
+    await renderWith(
+      jsonResponse(
+        200,
+        history({ latestChange: { ...base.latestChange!, nowCountedActive: [{ seatId: "s9", primaryEmail: "imap@example.com" }] } }),
+      ),
+    );
+    expect(screen.getByRole("list", { name: "Now counted as active (reads mail in a mail app)" })).toHaveTextContent("imap@example.com");
+  });
+
   it("says nothing changed rather than showing three empty lists", async () => {
     const base = history({});
     await renderWith(
       jsonResponse(
         200,
-        history({ latestChange: { ...base.latestChange!, released: [], becameDormant: [], returnedToActivity: [] } }),
+        history({ latestChange: { ...base.latestChange!, released: [], becameDormant: [], returnedToActivity: [], nowCountedActive: [] } }),
       ),
     );
     expect(screen.getByText("Nothing changed.")).toBeVisible();

@@ -30,7 +30,7 @@ object ReportHtml {
 
     /** The same limit the dashboard states (`ACTIVITY_COVERAGE_NOTE` in `lib/copy.ts`). */
     private const val ACTIVITY_COVERAGE_NOTE =
-        "Activity is read from sign-ins, Gmail, Drive and Chat. Google's usage report has no Calendar or Meet " +
+        "Activity is read from sign-ins, Gmail, mail apps such as Outlook (IMAP/POP), Drive and Chat. Google's usage report has no Calendar or Meet " +
             "activity, so someone who only joins meetings can look inactive — check before removing their licence."
 
     /** The WorkspaceRadar mark, inlined so the PDF needs nothing outside itself (resources/report/logo.png). */

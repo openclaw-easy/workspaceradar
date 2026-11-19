@@ -130,7 +130,7 @@ Not up to 50 GB. A license is needed for a larger mailbox, an archive or a litig
 
 **Is there a tool that does this for Google Workspace?**
 Yes: [WorkspaceRadar](/) does it for Google Workspace. It is an AI agent that judges each seat by
-activity in Gmail, Drive and Chat rather than last sign-in, prices each idle seat, and releases a
+activity in Gmail, mail apps such as Outlook (IMAP/POP), Drive and Chat rather than last sign-in, prices each idle seat, and releases a
 license only when you approve that specific change. The manual method for Google Workspace is in
 [How to find unused Google Workspace licenses](/unused-google-workspace-licenses).
 

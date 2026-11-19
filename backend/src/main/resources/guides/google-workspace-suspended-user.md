@@ -105,7 +105,7 @@ them before renewal: a suspended account you delete or archive mid-term frees a 
 hire, and the bill shrinks when you renew with fewer.
 
 WorkspaceRadar's free scan lists suspended accounts that still hold a license, with what each costs,
-next to the active accounts with no Gmail, Drive or Chat activity.
+next to the active accounts with no Gmail, Drive or Chat activity, mail apps such as Outlook (IMAP/POP) included.
 
 {{CTA}}
 

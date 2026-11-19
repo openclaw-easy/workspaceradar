@@ -113,7 +113,7 @@ Google bills every license, whether or not the mailbox is read. The seats worth 
 4. **Time the change.** On the Flexible plan, a license you remove is off the next bill. On an
    annual plan, decide before renewal and renew with fewer.
 
-WorkspaceRadar does the third step for you: it reads each account's Gmail, Drive and Chat activity
+WorkspaceRadar does the third step for you: it reads each account's Gmail activity, mail apps such as Outlook (IMAP/POP) included, and its Drive and Chat activity
 from Google's reports over 90 days, and lists the idle seats with their edition and list price,
 marked as a saving now or at renewal. It changes nothing in your domain without your approval of
 that specific change.

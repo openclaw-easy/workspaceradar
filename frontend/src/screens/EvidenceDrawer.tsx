@@ -54,7 +54,7 @@ import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { Confidence, DormancyState, JobEvidenceDto, SeatSignalsDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
-import { DORMANCY_COVERAGE_NOTE } from "../lib/copy";
+import { DORMANCY_COVERAGE_NOTE, MAIL_APP_UNREAD_NOTE, SIGNAL_LABELS } from "../lib/copy";
 
 export interface EvidenceDrawerProps {
   seatId: string;
@@ -272,6 +272,7 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
         </Typography>
         <Box sx={{ mb: 1.5 }}>
           <Notice>{DORMANCY_COVERAGE_NOTE}</Notice>
+          {!signals.mailAppSignalsRead && <Notice>{MAIL_APP_UNREAD_NOTE}</Notice>}
         </Box>
         {signals.sampledDates.length === 0 ? (
           <Notice>No reports have been sampled for this seat yet.</Notice>
@@ -326,6 +327,11 @@ function SignalsSection({ state }: { state: LoadState<SeatSignalsDto> }) {
                       >
                         <Box component="span" sx={{ fontFamily: "monospace", fontSize: "0.8125rem", color: "text.secondary" }}>
                           <Identifier value={signal.signalKey} />
+                          {SIGNAL_LABELS[signal.signalKey] && (
+                            <Box component="span" sx={{ ml: 1, fontFamily: "inherit" }}>
+                              {SIGNAL_LABELS[signal.signalKey]}
+                            </Box>
+                          )}
                         </Box>
                         <Box component="span" sx={{ ml: "auto", whiteSpace: "nowrap" }}>
                           {signal.lastActiveAt

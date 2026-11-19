@@ -110,7 +110,7 @@ is a month or two before renewal, with time to check the doubtful cases.
 
 | | Admin console, by hand | WorkspaceRadar |
 |---|---|---|
-| Signal | Last sign-in; activity in separate reports | Gmail, Drive and Chat activity on several dates over 90 days |
+| Signal | Last sign-in; activity in separate reports | Gmail (mail apps such as Outlook (IMAP/POP) included), Drive and Chat activity on several dates over 90 days |
 | License and price per seat | Separate lists, no prices | Each idle seat's edition and what it costs |
 | Suspended accounts that still cost | Not flagged | Listed with their cost |
 | Licenses paid for but not assigned | Compare totals yourself | Counted, once you enter how many you pay for |

@@ -235,6 +235,8 @@ export interface SeatSignalsDto {
   lastActivityAt: string | null;
   determiningSignal: string | null;
   sampledDates: SampledDateDto[];
+  /** False when this scan's usage reads could not include the mail-app keys (IMAP, POP, web). */
+  mailAppSignalsRead: boolean;
   /** The plain-language "why" behind [state], built with the per-app detail line. */
   why: string;
 }
@@ -490,6 +492,7 @@ export interface ChangeSetDto {
   thresholdChanged: boolean;
   becameDormant: SeatRefDto[];
   returnedToActivity: SeatRefDto[];
+  nowCountedActive: SeatRefDto[];
   released: ReleasedLicenceDto[];
 }
 
@@ -1020,6 +1023,7 @@ export interface ProposalDto {
 export type ChangeLineKind =
   | "BECAME_DORMANT"
   | "RETURNED_TO_ACTIVITY"
+  | "NOW_COUNTED_ACTIVE"
   | "RELEASED"
   | "NEW_USERS"
   | "USERS_GONE"

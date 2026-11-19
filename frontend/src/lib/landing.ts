@@ -85,7 +85,7 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "How does it know a seat is idle?",
-    a: "From Google's own per-user usage reports: sign-ins, Gmail, Drive and Chat activity, read on four report dates across the last 90 days. A seat is idle when every sampled date shows no activity; a recent sign-in alone doesn't count as use.",
+    a: "From Google's own per-user usage reports: sign-ins, Gmail, mail apps such as Outlook (IMAP/POP), Drive and Chat activity, read on four report dates across the last 90 days. A seat is idle when every sampled date shows no activity; a recent sign-in alone doesn't count as use.",
   },
   {
     q: "Does it read our email or files?",

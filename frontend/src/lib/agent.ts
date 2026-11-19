@@ -145,6 +145,8 @@ export function changeLabel(kind: ChangeLineKind, count: number): string {
       return `${plural(count, "seat", "seats")} became inactive`;
     case "RETURNED_TO_ACTIVITY":
       return `${plural(count, "seat", "seats")} returned to activity`;
+    case "NOW_COUNTED_ACTIVE":
+      return `${plural(count, "seat", "seats")} now counted as active: ${count === 1 ? "reads" : "read"} mail in a mail app`;
     case "RELEASED":
       return `${plural(count, "licence", "licences")} released`;
     case "NEW_USERS":
@@ -184,6 +186,7 @@ export function filterFor(changeKind: ChangeLineKind): SeatsFilterValue | null {
     case "BECAME_DORMANT":
       return "DORMANT";
     case "RETURNED_TO_ACTIVITY":
+    case "NOW_COUNTED_ACTIVE":
       return "ACTIVE";
     default:
       return null;

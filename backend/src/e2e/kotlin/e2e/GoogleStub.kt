@@ -249,6 +249,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val names = req.query.getValue("parameters").split(',')
         val unknown = names - USER_PARAMETERS
         if (unknown.isNotEmpty()) throw Refused(400, errorBody(400, "Invalid value '$unknown'. Values must be among the report's parameters.", "E2E_STUB_UNRECOGNISED"), unrecognised = true)
+        if (state.rejectMailAppKeys && names.any { it in MAIL_APP_KEYS }) {
+            throw Refused(400, errorBody(400, "Invalid value '${names.filter { it in MAIL_APP_KEYS }}'. Values must be among the report's parameters.", "invalid"))
+        }
         val subjects = if (userKey == "all") {
             state.users
         } else {
@@ -288,7 +291,14 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
                 mapOf("name" to name, "datetimeValue" to minOf(login, date).atTime(9, 30).toInstant(ZoneOffset.UTC).toString())
             }
             // Live scan, 2026-10-10: asked for the documented name, Google answered under this one.
-            "gmail:timestamp_last_interaction" -> recentUse("gmail:last_interaction_time", writeOnly = false)
+            "gmail:timestamp_last_interaction" -> if (u.imapOnly) null else recentUse("gmail:last_interaction_time", writeOnly = false)
+            "gmail:timestamp_last_imap" -> when {
+                u.imapOnly -> recentUse("gmail:last_imap_time", writeOnly = false)
+                // Google's "never", on one account, so the sentinel's path is exercised.
+                u.local == "carol" -> mapOf("name" to "gmail:last_imap_time", "datetimeValue" to "1970-01-01T00:00:00.000Z")
+                else -> null
+            }
+            "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail" -> null
             "drive:timestamp_last_active_usage" -> recentUse("drive:last_active_usage_time", writeOnly = true)
             "gmail:num_emails_sent" -> int(if (usedThatDay && u.writes) 4 else 0)
             // Mail arrives whether or not anyone is there: the trap of a leaver's newsletters.
@@ -456,6 +466,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/admin-signed-in" -> { state.adminSignedIn(); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/second-super-admin" -> { state.secondSuperAdmin(); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/negative-total-quota" -> { state.useNegativeTotalQuota(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/reject-mail-app-keys" -> { state.rejectMailAppKeys = true; state.label += ", mail-app keys refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/accept-mail-app-keys" -> { state.rejectMailAppKeys = false; state.label += ", mail-app keys accepted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -481,6 +493,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             "accounts:is_2sv_enrolled", "accounts:is_2sv_enforced", "accounts:num_roles_assigned", "accounts:num_authorized_apps",
             "accounts:password_strength", "accounts:password_length_compliance", "accounts:is_less_secure_apps_access_allowed",
             "accounts:used_quota_in_mb",
+            "gmail:timestamp_last_imap", "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail",
         )
+        val MAIL_APP_KEYS = setOf("gmail:timestamp_last_imap", "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail")
     }
 }

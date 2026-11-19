@@ -237,6 +237,7 @@ function SeatRow({
     seat.lastLoginMisleading && { text: "not signed in recently", color: "text.secondary" },
     seat.atRisk && { text: `at risk by ${formatShortDate(seat.atRisk.projectedDormantOn)}`, color: toneText("warning") },
     seat.neverUsed && { text: "never used", color: "text.secondary" },
+    seat.neverSignedIn && { text: "never signed in", color: "text.secondary" },
     seat.suspended && { text: "suspended", color: "text.secondary" },
   ] as (Qualifier | false | null)[]).filter((q): q is Qualifier => Boolean(q));
 

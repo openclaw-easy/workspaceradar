@@ -168,6 +168,8 @@ export interface SeatDto {
   /** Licence first seen 30+ days ago on a seat with no recorded activity at all (AI insights
    *  spec §2.3). */
   neverUsed: boolean;
+  /** Spec 2026-11-19 §2: licensed, unsuspended, Google says nobody ever completed a first sign-in, and no use. */
+  neverSignedIn: boolean;
 }
 
 /** A projection (AI insights spec §2.2), never a verdict; never part of a savings figure. */

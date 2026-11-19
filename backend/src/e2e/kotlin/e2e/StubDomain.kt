@@ -25,6 +25,12 @@ data class StubUser(
     val adminRoles: Int = 0,
     /** Spec 2026-11-19 §1: this person reads mail only in a mail app over IMAP; no web Gmail, nothing written. */
     val imapOnly: Boolean = false,
+    /** Spec 2026-11-19 §2: Google's agreedToTerms false; Directory and report say the account never signed in. */
+    val neverSignedIn: Boolean = false,
+    /** With [neverSignedIn]: changePasswordAtNextLogin true, the first password never set. */
+    val firstPasswordNeverSet: Boolean = false,
+    /** How long ago the account was created. */
+    val createdDaysAgo: Long = 1000,
 ) {
     val email: String get() = "$local@${StubDomain.DOMAIN}"
 }
@@ -67,7 +73,7 @@ object StubDomain {
     private fun users() = listOf(
         // Active by Gmail and Drive, yet the Directory's last login is 100 days old: SUPER_ADMIN_NOT_SIGNING_IN, and the sole super admin.
         StubUser("admin", id(1), superAdmin = true, lastLoginDaysAgo = 100, usedMb = 1_500_000, adminRoles = 1),
-        StubUser("alice", id(2), usedMb = 2_800_000, authorizedApps = 2),
+        StubUser("alice", id(2), usedMb = 4_200_000, authorizedApps = 2),
         StubUser("bob", id(3), usedMb = 2_600_000),
         StubUser("carol", id(4), usedMb = 2_400_000),
         StubUser("dave", id(5), usedMb = 2_200_000, lastLoginDaysAgo = 100, writes = false, imapOnly = true),
@@ -79,6 +85,10 @@ object StubDomain {
         StubUser("nolicence", id(11), licensed = false, suspended = true, lastUseDaysAgo = 220, lastLoginDaysAgo = 220, usedMb = 5_000),
         StubUser("archived", id(12), licensed = false, archived = true, lastUseDaysAgo = 400, lastLoginDaysAgo = 400, usedMb = 7_000),
         StubUser("info", id(13), writes = false, lastLoginDaysAgo = 20, usedMb = 50_000),
+        // Licensed, created long ago, nobody ever signed in, first password never set: DORMANT_SEAT, with the fact.
+        StubUser("ghost", id(14), lastUseDaysAgo = null, neverSignedIn = true, firstPasswordNeverSet = true, usedMb = 0),
+        // A hire who starts next week: inside the window, no finding, tagged on People.
+        StubUser("newhire", id(15), lastUseDaysAgo = null, neverSignedIn = true, createdDaysAgo = 10, usedMb = 0),
     )
 
     class State {
@@ -120,8 +130,11 @@ object StubDomain {
         }
     }
 
-    /** All accounts existed long before any window: the verdicts do not rest on a young account. */
-    fun createdAt(today: LocalDate): Instant = today.minusDays(1000).atStartOfDay().toInstant(ZoneOffset.UTC)
+    /** Most accounts existed long before any window: their verdicts do not rest on a young account. */
+    fun createdAt(today: LocalDate, u: StubUser): Instant = today.minusDays(u.createdDaysAgo).atStartOfDay().toInstant(ZoneOffset.UTC)
+
+    /** Google's "never" for a timestamp. */
+    const val NEVER = "1970-01-01T00:00:00.000Z"
 
     fun at(today: LocalDate, daysAgo: Long): Instant = today.minusDays(daysAgo).atTime(9, 30).toInstant(ZoneOffset.UTC)
 }

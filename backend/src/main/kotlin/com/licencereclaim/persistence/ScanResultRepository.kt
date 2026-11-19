@@ -612,8 +612,9 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         suspended: Boolean? = null,
         atRiskBy: LocalDate? = null,
         licensed: Boolean? = null,
+        neverSignedInOnly: Boolean = false,
     ): List<SeatRow> {
-        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy, licensed)
+        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy, licensed, neverSignedInOnly)
         val params = listOf(tenantId, jobId) + filter.params + listOf(limit, offset)
         // Filtered on never-used, every row already passed [NEVER_USED]: not evaluated a second time.
         val neverUsedColumn = if (neverUsedOnly) "true" else "coalesce($NEVER_USED, false)"
@@ -622,7 +623,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                       dv.state, dv.confidence, dv.suspended, dv.days_inactive, dv.last_activity_at,
                       dv.determining_signal,
                       coalesce($LAST_LOGIN_MISLEADING, false) as last_login_misleading,
-                      $neverUsedColumn as never_used
+                      $neverUsedColumn as never_used,
+                      coalesce($NEVER_SIGNED_IN, false) as never_signed_in
                from dormancy_verdict dv
                join seat s on s.id = dv.seat_id and s.tenant_id = dv.tenant_id
                join scan_job j on j.id = dv.scan_job_id and j.tenant_id = dv.tenant_id
@@ -642,6 +644,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 determiningSignal = rs.getString("determining_signal"),
                 lastLoginMisleading = rs.getBoolean("last_login_misleading"),
                 neverUsed = rs.getBoolean("never_used"),
+                neverSignedIn = rs.getBoolean("never_signed_in"),
             )
         }.list()
         if (base.isEmpty()) return emptyList()
@@ -669,6 +672,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                 unpricedSkuCount = savings?.unpricedCount ?: 0,
                 lastLoginMisleading = row.lastLoginMisleading,
                 neverUsed = row.neverUsed,
+                neverSignedIn = row.neverSignedIn,
             )
         }
     }
@@ -683,8 +687,9 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         suspended: Boolean? = null,
         atRiskBy: LocalDate? = null,
         licensed: Boolean? = null,
+        neverSignedInOnly: Boolean = false,
     ): Int {
-        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy, licensed)
+        val filter = SeatFilter(state, lastLoginMisleadingOnly, atRiskOnly, neverUsedOnly, suspended, atRiskBy, licensed, neverSignedInOnly)
         val params = arrayOf(tenantId, jobId, *filter.params.toTypedArray())
         return jdbc.sql(
             """select count(*)
@@ -706,7 +711,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
      */
     private class SeatFilter(
         state: DormancyState?, lastLoginMisleadingOnly: Boolean, atRiskOnly: Boolean, neverUsedOnly: Boolean,
-        suspended: Boolean?, atRiskBy: LocalDate?, licensed: Boolean? = null,
+        suspended: Boolean?, atRiskBy: LocalDate?, licensed: Boolean? = null, neverSignedInOnly: Boolean = false,
     ) {
         val where: String = buildString {
             if (state != null) append(" and dv.state = ?")
@@ -717,6 +722,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
             if (atRiskOnly) append(" and $AT_RISK")
             if (atRiskBy != null) append(" and $AT_RISK_BY")
             if (neverUsedOnly) append(" and $NEVER_USED")
+            if (neverSignedInOnly) append(" and $NEVER_SIGNED_IN")
         }
         val params: List<Any> = listOfNotNull(state?.name, suspended, atRiskBy)
     }
@@ -750,7 +756,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         val seatId: UUID, val primaryEmail: String, val orgUnitPath: String,
         val state: DormancyState, val confidence: Confidence, val suspended: Boolean,
         val daysInactive: Int?, val lastActivityAt: Instant?, val determiningSignal: String?,
-        val lastLoginMisleading: Boolean, val neverUsed: Boolean,
+        val lastLoginMisleading: Boolean, val neverUsed: Boolean, val neverSignedIn: Boolean,
     )
 
     /**
@@ -869,6 +875,14 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                  and ($LAST_LOGIN_AT is null
                       or ($LAST_LOGIN_AT at time zone 'UTC')::date < j.usage_snapshot_date - dv.threshold_days))"""
 
+        /**
+         * Spec 2026-11-19 §2 (ruling 172), over alias dv: Google says nobody completed a first sign-in, the seat holds a licence
+         * in this scan and is not suspended, and no use signal of this scan says otherwise ([ANY_USE_SIGNAL_ON_SCAN], negated).
+         * Archived seats have no verdict. Inside the dormancy window too: no finding there, but People shows it.
+         */
+        val NEVER_SIGNED_IN: String
+            get() = "(dv.agreed_to_terms = false and not dv.suspended and $HOLDS_LICENCE and not $ANY_USE_SIGNAL_ON_SCAN)"
+
         /** Over aliases dv: the seat holds at least one licence in this scan. */
         const val HOLDS_LICENCE = """exists (select 1 from seat_licence sl
                              where sl.tenant_id = dv.tenant_id and sl.scan_job_id = dv.scan_job_id and sl.seat_id = dv.seat_id)"""
@@ -938,6 +952,8 @@ data class SeatRow(
     val lastLoginMisleading: Boolean,
     /** [ScanResultRepository.NEVER_USED]. */
     val neverUsed: Boolean,
+    /** [ScanResultRepository.NEVER_SIGNED_IN]. */
+    val neverSignedIn: Boolean,
 )
 
 /** One `seat_activity` row, as [ScanResultRepository.signalsForSeat] reads it back. [lastActiveAt]

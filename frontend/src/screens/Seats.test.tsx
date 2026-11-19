@@ -59,6 +59,7 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
         why: "Dormant: no activity signal in the last 120 days.",
         atRisk: null,
         neverUsed: false,
+        neverSignedIn: false,
       },
     ],
     ...overrides,
@@ -106,6 +107,7 @@ describe("Seats", () => {
       "In use, but not signed in recently",
       "At risk",
       "Likely unused by renewal",
+      "Never signed in",
     ]);
     expect(screen.queryByLabelText("Show")).toBeNull();
   });
@@ -161,6 +163,14 @@ describe("Seats", () => {
     const lastUrl = vi.mocked(fetch).mock.calls.at(-1)?.[0] as string;
     expect(lastUrl).toContain("state=DORMANT");
     expect(lastUrl).toContain("page=0");
+  });
+
+  it("asks the server for the seats nobody ever signed in to", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, seatPage({})));
+    await act(async () => {
+      renderAt("/people?filter=NEVER_SIGNED_IN", <Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContainEqual(expect.stringContaining("neverSignedIn=true"));
   });
 
   it("a quick-filter chip filters like the menu, marks itself pressed and keeps the menu in step", async () => {

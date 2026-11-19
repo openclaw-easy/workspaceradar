@@ -8,6 +8,8 @@ import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleUser
+import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.google.UsageReportRow
 import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -443,5 +445,30 @@ class SeatApiTest : ApiTestBase() {
         ).forEach { url ->
             mockMvc.get(url) { signedIn(tenantId) }.andExpect { status { isOk() } }
         }
+    }
+
+    @Test
+    fun `People tags and filters the licensed, unsuspended seats nobody ever signed in to, and a seat with use is never tagged never signed in`() {
+        seedPrices()
+        val tenant = tenants.create("C-seats-unclaimed", "seats-unclaimed.test")
+        fun user(id: String, agreed: Boolean?, suspended: Boolean = false, created: String = "2020-01-01T00:00:00Z") =
+            GoogleUser(id, "$id@unclaimed.test", suspended, false, "/", Instant.parse(created), null, agreedToTerms = agreed)
+        val users = listOf(
+            user("u-ghost", false), user("u-hire", false, created = "2026-09-10T00:00:00Z"), user("u-used", false),
+            user("u-suspended", false, suspended = true), user("u-unlicensed", false), user("u-normal", true),
+        )
+        val licences = users.filter { it.id != "u-unlicensed" }.map { LicenceAssignment(it.primaryEmail, "Google-Apps", FixtureDomain.SKU_STANDARD, "BS") }
+        val usage = FixtureDomain.sampleDates.associateWith { date ->
+            users.map { u -> UsageReportRow(u.id, if (u.id == "u-used" && date == FixtureDomain.SNAPSHOT_DATE) mapOf("drive:timestamp_last_active_usage" to "2026-09-12T08:00:00Z") else mapOf("gmail:num_emails_received" to "3")) }
+        }
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FakeGoogleWorkspaceClient(users, licences, usage), FixtureDomain.TODAY)
+
+        val filtered = objectMapper.readTree(mockMvc.get("/api/v1/scans/${job.id}/seats?neverSignedIn=true") { signedIn(tenant.id) }
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString)
+        assertThat(filtered["seats"].map { it["primaryEmail"].asText() }).containsExactlyInAnyOrder("u-ghost@unclaimed.test", "u-hire@unclaimed.test")
+        assertThat(filtered["totalCount"].asInt()).isEqualTo(2)
+        val all = allSeats(tenant.id, job.id)
+        assertThat(all.filter { it["neverSignedIn"].asBoolean() }.map { it["primaryEmail"].asText() })
+            .containsExactlyInAnyOrder("u-ghost@unclaimed.test", "u-hire@unclaimed.test")
     }
 }

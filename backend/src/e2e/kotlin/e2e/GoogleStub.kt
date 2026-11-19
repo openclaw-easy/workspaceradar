@@ -203,13 +203,13 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         put("name", mapOf("givenName" to u.local, "familyName" to "E2E", "fullName" to "${u.local} E2E"))
         put("isAdmin", u.superAdmin)
         put("isDelegatedAdmin", false)
-        put("lastLoginTime", StubDomain.at(today, u.lastLoginDaysAgo).toString())
-        put("creationTime", StubDomain.createdAt(today).toString())
-        put("agreedToTerms", true)
+        put("lastLoginTime", if (u.neverSignedIn) StubDomain.NEVER else StubDomain.at(today, u.lastLoginDaysAgo).toString())
+        put("creationTime", StubDomain.createdAt(today, u).toString())
+        put("agreedToTerms", !u.neverSignedIn)
         put("suspended", u.suspended)
         if (u.suspended) put("suspensionReason", "ADMIN")
         put("archived", u.archived)
-        put("changePasswordAtNextLogin", false)
+        put("changePasswordAtNextLogin", u.neverSignedIn && u.firstPasswordNeverSet)
         put("ipWhitelisted", false)
         put("emails", listOf(mapOf("address" to u.email, "primary" to true)))
         put("customerId", StubDomain.CUSTOMER_ID)
@@ -286,7 +286,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             return mapOf("name" to respondAs, "datetimeValue" to seen.atTime(15, 0).toInstant(ZoneOffset.UTC).toString())
         }
         return when (name) {
-            "accounts:last_login_time" -> {
+            "accounts:last_login_time" -> if (u.neverSignedIn) mapOf("name" to name, "datetimeValue" to StubDomain.NEVER) else {
                 val login = LocalDate.ofInstant(StubDomain.at(today, u.lastLoginDaysAgo), ZoneOffset.UTC)
                 mapOf("name" to name, "datetimeValue" to minOf(login, date).atTime(9, 30).toInstant(ZoneOffset.UTC).toString())
             }
@@ -295,7 +295,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             "gmail:timestamp_last_imap" -> when {
                 u.imapOnly -> recentUse("gmail:last_imap_time", writeOnly = false)
                 // Google's "never", on one account, so the sentinel's path is exercised.
-                u.local == "carol" -> mapOf("name" to "gmail:last_imap_time", "datetimeValue" to "1970-01-01T00:00:00.000Z")
+                u.local == "carol" -> mapOf("name" to "gmail:last_imap_time", "datetimeValue" to StubDomain.NEVER)
                 else -> null
             }
             "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail" -> null

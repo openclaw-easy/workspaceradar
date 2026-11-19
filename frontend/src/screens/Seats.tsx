@@ -65,6 +65,7 @@ export type SeatsFilterValue =
   | "MISSED_BY_LAST_LOGIN"
   | "AT_RISK"
   | "NEVER_USED"
+  | "NEVER_SIGNED_IN"
   | BriefSeatsFilter;
 
 /**
@@ -86,6 +87,7 @@ const FILTER_OPTIONS: Array<{ value: SeatsFilterValue; label: string }> = [
   { value: "AT_RISK", label: "At risk" },
   { value: "AT_RISK_BEFORE_RENEWAL", label: "Likely unused by renewal" },
   { value: "NEVER_USED", label: "Never used" },
+  { value: "NEVER_SIGNED_IN", label: "Never signed in" },
 ];
 
 /** The views most admins want, one click away; the menu keeps every filter, including the
@@ -111,6 +113,8 @@ function buildSeatsUrl(jobId: string, page: number, size: number, filter: SeatsF
     params.set("atRisk", "true");
   } else if (filter === "NEVER_USED") {
     params.set("neverUsed", "true");
+  } else if (filter === "NEVER_SIGNED_IN") {
+    params.set("neverSignedIn", "true");
   } else if (filter === "DORMANT_SUSPENDED" || filter === "DORMANT_ENABLED") {
     params.set("state", "DORMANT");
     params.set("suspended", String(filter === "DORMANT_SUSPENDED"));

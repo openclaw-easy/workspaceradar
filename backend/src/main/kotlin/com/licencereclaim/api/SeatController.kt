@@ -62,6 +62,7 @@ class SeatController(
         @RequestParam(defaultValue = "false") lastLoginMisleading: Boolean,
         @RequestParam(defaultValue = "false") atRisk: Boolean,
         @RequestParam(defaultValue = "false") neverUsed: Boolean,
+        @RequestParam(defaultValue = "false") neverSignedIn: Boolean,
         // The brief's links (Rule 9: each opens exactly the seats its action counts):
         // `suspended` splits a state into suspended/enabled accounts; `beforeRenewal` narrows
         // at-risk seats to those projected dormant by the tenant's renewal date.
@@ -87,13 +88,13 @@ class SeatController(
         val matchesNothing = beforeRenewal && atRiskBy == null
         val total = if (matchesNothing) 0 else results.seatRowCount(
             tenantId, job.id, state,
-            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
+            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed, neverSignedInOnly = neverSignedIn,
             suspended = suspended, atRiskBy = atRiskBy, licensed = licensed,
         )
         val rows = if (matchesNothing) emptyList() else results.seatRows(
             tenantId, job.id, state,
             limit = pageSize, offset = pageNumber * pageSize,
-            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed,
+            lastLoginMisleadingOnly = lastLoginMisleading, atRiskOnly = atRisk, neverUsedOnly = neverUsed, neverSignedInOnly = neverSignedIn,
             suspended = suspended, atRiskBy = atRiskBy, licensed = licensed,
         )
         val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }

@@ -40,6 +40,7 @@ function seat(overrides: Partial<SeatDto>): SeatDto {
     why: "Dormant: no activity signal in the last 120 days.",
     atRisk: null,
     neverUsed: false,
+    neverSignedIn: false,
     ...overrides,
   };
 }
@@ -432,6 +433,13 @@ describe("SeatTable -- why, at-risk and never-used (Task 11)", () => {
     render(<SeatTable page={page} currency="EUR" />);
 
     expect(screen.getByText("never used")).toBeVisible();
+  });
+
+  it("shows a never-signed-in seat's qualifier", () => {
+    const page = seatPage({ seats: [seat({ neverSignedIn: true })] });
+    render(<SeatTable page={page} currency="EUR" />);
+
+    expect(screen.getByText("never signed in")).toBeVisible();
   });
 
   it("shows neither qualifier for a plain seat", () => {

@@ -32,13 +32,15 @@ class AddOnActionTest : ActionsTestBase() {
     private val sku = "1010380002"
     private val holder = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-dormant-0@") }
 
-    private fun client(held: Boolean, unread: Boolean = false): FakeGoogleWorkspaceClient {
+    /** [renamed]: Licensing still names the holder's old address, which no Directory user has (an unmatched assignment). */
+    private fun client(held: Boolean, unread: Boolean = false, renamed: Boolean = false, extra: List<LicenceAssignment> = emptyList()): FakeGoogleWorkspaceClient {
         val full = ActivitySignalMapper().parameterNames()
+        val address = if (renamed) "old-name-of-bs-dormant-0@nowhere.test" else holder.primaryEmail
         return FakeGoogleWorkspaceClient(
             FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
             usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
             addOns = AddOnListing(
-                if (held && !unread) listOf(LicenceAssignment(holder.primaryEmail, "101038", sku, "AppSheet Enterprise Standard")) else emptyList(),
+                (if (held && !unread) listOf(LicenceAssignment(address, "101038", sku, "AppSheet Enterprise Standard")) else emptyList()) + extra,
                 AddOnProducts.IDS.associateWith { if (unread && it == "101038") AddOnRead.UNREAD else AddOnRead.READ },
             ),
         )
@@ -133,6 +135,50 @@ class AddOnActionTest : ActionsTestBase() {
         assertThat(executor.execute(tenants.find(u)!!, p.id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
         orchestrator.runNow(u, FixtureDomain.THRESHOLD_DAYS, client(held = true), FixtureDomain.TODAY)
         assertThat(proposals.find(u, p.id)!!.state).describedAs("the add-on is still assigned: it did not land").isEqualTo(ProposalState.FAILED)
+    }
+
+    /** Ruling 188: Licensing still names the holder's old address, so the add-on's absence from the seat proves nothing. */
+    @Test
+    fun `an unknown add-on release whose holder Licensing names by an old address is neither settled nor withdrawn`() {
+        val u = scanned("renamed")
+        val p = approve(u, addOnRelease(u))
+        writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(502, "{}"))
+        assertThat(executor.execute(tenants.find(u)!!, p.id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        orchestrator.runNow(u, FixtureDomain.THRESHOLD_DAYS, client(held = true, renamed = true), FixtureDomain.TODAY)
+        val held = proposals.find(u, p.id)!!
+        assertThat(held.state).describedAs("a missing add-on whose assignment was left unmatched is not proof it was released").isEqualTo(ProposalState.APPROVED)
+        assertThat(held.holdReason).isEqualTo(HoldReason.UNKNOWN_OUTCOME)
+        assertThat(actions.latestForProposal(u, p.id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)
+        assertThat(writer.writes).describedAs("never sent twice").hasSize(1)
+
+        orchestrator.runNow(u, FixtureDomain.THRESHOLD_DAYS, client(held = false), FixtureDomain.TODAY)
+        assertThat(proposals.find(u, p.id)!!.state).describedAs("Licensing caught up: the add-on is gone").isEqualTo(ProposalState.EXECUTED)
+    }
+
+    /** Ruling 187: whatever made the proposal, the executor releases only an add-on the rules would. */
+    @Test
+    fun `an approved release of a review or inventory add-on is skipped without a call to Google`() {
+        val t = tenants.create("C-addon-act-guard", "addon-act-guard.test").id
+        credentials.save(t, "admin@addon-act-guard.test", "refresh-guard", OAuthScopes.SENSITIVE)
+        seedPrices()
+        val held = listOf(
+            LicenceAssignment(holder.primaryEmail, AddOnProducts.VAULT, "Google-Vault", "Google Vault"),
+            LicenceAssignment(holder.primaryEmail, AddOnProducts.ARCHIVED_USER, "1010340001", "Archived User"),
+        )
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, client(held = false, extra = held), FixtureDomain.TODAY)
+        val seat = seatIdByEmailPrefix(t, "bs-dormant-0@")
+        val now = Instant.now()
+        for (skuId in listOf("Google-Vault", "1010340001")) {
+            val id = proposals.insertAll(
+                t, listOf(ProposalCandidate(ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, skuId, emptyList(), 900, Currency.EUR, null, Realisable.NOW, "hand-made")),
+                now, now.plusSeconds(86_400), CreatedVia.ADMIN,
+            ).single()
+            assertThat(proposals.decide(t, id, ProposalState.APPROVED, "admin@addon-act-guard.test", DecisionChannel.APP, null, null, Instant.now())).isTrue()
+            val record = executor.execute(tenants.find(t)!!, id)!!
+            assertThat(record.outcome to record.reason).describedAs(skuId).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "SEAT_NOT_ELIGIBLE")
+            assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        }
+        assertThat(writer.calls).describedAs("not even a read").isEmpty()
     }
 
     /** Controller ruling (a): the synchronous runner runs the approval inside the blind scan, so the scan itself must skip it. */

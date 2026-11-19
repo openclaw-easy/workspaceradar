@@ -1,6 +1,8 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.auth.OAuthScopes
+import com.licencereclaim.google.AddOnProducts
+import com.licencereclaim.google.AddOnTreatment
 import com.licencereclaim.google.write.GoogleCall
 import com.licencereclaim.google.write.GoogleWorkspaceWriter
 import com.licencereclaim.google.write.GoogleWriterFactory
@@ -164,15 +166,20 @@ class ActionExecutor(
         val open = findings.byIds(tenant.id, p.findingIds)
         // An undo rests on no finding; anything else must still describe the world (spec §4.3 step 2).
         val stillHolds = isUndo || (open.size == p.findingIds.size && open.all { it.open })
+        // A Workspace licence, else an add-on (spec 2026-11-19 §3), as the newest scan saw it on the seat. An add-on whose
+        // product that scan could not read has no line there: no product id, so the release is skipped (ruling 181).
+        val workspaceProduct = if (p.kind == ProposalKind.RELEASE_LICENCE) p.skuId?.let { sku -> seat?.let { results.licenceProductId(tenant.id, job!!.id, it.id, sku) } } else null
+        val addOnProduct = if (p.kind == ProposalKind.RELEASE_LICENCE && workspaceProduct == null) {
+            p.skuId?.let { sku -> seat?.let { addOns.productId(tenant.id, job!!.id, it.id, sku) } }
+        } else null
         val productId = when (p.kind) {
-            // A Workspace licence, else an add-on (spec 2026-11-19 §3), as the newest scan saw it on the seat. An add-on whose
-            // product that scan could not read has no line there: no product id, so the release is skipped (ruling 181).
-            ProposalKind.RELEASE_LICENCE -> p.skuId?.let { sku ->
-                seat?.let { results.licenceProductId(tenant.id, job!!.id, it.id, sku) ?: addOns.productId(tenant.id, job.id, it.id, sku) }
-            }
+            ProposalKind.RELEASE_LICENCE -> workspaceProduct ?: addOnProduct
             ProposalKind.REASSIGN_LICENCE -> p.undoOfActionId?.let { actions.find(tenant.id, it)?.productId }
             else -> null
         }
+        // Ruling 187: at the write boundary, only an add-on the rules may release is released, whatever made the proposal. Vault,
+        // Voice and Assured Controls are reviews; an inventory product is never acted on.
+        val addOnNotReleasable = addOnProduct != null && AddOnProducts.treatment(addOnProduct, p.skuId!!) != AddOnTreatment.RELEASABLE
         // Eligibility is judged again here, on the newest scan: a seat that became an admin, the connected admin, active or
         // not judgeable since the approval is never written to (spec §4.2). An undo puts back what this app changed: exempt.
         val blocked = if (seat != null && !isUndo) {
@@ -184,6 +191,7 @@ class ActionExecutor(
             !stillHolds -> "FINDING_RESOLVED"
             blocked != null -> ActionRules.skipReason(blocked)
             (p.kind == ProposalKind.RELEASE_LICENCE || p.kind == ProposalKind.REASSIGN_LICENCE) && productId == null -> "PRODUCT_UNKNOWN"
+            addOnNotReleasable -> "SEAT_NOT_ELIGIBLE"
             else -> null
         }
         // Only what would reach Google waits for the rate or a scope; a skip calls nothing, so it need not.

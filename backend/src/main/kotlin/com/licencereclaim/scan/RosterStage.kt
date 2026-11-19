@@ -121,13 +121,10 @@ class RosterStage(
             "scan {} tenant {}: {} licence assignment(s) name no Directory user; left out of the scan, recorded as evidence",
             job.id, tenant.id, unmatched.size,
         )
-        val body = mapOf(
-            "excludedCount" to unmatched.size,
-            "reason" to "Licensing names a user the Directory listing does not contain (renamed or deleted since); " +
+        val body = unmatchedBody(
+            unmatched,
+            "Licensing names a user the Directory listing does not contain (renamed or deleted since); " +
                 "these licences were not priced and not judged",
-            "assignments" to unmatched.map {
-                mapOf("userId" to it.userId, "productId" to it.productId, "skuId" to it.skuId, "skuName" to it.skuName)
-            },
         )
         evidence.record(
             tenant.id, job.id, "licensing", UNMATCHED_EVIDENCE_ENDPOINT,
@@ -138,6 +135,18 @@ class RosterStage(
     companion object {
         /** The evidence endpoint name the excluded assignments are recorded under. */
         const val UNMATCHED_EVIDENCE_ENDPOINT = "licenseAssignments.unmatched"
+
+        /**
+         * The body of an [UNMATCHED_EVIDENCE_ENDPOINT] row. `assignments[].skuId` is what `ProposalRepository.UNMATCHED_SKU_IN_SCAN`
+         * reads; the roster and the add-on stage each write their own row in this shape (ruling 188).
+         */
+        fun unmatchedBody(unmatched: List<LicenceAssignment>, reason: String): Map<String, Any> = mapOf(
+            "excludedCount" to unmatched.size,
+            "reason" to reason,
+            "assignments" to unmatched.map {
+                mapOf("userId" to it.userId, "productId" to it.productId, "skuId" to it.skuId, "skuName" to it.skuName)
+            },
+        )
     }
 }
 

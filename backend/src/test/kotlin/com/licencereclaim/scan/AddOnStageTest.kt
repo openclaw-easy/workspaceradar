@@ -27,6 +27,7 @@ class AddOnStageTest : ApiTestBase() {
     @Autowired lateinit var addOns: AddOnRepository
     @Autowired lateinit var prices: SkuPriceRepository
     @Autowired lateinit var recompute: SavingsRecomputeService
+    @Autowired lateinit var evidenceRepo: com.licencereclaim.persistence.EvidenceRepository
 
     private val users = FixtureDomain.client.listUsers()
     private val appSheetSku = "1010380002"
@@ -61,6 +62,12 @@ class AddOnStageTest : ApiTestBase() {
         val scan = addOns.scan(tenant.id, job.id)!!
         assertThat(scan.fetched).isTrue()
         assertThat(scan.unmatchedAssignments).isEqualTo(1)
+        // Ruling 188: recorded where UNMATCHED_SKU_IN_SCAN reads the roster's, in a row of its own.
+        val unmatched = evidenceRepo.all(tenant.id, job.id).filter { it.endpoint == RosterStage.UNMATCHED_EVIDENCE_ENDPOINT && it.responseBody.contains("gone@nowhere.test") }
+        assertThat(unmatched).singleElement().satisfies({
+            assertThat(it.api).isEqualTo("licensing")
+            assertThat(it.responseBody).contains("\"skuId\": \"$appSheetSku\"").contains("\"excludedCount\": 1")
+        })
         val lines = addOns.licences(tenant.id, job.id).associateBy { it.skuId }
         assertThat(lines.getValue(appSheetSku).seatId).isEqualTo(ReclamationCalculator.seatIdFor(tenant.id, users[0].id))
         assertThat(lines.getValue(appSheetSku).monthlyAmountMinor).isEqualTo(900L)

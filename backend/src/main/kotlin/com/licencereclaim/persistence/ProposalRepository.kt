@@ -426,6 +426,7 @@ class ProposalRepository(private val jdbc: JdbcClient) {
          * The SKU of the proposal `p` is an add-on some scan saw on its seat, and the scan named by the one `?` could not read its
          * product: no add-on record, a read that did not run, or the product unread or not readable. Its absence there proves
          * nothing (ruling 181). The same set as the findings kept open ([com.licencereclaim.agent.FindingInputs.addOnUnreadProducts]).
+         * It knows the SKU is an add-on only from a kept scan's `addon_licence` row: history retention (a year) outlives any open proposal.
          */
         const val ADDON_UNREAD_IN_SCAN = """exists (select 1 from addon_licence o
             left join addon_scan s on s.tenant_id = o.tenant_id and s.scan_job_id = ?

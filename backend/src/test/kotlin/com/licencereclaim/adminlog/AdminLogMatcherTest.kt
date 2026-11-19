@@ -40,6 +40,13 @@ class AdminLogMatcherTest {
     }
 
     @Test
+    fun `a rename given in mixed case or with spaces is followed as lower-cased`() {
+        val m = AdminLogMatcher(mapOf(small to "small@x.test"), listOf(Rename(" Small.Old@X.test", "SMALL@x.test ", t)))
+        assertThat(m.seatOf("small.old@x.test", t.minusSeconds(1))).isEqualTo(small)
+        assertThat(m.current("SMALL.OLD@x.test", t)).isEqualTo("small@x.test")
+    }
+
+    @Test
     fun `an address two seats share, or none has, matches nothing`() {
         val m = AdminLogMatcher(mapOf(small to "reused@x.test", alice to "Reused@x.test"), emptyList())
         assertThat(m.seatOf("reused@x.test", t)).isNull()

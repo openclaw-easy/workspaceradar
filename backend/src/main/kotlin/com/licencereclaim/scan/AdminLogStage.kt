@@ -36,12 +36,16 @@ class AdminLogStage(
         val listing = client.getAdminLogEvents(AdminLogGroup.entries.associateWith { windowEnd.minus(it.window) })
         val read = listing.readNames
         val events = listing.events.filter { it.name in read }
-        val renames = if (AdminLogEvents.RENAME_USER in read) AdminLogMatcher.renamesOf(events) else emptyList()
-        val matcher = AdminLogMatcher(seats.emails(tenant.id), renames)
+        // Ruling 243: without the renames an address may be one a later account took over; no address is matched to a seat.
+        val matcher = if (AdminLogEvents.RENAME_USER in read) AdminLogMatcher(seats.emails(tenant.id), AdminLogMatcher.renamesOf(events)) else null
         val rows = events.map { row(it, matcher, job.id, windowEnd) }
+        // Ruling 244: counted over what this scan's view shows (AdminLogRepository.view), once per event.
+        val unmatched = rows.distinctBy { it.key }.count {
+            it.targetKind == AdminLogTargetKind.UNMATCHED && !it.occurredAt.isAfter(windowEnd) && it.occurredAt.isAfter(windowEnd.minus(it.group.window))
+        }
         repo.save(
             tenant.id, job.id,
-            AdminLogScanRecord(true, null, windowEnd, read, listing.unreadNames, listing.notReadableNames, rows.count { it.targetKind == AdminLogTargetKind.UNMATCHED }),
+            AdminLogScanRecord(true, null, windowEnd, read, listing.unreadNames, listing.notReadableNames, unmatched),
             rows,
         )
     }
@@ -55,18 +59,19 @@ class AdminLogStage(
         )
     }
 
-    private fun row(e: AdminLogEvent, m: AdminLogMatcher, jobId: UUID, windowEnd: Instant): AdminLogEventRow {
+    /** [m] null: the renames are unknown on this read, so every address is unknown (ruling 243). */
+    private fun row(e: AdminLogEvent, m: AdminLogMatcher?, jobId: UUID, windowEnd: Instant): AdminLogEventRow {
         val spec = AdminLogEvents.spec(e.name)!!
-        val actorSeat = m.seatOf(e.actorEmail, e.at)
+        val actorSeat = m?.seatOf(e.actorEmail, e.at)
         val outsideDomain = AdminLogParameters.domainOf(e.actorEmail)
         val actorKind = when {
             e.actorCallerType != null && e.actorCallerType != "USER" -> AdminLogActorKind.SYSTEM
-            e.actorEmail == null -> AdminLogActorKind.UNKNOWN
+            e.actorEmail == null || m == null -> AdminLogActorKind.UNKNOWN
             actorSeat != null -> AdminLogActorKind.SEAT
             outsideDomain != null -> AdminLogActorKind.OUTSIDE
             else -> AdminLogActorKind.UNKNOWN
         }
-        val targetSeat = if (spec.targeted) m.seatOf(e.userEmail, e.at) else null
+        val targetSeat = if (spec.targeted) m?.seatOf(e.userEmail, e.at) else null
         val targetKind = when {
             !spec.targeted -> AdminLogTargetKind.NONE
             targetSeat != null -> AdminLogTargetKind.SEAT
@@ -80,9 +85,9 @@ class AdminLogStage(
     }
 
     /** A transfer's destination by seat id, or only its domain when it is no seat (spec §1.4). */
-    private fun destination(e: AdminLogEvent, m: AdminLogMatcher): Map<String, Any> {
+    private fun destination(e: AdminLogEvent, m: AdminLogMatcher?): Map<String, Any> {
         val address = e.destinationUserEmail ?: return emptyMap()
-        m.seatOf(address, e.at)?.let { return mapOf("destinationSeatId" to it.toString()) }
+        m?.seatOf(address, e.at)?.let { return mapOf("destinationSeatId" to it.toString()) }
         return AdminLogParameters.domainOf(address)?.let { mapOf("destinationDomain" to it) }.orEmpty()
     }
 }

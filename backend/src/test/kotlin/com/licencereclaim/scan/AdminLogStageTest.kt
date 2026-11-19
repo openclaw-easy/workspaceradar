@@ -92,6 +92,61 @@ class AdminLogStageTest(
     }
 
     @Test
+    fun `with RENAME_USER unread no address is matched to a seat, and with it read the same event is`() {
+        val unreadTenant = tenants.create("C-als-4", "als-4.test")
+        seats.upsertAll(unreadTenant.id, listOf(user("admin"), user("a"), user("alice")))
+        val unreadJob = jobs.create(unreadTenant.id, 90)
+        val events = listOf(
+            event("SUSPEND_USER", 3, user = "a@x.test"),
+            event("CREATE_DATA_TRANSFER_REQUEST", 2, user = "a@x.test", destination = "alice@x.test"),
+            event("RESET_SIGNIN_COOKIES", 1, user = "a@x.test", actor = null, caller = "KEY"),
+        )
+        val read = AdminLogEvents.NAMES.associateWith { AdminLogRead.READ } + mapOf("RENAME_USER" to AdminLogRead.UNREAD)
+
+        stage.run(unreadTenant, unreadJob, FakeGoogleWorkspaceClient(emptyList(), emptyList(), emptyMap(), adminLog = AdminLogListing(events, read)))
+
+        val unreadScan = repo.scan(unreadTenant.id, unreadJob.id)!!
+        val unread = repo.view(unreadTenant.id, unreadScan).associateBy { it.name }
+        assertThat(unread.values.filter { it.name != "RESET_SIGNIN_COOKIES" }).allSatisfy {
+            assertThat(it.targetKind).describedAs("a@ may be a reused address: unknown, never a guessed person").isEqualTo(AdminLogTargetKind.UNMATCHED)
+            assertThat(it.targetSeatId).isNull()
+            assertThat(it.actorKind).isEqualTo(AdminLogActorKind.UNKNOWN)
+            assertThat(it.actorSeatId).isNull()
+            assertThat(it.actorDomain).isNull()
+        }
+        assertThat(unread.getValue("CREATE_DATA_TRANSFER_REQUEST").details).doesNotContainKey("destinationSeatId").containsEntry("destinationDomain", "x.test")
+        assertThat(unread.getValue("RESET_SIGNIN_COOKIES").actorKind).describedAs("no address involved").isEqualTo(AdminLogActorKind.SYSTEM)
+        assertThat(unreadScan.unmatchedTargets).isEqualTo(3)
+
+        val readTenant = tenants.create("C-als-5", "als-5.test")
+        val ids = seats.upsertAll(readTenant.id, listOf(user("admin"), user("a"), user("alice")))
+        val readJob = jobs.create(readTenant.id, 90)
+        stage.run(readTenant, readJob, FakeGoogleWorkspaceClient(emptyList(), emptyList(), emptyMap(), adminLog = AdminLogListing.allRead(events)))
+        val matched = repo.view(readTenant.id, repo.scan(readTenant.id, readJob.id)!!).single { it.name == "SUSPEND_USER" }
+        assertThat(matched.targetSeatId).isEqualTo(ids.getValue("g-a"))
+        assertThat(matched.actorSeatId).isEqualTo(ids.getValue("g-admin"))
+    }
+
+    @Test
+    fun `unmatched targets are counted over the events the scan's view shows`() {
+        val t = tenants.create("C-als-6", "als-6.test")
+        val job = jobs.create(t.id, 90)
+        fun at(instant: Instant, q: String) =
+            AdminLogEvent("$instant|$q|SUSPEND_USER|0", "SUSPEND_USER", AdminLogGroup.ACCOUNTS, instant, "admin@x.test", "USER", "gone@x.test", null, null)
+        val listing = AdminLogListing.allRead(listOf(
+            at(now.minus(Duration.ofDays(3)), "inside"),
+            at(now.minus(AdminLogGroup.ACCOUNTS.window), "at-the-window-start"),
+            at(now.plusMillis(200), "after-the-read"),
+        ))
+
+        stage.run(t, job, FakeGoogleWorkspaceClient(emptyList(), emptyList(), emptyMap(), adminLog = listing))
+
+        val scan = repo.scan(t.id, job.id)!!
+        assertThat(repo.view(t.id, scan).count { it.targetKind == AdminLogTargetKind.UNMATCHED }).isEqualTo(1)
+        assertThat(scan.unmatchedTargets).isEqualTo(1)
+    }
+
+    @Test
     fun `the read asks each group from its own window, and a failed stage is recorded as the whole log unknown`() {
         val t = tenants.create("C-als-3", "als-3.test")
         val job = jobs.create(t.id, 90)

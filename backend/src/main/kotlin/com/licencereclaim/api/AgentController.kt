@@ -214,12 +214,13 @@ class AgentController(
                 addOnReleaseCount = addOnsSummed.size,
                 addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
+                adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
             ),
         )
     }
 
     /**
-     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH), in the briefing's
+     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH, ADMIN_LOG), in the briefing's
      * words for this scan; never waits on the model ([BriefingService.storedOrTemplate]).
      */
     private fun lead(tenant: Tenant, job: ScanJob, facts: BriefingFacts): LeadDto {
@@ -659,8 +660,11 @@ class AgentController(
     companion object {
         const val BASE = "/api/v1/agent"
         const val NOTHING_TO_DO = "Nothing needs your attention."
-        /** Home's lead: the first of these the briefing has, as the template picks its headline. */
-        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH)
+        /**
+         * Home's lead: the first of these the briefing has, as the template picks its headline. ADMIN_LOG last (ruling 215):
+         * alone, it pairs with its own headline "Admin changes on {domain}", never "Nothing needs your attention".
+         */
+        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG)
         const val ALREADY_SET = "ALREADY_SET"
         const val MAX_REASON = 200
         /** Most ids one approve-all takes. */

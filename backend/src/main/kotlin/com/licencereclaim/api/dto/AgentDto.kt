@@ -77,6 +77,8 @@ data class HomeDto(
     val addOnReleaseCount: Int = 0,
     val addOnReleaseMonthlyMinor: Long? = null,
     val addOnReleaseEstimated: Boolean = false,
+    /** Spec §2.4: the ADMIN_LOG lead from the same facts as the email; null when there is no such part. */
+    val adminLogLine: String? = null,
 )
 
 data class LeadDto(val headline: String, val text: String, val writtenBy: WrittenBy)

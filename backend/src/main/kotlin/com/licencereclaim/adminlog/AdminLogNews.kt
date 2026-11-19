@@ -1,11 +1,16 @@
 package com.licencereclaim.adminlog
 
+import com.licencereclaim.agent.BriefingAdminLog
 import com.licencereclaim.google.AdminLogEvents
+import com.licencereclaim.google.AdminLogGroup
+import com.licencereclaim.persistence.AdminLogActorKind
 import com.licencereclaim.persistence.AdminLogEventRow
 import com.licencereclaim.persistence.AdminLogScanRecord
+import com.licencereclaim.persistence.AdminLogTargetKind
 import com.licencereclaim.persistence.EarlierAdminLogRead
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 
 /** Spec 2026-11-19 (admin log) §2.1 as corrected by ruling 199: what is new on a scan, once. Pure; no order is assumed (ruling 236). */
 object AdminLogNews {
@@ -35,6 +40,57 @@ object AdminLogNews {
     fun newOn(view: List<AdminLogEventRow>, scan: AdminLogScanRecord, earlier: List<EarlierAdminLogRead>): List<AdminLogEventRow> {
         val ends = scan.readEvents.associateWith { previousEnd(it, earlier, scan.windowEnd) }
         return view.filter { it.name in scan.readEvents && isNew(it, scan.windowEnd, ends[it.name]) }
+    }
+
+    /**
+     * Where [scan]'s news for [name] starts: its P, but never before the name's group window, which is all the read
+     * covered (ruling 246); with no P, the first look's 7 days.
+     */
+    fun coveredFrom(name: String, scan: AdminLogScanRecord, earlier: List<EarlierAdminLogRead>): Instant {
+        val p = previousEnd(name, earlier, scan.windowEnd) ?: return scan.windowEnd.minus(FIRST_LOOK)
+        val floor = AdminLogEvents.group(name)?.let(scan::windowStart) ?: return p
+        return if (p.isBefore(floor)) floor else p
+    }
+
+    /**
+     * Spec §2.2 bits, ruling 210's counting, ruling 231: an automated event (`callerType` other than `USER`, stored as
+     * [AdminLogActorKind.SYSTEM]) is not an admin change. [previousRead]: the finished scan before this one read the log, which
+     * alone lets a fully unread log be said (spec §2.2). [news] is [newOn]'s answer for [scan].
+     */
+    fun briefing(scan: AdminLogScanRecord?, news: List<AdminLogEventRow>, earlier: List<EarlierAdminLogRead>, zone: ZoneId, previousRead: Boolean): BriefingAdminLog {
+        if (scan == null) return BriefingAdminLog.NONE
+        if (scan.wholeLogUnread) return BriefingAdminLog(unreadWhole = previousRead)
+        val counted = news.filter { it.actorKind != AdminLogActorKind.SYSTEM }
+        fun count(names: Set<String>) = counted.count { it.name in names }
+        // Distinct seats, plus each event whose target is not a seat Radar knows (unmatched, or a seat since deleted).
+        fun targets(names: Set<String>): Int {
+            val es = counted.filter { it.name in names }
+            val seats = es.mapNotNull { e -> e.targetSeatId.takeIf { e.targetKind == AdminLogTargetKind.SEAT } }.toSet()
+            return seats.size + es.count { it.targetKind != AdminLogTargetKind.SEAT || it.targetSeatId == null }
+        }
+        val settings = AdminLogSettings.deduped(counted.filter { it.group == AdminLogGroup.SETTINGS })
+        val products = counted.filter { it.name in AdminLogEvents.AUTO_LICENSING }.map { (it.details["product"] as? String)?.lowercase() ?: it.key }.toSet()
+        val firstLook = scan.readEvents.none { previousEnd(it, earlier, scan.windowEnd) != null }
+        val since = scan.readEvents.minOfOrNull { coveredFrom(it, scan, earlier) }
+        return BriefingAdminLog(
+            autoLicensing = products.size,
+            emailMonitors = count(setOf("CREATE_EMAIL_MONITOR")),
+            mailboxExports = count(setOf("REQUEST_MAILBOX_DUMP")),
+            adminGrants = targets(AdminLogEvents.GRANTS),
+            apiClientsDelegated = counted.filter { it.name == "AUTHORIZE_API_CLIENT_ACCESS" }.map { (it.details["client"] as? String) ?: it.key }.toSet().size,
+            twoSvOff = targets(setOf("TURN_OFF_2_STEP_VERIFICATION")),
+            signInSettings = count(AdminLogEvents.SIGN_IN_SETTINGS),
+            appsInstalled = count(setOf("ADD_APPLICATION")),
+            suspended = targets(setOf("SUSPEND_USER")),
+            deleted = targets(setOf("DELETE_USER")),
+            transfers = count(setOf("CREATE_DATA_TRANSFER_REQUEST")),
+            appSettings = settings.map { AdminLogSettings.application(it).lowercase() to AdminLogSettings.setting(it).lowercase() }.toSet().size,
+            apps = settings.map { AdminLogSettings.application(it).lowercase() }.toSet().size,
+            since = if (firstLook) null else since?.atZone(zone)?.toLocalDate(),
+            firstLook = firstLook,
+            incomplete = scan.unreadEvents.isNotEmpty() || scan.notReadableEvents.isNotEmpty(),
+            adminAccessRead = AdminLogEvents.namesIn(AdminLogGroup.ADMIN_ACCESS).all { it in scan.readEvents },
+        )
     }
 }
 

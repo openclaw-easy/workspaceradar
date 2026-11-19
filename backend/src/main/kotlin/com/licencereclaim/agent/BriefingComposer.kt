@@ -53,6 +53,7 @@ class BriefingComposer(
     private val history: HistoryService,
     private val briefings: BriefingService,
     private val contexts: ProposalContexts,
+    private val adminLogs: com.licencereclaim.adminlog.AdminLogReader,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val tokens by lazy { AgentTokens(props.linkKey) }
@@ -213,6 +214,7 @@ class BriefingComposer(
             degradedSeats = reading.judgedOnIncompleteEvidence,
             ignoredSeats = contexts.ignoredSeats(tenant.id),
             ignoredKinds = contexts.ignoredKinds(tenant.id),
+            adminLog = adminLogs.briefing(tenant, job),
         )
     }
 

@@ -30,6 +30,7 @@ object BriefingTemplate {
             !f.changes.empty -> "What changed on ${f.primaryDomain}"
             !f.watch.empty -> "Worth keeping an eye on"
             !f.done.empty -> "What I did on ${f.primaryDomain}"
+            parts == listOf(BriefingPart.ADMIN_LOG) -> "Admin changes on ${f.primaryDomain}"
             else -> quiet
         }
         return BriefingText(headline, parts.associateWith { lead(it, f) })
@@ -80,6 +81,7 @@ object BriefingTemplate {
             )
             "Since " + (f.previousScanOn?.let { "the scan on ${it.format(SavingsLabels.longDate)}" } ?: "last time") + ": " + bits.joinToString(", ") + "."
         }
+        BriefingPart.ADMIN_LOG -> adminLogLead(f.adminLog)
         BriefingPart.PROPOSE -> {
             val total = openProposals(f)
             val waiting = if (total == 1) "1 proposal is waiting" else "$total proposals are waiting"
@@ -104,6 +106,39 @@ object BriefingTemplate {
             )
             "Worth watching: " + bits.joinToString(", ") + "." + (renewalNote(f)?.let { " $it" } ?: "")
         }
+    }
+
+    /** Spec 2026-11-19 (admin log) §2.2, verbatim, and rulings 211, 233, 234. */
+    const val ADMIN_LOG_PARTIAL = "Part of the log could not be read on this scan."
+    const val ADMIN_LOG_UNREAD = "Google's admin log could not be read on this scan."
+    const val AUTO_LICENSING_WARNING = "While automatic licensing is on, Google can give a released licence to someone else."
+
+    /**
+     * "In Google's admin log since {D}: {bits}." or, on a first look, "... in the 7 days before this scan: {bits}.", then the
+     * automatic-licensing warning and the partly-read note. Bits in the spec's order, each only above zero.
+     */
+    fun adminLogLead(a: BriefingAdminLog): String {
+        fun n(k: Int, one: String, many: String) = if (k == 1) one else many
+        val bits = listOfNotNull(
+            a.autoLicensing.takeIf { it > 0 }?.let { "automatic licensing changed for $it ${n(it, "product", "products")}" },
+            a.emailMonitors.takeIf { it > 0 }?.let { "$it email ${n(it, "monitor", "monitors")} set up" },
+            a.mailboxExports.takeIf { it > 0 }?.let { "$it mailbox ${n(it, "export", "exports")} requested" },
+            a.adminGrants.takeIf { it > 0 }?.let { "$it ${n(it, "account", "accounts")} given admin rights" },
+            a.apiClientsDelegated.takeIf { it > 0 }?.let { "domain-wide access given to $it API ${n(it, "client", "clients")}" },
+            a.twoSvOff.takeIf { it > 0 }?.let { "2-step verification turned off for $it ${n(it, "account", "accounts")}" },
+            a.signInSettings.takeIf { it > 0 }?.let { "$it sign-in or app access ${n(it, "setting", "settings")} changed" },
+            a.appsInstalled.takeIf { it > 0 }?.let { "$it Marketplace ${n(it, "app", "apps")} installed" },
+            a.suspended.takeIf { it > 0 }?.let { "$it ${n(it, "account", "accounts")} suspended" },
+            // Ruling 211: "1 deleted" only right after the suspensions, whose "accounts" it shares.
+            a.deleted.takeIf { it > 0 }?.let { if (a.suspended > 0) "$it deleted" else "$it ${n(it, "account", "accounts")} deleted" },
+            a.transfers.takeIf { it > 0 }?.let { "$it data ${n(it, "transfer", "transfers")} requested" },
+            a.appSettings.takeIf { it > 0 }?.let { "$it app ${n(it, "setting", "settings")} changed in ${a.apps} ${n(a.apps, "app", "apps")}" },
+        )
+        val head = a.since?.takeUnless { a.firstLook }?.let { "In Google's admin log since ${it.format(SavingsLabels.longDate)}" }
+            ?: "In Google's admin log in the 7 days before this scan"
+        val warning = if (a.autoLicensing > 0) " $AUTO_LICENSING_WARNING" else ""
+        val partial = if (a.incomplete) " $ADMIN_LOG_PARTIAL" else ""
+        return "$head: ${bits.joinToString(", ")}.$warning$partial"
     }
 
     /** The parts the model may write: never PROPOSE, whose count moves with every decision. */
@@ -247,6 +282,8 @@ object BriefingEmail {
         // Fixed, outside the model's words: the reader must know how old the figures are.
         lines += Line(scanLine(f.scanOn))
         BriefingTemplate.coverageNote(f)?.let { lines += Line(it) }
+        // Spec §2.2: said only when the scan before read the log (BriefingAdminLog.unreadWhole), so a scope never granted is not repeated weekly.
+        if (f.adminLog.unreadWhole) lines += Line(BriefingTemplate.ADMIN_LOG_UNREAD)
         if (f.quiet) return assemble(quietLines(f, lines, links), whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
         renewalLead?.let { lines += Line(it) }
         for (part in f.parts()) {

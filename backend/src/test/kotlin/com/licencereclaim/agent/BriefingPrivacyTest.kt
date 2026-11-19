@@ -56,4 +56,18 @@ class BriefingPrivacyTest {
         assertThat(json).contains("\"id\":\"${facts.proposals.single().id}\"")
         assertThat(json.replace(Regex("\"id\":\"[0-9a-f-]{36}\""), "")).doesNotContainPattern(uuid.pattern)
     }
+
+    @Test
+    fun `the admin log part is counts, flags and a date, never a name, address, app name or setting value`() {
+        val facts = BriefingFixtures.priced().copy(adminLog = BriefingAdminLog(
+            autoLicensing = 1, emailMonitors = 1, adminGrants = 2, apiClientsDelegated = 1, appsInstalled = 1, appSettings = 3, apps = 2,
+            since = LocalDate.of(2026, 11, 12), incomplete = true, adminAccessRead = true,
+        ))
+        val json = ObjectMapper().findAndRegisterModules().writeValueAsString(facts.adminLog)
+        assertThat(json).doesNotContain("@")
+        assertThat(ObjectMapper().readTree(json).fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+            "autoLicensing", "emailMonitors", "mailboxExports", "adminGrants", "apiClientsDelegated", "twoSvOff", "signInSettings", "appsInstalled",
+            "suspended", "deleted", "transfers", "appSettings", "apps", "since", "firstLook", "incomplete", "adminAccessRead", "unreadWhole", "empty",
+        )
+    }
 }

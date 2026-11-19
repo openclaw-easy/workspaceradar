@@ -83,16 +83,66 @@ class AdminLogNewsTest {
     }
 
     @Test
+    fun `an event this scan stored itself is new on it, at its read's very second`() {
+        val first = row(s.minus(Duration.ofDays(1)), firstSeen = s)
+        assertThat(AdminLogNews.isNew(first, s, p)).isTrue()
+        assertThat(AdminLogNews.newOn(listOf(first), sScan, earlier)).containsExactly(first)
+    }
+
+    @Test
+    fun `an event exactly an hour before the previous read is outside the lag hour, and one a second later is inside`() {
+        assertThat(AdminLogNews.isNew(row(p.minus(AdminLogNews.LAG), s), s, p)).isFalse()
+        assertThat(AdminLogNews.isNew(row(p.minus(AdminLogNews.LAG).plusSeconds(1), s), s, p)).isTrue()
+    }
+
+    @Test
+    fun `an earlier read at or after this scan's read is never taken for P, whatever the caller passes`() {
+        val later = EarlierAdminLogRead(UUID.randomUUID(), s.plusSeconds(60), all)
+        val same = EarlierAdminLogRead(UUID.randomUUID(), s, all)
+        assertThat(AdminLogNews.previousEnd("SUSPEND_USER", earlier + later + same, s)).isEqualTo(p)
+        assertThat(AdminLogNews.previousEnd("SUSPEND_USER", listOf(later, same), s)).isNull()
+        // With only a later read passed, the event is judged as a first look, not dropped as before that read.
+        val recent = row(s.minus(Duration.ofDays(1)), s)
+        assertThat(AdminLogNews.newOn(listOf(recent), sScan, listOf(later))).containsExactly(recent)
+    }
+
+    private fun setting(name: String, app: String?, setting: String, key: String, at: Instant, scope: String? = null) = row(at, s, name, key).copy(
+        details = listOfNotNull(app?.let { "application" to it }, "setting" to setting, scope?.let { "scope" to it }).toMap(),
+    )
+
+    @Test
+    fun `setting events that differ in second, setting, application, name or scope stay separate changes`() {
+        val at = Instant.parse("2026-11-18T10:07:47.011Z")
+        val footer = "AppendFooter rules[0] append_footer_info"
+        fun keys(vararg events: AdminLogEventRow) = AdminLogSettings.deduped(events.toList()).map { it.key }
+
+        assertThat(keys(setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "a", at), setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "b", at.plusSeconds(1))))
+            .describedAs("same setting, a second apart").containsExactly("a", "b")
+        assertThat(keys(setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "a", at), setting("CHANGE_APPLICATION_SETTING", "Gmail", "Spam filter", "b", at)))
+            .describedAs("two settings, same second").containsExactly("a", "b")
+        assertThat(keys(setting("CHANGE_EMAIL_SETTING", null, "Footer", "a", at), setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "b", at.plusSeconds(1))))
+            .describedAs("an email setting at a second with no Gmail application setting").containsExactly("a", "b")
+        assertThat(keys(setting("CHANGE_EMAIL_SETTING", null, "Footer", "a", at), setting("CHANGE_APPLICATION_SETTING", "Drive and Docs", "Footer", "b", at)))
+            .describedAs("a non-Gmail application setting does not take an email setting").containsExactly("a", "b")
+        assertThat(keys(setting("CHANGE_APPLICATION_SETTING", "Drive and Docs", footer, "a", at), setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "b", at)))
+            .describedAs("same setting name in two applications").containsExactly("a", "b")
+        assertThat(keys(setting("DELETE_APPLICATION_SETTING", "Gmail", footer, "a", at), setting("CREATE_APPLICATION_SETTING", "Gmail", footer, "b", at)))
+            .describedAs("a delete and a create of one setting").containsExactly("a", "b")
+        assertThat(keys(setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "a", at, "Sales"), setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "b", at, "Support")))
+            .describedAs("one setting on two org units").containsExactly("a", "b")
+        assertThat(keys(setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "a", at, "Sales"), setting("CHANGE_APPLICATION_SETTING", "GMAIL", footer, "b", at, "Sales")))
+            .describedAs("the edition copies on one org unit still merge").containsExactly("a")
+        assertThat(AdminLogSettings.scope(setting("CHANGE_APPLICATION_SETTING", "Gmail", footer, "a", at, " Sales "))).isEqualTo("Sales")
+    }
+
+    @Test
     fun `one setting change logged twice, or as an email and a Gmail pair, is one change`() {
         // Live 2026-11-19: once per edition, at the same second; and CHANGE_EMAIL_SETTING beside a GMAIL application setting.
         val at = Instant.parse("2026-11-18T10:07:47.011Z")
-        fun setting(name: String, app: String?, setting: String, key: String) = row(at, s, name, key).copy(
-            details = listOfNotNull(app?.let { "application" to it }, "setting" to setting).toMap(),
-        )
         val events = listOf(
-            setting("CREATE_APPLICATION_SETTING", "Gmail", "AppendFooter rules[0] append_footer_info", "a"),
-            setting("CREATE_APPLICATION_SETTING", "GMAIL", "AppendFooter rules[0] append_footer_info", "b"),
-            setting("CHANGE_EMAIL_SETTING", null, "Footer", "c"),
+            setting("CREATE_APPLICATION_SETTING", "Gmail", "AppendFooter rules[0] append_footer_info", "a", at),
+            setting("CREATE_APPLICATION_SETTING", "GMAIL", "AppendFooter rules[0] append_footer_info", "b", at),
+            setting("CHANGE_EMAIL_SETTING", null, "Footer", "c", at),
         )
         assertThat(AdminLogSettings.deduped(events).map { it.key }).containsExactly("a")
         assertThat(AdminLogSettings.application(events[1])).isEqualTo("Gmail")

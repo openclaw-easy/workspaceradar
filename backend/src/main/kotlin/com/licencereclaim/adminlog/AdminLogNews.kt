@@ -13,9 +13,12 @@ object AdminLogNews {
     val LAG: Duration = Duration.ofHours(1)
     val FIRST_LOOK: Duration = Duration.ofDays(7)
 
-    /** P for [name]: the latest earlier finished scan that read it. */
-    fun previousEnd(name: String, earlier: List<EarlierAdminLogRead>): Instant? =
-        earlier.filter { name in it.readEvents }.maxOfOrNull { it.windowEnd }
+    /**
+     * P for [name] on the scan whose read ended at [sEnd]: the latest of [earlier] that read it and ended before [sEnd]. Reads at
+     * or after [sEnd] are dropped here, whatever the caller passed, so a later scan can never be taken for P.
+     */
+    fun previousEnd(name: String, earlier: List<EarlierAdminLogRead>, sEnd: Instant): Instant? =
+        earlier.filter { name in it.readEvents && it.windowEnd.isBefore(sEnd) }.maxOfOrNull { it.windowEnd }
 
     /**
      * New on the scan whose read ended at [sEnd], with [pEnd] its P for the event's name (ruling 199). An event first stored
@@ -28,8 +31,9 @@ object AdminLogNews {
         else -> e.occurredAt.isAfter(pEnd.minus(LAG)) && (e.occurredAt.isAfter(pEnd) || e.firstSeenAt.isAfter(pEnd))
     }
 
+    /** The events of [view] new on [scan]; of [earlier], only reads that ended before [scan]'s are used (see [previousEnd]). */
     fun newOn(view: List<AdminLogEventRow>, scan: AdminLogScanRecord, earlier: List<EarlierAdminLogRead>): List<AdminLogEventRow> {
-        val ends = scan.readEvents.associateWith { previousEnd(it, earlier) }
+        val ends = scan.readEvents.associateWith { previousEnd(it, earlier, scan.windowEnd) }
         return view.filter { it.name in scan.readEvents && isNew(it, scan.windowEnd, ends[it.name]) }
     }
 }
@@ -44,10 +48,18 @@ object AdminLogSettings {
 
     fun setting(e: AdminLogEventRow): String = (e.details["setting"] as? String)?.trim().orEmpty()
 
-    /** Ruling 235: one change per (application, setting, second); an email-setting event at the second of a Gmail application setting is that change. */
+    /** Where the setting applies, as stored ("DOMAIN", "GROUP" or the org unit's name); "" when not stored. */
+    fun scope(e: AdminLogEventRow): String = (e.details["scope"] as? String)?.trim().orEmpty()
+
+    /**
+     * Ruling 235: one change per (event name, application, setting, scope, second), application and setting compared without
+     * case, so the copies Google logs once per edition merge. A `CHANGE_EMAIL_SETTING` at a second that also has a Gmail
+     * application-setting event is that change and is dropped, whatever its setting or scope. Two events that differ in name (a delete and a create) or in
+     * scope (two org units) stay two.
+     */
     fun deduped(events: List<AdminLogEventRow>): List<AdminLogEventRow> {
         val gmailSeconds = events.filter { it.name.endsWith("_APPLICATION_SETTING") && application(it) == "Gmail" }.map { it.occurredAt.epochSecond }.toSet()
         return events.filterNot { it.name == "CHANGE_EMAIL_SETTING" && it.occurredAt.epochSecond in gmailSeconds }
-            .distinctBy { Triple(application(it).lowercase(), setting(it).lowercase(), it.occurredAt.epochSecond) }
+            .distinctBy { listOf(it.name, application(it).lowercase(), setting(it).lowercase(), scope(it), it.occurredAt.epochSecond) }
     }
 }

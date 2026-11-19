@@ -12,6 +12,7 @@ import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.TenantRepository
 import org.assertj.core.api.Assertions.assertThat
@@ -40,6 +41,7 @@ class DormancyStageTest(
     @Autowired val evidence: EvidenceRepository,
     @Autowired val objectMapper: ObjectMapper,
     @Autowired val jdbc: JdbcClient,
+    @Autowired val orchestrator: ScanOrchestrator,
 ) : PostgresTestBase() {
 
     private fun seedPrices() {
@@ -153,6 +155,50 @@ class DormancyStageTest(
 
         val apis = evidence.all(tenant.id, job.id).map { it.api }
         assertThat(apis).contains("reports")
+    }
+
+    @Test
+    fun `a domain whose Google refuses the mail-app keys still finishes, reads without them and says so`() {
+        seedPrices()
+        val tenant = tenants.create("C-dorm-reject", "dorm-reject.test")
+        val full = ActivitySignalMapper().parameterNames()
+        val refusing = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
+            rejectedParameters = ActivitySignalMapper.MAIL_APP_SIGNAL_KEYS.toSet(),
+        )
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, refusing, FixtureDomain.TODAY)
+
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(job.optionalSignalsDropped).isTrue()
+        assertThat(refusing.reportDates).isNotEmpty()
+        assertThat(results.savingsLines(tenant.id, job.id).sumOf { it.monthlyAmount?.minorUnits ?: 0L })
+            .isEqualTo(FixtureDomain.EXPECTED_REALISABLE_MINOR)
+    }
+
+    @Test
+    fun `a domain that accepts them records them read, and the first scan is no change of signal set`() {
+        seedPrices()
+        val tenant = tenants.create("C-dorm-accept", "dorm-accept.test")
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        assertThat(job.optionalSignalsDropped).isFalse()
+        assertThat(job.signalSetChanged).isFalse()
+    }
+
+    @Test
+    fun `reading the keys after a scan that dropped them is a change of signal set, and the scan after that is not`() {
+        seedPrices()
+        val tenant = tenants.create("C-dorm-change", "dorm-change.test")
+        val full = ActivitySignalMapper().parameterNames()
+        val usage = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows }
+        val users = FixtureDomain.client.listUsers()
+        val licences = FixtureDomain.client.listLicenceAssignments()
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS,
+            FakeGoogleWorkspaceClient(users, licences, usage, rejectedParameters = ActivitySignalMapper.MAIL_APP_SIGNAL_KEYS.toSet()), FixtureDomain.TODAY)
+        val second = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FakeGoogleWorkspaceClient(users, licences, usage), FixtureDomain.TODAY)
+        val third = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FakeGoogleWorkspaceClient(users, licences, usage), FixtureDomain.TODAY)
+        assertThat(second.signalSetChanged).isTrue()
+        assertThat(third.signalSetChanged).isFalse()
     }
 
     private fun countActivity(jobId: java.util.UUID): Int =

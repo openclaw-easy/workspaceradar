@@ -209,6 +209,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         sampledDates: List<LocalDate>,
         fetchedDates: List<LocalDate>,
         partialDates: List<LocalDate>,
+        optionalSignalsDropped: Boolean = false,
     ) {
         // Row-locks the job for the rest of this transaction, so the reaper's mark-and-clear
         // and this save serialise: either the reaper failed the job first and nothing is
@@ -218,6 +219,24 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         saveVerdicts(tenantId, jobId, verdicts)
         saveSavingsLines(tenantId, jobId, lines, realisableNow)
         saveSampleDates(tenantId, jobId, sampledDates, fetchedDates, partialDates)
+        saveSignalSet(tenantId, jobId, optionalSignalsDropped)
+    }
+
+    /**
+     * Spec 2026-11-19 §1: whether [jobId] read the optional signals, and whether that differs from the finished scan that
+     * started before it (ruling 165). Called from [saveScanResults], in its transaction.
+     */
+    @Transactional
+    fun saveSignalSet(tenantId: UUID, jobId: UUID, optionalSignalsDropped: Boolean) {
+        val updated = jdbc.sql(
+            """update scan_job j set optional_signals_dropped = ?,
+                 signal_set_changed = coalesce((
+                   select coalesce(p.optional_signals_dropped, true) <> ? from scan_job p
+                   where p.tenant_id = j.tenant_id and p.id <> j.id and p.status in ('COMPLETE', 'PARTIAL') and p.started_at < j.started_at
+                   order by p.started_at desc limit 1), false)
+               where j.id = ? and j.tenant_id = ?""",
+        ).params(optionalSignalsDropped, optionalSignalsDropped, jobId, tenantId).update()
+        if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
 
     /**

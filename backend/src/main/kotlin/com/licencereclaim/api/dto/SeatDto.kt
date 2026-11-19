@@ -190,4 +190,6 @@ data class SeatSignalsDto(
     /** The plain-language "why" behind [state], built with the per-app detail line -- see
      *  [SeatExplainer]'s own KDoc. */
     val why: String,
+    /** Spec 2026-11-19 §1: false when this scan could not read mail-app use (refused, or a scan from before it was read). */
+    val mailAppSignalsRead: Boolean = false,
 )

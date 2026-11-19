@@ -82,6 +82,10 @@ data class ScanJob(
     /** When an executor thread picked the job up ([ScanJobRepository.markPickedUp]); null while it
      *  still waits in a queue, and for jobs from before V18. */
     val pickedUpAt: Instant? = null,
+    /** Spec 2026-11-19 §1 (V40): whether this scan read the mail-app signals; null for a scan from before them. */
+    val optionalSignalsDropped: Boolean? = null,
+    /** V40: this scan read a different signal set from the finished scan before it. */
+    val signalSetChanged: Boolean = false,
 ) {
     /**
      * A scheduled scan still waiting in the monitoring queue: nothing has run for it, so an
@@ -521,6 +525,8 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         trigger = ScanTrigger.valueOf(rs.getString("trigger")),
         archivedSkippedCount = rs.getInt("archived_skipped_count").let { if (rs.wasNull()) null else it },
         pickedUpAt = rs.getTimestamp("picked_up_at")?.toInstant(),
+        optionalSignalsDropped = rs.getObject("optional_signals_dropped") as Boolean?,
+        signalSetChanged = rs.getBoolean("signal_set_changed"),
     )
 
     /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
@@ -543,7 +549,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
                                      threshold_days, error_code,
                                      seat_count, committed_monthly_minor, unpriced_seat_count,
                                      sampled_dates, fetched_dates, partial_dates, started_at, trigger, archived_skipped_count,
-                                     picked_up_at
+                                     picked_up_at, optional_signals_dropped, signal_set_changed
                               from scan_job"""
     }
 }

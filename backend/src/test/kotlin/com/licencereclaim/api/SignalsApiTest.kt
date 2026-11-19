@@ -322,4 +322,24 @@ class SignalsApiTest : ApiTestBase() {
         misleading.forEach { assertThat(why(it["seatId"].asText())).describedAs(it["primaryEmail"].asText()).contains(sentence) }
         plain.forEach { assertThat(why(it["seatId"].asText())).describedAs(it["primaryEmail"].asText()).doesNotContain(sentence) }
     }
+
+    @Test
+    fun `the signal trail says whether this scan could read mail-app use`() {
+        seedPrices()
+        val tenant = tenants.create("C-sig-mailapp", "sig-mailapp.test")
+        val full = ActivitySignalMapper().parameterNames()
+        val refusing = FakeGoogleWorkspaceClient(
+            FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
+            rejectedParameters = setOf("gmail:timestamp_last_imap"),
+        )
+        val dropped = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, refusing, FixtureDomain.TODAY)
+        val seat = anySeatId(tenant.id)
+        mockMvc.get("/api/v1/seats/$seat/signals?jobId=${dropped.id}") { signedIn(tenant.id) }
+            .andExpect { status { isOk() }; jsonPath("$.mailAppSignalsRead") { value(false) } }
+
+        val read = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        mockMvc.get("/api/v1/seats/$seat/signals?jobId=${read.id}") { signedIn(tenant.id) }
+            .andExpect { status { isOk() }; jsonPath("$.mailAppSignalsRead") { value(true) } }
+    }
 }

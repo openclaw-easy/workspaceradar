@@ -292,6 +292,7 @@ class SeatController(
                 determiningSignal = verdict.determiningSignal,
                 sampledDates = sampledDates,
                 why = why,
+                mailAppSignalsRead = job.optionalSignalsDropped == false,
             ),
         )
     }

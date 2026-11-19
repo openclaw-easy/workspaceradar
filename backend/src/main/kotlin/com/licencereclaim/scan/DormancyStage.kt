@@ -4,6 +4,7 @@ import com.licencereclaim.dormancy.DormancyEngine
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.google.ActivitySignalMapper
 import com.licencereclaim.google.GoogleWorkspaceClient
+import com.licencereclaim.google.OptionalSignalGuard
 import com.licencereclaim.google.SnapshotDateResolver
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanResultRepository
@@ -69,10 +70,14 @@ class DormancyStage(
 ) {
 
     fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, today: LocalDate, roster: Roster): ReclamationResult {
+        // Spec 2026-11-19 §1: the optional mail-app keys are asked about first and dropped for this scan if Google refuses
+        // them, so a refused name can never fail the scan. Resolver and calculator read the same set.
+        val selection = OptionalSignalGuard.select(client, today, mapper)
+        val signals = selection.mapper
         val calculator = ReclamationCalculator(
             client = client,
-            resolver = SnapshotDateResolver(client, mapper.parameterNames()),
-            mapper = mapper,
+            resolver = SnapshotDateResolver(client, signals.parameterNames()),
+            mapper = signals,
             dormancyEngine = dormancyEngine,
             pricingEngine = pricingEngine,
             savingsEngine = savingsEngine,
@@ -115,6 +120,7 @@ class DormancyStage(
             sampledDates = result.sampledDates.toList(),
             fetchedDates = result.fetchedDates.toList(),
             partialDates = result.partialDates.toList(),
+            optionalSignalsDropped = selection.dropped,
         )
 
         return result

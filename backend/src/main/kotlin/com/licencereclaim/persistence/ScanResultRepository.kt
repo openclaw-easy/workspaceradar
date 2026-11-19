@@ -844,6 +844,13 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
 
     private companion object {
         /**
+         * Over alias `a` (seat_activity): the row's key is not a passive one (receiving mail is not use), from
+         * [ActivitySignalMapper.PASSIVE_SIGNAL_KEYS], so [ANY_USE_SIGNAL_ON_SCAN] and [NEVER_USED_SEAT] cannot disagree on it.
+         */
+        private val NOT_PASSIVE: String =
+            ActivitySignalMapper.PASSIVE_SIGNAL_KEYS.joinToString("") { " and a.signal_key <> '${it.replace("'", "''")}'" }
+
+        /**
          * The ONE definition of "this seat showed any use signal on this scan", a SQL boolean expression over alias `dv`
          * (dormancy_verdict): a non-null activity row whose key is not passive (receiving mail is not use). Built from
          * [ActivitySignalMapper.PASSIVE_SIGNAL_KEYS] so a second passive key cannot leave two copies disagreeing. Used by
@@ -851,8 +858,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
          */
         private val ANY_USE_SIGNAL_ON_SCAN: String =
             "exists (select 1 from seat_activity a where a.tenant_id = dv.tenant_id and a.scan_job_id = dv.scan_job_id " +
-                "and a.seat_id = dv.seat_id and a.last_active_at is not null" +
-                ActivitySignalMapper.PASSIVE_SIGNAL_KEYS.joinToString("") { " and a.signal_key <> '${it.replace("'", "''")}'" } + ")"
+                "and a.seat_id = dv.seat_id and a.last_active_at is not null$NOT_PASSIVE)"
 
         /**
          * The ONE definition of "a seat a last-login-only tool would have got wrong", as a SQL
@@ -919,11 +925,10 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
          *  Mail received is not use (2026-10-10 audit), so a passive signal row does not clear it.
          *  "No activity at all" is only evidence when every sampled report was fetched and fully
          *  landed ([EVIDENCE_COMPLETE]): on a partial one it may be activity not yet published. */
-        const val NEVER_USED_SEAT = """(dv.state = 'ACTIVE' and not dv.suspended and dv.last_activity_at is null
+        val NEVER_USED_SEAT: String = """(dv.state = 'ACTIVE' and not dv.suspended and dv.last_activity_at is null
                  and $EVIDENCE_COMPLETE
                  and not exists (select 1 from seat_activity a
-                                 where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null
-                                   and a.signal_key <> 'gmail:num_emails_received'))"""
+                                 where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null$NOT_PASSIVE))"""
 
         /** The licence half, over aliases sl (seat_licence), dv and j: the (seat, SKU) pair was
          *  first seen at least 30 days (exactly 720 hours: a day interval on a timestamptz would
@@ -934,7 +939,7 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
 
         /** A seat holding at least one never-used licence, over aliases dv, j: the seat-list
          *  flag and filter. Built from the same two halves as [neverUsedSeatSkus]. */
-        const val NEVER_USED = """($NEVER_USED_SEAT
+        val NEVER_USED: String = """($NEVER_USED_SEAT
                  and exists (select 1 from seat_licence sl
                              where sl.scan_job_id = dv.scan_job_id and sl.seat_id = dv.seat_id and $NEVER_USED_LICENCE))"""
     }

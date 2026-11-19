@@ -77,7 +77,7 @@ All on Business Standard (`1010020028`). `GET /__stub/fixture` shows the current
 | Account | Id ends | State | Why it is there |
 |---|---|---|---|
 | `admin@` | 01 | Sole super admin, licensed, in daily use; Directory last login 100 days old | `SOLE_SUPER_ADMIN`, `SUPER_ADMIN_NOT_SIGNING_IN`, never proposed on |
-| `alice@` | 02 | Active; Gemini add-on, used; 2 authorised apps; the largest storage (about 4,200 GB) | Add-on in use, `THIRD_PARTY_APP` |
+| `alice@` | 02 | Active; Gemini add-on, used; 2 authorised apps; the largest storage (about 4,100 GB) | Add-on in use, `THIRD_PARTY_APP` |
 | `bob@` | 03 | Active; Gemini add-on, unused; forwards mail to `agency-outside.example` | `MAIL_FORWARDED_OUTSIDE`; the add-on is "not judged" on a first scan, then `UNUSED_AI_ADDON` |
 | `carol@` | 04 | Active; IMAP answered with Google's "never" (the sentinel), otherwise in daily use | The pool. `scenario/second-super-admin` makes her a super admin |
 | `dave@` | 05 | Active only by IMAP (no web Gmail, writes nothing); Directory last login 100 days old | Mail-app use counts: ACTIVE and "not signed in recently"; with `scenario/reject-mail-app-keys`, DORMANT |

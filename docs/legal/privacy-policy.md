@@ -16,6 +16,7 @@ Revised 2026-11-03 against the merged fixes: what the action evidence and the ra
 warning's date and the period's price (§4), an overdue subscription ending at once on disconnect (§5).
 Revised 2026-11-05, owner's approval: the super administrator flag and suspended licensed accounts' storage (§3).
 Revised 2026-11-12, billing audit: a paid plan ends when Google refuses our access for 7 days, and the one email about it (§4, §5, §6).
+Revised 2026-11-19, licence signals: mail read in a mail app or on the web, first-sign-in and password facts, add-on licences (§3).
 -->
 
 # Privacy Policy

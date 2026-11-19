@@ -14,6 +14,7 @@ the paid exception and the warning before deletion for inactivity, SSH during a 
 Revised 2026-11-03: a licence write is checked by two reads, so Annex 1 says "each check".
 Revised 2026-11-05, owner's approval: Annex 1 lists the super administrator flag and suspended licensed accounts' storage.
 Revised 2026-11-12, billing audit: Annex 3's SES row adds the notice when a paid plan ends because Google refused our access.
+Revised 2026-11-19, licence signals: Annex 1 lists add-on licences, mail-app activity and the first-sign-in and password facts.
 -->
 
 # Data Processing Agreement

@@ -10,7 +10,7 @@ import type { ChangeLineDto, HomeDto, PlanType, WatchLineDto } from "../api/type
 import { formatMoney } from "../format/money";
 import { changeHref, changeLabel, FINDING_ORDER, findingCountLabel, findingHref, unpricedAddOnNote, watchHref, watchLabel } from "../lib/agent";
 
-type Item = { key: string; text: string; href: string | null };
+type Item = { key: string; text: string; href: string | null; after?: { label: string; href: string } };
 
 /**
  * ", costing 43.20 EUR a month (estimate)". A cost needs no qualifier; a released licence's
@@ -49,6 +49,14 @@ function LineList({ id, title, items }: { id: string; title: string; items: Item
             ) : (
               item.text
             )}
+            {item.after && (
+              <>
+                {" "}
+                <Link component={RouterLink} to={item.after.href}>
+                  {item.after.label}
+                </Link>
+              </>
+            )}
           </Typography>
         ))}
       </Box>
@@ -59,7 +67,13 @@ function LineList({ id, title, items }: { id: string; title: string; items: Item
 export function AgentLines({ home }: { home: HomeDto }) {
   // No number to read the plan from: the conditional wording, which never overstates.
   const plan: PlanType = home.number?.planType ?? "UNKNOWN";
-  const changes = home.changes.map((c) => ({ key: c.kind, text: changeLabel(c.kind, c.count) + lineFigure(c, plan), href: changeHref(c.kind) }));
+  const changes: Item[] = home.changes.map((c) => ({ key: c.kind, text: changeLabel(c.kind, c.count) + lineFigure(c, plan), href: changeHref(c.kind) }));
+  // Spec §2.4: the briefing's admin-log lead, with the way to the timeline. When ADMIN_LOG is the only part, the lead above
+  // already says it: never twice (ruling 252).
+  const line = home.adminLogLine;
+  if (line && !home.lead?.text.includes(line) && !home.lead?.headline.includes(line)) {
+    changes.push({ key: "ADMIN_LOG", text: line, href: null, after: { label: "See admin changes", href: "/security" } });
+  }
   const watch = home.watch.map((w) => ({
     key: w.kind,
     text:

@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { HygieneDto, HygieneSummary, SeatHygieneDto, Tally } from "../api/types";
 import { formatLongDate } from "../format/date";
+import AdminLogSection from "./AdminLogSection";
 import ForwardingSection from "./ForwardingSection";
 import {
   Alert,
@@ -93,6 +94,7 @@ function Security({ jobId, scanStatus }: SecurityProps) {
           {PROMISE}
         </Typography>
       </Box>
+      <AdminLogSection jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
       {content(load)}
     </Box>

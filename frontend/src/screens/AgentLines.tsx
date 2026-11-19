@@ -8,7 +8,7 @@ import { Box, Chip, Link, Stack, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router";
 import type { ChangeLineDto, HomeDto, PlanType, WatchLineDto } from "../api/types";
 import { formatMoney } from "../format/money";
-import { changeHref, changeLabel, FINDING_ORDER, findingCountLabel, findingHref, watchHref, watchLabel } from "../lib/agent";
+import { changeHref, changeLabel, FINDING_ORDER, findingCountLabel, findingHref, unpricedAddOnNote, watchHref, watchLabel } from "../lib/agent";
 
 type Item = { key: string; text: string; href: string | null };
 
@@ -65,6 +65,7 @@ export function AgentLines({ home }: { home: HomeDto }) {
     text:
       watchLabel(w.kind, w.count, w.neverSignedIn ?? null) +
       lineFigure(w, plan) +
+      (unpricedAddOnNote(w.kind, w.monthlyMinor) ? `, ${unpricedAddOnNote(w.kind, w.monthlyMinor)}` : "") +
       (w.daysToRenewal !== null ? `, renewal in ${w.daysToRenewal} ${w.daysToRenewal === 1 ? "day" : "days"}` : ""),
     href: watchHref(w.kind),
   }));

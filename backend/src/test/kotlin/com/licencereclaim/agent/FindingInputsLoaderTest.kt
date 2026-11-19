@@ -64,4 +64,10 @@ class FindingInputsLoaderTest {
         assertThat(FindingInputsLoader.unavailableKinds(true, true, aiRead, edition(10 * gb, false), usageEvidenceComplete = false))
             .containsExactly(FindingKind.NEVER_USED_LICENCE)
     }
+
+    @Test
+    fun `a scan whose add-on read did not run can neither find nor resolve add-on findings`() {
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, null, null, addOnFetched = false)).contains(FindingKind.ADDON_ON_IDLE_SEAT)
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, null, null, addOnFetched = true)).doesNotContain(FindingKind.ADDON_ON_IDLE_SEAT)
+    }
 }

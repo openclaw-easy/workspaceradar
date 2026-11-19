@@ -1,6 +1,8 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.google.AddOnProducts
+import com.licencereclaim.google.AddOnTreatment
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.dormancy.DormancyVerdict
 import com.licencereclaim.hygiene.SeatHygiene
@@ -85,6 +87,10 @@ data class FindingInputs(
     val zone: ZoneId = ZoneOffset.UTC,
     /** Spec 2026-11-19 §2: what this scan read of each seat's first sign-in ([com.licencereclaim.persistence.ScanResultRepository.signInFacts]). */
     val signInFacts: Map<UUID, com.licencereclaim.persistence.SignInFact> = emptyMap(),
+    /** Spec 2026-11-19 §3: this scan's add-on lines; empty when the read did not run (the kind is then in [unavailableKinds]). */
+    val addOnLicences: List<com.licencereclaim.persistence.AddOnLicenceRecord> = emptyList(),
+    /** Products this scan could not read, or Google said it could not (400/404): their open findings stay open ([AgentScanHook]). */
+    val addOnUnreadProducts: Set<String> = emptySet(),
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -139,6 +145,27 @@ object FindingProducers {
                 if ((h.authorizedApps ?: 0) > 0) add(FindingCandidate(FindingKind.THIRD_PARTY_APP, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("authorizedApps" to h.authorizedApps)))
             }
             addAll(superAdminContinuity(i))
+        }
+        // Spec 2026-11-19 §3: an add-on held by a seat that is suspended, archived or DORMANT on this scan, never an inventory
+        // product. Not an idle kind: the headline figure does not move. Archived seats have no verdict; the Directory says so.
+        // A suspended seat with an ACTIVE verdict gets one too (ruling 186); whether it is proposed for release is ProposalRules'.
+        for (h in i.addOnLicences.sortedWith(compareBy({ it.seatId }, { it.skuId }))) {
+            if (AddOnProducts.treatment(h.productId, h.skuId) == AddOnTreatment.INVENTORY) continue
+            val v = verdictBySeat[h.seatId]
+            val (holder, confidence) = when {
+                v == null && h.seatId in i.archivedSeatIds -> "ARCHIVED" to Confidence.HIGH
+                v?.suspended == true -> "SUSPENDED" to Confidence.HIGH
+                v?.state == DormancyState.DORMANT -> "DORMANT" to v.confidence
+                else -> continue
+            }
+            val details = buildMap<String, Any?> {
+                put("productId", h.productId)
+                put("skuName", h.skuName)
+                put("holder", holder)
+                if (holder == "DORMANT") put("daysInactive", v?.daysInactive)
+            }
+            val minor = h.monthlyAmountMinor
+            add(FindingCandidate(FindingKind.ADDON_ON_IDLE_SEAT, SubjectType.SEAT, h.seatId, h.skuId, minor, minor?.let { i.currency }, minor?.let { h.provenance }, confidence, details))
         }
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {

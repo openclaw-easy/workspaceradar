@@ -71,7 +71,8 @@ class AgentScanHook(
             val keepOpen = findings.open(tenantId)
                 .filter { f ->
                     f.subjectId in degradedSeats || f.kind in inputs.unavailableKinds ||
-                        (f.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN && f.subjectId in inputs.signInUnknownSeats)
+                        (f.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN && f.subjectId in inputs.signInUnknownSeats) ||
+                        (f.kind == FindingKind.ADDON_ON_IDLE_SEAT && f.details["productId"] in inputs.addOnUnreadProducts)
                 }
                 .map { it.key }.toSet()
 

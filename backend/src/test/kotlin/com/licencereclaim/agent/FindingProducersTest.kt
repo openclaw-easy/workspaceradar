@@ -407,4 +407,57 @@ class FindingProducersTest {
         assertThat(found.single { it.kind == FindingKind.NEVER_USED_LICENCE }.details["neverSignedIn"]).isEqualTo(true)
         assertThat(found.filter { it.subjectId == b }).describedAs("inside the window: visible on People, no finding").isEmpty()
     }
+
+    private fun addOn(seat: UUID, product: String, sku: String, minor: Long? = null) = com.licencereclaim.persistence.AddOnLicenceRecord(
+        seat, product, sku, "Name of $sku", minor, Currency.EUR, if (minor == null) PriceProvenance.UNPRICED else PriceProvenance.ADMIN_DECLARED,
+    )
+
+    @Test
+    fun `an add-on on a dormant, suspended or archived seat is a finding with its figure, and on an active seat or an inventory product none`() {
+        val archived = UUID.randomUUID()
+        val active = UUID.randomUUID()
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.DORMANT, days = 140), verdict(b, DormancyState.DORMANT, suspended = true), verdict(active, DormancyState.ACTIVE)))
+                .copy(
+                    archivedSeatIds = setOf(archived),
+                    addOnLicences = listOf(
+                        addOn(a, "101038", "1010380002", minor = 900), addOn(b, "101033", "1010330003"), addOn(archived, "Google-Vault", "Google-Vault"),
+                        addOn(active, "101038", "1010380002", minor = 900), addOn(archived, "101034", "1010340002"),
+                        addOn(b, "Google-Vault", "Google-Vault-Former-Employee"), addOn(a, "101038", "1010380001"),
+                    ),
+                ),
+        ).filter { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }
+
+        assertThat(found.map { it.key }).containsExactlyInAnyOrder(
+            "ADDON_ON_IDLE_SEAT|$a|1010380002", "ADDON_ON_IDLE_SEAT|$b|1010330003", "ADDON_ON_IDLE_SEAT|$archived|Google-Vault",
+        )
+        val dormant = found.single { it.subjectId == a }
+        assertThat(dormant.monthlyMinor).isEqualTo(900L)
+        assertThat(dormant.provenance).isEqualTo(PriceProvenance.ADMIN_DECLARED)
+        assertThat(dormant.details).containsEntry("productId", "101038").containsEntry("holder", "DORMANT").containsEntry("daysInactive", 140)
+        val suspended = found.single { it.subjectId == b }
+        assertThat(suspended.monthlyMinor).describedAs("unpriced: no figure, no provenance").isNull()
+        assertThat(suspended.provenance).isNull()
+        assertThat(suspended.details["holder"]).isEqualTo("SUSPENDED")
+        assertThat(found.single { it.subjectId == archived }.details["holder"]).isEqualTo("ARCHIVED")
+    }
+
+    @Test
+    fun `a suspended seat with an active verdict still gets an add-on finding (ruling 186)`() {
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.ACTIVE, suspended = true))).copy(addOnLicences = listOf(addOn(a, "101038", "1010380002", minor = 900))),
+        ).single { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }
+        assertThat(found.details["holder"]).isEqualTo("SUSPENDED")
+    }
+
+    @Test
+    fun `an add-on finding takes the dormant verdict's confidence and is never part of the idle figure`() {
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.DORMANT, confidence = Confidence.DEGRADED)))
+                .copy(addOnLicences = listOf(addOn(a, "101038", "1010380002", minor = 900))),
+        ).single { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }
+        assertThat(found.confidence).isEqualTo(Confidence.DEGRADED)
+        assertThat(FindingKind.IDLE_KINDS).doesNotContain(FindingKind.ADDON_ON_IDLE_SEAT)
+        assertThat(FindingKind.ADDON_ON_IDLE_SEAT.carriesFigure).isTrue()
+    }
 }

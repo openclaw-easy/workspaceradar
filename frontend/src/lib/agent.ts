@@ -35,6 +35,7 @@ export const FINDING_ORDER: FindingKind[] = [
   "NEVER_USED_LICENCE",
   "AT_RISK_BEFORE_RENEWAL",
   "UNUSED_AI_ADDON",
+  "ADDON_ON_IDLE_SEAT",
   "UNASSIGNED_SEAT",
   "SHARED_MAILBOX_ON_PAID_SEAT",
   "EDITION_OVERSIZED",
@@ -100,6 +101,7 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   USER_GONE: "users gone",
   SOLE_SUPER_ADMIN: "sole super admin",
   SUPER_ADMIN_NOT_SIGNING_IN: "super admins not signing in",
+  ADDON_ON_IDLE_SEAT: "add-ons on idle accounts",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -118,6 +120,7 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   NEW_USER: "new user",
   USER_GONE: "user gone",
   SUPER_ADMIN_NOT_SIGNING_IN: "super admin not signing in",
+  ADDON_ON_IDLE_SEAT: "add-on on an idle account",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */
@@ -158,6 +161,14 @@ export function changeLabel(kind: ChangeLineKind, count: number): string {
     case "NEW_OUTSIDE_FORWARDING":
       return `${plural(count, "account", "accounts")} started forwarding mail outside the domain`;
   }
+}
+
+/** Ruling 178: an add-on finding with no figure says how to get one; the admin declares the price (Rule 3), nothing is seeded. */
+export const ADDON_UNPRICED_TEXT = "set a price in Settings to see what it costs";
+
+/** The note beside an add-on finding or its watch line when it has no figure; null for any other kind, or a priced one. */
+export function unpricedAddOnNote(kind: FindingKind, monthlyMinor: number | null): string | null {
+  return kind === "ADDON_ON_IDLE_SEAT" && monthlyMinor === null ? ADDON_UNPRICED_TEXT : null;
 }
 
 /** One "Worth watching" line. The server sends four kinds; any other reads as its chip label. */
@@ -219,6 +230,8 @@ export function findingHref(kind: FindingKind): string | null {
       return people("AT_RISK_BEFORE_RENEWAL");
     case "UNUSED_AI_ADDON":
       return "/people/ai";
+    case "ADDON_ON_IDLE_SEAT":
+      return "/people";
     case "MAIL_FORWARDED_OUTSIDE":
     case "NO_2SV":
     case "ADMIN_ROLE":

@@ -18,6 +18,7 @@ import {
   proposalCreateErrorText,
   proposalStateText,
   proposalTitle,
+  unpricedAddOnNote,
   isOfferedRoutine,
   ROUTINE_ORDER,
   routineLabel,
@@ -33,6 +34,7 @@ const FINDING_KINDS: FindingKind[] = [
   "NEVER_USED_LICENCE",
   "AT_RISK_BEFORE_RENEWAL",
   "UNUSED_AI_ADDON",
+  "ADDON_ON_IDLE_SEAT",
   "UNASSIGNED_SEAT",
   "SHARED_MAILBOX_ON_PAID_SEAT",
   "EDITION_OVERSIZED",
@@ -130,6 +132,20 @@ describe("agent labels", () => {
     expect(proposalTitle("RELEASE_LICENCE", "Business Plus")).toBe("Release the Business Plus licence");
     expect(proposalTitle("RELEASE_LICENCE", null)).toBe("Release the licence");
     expect(proposalTitle("REVIEW", null)).toBe("Review in the Admin console");
+  });
+});
+
+describe("add-on findings", () => {
+  it("labels and links the add-on finding", () => {
+    expect(findingCountLabel("ADDON_ON_IDLE_SEAT", 1)).toBe("1 add-on on an idle account");
+    expect(findingCountLabel("ADDON_ON_IDLE_SEAT", 3)).toBe("3 add-ons on idle accounts");
+    expect(findingHref("ADDON_ON_IDLE_SEAT")).toBe("/people");
+  });
+
+  it("says how to get a figure only on an unpriced add-on finding", () => {
+    expect(unpricedAddOnNote("ADDON_ON_IDLE_SEAT", null)).toBe("set a price in Settings to see what it costs");
+    expect(unpricedAddOnNote("ADDON_ON_IDLE_SEAT", 900)).toBeNull();
+    expect(unpricedAddOnNote("DORMANT_SEAT", null)).toBeNull();
   });
 });
 

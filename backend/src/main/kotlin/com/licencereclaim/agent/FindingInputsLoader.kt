@@ -40,6 +40,7 @@ class FindingInputsLoader(
     private val domainLicences: DomainLicenceService,
     private val calendar: BusinessCalendar,
     private val pricing: InsightPricing,
+    private val addOns: com.licencereclaim.persistence.AddOnRepository,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -107,6 +108,8 @@ class FindingInputsLoader(
         signInFacts.filterValues { it.contradiction }.keys.takeIf { it.isNotEmpty() }?.let { seats ->
             log.info("scan {} tenant {}: Google says {} seat(s) never completed a first sign-in, yet they show use; activity wins: {}", job.id, tenant.id, seats.size, seats.sorted())
         }
+        val addOnScan = addOns.scan(tenant.id, job.id)
+        val addOnLicences = if (addOnScan?.fetched == true) addOns.licences(tenant.id, job.id) else emptyList()
         return FindingInputs(
             currency = tenant.currency,
             verdicts = verdicts,
@@ -128,7 +131,7 @@ class FindingInputsLoader(
             releasedLicenceValueBySeat = released,
             previousAdminSeatIds = previousAdminSeatIds,
             previousForwardingSeatIds = previousForwardingSeatIds,
-            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats)),
+            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -137,6 +140,8 @@ class FindingInputsLoader(
             signInUnknownSeats = FindingProducers.signInUnknownSeats(hygieneSeats, job.startedAt),
             zone = tenant.timeZone,
             signInFacts = signInFacts,
+            addOnLicences = addOnLicences,
+            addOnUnreadProducts = addOnScan?.let { it.unreadProducts + it.notReadableProducts }.orEmpty(),
         )
     }
 
@@ -151,7 +156,7 @@ class FindingInputsLoader(
          * super admin flag makes no sole-admin claim, so it can resolve none either.
          */
         fun unavailableKinds(
-            hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?, usageEvidenceComplete: Boolean = true, superAdminFlagUnknown: Boolean = false,
+            hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?, usageEvidenceComplete: Boolean = true, superAdminFlagUnknown: Boolean = false, addOnFetched: Boolean = true,
         ): Set<FindingKind> = buildSet {
             if (!hygieneFetched) addAll(FindingKind.HYGIENE_KINDS)
             if (!forwardingFetched) add(FindingKind.MAIL_FORWARDED_OUTSIDE)
@@ -159,6 +164,8 @@ class FindingInputsLoader(
             if (edition == null || edition.state == EditionFitState.NOT_JUDGED) add(FindingKind.EDITION_OVERSIZED)
             if (!usageEvidenceComplete) add(FindingKind.NEVER_USED_LICENCE)
             if (superAdminFlagUnknown) add(FindingKind.SOLE_SUPER_ADMIN)
+            // No scan row, or one that did not fetch: unknown, never "none" (a missing row is treated as an unfetched one).
+            if (!addOnFetched) add(FindingKind.ADDON_ON_IDLE_SEAT)
         }
     }
 

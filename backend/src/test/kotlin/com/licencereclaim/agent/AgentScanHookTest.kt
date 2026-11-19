@@ -1,6 +1,12 @@
 package com.licencereclaim.agent
 
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.AddOnListing
+import com.licencereclaim.google.AddOnProducts
+import com.licencereclaim.google.AddOnRead
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
+import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.scan.ReclamationCalculator
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
@@ -338,5 +344,32 @@ class AgentScanHookTest : AgentTestBase() {
         scan(silent, FixtureDomain.clientWith())
         assertThat(open(silent, FindingKind.SOLE_SUPER_ADMIN)).isEmpty()
         assertThat(open(silent, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN)).isEmpty()
+    }
+
+    @Test
+    fun `an add-on finding of a product the next scan could not read stays open, and one read again without it resolves`() {
+        seedPrices()
+        val tenant = tenants.create("C-hook-addon", "hook-addon.test")
+        val holder = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-dormant-0@") }
+        val full = ActivitySignalMapper().parameterNames()
+        fun scan(assignments: List<LicenceAssignment>, unread: Set<String> = emptySet()) = orchestrator.runNow(
+            tenant.id, FixtureDomain.THRESHOLD_DAYS,
+            FakeGoogleWorkspaceClient(
+                FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+                usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
+                addOns = AddOnListing(assignments, AddOnProducts.IDS.associateWith { if (it in unread) AddOnRead.UNREAD else AddOnRead.READ }),
+            ),
+            FixtureDomain.TODAY,
+        )
+        val appSheet = LicenceAssignment(holder.primaryEmail, "101038", "1010380002", "AppSheet Enterprise Standard")
+        scan(listOf(appSheet))
+        val key = "ADDON_ON_IDLE_SEAT|${ReclamationCalculator.seatIdFor(tenant.id, holder.id)}|1010380002"
+        assertThat(findings.open(tenant.id).map { it.key }).contains(key)
+
+        scan(emptyList(), unread = setOf("101038"))
+        assertThat(findings.open(tenant.id).map { it.key }).describedAs("not seen is not gone").contains(key)
+
+        scan(emptyList())
+        assertThat(findings.open(tenant.id).map { it.key }).doesNotContain(key)
     }
 }

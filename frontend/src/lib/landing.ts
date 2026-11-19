@@ -170,7 +170,11 @@ export const G2_LISTING = { href: "https://www.g2.com/products/workspaceradar/re
 /** The Capterra listing (public since 2026-11-11, URL found 2026-11-12). Capterra's badges need reviews too (5 for "Star Rating"). */
 export const CAPTERRA_LISTING = { href: "https://www.capterra.com/p/10285715/WorkspaceRadar/", label: "WorkspaceRadar on Capterra" } as const;
 
-export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING] as const;
+/** The LinkedIn company page (owner, 2026-11-19), public URL only: never the /admin/ one. Already in sameAs since 2026-11-11.
+ *  Not a review site, but the same kind of plain text link, so it sits in the same footer row. */
+export const LINKEDIN_PAGE = { href: "https://www.linkedin.com/company/workspaceradar/", label: "WorkspaceRadar on LinkedIn" } as const;
+
+export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING, LINKEDIN_PAGE] as const;
 
 /**
  * Google's own badge comes first (owner, 2026-11-12): the Marketplace is where an admin installs the app, and Google

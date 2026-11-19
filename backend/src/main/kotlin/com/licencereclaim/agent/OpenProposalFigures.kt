@@ -61,7 +61,7 @@ class OpenProposalFigures(
             val addOn = idle.firstOrNull { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }
             val sentence = if (addOn != null) {
                 ProposalText.addOnRelease(
-                    addOn.details["holder"] as? String, addOn.details["daysInactive"]?.toString(), names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate,
+                    addOn.details["holder"] as? String, addOn.details["daysInactive"]?.toString(), names[sku] ?: sku, minor, tenant.currency,
                 )
             } else {
                 ProposalText.release(
@@ -71,7 +71,8 @@ class OpenProposalFigures(
             }
             proposals.rewriteOpenFigure(
                 tenantId, p.id, minor, minor?.let { tenant.currency }, line.provenance.takeIf { minor != null && it != PriceProvenance.UNPRICED },
-                ProposalRules.realisable(tenant.planType, minor),
+                // Ruling 194: an add-on's plan is not the tenant's.
+                if (addOn != null) ProposalRules.addOnRealisable(minor) else ProposalRules.realisable(tenant.planType, minor),
                 (if (p.createdVia == CreatedVia.ADMIN) ProposalDecisionService.BY_YOU else "") + sentence,
             )
         }

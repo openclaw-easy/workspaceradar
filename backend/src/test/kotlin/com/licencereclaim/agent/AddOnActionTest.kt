@@ -65,6 +65,27 @@ class AddOnActionTest : ActionsTestBase() {
         return proposals.find(t, p.id)!!
     }
 
+    @Autowired lateinit var openFigures: OpenProposalFigures
+
+    @Test
+    fun `an add-on release is on an unknown plan when made and when its figure is refreshed, whatever the Workspace plan (ruling 194)`() {
+        seedPrices()
+        val tenant = tenants.create("C-addon-act-plan", "addon-act-plan.test")
+        credentials.save(tenant.id, "admin@addon-act-plan.test", "refresh-plan", OAuthScopes.SENSITIVE)
+        prices.upsertOverride(tenant.id, sku, Money(900, Currency.EUR), "admin@addon-act-plan.test")
+        tenants.updatePlan(tenant.id, com.licencereclaim.savings.PlanType.FLEXIBLE, null)
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client(held = true), FixtureDomain.TODAY)
+        val made = addOnRelease(tenant.id)
+        assertThat(made.realisable).isEqualTo(Realisable.UNKNOWN_PLAN)
+        assertThat(made.explanation).contains("if this add-on is billed flexibly").doesNotContain("next billing cycle")
+
+        tenants.updatePlan(tenant.id, com.licencereclaim.savings.PlanType.ANNUAL_COMMITMENT, java.time.LocalDate.of(2027, 3, 31))
+        openFigures.refresh(tenant.id)
+        val refreshed = proposals.find(tenant.id, made.id)!!
+        assertThat(refreshed.realisable).isEqualTo(Realisable.UNKNOWN_PLAN)
+        assertThat(refreshed.explanation).contains("at its own renewal on an annual term").doesNotContain("2027").doesNotContain(ProposalText.REDUCE_AT_RENEWAL)
+    }
+
     @Test
     fun `an approved add-on release is read and deleted under the add-on's product, and can be undone`() {
         val t = scanned("ok")

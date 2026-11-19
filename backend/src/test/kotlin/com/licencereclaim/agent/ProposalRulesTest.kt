@@ -506,15 +506,32 @@ class ProposalRulesTest {
             .describedAs("the finding's own name when no scan named the SKU").contains("holds a x licence")
     }
 
+    /** Ruling 194: an add-on is its own subscription, on a plan the app does not know. */
+    private val ADD_ON_EFFECT = "Releasing it saves 9.00 EUR a month: from the next cycle if this add-on is billed flexibly, " +
+        "at its own renewal on an annual term, if you renew for fewer licences."
+
+    @Test
+    fun `an add-on release is realisable on an unknown plan whatever the Workspace plan, and never names the Workspace renewal`() {
+        for ((plan, renewal) in listOf(PlanType.FLEXIBLE to null, PlanType.ANNUAL_COMMITMENT to LocalDate.of(2027, 3, 1), PlanType.UNKNOWN to null)) {
+            val release = ProposalRules.propose(ctx(listOf(addOnFinding("101038", "1010380002", 900)), plan = plan, renewal = renewal)).single()
+            assertThat(release.realisable).describedAs("on $plan").isEqualTo(Realisable.UNKNOWN_PLAN)
+            assertThat(release.explanation).describedAs("on $plan").endsWith(ADD_ON_EFFECT)
+                .doesNotContain("2027").doesNotContain(ProposalText.REDUCE_AT_RENEWAL).doesNotContain("Flexible plan")
+        }
+        // A Workspace licence's release still follows the declared plan.
+        assertThat(ProposalRules.propose(ctx(listOf(finding(FindingKind.DORMANT_SEAT)), plan = PlanType.ANNUAL_COMMITMENT)).single { it.kind == ProposalKind.RELEASE_LICENCE }.realisable)
+            .isEqualTo(Realisable.AT_RENEWAL)
+    }
+
     @Test
     fun `an add-on release says why the account is idle the way its holder is`() {
-        assertThat(ProposalText.addOnRelease("SUSPENDED", null, "Colab", 900, Currency.EUR, PlanType.FLEXIBLE, null))
-            .isEqualTo("This account is suspended and still holds a Colab licence. Releasing it saves 9.00 EUR a month from the next billing cycle.")
-        assertThat(ProposalText.addOnRelease("ARCHIVED", null, "Colab", 900, Currency.EUR, PlanType.FLEXIBLE, null))
+        assertThat(ProposalText.addOnRelease("SUSPENDED", null, "Colab", 900, Currency.EUR))
+            .isEqualTo("This account is suspended and still holds a Colab licence. " + ADD_ON_EFFECT)
+        assertThat(ProposalText.addOnRelease("ARCHIVED", null, "Colab", 900, Currency.EUR))
             .startsWith("This account is archived and still holds a Colab licence. ")
-        assertThat(ProposalText.addOnRelease("DORMANT", "1", "Colab", 900, Currency.EUR, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2027, 3, 1)))
-            .startsWith("No activity for 1 day. This seat holds a Colab licence. Releasing it frees the seat for the next hire now. It lowers the bill only at renewal on ")
-        assertThat(ProposalText.addOnRelease("DORMANT", null, "Colab", null, Currency.EUR, PlanType.FLEXIBLE, null))
+        assertThat(ProposalText.addOnRelease("DORMANT", "1", "Colab", 900, Currency.EUR))
+            .isEqualTo("No activity for 1 day. This seat holds a Colab licence. " + ADD_ON_EFFECT)
+        assertThat(ProposalText.addOnRelease("DORMANT", null, "Colab", null, Currency.EUR))
             .isEqualTo("No recorded activity. This seat holds a Colab licence. No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one.")
         assertThat(ProposalText.addOnReview(com.licencereclaim.google.AddOnProducts.VOICE, "Google Voice Standard"))
             .isEqualTo("This account is not in use and still holds a Google Voice Standard licence. " + ProposalText.VOICE_REASON)

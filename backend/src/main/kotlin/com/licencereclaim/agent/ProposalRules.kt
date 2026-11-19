@@ -170,9 +170,10 @@ object ProposalRules {
                 AddOnTreatment.RELEASABLE -> {
                     val minor = f.monthlyMinor ?: continue
                     val currency = f.currency ?: continue
+                    // Ruling 194: an add-on is its own subscription, whose plan the app does not know; never the Workspace plan's.
                     val cand = ProposalCandidate(
-                        ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, sku, listOf(f.id), minor, currency, f.provenance, realisable(c, minor),
-                        ProposalText.addOnRelease(f.details["holder"] as? String, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate),
+                        ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, sku, listOf(f.id), minor, currency, f.provenance, addOnRealisable(minor),
+                        ProposalText.addOnRelease(f.details["holder"] as? String, f.details["daysInactive"]?.toString(), skuName, minor, currency),
                     )
                     if (fresh(cand)) out += cand
                 }
@@ -202,6 +203,13 @@ object ProposalRules {
         }
 
     private fun realisable(c: ProposalContext, minor: Long?): Realisable = realisable(c.planType, minor)
+
+    /**
+     * When releasing an add-on worth [minor] a month saves it (ruling 194): an add-on is billed as its own subscription,
+     * with its own plan and renewal, which no API tells us and the admin declared only for Workspace. Unknown, whatever
+     * the tenant's plan.
+     */
+    fun addOnRealisable(minor: Long?): Realisable = if (minor == null) Realisable.NONE else Realisable.UNKNOWN_PLAN
 
     /** When a release of a licence worth [minor] a month saves it, on [planType]. */
     fun realisable(planType: PlanType, minor: Long?): Realisable = when {
@@ -271,14 +279,20 @@ object ProposalText {
     /** Ruling 182: the spec gives Assured Controls no sentence. */
     const val ASSURED_CONTROLS_REASON = "Assured Controls may be part of a data-location or compliance commitment; check before removing it."
 
-    /** Spec 2026-11-19 §3: an add-on release. Why the account is idle, then the effect, as a Workspace licence's release words it. */
-    fun addOnRelease(holder: String?, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?): String {
+    /**
+     * Spec 2026-11-19 §3: an add-on release. Why the account is idle, then the effect. The effect is conditional whatever
+     * the Workspace plan (ruling 194): the add-on is its own subscription, on a plan and a renewal date the app does not know.
+     */
+    fun addOnRelease(holder: String?, days: String?, skuName: String, minor: Long?, currency: Currency): String {
         val why = when (holder) {
             "SUSPENDED" -> "This account is suspended and still holds a $skuName licence."
             "ARCHIVED" -> "This account is archived and still holds a $skuName licence."
             else -> (days?.let { "No activity for ${plural(it)}. " } ?: "No recorded activity. ") + "This seat holds a $skuName licence."
         }
-        return "$why ${effect(minor, currency, planType, renewalDate)}"
+        val effect = if (minor == null) effect(null, currency, PlanType.UNKNOWN, null)
+        else "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if this add-on is billed flexibly, " +
+            "at its own renewal on an annual term${SavingsLabels.IF_FEWER}."
+        return "$why $effect"
     }
 
     /** Spec 2026-11-19 §3: a review of an add-on that may hold data or a number. Names nobody. */

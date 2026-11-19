@@ -144,4 +144,20 @@ class LeaverApiTest : AgentTestBase() {
         assertThat(dto["id"].asText()).isEqualTo(release.toString())
         assertThat(dto["leaver"]?.isNull ?: true).isTrue()
     }
+
+    @Test
+    fun `a leaver checklist that cannot be built leaves the People page up, with leaversUnavailable`() {
+        val (tenantId, jobId) = suspendedScan("unavailable")
+        assertThat(json(tenantId, "/api/v1/scans/$jobId/seats?size=1")["leaversUnavailable"].asBoolean()).isFalse()
+        val seat = seatIdByEmailPrefix(tenantId, "bs-suspended-0@")
+        val at = Instant.now().minus(Duration.ofDays(3))
+        jdbc.sql(
+            """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
+               values (?, 'broken', 'REVOKE_ASP', 'OFFBOARDING', ?, 'SYSTEM', ?, 'SEAT', '[1]'::jsonb, ?, ?)""",
+        ).params(tenantId, java.sql.Timestamp.from(at), seat, jobId, java.sql.Timestamp.from(at)).update()
+        val page = json(tenantId, "/api/v1/scans/$jobId/seats?size=1")
+        assertThat(page["leavers"]).isEmpty()
+        assertThat(page["leaversUnavailable"].asBoolean()).isTrue()
+        assertThat(page["seats"]).isNotEmpty()
+    }
 }

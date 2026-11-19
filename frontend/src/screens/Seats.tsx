@@ -28,6 +28,7 @@ import { fetchJson } from "../api/client";
 import type { Currency, DormancyState, ScanStatus, SeatPageDto } from "../api/types";
 import EvidenceDrawer from "./EvidenceDrawer";
 import ArchivedAccounts from "./ArchivedAccounts";
+import Leavers, { LEAVERS_UNAVAILABLE } from "./Leavers";
 import SeatTable from "./SeatTable";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
@@ -331,6 +332,13 @@ function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false
         <>
           <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} agentEnabled={agentEnabled} suspensionsEnabled={suspensionsEnabled} />
           <ArchivedAccounts archived={data.archivedAccounts ?? []} vaultFormerEmployees={data.vaultFormerEmployees ?? []} />
+          {data.leaversUnavailable ? (
+            <Typography component="p" variant="body2" role="status" sx={{ mt: 3, color: "text.secondary" }}>
+              {LEAVERS_UNAVAILABLE}
+            </Typography>
+          ) : (
+            <Leavers leavers={data.leavers ?? []} />
+          )}
           {data.addOnsRead === false && (
             <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1.5 }}>
               Add-on licences could not be checked on this scan.

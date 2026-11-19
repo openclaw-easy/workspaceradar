@@ -5,6 +5,7 @@ import com.licencereclaim.api.dto.AddOnChipDto
 import com.licencereclaim.api.dto.AtRiskDto
 import com.licencereclaim.api.dto.InventoryAccountDto
 import com.licencereclaim.api.dto.JobEvidenceDto
+import com.licencereclaim.api.dto.LeaverDto
 import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.SampledDateDto
 import com.licencereclaim.api.dto.SeatPageDto
@@ -119,6 +120,7 @@ class SeatController(
         fun inventoryOf(lines: List<AddOnLicenceRecord>) = lines.distinctBy { it.seatId }
             .mapNotNull { l -> emails[l.seatId]?.takeIf { it.isNotBlank() }?.let { InventoryAccountDto(l.seatId, it, l.skuName) } }.sortedBy { it.email }
 
+        val leaversOutcome = leaversOf(tenant, job)
         return ResponseEntity.ok(
             SeatPageDto(
                 jobId = job.id,
@@ -152,11 +154,26 @@ class SeatController(
                 archivedAccounts = inventoryOf(archivedLines),
                 vaultFormerEmployees = inventoryOf(vaultLines),
                 // Ruling 219: the leavers ride on every page; only a scan that finished has the findings they come from.
-                leavers = if (job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL) {
-                    leaverChecklists.forScan(tenant, job).map { it.toDto() }
-                } else emptyList(),
+                leavers = leaversOutcome.first,
+                leaversUnavailable = leaversOutcome.second,
             ),
         )
+    }
+
+    /**
+     * Ruling 260 (overrides 259 on the seat page): the leaver checklist is an optional part of People. A failure building it
+     * must not take the page down, so it answers no leavers and `unavailable = true`; the log names the tenant, the scan
+     * and the exception class only.
+     */
+    private fun leaversOf(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob): Pair<List<LeaverDto>, Boolean> {
+        if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return emptyList<LeaverDto>() to false
+        return try {
+            leaverChecklists.forScan(tenant, job).map { it.toDto() } to false
+        } catch (e: Exception) {
+            org.slf4j.LoggerFactory.getLogger(SeatController::class.java)
+                .warn("Leaver checklist could not be built for tenant {} scan {}: {}", tenant.id, job.id, e.javaClass.name)
+            emptyList<LeaverDto>() to true
+        }
     }
 
     /**

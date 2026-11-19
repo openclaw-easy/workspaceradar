@@ -52,7 +52,7 @@ import {
   withdrawApproval,
   WITHDRAWN,
 } from "../lib/actions";
-import { ACTIONS_OFF, decisionErrorText, figureParts, leadSentence, planRealisable, proposalTitle, realisableOn } from "../lib/agent";
+import { ACTIONS_OFF, decisionErrorText, figureParts, leadSentence, leaverSummaryText, planRealisable, proposalTitle, realisableOn } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import ApproveDialog from "./ApproveDialog";
 import EvidenceDrawer from "./EvidenceDrawer";
@@ -388,6 +388,18 @@ export default function ProposalCard({
               >
                 {detailsOpen ? "Less" : "Details"}
               </Link>
+            </>
+          )}
+        </Typography>
+      )}
+
+      {p.leaver && (
+        <Typography component="p" variant="body2" sx={{ mt: 0.75 }}>
+          <span>{leaverSummaryText(p.leaver)}</span>
+          {p.seatId && (
+            <>
+              {" · "}
+              <Link href={`/people#leaver-${p.seatId}`}>Open the leaver checklist</Link>
             </>
           )}
         </Typography>

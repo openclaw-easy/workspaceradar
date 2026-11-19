@@ -11,6 +11,7 @@
 import type {
   ChangeLineKind,
   FindingKind,
+  LeaverSummaryDto,
   MessageDto,
   PlanType,
   PreferenceDto,
@@ -508,4 +509,11 @@ export function preferenceValueText(p: Pick<PreferenceDto, "kind" | "value" | "l
   if (p.kind !== "IGNORE_KIND") return p.label;
   const words = (FINDING_LABEL as Partial<Record<string, string>>)[p.value];
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : p.label;
+}
+
+/** Spec §3.1, ruling 221: "3 of 4 steps seen in Google's admin log", and what could not be checked. */
+export function leaverSummaryText(s: LeaverSummaryDto): string {
+  if (!s.logRead) return "Google's admin log could not be read on this scan";
+  const base = `${s.seen} of ${s.total} steps seen in Google's admin log`;
+  return s.unknown > 0 ? `${base}; ${s.unknown} could not be checked` : base;
 }

@@ -202,6 +202,35 @@ export interface SeatPageDto {
   addOnsUnread?: string[];
   archivedAccounts?: InventoryAccountDto[];
   vaultFormerEmployees?: InventoryAccountDto[];
+  leavers?: LeaverDto[];
+  /** Ruling 260: the leaver checklist could not be built right now; `leavers` is then empty and is not "no leavers". */
+  leaversUnavailable?: boolean;
+}
+
+export type LeaverStepStatus = "SEEN" | "NOT_SEEN" | "UNKNOWN" | "INFO";
+
+export interface LeaverSummaryDto {
+  seen: number;
+  total: number;
+  unknown: number;
+  logRead: boolean;
+}
+
+export interface LeaverStepDto {
+  step: string;
+  title: string;
+  status: LeaverStepStatus;
+  lines: string[];
+  links: { label: string; url: string }[];
+}
+
+/** Spec 2026-11-19 (admin log) §3: one leaver's offboarding steps as Google's admin log shows them. */
+export interface LeaverDto {
+  seatId: string;
+  email: string;
+  kind: "SUSPENDED" | "GONE";
+  summary: LeaverSummaryDto;
+  steps: LeaverStepDto[];
 }
 
 /** Spec 2026-11-19 §3: one add-on licence a seat holds. */
@@ -1057,6 +1086,7 @@ export interface NumberDto {
 }
 
 export interface ProposalDto {
+  leaver?: LeaverSummaryDto | null;
   id: string;
   kind: ProposalKind;
   subjectType: SubjectType;

@@ -131,6 +131,8 @@ data class SeatPageDto(
     val vaultFormerEmployees: List<InventoryAccountDto> = emptyList(),
     /** Spec 2026-11-19 (admin log) §3.1 as corrected by ruling 219: every leaver on this scan, with its checklist, on every page. */
     val leavers: List<LeaverDto> = emptyList(),
+    /** Ruling 260: true when the checklist could not be built right now; [leavers] is then empty and must not read as "no leavers". */
+    val leaversUnavailable: Boolean = false,
 )
 
 /** Spec 2026-11-19 (admin log) §3, ruling 221: how many of the four log steps the admin log shows. */

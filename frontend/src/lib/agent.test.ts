@@ -116,6 +116,12 @@ describe("agent labels", () => {
     expect(watchLabel("NEVER_USED_LICENCE", 2)).toBe("2 licences never used");
   });
 
+  it("says one add-on in the singular on its watch line (final review minor 2)", () => {
+    // The default branch, which the add-on line is the first to reach with a count of one.
+    expect(watchLabel("ADDON_ON_IDLE_SEAT", 1)).toBe("1 add-on on an idle account");
+    expect(watchLabel("ADDON_ON_IDLE_SEAT", 3)).toBe("3 add-ons on idle accounts");
+  });
+
   it("counts findings in the singular and the plural", () => {
     expect(findingCountLabel("DORMANT_SEAT", 1)).toBe("1 inactive seat");
     expect(findingCountLabel("DORMANT_SEAT", 4)).toBe("4 inactive seats");

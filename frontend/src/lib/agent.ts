@@ -186,7 +186,7 @@ export function watchLabel(kind: FindingKind, count: number, neverSignedIn: numb
     case "ADMIN_ROLE":
       return `${count} admin ${count === 1 ? "role" : "roles"}`;
     default:
-      return `${count} ${FINDING_LABEL[kind]}`;
+      return findingCountLabel(kind, count);
   }
 }
 

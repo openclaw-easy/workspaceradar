@@ -25,6 +25,7 @@ class AdminLogReaderTest(
     @Autowired val tenants: TenantRepository,
     @Autowired val jobs: ScanJobRepository,
     @Autowired val failures: ScanFailureWriter,
+    @Autowired val seats: com.licencereclaim.persistence.SeatRepository,
 ) : PostgresTestBase() {
     private val t0 = Instant.parse("2026-11-05T08:00:00Z")
     private fun read(at: Instant) = AdminLogScanRecord(true, null, at, AdminLogEvents.NAMES.toSet(), emptySet(), emptySet(), 0)
@@ -119,5 +120,38 @@ class AdminLogReaderTest(
         repo.save(tenant, read, read(t0.plus(Duration.ofDays(1))), listOf(seatKindWithoutSeat))
         jobs.markFinished(tenant, read, ScanStatus.COMPLETE, null)
         assertThat(reader.findingDates(tenant, read, java.time.ZoneOffset.UTC)).isEqualTo(AdminLogFindingDates(emptyMap(), emptyMap()))
+    }
+
+    @Test
+    fun `finding dates from stored rows, latest event wins, only new grants, only seat targets, in the tenant's day`() {
+        val tenant = tenants.create("C-alr-fd2", "alr-fd2.test").id
+        val ids = seats.upsertAll(tenant, (1..4).map { com.licencereclaim.google.GoogleUser("u$it", "u$it@t.test", false, false, "/", Instant.parse("2024-01-01T00:00:00Z"), null) })
+        val (s1, s2, s3, s4) = listOf("u1", "u2", "u3", "u4").map { ids.getValue(it) }
+        val pEnd = Instant.parse("2026-11-10T08:00:00Z")
+        val sEnd = Instant.parse("2026-11-17T08:00:00Z")
+        fun ev(job: java.util.UUID, key: String, name: String, at: Instant, seat: java.util.UUID?, kind: AdminLogTargetKind = AdminLogTargetKind.SEAT, seen: Instant) =
+            AdminLogEventRow(key, name, AdminLogEvents.group(name)!!, at, AdminLogActorKind.UNKNOWN, null, null, kind, seat, emptyMap(), job, seen)
+        val grantOld = Instant.parse("2026-11-09T12:00:00Z")
+
+        val p = jobs.create(tenant, 90).id
+        repo.save(tenant, p, read(pEnd), listOf(ev(p, "g3", "ASSIGN_ROLE", grantOld, s3, seen = pEnd)))
+        jobs.markFinished(tenant, p, ScanStatus.COMPLETE, null)
+
+        val s = jobs.create(tenant, 90).id
+        repo.save(tenant, s, read(sEnd), listOf(
+            ev(s, "g3", "ASSIGN_ROLE", grantOld, s3, seen = sEnd),
+            ev(s, "g2", "GRANT_ADMIN_PRIVILEGE", Instant.parse("2026-11-14T23:30:00Z"), s2, seen = sEnd),
+            ev(s, "d1a", "DELETE_USER", Instant.parse("2026-11-11T10:00:00Z"), s1, seen = sEnd),
+            ev(s, "d1b", "DELETE_USER", Instant.parse("2026-11-14T23:30:00Z"), s1, seen = sEnd),
+            ev(s, "d4", "DELETE_USER", Instant.parse("2026-11-15T10:00:00Z"), s4, AdminLogTargetKind.UNMATCHED, seen = sEnd),
+        ))
+        jobs.markFinished(tenant, s, ScanStatus.COMPLETE, null)
+
+        val dates = reader.findingDates(tenant, s, java.time.ZoneId.of("Europe/Berlin"))
+        assertThat(dates.deletedOn).describedAs("latest wins, 23:30Z is already the 15th in Berlin, a non-seat target is out")
+            .isEqualTo(mapOf(s1 to java.time.LocalDate.of(2026, 11, 15)))
+        assertThat(dates.grantedOn).describedAs("the grant new on this scan, in Berlin's day; the older one is not new")
+            .isEqualTo(mapOf(s2 to java.time.LocalDate.of(2026, 11, 15)))
+        assertThat(reader.findingDates(tenant, s, java.time.ZoneOffset.UTC).deletedOn).isEqualTo(mapOf(s1 to java.time.LocalDate.of(2026, 11, 14)))
     }
 }

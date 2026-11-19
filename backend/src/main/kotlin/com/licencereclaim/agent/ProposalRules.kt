@@ -134,7 +134,7 @@ object ProposalRules {
         // And only on the scan that found it: a finding kept open by a later scan keeps its old flag,
         // which must not raise the review again once it was done or expired.
         for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.firstScanJobId == c.thisScanJobId && it.details["newSinceLastScan"] == true }) {
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(ProposalText.grantedOn(f)), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(ProposalText.detailDate(f, "grantedOn")), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }) {
@@ -347,16 +347,15 @@ object ProposalText {
     fun forwarding(domain: String) = "Mail from this account is forwarded to $domain, outside your domain. Check whether that is intended."
 
     /** Spec §3.3: the deletion's date when the log shows it, else the `goneAfter` sentence. Never "days left", so it stays true when stored. */
-    fun userGone(f: Finding) = deletedOn(f)?.let(::userDeleted) ?: userGone(goneAfter(f))
+    fun userGone(f: Finding) = detailDate(f, "deletedOn")?.let(::userDeleted) ?: userGone(goneAfter(f))
 
     fun userDeleted(on: LocalDate): String =
         "This account was deleted on ${on.format(SavingsLabels.longDate)} (Google's admin log). If its Drive files were not transferred, " +
             "Google lets you restore it for $RESTORE_DAYS days, so act by ${on.plusDays(RESTORE_DAYS - 1).format(SavingsLabels.longDate)} at the latest; " +
             "after that the window may have closed. Check its mail too."
 
-    fun deletedOn(f: Finding): LocalDate? = (f.details["deletedOn"] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-
-    fun grantedOn(f: Finding): LocalDate? = (f.details["grantedOn"] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    /** A date a finding recorded under [key]; one that cannot be read is no date. */
+    fun detailDate(f: Finding, key: String): LocalDate? = (f.details[key] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     /**
      * No log is read here, so whether the account was deleted, or its files transferred, is not known: the sentence never

@@ -1,11 +1,11 @@
 package com.licencereclaim.adminlog
 
 import com.licencereclaim.agent.BriefingAdminLog
-import com.licencereclaim.persistence.AdminLogEventRow
 import com.licencereclaim.google.AdminLogEvents
+import com.licencereclaim.persistence.AdminLogEventRow
 import com.licencereclaim.persistence.AdminLogRepository
-import com.licencereclaim.persistence.AdminLogTargetKind
 import com.licencereclaim.persistence.AdminLogScanRecord
+import com.licencereclaim.persistence.AdminLogTargetKind
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.Tenant

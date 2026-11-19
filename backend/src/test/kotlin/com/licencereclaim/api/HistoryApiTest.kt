@@ -2,12 +2,16 @@ package com.licencereclaim.api
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleUser
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.RetryableGoogleException
 import com.licencereclaim.google.UsageAvailability
 import com.licencereclaim.google.UsageReport
+import com.licencereclaim.google.UsageReportRow
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
@@ -330,5 +334,75 @@ class HistoryApiTest : ApiTestBase() {
             content = """{"enabled": false}"""
         }.andExpect { status { isUnauthorized() } }
         assertThat(tenants.find(tenant.id)!!.monitoringEnabled).isTrue()
+    }
+
+    // ---- Spec 2026-11-19 §1: a verdict moved by the measure, end to end through HistoryService ----
+
+    /** Two seats with Standard licences. `u-imap` reads mail only in a mail app (its last web interaction is long gone);
+     *  `u-back` uses Drive, long ago when [backInUse] is false, last week when it is true. [refuseMailApps]: Google
+     *  refuses the mail-app parameter names, so the scan drops them (spec §1). */
+    private fun mailAppDomain(refuseMailApps: Boolean, backInUse: Boolean): FakeGoogleWorkspaceClient {
+        val since = Instant.parse("2020-01-01T00:00:00Z")
+        val users = listOf(
+            GoogleUser("u-imap", "imap@hist-mailapp.test", false, false, "/", since, null),
+            GoogleUser("u-back", "back@hist-mailapp.test", false, false, "/", since, null),
+        )
+        val licences = users.map { LicenceAssignment(it.primaryEmail, "Google-Apps", FixtureDomain.SKU_STANDARD, "Business Standard") }
+        val rows = listOf(
+            UsageReportRow("u-imap", mapOf("gmail:timestamp_last_interaction" to "2026-04-01T08:00:00Z", "gmail:timestamp_last_imap" to "2026-09-10T08:00:00Z")),
+            UsageReportRow("u-back", mapOf("drive:timestamp_last_active_usage" to if (backInUse) "2026-09-11T08:00:00Z" else "2026-04-01T08:00:00Z")),
+        )
+        return FakeGoogleWorkspaceClient(
+            users, licences, FixtureDomain.sampleDates.associateWith { rows },
+            rejectedParameters = if (refuseMailApps) ActivitySignalMapper.MAIL_APP_SIGNAL_KEYS.toSet() else emptySet(),
+        )
+    }
+
+    private fun emails(change: JsonNode, field: String) = change[field].map { it["primaryEmail"].asText() }
+
+    @Test
+    fun `a seat counted as active once mail apps are read is said apart, once, and losing them again is not it going idle`() {
+        seedPrices()
+        val tenant = tenants.create("C-hist-mailapp", "hist-mailapp.test")
+
+        val refused = scan(tenant.id, mailAppDomain(refuseMailApps = true, backInUse = false))
+        assertThat(jobs.find(tenant.id, refused.id)!!.optionalSignalsDropped).describedAs("guard: the keys were dropped").isTrue()
+        val read = scan(tenant.id, mailAppDomain(refuseMailApps = false, backInUse = true))
+        assertThat(jobs.find(tenant.id, read.id)!!.let { it.optionalSignalsDropped to it.signalSetChanged })
+            .describedAs("guard: the second scan read them, a change of signal set").isEqualTo(false to true)
+
+        // u-imap moved only because the scan now reads IMAP; u-back came back to Drive.
+        val gained = history(tenant.id)["latestChange"]
+        assertThat(gained["toJobId"].asText()).isEqualTo(read.id.toString())
+        assertThat(emails(gained, "nowCountedActive")).containsExactly("imap@hist-mailapp.test")
+        assertThat(emails(gained, "returnedToActivity")).containsExactly("back@hist-mailapp.test")
+        assertThat(emails(gained, "becameDormant")).isEmpty()
+
+        // The next scan reads the same set: nothing to say about either seat.
+        scan(tenant.id, mailAppDomain(refuseMailApps = false, backInUse = true))
+        val steady = history(tenant.id)["latestChange"]
+        assertThat(emails(steady, "nowCountedActive")).isEmpty()
+        assertThat(emails(steady, "returnedToActivity")).isEmpty()
+
+        // Google refuses the names again and u-back leaves Drive: only u-back went idle. This reads the earlier scan's
+        // mail-app-only set, so HistoryService must load it for the second-to-last scan, not only the last.
+        scan(tenant.id, mailAppDomain(refuseMailApps = true, backInUse = false))
+        val lost = history(tenant.id)["latestChange"]
+        assertThat(emails(lost, "becameDormant")).containsExactly("back@hist-mailapp.test")
+        assertThat(emails(lost, "nowCountedActive")).isEmpty()
+    }
+
+    @Test
+    fun `a scan from before the mail-app signals counts as not having read them`() {
+        seedPrices()
+        val tenant = tenants.create("C-hist-mailapp-old", "hist-mailapp-old.test")
+        val old = scan(tenant.id, mailAppDomain(refuseMailApps = true, backInUse = false))
+        // As V40 left every earlier scan: no record of the set it read (ruling 165).
+        jdbc.sql("update scan_job set optional_signals_dropped = null where id = ?").param(old.id).update()
+        scan(tenant.id, mailAppDomain(refuseMailApps = false, backInUse = true))
+
+        val change = history(tenant.id)["latestChange"]
+        assertThat(emails(change, "nowCountedActive")).containsExactly("imap@hist-mailapp.test")
+        assertThat(emails(change, "returnedToActivity")).containsExactly("back@hist-mailapp.test")
     }
 }

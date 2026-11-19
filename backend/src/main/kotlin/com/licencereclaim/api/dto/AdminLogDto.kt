@@ -1,0 +1,38 @@
+package com.licencereclaim.api.dto
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.licencereclaim.google.AdminLogGroup
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/** `GET /api/v1/scans/{id}/admin-log` (spec §2.3). UNAVAILABLE: nothing of the log was read, never "no changes". */
+data class AdminLogDto(
+    val jobId: UUID,
+    val state: HygieneViewState,
+    val unavailableReason: String?,
+    val windowEnd: Instant?,
+    /** Each group's whole window (`?full=true`), else the last 30 days. */
+    val full: Boolean,
+    /** Groups with a name this scan could not read, in the enum's order. */
+    val unreadGroups: List<AdminLogGroup>,
+    val days: List<AdminLogDayDto>,
+    val truncated: Boolean,
+)
+
+data class AdminLogDayDto(val date: LocalDate, val rows: List<AdminLogRowDto>)
+
+data class AdminLogRowDto(
+    val at: Instant,
+    /** "09:30", in the tenant's zone: the same zone the rows are grouped into days by. */
+    val time: String,
+    val group: AdminLogGroup,
+    val eventNames: List<String>,
+    val sentence: String,
+    val settings: List<String>,
+    val automatic: Boolean,
+    /** Google's response behind the row, while this scan still keeps it (30 days); null otherwise. */
+    val evidenceUrl: String?,
+)
+
+data class AdminLogEvidenceDto(val fetchedAt: Instant, val httpStatus: Int, val requestParams: JsonNode, val responseBody: JsonNode)

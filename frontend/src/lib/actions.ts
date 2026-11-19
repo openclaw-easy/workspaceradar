@@ -374,9 +374,21 @@ function perMonth(p: ProposalDto): string | null {
   return `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency} a month${estimate}`;
 }
 
-/** The sentence about the bill, in the terms of the plan the admin declared (CLAUDE.md §6 risk 1). */
+/** Ruling 197: an add-on is billed as its own subscription, whose plan and renewal the app does not know. */
+function addOnBillSentence(amount: string | null): string {
+  return (
+    "This add-on is billed as its own subscription, on terms I can't see, so I can't say when the charge stops: from the next billing cycle " +
+    `if it is billed flexibly, at its own renewal on an annual term if you renew for fewer licences.${amount ? ` It is worth ${amount}.` : ""}`
+  );
+}
+
+/**
+ * The sentence about the bill, in the terms of the plan the admin declared (CLAUDE.md §6 risk 1); an add-on release in its own
+ * terms, never the Workspace plan's or its renewal date (ruling 197).
+ */
 function billSentence(p: ProposalDto, planType: PlanType, renewalDate: string | null): string {
   const amount = perMonth(p);
+  if (p.addOn) return addOnBillSentence(amount);
   switch (planType) {
     case "FLEXIBLE":
       return `On the Flexible plan the charge stops from the next billing cycle${amount ? `: ${amount}` : ""}.`;

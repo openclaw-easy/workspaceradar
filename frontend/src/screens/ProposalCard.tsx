@@ -195,7 +195,8 @@ export default function ProposalCard({
   const canWithdraw = !gone && !withdrawing && (typeof approving === "object" ? approving.withdrawable : approving === "polling" && p.withdrawable === true);
   // An approved row keeps the sentence it was approved on, and the plan may have changed since. The chip reads the plan declared
   // now, so a sentence promising another plan's timing goes (CLAUDE.md §6 risk 1). An open row is rewritten by the server.
-  const wordsOutdated = p.state === "APPROVED" && p.realisable !== "NONE" && p.realisable !== planRealisable(planType);
+  // An add-on release's sentence names no plan's timing, so no change of the Workspace plan outdates it (ruling 197).
+  const wordsOutdated = p.state === "APPROVED" && !p.addOn && p.realisable !== "NONE" && p.realisable !== planRealisable(planType);
 
   async function decide(body: DecisionRequestDto) {
     setBusy(true);

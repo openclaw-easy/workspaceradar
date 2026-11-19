@@ -139,6 +139,48 @@ describe("ProposalCard", () => {
     expect(screen.queryByText(/a month/)).toBeNull();
   });
 
+  // Ruling 197: an add-on is its own subscription, on a plan the app does not know; the Workspace plan's timing is never its own.
+  describe("an add-on release", () => {
+    const explanation =
+      "No activity for 97 days. This seat holds an AppSheet Enterprise Standard licence. Releasing it saves 10.00 EUR a month: " +
+      "from the next cycle if this add-on is billed flexibly, at its own renewal on an annual term, if you renew for fewer licences.";
+    const addOn = (over: Partial<ProposalDto> = {}): Partial<ProposalDto> => ({
+      addOn: true, skuId: "1010380002", skuName: "AppSheet Enterprise Standard", monthlyMinor: 1000, realisable: "UNKNOWN_PLAN", explanation, ...over,
+    });
+    const approved = (over: Partial<ProposalDto> = {}) => addOn({ state: "APPROVED", holdReason: "RATE_LIMITED", ...over });
+    const plans: Array<[PlanType, string | null]> = [["FLEXIBLE", null], ["ANNUAL_COMMITMENT", "2027-02-17"], ["UNKNOWN", null]];
+
+    it.each(plans)("on a %s tenant its figure is conditional, with no Workspace timing or renewal date", (planType, renewalDate) => {
+      renderCard(addOn(), { planType, renewalDate });
+      expect(figureOf()).toBe("10.00 EUR a month, if the add-on is billed flexibly");
+      expect(screen.queryByText(/17 February 2027/)).toBeNull();
+      expect(screen.queryByText(/if you're on the Flexible plan/)).toBeNull();
+    });
+
+    it.each(plans)("approved on a %s tenant, it keeps its explanation", (planType, renewalDate) => {
+      renderCard(approved(), { planType, renewalDate });
+      expect(screen.getByText(explanation)).toBeVisible();
+      expect(figureOf()).toBe("10.00 EUR a month, if the add-on is billed flexibly");
+    });
+
+    it("a Workspace release beside it still reads the plan declared now, open and approved", () => {
+      const flexible = "Releasing it saves 14.40 EUR a month from the next billing cycle.";
+      let r = renderCard({ realisable: "NOW", explanation: flexible }, { planType: "FLEXIBLE" });
+      expect(figureOf()).toBe("14.40 EUR a month");
+      expect(screen.getByText(flexible)).toBeVisible();
+      r.unmount();
+      r = renderCard({ realisable: "AT_RENEWAL" }, { planType: "ANNUAL_COMMITMENT", renewalDate: "2027-02-17" });
+      expect(figureOf()).toBe("14.40 EUR a month at renewal if you renew for fewer licences");
+      r.unmount();
+      r = renderCard({ state: "APPROVED", holdReason: "RATE_LIMITED", realisable: "NOW", explanation: flexible }, { planType: "FLEXIBLE" });
+      expect(screen.getByText(flexible)).toBeVisible();
+      r.unmount();
+      renderCard({ state: "APPROVED", holdReason: "RATE_LIMITED", realisable: "NOW", explanation: flexible }, { planType: "ANNUAL_COMMITMENT" });
+      expect(screen.queryByText(flexible)).toBeNull();
+      expect(figureOf()).toBe("14.40 EUR a month at renewal if you renew for fewer licences");
+    });
+  });
+
   it("keeps Approve disabled, with the reason, while approved actions are switched off", async () => {
     renderCard({}, { actionsEnabled: false });
     const approve = screen.getByRole("button", { name: "Approve" });

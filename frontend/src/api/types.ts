@@ -974,14 +974,18 @@ export interface HomeDto {
   proposals: ProposalDto[];
   /** Every open proposal, not only the ones in `proposals`. */
   proposalCount: number;
-  /** The open releases in the domain's currency, the ones `releaseMonthlyMinor` adds up. */
+  /** The open Workspace releases in the domain's currency, the ones `releaseMonthlyMinor` adds up; add-on releases are counted apart (ruling 197). */
   releaseCount: number;
-  /** Every open release, in any currency or unpriced: what "Approve all releases" would list. */
+  /** Every open release, add-ons included, in any currency or unpriced: what "Approve all releases" would list. */
   openReleaseCount: number;
-  /** The sum of the open release proposals' figures (in `currency` only); null when none carries one. */
+  /** The sum of the open Workspace releases' figures (in `currency` only); null when none carries one. */
   releaseMonthlyMinor: number | null;
   /** True when any line in `releaseMonthlyMinor` is a list-price estimate rather than a price the admin declared. */
   releaseEstimated: boolean;
+  /** Ruling 197: the open add-on releases in the domain's currency, summed apart because their plan is not the Workspace one. Absent reads as none. */
+  addOnReleaseCount?: number;
+  addOnReleaseMonthlyMinor?: number | null;
+  addOnReleaseEstimated?: boolean;
   currency: Currency;
   changes: ChangeLineDto[];
   watch: WatchLineDto[];
@@ -1050,6 +1054,11 @@ export interface ProposalDto {
   undoOfActionId: string | null;
   /** An approval that is only waiting: DECLINE takes it back. No call is under way, and none may have left. */
   withdrawable?: boolean;
+  /**
+   * A release of an add-on (AppSheet, Chrome Enterprise Premium, …), billed as its own subscription on a plan the app does
+   * not know: its figure never takes the Workspace plan's timing (rulings 194, 197). Absent reads as false.
+   */
+  addOn?: boolean;
 }
 
 /** One line of "what changed": `ChangeLineDto.KINDS`. */

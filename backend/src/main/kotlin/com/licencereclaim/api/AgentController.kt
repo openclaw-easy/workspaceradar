@@ -2,6 +2,7 @@ package com.licencereclaim.api
 
 import com.licencereclaim.agent.ActionExecutor
 import com.licencereclaim.agent.ActionOutcome
+import com.licencereclaim.agent.AddOnRelease
 import com.licencereclaim.agent.ActionRecord
 import com.licencereclaim.agent.ActionRules
 import com.licencereclaim.agent.AdminState
@@ -172,7 +173,9 @@ class AgentController(
         val byId = open.associateBy { it.id }
         val top = facts?.proposals?.mapNotNull { byId[it.id] } ?: open.take(BriefingFactsBuilder.MAX_PROPOSALS)
         val releases = open.filter { it.kind == ProposalKind.RELEASE_LICENCE }
-        val summed = releases.filter { it.currency == tenant.currency }
+        // Ruling 197: add-on releases are summed apart; the plan's qualifier on Home covers the Workspace releases only.
+        val addOnIds = AddOnRelease.ids(releases, findings.byIds(tenant.id, releases.flatMap { it.findingIds }.toSet()))
+        val (addOnsSummed, summed) = releases.filter { it.currency == tenant.currency }.partition { it.id in addOnIds }
         val scanOn = facts?.scanOn ?: job?.startedAt?.atZone(tenant.timeZone)?.toLocalDate()
         val ctx = ProposalView(tenant.id)
         return ResponseEntity.ok(
@@ -208,6 +211,9 @@ class AgentController(
                     ActionView(tenant.id).dtos(actions.recent(tenant.id, now.minus(RECENT_ACTIONS_WINDOW), MAX_RECENT_ACTIONS), withCalls = false)
                 } else emptyList(),
                 canSuspend = executor.canSuspend(tenant.id),
+                addOnReleaseCount = addOnsSummed.size,
+                addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
+                addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
             ),
         )
     }
@@ -594,6 +600,7 @@ class AgentController(
                     undoOfActionId = p.undoOfActionId,
                     withdrawable = p.state == ProposalState.APPROVED && p.holdReason != HoldReason.UNKNOWN_OUTCOME &&
                         latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
+                    addOn = AddOnRelease.of(p, p.findingIds.mapNotNull(byFinding::get)),
                 )
             }
         }

@@ -282,6 +282,45 @@ class AgentApiTest : AgentTestBase() {
         assertThat(line["count"].asInt()).isEqualTo(1)
     }
 
+    // Ruling 197: an add-on release is on a plan of its own; the plan-qualified release total is the Workspace releases' only.
+    @Test
+    fun `an add-on release is marked on its DTO and summed apart from Home's release total`() {
+        val (tenantId, jobId) = scanned("home-addon-release")
+        val before = getJson(tenantId, "$base/home")
+        val currency = tenants.find(tenantId)!!.currency
+        val seat = seatRepo.emails(tenantId).keys.first()
+        findingRepo.reconcile(tenantId, jobId, Instant.now(), listOf(addOnFinding(seat, "1010380002", 1000, currency)), findingRepo.open(tenantId).map { it.key }.toSet())
+        val f = findingRepo.open(tenantId).single { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }
+        val now = Instant.now()
+        val id = proposalRepo.insertAll(
+            tenantId,
+            listOf(
+                ProposalCandidate(
+                    ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seat, "1010380002", listOf(f.id), 1000, currency,
+                    com.licencereclaim.pricing.PriceProvenance.ADMIN_DECLARED, Realisable.UNKNOWN_PLAN,
+                    com.licencereclaim.agent.ProposalText.addOnRelease("DORMANT", "97", "AppSheet Enterprise Standard", 1000, currency),
+                ),
+            ),
+            now, now.plusSeconds(86_400),
+        ).single()
+
+        val home = getJson(tenantId, "$base/home")
+        assertThat(before["addOnReleaseCount"].asInt()).isZero()
+        assertThat(before["addOnReleaseMonthlyMinor"].isNull).isTrue()
+        assertThat(home["releaseCount"]).describedAs("Workspace releases only").isEqualTo(before["releaseCount"])
+        assertThat(home["releaseMonthlyMinor"]).isEqualTo(before["releaseMonthlyMinor"])
+        assertThat(home["releaseEstimated"]).isEqualTo(before["releaseEstimated"])
+        assertThat(home["addOnReleaseCount"].asInt()).isEqualTo(1)
+        assertThat(home["addOnReleaseMonthlyMinor"].asLong()).isEqualTo(1000)
+        assertThat(home["addOnReleaseEstimated"].asBoolean()).isFalse()
+        assertThat(home["openReleaseCount"].asInt()).describedAs("approve-all still lists it").isEqualTo(before["openReleaseCount"].asInt() + 1)
+
+        val all = allProposals(tenantId)
+        assertThat(all.single { it["id"].asText() == id.toString() }["addOn"].asBoolean()).isTrue()
+        assertThat(all.filter { it["id"].asText() != id.toString() }).isNotEmpty.allSatisfy { assertThat(it["addOn"].asBoolean()).isFalse() }
+        assertThat(getJson(tenantId, "$base/proposals/$id")["addOn"].asBoolean()).isTrue()
+    }
+
     // ---- proposals ----
 
     @Test

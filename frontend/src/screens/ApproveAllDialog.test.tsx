@@ -51,6 +51,39 @@ describe("ApproveAllDialog", () => {
     expect(screen.getByText("Together: 10.00 EUR a month, if you're on the Flexible plan, for the 1 release priced in EUR.")).toBeVisible();
   });
 
+  // Ruling 197: add-on releases are summed apart, with their own conditional; the plan's total covers Workspace releases only.
+  describe("with add-on releases", () => {
+    const addOn = (id: string, monthlyMinor: number) =>
+      proposalDto({ id, addOn: true, skuId: "1010380002", skuName: "AppSheet Enterprise Standard", monthlyMinor, realisable: "UNKNOWN_PLAN" });
+    const mixed = [proposalDto({ id: "a", monthlyMinor: 1000, realisable: "AT_RENEWAL" }), proposalDto({ id: "b", monthlyMinor: 500 }), addOn("c", 1000)];
+
+    it("on an annual plan the add-on line and its sum keep the add-on's conditional", () => {
+      renderDialog({ planType: "ANNUAL_COMMITMENT", releases: mixed });
+      const items = screen.getAllByRole("listitem");
+      expect(items[0]).toHaveTextContent("10.00 EUR a month at renewal if you renew for fewer licences");
+      expect(items[2]).toHaveTextContent("AppSheet Enterprise Standard — 10.00 EUR a month, if the add-on is billed flexibly");
+      expect(items[2]).not.toHaveTextContent("at renewal");
+      expect(
+        screen.getByText(
+          "Together: 15.00 EUR a month at renewal if you renew for fewer licences, for the 2 releases priced in EUR; plus 10.00 EUR a month, if the add-on is billed flexibly, for the 1 add-on release priced in EUR.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("on the Flexible plan the add-on is not counted as stopping next cycle", () => {
+      renderDialog({ planType: "FLEXIBLE", releases: mixed });
+      expect(screen.getAllByRole("listitem")[2]).toHaveTextContent("10.00 EUR a month, if the add-on is billed flexibly");
+      expect(
+        screen.getByText("Together: 15.00 EUR a month, for the 2 releases priced in EUR; plus 10.00 EUR a month, if the add-on is billed flexibly, for the 1 add-on release priced in EUR."),
+      ).toBeVisible();
+    });
+
+    it("add-ons alone are summed under their own conditional", () => {
+      renderDialog({ planType: "ANNUAL_COMMITMENT", releases: [addOn("c", 1000), addOn("d", 500)] });
+      expect(screen.getByText("Together: 15.00 EUR a month, if the add-ons are billed flexibly, for the 2 add-on releases priced in EUR.")).toBeVisible();
+    });
+  });
+
   it("leaves out of the total what is priced in another currency", () => {
     renderDialog({ releases: [proposalDto({ id: "a", monthlyMinor: 1000 }), proposalDto({ id: "b", monthlyMinor: 900, currency: "USD" })] });
     expect(screen.getByText("Together: 10.00 EUR a month, for the 1 release priced in EUR.")).toBeVisible();

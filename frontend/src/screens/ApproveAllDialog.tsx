@@ -26,6 +26,7 @@ const FRESH_CHECK =
   "Each one is released only after a fresh check that the licence is still assigned. Anything that changed since the scan is skipped, not released.";
 
 const releasesOf = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;
+const addOnReleasesOf = (n: number) => `${n} add-on ${n === 1 ? "release" : "releases"}`;
 
 export default function ApproveAllDialog({ releases, more = false, currency, planType, busy, onConfirm, onCancel }: ApproveAllDialogProps) {
   const titleId = useId();
@@ -33,12 +34,24 @@ export default function ApproveAllDialog({ releases, more = false, currency, pla
   const n = releases.length;
   const figureOf = (p: ProposalDto) => figureText({ ...p, realisable: realisableOn(p, planType) });
   const priced = releases.filter((p) => figureOf(p) !== null && p.currency === currency);
-  const total = figureText({
-    monthlyMinor: priced.reduce((sum, p) => sum + (p.monthlyMinor ?? 0), 0),
-    currency,
-    realisable: realisableOn({ realisable: "NOW" }, planType),
-    provenance: priced.some((p) => p.provenance === "LIST_PRICE_ESTIMATE") ? "LIST_PRICE_ESTIMATE" : "ADMIN_DECLARED",
-  });
+  // Ruling 197: the plan's total adds up Workspace releases; add-on releases, on plans of their own, are summed apart.
+  const sumOf = (lines: ProposalDto[], addOn: boolean) =>
+    figureText({
+      monthlyMinor: lines.reduce((sum, p) => sum + (p.monthlyMinor ?? 0), 0),
+      currency,
+      realisable: realisableOn({ realisable: "NOW", addOn }, planType),
+      provenance: lines.some((p) => p.provenance === "LIST_PRICE_ESTIMATE") ? "LIST_PRICE_ESTIMATE" : "ADMIN_DECLARED",
+      addOn,
+      addOnCount: lines.length,
+    });
+  const workspace = priced.filter((p) => !p.addOn);
+  const addOns = priced.filter((p) => p.addOn);
+  const together = [
+    workspace.length > 0 ? `${sumOf(workspace, false)}, for the ${releasesOf(workspace.length)} priced in ${currency}` : null,
+    addOns.length > 0 ? `${sumOf(addOns, true)}, for the ${addOnReleasesOf(addOns.length)} priced in ${currency}` : null,
+  ]
+    .filter(Boolean)
+    .join("; plus ");
 
   return (
     <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} aria-describedby={contentId} fullWidth maxWidth="sm">
@@ -64,7 +77,7 @@ export default function ApproveAllDialog({ releases, more = false, currency, pla
         )}
         {priced.length > 0 && (
           <Typography component="p" sx={{ mt: 2, fontWeight: 500 }}>
-            Together: {total}, for the {releasesOf(priced.length)} priced in {currency}.
+            Together: {together}.
           </Typography>
         )}
         <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 2 }}>

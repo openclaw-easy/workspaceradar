@@ -136,10 +136,16 @@ export function planRealisable(planType: PlanType): Realisable {
 /**
  * When a proposal's figure can be had, on the plan declared now. The row stored this when it was
  * made, and the plan may have changed since; only "nothing to release" (`NONE`) is the row's own.
+ * An add-on release is never on the declared plan: its own is unknown (rulings 194, 197).
  */
-export function realisableOn(p: Pick<ProposalDto, "realisable">, planType: PlanType): Realisable {
-  return p.realisable === "NONE" ? "NONE" : planRealisable(planType);
+export function realisableOn(p: Pick<ProposalDto, "realisable" | "addOn">, planType: PlanType): Realisable {
+  if (p.realisable === "NONE") return "NONE";
+  return p.addOn ? "UNKNOWN_PLAN" : planRealisable(planType);
 }
+
+/** Ruling 197: what an add-on release's figure depends on, alone or summed; never the Workspace plan's words. */
+export const ADDON_WHEN_ONE = ", if the add-on is billed flexibly";
+export const ADDON_WHEN_MANY = ", if the add-ons are billed flexibly";
 
 /** One "What changed" line, in the briefing template's words. */
 export function changeLabel(kind: ChangeLineKind, count: number): string {
@@ -294,21 +300,35 @@ export function decisionErrorText(reason: string | null | undefined): string {
  * §6 risk 1) and whether it rests on a list price (Rule 3). Null when there is no figure: a null
  * is never shown as zero, and `NONE` means nothing to release.
  */
-export function figureText(p: Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable" | "provenance">): string | null {
+export function figureText(p: FigureInput): string | null {
   const parts = figureParts(p);
   return parts === null ? null : `${parts.amount} ${parts.qualifier}`;
 }
+
+/**
+ * What a figure is read from. `addOn`: an add-on release, whose unknown plan reads in the add-on's terms; `addOnCount`: how many
+ * add-on releases a sum adds up (1 when absent).
+ */
+export type FigureInput = Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable" | "provenance"> &
+  Partial<Pick<ProposalDto, "addOn">> & { addOnCount?: number };
 
 /**
  * The same figure in two parts, for a card that sets the amount large ("14.40 EUR") and what it
  * depends on small beneath it ("a month, if you're on the Flexible plan (estimate)"). Joined with
  * one space they are exactly `figureText`.
  */
-export function figureParts(
-  p: Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable" | "provenance">,
-): { amount: string; qualifier: string } | null {
+export function figureParts(p: FigureInput): { amount: string; qualifier: string } | null {
   if (p.monthlyMinor === null || p.currency === null || p.realisable === "NONE") return null;
-  const when = p.realisable === "AT_RENEWAL" ? " at renewal if you renew for fewer licences" : p.realisable === "UNKNOWN_PLAN" ? ", if you're on the Flexible plan" : "";
+  // An add-on's figure is conditional whatever `realisable` a caller passes: no plan's timing is its own (ruling 197).
+  const when = p.addOn
+    ? (p.addOnCount ?? 1) > 1
+      ? ADDON_WHEN_MANY
+      : ADDON_WHEN_ONE
+    : p.realisable === "AT_RENEWAL"
+      ? " at renewal if you renew for fewer licences"
+      : p.realisable === "UNKNOWN_PLAN"
+        ? ", if you're on the Flexible plan"
+        : "";
   const estimate = p.provenance === "LIST_PRICE_ESTIMATE" ? " (estimate)" : "";
   return { amount: `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency}`, qualifier: `a month${when}${estimate}` };
 }

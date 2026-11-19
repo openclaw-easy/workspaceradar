@@ -51,10 +51,11 @@ data class HomeDto(
     val proposals: List<ProposalDto>,
     /** Every open proposal, not only the ones in [proposals]. */
     val proposalCount: Int,
+    /** The open Workspace releases in the tenant's currency, the ones [releaseMonthlyMinor] adds up; add-on releases are counted apart (ruling 197). */
     val releaseCount: Int,
-    /** Every open release, in any currency or unpriced: what "Approve all releases" would list, so the button shows for it. */
+    /** Every open release, add-ons included, in any currency or unpriced: what "Approve all releases" would list, so the button shows for it. */
     val openReleaseCount: Int,
-    /** The sum of the open release proposals' figures; null when none carries one. */
+    /** The sum of the open Workspace releases' figures; null when none carries one. */
     val releaseMonthlyMinor: Long?,
     /** True when any line in [releaseMonthlyMinor] is a list-price estimate rather than a price the admin declared. */
     val releaseEstimated: Boolean,
@@ -69,6 +70,13 @@ data class HomeDto(
     val recentActions: List<ActionDto>,
     /** The credential holds the Directory write scope: a suspension can run without sending the admin to Google. */
     val canSuspend: Boolean,
+    /**
+     * Ruling 197: the open add-on releases in the tenant's currency and their sum, apart from [releaseMonthlyMinor]: an add-on
+     * is billed on a plan of its own, so the Workspace plan's qualifier never covers it.
+     */
+    val addOnReleaseCount: Int = 0,
+    val addOnReleaseMonthlyMinor: Long? = null,
+    val addOnReleaseEstimated: Boolean = false,
 )
 
 data class LeadDto(val headline: String, val text: String, val writtenBy: WrittenBy)
@@ -122,6 +130,8 @@ data class ProposalDto(
     val undoOfActionId: UUID?,
     /** An APPROVED proposal that is only waiting (held, or queued and not yet claimed): DECLINE takes it back. No call is under way, and none may have left. */
     val withdrawable: Boolean = false,
+    /** A release of an add-on, billed on a plan the app does not know: its figure never takes the Workspace plan's timing (rulings 194, 197). */
+    val addOn: Boolean = false,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */

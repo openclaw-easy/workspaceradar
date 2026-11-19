@@ -5,7 +5,7 @@
  */
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HoldReason, HomeDto, ProposalDto, ScanStatus } from "../api/types";
+import type { HoldReason, HomeDto, PlanType, ProposalDto, ScanStatus } from "../api/types";
 import { actionDto, homeDto, proposalDto, routineDto } from "../test/agent";
 import { billingDto, jsonResponse, WithBilling } from "../test/billing";
 import { renderAt } from "../test/router";
@@ -174,6 +174,45 @@ describe("AgentPanel", () => {
     expect(screen.getByText("2 releases, worth 30.00 EUR a month (estimate)")).toBeVisible();
     expect(screen.getByText("Nothing changes in your domain until you approve it.")).toBeVisible();
     expect(screen.queryByRole("link", { name: /see all/i })).toBeNull();
+  });
+
+  // Ruling 197: the plan's total covers Workspace releases; add-on releases are counted and summed apart, conditionally.
+  describe("the release total with add-on releases", () => {
+    const withPlan = (planType: PlanType) => ({ ...homeDto().number!, planType });
+    const totals = { releaseCount: 2, releaseMonthlyMinor: 3000, releaseEstimated: false };
+
+    it.each<[PlanType, string]>([
+      ["FLEXIBLE", "2 releases, worth 30.00 EUR a month"],
+      ["ANNUAL_COMMITMENT", "2 releases, worth 30.00 EUR a month at renewal if you renew for fewer licences"],
+    ])("on %s, Workspace releases alone read as they always have", async (planType, text) => {
+      serve(homeDto({ ...totals, number: withPlan(planType) }));
+      renderPanel();
+      expect(await screen.findByText(text)).toBeVisible();
+    });
+
+    it.each<[PlanType, string]>([
+      ["FLEXIBLE", "2 releases, worth 30.00 EUR a month; 1 add-on release, worth 10.00 EUR a month, if the add-on is billed flexibly"],
+      [
+        "ANNUAL_COMMITMENT",
+        "2 releases, worth 30.00 EUR a month at renewal if you renew for fewer licences; 1 add-on release, worth 10.00 EUR a month, if the add-on is billed flexibly",
+      ],
+    ])("on %s, an add-on release is stated apart", async (planType, text) => {
+      serve(homeDto({ ...totals, addOnReleaseCount: 1, addOnReleaseMonthlyMinor: 1000, addOnReleaseEstimated: false, number: withPlan(planType) }));
+      renderPanel();
+      expect(await screen.findByText(text)).toBeVisible();
+    });
+
+    it("add-on releases alone get their own line", async () => {
+      serve(
+        homeDto({
+          proposals: [], releaseCount: 0, releaseMonthlyMinor: null, addOnReleaseCount: 2, addOnReleaseMonthlyMinor: 2000, addOnReleaseEstimated: false,
+          number: withPlan("ANNUAL_COMMITMENT"),
+        }),
+      );
+      renderPanel();
+      // The whole line: no Workspace release count, and no renewal timing beside the add-ons.
+      expect(await screen.findByText("2 add-on releases, worth 20.00 EUR a month, if the add-ons are billed flexibly")).toBeVisible();
+    });
   });
 
   it("links to the rest when there are more proposals than Home shows", async () => {

@@ -11,7 +11,7 @@
  * Every count and figure here is a DTO field (Rule 9). The lead's text is shown as written,
  * since the model may have written it, and nothing is read back out of it: the chip beside it
  * is `HomeDto.number`, the card figures are the proposals' own, and the release total is
- * `releaseMonthlyMinor`. A figure says when the plan lets the admin have it (CLAUDE.md §6 risk 1)
+ * `releaseMonthlyMinor` (Workspace releases; add-on releases are `addOnReleaseMonthlyMinor`, ruling 197). A figure says when the plan lets the admin have it (CLAUDE.md §6 risk 1)
  * and whether it rests on a list price (Rule 3).
  *
  * A 404 means the agent is off on the server (`AgentApiGuard`), so the panel renders nothing and
@@ -540,6 +540,25 @@ function Proposals({
           provenance: home.releaseEstimated ? "LIST_PRICE_ESTIMATE" : "ADMIN_DECLARED",
         })
       : null;
+  // Ruling 197: add-on releases are on plans of their own, so the plan's total leaves them out and they are stated apart.
+  const addOnCount = home.addOnReleaseCount ?? 0;
+  const addOnTotal =
+    addOnCount > 0 && home.addOnReleaseMonthlyMinor != null && home.number
+      ? figureText({
+          monthlyMinor: home.addOnReleaseMonthlyMinor,
+          currency: home.currency,
+          realisable: "UNKNOWN_PLAN",
+          provenance: home.addOnReleaseEstimated ? "LIST_PRICE_ESTIMATE" : "ADMIN_DECLARED",
+          addOn: true,
+          addOnCount,
+        })
+      : null;
+  const releaseLine = [
+    total && `${home.releaseCount} ${home.releaseCount === 1 ? "release" : "releases"}, worth ${total}`,
+    addOnTotal && `${addOnCount} add-on ${addOnCount === 1 ? "release" : "releases"}, worth ${addOnTotal}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
   const card = (p: ProposalDto, opened = false) => (
     <ProposalCard
       // Keyed on the hold for a pending card, since it opens on what it stands at: a new hold is a new reading.
@@ -576,9 +595,9 @@ function Proposals({
         </Stack>
       </Stack>
       {approveAll.notices}
-      {total && (
+      {releaseLine && (
         <Typography component="p" variant="body2" sx={{ mt: 0.5, fontWeight: 500 }}>
-          {home.releaseCount} {home.releaseCount === 1 ? "release" : "releases"}, worth {total}
+          {releaseLine}
         </Typography>
       )}
       {(shown.length > 0 || extra) && (

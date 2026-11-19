@@ -18,6 +18,7 @@ import {
   proposalCreateErrorText,
   proposalStateText,
   proposalTitle,
+  realisableOn,
   unpricedAddOnNote,
   isOfferedRoutine,
   ROUTINE_ORDER,
@@ -132,6 +133,17 @@ describe("agent labels", () => {
     expect(planRealisable("FLEXIBLE")).toBe("NOW");
     expect(planRealisable("ANNUAL_COMMITMENT")).toBe("AT_RENEWAL");
     expect(planRealisable("UNKNOWN")).toBe("UNKNOWN_PLAN");
+  });
+
+  it("never reads an add-on release on the declared plan (ruling 197)", () => {
+    expect(realisableOn({ realisable: "UNKNOWN_PLAN", addOn: true }, "FLEXIBLE")).toBe("UNKNOWN_PLAN");
+    expect(realisableOn({ realisable: "UNKNOWN_PLAN", addOn: true }, "ANNUAL_COMMITMENT")).toBe("UNKNOWN_PLAN");
+    expect(realisableOn({ realisable: "NONE", addOn: true }, "FLEXIBLE")).toBe("NONE");
+    expect(realisableOn({ realisable: "UNKNOWN_PLAN" }, "FLEXIBLE")).toBe("NOW");
+    const fig = { monthlyMinor: 1000, currency: "EUR" as const, provenance: "ADMIN_DECLARED" as const };
+    // Whatever a caller passes, an add-on's figure takes no plan's timing.
+    expect(figureText({ ...fig, realisable: "AT_RENEWAL", addOn: true })).toBe("10.00 EUR a month, if the add-on is billed flexibly");
+    expect(figureText({ ...fig, realisable: "NOW", addOn: true, addOnCount: 2 })).toBe("10.00 EUR a month, if the add-ons are billed flexibly");
   });
 
   it("names the licence a release is for", () => {

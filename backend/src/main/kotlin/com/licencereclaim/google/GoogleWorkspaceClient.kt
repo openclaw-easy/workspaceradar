@@ -47,6 +47,12 @@ interface GoogleWorkspaceClient {
      */
     fun listAddOnAssignments(): AddOnListing = AddOnListing.unavailable("NOT_SUPPORTED")
 
+    /**
+     * Spec 2026-11-19 (admin log) §1: the 42 event names of [AdminLogEvents], each read on its own from [since] for its group
+     * up to now. Optional like the add-on listing: never throws, and a client that cannot read it says every name is unread.
+     */
+    fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>): AdminLogListing = AdminLogListing.unavailable("NOT_SUPPORTED")
+
     /** Gemini-in-Workspace-apps activity over `[start, end)` for [userEmails] only -- the add-on
      *  holders being judged, never the whole domain (audit B9). Same contract as
      *  [listAiAddOnAssignments]: unavailability is reported, not thrown. */

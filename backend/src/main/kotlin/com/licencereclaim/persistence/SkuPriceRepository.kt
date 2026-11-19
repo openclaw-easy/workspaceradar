@@ -1,5 +1,6 @@
 package com.licencereclaim.persistence
 
+import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.pricing.ListPricePlan
@@ -162,6 +163,21 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
         }.list()
 
     /**
+     * Ruling 228 (and the T12 pre-flight ruling): the one rule for which Archived User SKUs Settings offers. The Archived
+     * User SKU of each Workspace edition held in the latest scan that recorded licences (the scan [domainSkus] lists).
+     * Priceable, never a seat count; read by Settings' list, the add-on-only check and [isKnownSku] alike.
+     */
+    fun archivedUserOptions(tenantId: UUID): Set<String> =
+        jdbc.sql(
+            """select distinct sl.sku_id from seat_licence sl
+               where sl.tenant_id = ? and sl.scan_job_id = (
+                 select j.id from scan_job j
+                 where j.tenant_id = ? and exists (select 1 from seat_licence x where x.scan_job_id = j.id)
+                 order by j.started_at desc limit 1)""",
+        ).params(tenantId, tenantId).query(String::class.java).list()
+            .mapNotNull { AddOnProducts.ARCHIVED_USER_SKU_FOR[it] }.toSet()
+
+    /**
      * SKUs this tenant's seats hold only as an add-on (`addon_licence`): not on the list-price table, not a Workspace
      * licence, not an AI add-on. The add-on read is optional and per product, so its seat counts are not a measured
      * "assigned" an unassigned-seat figure may rest on (ruling 184, as amended by final review I2): no seat count is
@@ -174,7 +190,7 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                  and not exists (select 1 from sku_price p where p.sku_id = o.sku_id)
                  and not exists (select 1 from seat_licence l where l.tenant_id = o.tenant_id and l.sku_id = o.sku_id)
                  and not exists (select 1 from ai_seat a where a.tenant_id = o.tenant_id and a.sku_id = o.sku_id)""",
-        ).params(tenantId).query(String::class.java).set()
+        ).params(tenantId).query(String::class.java).set() + archivedUserOptions(tenantId)
 
     /**
      * Whether [skuId] is one an override may name (audit B19): on our list-price table, or held
@@ -187,7 +203,8 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                    or exists (select 1 from seat_licence where tenant_id = ? and sku_id = ?)
                    or exists (select 1 from ai_seat where tenant_id = ? and sku_id = ?)
                    or exists (select 1 from addon_licence where tenant_id = ? and sku_id = ?)""",
-        ).params(skuId, tenantId, skuId, tenantId, skuId, tenantId, skuId).query(Boolean::class.java).single()
+        ).params(skuId, tenantId, skuId, tenantId, skuId, tenantId, skuId).query(Boolean::class.java).single() ||
+            skuId in archivedUserOptions(tenantId)
 }
 
 /**

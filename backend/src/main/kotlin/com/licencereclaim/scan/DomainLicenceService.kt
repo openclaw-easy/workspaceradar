@@ -1,6 +1,7 @@
 package com.licencereclaim.scan
 
 import com.licencereclaim.config.BusinessCalendar
+import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.Tenant
@@ -22,6 +23,8 @@ data class DomainLicence(
     val committedSeats: Int?,
     /** Held only as an add-on: priceable, but no seat count is taken and no unassigned figure made (ruling 184, amended). */
     val addOn: Boolean = false,
+    /** Ruling 228: an Archived User SKU offered for the admin's own price only, listed under its own heading. */
+    val archivedUserOption: Boolean = false,
 )
 
 /**
@@ -48,8 +51,12 @@ class DomainLicenceService(
         val notHeld = committed.keys - held.map { it.skuId }.toSet()
         val names = prices.skuNamesSeen(tenant.id)
         val addOns = prices.addOnOnlySkus(tenant.id)
+        val listed = held.map { it.skuId }.toSet() + notHeld
+        // Ruling 228: the one rule in SkuPriceRepository. Price only and only the admin's (Rule 3): never a list price.
+        val options = prices.archivedUserOptions(tenant.id).filter { it !in listed }.sorted()
         return held.map { DomainLicence(it.skuId, it.skuName, it.seatCount, list[it.skuId], declared[it.skuId], committed[it.skuId], it.skuId in addOns) } +
-            notHeld.sorted().map { DomainLicence(it, names[it] ?: it, 0, list[it], declared[it], committed[it], it in addOns) }
+            notHeld.sorted().map { DomainLicence(it, names[it] ?: it, 0, list[it], declared[it], committed[it], it in addOns) } +
+            options.map { DomainLicence(it, AddOnProducts.ARCHIVED_USER_SKU_NAMES[it] ?: it, 0, null, declared[it], null, addOn = true, archivedUserOption = true) }
     }
 
     /** Every SKU's price for this tenant: the declared rate, else the list price, else unpriced. */

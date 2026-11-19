@@ -393,6 +393,8 @@ export interface TenantSkuPriceDto {
   committedSeats: number | null;
   /** False for an add-on: the server takes no seat count for it (ruling 184, amended). Absent means true. */
   seatsDeclarable?: boolean;
+  /** Ruling 228: an Archived User SKU offered for pricing only. Absent means false. */
+  archivedUserOption?: boolean;
 }
 
 /** Whether an unassigned licence costs money: until renewal (annual), never (Flexible), unknown. */

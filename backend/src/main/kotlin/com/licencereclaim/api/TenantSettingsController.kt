@@ -105,6 +105,7 @@ class TenantSettingsController(
                         declaredPrice = l.declaredPrice?.toDto(),
                         committedSeats = l.committedSeats,
                         seatsDeclarable = !l.addOn,
+                        archivedUserOption = l.archivedUserOption,
                     )
                 },
             ),

@@ -43,6 +43,8 @@ data class TenantSkuPriceDto(
     val committedSeats: Int? = null,
     /** False for an add-on SKU: the commitments PUT refuses it, so Settings offers no seat count (ruling 184, amended). */
     val seatsDeclarable: Boolean = true,
+    /** Ruling 228: an Archived User SKU offered for pricing only, listed under its own heading. */
+    val archivedUserOption: Boolean = false,
 )
 
 /** `PUT /api/v1/tenant/commitments/{skuId}`: how many seats of a SKU the invoice says are paid for. */

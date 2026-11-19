@@ -308,10 +308,13 @@ object BriefingFactsBuilder {
 
     /** "1 Business Standard seat, no activity for 94 days": never an address. */
     fun describe(kind: ProposalKind, skuName: String?, days: Int?): String = when (kind) {
-        ProposalKind.RELEASE_LICENCE -> "Release a ${skuName?.let { "$it licence" } ?: "licence"}" + (days?.let { " on a seat with no activity for $it days" } ?: "")
+        ProposalKind.RELEASE_LICENCE -> "Release ${aLicence(skuName)}" + (days?.let { " on a seat with no activity for $it days" } ?: "")
         ProposalKind.SUSPEND_USER -> "Suspend an account" + (days?.let { " with no activity for $it days" } ?: "")
         ProposalKind.UNSUSPEND_USER -> "Unsuspend an account"
-        ProposalKind.REASSIGN_LICENCE -> "Re-assign a ${skuName?.let { "$it licence" } ?: "licence"}"
+        ProposalKind.REASSIGN_LICENCE -> "Re-assign ${aLicence(skuName)}"
         ProposalKind.REVIEW -> "Review in the Admin console"
     }
+
+    /** "a Business Standard licence", "an AppSheet Enterprise Standard licence", "a licence" (E2E D2). */
+    private fun aLicence(skuName: String?) = skuName?.let { "${ProposalText.article(it)} $it licence" } ?: "a licence"
 }

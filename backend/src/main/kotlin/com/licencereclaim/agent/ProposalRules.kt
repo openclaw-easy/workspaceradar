@@ -251,9 +251,9 @@ object ProposalText {
         tight: StorageCheck.Tight? = null, heldMb: Long? = null, signIn: String? = null,
     ): String {
         val why = when {
-            suspended -> "This account is suspended and still holds a $skuName licence."
-            days != null -> "No activity for ${plural(days)}. This seat holds a $skuName licence."
-            else -> "No recorded activity. This seat holds a $skuName licence."
+            suspended -> "This account is suspended and still holds ${article(skuName)} $skuName licence."
+            days != null -> "No activity for ${plural(days)}. This seat holds ${article(skuName)} $skuName licence."
+            else -> "No recorded activity. This seat holds ${article(skuName)} $skuName licence."
         }
         val effect = effect(minor, currency, planType, renewalDate)
         return listOfNotNull(why, signIn, effect, heldMb?.let(::held), tight?.let(StorageCheck::sentence)).joinToString(" ")
@@ -285,9 +285,9 @@ object ProposalText {
      */
     fun addOnRelease(holder: String?, days: String?, skuName: String, minor: Long?, currency: Currency): String {
         val why = when (holder) {
-            "SUSPENDED" -> "This account is suspended and still holds a $skuName licence."
-            "ARCHIVED" -> "This account is archived and still holds a $skuName licence."
-            else -> (days?.let { "No activity for ${plural(it)}. " } ?: "No recorded activity. ") + "This seat holds a $skuName licence."
+            "SUSPENDED" -> "This account is suspended and still holds ${article(skuName)} $skuName licence."
+            "ARCHIVED" -> "This account is archived and still holds ${article(skuName)} $skuName licence."
+            else -> (days?.let { "No activity for ${plural(it)}. " } ?: "No recorded activity. ") + "This seat holds ${article(skuName)} $skuName licence."
         }
         val effect = if (minor == null) effect(null, currency, PlanType.UNKNOWN, null)
         else "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if this add-on is billed flexibly, " +
@@ -303,7 +303,7 @@ object ProposalText {
             AddOnProducts.ASSURED_CONTROLS -> ASSURED_CONTROLS_REASON
             else -> "Check whether it is still needed."
         }
-        return "This account is not in use and still holds a $skuName licence. $reason"
+        return "This account is not in use and still holds ${article(skuName)} $skuName licence. $reason"
     }
 
     /** What the suspended account behind a release holds: a known figure from its own finding, else null. A figure that cannot be one is unknown. */
@@ -317,6 +317,15 @@ object ProposalText {
     }
 
     private fun plural(days: String) = if (days == "1") "1 day" else "$days days"
+
+    /**
+     * The indefinite article before a licence name (E2E D2): "an" before a name that starts with a vowel letter, so "an AppSheet
+     * Enterprise Standard licence" and "a Business Standard licence". By the letter, not the sound: every SKU name Google
+     * publishes today reads right by it (none starts with a "u" or "o" sounded otherwise).
+     */
+    fun article(name: String): String = if (name.trimStart().firstOrNull()?.lowercaseChar() in VOWELS) "an" else "a"
+
+    private val VOWELS = setOf('a', 'e', 'i', 'o', 'u')
 
     fun suspend(f: Finding): String = suspend(f.details["daysInactive"]?.toString())
 

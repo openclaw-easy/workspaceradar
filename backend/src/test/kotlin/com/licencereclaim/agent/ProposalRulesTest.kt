@@ -452,7 +452,7 @@ class ProposalRulesTest {
         assertThat(release.kind).isEqualTo(ProposalKind.RELEASE_LICENCE)
         assertThat(release.key).isEqualTo("RELEASE_LICENCE|$seat|1010380002|")
         assertThat(release.monthlyMinor).isEqualTo(900L)
-        assertThat(release.explanation).startsWith("No activity for 140 days. This seat holds a AppSheet Enterprise Standard licence. Releasing it saves 9.00 EUR a month")
+        assertThat(release.explanation).startsWith("No activity for 140 days. This seat holds an AppSheet Enterprise Standard licence. Releasing it saves 9.00 EUR a month")
         assertThat(ProposalRules.propose(ctx(listOf(addOnFinding("101038", "1010380002", null))))).isEmpty()
     }
 
@@ -535,5 +535,30 @@ class ProposalRulesTest {
             .isEqualTo("No recorded activity. This seat holds a Colab licence. No price is known for this licence, so no saving is shown. Enter what you pay in Settings to see one.")
         assertThat(ProposalText.addOnReview(com.licencereclaim.google.AddOnProducts.VOICE, "Google Voice Standard"))
             .isEqualTo("This account is not in use and still holds a Google Voice Standard licence. " + ProposalText.VOICE_REASON)
+    }
+
+    /** E2E D2: the article follows the name, so "an AppSheet …" and "an Assured Controls …", and a Workspace licence reads as it always has. */
+    @Test
+    fun `a licence name that starts with a vowel takes an`() {
+        assertThat(ProposalText.addOnRelease("DORMANT", "97", "AppSheet Enterprise Standard", 900, Currency.EUR))
+            .startsWith("No activity for 97 days. This seat holds an AppSheet Enterprise Standard licence. ")
+        assertThat(ProposalText.addOnRelease("SUSPENDED", null, "AppSheet Enterprise Standard", 900, Currency.EUR))
+            .startsWith("This account is suspended and still holds an AppSheet Enterprise Standard licence. ")
+        assertThat(ProposalText.addOnRelease("ARCHIVED", null, "Enterprise Plus", 900, Currency.EUR))
+            .startsWith("This account is archived and still holds an Enterprise Plus licence. ")
+        assertThat(ProposalText.addOnReview(com.licencereclaim.google.AddOnProducts.ASSURED_CONTROLS, "Assured Controls"))
+            .startsWith("This account is not in use and still holds an Assured Controls licence. ")
+        assertThat(ProposalText.release(true, null, "AppSheet Enterprise Standard", 900, Currency.EUR, PlanType.FLEXIBLE, null))
+            .startsWith("This account is suspended and still holds an AppSheet Enterprise Standard licence. ")
+        assertThat(ProposalText.release(false, "120", "Business Standard", 1380, Currency.EUR, PlanType.FLEXIBLE, null))
+            .isEqualTo("No activity for 120 days. This seat holds a Business Standard licence. Releasing it saves 13.80 EUR a month from the next billing cycle.")
+        assertThat(ProposalText.release(false, null, "Google Workspace Business Plus", 1380, Currency.EUR, PlanType.FLEXIBLE, null))
+            .startsWith("No recorded activity. This seat holds a Google Workspace Business Plus licence. ")
+        assertThat(BriefingFactsBuilder.describe(ProposalKind.RELEASE_LICENCE, "AppSheet Enterprise Standard", 97))
+            .isEqualTo("Release an AppSheet Enterprise Standard licence on a seat with no activity for 97 days")
+        assertThat(BriefingFactsBuilder.describe(ProposalKind.REASSIGN_LICENCE, "AppSheet Enterprise Standard", null)).isEqualTo("Re-assign an AppSheet Enterprise Standard licence")
+        assertThat(BriefingFactsBuilder.describe(ProposalKind.RELEASE_LICENCE, "Business Standard", 94))
+            .isEqualTo("Release a Business Standard licence on a seat with no activity for 94 days")
+        assertThat(BriefingFactsBuilder.describe(ProposalKind.RELEASE_LICENCE, null, null)).isEqualTo("Release a licence")
     }
 }

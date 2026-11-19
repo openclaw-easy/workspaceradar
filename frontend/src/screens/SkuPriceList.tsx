@@ -140,7 +140,9 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
               </TableCell>
               {showSeats && (
                 <TableCell align="right" data-cell="committed">
-                  {sku.committedSeats === null ? (
+                  {sku.seatsDeclarable === false ? (
+                    <Box component="span" sx={{ color: "text.secondary" }}>—</Box>
+                  ) : sku.committedSeats === null ? (
                     <Button size="small" onClick={() => setEditing(sku)} aria-label={`Enter the seats you pay for: ${shortLicenceName(sku.skuName) ?? sku.skuId}`}>
                       Add
                     </Button>

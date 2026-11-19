@@ -58,6 +58,25 @@ describe("SkuPriceList", () => {
     expect(row("1010020028").getByRole("button", { name: /enter the seats you pay for: business standard/i })).toBeVisible();
   });
 
+  it("offers no seat count for an add-on, whose seats the server will not take (ruling 184, amended)", async () => {
+    mockPrices(200, {
+      ...prices,
+      skus: [
+        ...prices.skus,
+        { skuId: "1010380002", skuName: "AppSheet Enterprise Standard", seatCount: 2, listPrice: null, declaredPrice: null, committedSeats: null, seatsDeclarable: false },
+      ],
+    });
+    render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);
+
+    const row = (id: string) => within(document.querySelector(`[data-sku-id="${id}"]`) as HTMLElement);
+    await screen.findByText("Business Standard");
+    const cell = within(document.querySelector(`[data-sku-id="1010380002"] [data-cell="committed"]`) as HTMLElement);
+    expect(cell.queryByRole("button")).toBeNull();
+    expect(cell.getByText("—")).toBeVisible();
+    // It can still be priced.
+    expect(row("1010380002").getByRole("button", { name: /set your rate/i })).toBeVisible();
+  });
+
   it("on the Flexible plan drops the column and says why", async () => {
     mockPrices(200, prices);
     render(<SkuPriceList onPick={vi.fn()} planType="FLEXIBLE" />);

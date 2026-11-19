@@ -104,6 +104,7 @@ class TenantSettingsController(
                         listPrice = l.listPrice?.toDto(),
                         declaredPrice = l.declaredPrice?.toDto(),
                         committedSeats = l.committedSeats,
+                        seatsDeclarable = !l.addOn,
                     )
                 },
             ),
@@ -150,6 +151,10 @@ class TenantSettingsController(
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         if (!prices.isKnownSku(tenantId, skuId)) {
             throw BadRequestException("SKU $skuId is not on the price list and no seat in this domain holds it")
+        }
+        // Ruling 184, amended (final review I2): an add-on's seat count is read per product and may be unread.
+        if (skuId in prices.addOnOnlySkus(tenantId)) {
+            throw BadRequestException("SKU $skuId is an add-on: its seats are read per product and may not be read on a scan, so no seat count is taken for it")
         }
         if (body.seats < 0 || body.seats > MAX_COMMITTED_SEATS) {
             throw BadRequestException("seats must be between 0 and $MAX_COMMITTED_SEATS, not ${body.seats}")

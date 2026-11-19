@@ -162,6 +162,21 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
         }.list()
 
     /**
+     * SKUs this tenant's seats hold only as an add-on (`addon_licence`): not on the list-price table, not a Workspace
+     * licence, not an AI add-on. The add-on read is optional and per product, so its seat counts are not a measured
+     * "assigned" an unassigned-seat figure may rest on (ruling 184, as amended by final review I2): no seat count is
+     * accepted for them and none is used.
+     */
+    fun addOnOnlySkus(tenantId: UUID): Set<String> =
+        jdbc.sql(
+            """select distinct o.sku_id from addon_licence o
+               where o.tenant_id = ?
+                 and not exists (select 1 from sku_price p where p.sku_id = o.sku_id)
+                 and not exists (select 1 from seat_licence l where l.tenant_id = o.tenant_id and l.sku_id = o.sku_id)
+                 and not exists (select 1 from ai_seat a where a.tenant_id = o.tenant_id and a.sku_id = o.sku_id)""",
+        ).params(tenantId).query(String::class.java).set()
+
+    /**
      * Whether [skuId] is one an override may name (audit B19): on our list-price table, or held
      * by one of this tenant's seats as a licence or an AI add-on in any scan we kept. Anything
      * else is not a SKU this product will ever price, and an unbounded row per tenant besides.

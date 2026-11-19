@@ -123,4 +123,41 @@ class AddOnStageTest : ApiTestBase() {
             content = """{"monthlyPriceMinor":700,"currency":"EUR"}"""
         }.andExpect { status { isNoContent() } }
     }
+
+    @Test
+    fun `a seat count for an add-on SKU is refused, and Settings does not offer one (final review I2)`() {
+        seedPrices()
+        val tenant = tenants.create("C-addon-commit", "addon-commit.test")
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, domain(listing()), FixtureDomain.TODAY)
+
+        val refused = mockMvc.put("/api/v1/tenant/commitments/$appSheetSku") {
+            signedIn(tenant.id); contentType = org.springframework.http.MediaType.APPLICATION_JSON
+            content = """{"seats":5}"""
+        }.andExpect { status { isBadRequest() } }.andReturn().response.contentAsString
+        assertThat(objectMapper.readTree(refused)["error"].asText()).contains("add-on").contains(appSheetSku)
+        assertThat(prices.commitments(tenant.id)).doesNotContainKey(appSheetSku)
+
+        val body = objectMapper.readTree(mockMvc.get("/api/v1/tenant/prices") { signedIn(tenant.id) }.andReturn().response.contentAsString)
+        val bySku = body["skus"].associateBy { it["skuId"].asText() }
+        assertThat(bySku.getValue(appSheetSku)["seatsDeclarable"].asBoolean()).isFalse()
+        assertThat(bySku.getValue(voiceSku)["seatsDeclarable"].asBoolean()).isFalse()
+        assertThat(bySku.getValue("1010020027")["seatsDeclarable"].asBoolean()).isTrue()
+    }
+
+    @Test
+    fun `a seat count already stored for an add-on SKU makes no unassigned claim, whatever a later scan read`() {
+        seedPrices()
+        val tenant = tenants.create("C-addon-unassigned", "addon-unassigned.test")
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, domain(listing()), FixtureDomain.TODAY)
+        prices.upsertOverride(tenant.id, appSheetSku, Money(900, Currency.EUR), "admin@addon-unassigned.test")
+        // Stored behind the endpoint's back: the guard in the computation must not depend on the PUT's.
+        prices.upsertCommitment(tenant.id, appSheetSku, 5)
+        // AppSheet unread on the next scan, Voice read: the newest add-on scan has no AppSheet row.
+        val partial = AddOnListing(listing().assignments.filter { it.productId != "101038" }, listing(unread = setOf("101038")).readByProduct)
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, domain(partial), FixtureDomain.TODAY)
+
+        val u = objectMapper.readTree(mockMvc.get("/api/v1/tenant/unassigned-seats") { signedIn(tenant.id) }.andReturn().response.contentAsString)
+        assertThat(u["lines"].map { it["skuId"].asText() }).doesNotContain(appSheetSku)
+        assertThat(u["unassignedSeats"].asInt()).isZero()
+    }
 }

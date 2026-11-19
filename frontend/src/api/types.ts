@@ -358,6 +358,8 @@ export interface TenantSkuPriceDto {
   declaredPrice: Money | null;
   /** Seats the admin says they pay for (from their invoice); null when not declared. */
   committedSeats: number | null;
+  /** False for an add-on: the server takes no seat count for it (ruling 184, amended). Absent means true. */
+  seatsDeclarable?: boolean;
 }
 
 /** Whether an unassigned licence costs money: until renewal (annual), never (Flexible), unknown. */

@@ -20,6 +20,8 @@ data class DomainLicence(
     val declaredPrice: Money?,
     /** Seats the admin says they pay for (ADMIN_DECLARED); null when not declared. */
     val committedSeats: Int?,
+    /** Held only as an add-on: priceable, but no seat count is taken and no unassigned figure made (ruling 184, amended). */
+    val addOn: Boolean = false,
 )
 
 /**
@@ -45,8 +47,9 @@ class DomainLicenceService(
         // A seat count declared for a SKU no seat holds any more still counts: every seat is unassigned.
         val notHeld = committed.keys - held.map { it.skuId }.toSet()
         val names = prices.skuNamesSeen(tenant.id)
-        return held.map { DomainLicence(it.skuId, it.skuName, it.seatCount, list[it.skuId], declared[it.skuId], committed[it.skuId]) } +
-            notHeld.sorted().map { DomainLicence(it, names[it] ?: it, 0, list[it], declared[it], committed[it]) }
+        val addOns = prices.addOnOnlySkus(tenant.id)
+        return held.map { DomainLicence(it.skuId, it.skuName, it.seatCount, list[it.skuId], declared[it.skuId], committed[it.skuId], it.skuId in addOns) } +
+            notHeld.sorted().map { DomainLicence(it, names[it] ?: it, 0, list[it], declared[it], committed[it], it in addOns) }
     }
 
     /** Every SKU's price for this tenant: the declared rate, else the list price, else unpriced. */
@@ -63,8 +66,12 @@ class DomainLicenceService(
         }
     }
 
+    /**
+     * Add-on SKUs are left out (final review I2): their "assigned" comes from an optional, per-product read, so a product
+     * unread on the newest add-on scan would read as every paid seat unassigned, a figure from a read that did not happen.
+     */
     fun unassigned(tenant: Tenant): UnassignedSeats = calculator.calculate(
-        licences(tenant).map { l ->
+        licences(tenant).filterNot { it.addOn }.map { l ->
             val price = l.declaredPrice ?: l.listPrice
             SkuSeats(
                 skuId = l.skuId,

@@ -460,4 +460,23 @@ class FindingProducersTest {
         assertThat(FindingKind.IDLE_KINDS).doesNotContain(FindingKind.ADDON_ON_IDLE_SEAT)
         assertThat(FindingKind.ADDON_ON_IDLE_SEAT.carriesFigure).isTrue()
     }
+
+    @Test
+    fun `a new admin role carries the date the log shows it was granted, and an old one does not`() {
+        val on = java.time.LocalDate.of(2026, 11, 14)
+        val base = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1), verdict(b, DormancyState.ACTIVE, days = 1))).copy(
+            hygiene = listOf(adminHygiene(a), adminHygiene(b)), hygieneFetched = true, previousAdminSeatIds = setOf(b),
+            adminGrantedOn = mapOf(a to on, b to on),
+        )
+        val roles = FindingProducers.produce(base).filter { it.kind == FindingKind.ADMIN_ROLE }.associateBy { it.subjectId }
+        assertThat(roles.getValue(a).details["grantedOn"]).isEqualTo("2026-11-14")
+        assertThat(roles.getValue(b).details).describedAs("not new since the last scan").doesNotContainKey("grantedOn")
+    }
+
+    @Test
+    fun `a departed account carries the date the log shows it was deleted`() {
+        val on = java.time.LocalDate.of(2026, 11, 18)
+        val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c)).copy(deletedOn = mapOf(c to on)))
+        assertThat(found.single { it.kind == FindingKind.USER_GONE }.details["deletedOn"]).isEqualTo("2026-11-18")
+    }
 }

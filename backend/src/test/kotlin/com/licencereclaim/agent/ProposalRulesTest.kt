@@ -561,4 +561,23 @@ class ProposalRulesTest {
             .isEqualTo("Release a Business Standard licence on a seat with no activity for 94 days")
         assertThat(BriefingFactsBuilder.describe(ProposalKind.RELEASE_LICENCE, null, null)).isEqualTo("Release a licence")
     }
+
+    @Test
+    fun `a dated admin role review says when, and an undated one says since the last scan`() {
+        val dated = finding(FindingKind.ADMIN_ROLE, minor = null, details = mapOf("newSinceLastScan" to true, "grantedOn" to "2026-11-14"))
+            .copy(firstScanJobId = thisScan)
+        assertThat(ProposalRules.propose(ctx(listOf(dated))).single().explanation)
+            .isEqualTo("This account was given an admin role on 14 November 2026 (Google's admin log). Check that it is intended.")
+        assertThat(ProposalText.newAdmin()).isEqualTo("This account was given an admin role since the last scan. Check that it is intended.")
+    }
+
+    @Test
+    fun `a departed account the log shows deleted names the date and the last day to restore, never days left`() {
+        val f = finding(FindingKind.USER_GONE, seatId = UUID.randomUUID(), minor = null, details = mapOf("goneAfter" to "2026-11-12", "deletedOn" to "2026-11-18"))
+        assertThat(ProposalRules.propose(ctx(listOf(f))).single().explanation).isEqualTo(
+            "This account was deleted on 18 November 2026 (Google's admin log). If its Drive files were not transferred, Google lets you restore it " +
+                "for 20 days, so act by 7 December 2026 at the latest; after that the window may have closed. Check its mail too.",
+        )
+        assertThat(ProposalRules.propose(ctx(listOf(f))).single().explanation).doesNotContain("days left")
+    }
 }

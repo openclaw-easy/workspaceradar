@@ -41,6 +41,7 @@ class FindingInputsLoader(
     private val calendar: BusinessCalendar,
     private val pricing: InsightPricing,
     private val addOns: com.licencereclaim.persistence.AddOnRepository,
+    private val adminLogs: com.licencereclaim.adminlog.AdminLogReader,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -110,8 +111,11 @@ class FindingInputsLoader(
         }
         val addOnScan = addOns.scan(tenant.id, job.id)
         val addOnLicences = if (addOnScan?.fetched == true) addOns.licences(tenant.id, job.id) else emptyList()
+        val logDates = adminLogs.findingDates(tenant.id, job.id, tenant.timeZone)
         return FindingInputs(
             currency = tenant.currency,
+            adminGrantedOn = logDates.grantedOn,
+            deletedOn = logDates.deletedOn,
             verdicts = verdicts,
             savingsLines = lines,
             activePricedLines = activePriced,

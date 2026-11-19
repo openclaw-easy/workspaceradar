@@ -105,4 +105,19 @@ class AdminLogReaderTest(
         repo.save(tenant, unavailable, AdminLogScanRecord(false, "FORBIDDEN", t0.plusSeconds(60), emptySet(), AdminLogEvents.NAMES.toSet(), emptySet(), 0), emptyList())
         assertThat(reader.newOn(tenant, unavailable)).describedAs("the whole log unknown is never new events").isEmpty()
     }
+
+    @Test
+    fun `finding dates never come from a log that was not read, and a seat-kind row without a seat is skipped`() {
+        val tenant = tenants.create("C-alr-fd", "alr-fd.test").id
+        val unread = jobs.create(tenant, 90).id
+        repo.save(tenant, unread, AdminLogScanRecord(false, "NO_ACCESS", t0, emptySet(), emptySet(), emptySet(), 0), emptyList())
+        jobs.markFinished(tenant, unread, ScanStatus.PARTIAL, null)
+        assertThat(reader.findingDates(tenant, unread, java.time.ZoneOffset.UTC)).isEqualTo(AdminLogFindingDates(emptyMap(), emptyMap()))
+
+        val read = jobs.create(tenant, 90).id
+        val seatKindWithoutSeat = row(read, "del", t0.minusSeconds(60), t0).copy(name = "DELETE_USER", targetKind = AdminLogTargetKind.SEAT)
+        repo.save(tenant, read, read(t0.plus(Duration.ofDays(1))), listOf(seatKindWithoutSeat))
+        jobs.markFinished(tenant, read, ScanStatus.COMPLETE, null)
+        assertThat(reader.findingDates(tenant, read, java.time.ZoneOffset.UTC)).isEqualTo(AdminLogFindingDates(emptyMap(), emptyMap()))
+    }
 }

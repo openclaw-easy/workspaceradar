@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.adminlog.LeaverChecklistService
 import com.licencereclaim.api.dto.AddOnChipDto
 import com.licencereclaim.api.dto.AtRiskDto
 import com.licencereclaim.api.dto.InventoryAccountDto
@@ -49,6 +50,7 @@ class SeatController(
     private val evidence: EvidenceRepository,
     private val calendar: BusinessCalendar,
     private val addOns: AddOnRepository,
+    private val leaverChecklists: LeaverChecklistService,
 ) {
 
     /**
@@ -149,6 +151,10 @@ class SeatController(
                 addOnsUnread = addOnScan?.unreadProducts.orEmpty().map(AddOnProducts::name).sorted(),
                 archivedAccounts = inventoryOf(archivedLines),
                 vaultFormerEmployees = inventoryOf(vaultLines),
+                // Ruling 219: the leavers ride on every page; only a scan that finished has the findings they come from.
+                leavers = if (job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL) {
+                    leaverChecklists.forScan(tenant, job).map { it.toDto() }
+                } else emptyList(),
             ),
         )
     }

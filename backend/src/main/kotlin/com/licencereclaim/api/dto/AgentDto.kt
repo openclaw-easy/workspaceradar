@@ -134,6 +134,8 @@ data class ProposalDto(
     val withdrawable: Boolean = false,
     /** A release of an add-on, billed on a plan the app does not know: its figure never takes the Workspace plan's timing (rulings 194, 197). */
     val addOn: Boolean = false,
+    /** Spec §3.1: for a release of a suspended seat or a departed-account review, how many offboarding steps the admin log shows. */
+    val leaver: LeaverSummaryDto? = null,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */

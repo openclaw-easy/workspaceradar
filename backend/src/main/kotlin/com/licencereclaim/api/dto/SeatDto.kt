@@ -1,5 +1,10 @@
 package com.licencereclaim.api.dto
 
+import com.licencereclaim.adminlog.LeaverKind
+import com.licencereclaim.adminlog.LeaverStep
+import com.licencereclaim.adminlog.LeaverSummary
+import com.licencereclaim.adminlog.LeaverView
+import com.licencereclaim.adminlog.StepStatus
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.insight.SeatExplainer
@@ -124,6 +129,20 @@ data class SeatPageDto(
     val addOnsUnread: List<String> = emptyList(),
     val archivedAccounts: List<InventoryAccountDto> = emptyList(),
     val vaultFormerEmployees: List<InventoryAccountDto> = emptyList(),
+    /** Spec 2026-11-19 (admin log) §3.1 as corrected by ruling 219: every leaver on this scan, with its checklist, on every page. */
+    val leavers: List<LeaverDto> = emptyList(),
+)
+
+/** Spec 2026-11-19 (admin log) §3, ruling 221: how many of the four log steps the admin log shows. */
+data class LeaverSummaryDto(val seen: Int, val total: Int, val unknown: Int, val logRead: Boolean)
+data class LeaverLinkDto(val label: String, val url: String)
+data class LeaverStepDto(val step: LeaverStep, val title: String, val status: StepStatus, val lines: List<String>, val links: List<LeaverLinkDto>)
+data class LeaverDto(val seatId: UUID, val email: String, val kind: LeaverKind, val summary: LeaverSummaryDto, val steps: List<LeaverStepDto>)
+
+fun LeaverSummary.toDto() = LeaverSummaryDto(seen, total, unknown, logRead)
+fun LeaverView.toDto() = LeaverDto(
+    entry.seatId, email, entry.kind, entry.summary.toDto(),
+    entry.steps.map { s -> LeaverStepDto(s.step, s.title, s.status, s.lines, s.links.map { LeaverLinkDto(it.label, it.url) }) },
 )
 
 /**

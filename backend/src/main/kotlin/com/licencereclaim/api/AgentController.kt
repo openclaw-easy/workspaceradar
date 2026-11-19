@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.adminlog.LeaverChecklistService
 import com.licencereclaim.agent.ActionExecutor
 import com.licencereclaim.agent.ActionOutcome
 import com.licencereclaim.agent.AddOnRelease
@@ -58,6 +59,7 @@ import com.licencereclaim.api.dto.RefusedDto
 import com.licencereclaim.api.dto.RoutineDto
 import com.licencereclaim.api.dto.RoutineUpdateRequestDto
 import com.licencereclaim.api.dto.WatchLineDto
+import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.billing.BillingReasons
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.insight.WrittenBy
@@ -135,6 +137,7 @@ class AgentController(
     private val profile: DomainProfile,
     private val contexts: com.licencereclaim.agent.ProposalContexts,
     private val licences: com.licencereclaim.scan.DomainLicenceService,
+    private val leaverChecklists: LeaverChecklistService,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
@@ -588,6 +591,10 @@ class AgentController(
             val skuNames = results.skuNamesForTenant(tenantId)
             val byFinding = findings.byIds(tenantId, rows.flatMap { it.findingIds }.toSet()).associateBy { it.id }
             val latest = if (props.actionsEnabled) actions.latestForProposals(tenantId, rows.map { it.id }) else emptyMap()
+            // Spec §3.1: the release of a suspended seat and the departed-account review carry the leaver's summary.
+            val onLeaver = rows.filter { p -> p.subjectId != null && leaverProposal(p, p.findingIds.mapNotNull(byFinding::get)) }.map { it.id }.toSet()
+            val leaverSummaries = if (onLeaver.isEmpty()) emptyMap()
+            else tenants.find(tenantId)?.let { t -> leaverChecklists.summaries(t, jobs.latestFinished(tenantId)) }.orEmpty()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
                 ProposalDto(
@@ -602,9 +609,16 @@ class AgentController(
                     withdrawable = p.state == ProposalState.APPROVED && p.holdReason != HoldReason.UNKNOWN_OUTCOME &&
                         latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
                     addOn = AddOnRelease.of(p, p.findingIds.mapNotNull(byFinding::get)),
+                    leaver = p.subjectId?.takeIf { p.id in onLeaver }?.let(leaverSummaries::get)?.toDto(),
                 )
             }
         }
+    }
+
+    /** A release resting on a suspended seat's finding, or the review of an account gone from the directory. */
+    private fun leaverProposal(p: Proposal, findings: List<Finding>): Boolean = findings.any {
+        (p.kind == ProposalKind.RELEASE_LICENCE && it.kind == FindingKind.SUSPENDED_STILL_LICENSED) ||
+            (p.kind == ProposalKind.REVIEW && it.kind == FindingKind.USER_GONE)
     }
 
     /** Turns actions into DTOs with one address map, one SKU-name map, one proposals read and one undone-by read per request. */

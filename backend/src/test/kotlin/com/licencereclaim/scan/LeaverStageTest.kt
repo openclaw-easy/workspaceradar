@@ -91,6 +91,7 @@ class LeaverStageTest : ApiTestBase() {
         assertThat(client.asked).isEmpty()
         assertThat(client.allUsersAskedForStorage).isEmpty()
         assertThat(storage.usedMbBySeat(tenantId, jobId)).isEmpty()
+        assertThat(storage.reportDate(tenantId, jobId)).describedAs("no figure stored, no report date").isNull()
     }
 
     @Test
@@ -182,6 +183,7 @@ class LeaverStageTest : ApiTestBase() {
         )
         assertThat(known(tenantId, jobId)).containsOnly(entry("s-a", 2048L), entry("s-b", 2048L), entry("s-c", 2048L))
         assertThat(jdbc.sql("select distinct report_date from seat_leaver_storage where scan_job_id = ?").param(jobId).query(LocalDate::class.java).single()).isEqualTo(complete)
+        assertThat(storage.reportDate(tenantId, jobId)).isEqualTo(complete)
     }
 
     @Test

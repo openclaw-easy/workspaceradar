@@ -29,4 +29,9 @@ class LeaverStorageRepository(private val jdbc: JdbcClient, private val jdbcTemp
             .params(tenantId, jobId)
             .query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getLong("used_mb") }
             .list().toMap()
+
+    /** The usage report date [jobId]'s leaver storage figures were read from; null when it stored none. */
+    fun reportDate(tenantId: UUID, jobId: UUID): LocalDate? =
+        jdbc.sql("select max(report_date) from seat_leaver_storage where tenant_id = ? and scan_job_id = ?")
+            .params(tenantId, jobId).query { rs, _ -> rs.getDate(1)?.toLocalDate() }.single()
 }

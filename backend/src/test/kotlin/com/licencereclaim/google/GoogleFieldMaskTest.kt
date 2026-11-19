@@ -71,7 +71,7 @@ class GoogleFieldMaskTest {
 
     private val fullUser = """{"kind":"admin#directory#user","id":"1001","etag":"\"e\"","primaryEmail":"alice@ex.test",
         "name":{"givenName":"Alice","familyName":"Example","fullName":"Alice Example"},
-        "isAdmin":false,"isDelegatedAdmin":false,"suspended":false,"archived":false,"orgUnitPath":"/Sales",
+        "isAdmin":false,"isDelegatedAdmin":false,"agreedToTerms":true,"changePasswordAtNextLogin":false,"suspended":false,"archived":false,"orgUnitPath":"/Sales",
         "creationTime":"2024-01-01T00:00:00.000Z","lastLoginTime":"2026-09-10T09:00:00.000Z",
         "phones":[{"value":"+353 1 555 0100","type":"work"}],
         "addresses":[{"type":"home","formatted":"1 Secret Lane, Dublin"}],
@@ -87,7 +87,7 @@ class GoogleFieldMaskTest {
         val url = server.takeRequest().requestUrl!!
         assertThat(url.queryParameter("projection")).isEqualTo("basic")
         assertThat(url.queryParameter("fields"))
-            .isEqualTo("nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime,isAdmin,isDelegatedAdmin)")
+            .isEqualTo("nextPageToken,users(id,primaryEmail,suspended,archived,orgUnitPath,creationTime,lastLoginTime,isAdmin,isDelegatedAdmin,agreedToTerms,changePasswordAtNextLogin)")
         // Encoded, not raw: a literal `(` `,` `)` in the query is left to each proxy's mercy.
         assertThat(url.encodedQuery).contains("fields=nextPageToken%2Cusers%28id%2C")
     }
@@ -102,7 +102,7 @@ class GoogleFieldMaskTest {
             GoogleUser(
                 id = "1001", primaryEmail = "alice@ex.test", suspended = false, archived = false, orgUnitPath = "/Sales",
                 creationTime = Instant.parse("2024-01-01T00:00:00Z"), lastLoginTime = Instant.parse("2026-09-10T09:00:00Z"),
-                isAdmin = false, isSuperAdmin = false,
+                isAdmin = false, isSuperAdmin = false, agreedToTerms = true, changePasswordAtNextLogin = false,
             ),
         )
         val stored = mapper.readTree(recorded.single())
@@ -110,6 +110,7 @@ class GoogleFieldMaskTest {
         assertThat(stored["users"][0].fieldNames().asSequence().toSet())
             .containsExactlyInAnyOrder(
                 "id", "primaryEmail", "suspended", "archived", "orgUnitPath", "creationTime", "lastLoginTime", "isAdmin", "isDelegatedAdmin",
+                "agreedToTerms", "changePasswordAtNextLogin",
             )
         assertThat(recorded.single()).doesNotContain("555", "Secret Lane", "elsewhere.test", "salaryBand", "Alice Example")
     }
@@ -133,6 +134,25 @@ class GoogleFieldMaskTest {
         assertThat(users.getValue("delegatedOnly").isAdmin).isTrue()
         assertThat(users.getValue("garbled").isSuperAdmin).isNull()
         assertThat(users.getValue("silent").isSuperAdmin).isNull()
+    }
+
+    @Test
+    fun `the two sign-in booleans are read as Google sent them, and one it did not send stays unknown`() {
+        fun user(id: String, flags: String) = """{"id":"$id","primaryEmail":"$id@ex.test","orgUnitPath":"/",
+            "creationTime":"2024-01-01T00:00:00.000Z"$flags}"""
+        fullBodies["/admin/directory/v1/users"] = """{"users":[
+            ${user("unclaimed", ",\"agreedToTerms\":false,\"changePasswordAtNextLogin\":true")},
+            ${user("claimed", ",\"agreedToTerms\":true,\"changePasswordAtNextLogin\":false")},
+            ${user("garbled", ",\"agreedToTerms\":\"false\"")},
+            ${user("silent", "")}
+        ]}"""
+        val users = client().listUsers().associateBy { it.id }
+        assertThat(users.getValue("unclaimed").agreedToTerms).isFalse()
+        assertThat(users.getValue("unclaimed").changePasswordAtNextLogin).isTrue()
+        assertThat(users.getValue("claimed").agreedToTerms).isTrue()
+        assertThat(users.getValue("garbled").agreedToTerms).isNull()
+        assertThat(users.getValue("silent").agreedToTerms).isNull()
+        assertThat(users.getValue("silent").changePasswordAtNextLogin).isNull()
     }
 
     /** Live scan, 2026-10-13: the usage report left out the role count, hiding the super admin. */

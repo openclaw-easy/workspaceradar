@@ -18,6 +18,10 @@ data class GoogleUser(
     val isAdmin: Boolean? = null,
     /** Directory's `isAdmin` flag alone: a delegated admin is not one. Null when Google did not send it. */
     val isSuperAdmin: Boolean? = null,
+    /** Spec 2026-11-19 §2: Directory's `agreedToTerms`; false is Google's word that nobody completed a first sign-in. Null when not sent. */
+    val agreedToTerms: Boolean? = null,
+    /** Directory's `changePasswordAtNextLogin`. Never used alone: an admin can set it on an account in daily use. Null when not sent. */
+    val changePasswordAtNextLogin: Boolean? = null,
 )
 
 /** From the Enterprise License Manager. Carries SKU identity only -- there is no price

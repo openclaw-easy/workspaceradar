@@ -37,8 +37,9 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
         if (users.isNotEmpty()) {
             jdbcTemplate.batchUpdate(
                 """insert into seat (id, tenant_id, google_user_id, primary_email, suspended,
-                                     archived, org_unit_path, creation_time, last_login_time, is_admin)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     archived, org_unit_path, creation_time, last_login_time, is_admin,
+                                     agreed_to_terms, change_password_at_next_login)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    on conflict (tenant_id, google_user_id) do update set
                      primary_email = excluded.primary_email,
                      suspended = excluded.suspended,
@@ -47,12 +48,15 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
                      last_login_time = excluded.last_login_time,
                      -- A roster that named neither flag does not un-protect a seat a previous one saw as an admin.
                      is_admin = coalesce(excluded.is_admin, seat.is_admin),
+                     agreed_to_terms = excluded.agreed_to_terms,
+                     change_password_at_next_login = excluded.change_password_at_next_login,
                      last_seen_at = now()""",
                 users.map { user ->
                     arrayOf<Any?>(
                         ReclamationCalculator.seatIdFor(tenantId, user.id), tenantId, user.id, user.primaryEmail,
                         user.suspended, user.archived, user.orgUnitPath,
                         Timestamp.from(user.creationTime), user.lastLoginTime?.let(Timestamp::from), user.isAdmin,
+                        user.agreedToTerms, user.changePasswordAtNextLogin,
                     )
                 },
             )

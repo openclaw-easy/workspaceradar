@@ -117,7 +117,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         // same transaction, it is the value this scan's own roster wrote moments earlier: one
         // scan runs per tenant at a time.
         jdbc.sql(
-            """update dormancy_verdict dv set last_login_time = s.last_login_time, last_login_captured = true
+            """update dormancy_verdict dv set last_login_time = s.last_login_time, last_login_captured = true,
+                      agreed_to_terms = s.agreed_to_terms, change_password_at_next_login = s.change_password_at_next_login
                from seat s
                where s.id = dv.seat_id and s.tenant_id = dv.tenant_id and dv.tenant_id = ? and dv.scan_job_id = ?""",
         ).params(tenantId, jobId).update()
@@ -239,6 +240,19 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         ).params(optionalSignalsDropped, optionalSignalsDropped, jobId, tenantId).update()
         if (updated != 1) throw TenantMismatchException(jobId, tenantId)
     }
+
+    /** Spec 2026-11-19 §2: per seat [jobId] judged, the two booleans its roster read; a seat Google sent neither for is absent. */
+    fun signInFacts(tenantId: UUID, jobId: UUID): Map<UUID, SignInFact> =
+        jdbc.sql(
+            """select dv.seat_id, dv.agreed_to_terms, dv.change_password_at_next_login, $ANY_USE_SIGNAL_ON_SCAN as any_use
+               from dormancy_verdict dv
+               where dv.tenant_id = ? and dv.scan_job_id = ?
+                 and (dv.agreed_to_terms is not null or dv.change_password_at_next_login is not null)""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            rs.getObject("seat_id", UUID::class.java) to SignInFact(
+                rs.getObject("agreed_to_terms") as Boolean?, rs.getObject("change_password_at_next_login") as Boolean?, rs.getBoolean("any_use"),
+            )
+        }.list().toMap()
 
     /**
      * Seats [jobId] judged ACTIVE only through a mail-app signal (spec 2026-11-19 §1): at least one inside the window, and
@@ -817,6 +831,17 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
 
     private companion object {
         /**
+         * The ONE definition of "this seat showed any use signal on this scan", a SQL boolean expression over alias `dv`
+         * (dormancy_verdict): a non-null activity row whose key is not passive (receiving mail is not use). Built from
+         * [ActivitySignalMapper.PASSIVE_SIGNAL_KEYS] so a second passive key cannot leave two copies disagreeing. Used by
+         * [signInFacts]; Task 8's NEVER_SIGNED_IN filter reuses it.
+         */
+        private val ANY_USE_SIGNAL_ON_SCAN: String =
+            "exists (select 1 from seat_activity a where a.tenant_id = dv.tenant_id and a.scan_job_id = dv.scan_job_id " +
+                "and a.seat_id = dv.seat_id and a.last_active_at is not null" +
+                ActivitySignalMapper.PASSIVE_SIGNAL_KEYS.joinToString("") { " and a.signal_key <> '${it.replace("'", "''")}'" } + ")"
+
+        /**
          * The ONE definition of "a seat a last-login-only tool would have got wrong", as a SQL
          * boolean expression over the aliases `dv` (dormancy_verdict), `s` (seat) and `j`
          * (scan_job). Used verbatim by [lastLoginMisleadingCount], by [seatRows]'s per-row flag
@@ -937,4 +962,14 @@ internal fun JdbcClient.lockJobInFlight(tenantId: UUID, jobId: UUID) {
         .params(jobId, tenantId, ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name)
         .query(Int::class.java).optional().isPresent
     if (!inFlight) throw JobNoLongerInFlightException(jobId)
+}
+
+/**
+ * Spec 2026-11-19 §2: what one scan read of a seat's first sign-in, and whether the scan saw any use of it. A supporting
+ * fact, never a verdict: activity wins ([neverSignedIn] needs none), and a contradiction is only logged.
+ */
+data class SignInFact(val agreedToTerms: Boolean?, val changePasswordAtNextLogin: Boolean?, val anyUseSignal: Boolean) {
+    val neverSignedIn: Boolean get() = agreedToTerms == false && !anyUseSignal
+    val firstPasswordNeverSet: Boolean get() = neverSignedIn && changePasswordAtNextLogin == true
+    val contradiction: Boolean get() = agreedToTerms == false && anyUseSignal
 }

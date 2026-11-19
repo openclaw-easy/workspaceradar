@@ -59,7 +59,7 @@ class OpenProposalFigures(
             val idle = p.findingIds.mapNotNull(rested::get)
             val sentence = ProposalText.release(
                 idle.any { it.kind == FindingKind.SUSPENDED_STILL_LICENSED }, idle.firstNotNullOfOrNull { it.details["daysInactive"]?.toString() },
-                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku, releases[sku] ?: 1), ProposalText.heldMb(idle),
+                names[sku] ?: sku, minor, tenant.currency, tenant.planType, tenant.renewalDate, StorageCheck.afterRelease(measured, sku, releases[sku] ?: 1), ProposalText.heldMb(idle), ProposalText.neverSignedIn(idle),
             )
             proposals.rewriteOpenFigure(
                 tenantId, p.id, minor, minor?.let { tenant.currency }, line.provenance.takeIf { minor != null && it != PriceProvenance.UNPRICED },

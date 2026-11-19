@@ -90,7 +90,10 @@ object BriefingTemplate {
             val w = f.watch
             val bits = listOfNotNull(
                 w.atRiskBeforeRenewal.count.takeIf { it > 0 }?.let { "${seats(it)} likely unused by renewal" },
-                w.neverUsedInGrace.takeIf { it > 0 }?.let { "${licences(it)} never used" },
+                w.neverUsedInGrace.takeIf { it > 0 }?.let { n ->
+                    "${licences(n)} never used" + w.neverUsedNeverSignedIn.takeIf { it > 0 }
+                        ?.let { m -> " (${if (m == 1) "1 seat was" else "$m seats were"} never signed in to)" }.orEmpty()
+                },
                 w.withoutTwoSv.takeIf { it > 0 }?.let { "$it ${if (it == 1) "account" else "accounts"} without 2-step verification" },
                 w.adminRoles.takeIf { it > 0 }?.let { "$it admin ${if (it == 1) "role" else "roles"}" },
             )

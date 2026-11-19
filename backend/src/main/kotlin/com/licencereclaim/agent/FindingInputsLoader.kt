@@ -103,6 +103,10 @@ class FindingInputsLoader(
             }
         }
 
+        val signInFacts = results.signInFacts(tenant.id, job.id)
+        signInFacts.filterValues { it.contradiction }.keys.takeIf { it.isNotEmpty() }?.let { seats ->
+            log.info("scan {} tenant {}: Google says {} seat(s) never completed a first sign-in, yet they show use; activity wins: {}", job.id, tenant.id, seats.size, seats.sorted())
+        }
         return FindingInputs(
             currency = tenant.currency,
             verdicts = verdicts,
@@ -132,10 +136,13 @@ class FindingInputsLoader(
             previousScanStartedOn = previous?.startedAt?.atZone(tenant.timeZone)?.toLocalDate(),
             signInUnknownSeats = FindingProducers.signInUnknownSeats(hygieneSeats, job.startedAt),
             zone = tenant.timeZone,
+            signInFacts = signInFacts,
         )
     }
 
     companion object {
+        private val log = org.slf4j.LoggerFactory.getLogger(FindingInputsLoader::class.java)
+
         /**
          * The kinds this scan could not see (spec §2.1: not seen is not gone). The edition is
          * unseen when the scan recorded no assessment or could not judge it (storage or Vault

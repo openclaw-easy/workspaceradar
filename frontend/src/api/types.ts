@@ -1047,6 +1047,7 @@ export interface WatchLineDto {
   currency: Currency | null;
   estimated: boolean;
   daysToRenewal: number | null;
+  neverSignedIn?: number | null;
 }
 
 export interface FindingDto {

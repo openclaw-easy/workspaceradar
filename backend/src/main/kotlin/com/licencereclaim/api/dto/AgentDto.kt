@@ -134,7 +134,7 @@ data class ChangeLineDto(val kind: String, val count: Int, val monthlyMinor: Lon
 }
 
 /** [estimated]: the figure rests on at least one list-price estimate. */
-data class WatchLineDto(val kind: FindingKind, val count: Int, val monthlyMinor: Long?, val currency: Currency?, val estimated: Boolean, val daysToRenewal: Long?)
+data class WatchLineDto(val kind: FindingKind, val count: Int, val monthlyMinor: Long?, val currency: Currency?, val estimated: Boolean, val daysToRenewal: Long?, val neverSignedIn: Int? = null)
 
 data class FindingDto(
     val id: UUID,

@@ -7,6 +7,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricedLicence
+import com.licencereclaim.persistence.SignInFact
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -370,5 +371,40 @@ class FindingProducersTest {
         val signedIn = Instant.parse("2026-07-01T23:30:00Z")
         val found = FindingProducers.produce(inputs(emptyList()).copy(hygiene = listOf(hygieneOf(a, true, signedIn)), hygieneFetched = true, scannedAt = scanned, zone = java.time.ZoneId.of("Europe/Berlin")))
         assertThat(found.quiet().single().details["lastSignInOn"]).isEqualTo("2026-07-02")
+    }
+
+    @Test
+    fun `a dormant seat nobody ever signed in to says so, with the password when it was never set`() {
+        val lines = listOf(PricedLicence(a, "sku1", Money(1380, Currency.EUR), PriceProvenance.LIST_PRICE_ESTIMATE))
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.DORMANT), verdict(b, DormancyState.DORMANT)), lines).copy(signInFacts = mapOf(
+                a to SignInFact(agreedToTerms = false, changePasswordAtNextLogin = true, anyUseSignal = false),
+                b to SignInFact(agreedToTerms = true, changePasswordAtNextLogin = true, anyUseSignal = false),
+            )),
+        )
+        val fa = found.single { it.kind == FindingKind.DORMANT_SEAT && it.subjectId == a }
+        assertThat(fa.details["neverSignedIn"]).isEqualTo(true)
+        assertThat(fa.details["firstPasswordNeverSet"]).isEqualTo(true)
+        val fb = found.single { it.kind == FindingKind.DORMANT_SEAT && it.subjectId == b }
+        assertThat(fb.details).describedAs("changePasswordAtNextLogin alone is no claim").doesNotContainKeys("neverSignedIn", "firstPasswordNeverSet")
+        assertThat(fa.monthlyMinor).describedAs("never a price of its own").isEqualTo(1380L)
+    }
+
+    @Test
+    fun `activity wins over agreedToTerms`() {
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.DORMANT))).copy(signInFacts = mapOf(a to SignInFact(false, false, anyUseSignal = true))),
+        )
+        assertThat(found.flatMap { it.details.keys }).doesNotContain("neverSignedIn")
+    }
+
+    @Test
+    fun `a never-used licence on a seat nobody signed in to carries the fact too, and an active seat gets no finding for it`() {
+        val found = FindingProducers.produce(
+            inputs(listOf(verdict(a, DormancyState.ACTIVE, days = null), verdict(b, DormancyState.ACTIVE, days = null)))
+                .copy(neverUsedSeatSkus = mapOf(a to setOf("sku1")), signInFacts = mapOf(a to SignInFact(false, null, false), b to SignInFact(false, null, false))),
+        )
+        assertThat(found.single { it.kind == FindingKind.NEVER_USED_LICENCE }.details["neverSignedIn"]).isEqualTo(true)
+        assertThat(found.filter { it.subjectId == b }).describedAs("inside the window: visible on People, no finding").isEmpty()
     }
 }

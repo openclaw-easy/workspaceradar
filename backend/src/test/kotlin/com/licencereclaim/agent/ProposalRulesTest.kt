@@ -428,4 +428,15 @@ class ProposalRulesTest {
         val suspend = ProposalRules.propose(ctx(listOf(dormant)).copy(domainStorage = tightStorage)).single { it.kind == ProposalKind.SUSPEND_USER }
         assertThat(suspend.explanation).doesNotContain("storage")
     }
+
+    @Test
+    fun `a release on a seat nobody signed in to says so after why it is idle`() {
+        val f = finding(FindingKind.DORMANT_SEAT, details = mapOf("daysInactive" to 400, "skuIds" to listOf("1010020027"),
+            "lines" to listOf(line("1010020027", 1380, "LIST_PRICE_ESTIMATE")), "neverSignedIn" to true))
+        val release = ProposalRules.propose(ctx(listOf(f))).single { it.kind == ProposalKind.RELEASE_LICENCE }
+        assertThat(release.explanation).startsWith("No activity for 400 days. This seat holds a Business Standard licence. " + ProposalText.NEVER_SIGNED_IN)
+        val g = f.copy(details = f.details + ("firstPasswordNeverSet" to true))
+        assertThat(ProposalRules.propose(ctx(listOf(g))).single { it.kind == ProposalKind.RELEASE_LICENCE }.explanation)
+            .contains("Nobody has ever signed in to this account (Google: first sign-in never completed), and its first password was never set.")
+    }
 }

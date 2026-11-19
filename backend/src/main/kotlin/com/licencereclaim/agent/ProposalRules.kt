@@ -185,11 +185,21 @@ object ProposalText {
     /** Google's own name for the option under Billing, so in Google's spelling: an annual plan only shrinks through it. */
     const val REDUCE_AT_RENEWAL = "\"Auto-renew my contract with fewer licenses\""
 
+    /** Spec 2026-11-19 §2, verbatim. Built from a finding's flags (ruling 173). */
+    const val NEVER_SIGNED_IN = "Nobody has ever signed in to this account (Google: first sign-in never completed)."
+    const val NEVER_SIGNED_IN_NO_PASSWORD = "Nobody has ever signed in to this account (Google: first sign-in never completed), and its first password was never set."
+
+    /** The never-signed-in sentence for a release resting on [idle], or null when none of them carries the fact. */
+    fun neverSignedIn(idle: List<Finding>): String? {
+        val f = idle.firstOrNull { it.details["neverSignedIn"] == true } ?: return null
+        return if (f.details["firstPasswordNeverSet"] == true) NEVER_SIGNED_IN_NO_PASSWORD else NEVER_SIGNED_IN
+    }
+
     /** How long Google lets an admin restore a deleted user. */
     private const val RESTORE_DAYS = 20L
 
     fun release(f: Finding, skuId: String, skuName: String, minor: Long, currency: Currency, c: ProposalContext, releases: Int = 1): String =
-        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId, releases), heldMb(listOf(f)))
+        release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId, releases), heldMb(listOf(f)), neverSignedIn(listOf(f)))
 
     /**
      * The release sentence from its facts alone; [minor] null when the licence has no price, [tight] null when no storage
@@ -198,7 +208,7 @@ object ProposalText {
      */
     fun release(
         suspended: Boolean, days: String?, skuName: String, minor: Long?, currency: Currency, planType: PlanType, renewalDate: LocalDate?,
-        tight: StorageCheck.Tight? = null, heldMb: Long? = null,
+        tight: StorageCheck.Tight? = null, heldMb: Long? = null, signIn: String? = null,
     ): String {
         val why = when {
             suspended -> "This account is suspended and still holds a $skuName licence."
@@ -216,7 +226,7 @@ object ProposalText {
             }
             else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan${SavingsLabels.IF_FEWER}."
         }
-        return listOfNotNull(why, effect, heldMb?.let(::held), tight?.let(StorageCheck::sentence)).joinToString(" ")
+        return listOfNotNull(why, signIn, effect, heldMb?.let(::held), tight?.let(StorageCheck::sentence)).joinToString(" ")
     }
 
     /** What the suspended account behind a release holds: a known figure from its own finding, else null. A figure that cannot be one is unknown. */

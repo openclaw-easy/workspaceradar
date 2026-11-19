@@ -249,7 +249,7 @@ class AgentController(
         val risk = w.atRiskBeforeRenewal
         return listOf(
             WatchLineDto(FindingKind.AT_RISK_BEFORE_RENEWAL, risk.count, risk.monthlyMinor, risk.monthlyMinor?.let { f.currency }, risk.estimated, w.daysToRenewal),
-            WatchLineDto(FindingKind.NEVER_USED_LICENCE, w.neverUsedInGrace, null, null, false, null),
+            WatchLineDto(FindingKind.NEVER_USED_LICENCE, w.neverUsedInGrace, null, null, false, null, w.neverUsedNeverSignedIn.takeIf { it > 0 }),
             WatchLineDto(FindingKind.NO_2SV, w.withoutTwoSv, null, null, false, null),
             WatchLineDto(FindingKind.ADMIN_ROLE, w.adminRoles, null, null, false, null),
         ).filter { it.count > 0 }

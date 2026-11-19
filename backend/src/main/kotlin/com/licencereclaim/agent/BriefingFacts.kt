@@ -52,6 +52,8 @@ data class BriefingWatch(
     val withoutTwoSv: Int,
     val adminRoles: Int,
     val daysToRenewal: Long?,
+    /** Spec 2026-11-19 §2: of the seats with a never-used licence, how many nobody has ever signed in to. Part of [neverUsedInGrace]'s line. */
+    val neverUsedNeverSignedIn: Int = 0,
 ) {
     val empty: Boolean get() = atRiskBeforeRenewal.empty && neverUsedInGrace == 0 && withoutTwoSv == 0 && adminRoles == 0
 }
@@ -255,6 +257,8 @@ object BriefingFactsBuilder {
             watch = BriefingWatch(
                 atRiskBeforeRenewal = amount(open.filter { it.kind == FindingKind.AT_RISK_BEFORE_RENEWAL }, i.summary.currency),
                 neverUsedInGrace = open.count { it.kind == FindingKind.NEVER_USED_LICENCE },
+                neverUsedNeverSignedIn = open.filter { it.kind == FindingKind.NEVER_USED_LICENCE && it.details["neverSignedIn"] == true }
+                    .mapNotNull { it.subjectId }.toSet().size,
                 withoutTwoSv = open.count { it.kind == FindingKind.NO_2SV },
                 adminRoles = open.count { it.kind == FindingKind.ADMIN_ROLE },
                 daysToRenewal = i.renewalDate?.let { java.time.temporal.ChronoUnit.DAYS.between(i.today, it) }?.takeIf { it >= 0 },

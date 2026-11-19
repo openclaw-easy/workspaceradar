@@ -29,3 +29,5 @@ plan `docs/superpowers/plans/2026-11-19-licence-signals.md`), built on branch `l
 184. **Add-on SKUs join Settings' price list and `isKnownSku`.** The unassigned-seat calculator sees them with no commitment, so no unassigned figure comes from them. Costs if wrong: more rows in Settings.
 
 ## Decisions made in the build
+
+185. **The never-signed-in sentence is placed after "why it is idle" and before the effect, and `BriefingWatch.neverUsedNeverSignedIn` counts distinct seats.** It is a supporting reason for the release, not a price or an outcome, so it reads with the "No activity for N days" sentence; a seat with several never-used SKUs is still one seat that was never signed in to. Costs if wrong: a reordered sentence, a recount.

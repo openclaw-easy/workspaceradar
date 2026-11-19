@@ -161,12 +161,15 @@ export function changeLabel(kind: ChangeLineKind, count: number): string {
 }
 
 /** One "Worth watching" line. The server sends four kinds; any other reads as its chip label. */
-export function watchLabel(kind: FindingKind, count: number): string {
+export function watchLabel(kind: FindingKind, count: number, neverSignedIn: number | null = null): string {
   switch (kind) {
     case "AT_RISK_BEFORE_RENEWAL":
       return `${plural(count, "seat", "seats")} likely unused by renewal`;
     case "NEVER_USED_LICENCE":
-      return `${plural(count, "licence", "licences")} never used`;
+      return (
+        `${plural(count, "licence", "licences")} never used` +
+        (neverSignedIn ? ` (${neverSignedIn === 1 ? "1 seat was" : `${neverSignedIn} seats were`} never signed in to)` : "")
+      );
     case "NO_2SV":
       return `${plural(count, "account", "accounts")} without 2-step verification`;
     case "ADMIN_ROLE":

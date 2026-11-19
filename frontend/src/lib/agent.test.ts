@@ -107,6 +107,13 @@ describe("agent labels", () => {
     expect(watchLabel("AT_RISK_BEFORE_RENEWAL", 4)).toBe("4 seats likely unused by renewal");
   });
 
+  it("says on the never-used line how many seats were never signed in to", () => {
+    expect(watchLabel("NEVER_USED_LICENCE", 3, 2)).toBe("3 licences never used (2 seats were never signed in to)");
+    expect(watchLabel("NEVER_USED_LICENCE", 1, 1)).toBe("1 licence never used (1 seat was never signed in to)");
+    expect(watchLabel("NEVER_USED_LICENCE", 2, 0)).toBe("2 licences never used");
+    expect(watchLabel("NEVER_USED_LICENCE", 2)).toBe("2 licences never used");
+  });
+
   it("counts findings in the singular and the plural", () => {
     expect(findingCountLabel("DORMANT_SEAT", 1)).toBe("1 inactive seat");
     expect(findingCountLabel("DORMANT_SEAT", 4)).toBe("4 inactive seats");

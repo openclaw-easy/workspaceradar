@@ -284,4 +284,12 @@ class BriefingTemplateTest {
         val one = f.copy(changes = f.changes.copy(nowCountedActive = 1))
         assertThat(BriefingTemplate.lead(BriefingPart.CHANGES, one)).contains("1 seat now counted as active: reads mail in a mail app")
     }
+
+    @Test
+    fun `the never-used line says how many of those seats were never signed in to`() {
+        val f = BriefingFixtures.watchOnly().let { it.copy(watch = it.watch.copy(neverUsedInGrace = 3, neverUsedNeverSignedIn = 2)) }
+        assertThat(BriefingTemplate.lead(BriefingPart.WATCH, f)).contains("3 licences never used (2 seats were never signed in to)")
+        val one = f.copy(watch = f.watch.copy(neverUsedNeverSignedIn = 1))
+        assertThat(BriefingTemplate.lead(BriefingPart.WATCH, one)).contains("(1 seat was never signed in to)")
+    }
 }

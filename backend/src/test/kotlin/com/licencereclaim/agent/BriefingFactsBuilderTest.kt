@@ -523,4 +523,13 @@ class BriefingFactsBuilderTest {
         assertThat(facts.changes.returnedToActivity).isEqualTo(1)
         assertThat(facts.changes.empty).isFalse()
     }
+
+    @Test
+    fun `the never-used line counts the seats nobody ever signed in to`() {
+        val signedNever = finding(FindingKind.NEVER_USED_LICENCE, details = mapOf("neverSignedIn" to true))
+        val other = finding(FindingKind.NEVER_USED_LICENCE)
+        val facts = BriefingFactsBuilder.build(inputs(findings = listOf(signedNever, other)))
+        assertThat(facts.watch.neverUsedInGrace).isEqualTo(2)
+        assertThat(facts.watch.neverUsedNeverSignedIn).isEqualTo(1)
+    }
 }

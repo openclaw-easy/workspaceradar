@@ -63,7 +63,7 @@ export function AgentLines({ home }: { home: HomeDto }) {
   const watch = home.watch.map((w) => ({
     key: w.kind,
     text:
-      watchLabel(w.kind, w.count) +
+      watchLabel(w.kind, w.count, w.neverSignedIn ?? null) +
       lineFigure(w, plan) +
       (w.daysToRenewal !== null ? `, renewal in ${w.daysToRenewal} ${w.daysToRenewal === 1 ? "day" : "days"}` : ""),
     href: watchHref(w.kind),

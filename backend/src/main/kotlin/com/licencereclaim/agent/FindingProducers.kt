@@ -83,6 +83,8 @@ data class FindingInputs(
     val signInUnknownSeats: Set<UUID> = emptySet(),
     /** The tenant's zone: the day a date in a finding is stated in. */
     val zone: ZoneId = ZoneOffset.UTC,
+    /** Spec 2026-11-19 §2: what this scan read of each seat's first sign-in ([com.licencereclaim.persistence.ScanResultRepository.signInFacts]). */
+    val signInFacts: Map<UUID, com.licencereclaim.persistence.SignInFact> = emptyMap(),
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -99,12 +101,13 @@ object FindingProducers {
             if (v.suspended && lines.isEmpty()) continue
             val kind = if (v.suspended) FindingKind.SUSPENDED_STILL_LICENSED else FindingKind.DORMANT_SEAT
             val usedMb = i.leaverStorageMb[v.seatId]?.takeIf { v.suspended }?.let { mapOf("usedMb" to it) }.orEmpty()
-            add(seatMoney(kind, v.seatId, null, lines, i.currency, v.confidence, mapOf("daysInactive" to v.daysInactive, "determiningSignal" to v.determiningSignal) + usedMb))
+            val neverSigned = if (kind == FindingKind.DORMANT_SEAT) signIn(v.seatId, i) else emptyMap()
+            add(seatMoney(kind, v.seatId, null, lines, i.currency, v.confidence, mapOf("daysInactive" to v.daysInactive, "determiningSignal" to v.determiningSignal) + usedMb + neverSigned))
         }
         for ((seat, skus) in i.neverUsedSeatSkus.toSortedMap()) {
             val conf = verdictBySeat[seat]?.confidence ?: Confidence.DEGRADED
             for (sku in skus.sorted()) {
-                add(seatMoney(FindingKind.NEVER_USED_LICENCE, seat, sku, linesBySeat[seat].orEmpty().filter { it.skuId == sku }, i.currency, conf))
+                add(seatMoney(FindingKind.NEVER_USED_LICENCE, seat, sku, linesBySeat[seat].orEmpty().filter { it.skuId == sku }, i.currency, conf, signIn(seat, i)))
             }
         }
         for (seat in i.atRiskBeforeRenewalSeatIds.sorted()) {
@@ -191,6 +194,12 @@ object FindingProducers {
     private fun newSince(seat: UUID, previous: Set<UUID>?): Boolean = previous != null && seat !in previous
 
     /** Sums the priced lines; the provenance is LIST_PRICE_ESTIMATE if any line is, else ADMIN_DECLARED. */
+    /** Spec 2026-11-19 §2: the never-signed-in facts for [seat], only when they hold; a supporting fact, never a verdict or a price. */
+    private fun signIn(seat: UUID, i: FindingInputs): Map<String, Any?> {
+        val fact = i.signInFacts[seat]?.takeIf { it.neverSignedIn } ?: return emptyMap()
+        return if (fact.firstPasswordNeverSet) mapOf("neverSignedIn" to true, "firstPasswordNeverSet" to true) else mapOf("neverSignedIn" to true)
+    }
+
     private fun seatMoney(
         kind: FindingKind, seat: UUID, sku: String?, lines: List<PricedLicence>, currency: Currency, confidence: Confidence,
         extra: Map<String, Any?> = emptyMap(),

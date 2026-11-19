@@ -84,6 +84,28 @@ data class AiAddOnListing(
     val unavailableReason: String? = null,
 )
 
+/** How one add-on product's listing went (ruling 176). */
+enum class AddOnRead { READ, NOT_READABLE, UNREAD }
+
+/**
+ * The add-on licence assignments of every product in [AddOnProducts] (spec 2026-11-19 §3), read one product at a time.
+ * A product [AddOnRead.NOT_READABLE] (Google answered 400 or 404: most likely the domain has none) or [AddOnRead.UNREAD]
+ * (refused, failed or not understood) is unknown on this read, never "none", and none of its assignments is here.
+ */
+data class AddOnListing(
+    val assignments: List<LicenceAssignment>,
+    val readByProduct: Map<String, AddOnRead>,
+    val reasonByProduct: Map<String, String> = emptyMap(),
+) {
+    val unreadProducts: Set<String> get() = readByProduct.filterValues { it == AddOnRead.UNREAD }.keys
+    val notReadableProducts: Set<String> get() = readByProduct.filterValues { it == AddOnRead.NOT_READABLE }.keys
+
+    companion object {
+        fun unavailable(reason: String) =
+            AddOnListing(emptyList(), AddOnProducts.IDS.associateWith { AddOnRead.UNREAD }, AddOnProducts.IDS.associateWith { reason })
+    }
+}
+
 /** One user's Gemini-in-Workspace-apps activity over a window: how many events, and the latest. */
 data class GeminiUserActivity(val eventCount: Int, val lastActivityAt: Instant)
 

@@ -28,6 +28,8 @@ class FakeGoogleWorkspaceClient(
     private val hygieneAvailable: Boolean = true,
     /** Parameters this domain's Google refuses: a probe naming one is REJECTED on a landed date, and a report naming one throws, as Google's 400 does. */
     private val rejectedParameters: Set<String> = emptySet(),
+    /** Spec 2026-11-19 §3: the add-on listing. Defaults to every product read and empty: a domain with no add-on. */
+    private val addOns: AddOnListing = AddOnListing(emptyList(), AddOnProducts.IDS.associateWith { AddOnRead.READ }),
 ) : GoogleWorkspaceClient {
 
     override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
@@ -93,6 +95,7 @@ class FakeGoogleWorkspaceClient(
     }
 
     override fun listAiAddOnAssignments(): AiAddOnListing = aiAddOns
+    override fun listAddOnAssignments(): AddOnListing = addOns
 
     override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {
         if (!geminiActivityAvailable) {

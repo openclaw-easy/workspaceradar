@@ -41,6 +41,12 @@ interface GoogleWorkspaceClient {
      *  `fetched = false` instead, so the core scan is never failed by the AI view. */
     fun listAiAddOnAssignments(): AiAddOnListing
 
+    /**
+     * Every other licence product's assignments (spec 2026-11-19 §3). Optional like the AI listing: never throws, and a
+     * client that cannot read it says every product is unread.
+     */
+    fun listAddOnAssignments(): AddOnListing = AddOnListing.unavailable("NOT_SUPPORTED")
+
     /** Gemini-in-Workspace-apps activity over `[start, end)` for [userEmails] only -- the add-on
      *  holders being judged, never the whole domain (audit B9). Same contract as
      *  [listAiAddOnAssignments]: unavailability is reported, not thrown. */

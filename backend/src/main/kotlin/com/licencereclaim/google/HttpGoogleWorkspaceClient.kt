@@ -275,6 +275,57 @@ class HttpGoogleWorkspaceClient(
             AiAddOnListing(emptyList(), fetched = false, unavailableReason = "UNREADABLE_RESPONSE")
         }
 
+    /** Each product on its own (ruling 176): a failure on one leaves it unread and the rest are still read. */
+    override fun listAddOnAssignments(): AddOnListing {
+        val assignments = mutableListOf<LicenceAssignment>()
+        val read = linkedMapOf<String, AddOnRead>()
+        val reasons = linkedMapOf<String, String>()
+        for (productId in AddOnProducts.IDS) {
+            val outcome = try {
+                listAddOnProduct(productId)
+            } catch (e: RetryableGoogleException) {
+                AddOnProductRead.Failed(AddOnRead.UNREAD, "TRANSIENT_ERROR")
+            } catch (e: PermanentGoogleException) {
+                AddOnProductRead.Failed(AddOnRead.UNREAD, "UNREADABLE_RESPONSE")
+            }
+            when (outcome) {
+                is AddOnProductRead.Read -> { assignments += outcome.items; read[productId] = AddOnRead.READ }
+                is AddOnProductRead.Failed -> { read[productId] = outcome.read; reasons[productId] = outcome.reason }
+            }
+        }
+        return AddOnListing(assignments, read, reasons)
+    }
+
+    private sealed interface AddOnProductRead {
+        data class Read(val items: List<LicenceAssignment>) : AddOnProductRead
+        data class Failed(val read: AddOnRead, val reason: String) : AddOnProductRead
+    }
+
+    /** One product, every page or nothing: a page that cannot be read discards the pages before it. */
+    private fun listAddOnProduct(productId: String): AddOnProductRead {
+        val items = mutableListOf<LicenceAssignment>()
+        val cursor = PageCursor("licensing.addOns.listForProduct")
+        var pageToken: String? = null
+        while (true) {
+            val url = buildString {
+                append("$licensingBaseUrl/apps/licensing/v1/product/${UriUtils.encodePathSegment(productId, Charsets.UTF_8)}/users?customerId=$customerId&maxResults=100")
+                append("&fields=${queryValue(LICENCE_FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
+            val body = when (val r = fetchOptional("licensing", "addOns.listForProduct", requestParams, url)) {
+                is Optional.Unavailable ->
+                    return AddOnProductRead.Failed(if (r.reason in NOT_READABLE_FOR_DOMAIN) AddOnRead.NOT_READABLE else AddOnRead.UNREAD, r.reason)
+                is Optional.Body -> r.body
+            }
+            val page = parsePage("licensing.addOns.listForProduct", body, "items", ::parseLicenceAssignment)
+            // Ruling T9: a real answer names the product asked; a stray row is never an add-on line.
+            items += page.items.filter { it.productId == productId }
+            pageToken = cursor.next(page.nextPageToken)
+            if (pageToken == null) return AddOnProductRead.Read(items)
+        }
+    }
+
     /**
      * One user at a time (audit B9): `users/{email}`, following that user's own pages. The
      * domain-wide `users/all` read this replaced returned every Gemini event anyone made -- since
@@ -788,6 +839,9 @@ class HttpGoogleWorkspaceClient(
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
         /** Optional-read outcomes that are about the one user asked for (unknown or invalid key). */
         private val PER_USER_UNAVAILABLE = setOf("HTTP_404", "HTTP_400")
+
+        /** Spec 2026-11-19 §3: Licensing's answer for a product the domain most likely does not have; recorded, never shown as an error. */
+        private val NOT_READABLE_FOR_DOMAIN = setOf("HTTP_400", "HTTP_404")
         /** Far beyond any real domain (5M users at 500 a page); only a runaway listing reaches it. */
         const val DEFAULT_MAX_PAGES = 10_000
 

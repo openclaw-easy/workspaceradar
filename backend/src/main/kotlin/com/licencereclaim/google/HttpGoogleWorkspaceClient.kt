@@ -275,15 +275,22 @@ class HttpGoogleWorkspaceClient(
             AiAddOnListing(emptyList(), fetched = false, unavailableReason = "UNREADABLE_RESPONSE")
         }
 
-    /** Each product on its own (ruling 176): a failure on one leaves it unread and the rest are still read. */
+    /**
+     * Each product on its own (ruling 176): a per-product answer (400, 404, 403, a body that cannot be read) leaves that
+     * product unread or not readable and the rest are still read. A transient failure is Licensing's, not one product's
+     * (ruling 193): once one product has spent its retries, every product after it is unread without asking Google, so an
+     * outage costs one retry budget, as the AI listing's does, not twelve.
+     */
     override fun listAddOnAssignments(): AddOnListing {
         val assignments = mutableListOf<LicenceAssignment>()
         val read = linkedMapOf<String, AddOnRead>()
         val reasons = linkedMapOf<String, String>()
+        var outage = false
         for (productId in AddOnProducts.IDS) {
-            val outcome = try {
+            val outcome = if (outage) AddOnProductRead.Failed(AddOnRead.UNREAD, "TRANSIENT_ERROR") else try {
                 listAddOnProduct(productId)
             } catch (e: RetryableGoogleException) {
+                outage = true
                 AddOnProductRead.Failed(AddOnRead.UNREAD, "TRANSIENT_ERROR")
             } catch (e: PermanentGoogleException) {
                 AddOnProductRead.Failed(AddOnRead.UNREAD, "UNREADABLE_RESPONSE")
@@ -301,7 +308,10 @@ class HttpGoogleWorkspaceClient(
         data class Failed(val read: AddOnRead, val reason: String) : AddOnProductRead
     }
 
-    /** One product, every page or nothing: a page that cannot be read discards the pages before it. */
+    /**
+     * One product, every page or nothing: a page that cannot be read discards the pages before it. Only a 400 or 404 on the
+     * first page says the domain most likely has no such product; after a page was read the product exists, so it is unread.
+     */
     private fun listAddOnProduct(productId: String): AddOnProductRead {
         val items = mutableListOf<LicenceAssignment>()
         val cursor = PageCursor("licensing.addOns.listForProduct")
@@ -314,8 +324,10 @@ class HttpGoogleWorkspaceClient(
             }
             val requestParams = requestParamsOf("productId" to productId, "customerId" to customerId, "pageToken" to pageToken)
             val body = when (val r = fetchOptional("licensing", "addOns.listForProduct", requestParams, url)) {
-                is Optional.Unavailable ->
-                    return AddOnProductRead.Failed(if (r.reason in NOT_READABLE_FOR_DOMAIN) AddOnRead.NOT_READABLE else AddOnRead.UNREAD, r.reason)
+                is Optional.Unavailable -> {
+                    val firstPage = pageToken == null
+                    return AddOnProductRead.Failed(if (firstPage && r.reason in NOT_READABLE_FOR_DOMAIN) AddOnRead.NOT_READABLE else AddOnRead.UNREAD, r.reason)
+                }
                 is Optional.Body -> r.body
             }
             val page = parsePage("licensing.addOns.listForProduct", body, "items", ::parseLicenceAssignment)

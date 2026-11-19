@@ -80,7 +80,7 @@ class HttpAddOnClientTest {
     }
 
     @Test
-    fun `a product that fails mid-listing keeps nothing of it, and the rest are read`() {
+    fun `a product that fails mid-listing keeps nothing of it, the ones before it are kept, and the ones after are not asked`() {
         answer("101038",
             json(200, """{"items":[${assignment("a@ex.test", "101038", "1010380002", "AppSheet Enterprise Standard")}],"nextPageToken":"p2"}"""),
             json(503, "{}"), json(503, "{}"))
@@ -88,9 +88,44 @@ class HttpAddOnClientTest {
 
         val listing = client().listAddOnAssignments()
 
-        assertThat(listing.unreadProducts).containsExactly("101038")
-        assertThat(listing.reasonByProduct["101038"]).isEqualTo("TRANSIENT_ERROR")
+        val after = AddOnProducts.IDS.dropWhile { it != "101038" }
+        assertThat(listing.unreadProducts).containsExactlyInAnyOrderElementsOf(after)
+        assertThat(after.map { listing.reasonByProduct[it] }).containsOnly("TRANSIENT_ERROR")
+        assertThat(listing.readByProduct["101033"]).isEqualTo(AddOnRead.READ)
         assertThat(listing.assignments.map { it.productId }).containsExactly("101033")
+        assertThat(asked).noneMatch { path -> after.drop(1).any { "/product/$it/" in path } }
+    }
+
+    @Test
+    fun `a transient failure on the first product ends the stage after one product's retries, every product unread and none read`() {
+        val first = AddOnProducts.IDS.first()
+        answer(first, json(503, "{}"), json(503, "{}"))
+
+        val listing = client().listAddOnAssignments()
+
+        // maxAttempts = 2: one product's worth of requests, not twelve (final review I1).
+        assertThat(asked).hasSize(2)
+        assertThat(listing.readByProduct.keys).containsExactlyElementsOf(AddOnProducts.IDS)
+        assertThat(listing.readByProduct.values).containsOnly(AddOnRead.UNREAD)
+        assertThat(listing.reasonByProduct.values).containsOnly("TRANSIENT_ERROR")
+        assertThat(listing.assignments).isEmpty()
+    }
+
+    @Test
+    fun `a 400 or a 404 after a page was read is unread, not not-readable, as the product exists`() {
+        answer("101038",
+            json(200, """{"items":[${assignment("a@ex.test", "101038", "1010380002", "AppSheet Enterprise Standard")}],"nextPageToken":"p2"}"""),
+            json(400, """{"error":{"code":400,"message":"Invalid pageToken"}}"""))
+        answer("101040",
+            json(200, """{"items":[${assignment("b@ex.test", "101040", "1010400001", "Chrome Enterprise Premium")}],"nextPageToken":"p2"}"""),
+            json(404, """{"error":{"code":404}}"""))
+
+        val listing = client().listAddOnAssignments()
+
+        assertThat(listing.unreadProducts).containsExactlyInAnyOrder("101038", "101040")
+        assertThat(listing.notReadableProducts).isEmpty()
+        assertThat(listing.reasonByProduct["101038"]).isEqualTo("HTTP_400")
+        assertThat(listing.assignments).isEmpty()
     }
 
     @Test

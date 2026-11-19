@@ -1,6 +1,6 @@
 # WorkspaceRadar
 
-> WorkspaceRadar is an AI agent for the Google Workspace (formerly G Suite) admin that watches the domain for wasted licences and security gaps. It finds the licences an organisation pays for and nobody uses and shows what each costs in euros, judging idle seats by Google's Admin SDK Reports API activity (sign-ins, Gmail, Drive and Chat on four report dates over 90 days), not by last sign-in alone. It also flags security gaps: admins without 2-step verification, a domain only one account can administer, weak passwords, third-party app authorisations and mail forwarded outside the domain. It emails the admin a briefing and proposes actions with their euro effect. It changes nothing in a Workspace without the administrator's explicit approval of that specific change: on approval it releases the licence after a fresh read of the seat, keeps Google's request and response verbatim, and can undo the change.
+> WorkspaceRadar is an AI agent for the Google Workspace (formerly G Suite) admin that watches the domain for wasted licences and security gaps. It finds the licences an organisation pays for and nobody uses and shows what each costs in euros, judging idle seats by Google's Admin SDK Reports API activity (sign-ins, Gmail, mail apps such as Outlook (IMAP/POP), Drive and Chat on four report dates over 90 days), not by last sign-in alone. It also flags security gaps: admins without 2-step verification, a domain only one account can administer, weak passwords, third-party app authorisations and mail forwarded outside the domain. It emails the admin a briefing and proposes actions with their euro effect. It changes nothing in a Workspace without the administrator's explicit approval of that specific change: on approval it releases the licence after a fresh read of the seat, keeps Google's request and response verbatim, and can undo the change.
 
 Built for small and mid-sized Google Workspace admins who want a number in minutes, with no sales call, no card and no email sign-up. Hosted in the EU (Ireland). Operated by a sole trader in Erlangen, Germany. Not affiliated with or endorsed by Google; Google Workspace is a trademark of Google LLC.
 
@@ -8,7 +8,7 @@ The full text of every guide and the support page, in one file: https://workspac
 
 What one scan finds:
 
-- Idle seats: licences held by accounts that show no Gmail, Drive or Chat activity for months, including suspended accounts that still hold one.
+- Idle seats: licences held by accounts that show no Gmail, mail apps such as Outlook (IMAP/POP), Drive or Chat activity for months, including suspended accounts that still hold one.
 - Licences never used: licences assigned to someone who hasn't used them once.
 - Seats going quiet: people still counted as active whose last activity is more than a month old, shown before the renewal.
 - Paid but unassigned licences: seats on the invoice that sit on no one (the admin enters how many they pay for).

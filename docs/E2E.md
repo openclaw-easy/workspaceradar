@@ -26,7 +26,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]`; with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,reset}` |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
 load. The Rescan button sends it; from curl: `curl -b jar -X POST localhost:8080/api/v1/scans -H 'Content-Type: application/json' -d '{"force":true}'`.
@@ -77,9 +77,10 @@ All on Business Standard (`1010020028`). `GET /__stub/fixture` shows the current
 | Account | Id ends | State | Why it is there |
 |---|---|---|---|
 | `admin@` | 01 | Sole super admin, licensed, in daily use; Directory last login 100 days old | `SOLE_SUPER_ADMIN`, `SUPER_ADMIN_NOT_SIGNING_IN`, never proposed on |
-| `alice@` | 02 | Active; Gemini add-on, used; 2 authorised apps | Add-on in use, `THIRD_PARTY_APP` |
+| `alice@` | 02 | Active; Gemini add-on, used; 2 authorised apps; the largest storage (about 4,200 GB) | Add-on in use, `THIRD_PARTY_APP` |
 | `bob@` | 03 | Active; Gemini add-on, unused; forwards mail to `agency-outside.example` | `MAIL_FORWARDED_OUTSIDE`; the add-on is "not judged" on a first scan, then `UNUSED_AI_ADDON` |
-| `carol@`, `dave@` | 04, 05 | Active | The pool. `scenario/second-super-admin` makes `carol@` one |
+| `carol@` | 04 | Active; IMAP answered with Google's "never" (the sentinel), otherwise in daily use | The pool. `scenario/second-super-admin` makes her a super admin |
+| `dave@` | 05 | Active only by IMAP (no web Gmail, writes nothing); Directory last login 100 days old | Mail-app use counts: ACTIVE and "not signed in recently"; with `scenario/reject-mail-app-keys`, DORMANT |
 | `erin@` | 06 | Active, no 2-step | `NO_2SV`. `scenario/next` removes her: `USER_GONE` |
 | `dormant1@`, `dormant2@` | 07, 08 | Licensed, last use 120 and 150 days ago, mail still arriving | `DORMANT_SEAT`, HIGH confidence, a release |
 | `leaver@` | 09 | Suspended, licensed, 12 GB (12,288 MB) | `SUSPENDED_STILL_LICENSED`, "It holds about 12 GB" |
@@ -87,10 +88,12 @@ All on Business Standard (`1010020028`). `GET /__stub/fixture` shows the current
 | `nolicence@` | 11 | Suspended, no licence | No finding, no storage read |
 | `archived@` | 12 | Archived | No verdict, no storage read |
 | `info@` | 13 | Licensed, reads mail, creates nothing | `SHARED_MAILBOX_ON_PAID_SEAT` |
+| `ghost@` | 14 | Licensed, created 1000 days ago, never signed in, first password never set | `DORMANT_SEAT` with "Nobody has ever signed in to this account …, and its first password was never set." on its release |
+| `newhire@` | 15 | Licensed, created 10 days ago, never signed in | No finding (inside the window); People's Never signed in tag |
 
-The domain uses about 13,501 GB (the sum of the accounts). With
-11 seats at 2 TB the pool is 22,528 GB, and after the 4 proposed releases 14,336 GB: tight, so each release carries the storage
-sentence. Reports have landed up to three days back; nearer dates answer `DATA_NOT_AVAILABLE`. Landed dates are complete, so
+**Add-ons.** `dormant1@` and `bob@` hold AppSheet Enterprise Standard (`101038`); `leaver@` Google Voice Starter; `small@` Google Vault; `nolicence@` Vault Former Employee; `archived@` an Archived User licence. Licensing answers 400 for `101005` and 404 for `101040` (the products the domain does not have); every other product lists its holders or nothing.
+
+The domain uses about 14,868 GB. With 13 seats at 2 TB the pool is 26,624 GB, and after the 5 proposed releases 16,384 GB: tight, so each release carries the storage sentence. Reports have landed up to three days back; nearer dates answer `DATA_NOT_AVAILABLE`. Landed dates are complete, so
 verdicts are HIGH confidence.
 
 ## Checklist for each release
@@ -115,3 +118,24 @@ Start it, sign in, and with the browser's console and network panes open:
 8. **Whatever this release changed**, driven by hand, and a stub row added if the fixture cannot reach it.
 
 If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the stub is what misread Google.
+9. **Licence signals (spec 2026-11-19).**
+   - `/__stub/log?contains=timestamp_last_imap`: probes of the three mail-app keys alone with `maxResults=1` before the first
+     resolver probe (two: the newest candidate date has not landed in the stub), then the keys in every report request. `dave@` is ACTIVE ("Last used Mail app (IMAP)"), his drawer shows
+     the key with "Mail app (IMAP)" beside it and no "could not be read" line; `carol@`'s IMAP "never" counts as no use, not as an error.
+   - `POST /__stub/scenario/reject-mail-app-keys`, force a rescan: the scan finishes COMPLETE; the log shows the 400 on the probe
+     and no report request naming the keys; `dave@` is DORMANT; his drawer says "Mail-app use (IMAP, POP, web) could not be read
+     on this scan." Then `accept-mail-app-keys`, rescan: Home's "What changed" says "1 seat now counted as active: reads mail in a
+     mail app", not "returned to activity"; History lists him under "Now counted as active"; one more rescan says neither.
+   - `ghost@`'s release on `/p/{id}` carries the never-signed-in sentence with the password clause; People's "Never signed in"
+     filter lists `ghost@` and `newhire@` and nobody else.
+   - `/__stub/log?contains=/product/`: one listing per add-on product (twelve), plus `Google-Apps`, `101047` and `101068`.
+     People shows AppSheet on `dormant1@` and `bob@`, an "Archived accounts" section with `archived@` and `nolicence@`, and no
+     "could not read" line (400 and 404 are silent). Home's profile says "1 archived account on Google Workspace Business
+     Standard - Archived User".
+   - Activity: `ADDON_ON_IDLE_SEAT` for `dormant1@` (AppSheet, unpriced), `leaver@` (Voice) and `small@` (Vault); reviews for
+     Voice and Vault with their sentences; no finding for `bob@`, `nolicence@` or `archived@`. Set a price for
+     AppSheet Enterprise Standard in Settings, force a rescan: a release of it on `dormant1@`; approve it: the log shows the
+     Directory read, `GET` and `DELETE` on `/product/101038/sku/1010380002/user/dormant1@e2e.example`; undo: a `POST` puts it
+     back in `/__stub/fixture`.
+   - `POST /__stub/scenario/addon-refused`, rescan: People says "Could not read on this scan: AppSheet"; the AppSheet finding
+     stays open and an open AppSheet release is not withdrawn.

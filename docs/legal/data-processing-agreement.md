@@ -20,7 +20,7 @@ Revised 2026-11-12, billing audit: Annex 3's SES row adds the notice when a paid
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-5 October 2026, last updated 12 November 2026. It forms part of the Terms of Service.
+5 October 2026, last updated 19 November 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 
@@ -135,7 +135,7 @@ Policy, section 5, as described in the Privacy Policy, section 2.
 | Data | Retention |
 |---|---|
 | Users: Google user id, email address, organisational unit, suspended/archived status, account creation time, last sign-in time | 12 months per scan; the two most recent completed scans are always kept. A person's details are deleted once no kept scan refers to them and no scan has seen them for 12 months |
-| Users: licence (SKU) held; per-app last-activity timestamps and activity counts (Gmail, Drive, Chat, sign-in); the resulting activity verdict and licence cost | same |
+| Users: licences (SKUs) held, add-on licences included; per-app last-activity timestamps and activity counts (Gmail, including mail apps over IMAP/POP and Gmail on the web, Drive, Chat, sign-in); whether a first sign-in was ever completed and whether a password change is due; the resulting activity verdict and licence cost | same |
 | Users: 2-step verification status, number of admin roles, whether the user is an administrator or a super administrator, number of third-party apps, Google's password strength and length labels, less secure app access status | same |
 | Suspended users who still hold a licence: how much storage the account uses (one figure per account) | same |
 | Users holding a Gemini add-on: number of Gemini uses and latest use time | same |

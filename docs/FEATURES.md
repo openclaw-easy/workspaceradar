@@ -32,7 +32,7 @@ yields exactly **916.90 EUR**, asserted to the cent.
 |---|---|---|
 | 1 | Project skeleton | Gradle + Spring Boot |
 | 2 | `Money` value type | integer minor units, no floating point in the money path |
-| 3 | **Dormancy engine** | the spec's §8 decision table; absence of data is `UNKNOWN`; mail received is not use (2026-10-10 audit) |
+| 3 | **Dormancy engine** | the spec's §8 decision table; absence of data is `UNKNOWN`; mail received is not use (2026-10-10 audit); mail read in a mail app (IMAP/POP) or on the web counts as use, probed first and dropped for a scan if Google refuses the names (2026-11-19) |
 | 4 | **Pricing engine** | override → list price → `UNPRICED`, with a provenance tag |
 | 5 | **Savings engine** | realisability-qualified totals; no unqualified total exists |
 | 6 | Google client + fixture domain | the interface, signal mapper, and the 312-seat regression fixture |
@@ -136,6 +136,8 @@ price) at more of the Workspace bill.
 | 20 | The agent, step 2 (approved actions) | Built 2026-10-31, **on in production since 2026-10-31** (`AGENT_ACTIONS_ENABLED`, `false` by default in the code); no Google write has run live yet | Release a licence or suspend a user on the admin's approval, with a fresh check, Google's calls kept verbatim, undo, approve all, the write scope requested incrementally |
 
 ### 1. AI seat utilisation
+
+- **Every other licence product (2026-11-19):** Archived User, Vault, Voice, AppSheet and eight more are read per product; `ADDON_ON_IDLE_SEAT` flags one on a dormant, suspended or archived seat (not in the idle figure), with an approved release or a review; archived accounts are listed on People and Home.
 
 - **Delivers:** every seat holding a paid AI add-on, and whether that person used Gemini in
   Workspace apps within the window, joined to the add-on's cost.
@@ -281,6 +283,8 @@ role inbox is listed here only when something else (a sign-in, mail sent) keeps 
 that nobody signs in to is now an idle seat instead, and counted once, there.
 
 ### 17. AI insights, Phase 1
+
+- **Never signed in (2026-11-19):** a dormant or never-used seat Google marks as never claimed (`agreedToTerms` false, no use) says so; People has a Never signed in tag and filter. A supporting fact, never a verdict.
 
 **Code computes, AI explains.** Every figure, verdict and date comes from deterministic code; a
 model only words facts already computed, and a validator checks its output number by number.

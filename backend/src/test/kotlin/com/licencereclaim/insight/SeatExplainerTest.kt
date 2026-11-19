@@ -114,4 +114,24 @@ class SeatExplainerTest {
         assertThat(SeatExplainer.appOf("accounts:last_login_time")).isEqualTo("Google (sign-in)")
         assertThat(SeatExplainer.appOf(null)).isEqualTo("Workspace")
     }
+
+    @Test
+    fun `the three mail-app signals are named as the admin knows them`() {
+        assertThat(SeatExplainer.appOf("gmail:timestamp_last_imap")).isEqualTo("Mail app (IMAP)")
+        assertThat(SeatExplainer.appOf("gmail:timestamp_last_pop")).isEqualTo("Mail app (POP)")
+        assertThat(SeatExplainer.appOf("gmail:timestamp_last_webmail")).isEqualTo("Gmail on the web")
+        assertThat(SeatExplainer.appOf("gmail:timestamp_last_interaction")).isEqualTo("Gmail")
+    }
+
+    @Test
+    fun `an active seat kept active by a mail app says so`() {
+        val text = SeatExplainer.explain(
+            SeatExplanationInput(
+                DormancyState.ACTIVE, Confidence.HIGH, suspended = false,
+                lastActivityAt = java.time.Instant.parse("2026-09-10T08:00:00Z"),
+                determiningSignal = "gmail:timestamp_last_imap", lastLoginMisleading = false,
+            ),
+        )
+        assertThat(text).startsWith("Last used Mail app (IMAP) on 10 September 2026.")
+    }
 }

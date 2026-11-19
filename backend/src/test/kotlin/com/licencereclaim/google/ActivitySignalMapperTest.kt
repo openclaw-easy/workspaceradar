@@ -189,4 +189,49 @@ class ActivitySignalMapperTest {
             assertThat(it.lastActiveAt).isEqualTo(Instant.parse("2026-10-05T08:00:00Z"))
         })
     }
+
+    @Test
+    fun `mail read in a mail app or on the web counts as use, under the documented key or Google's last_time form`() {
+        val date = java.time.LocalDate.of(2026, 9, 16)
+        val signals = ActivitySignalMapper().map(
+            UsageReportRow("u1", mapOf(
+                "gmail:last_imap_time" to "2026-09-10T08:00:00Z",
+                "gmail:timestamp_last_pop" to "1757491200",
+                "gmail:last_webmail_time" to "2026-09-12T09:00:00Z",
+            )),
+            date,
+        )
+        val byKey = signals.associateBy { it.signalKey }
+        assertThat(byKey.keys).contains("gmail:timestamp_last_imap", "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail")
+        assertThat(byKey.getValue("gmail:timestamp_last_imap").lastActiveAt).isEqualTo(java.time.Instant.parse("2026-09-10T08:00:00Z"))
+        assertThat(byKey.getValue("gmail:timestamp_last_pop").lastActiveAt).isEqualTo(java.time.Instant.ofEpochSecond(1_757_491_200))
+        assertThat(byKey.getValue("gmail:timestamp_last_webmail").lastActiveAt).isEqualTo(java.time.Instant.parse("2026-09-12T09:00:00Z"))
+        assertThat(signals.filter { it.signalKey in ActivitySignalMapper.MAIL_APP_SIGNAL_KEYS }).allSatisfy { assertThat(it.countsAsUse).isTrue() }
+    }
+
+    @Test
+    fun `Google's never sentinel on a mail-app key is no activity`() {
+        val signals = ActivitySignalMapper().map(
+            UsageReportRow("u1", mapOf("gmail:last_imap_time" to "1970-01-01T00:00:00.000Z", "gmail:timestamp_last_pop" to "0")),
+            java.time.LocalDate.of(2026, 9, 16),
+        )
+        assertThat(signals.filter { it.signalKey in ActivitySignalMapper.MAIL_APP_SIGNAL_KEYS }).allSatisfy { assertThat(it.lastActiveAt).isNull() }
+    }
+
+    @Test
+    fun `the mail-app keys are the only optional ones, and dropping them leaves exactly the signals read before`() {
+        val all = ActivitySignalMapper()
+        assertThat(all.optionalParameterNames()).containsExactlyElementsOf(ActivitySignalMapper.MAIL_APP_SIGNAL_KEYS)
+        assertThat(all.withoutOptional().parameterNames()).containsExactly(
+            "accounts:last_login_time", "gmail:timestamp_last_interaction", "gmail:num_emails_sent", "gmail:num_emails_received",
+            "drive:timestamp_last_active_usage", "drive:num_items_created",
+            "chat:num_28day_conversations_read", "chat:num_28day_messages_and_reactions_sent",
+        )
+        assertThat(all.withoutOptional().optionalParameterNames()).isEmpty()
+    }
+
+    @Test
+    fun `last access is never asked for - mail delivery can move it`() {
+        assertThat(ActivitySignalMapper().parameterNames()).doesNotContain("gmail:timestamp_last_access")
+    }
 }

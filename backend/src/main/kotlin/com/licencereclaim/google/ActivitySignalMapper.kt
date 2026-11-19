@@ -5,14 +5,25 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-sealed interface SignalSpec { val key: String }
+sealed interface SignalSpec {
+    val key: String
+    /**
+     * A key Google may refuse (spec 2026-11-19 §1). A refused parameter fails the whole usage request, so the scan asks
+     * about these first ([OptionalSignalGuard]) and reads without them rather than fail.
+     */
+    val optional: Boolean get() = false
+}
 
 /**
  * A parameter whose value is the moment of last interaction. [aliases] are other names Google
  * returns the same value under; the signal is still recorded under [key], so evidence, verdicts
  * and the UI see one name whichever one Google used.
  */
-data class TimestampSignal(override val key: String, val aliases: List<String> = emptyList()) : SignalSpec
+data class TimestampSignal(
+    override val key: String,
+    val aliases: List<String> = emptyList(),
+    override val optional: Boolean = false,
+) : SignalSpec
 
 /** A parameter whose value is a count; any positive count is activity on the report date. */
 data class CountSignal(override val key: String) : SignalSpec
@@ -45,6 +56,12 @@ data class PassiveCountSignal(override val key: String) : SignalSpec
 class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS) {
 
     fun parameterNames(): List<String> = specs.map { it.key }
+
+    /** The keys [OptionalSignalGuard] asks Google about before a scan. */
+    fun optionalParameterNames(): List<String> = specs.filter { it.optional }.map { it.key }
+
+    /** This mapper without its optional keys: what a scan reads when Google refused them. */
+    fun withoutOptional(): ActivitySignalMapper = ActivitySignalMapper(specs.filterNot { it.optional })
 
     /** [accountCreated], when known, is the earliest day a [RollingCountSignal] can be dated. */
     fun map(row: UsageReportRow, reportDate: LocalDate, accountCreated: LocalDate? = null): List<ActivitySignal> =
@@ -106,6 +123,15 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
         }
 
         /**
+         * Mail read in a mail client (IMAP, POP) or on the web (spec 2026-11-19 §1). Google's Gmail parameter page lists
+         * them apart from `timestamp_last_interaction` and does not say whether that one includes IMAP or POP, so a person
+         * who only reads mail in Outlook or Apple Mail could show no use at all. Each covers the last 30 days, inside the
+         * shortest threshold, so a value present is inside the window and absence proves nothing, as for every timestamp.
+         * `gmail:timestamp_last_access` is not read: Google says mail delivery can move it.
+         */
+        val MAIL_APP_SIGNAL_KEYS: List<String> = listOf("gmail:timestamp_last_imap", "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail")
+
+        /**
          * Verified 2026-09-22 against Google's user-usage parameter reference.
          *
          * The user usage report's application types are Accounts, Chat, Classroom, Drive/Docs
@@ -136,6 +162,9 @@ class ActivitySignalMapper(private val specs: List<SignalSpec> = DEFAULT_SIGNALS
             CountSignal("drive:num_items_created"),
             RollingCountSignal("chat:num_28day_conversations_read", 28),
             RollingCountSignal("chat:num_28day_messages_and_reactions_sent", 28),
+            TimestampSignal("gmail:timestamp_last_imap", aliases = listOf("gmail:last_imap_time"), optional = true),
+            TimestampSignal("gmail:timestamp_last_pop", aliases = listOf("gmail:last_pop_time"), optional = true),
+            TimestampSignal("gmail:timestamp_last_webmail", aliases = listOf("gmail:last_webmail_time"), optional = true),
         )
     }
 }

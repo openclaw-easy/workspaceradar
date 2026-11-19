@@ -66,7 +66,14 @@ object SeatExplainer {
             ""
         }
 
-    fun appOf(signalKey: String?): String = when (signalKey?.substringBefore(':')) {
+    /** Spec 2026-11-19 §1: the mail-app signals by the names an admin uses. */
+    val MAIL_APP_LABELS: Map<String, String> = mapOf(
+        "gmail:timestamp_last_imap" to "Mail app (IMAP)",
+        "gmail:timestamp_last_pop" to "Mail app (POP)",
+        "gmail:timestamp_last_webmail" to "Gmail on the web",
+    )
+
+    fun appOf(signalKey: String?): String = MAIL_APP_LABELS[signalKey] ?: when (signalKey?.substringBefore(':')) {
         "gmail" -> "Gmail"
         "drive" -> "Drive"
         "chat" -> "Chat"

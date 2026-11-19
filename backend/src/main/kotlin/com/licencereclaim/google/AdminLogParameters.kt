@@ -33,6 +33,12 @@ object AdminLogParameters {
         return runCatching { OffsetDateTime.parse(t).toInstant() }.getOrNull()
     }
 
+    /** `AUTHORIZE_API_CLIENT_ACCESS`'s `API_SCOPES`, as `multiValue` or a comma list; counted the same in `details` and in the evidence (ruling 237). */
+    fun scopes(params: List<AdminLogParameter>): List<String> {
+        val p = params.firstOrNull { it.name == "API_SCOPES" }
+        return (p?.multiValue?.takeIf { it.isNotEmpty() } ?: p?.value?.split(',').orEmpty()).map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
     fun details(name: String, params: List<AdminLogParameter>): Map<String, Any> {
         fun one(p: String): String? = params.firstOrNull { it.name == p }
             ?.let { it.value ?: it.multiValue.takeIf { m -> m.isNotEmpty() }?.joinToString(", ") }
@@ -69,10 +75,9 @@ object AdminLogParameters {
             // Ruling 233: the client and how many scopes; the scope list only when it is short.
             "AUTHORIZE_API_CLIENT_ACCESS" -> {
                 put("client", one("API_CLIENT_NAME"))
-                val p = params.firstOrNull { it.name == "API_SCOPES" }
-                val scopes = (p?.multiValue?.takeIf { it.isNotEmpty() } ?: p?.value?.split(',').orEmpty()).map { it.trim() }.filter { it.isNotEmpty() }
-                out["scopeCount"] = scopes.size
-                scopes.joinToString(", ").takeIf { scopes.isNotEmpty() && it.length <= MAX_VALUE }?.let { out["scopes"] = it }
+                val list = scopes(params)
+                out["scopeCount"] = list.size
+                list.joinToString(", ").takeIf { list.isNotEmpty() && it.length <= MAX_VALUE }?.let { out["scopes"] = it }
             }
             "REMOVE_API_CLIENT_ACCESS" -> put("client", one("API_CLIENT_NAME"))
             "ADD_APPLICATION", "REMOVE_APPLICATION" -> put("application", one("APPLICATION_NAME"))

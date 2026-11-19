@@ -121,6 +121,31 @@ class HttpAdminLogClientTest {
     }
 
     @Test
+    fun `a 401 stops the read after one request, and every name is unread`() {
+        answer("SUSPEND_USER", json(401, """{"error":{"code":401,"status":"UNAUTHENTICATED"}}"""))
+
+        val listing = client().getAdminLogEvents(since)
+
+        assertThat(asked).hasSize(1)
+        assertThat(listing.unreadNames).containsExactlyInAnyOrderElementsOf(AdminLogEvents.NAMES)
+        assertThat(listing.reasonByName.values).containsOnly("PERMISSION_DENIED")
+        assertThat(listing.events).isEmpty()
+    }
+
+    @Test
+    fun `a 200 whose body is not a JSON object leaves that name unread, never read and empty`() {
+        answer("SUSPEND_USER", json(200, "null"))
+        answer("UNSUSPEND_USER", json(200, "[]"))
+        answer("DELETE_USER", json(200, ""))
+
+        val listing = client().getAdminLogEvents(since)
+
+        assertThat(listing.unreadNames).containsExactlyInAnyOrder("SUSPEND_USER", "UNSUSPEND_USER", "DELETE_USER")
+        assertThat(listing.reasonByName.filterKeys { it in listing.unreadNames }.values).containsOnly("UNREADABLE_RESPONSE")
+        assertThat(listing.readNames).hasSize(39)
+    }
+
+    @Test
     fun `a 403 stops the read after one request, and every name is unread`() {
         answer("SUSPEND_USER", json(403, """{"error":{"code":403,"errors":[{"reason":"forbidden"}]}}"""))
 
@@ -206,8 +231,8 @@ class HttpAdminLogClientTest {
     }
 
     @Test
-    fun `the evidence counts an API client's scopes, cuts sign-in and licensing values, and blanks the addresses in every value`() {
-        // Ruling 237 and the T2 ruling: no scope list, the tables' 120-character cut, and kept()'s rewrite on every value.
+    fun `the evidence counts an API client's scopes, cuts sign-in and licensing values, and blanks every address but the customer's accounts`() {
+        // Rulings 237 and 238: no scope list, the tables' 120-character cut, and kept()'s rewrite on every value but spec §1.6's four.
         val scopes = (1..30).joinToString(",") { "\"https://www.googleapis.com/auth/scope$it\"" }
         answer("AUTHORIZE_API_CLIENT_ACCESS", page(item("2026-11-10T09:30:00Z", "q1",
             event("AUTHORIZE_API_CLIENT_ACCESS", param("API_CLIENT_NAME", "1234567890"), """{"name":"API_SCOPES","multiValue":[$scopes]}"""))))
@@ -225,7 +250,7 @@ class HttpAdminLogClientTest {
         val listing = client().getAdminLogEvents(since)
 
         fun evidence(name: String) = recorded.single { it.first == "activities.list admin $name" }.second
-        assertThat(evidence("AUTHORIZE_API_CLIENT_ACCESS")).contains("1234567890").contains("\"scopeCount\":30")
+        assertThat(evidence("AUTHORIZE_API_CLIENT_ACCESS")).contains("1234567890").contains("\"radarScopeCount\":30").doesNotContain("\"scopeCount\"")
             .doesNotContain("googleapis.com").doesNotContain("API_SCOPES")
         assertThat(listing.events.single { it.name == "AUTHORIZE_API_CLIENT_ACCESS" }.details["scopeCount"]).isEqualTo(30)
         assertThat(evidence("ENFORCE_STRONG_AUTHENTICATION")).contains("x".repeat(119) + "…").doesNotContain("x".repeat(120))
@@ -233,7 +258,7 @@ class HttpAdminLogClientTest {
         assertThat(evidence("CHANGE_LICENSE_AUTO_ASSIGN")).contains("y".repeat(119) + "…").doesNotContain("y".repeat(120))
         assertThat(evidence("UPDATE_DYNAMIC_LICENSE")).contains("rule for ***@partner.example").doesNotContain("Someone")
         assertThat(evidence("CREATE_EMAIL_MONITOR")).contains("***@outside.example").doesNotContain("Spy.Person").contains("leaver@x.test")
-        assertThat(evidence("RENAME_USER")).contains("old.name@x.test").contains("***@x.test").doesNotContain("New.Name").doesNotContain("new.name")
+        assertThat(evidence("RENAME_USER")).contains("old.name@x.test").contains("\"New.Name@x.test\"").doesNotContain("***")
         assertThat(listing.events.single { it.name == "RENAME_USER" }.renamedTo).isEqualTo("new.name@x.test")
     }
 }

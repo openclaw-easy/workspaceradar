@@ -406,6 +406,10 @@ class HttpGoogleWorkspaceClient(
                     )
                 is Optional.Body -> r.body
             }
+            // A 200 that is not a JSON object (`null`, `[]`, nothing) says nothing about the name: unknown, never "none".
+            if (!runCatching { json.readTree(body).isObject }.getOrDefault(false)) {
+                return AdminLogNameRead.Failed(AdminLogRead.UNREAD, "UNREADABLE_RESPONSE")
+            }
             val page = parsePage("reports.$endpoint", body, "items") { parseAdminLogItem(it, spec) }
             out += page.items.flatten()
             pages++

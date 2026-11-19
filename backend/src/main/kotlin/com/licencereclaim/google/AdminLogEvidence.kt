@@ -28,11 +28,12 @@ object AdminLogEvidence {
         }.orEmpty()
 
     /**
-     * Rulings 203, 237 and 238: the recorded body is rebuilt from what is kept. Parameters off the event's whitelist are
-     * gone; `USER_EMAIL`, `DESTINATION_USER_EMAIL` and the actor stay verbatim (the customer's own accounts, to trace the
-     * match to a seat); every other value goes through [AdminLogParameters.kept], as `details` does: every address in it
-     * becomes `***@domain` (`RENAME_USER`'s `NEW_VALUE` too) and it is cut to the tables' 120 characters (a data transfer's
-     * app names to 100, at most 10). `AUTHORIZE_API_CLIENT_ACCESS` keeps no scope list, only a `scopeCount` counted here.
+     * Rulings 203, 237, 238 and 239: the recorded body is rebuilt from what is kept. Parameters off the event's whitelist are
+     * gone. Spec §1.6's four stay verbatim, as Google sent them: `USER_EMAIL`, `DESTINATION_USER_EMAIL`, `RENAME_USER`'s
+     * `NEW_VALUE` and `actor.email` (the tenant's own accounts and audit trail, to trace the match to a seat). Every other
+     * value goes through [AdminLogParameters.kept], as `details` does: every address in it becomes `***@domain` and it is
+     * cut to the tables' 120 characters (a data transfer's app names to 100, at most 10). `AUTHORIZE_API_CLIENT_ACCESS`
+     * keeps no scope list, only `radarScopeCount`, a key Radar adds (Google sends no such field), counted here.
      * Runs before recording, so nothing else reaches the database.
      */
     fun rebuild(body: String, spec: AdminLogEventSpec): String {
@@ -61,7 +62,7 @@ object AdminLogEvidence {
                 val ps = ev.putArray("parameters")
                 e["parameters"]?.takeIf { it.isArray }?.filter { it["name"].textOrNull() in spec.rawParameters }?.forEach { p ->
                     val name = p["name"].asText()
-                    val verbatim = name in AdminLogEvents.IDENTITY_PARAMETERS
+                    val verbatim = name in AdminLogEvents.IDENTITY_PARAMETERS || (spec.name == AdminLogEvents.RENAME_USER && name == "NEW_VALUE")
                     val apps = spec.name == DATA_TRANSFER_EVENT && name == "APPLICATION_NAME"
                     fun shown(v: String) =
                         if (verbatim) v else AdminLogParameters.kept(v, if (apps) AdminLogParameters.MAX_APP else AdminLogParameters.MAX_VALUE)
@@ -74,7 +75,7 @@ object AdminLogEvidence {
                     p["boolValue"]?.let { np.set<JsonNode>("boolValue", it) }
                     p["intValue"]?.let { np.set<JsonNode>("intValue", it) }
                 }
-                if (spec.name == API_CLIENT_EVENT) ev.put("scopeCount", AdminLogParameters.scopes(parameters(e)).size)
+                if (spec.name == API_CLIENT_EVENT) ev.put("radarScopeCount", AdminLogParameters.scopes(parameters(e)).size)
             }
             items.add(kept)
         }

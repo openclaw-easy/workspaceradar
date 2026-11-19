@@ -171,7 +171,7 @@ export function unpricedAddOnNote(kind: FindingKind, monthlyMinor: number | null
   return kind === "ADDON_ON_IDLE_SEAT" && monthlyMinor === null ? ADDON_UNPRICED_TEXT : null;
 }
 
-/** One "Worth watching" line. The server sends four kinds; any other reads as its chip label. */
+/** One "Worth watching" line. The server sends five kinds (the fifth, ADDON_ON_IDLE_SEAT, from ruling 189); any other reads as its chip label. */
 export function watchLabel(kind: FindingKind, count: number, neverSignedIn: number | null = null): string {
   switch (kind) {
     case "AT_RISK_BEFORE_RENEWAL":

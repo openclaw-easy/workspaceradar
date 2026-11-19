@@ -64,6 +64,15 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
 }
 
 describe("SeatTable", () => {
+  it("shows a seat's add-ons as chips, and says how to price an unpriced one", () => {
+    const page = seatPage({
+      addOns: { "seat-1": [{ productId: "101038", skuId: "1010380002", skuName: "AppSheet Enterprise Standard", monthlyCost: null, provenance: "UNPRICED" }] },
+    });
+    render(<SeatTable page={page} currency="EUR" />);
+    expect(screen.getByText("AppSheet Enterprise Standard")).toBeVisible();
+    expect(screen.getByText("Set a price in Settings to see what it costs.")).toBeVisible();
+  });
+
   it("says how many archived users were left out, and why", () => {
     // B6: archived users get no verdict; the table must not leave them silently missing.
     render(<SeatTable page={seatPage({ archivedSkippedCount: 2 })} currency="EUR" />);

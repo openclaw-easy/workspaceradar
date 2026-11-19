@@ -3,6 +3,8 @@ package com.licencereclaim.agent
 import com.licencereclaim.api.dto.ProfileDto
 import com.licencereclaim.api.dto.ProfileSeatDto
 import com.licencereclaim.api.dto.ProfileSkuDto
+import com.licencereclaim.google.AddOnProducts
+import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -24,6 +26,7 @@ class DomainProfile(
     private val findings: FindingRepository,
     private val contexts: ProposalContexts,
     private val seats: SeatRepository,
+    private val addOns: AddOnRepository,
 ) {
     /** Null when the tenant has no finished scan. */
     fun read(tenant: Tenant): ProfileDto? {
@@ -41,6 +44,13 @@ class DomainProfile(
             .sortedWith(idleOrder(tenant.currency))
             .take(MAX_IDLE)
         val emails = if (idle.isEmpty()) emptyMap() else seats.emails(tenant.id)
+        val addOnLines = addOns.scan(tenant.id, job.id)?.takeIf { it.fetched }?.let { addOns.licences(tenant.id, job.id) }.orEmpty()
+        val archivedIds = if (addOnLines.isEmpty()) emptySet() else seats.archivedIds(tenant.id)
+        val archived = addOnLines.filter { AddOnProducts.isArchivedInventory(it, archivedIds) }
+            .groupBy { it.skuId }
+            .map { (sku, ls) -> ProfileSkuDto(sku, ls.first().skuName, ls.map { it.seatId }.toSet().size) }
+            .sortedWith(compareByDescending<ProfileSkuDto> { it.count }.thenBy { it.name })
+        val vaultFormer = addOnLines.filter(AddOnProducts::isVaultFormerEmployee).map { it.seatId }.toSet().size
         return ProfileDto(
             answered = tenant.profileAnsweredAt != null,
             skus = skus,
@@ -54,6 +64,8 @@ class DomainProfile(
                 val sku = f.skuId ?: (f.details["skuIds"] as? List<*>)?.firstOrNull()?.toString()
                 ProfileSeatDto(f.subjectId!!, emails[f.subjectId] ?: "", sku?.let { names[it] ?: it }, f.monthlyMinor, f.currency?.name)
             },
+            archived = archived,
+            vaultFormerEmployees = vaultFormer,
         )
     }
 

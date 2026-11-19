@@ -83,7 +83,7 @@ import { alpha, type Theme } from "@mui/material/styles";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { fetchJson } from "../api/client";
-import type { CreateProposalRequestDto, Currency, DormancyState, ProposalDto, SeatDto, SeatPageDto } from "../api/types";
+import type { AddOnChipDto, CreateProposalRequestDto, Currency, DormancyState, ProposalDto, SeatDto, SeatPageDto } from "../api/types";
 import { isSignInAgain, proposalCreateErrorText, SIGN_IN_AGAIN_TEXT } from "../lib/agent";
 import { SignInAgainLink } from "./SignInAgain";
 import { visuallyHidden } from "../styles/visuallyHidden";
@@ -212,11 +212,13 @@ const DASH = (
 function SeatRow({
   seat,
   skuNames,
+  addOns = [],
   onSelectSeat,
   onProposed,
   suspensionsEnabled = false,
 }: {
   seat: SeatDto;
+  addOns?: AddOnChipDto[];
   skuNames?: Record<string, string>;
   onSelectSeat?: (seatId: string) => void;
   /** Set when the agent is on: the row ends in a Propose menu. */
@@ -292,6 +294,18 @@ function SeatRow({
               </Typography>
             ))}
           </Stack>
+        )}
+        {addOns.length > 0 && (
+          <Stack component="span" direction="row" sx={{ mt: 0.5, flexWrap: "wrap", gap: 0.5 }}>
+            {addOns.map((a) => (
+              <Chip key={a.skuId} label={a.skuName} size="small" variant="outlined" />
+            ))}
+          </Stack>
+        )}
+        {addOns.some((a) => a.provenance === "UNPRICED") && (
+          <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+            Set a price in Settings to see what it costs.
+          </Typography>
         )}
       </TableCell>
       <TableCell align="right" sx={{ typography: "figure" }}>
@@ -443,6 +457,7 @@ function SeatTable({ page, currency, onSelectSeat, agentEnabled = false, suspens
                   key={seat.seatId}
                   seat={seat}
                   skuNames={page.skuNames}
+                  addOns={page.addOns?.[seat.seatId] ?? []}
                   onSelectSeat={onSelectSeat}
                   onProposed={agentEnabled ? setProposed : undefined}
                   suspensionsEnabled={suspensionsEnabled}

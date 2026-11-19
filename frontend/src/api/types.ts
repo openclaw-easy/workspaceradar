@@ -194,6 +194,30 @@ export interface SeatPageDto {
   archivedSkippedCount: number;
   /** Google's own product name for each SKU id on this page. */
   skuNames: Record<string, string>;
+  /** Spec 2026-11-19 §3: the add-on licences of the seats on this page, by seat id. */
+  addOns?: Record<string, AddOnChipDto[]>;
+  /** False: this scan could not read add-ons at all ("could not check", never none). */
+  addOnsRead?: boolean | null;
+  /** Products this scan could not read, by name. */
+  addOnsUnread?: string[];
+  archivedAccounts?: InventoryAccountDto[];
+  vaultFormerEmployees?: InventoryAccountDto[];
+}
+
+/** Spec 2026-11-19 §3: one add-on licence a seat holds. */
+export interface AddOnChipDto {
+  productId: string;
+  skuId: string;
+  skuName: string;
+  monthlyCost: Money | null;
+  provenance: PriceProvenance;
+}
+
+/** An archived account with its Archived User SKU, or a Vault Former Employee seat: inventory only. */
+export interface InventoryAccountDto {
+  seatId: string;
+  email: string;
+  skuName: string;
 }
 
 /**
@@ -1117,6 +1141,9 @@ export interface ProfileDto {
   planType: PlanType;
   renewalDate: string | null;
   idleSeats: ProfileSeatDto[];
+  /** Archived accounts by their Archived User SKU. */
+  archived?: ProfileSkuDto[];
+  vaultFormerEmployees?: number;
 }
 
 /** An email the agent queued. `renderedText` only from `GET /activity/{id}`. */

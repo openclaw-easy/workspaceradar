@@ -1,7 +1,10 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.api.dto.AddOnChipDto
 import com.licencereclaim.api.dto.AtRiskDto
+import com.licencereclaim.api.dto.InventoryAccountDto
 import com.licencereclaim.api.dto.JobEvidenceDto
+import com.licencereclaim.api.dto.MoneyDto
 import com.licencereclaim.api.dto.SampledDateDto
 import com.licencereclaim.api.dto.SeatPageDto
 import com.licencereclaim.api.dto.SeatSignalsDto
@@ -11,9 +14,12 @@ import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.insight.AtRiskProjector
 import com.licencereclaim.insight.SeatExplainer
 import com.licencereclaim.insight.SeatExplanationInput
+import com.licencereclaim.persistence.AddOnLicenceRecord
+import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -42,6 +48,7 @@ class SeatController(
     private val seats: SeatRepository,
     private val evidence: EvidenceRepository,
     private val calendar: BusinessCalendar,
+    private val addOns: AddOnRepository,
 ) {
 
     /**
@@ -99,6 +106,15 @@ class SeatController(
         )
         val degradedCount = results.verdicts(tenantId, job.id).count { it.confidence == Confidence.DEGRADED }
 
+        val addOnScan = addOns.scan(tenantId, job.id)
+        val addOnLines = if (addOnScan?.fetched == true) addOns.licences(tenantId, job.id) else emptyList()
+        val pageSeats = rows.map { it.seatId }.toSet()
+        val archivedIds = if (addOnLines.isEmpty()) emptySet() else seats.archivedIds(tenantId)
+        val archivedLines = addOnLines.filter { AddOnProducts.isArchivedInventory(it, archivedIds) }
+        val vaultLines = addOnLines.filter(AddOnProducts::isVaultFormerEmployee)
+        val emails = if (archivedLines.isEmpty() && vaultLines.isEmpty()) emptyMap() else seats.emails(tenantId)
+        fun inventoryOf(lines: List<AddOnLicenceRecord>) = lines.map { InventoryAccountDto(it.seatId, emails[it.seatId] ?: "", it.skuName) }.sortedBy { it.email }
+
         return ResponseEntity.ok(
             SeatPageDto(
                 jobId = job.id,
@@ -119,6 +135,13 @@ class SeatController(
                 },
                 archivedSkippedCount = job.archivedSkippedCount ?: 0,
                 skuNames = results.skuNames(tenantId, job.id).filterKeys { id -> rows.any { id in it.skuIds } },
+                addOns = addOnLines.filter { it.seatId in pageSeats }.groupBy { it.seatId }.mapValues { (_, ls) ->
+                    ls.map { AddOnChipDto(it.productId, it.skuId, it.skuName, it.monthlyAmountMinor?.let { m -> MoneyDto(m, it.currency) }, it.provenance) }
+                },
+                addOnsRead = addOnScan?.fetched,
+                addOnsUnread = addOnScan?.unreadProducts.orEmpty().map(AddOnProducts::name).sorted(),
+                archivedAccounts = inventoryOf(archivedLines),
+                vaultFormerEmployees = inventoryOf(vaultLines),
             ),
         )
     }

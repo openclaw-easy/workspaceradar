@@ -198,7 +198,7 @@ class AgentController(
                 releaseEstimated = summed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 currency = tenant.currency,
                 changes = facts?.let(::changeLines).orEmpty(),
-                watch = facts?.let(::watchLines).orEmpty(),
+                watch = facts?.let(::watchLines).orEmpty() + addOnWatchLine(tenant),
                 findingCounts = findings.countsByKind(tenant.id),
                 routines = supportedRoutines(tenant),
                 sampleSentAt = tenant.sampleBriefingSentAt,
@@ -253,6 +253,19 @@ class AgentController(
             WatchLineDto(FindingKind.NO_2SV, w.withoutTwoSv, null, null, false, null),
             WatchLineDto(FindingKind.ADMIN_ROLE, w.adminRoles, null, null, false, null),
         ).filter { it.count > 0 }
+    }
+
+    /**
+     * Ruling 189: add-ons on idle accounts, visible outside People. Read from the open findings, not from the briefing's facts, so
+     * the weekly email is unchanged. The figure is the sum only when every finding is priced in the tenant's currency; otherwise
+     * there is none, and Home says how to get one (a partial sum would understate). Admin-declared prices are never estimates.
+     */
+    private fun addOnWatchLine(tenant: Tenant): List<WatchLineDto> {
+        val open = findings.open(tenant.id).filter { it.kind == FindingKind.ADDON_ON_IDLE_SEAT && it.adminState == AdminState.OPEN }
+        if (open.isEmpty()) return emptyList()
+        val allPriced = open.all { it.monthlyMinor != null && it.currency == tenant.currency }
+        val sum = if (allPriced) open.sumOf { it.monthlyMinor!! } else null
+        return listOf(WatchLineDto(FindingKind.ADDON_ON_IDLE_SEAT, open.size, sum, sum?.let { tenant.currency }, false, null))
     }
 
     // ---- proposals ----

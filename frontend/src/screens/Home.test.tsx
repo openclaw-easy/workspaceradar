@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
-import type { ProposalDto, SavingsDto, ScanStatus, ScanStatusDto, SessionDto } from "../api/types";
+import type { HomeDto, ProposalDto, SavingsDto, ScanStatus, ScanStatusDto, SessionDto } from "../api/types";
 import { homeDto, profileDto, proposalDto, routineDto } from "../test/agent";
 import { jsonResponse } from "../test/billing";
 import { renderAt } from "../test/router";
@@ -58,11 +58,11 @@ const savings: SavingsDto = {
   lastLoginMisleadingCount: 0,
 };
 
-function serve(actionsEnabled = false, routines = [routineDto()]) {
+function serve(actionsEnabled = false, routines = [routineDto()], watch: HomeDto["watch"] = []) {
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = String(input);
     if (init?.method === "PUT") return new Response(null, { status: 204 });
-    if (url.startsWith("/api/v1/agent/home")) return jsonResponse(200, homeDto({ agentName: "Radar", actionsEnabled, routines, proposals: [proposalDto({ id: "p9" })] }));
+    if (url.startsWith("/api/v1/agent/home")) return jsonResponse(200, homeDto({ agentName: "Radar", actionsEnabled, routines, watch, proposals: [proposalDto({ id: "p9" })] }));
     if (url === "/api/v1/agent/profile") return jsonResponse(200, profileDto());
     if (url === "/api/v1/scans/job-1/savings") return jsonResponse(200, savings);
     if (url === "/api/v1/scans/job-1/brief") return jsonResponse(200, { jobId: "job-1", writtenBy: "TEMPLATE", headline: "This week's brief", actions: [] });
@@ -99,6 +99,12 @@ describe("Home", () => {
     expect(fetched("/api/v1/agent/home?jobId=job-1")).toBe(true);
     await waitFor(() => expect(fetched("/api/v1/scans/job-1/savings")).toBe(true));
     expect(fetched("/api/v1/scans/job-1/brief")).toBe(false);
+  });
+
+  it("lists add-ons on idle accounts under Worth watching, and says how to price an unpriced one", async () => {
+    serve(false, [routineDto()], [{ kind: "ADDON_ON_IDLE_SEAT", count: 2, monthlyMinor: null, currency: null, estimated: false, daysToRenewal: null }]);
+    renderHome(session({ agentEnabled: true, agentName: "Radar" }));
+    expect(await screen.findByText("2 add-ons on idle accounts, set a price in Settings to see what it costs")).toBeVisible();
   });
 
   it("puts the agent's lead above the savings figure", async () => {

@@ -116,7 +116,21 @@ data class SeatPageDto(
     val archivedSkippedCount: Int,
     /** Google's own product name for each SKU id on this page ("Google Workspace Business Standard"). */
     val skuNames: Map<String, String> = emptyMap(),
+    /** Spec 2026-11-19 §3: the add-on licences of the seats on this page, by seat id. */
+    val addOns: Map<UUID, List<AddOnChipDto>> = emptyMap(),
+    /** False when this scan could not read add-ons at all: "could not check", never none. Null for a scan from before the read. */
+    val addOnsRead: Boolean? = null,
+    /** Products this scan could not read (refused or failed), by name. Products Google answered 400 or 404 for are not named (spec §3). */
+    val addOnsUnread: List<String> = emptyList(),
+    val archivedAccounts: List<InventoryAccountDto> = emptyList(),
+    val vaultFormerEmployees: List<InventoryAccountDto> = emptyList(),
 )
+
+/** Spec 2026-11-19 §3: one add-on licence a seat holds, with the price it is costed at. */
+data class AddOnChipDto(val productId: String, val skuId: String, val skuName: String, val monthlyCost: MoneyDto?, val provenance: PriceProvenance)
+
+/** An archived account with its Archived User SKU, or a seat on Vault Former Employee: inventory, no finding. */
+data class InventoryAccountDto(val seatId: UUID, val email: String, val skuName: String)
 
 /**
  * One activity signal read from one fetched report, as `GET /api/v1/seats/{id}/signals` (Task

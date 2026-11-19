@@ -8,7 +8,14 @@ import com.licencereclaim.agent.PreferenceKind
 import com.licencereclaim.agent.SubjectType
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.AddOnListing
+import com.licencereclaim.google.AddOnProducts
+import com.licencereclaim.google.AddOnRead
+import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.google.GoogleUser
+import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.CredentialRepository
@@ -177,5 +184,30 @@ class AgentProfileTest : AgentTestBase() {
         jdbc.sql("update agent_finding set details = jsonb_set(details, '{skuIds}', '[]'::jsonb), monthly_minor = 99999999 where id = ?").param(bare.id).update()
         onlyIdle(tenantId, listOf(bare.subjectId!!, kept.subjectId!!))
         assertThat(profile(tenantId)["idleSeats"].map { it["seatId"].asText() }).containsExactly(kept.subjectId.toString())
+    }
+
+    @Test
+    fun `the profile counts archived accounts by their Archived User SKU, and Vault Former Employee seats`() {
+        seedPrices()
+        val tenant = tenants.create("C-profile-archived", "profile-archived.test")
+        credentials.save(tenant.id, "admin@profile-archived.test", "refresh-archived", listOf("scope"))
+        val users = FixtureDomain.client.listUsers()
+        fun archivedUser(id: String) = GoogleUser(id, "$id@profile-archived.test", false, true, "/", Instant.parse("2020-01-01T00:00:00Z"), null)
+        val gone = listOf(archivedUser("arch-1"), archivedUser("arch-2"))
+        val full = ActivitySignalMapper().parameterNames()
+        val client = FakeGoogleWorkspaceClient(
+            users + gone, FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
+            addOns = AddOnListing(
+                gone.map { LicenceAssignment(it.primaryEmail, "101034", "1010340002", "Business Standard - Archived User") } +
+                    LicenceAssignment(users[3].primaryEmail, "Google-Vault", "Google-Vault-Former-Employee", "Google Vault - Former Employee"),
+                AddOnProducts.IDS.associateWith { AddOnRead.READ },
+            ),
+        )
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+
+        val body = profile(tenant.id)
+        assertThat(body["archived"].map { it["name"].asText() to it["count"].asInt() }).containsExactly("Business Standard - Archived User" to 2)
+        assertThat(body["vaultFormerEmployees"].asInt()).isEqualTo(1)
     }
 }

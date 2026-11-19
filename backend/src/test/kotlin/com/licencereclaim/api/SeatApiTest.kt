@@ -5,6 +5,9 @@ import com.licencereclaim.PostgresTestBase
 import com.licencereclaim.api.dto.ScanCreateRequestDto
 import com.licencereclaim.auth.OAuthController
 import com.licencereclaim.google.ActivitySignalMapper
+import com.licencereclaim.google.AddOnListing
+import com.licencereclaim.google.AddOnProducts
+import com.licencereclaim.google.AddOnRead
 import com.licencereclaim.google.FakeGoogleWorkspaceClient
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleUser
@@ -17,6 +20,7 @@ import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.savings.PlanType
+import com.licencereclaim.scan.ReclamationCalculator
 import com.licencereclaim.scan.RosterStage
 import com.licencereclaim.scan.ScanOrchestrator
 import com.licencereclaim.signedIn
@@ -470,5 +474,37 @@ class SeatApiTest : ApiTestBase() {
         val all = allSeats(tenant.id, job.id)
         assertThat(all.filter { it["neverSignedIn"].asBoolean() }.map { it["primaryEmail"].asText() })
             .containsExactlyInAnyOrder("u-ghost@unclaimed.test", "u-hire@unclaimed.test")
+    }
+
+    @Test
+    fun `the seat page carries each seat's add-ons, the products it could not read, and the archived inventory`() {
+        seedPrices()
+        val tenant = tenants.create("C-seats-addons", "seats-addons.test")
+        val users = FixtureDomain.client.listUsers()
+        val archived = GoogleUser("u-archived", "archived@seats-addons.test", false, true, "/", Instant.parse("2020-01-01T00:00:00Z"), null)
+        val full = ActivitySignalMapper().parameterNames()
+        val client = FakeGoogleWorkspaceClient(
+            users + archived, FixtureDomain.client.listLicenceAssignments(),
+            usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, full).rows },
+            addOns = AddOnListing(
+                listOf(
+                    LicenceAssignment(users[0].primaryEmail, "101038", "1010380002", "AppSheet Enterprise Standard"),
+                    LicenceAssignment(archived.primaryEmail, "101034", "1010340002", "Business Standard - Archived User"),
+                ),
+                AddOnProducts.IDS.associateWith { when (it) { "101036" -> AddOnRead.UNREAD; "101005" -> AddOnRead.NOT_READABLE; else -> AddOnRead.READ } },
+            ),
+        )
+        val job = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+        // 200 is the real MAX_PAGE_SIZE (ruling T13a): a larger size is silently capped.
+        val body = objectMapper.readTree(mockMvc.get("/api/v1/scans/${job.id}/seats?size=200") { signedIn(tenant.id) }.andReturn().response.contentAsString)
+
+        val seat0 = ReclamationCalculator.seatIdFor(tenant.id, users[0].id).toString()
+        assertThat(body["seats"].map { it["seatId"].asText() }).describedAs("seat0 must be on this page").contains(seat0)
+        assertThat(body["addOns"][seat0].map { it["skuName"].asText() }).containsExactly("AppSheet Enterprise Standard")
+        assertThat(body["addOns"][seat0][0]["provenance"].asText()).isEqualTo("UNPRICED")
+        assertThat(body["addOnsRead"].asBoolean()).isTrue()
+        assertThat(body["addOnsUnread"].map { it.asText() }).describedAs("unread is named; not readable is not").containsExactly("Google Meet Global Dialing")
+        assertThat(body["archivedAccounts"].map { it["email"].asText() to it["skuName"].asText() })
+            .containsExactly("archived@seats-addons.test" to "Business Standard - Archived User")
     }
 }

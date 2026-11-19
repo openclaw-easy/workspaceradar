@@ -1,5 +1,8 @@
 package com.licencereclaim.google
 
+import com.licencereclaim.persistence.AddOnLicenceRecord
+import java.util.UUID
+
 /** What an add-on on an idle, suspended or archived seat is to the agent (spec 2026-11-19 §3). */
 enum class AddOnTreatment { RELEASABLE, REVIEW, INVENTORY }
 
@@ -50,4 +53,11 @@ object AddOnProducts {
         VAULT_FORMER_EMPLOYEE_SKU, APPSHEET_CORE_SKU -> AddOnTreatment.INVENTORY
         else -> byId[productId]?.treatment ?: AddOnTreatment.INVENTORY
     }
+
+    /** Ruling 189: the one inventory rule, read by People and Home alike. An Archived User licence on a seat the Directory lists as archived. */
+    fun isArchivedInventory(record: AddOnLicenceRecord, archivedIds: Set<UUID>): Boolean =
+        record.productId == ARCHIVED_USER && record.seatId in archivedIds
+
+    /** A seat on Vault Former Employee: Vault kept for a former employee, inventory whatever the seat's state. */
+    fun isVaultFormerEmployee(record: AddOnLicenceRecord): Boolean = record.skuId == VAULT_FORMER_EMPLOYEE_SKU
 }

@@ -57,6 +57,23 @@ object StubDomain {
     const val GEMINI_SKU = "1010470009"
     const val GEMINI_NAME = "AI Expanded Access"
 
+    /** Spec 2026-11-19 §3: one add-on licence on one account. */
+    data class StubAddOn(val product: String, val sku: String, val name: String)
+
+    const val APPSHEET = "101038"
+    val APPSHEET_STANDARD = StubAddOn(APPSHEET, "1010380002", "AppSheet Enterprise Standard")
+    val VOICE_STARTER = StubAddOn("101033", "1010330003", "Google Voice Starter")
+    val VAULT = StubAddOn("Google-Vault", "Google-Vault", "Google Vault")
+    val VAULT_FORMER = StubAddOn("Google-Vault", "Google-Vault-Former-Employee", "Google Vault - Former Employee")
+    val ARCHIVED_STANDARD = StubAddOn("101034", "1010340002", "Google Workspace Business Standard - Archived User")
+
+    /** Products this domain does not have, answered as Google might (checked live, spec §3): a 400 for one, a 404 for another. */
+    const val NOT_READABLE_400 = "101005"
+    const val NOT_FOUND_404 = "101040"
+
+    /** Every add-on product the app lists; anything else is refused as unrecognised. */
+    val ADD_ON_PRODUCTS = setOf("101034", "Google-Vault", "101033", "101038", "101054", "101005", "101040", "101036", "101039", "101052", "101050", "101043")
+
     const val FORWARDS_TO = "partner@agency-outside.example"
 
     /** What `POST /__stub/scenario/next` takes out of the Directory, for USER_GONE. */
@@ -97,6 +114,19 @@ object StubDomain {
         val coreLicences: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap(
             users.filter { it.licensed }.associate { it.email to STANDARD_SKU },
         )
+        /** (email, product) -> the add-on held. An approved release takes one out; its undo puts it back. */
+        val addOns: MutableMap<Pair<String, String>, StubAddOn> = java.util.concurrent.ConcurrentHashMap(
+            mapOf(
+                ("dormant1@$DOMAIN" to APPSHEET) to APPSHEET_STANDARD,
+                ("bob@$DOMAIN" to APPSHEET) to APPSHEET_STANDARD,
+                ("leaver@$DOMAIN" to VOICE_STARTER.product) to VOICE_STARTER,
+                ("small@$DOMAIN" to VAULT.product) to VAULT,
+                ("nolicence@$DOMAIN" to VAULT_FORMER.product) to VAULT_FORMER,
+                ("archived@$DOMAIN" to ARCHIVED_STANDARD.product) to ARCHIVED_STANDARD,
+            ),
+        )
+        /** `POST /__stub/scenario/addon-refused`: Licensing answers 403 for AppSheet. */
+        val refusedProducts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         @Volatile var label: String = "first-scan"
         /** Google documents a negative total for some customers; `POST /__stub/scenario/negative-total-quota` answers as one. */
         @Volatile var negativeTotalQuota: Boolean = false

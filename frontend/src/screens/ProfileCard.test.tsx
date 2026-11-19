@@ -66,6 +66,12 @@ describe("ProfileCard", () => {
     expect(screen.getByText("You're on the Flexible plan.")).toBeVisible();
   });
 
+  it("states archived accounts by their Archived User licence", async () => {
+    serve(profileDto({ archived: [{ skuId: "a", name: "Business Standard – Archived User", count: 3 }], vaultFormerEmployees: 0 }));
+    renderCard();
+    expect(await screen.findByText("3 archived accounts on Business Standard – Archived User")).toBeVisible();
+  });
+
   it("saves I don't know with no date", async () => {
     serve(profileDto());
     const onPlanSaved = renderCard();

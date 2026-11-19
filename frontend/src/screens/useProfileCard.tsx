@@ -145,6 +145,16 @@ export function useProfileCard({ enabled = true, planType, renewalDate, onPlanSa
             {s.count} × {s.name}
           </Typography>
         ))}
+        {(profile.archived ?? []).map((s) => (
+          <Typography component="li" key={`archived-${s.skuId}`}>
+            {s.count} archived {s.count === 1 ? "account" : "accounts"} on {s.name}
+          </Typography>
+        ))}
+        {(profile.vaultFormerEmployees ?? 0) > 0 && (
+          <Typography component="li">
+            {profile.vaultFormerEmployees} {profile.vaultFormerEmployees === 1 ? "seat" : "seats"} on Vault Former Employee
+          </Typography>
+        )}
         <Typography component="li">
           {judged} of {profile.seats} seats judged{profile.notJudged > 0 ? ` · ${profile.notJudged} I couldn't judge` : ""}
         </Typography>

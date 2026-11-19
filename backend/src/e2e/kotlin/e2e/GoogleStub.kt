@@ -403,6 +403,13 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
                     StubDomain.GOOGLE_APPS -> state.coreLicences.entries.sortedBy { it.key }.map { assignment(it.key, product, it.value, StubDomain.STANDARD_NAME) }
                     StubDomain.GEMINI_PRODUCT -> listOf(GEMINI_ACTIVE, GEMINI_IDLE).map { assignment("$it@${StubDomain.DOMAIN}", product, StubDomain.GEMINI_SKU, StubDomain.GEMINI_NAME) }
                     StubDomain.GEMINI_OTHER_PRODUCT -> emptyList()
+                    in StubDomain.ADD_ON_PRODUCTS -> when (product) {
+                        StubDomain.NOT_READABLE_400 -> throw Refused(400, errorBody(400, "Invalid productId", "invalid"))
+                        StubDomain.NOT_FOUND_404 -> throw Refused(404, errorBody(404, "Not Found", "notFound"))
+                        in state.refusedProducts -> throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+                        else -> state.addOns.entries.filter { it.key.second == product }.sortedBy { it.key.first }
+                            .map { assignment(it.key.first, product, it.value.sku, it.value.name) }
+                    }
                     else -> unrecognised(req, "the app lists no product named $product")
                 }
                 val (page, next) = page(req, rows, 1..1000)
@@ -411,21 +418,23 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             parts.size == 8 && parts[5] == "sku" && parts[7] == "user" && req.method == "POST" -> {
                 requireQuery(req, emptySet())
                 val email = runCatching { json.readTree(req.body)["userId"]?.asText() }.getOrNull() ?: unrecognised(req, "an insert names a userId")
-                requireCore(req, product, decode(parts[6]))
-                if (email in state.coreLicences) throw Refused(412, errorBody(412, "User already has a license for the specified product and SKU", "conditionNotMet"))
+                val sku = decode(parts[6])
+                requireWritable(req, product, sku)
+                if (held(email, product, sku)) throw Refused(412, errorBody(412, "User already has a license for the specified product and SKU", "conditionNotMet"))
                 state.user(email) ?: throw Refused(404, errorBody(404, "User not found", "notFound"))
-                state.coreLicences[email] = decode(parts[6])
-                Reply(200, json.valueToTree(assignment(email, product, decode(parts[6]), StubDomain.STANDARD_NAME)))
+                if (product == StubDomain.GOOGLE_APPS) state.coreLicences[email] = sku else state.addOns[email to product] = StubDomain.StubAddOn(product, sku, addOnName(product, sku))
+                Reply(200, json.valueToTree(assignment(email, product, sku, if (product == StubDomain.GOOGLE_APPS) StubDomain.STANDARD_NAME else addOnName(product, sku))))
             }
             parts.size == 9 && parts[5] == "sku" && parts[7] == "user" -> {
                 requireQuery(req, emptySet())
                 val sku = decode(parts[6])
                 val email = decode(parts[8])
-                requireCore(req, product, sku)
-                val held = state.coreLicences[email] == sku
+                requireWritable(req, product, sku)
+                val isHeld = held(email, product, sku)
+                val name = if (product == StubDomain.GOOGLE_APPS) StubDomain.STANDARD_NAME else addOnName(product, sku)
                 when (req.method) {
-                    "GET" -> if (held) Reply(200, json.valueToTree(assignment(email, product, sku, StubDomain.STANDARD_NAME))) else licenceNotFound()
-                    "DELETE" -> if (held) { state.coreLicences.remove(email); Reply(204, null) } else licenceNotFound()
+                    "GET" -> if (isHeld) Reply(200, json.valueToTree(assignment(email, product, sku, name))) else licenceNotFound()
+                    "DELETE" -> if (isHeld) { if (product == StubDomain.GOOGLE_APPS) state.coreLicences.remove(email) else state.addOns.remove(email to product); Reply(204, null) } else licenceNotFound()
                     else -> unrecognised(req, "a licence is read, released or re-assigned")
                 }
             }
@@ -433,9 +442,17 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         }
     }
 
-    private fun requireCore(req: Req, product: String, sku: String) {
-        if (product != StubDomain.GOOGLE_APPS || sku != StubDomain.STANDARD_SKU) unrecognised(req, "this domain's writable licence is ${StubDomain.GOOGLE_APPS}/${StubDomain.STANDARD_SKU}")
+    private fun requireWritable(req: Req, product: String, sku: String) {
+        val core = product == StubDomain.GOOGLE_APPS && sku == StubDomain.STANDARD_SKU
+        if (!core && product !in StubDomain.ADD_ON_PRODUCTS) unrecognised(req, "this domain's writable licences are ${StubDomain.GOOGLE_APPS}/${StubDomain.STANDARD_SKU} and the add-on products")
     }
+
+    private fun held(email: String, product: String, sku: String): Boolean =
+        if (product == StubDomain.GOOGLE_APPS) state.coreLicences[email] == sku else state.addOns[email to product]?.sku == sku
+
+    private fun addOnName(product: String, sku: String): String =
+        listOf(StubDomain.APPSHEET_STANDARD, StubDomain.VOICE_STARTER, StubDomain.VAULT, StubDomain.VAULT_FORMER, StubDomain.ARCHIVED_STANDARD)
+            .firstOrNull { it.product == product && it.sku == sku }?.name ?: sku
 
     private fun licenceNotFound(): Nothing = throw Refused(404, errorBody(404, "Not Found", "notFound"))
 
@@ -460,6 +477,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "GET" && path == "/__stub/fixture" -> mapOf(
                 "scenario" to state.label, "domain" to StubDomain.DOMAIN, "customerId" to StubDomain.CUSTOMER_ID,
                 "licences" to state.coreLicences.toSortedMap(),
+                "addOns" to state.addOns.entries.map { mapOf("email" to it.key.first, "product" to it.key.second, "sku" to it.value.sku) },
                 "users" to state.users.map { mapOf("email" to it.email, "id" to it.id, "licensed" to (it.email in state.coreLicences), "suspended" to it.suspended, "archived" to it.archived, "superAdmin" to it.superAdmin, "lastLoginDaysAgo" to it.lastLoginDaysAgo, "lastUseDaysAgo" to it.lastUseDaysAgo, "usedMb" to it.usedMb) },
             )
             method == "POST" && path == "/__stub/scenario/next" -> { state.next(); mapOf("scenario" to state.label) }
@@ -468,6 +486,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/negative-total-quota" -> { state.useNegativeTotalQuota(); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reject-mail-app-keys" -> { state.rejectMailAppKeys = true; state.label += ", mail-app keys refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/accept-mail-app-keys" -> { state.rejectMailAppKeys = false; state.label += ", mail-app keys accepted"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/addon-refused" -> { state.refusedProducts += StubDomain.APPSHEET; state.label += ", AppSheet refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }

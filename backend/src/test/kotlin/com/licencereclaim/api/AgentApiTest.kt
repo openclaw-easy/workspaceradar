@@ -3,6 +3,8 @@ package com.licencereclaim.api
 import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.agent.AgentTestBase
+import com.licencereclaim.agent.FindingCandidate
+import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.BriefingComposer
 import com.licencereclaim.agent.BriefingTemplate
 import com.licencereclaim.agent.ProposalCandidate
@@ -43,6 +45,8 @@ import java.util.UUID
 /** Everything under `/api/v1/agent` with the agent on (agent spec §5), through the real request pipeline. */
 class AgentApiTest : AgentTestBase() {
     @Autowired lateinit var proposalRepo: ProposalRepository
+    @Autowired lateinit var findingRepo: com.licencereclaim.persistence.FindingRepository
+    @Autowired lateinit var seatRepo: com.licencereclaim.persistence.SeatRepository
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var routineRepo: AgentRoutineRepository
     @Autowired lateinit var composer: BriefingComposer
@@ -191,6 +195,21 @@ class AgentApiTest : AgentTestBase() {
         assertThat(home["changes"].map { it["kind"].asText() }).allSatisfy { assertThat(it).isIn(com.licencereclaim.api.dto.ChangeLineDto.KINDS) }
         assertThat(home["changes"].map { it["count"].asInt() }).allSatisfy { assertThat(it).isPositive() }
         assertThat(home["watch"].map { it["count"].asInt() }).allSatisfy { assertThat(it).isPositive() }
+    }
+
+    @Test
+    fun `home sends a watch line for add-ons on idle accounts, with no figure while none is priced`() {
+        val (tenantId, jobId) = scanned("home-addon-watch")
+        val seat = seatRepo.emails(tenantId).keys.first()
+        findingRepo.reconcile(
+            tenantId, jobId, Instant.now(),
+            listOf(FindingCandidate(FindingKind.ADDON_ON_IDLE_SEAT, SubjectType.SEAT, seat, "1010380002", null, null, null, com.licencereclaim.dormancy.Confidence.HIGH, mapOf("productId" to "101038", "holder" to "DORMANT"))),
+            findingRepo.open(tenantId).map { it.key }.toSet(),
+        )
+        val line = getJson(tenantId, "$base/home")["watch"].single { it["kind"].asText() == "ADDON_ON_IDLE_SEAT" }
+        assertThat(line["count"].asInt()).isEqualTo(1)
+        assertThat(line["monthlyMinor"].isNull).isTrue()
+        assertThat(line["estimated"].asBoolean()).isFalse()
     }
 
     // ---- proposals ----

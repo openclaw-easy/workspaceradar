@@ -17,6 +17,10 @@ data class ProfileDto(
     val planType: PlanType,
     val renewalDate: LocalDate?,
     val idleSeats: List<ProfileSeatDto>,
+    /** Spec 2026-11-19 §3: archived accounts by their Archived User SKU ("3 archived accounts on Business Standard – Archived User"). */
+    val archived: List<ProfileSkuDto> = emptyList(),
+    /** Seats on Vault Former Employee. Inventory, no finding. */
+    val vaultFormerEmployees: Int = 0,
 )
 
 data class ProfileSkuDto(val skuId: String, val name: String, val count: Int)

@@ -27,6 +27,7 @@ import { useSearchParams } from "react-router";
 import { fetchJson } from "../api/client";
 import type { Currency, DormancyState, ScanStatus, SeatPageDto } from "../api/types";
 import EvidenceDrawer from "./EvidenceDrawer";
+import ArchivedAccounts from "./ArchivedAccounts";
 import SeatTable from "./SeatTable";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
@@ -329,6 +330,17 @@ function Seats({ jobId, sessionCurrency, scanStatus = null, agentEnabled = false
       {!error && data !== null && !stillScanning && (
         <>
           <SeatTable page={data} currency={sessionCurrency} onSelectSeat={setSelectedSeatId} agentEnabled={agentEnabled} suspensionsEnabled={suspensionsEnabled} />
+          <ArchivedAccounts archived={data.archivedAccounts ?? []} vaultFormerEmployees={data.vaultFormerEmployees ?? []} />
+          {data.addOnsRead === false && (
+            <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1.5 }}>
+              Add-on licences could not be checked on this scan.
+            </Typography>
+          )}
+          {(data.addOnsUnread ?? []).length > 0 && (
+            <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1.5 }}>
+              Could not read on this scan: {(data.addOnsUnread ?? []).join(", ")}.
+            </Typography>
+          )}
 
           {selectedSeatId !== null && (
             <EvidenceDrawer seatId={selectedSeatId} jobId={jobId} onClose={() => setSelectedSeatId(null)} />

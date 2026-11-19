@@ -71,7 +71,7 @@ export function AgentLines({ home }: { home: HomeDto }) {
   // Spec §2.4: the briefing's admin-log lead, with the way to the timeline. When ADMIN_LOG is the only part, the lead above
   // already says it: never twice (ruling 252).
   const line = home.adminLogLine;
-  if (line && !home.lead?.text.includes(line) && !home.lead?.headline.includes(line)) {
+  if (line && !home.lead?.text.includes(line)) {
     changes.push({ key: "ADMIN_LOG", text: line, href: null, after: { label: "See admin changes", href: "/security" } });
   }
   const watch = home.watch.map((w) => ({

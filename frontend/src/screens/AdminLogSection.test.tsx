@@ -2,7 +2,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminLogDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
-import AdminLogSection, { ADMIN_LOG_FOOTER, ADMIN_LOG_INTRO, ADMIN_LOG_NOT_READ, ADMIN_LOG_NOTHING, ADMIN_LOG_NOTHING_FULL, TRUNCATED } from "./AdminLogSection";
+import AdminLogSection from "./AdminLogSection";
+import { ADMIN_LOG_FOOTER, ADMIN_LOG_INTRO, ADMIN_LOG_INTRO_FULL, FILTER_EMPTY, LOAD_FAILED, ADMIN_LOG_NOT_READ, ADMIN_LOG_NOTHING, ADMIN_LOG_NOTHING_FULL, TRUNCATED } from "./AdminLogCopy";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -66,7 +67,7 @@ describe("AdminLogSection", () => {
     const days = screen.getAllByRole("listitem").map((li) => li.textContent);
     expect(days[0]).toContain("09:25");
     expect(screen.getByText("TURN_OFF_2_STEP_VERIFICATION")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Google's response" })).toHaveAttribute("href", "/api/v1/scans/job-1/admin-log/evidence/CHANGE_APPLICATION_SETTING");
+    expect(screen.getByRole("link", { name: /^Google's response\s*\(opens in a new tab\)$/ })).toHaveAttribute("href", "/api/v1/scans/job-1/admin-log/evidence/CHANGE_APPLICATION_SETTING");
     expect(screen.getByText("automatic")).toBeVisible();
   });
 
@@ -94,6 +95,8 @@ describe("AdminLogSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
     expect(vi.mocked(fetch).mock.calls[1][0]).toBe("/api/v1/scans/job-1/admin-log?full=true");
     expect(await screen.findByText("Setting changes are kept for 35 days.")).toBeVisible();
+    expect(screen.getByText(ADMIN_LOG_INTRO_FULL)).toBeVisible();
+    expect(screen.queryByText(ADMIN_LOG_INTRO)).not.toBeInTheDocument();
   });
 
   it("a partly read log names the groups it could not read and never says there were none", async () => {
@@ -137,5 +140,40 @@ describe("AdminLogSection", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, view({ full: true, days: [] })));
     await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
     expect(await screen.findByText(ADMIN_LOG_NOTHING_FULL)).toBeVisible();
+  });
+
+  it("a filter with no matching rows says so", async () => {
+    await show(jsonResponse(200, view({ days: [view().days[1]] })));
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByText(FILTER_EMPTY)).toBeVisible();
+  });
+
+  it("a failed read says so, never blank and never none", async () => {
+    await show(jsonResponse(500, {}));
+    expect(screen.getByText(LOAD_FAILED)).toBeVisible();
+    expect(screen.queryByText(ADMIN_LOG_NOTHING)).not.toBeInTheDocument();
+  });
+
+  it("a failed six-month read keeps the 30-day list with the note, and can be asked again", async () => {
+    await show(jsonResponse(200, view()));
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(500, {}));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    expect(await screen.findByText(LOAD_FAILED)).toBeVisible();
+    expect(screen.getByText(ADMIN_LOG_INTRO)).toBeVisible();
+    expect(screen.getByText(/changed 4 Gmail settings/)).toBeVisible();
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, view({ full: true })));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    expect(await screen.findByText(ADMIN_LOG_INTRO_FULL)).toBeVisible();
+    expect(screen.queryByText(LOAD_FAILED)).not.toBeInTheDocument();
+  });
+
+  it("shows a loading note while the six-month read is out", async () => {
+    await show(jsonResponse(200, view()));
+    let answer!: (r: Response) => void;
+    vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading admin changes");
+    await act(async () => answer(jsonResponse(200, view({ full: true }))));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

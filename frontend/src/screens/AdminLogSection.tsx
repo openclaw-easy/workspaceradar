@@ -8,32 +8,24 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { AdminLogDto, AdminLogGroup, AdminLogRowDto } from "../api/types";
 import { formatLongDate } from "../format/date";
-
-export const ADMIN_LOG_INTRO =
-  "From Google's admin log: what was changed in the Admin console in the last 30 days. Radar reads the log; it changes nothing.";
-export const ADMIN_LOG_FOOTER =
-  "Radar reads admin access, sign-in protection, apps given access to your domain, access to someone's mail, account changes, offboarding steps, automatic licensing and app settings. Google keeps this log for 6 months.";
-export const ADMIN_LOG_NOTHING = "No changes of the kinds Radar reads in the last 30 days.";
-export const ADMIN_LOG_NOTHING_FULL = "No changes of the kinds Radar reads in the last 6 months.";
-export const ADMIN_LOG_NOT_READ =
-  "Google's admin log could not be read on this scan, so no admin changes are shown. That does not mean there were none.";
-export const SETTINGS_KEPT = "Setting changes are kept for 35 days.";
-export const TRUNCATED = "Showing the newest 1000 changes.";
-
-const GROUP_NAMES: Record<AdminLogGroup, string> = {
-  ACCOUNTS: "account changes",
-  OFFBOARDING: "offboarding steps",
-  ADMIN_ACCESS: "admin access",
-  MAIL_ACCESS: "access to someone's mail",
-  SIGN_IN: "sign-in protection",
-  APP_ACCESS: "apps given access",
-  LICENSING: "automatic licensing",
-  SETTINGS: "app settings",
-};
-
-export function adminLogPartlyUnread(groups: AdminLogGroup[]): string {
-  return `Part of Google's admin log could not be read on this scan (${groups.map((g) => GROUP_NAMES[g]).join(", ")}). Changes of those kinds are not listed, which does not mean there were none.`;
-}
+import { visuallyHidden } from "../styles/visuallyHidden";
+import {
+  ADMIN_LOG_FOOTER,
+  ADMIN_LOG_INTRO,
+  ADMIN_LOG_INTRO_FULL,
+  ADMIN_LOG_NOT_READ,
+  ADMIN_LOG_NOTHING,
+  ADMIN_LOG_NOTHING_FULL,
+  adminLogPartlyUnread,
+  AUTOMATIC,
+  EVIDENCE_LINK,
+  FILTER_EMPTY,
+  LOAD_FAILED,
+  LOADING,
+  NEW_TAB,
+  SETTINGS_KEPT,
+  TRUNCATED,
+} from "./AdminLogCopy";
 
 type Filter = "all" | "access" | "accounts" | "settings";
 const FILTERS: Array<{ value: Filter; label: string; groups: AdminLogGroup[] | null }> = [
@@ -44,22 +36,47 @@ const FILTERS: Array<{ value: Filter; label: string; groups: AdminLogGroup[] | n
 ];
 
 export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: string; scanStatus?: string | null }) {
-  const [full, setFull] = useState(false);
+  // `request` carries a counter so a failed six-month read can be asked for again, and the job it was made for.
+  const [request, setRequest] = useState({ jobId, full: false, n: 0 });
   const [data, setData] = useState<AdminLogDto | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [doneKey, setDoneKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const full = request.jobId === jobId && request.full;
+  const key = `${jobId}|${full}|${request.n}|${scanStatus}`;
+  const loading = doneKey !== key;
 
   useEffect(() => {
     let cancelled = false;
     fetchJson<AdminLogDto>(`/api/v1/scans/${jobId}/admin-log${full ? "?full=true" : ""}`).then((result) => {
       if (cancelled) return;
+      setDoneKey(key);
+      if (result.kind === "error") {
+        // Never blank, never "none": what is already shown stays, with the note.
+        setFailed(true);
+        return;
+      }
+      setFailed(false);
       // Shape-checked: anything but the documented answer steps aside rather than breaking Security.
       setData(result.kind === "ok" && result.value && Array.isArray(result.value.days) ? result.value : null);
     });
     return () => {
       cancelled = true;
     };
-  }, [jobId, scanStatus, full]);
+  }, [jobId, full, key]);
 
+  if (data === null && failed) {
+    return (
+      <Card variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
+        <Typography id="admin-log-heading" variant="h3" component="h2" sx={{ mb: 0.5 }}>
+          Admin changes
+        </Typography>
+        <Alert severity="warning" variant="outlined">
+          {LOAD_FAILED}
+        </Alert>
+      </Card>
+    );
+  }
   if (data === null || data.state === "PENDING" || data.state === "NOT_RECORDED") return null;
   const groups = FILTERS.find((f) => f.value === filter)?.groups ?? null;
   const days = data.days
@@ -73,8 +90,18 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
         Admin changes
       </Typography>
       <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
-        {ADMIN_LOG_INTRO}
+        {data.full ? ADMIN_LOG_INTRO_FULL : ADMIN_LOG_INTRO}
       </Typography>
+      {failed && (
+        <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
+          {LOAD_FAILED}
+        </Alert>
+      )}
+      {loading && (
+        <Typography component="p" variant="caption" role="status" sx={{ color: "text.secondary", mb: 1 }}>
+          {LOADING}
+        </Typography>
+      )}
       {data.state === "UNAVAILABLE" ? (
         <Alert severity="warning" variant="outlined">
           {ADMIN_LOG_NOT_READ}
@@ -106,14 +133,19 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
               {data.full ? ADMIN_LOG_NOTHING_FULL : ADMIN_LOG_NOTHING}
             </Typography>
           )}
+          {!empty && days.length === 0 && (
+            <Typography component="p" variant="body2">
+              {FILTER_EMPTY}
+            </Typography>
+          )}
           {days.map((d) => (
             <Box key={d.date} sx={{ mb: 1.5 }}>
               <Typography variant="h4" component="h3" sx={{ mb: 0.5 }}>
                 {formatLongDate(d.date)}
               </Typography>
               <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-                {d.rows.map((r) => (
-                  <Row key={`${r.at}|${r.sentence}`} row={r} />
+                {d.rows.map((r, i) => (
+                  <Row key={`${r.at}|${r.sentence}|${i}`} row={r} />
                 ))}
               </Box>
             </Box>
@@ -128,7 +160,7 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
               {SETTINGS_KEPT}
             </Typography>
           ) : (
-            <Button size="small" sx={{ mt: 0.5 }} onClick={() => setFull(true)}>
+            <Button size="small" sx={{ mt: 0.5 }} onClick={() => setRequest((q) => ({ jobId, full: true, n: q.n + 1 }))}>
               Show 6 months
             </Button>
           )}
@@ -157,7 +189,7 @@ function Row({ row }: { row: AdminLogRowDto }) {
       )}
       {row.automatic && (
         <Box component="span" sx={{ ml: 1, color: "text.secondary", typography: "caption" }}>
-          automatic
+          {AUTOMATIC}
         </Box>
       )}
       <Box component="span" sx={{ display: "block", color: "text.secondary", typography: "caption" }}>
@@ -165,8 +197,12 @@ function Row({ row }: { row: AdminLogRowDto }) {
         {row.evidenceUrl && (
           <>
             {" · "}
-            <Link href={row.evidenceUrl} target="_blank" rel="noopener">
-              Google's response
+            <Link href={row.evidenceUrl} target="_blank" rel="noopener noreferrer">
+              {EVIDENCE_LINK}
+              <Box component="span" sx={visuallyHidden}>
+                {" "}
+                {NEW_TAB}
+              </Box>
             </Link>
           </>
         )}

@@ -22,4 +22,10 @@ describe("AgentLines", () => {
     renderAt("/home", <AgentLines home={homeDto({ adminLogLine: line, lead: { headline: "Admin changes", text: line, writtenBy: "TEMPLATE" } })} />);
     expect(screen.queryByText(/1 account suspended/)).toBeNull();
   });
+
+  it("shows the line when the lead says something else", () => {
+    const line = "In Google's admin log since 12 November 2026: 1 account suspended.";
+    renderAt("/home", <AgentLines home={homeDto({ adminLogLine: line })} />);
+    expect(screen.getByText(/1 account suspended/)).toBeVisible();
+  });
 });

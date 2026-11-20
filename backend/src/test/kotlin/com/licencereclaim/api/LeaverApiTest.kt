@@ -146,6 +146,24 @@ class LeaverApiTest : AgentTestBase() {
     }
 
     @Test
+    fun `a scan with no admin log read, as every scan before the admin log, has no leavers and no leaver summary`() {
+        val (tenantId, jobId) = suspendedScan("pre-log")
+        val seat = seatIdByEmailPrefix(tenantId, "bs-suspended-0@")
+        val release = proposals.openForSeat(tenantId, seat).first { it.kind == ProposalKind.RELEASE_LICENCE }.id
+        assertThat(json(tenantId, "/api/v1/agent/proposals/$release")["leaver"]["total"].asInt()).isEqualTo(4)
+        // A scan that finished before V43 (or whose stage recorded nothing) has no admin_log_scan row: the read was never tried.
+        jdbc.sql("delete from admin_log_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+
+        val page = json(tenantId, "/api/v1/scans/$jobId/seats?size=1")
+        assertThat(page["leavers"]).describedAs("never \"Could not check on this scan.\" for a read never attempted").isEmpty()
+        assertThat(page["leaversUnavailable"].asBoolean()).isFalse()
+        assertThat(page["seats"]).isNotEmpty()
+        val dto = json(tenantId, "/api/v1/agent/proposals/$release")
+        assertThat(dto["id"].asText()).isEqualTo(release.toString())
+        assertThat(dto["leaver"]?.isNull ?: true).describedAs("never \"Google's admin log could not be read on this scan\"").isTrue()
+    }
+
+    @Test
     fun `a leaver checklist that cannot be built leaves the People page up, with leaversUnavailable`() {
         val (tenantId, jobId) = suspendedScan("unavailable")
         assertThat(json(tenantId, "/api/v1/scans/$jobId/seats?size=1")["leaversUnavailable"].asBoolean()).isFalse()

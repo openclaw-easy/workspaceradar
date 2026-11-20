@@ -18,8 +18,8 @@ data class LeaverView(val entry: LeaverEntry, val email: String)
 
 /**
  * Spec 2026-11-19 (admin log) §3.1, ruling 220: every seat with an open `SUSPENDED_STILL_LICENSED` or `USER_GONE` finding last
- * seen on [ScanJob], with its checklist from that scan's stored view. Today is the tenant's, from the [Clock] (the e2e harness
- * moves it for the restore countdown).
+ * seen on [ScanJob], with its checklist from that scan's stored view; none when the scan has no admin-log read (ruling 267).
+ * Today is the tenant's, from the [Clock] (the e2e harness moves it for the restore countdown).
  */
 @Component
 class LeaverChecklistService(
@@ -36,10 +36,12 @@ class LeaverChecklistService(
             .filter { it.kind in KINDS && it.lastScanJobId == job.id && it.subjectId != null && (only == null || it.subjectId in only) }
             .distinctBy { it.subjectId }
         if (leavers.isEmpty()) return emptyList()
+        // Ruling 267: no admin_log_scan row (every scan before V43, or a stage that recorded nothing) means the read was never
+        // tried, so "Could not check on this scan." would be false: no leavers, and so no summary on any proposal.
+        val scan = adminLog.scan(tenant.id, job.id) ?: return emptyList()
         val emails = seats.emails(tenant.id)
-        val scan = adminLog.scan(tenant.id, job.id)
         // Only events matched to one of these seats; the checklist filters again by its own seat (never `!!` a seat id).
-        val bySeat = scan?.let { adminLog.viewFor(tenant.id, it, leavers.mapNotNull { f -> f.subjectId }.toSet()) }.orEmpty()
+        val bySeat = adminLog.viewFor(tenant.id, scan, leavers.mapNotNull { f -> f.subjectId }.toSet())
             .filter { it.targetKind == AdminLogTargetKind.SEAT }
             .groupBy { it.targetSeatId }
         val forwards = forwarding.scan(tenant.id, job.id)?.takeIf { it.fetched }?.let { forwarding.rows(tenant.id, job.id) }.orEmpty()

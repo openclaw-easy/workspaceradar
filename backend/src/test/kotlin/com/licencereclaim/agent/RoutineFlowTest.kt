@@ -281,7 +281,7 @@ class RoutineFlowTest : AgentTestBase() {
             .contains("916.90 EUR a month on 60 seats: 55 unused in 90 days, 5 suspended")
         val proposalLines = email.text.lines().filter { "https://app.test/p/" in it }
         assertThat(proposalLines).hasSize(BriefingFactsBuilder.MAX_PROPOSALS)
-        // 58 releases and 55 suspensions are open; the email lists the five biggest and says so.
+        // 58 releases, 55 suspensions and 5 Archived User reviews are open; the email lists the five biggest and says so.
         assertThat(email.text).contains("118 proposals are waiting for your decision; here are the 5 biggest. Nothing happens until you approve one in the app.")
         assertThat(email.text).doesNotContain("@fixture.example")
         assertThat(email.html).doesNotContain("@fixture.example")

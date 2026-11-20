@@ -91,6 +91,8 @@ class AgentScanHook(
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.
             proposals.skipProposedOnSeats(tenantId, ctx.adminSeats + setOfNotNull(ctx.connectedAdminSeat) + ctx.activeSeats + ctx.degradedSeats, now)
+            // Spec 2026-11-19 (admin log) §4.1: a seat that now holds an Archived User licence is past the review's question.
+            proposals.skipProposedByKeys(tenantId, ctx.archivedUser?.holders.orEmpty().map(ProposalRules::archiveReviewKey).toSet(), now)
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
             proposals.rewriteOpenExplanations(tenantId, ProposalRules.archiveReviews(ctx).associate { it.key to it.explanation })

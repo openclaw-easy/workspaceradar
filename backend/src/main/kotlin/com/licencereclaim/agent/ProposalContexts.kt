@@ -57,7 +57,7 @@ class ProposalContexts(
         now: Instant, today: LocalDate,
     ): ProposalContext = context(tenant, job, findings, verdicts, hygiene, now, today).copy(
         domainStorage = storage.forScan(tenant.id, job.id),
-        raisedReviewKeys = proposals.reviewKeysSince(tenant.id, now.minus(Duration.ofDays(ProposalRules.REVIEW_MEMORY_DAYS))),
+        raisedReviews = proposals.reviewFindingIdsSince(tenant.id, now.minus(Duration.ofDays(ProposalRules.REVIEW_MEMORY_DAYS))),
         archivedUser = archivedUserFacts(tenant, job),
     )
 

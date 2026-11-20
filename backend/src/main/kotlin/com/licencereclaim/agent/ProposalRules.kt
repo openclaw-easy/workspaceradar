@@ -46,8 +46,11 @@ data class ProposalContext(
     val suspensionsEnabled: Boolean,
     /** What this scan measured of the pooled storage, for the sentence a release adds ([StorageCheck]). Never a reason to withhold one. */
     val domainStorage: DomainStorage? = null,
-    /** Every REVIEW key the tenant has had in any state in the last [ProposalRules.REVIEW_MEMORY_DAYS] days: a review raised once per finding is not raised again (spec §4.1). */
-    val raisedReviewKeys: Set<String> = emptySet(),
+    /**
+     * Every REVIEW key the tenant has had in any state in the last [ProposalRules.REVIEW_MEMORY_DAYS] days, with the findings its
+     * rows rested on: a review raised once per finding is not raised again on that finding, and is on a new one (spec §4.1).
+     */
+    val raisedReviews: Map<String, Set<UUID>> = emptyMap(),
     /** Null (the default, and every context but the scan hook's): no Archived User review is raised. */
     val archivedUser: ArchivedUserFacts? = null,
 )
@@ -56,7 +59,7 @@ data class ProposalContext(
 object ProposalRules {
     const val EXPIRES_AFTER_DAYS = 14L
     const val DECLINE_COOLDOWN_DAYS = 90L
-    /** How far back [ProposalContext.raisedReviewKeys] reaches (spec 2026-11-19 admin log §4.1). */
+    /** How far back [ProposalContext.raisedReviews] reaches (spec 2026-11-19 admin log §4.1). */
     const val REVIEW_MEMORY_DAYS = 365L
     const val CONSOLE_2SV = "https://admin.google.com/ac/security/2sv"
     const val CONSOLE_ROLES = "https://admin.google.com/ac/roles"
@@ -201,13 +204,13 @@ object ProposalRules {
             }
         }
         // Spec 2026-11-19 (admin log) §4.1: Archived User as the alternative to releasing a suspended seat's licence, once per finding (ruling 227).
-        for (cand in archiveReviews(c)) if (cand.key !in c.raisedReviewKeys && fresh(cand)) out += cand
+        for (cand in archiveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
     }
 
     /**
      * Spec §4.1: for each open, HIGH, OPEN `SUSPENDED_STILL_LICENSED` finding on a seat [writeBlocker] allows, not ignored and not
-     * already on an Archived User licence, holding an edition Google has an Archived User SKU for. Ignores [ProposalContext.raisedReviewKeys]:
+     * already on an Archived User licence, holding an edition Google has an Archived User SKU for. Ignores [ProposalContext.raisedReviews]:
      * the scan hook also rewrites the open ones' text from this list (ruling 226), so a price entered later shows up.
      */
     fun archiveReviews(c: ProposalContext): List<ProposalCandidate> {
@@ -231,6 +234,13 @@ object ProposalRules {
             )
         }
     }
+
+    /** The one key of a seat's Archived User review (ruling 227). */
+    fun archiveReviewKey(seat: UUID): String = ProposalKey.of(ProposalKind.REVIEW, seat, null, FindingKind.SUSPENDED_STILL_LICENSED)
+
+    /** Spec §4.1: raised once per finding: an earlier row of the same key rested on one of the candidate's findings. */
+    private fun raised(cand: ProposalCandidate, c: ProposalContext): Boolean =
+        c.raisedReviews[cand.key]?.let { earlier -> cand.findingIds.any { it in earlier } } ?: false
 
     private class Line(val skuId: String, val monthlyMinor: Long?, val provenance: PriceProvenance?)
 

@@ -593,9 +593,13 @@ class ProposalRulesTest {
     private fun au(declared: Map<String, Long> = emptyMap(), holders: Set<UUID> = emptySet(), seats: Int? = null) =
         ArchivedUserFacts(Currency.EUR, declared, holders, seats)
 
-    private fun archiveReview(f: Finding, facts: ArchivedUserFacts? = au(), raised: Set<String> = emptySet(), adminSeats: Set<UUID> = emptySet()) =
-        ProposalRules.propose(ctx(listOf(f), skuNames = mapOf("1010020027" to starter), adminSeats = adminSeats).copy(archivedUser = facts, raisedReviewKeys = raised))
-            .filter { it.kind == ProposalKind.REVIEW && it.about == FindingKind.SUSPENDED_STILL_LICENSED }
+    private fun archiveReview(
+        f: Finding, facts: ArchivedUserFacts? = au(), raised: Map<String, Set<UUID>> = emptyMap(), adminSeats: Set<UUID> = emptySet(),
+        tweak: (ProposalContext) -> ProposalContext = { it },
+    ) = ProposalRules.propose(tweak(ctx(listOf(f), skuNames = mapOf("1010020027" to starter), adminSeats = adminSeats).copy(archivedUser = facts, raisedReviews = raised)))
+        .filter { it.kind == ProposalKind.REVIEW && it.about == FindingKind.SUSPENDED_STILL_LICENSED }
+
+    private val archiveKey get() = "REVIEW|$seat||SUSPENDED_STILL_LICENSED"
 
     @Test
     fun `without the scan hook's Archived User facts no Archived User review is raised`() {
@@ -643,13 +647,26 @@ class ProposalRulesTest {
     }
 
     @Test
-    fun `raised once, never on an archived holder, an admin, another edition or a doubtful finding`() {
-        assertThat(archiveReview(leaving(), raised = setOf("REVIEW|$seat||SUSPENDED_STILL_LICENSED"))).isEmpty()
+    fun `raised once per finding, never on an archived holder, an admin, another edition or a doubtful finding`() {
+        val f = leaving()
+        assertThat(archiveReview(f, raised = mapOf(archiveKey to setOf(f.id)))).describedAs("raised on this finding before").isEmpty()
+        assertThat(archiveReview(f, raised = mapOf(archiveKey to setOf(UUID.randomUUID())))).describedAs("raised on an earlier finding of the seat").hasSize(1)
+        assertThat(archiveReview(f, raised = mapOf("REVIEW|$seat||USER_GONE" to setOf(f.id)))).describedAs("another review's key").hasSize(1)
+        assertThat(ProposalRules.archiveReviewKey(seat)).isEqualTo(archiveKey)
         assertThat(archiveReview(leaving(), au(holders = setOf(seat)))).isEmpty()
         assertThat(archiveReview(leaving(), adminSeats = setOf(seat))).isEmpty()
         assertThat(archiveReview(leaving(sku = "1010020030"))).isEmpty()
         assertThat(archiveReview(leaving(confidence = Confidence.DEGRADED))).isEmpty()
-        assertThat(ProposalRules.archiveReviews(ctx(listOf(leaving()), skuNames = mapOf("1010020027" to starter)).copy(archivedUser = au(), raisedReviewKeys = setOf("REVIEW|$seat||SUSPENDED_STILL_LICENSED"))))
+        assertThat(ProposalRules.archiveReviews(ctx(listOf(f), skuNames = mapOf("1010020027" to starter)).copy(archivedUser = au(), raisedReviews = mapOf(archiveKey to setOf(f.id)))))
             .describedAs("the texts to refresh ignore what was raised").hasSize(1)
+    }
+
+    @Test
+    fun `an ignored seat or an ignored kind gets no Archived User review, and no text to refresh`() {
+        val f = leaving()
+        assertThat(archiveReview(f, tweak = { it.copy(ignoredSeats = setOf(seat)) })).isEmpty()
+        assertThat(archiveReview(f, tweak = { it.copy(ignoredKinds = setOf(FindingKind.SUSPENDED_STILL_LICENSED)) })).isEmpty()
+        assertThat(ProposalRules.archiveReviews(ctx(listOf(f), ignoredSeats = setOf(seat)).copy(archivedUser = au()))).isEmpty()
+        assertThat(archiveReview(f, tweak = { it.copy(openProposalKeys = setOf(archiveKey)) })).describedAs("already open").isEmpty()
     }
 }

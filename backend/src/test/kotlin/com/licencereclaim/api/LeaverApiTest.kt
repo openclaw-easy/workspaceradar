@@ -62,7 +62,8 @@ class LeaverApiTest : AgentTestBase() {
         val tenant = tenants.create("C-leaver-gone", "leaver-gone.test")
         orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
         val gone = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-dormant-0@") }.primaryEmail
-        val at = Instant.now().minus(Duration.ofDays(2))
+        // Deleted after the first scan saw it: a deletion from before then is an earlier departure (ruling 268).
+        val at = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
         val delete = AdminLogEvent("$at|q|DELETE_USER|0", "DELETE_USER", AdminLogGroup.ACCOUNTS, at, FixtureDomain.client.listUsers().first().primaryEmail, "USER", gone, null, null)
         val client = object : GoogleWorkspaceClient by FixtureDomain.clientWithout("bs-dormant-0") {
             override fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>) = AdminLogListing.allRead(listOf(delete))

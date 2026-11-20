@@ -50,7 +50,7 @@ class HygieneApiTest : ApiTestBase() {
         val hygieneRequests = mutableListOf<Pair<LocalDate, List<String>>>()
 
         override fun getUserUsageReport(date: LocalDate, parameters: List<String>): UsageReport {
-            if (parameters != HygieneEngine.PARAMETERS) return FixtureDomain.client.getUserUsageReport(date, parameters)
+            if (!parameters.containsAll(HygieneEngine.PARAMETERS)) return FixtureDomain.client.getUserUsageReport(date, parameters)
             hygieneRequests += date to parameters
             if (throwOnHygiene) throw IllegalStateException("simulated bug in the hygiene stage")
             return UsageReport(date, rows, incomplete = partialOn(date))
@@ -108,8 +108,8 @@ class HygieneApiTest : ApiTestBase() {
         val body = view(tenantId, jobId)
         val snapshot = jobs.find(tenantId, jobId)!!.usageSnapshotDate!!
 
-        // One request, for exactly the seven parameters, on the date the verdicts were measured.
-        assertThat(client.hygieneRequests).containsExactly(snapshot to HygieneEngine.PARAMETERS)
+        // One request, for exactly the seven parameters and the three accepted strength keys, on the date the verdicts were measured.
+        assertThat(client.hygieneRequests).containsExactly(snapshot to HygieneEngine.PARAMETERS + HygieneEngine.STRENGTH_PARAMETERS)
         assertThat(body["state"].asText()).isEqualTo("READY")
         assertThat(body["reportDate"].asText()).isEqualTo(snapshot.toString())
         assertThat(body["seats"]).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)

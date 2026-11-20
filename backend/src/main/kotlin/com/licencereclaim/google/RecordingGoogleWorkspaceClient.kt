@@ -123,6 +123,14 @@ class RecordingGoogleWorkspaceClient(
         delegate.getCustomerStorage(date)
             .also { record("reports", "customerUsageReports.get accounts", mapOf("date" to date.toString()), it) }
 
+    override fun getCustomerStorageBands(date: LocalDate): StorageBands =
+        delegate.getCustomerStorageBands(date)
+            .also { record("reports", "customerUsageReports.get accounts storage bands", mapOf("date" to date.toString()), it) }
+
+    override fun getAuthorizedApps(date: LocalDate): AuthorizedApps =
+        delegate.getAuthorizedApps(date)
+            .also { record("reports", "customerUsageReports.get accounts authorized_apps", mapOf("date" to date.toString()), it) }
+
     override fun hasVaultActivity(start: Instant, end: Instant): Boolean? =
         delegate.hasVaultActivity(start, end)
             .also {

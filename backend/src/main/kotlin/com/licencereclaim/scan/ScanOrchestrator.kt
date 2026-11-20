@@ -95,6 +95,7 @@ class ScanOrchestrator(
     private val leaver: LeaverStage,
     private val addOns: AddOnStage,
     private val adminLog: AdminLogStage,
+    private val customerReport: CustomerReportStage,
     private val recompute: SavingsRecomputeService,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
@@ -476,6 +477,17 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("admin log for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                 runCatching { adminLog.recordUnavailable(tenant, job, "ADMIN_LOG_STAGE_ERROR") }
+            }
+
+            // The customer report's storage bands and app list (spec 2026-11-20 §6, §7, ruling 435): the same isolation.
+            if (!stillInFlight("customer report")) return
+            try {
+                customerReport.run(tenant, job, recording, result.snapshotDate)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("customer report for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { customerReport.recordUnavailable(tenant, job, "CUSTOMER_REPORT_STAGE_ERROR") }
             }
 
             // COMPLETE requires every sampled date to have been fetched with every application

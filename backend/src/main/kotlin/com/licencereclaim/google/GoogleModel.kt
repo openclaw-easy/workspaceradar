@@ -263,3 +263,45 @@ enum class ReadState { READ, UNREAD, NOT_READABLE }
  * count (ruling 434), unknown and never "no apps".
  */
 enum class AppsState { READ, NONE_LISTED, UNREADABLE, UNREAD, NOT_READABLE }
+
+/**
+ * Spec 2026-11-20 §6: Google's count of users by how much of their storage quota they used, on [reportDate]. Domain counts
+ * only: nobody's own figure. A null band is unknown; [state] [ReadState.READ] needs at least one band.
+ */
+data class StorageBands(
+    val state: ReadState,
+    val reportDate: LocalDate?,
+    val lt50: Int?,
+    val ge50lt80: Int?,
+    val ge80: Int?,
+    val reason: String?,
+) {
+    companion object {
+        fun unavailable(reason: String, state: ReadState = ReadState.UNREAD, date: LocalDate? = null) =
+            StorageBands(state, date, null, null, null, reason)
+    }
+}
+
+/** One third-party app Google lists: its name (null when Google gives none, cut to 200 characters) and its user count. */
+data class AuthorizedApp(val name: String?, val users: Int)
+
+/**
+ * Spec 2026-11-20 §7: the customer report's `accounts:authorized_apps`, parsed defensively (no live payload has been seen).
+ * [apps] are at most [MAX_APPS], highest user count first; [truncated] when Google listed more. Google's client id is never here.
+ */
+data class AuthorizedApps(
+    val state: AppsState,
+    val reportDate: LocalDate?,
+    val apps: List<AuthorizedApp>,
+    val truncated: Boolean,
+    val reason: String?,
+) {
+    companion object {
+        const val MAX_APPS = 500
+        const val MAX_NAME = 200
+
+        fun unavailable(reason: String, state: AppsState = AppsState.UNREAD, date: LocalDate? = null) =
+            AuthorizedApps(state, date, emptyList(), false, reason)
+    }
+}
+

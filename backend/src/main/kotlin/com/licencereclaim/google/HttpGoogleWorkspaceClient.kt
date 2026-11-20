@@ -575,6 +575,116 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    /**
+     * Spec 2026-11-20 §6: the three storage bands, on their own request. A band Google leaves out is unknown; none of the three is
+     * no data for the date (the stage walks back). 400 or 404 is not readable; a refusal, an outage or an odd body is unread.
+     */
+    override fun getCustomerStorageBands(date: LocalDate): StorageBands =
+        when (val r = readCustomerReport(date, BAND_PARAMETERS, "customerUsageReports.get accounts storage bands")) {
+            is CustomerRead.Failed -> StorageBands.unavailable(r.reason, if (r.notReadable) ReadState.NOT_READABLE else ReadState.UNREAD, date)
+            is CustomerRead.Params -> {
+                fun band(name: String): Int? = r.params.firstOrNull { it["name"].textOrNull() == name }
+                    ?.get("intValue")?.takeIf { !it.isNull }?.asText()?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+                val (lt50, mid, ge80) = BAND_PARAMETERS.map(::band)
+                if (lt50 == null && mid == null && ge80 == null) StorageBands.unavailable(NO_REPORT_DATA, date = date)
+                else StorageBands(ReadState.READ, date, lt50, mid, ge80, null)
+            }
+        }
+
+    /**
+     * Spec 2026-11-20 §7, parsed defensively: no live payload has been seen. An entry counts when it has a non-negative whole
+     * `num_users` (a number or a numeric string); its name is `client_name`, else `app_name`, cut to 200 characters, or null.
+     * The parameter absent, not a list, or a list with entries none of which counts, is [AppsState.UNREADABLE], never "no
+     * apps"; only a present, empty list is [AppsState.NONE_LISTED]. Google's client id is never read into the result.
+     */
+    override fun getAuthorizedApps(date: LocalDate): AuthorizedApps =
+        when (val r = readCustomerReport(date, listOf(AUTHORIZED_APPS_PARAMETER), "customerUsageReports.get accounts authorized_apps")) {
+            is CustomerRead.Failed -> AuthorizedApps.unavailable(
+                r.reason,
+                when {
+                    r.notReadable -> AppsState.NOT_READABLE
+                    r.reason == UNREADABLE_RESPONSE -> AppsState.UNREADABLE
+                    else -> AppsState.UNREAD
+                },
+                date,
+            )
+            is CustomerRead.Params -> parseAuthorizedApps(date, r.params)
+        }
+
+    private fun parseAuthorizedApps(date: LocalDate, params: JsonNode): AuthorizedApps {
+        val parameter = params.firstOrNull { it["name"].textOrNull() == AUTHORIZED_APPS_PARAMETER }
+            ?: return AuthorizedApps.unavailable("PARAMETER_ABSENT", AppsState.UNREADABLE, date)
+        val list = parameter["msgValue"]?.takeIf { it.isArray }
+            ?: return AuthorizedApps.unavailable("NOT_A_LIST", AppsState.UNREADABLE, date)
+        if (list.isEmpty) return AuthorizedApps(AppsState.NONE_LISTED, date, emptyList(), false, null)
+        val apps = list.mapNotNull { entry ->
+            if (!entry.isObject) return@mapNotNull null
+            val users = wholeCount(entry["num_users"]) ?: return@mapNotNull null
+            val name = (entry["client_name"].textOrNull() ?: entry["app_name"].textOrNull())?.trim()?.takeIf { it.isNotEmpty() }
+            AuthorizedApp(name?.let(::cutName), users)
+        }
+        if (apps.isEmpty()) return AuthorizedApps.unavailable("NO_COUNTABLE_ENTRY", AppsState.UNREADABLE, date)
+        val sorted = apps.sortedByDescending { it.users }
+        return AuthorizedApps(AppsState.READ, date, sorted.take(AuthorizedApps.MAX_APPS), sorted.size > AuthorizedApps.MAX_APPS, null)
+    }
+
+    /** A non-negative whole number, sent as a JSON number or a string of digits; anything else is no count. */
+    private fun wholeCount(node: JsonNode?): Int? = when {
+        node == null || node.isNull -> null
+        node.isIntegralNumber -> node.takeIf { it.canConvertToInt() }?.intValue()?.takeIf { it >= 0 }
+        node.isTextual -> node.asText().trim().takeIf { it.matches(DIGITS) }?.toIntOrNull()
+        else -> null
+    }
+
+    /** At most [AuthorizedApps.MAX_NAME] characters, never splitting a surrogate pair. */
+    private fun cutName(name: String): String {
+        if (name.length <= AuthorizedApps.MAX_NAME) return name
+        val end = if (Character.isHighSurrogate(name[AuthorizedApps.MAX_NAME - 1])) AuthorizedApps.MAX_NAME - 1 else AuthorizedApps.MAX_NAME
+        return name.substring(0, end)
+    }
+
+    /** A customer-report read: the first report's `parameters` list, or why there is none. */
+    private sealed interface CustomerRead {
+        data class Params(val params: JsonNode) : CustomerRead
+        /** [notReadable]: Google answered 400 or 404, most likely because it does not offer these names to this domain. */
+        data class Failed(val notReadable: Boolean, val reason: String) : CustomerRead
+    }
+
+    /**
+     * `GET /usage/dates/{date}?parameters=…`, recorded raw like every customer report read. A 400 saying the date is not yet
+     * available, a 200 with no report, or a report with no parameter list, is [NO_REPORT_DATA] (the caller walks back). Never throws.
+     */
+    private fun readCustomerReport(date: LocalDate, parameters: List<String>, endpoint: String): CustomerRead {
+        val paramsCsv = parameters.joinToString(",")
+        val url = "$adminBaseUrl/admin/reports/v1/usage/dates/$date?parameters=${queryValue(paramsCsv)}"
+        val requestParams = requestParamsOf("date" to date.toString(), "parameters" to paramsCsv)
+        return try {
+            val answer = GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
+                val raw = performGet(url)
+                recordRaw("reports", endpoint, requestParams, raw)
+                when {
+                    raw.status in 200..299 -> Optional.Body(raw.body)
+                    isNotYetAvailable(raw) -> Optional.Unavailable(NO_REPORT_DATA)
+                    isRetryable(raw) -> throw RetryableGoogleException("Google reports.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                    raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
+                    else -> Optional.Unavailable("HTTP_${raw.status}")
+                }
+            }
+            val body = when (answer) {
+                is Optional.Unavailable -> return CustomerRead.Failed(answer.reason in NOT_READABLE_FOR_DOMAIN, answer.reason)
+                is Optional.Body -> answer.body
+            }
+            val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject }
+                ?: return CustomerRead.Failed(false, UNREADABLE_RESPONSE)
+            val report = root["usageReports"]?.takeIf { it.isArray && !it.isEmpty }?.get(0)
+                ?: return CustomerRead.Failed(false, NO_REPORT_DATA)
+            val params = report["parameters"]?.takeIf { it.isArray } ?: return CustomerRead.Failed(false, NO_REPORT_DATA)
+            CustomerRead.Params(params)
+        } catch (e: RetryableGoogleException) {
+            CustomerRead.Failed(false, "TRANSIENT_ERROR")
+        }
+    }
+
     override fun hasVaultActivity(start: Instant, end: Instant): Boolean? {
         val sentEnd = end.takeUnless { it.isAfter(now()) }
         val url = buildString {
@@ -962,6 +1072,15 @@ class HttpGoogleWorkspaceClient(
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
         /** Optional-read outcomes that are about the one user asked for (unknown or invalid key). */
         private val PER_USER_UNAVAILABLE = setOf("HTTP_404", "HTTP_400")
+
+        /** Spec 2026-11-20 §6: the customer report's storage bands, in the order [StorageBands] holds them. */
+        val BAND_PARAMETERS = listOf(
+            "accounts:num_users_used_quota_lt_50percent", "accounts:num_users_used_quota_ge_50_lt_80percent", "accounts:num_users_used_quota_ge_80percent",
+        )
+        const val AUTHORIZED_APPS_PARAMETER = "accounts:authorized_apps"
+        private const val NO_REPORT_DATA = "NO_REPORT_DATA"
+        private const val UNREADABLE_RESPONSE = "UNREADABLE_RESPONSE"
+        private val DIGITS = Regex("[0-9]{1,9}")
 
         /** Spec 2026-11-19 §3: Licensing's answer for a product the domain most likely does not have; recorded, never shown as an error. */
         private val NOT_READABLE_FOR_DOMAIN = setOf("HTTP_400", "HTTP_404")

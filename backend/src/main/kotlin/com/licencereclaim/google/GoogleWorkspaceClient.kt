@@ -65,6 +65,15 @@ interface GoogleWorkspaceClient {
     fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
         ForwardingActivity.unavailable(start, end, "NOT_SUPPORTED")
 
+    /**
+     * Spec 2026-11-20 §6: the customer report's three storage bands for [date], a request of its own so a refused name cannot
+     * cost the edition check. Optional: never throws; a client that cannot ask says unread.
+     */
+    fun getCustomerStorageBands(date: LocalDate): StorageBands = StorageBands.unavailable("NOT_SUPPORTED")
+
+    /** Spec 2026-11-20 §7: the customer report's third-party app list for [date], a request of its own. Optional, never throws. */
+    fun getAuthorizedApps(date: LocalDate): AuthorizedApps = AuthorizedApps.unavailable("NOT_SUPPORTED")
+
     /** The domain's pooled storage on [date] (feature 15). Optional: unknown is never zero. */
     fun getCustomerStorage(date: LocalDate): CustomerStorage = CustomerStorage(false, null, null, null, "NOT_SUPPORTED")
 

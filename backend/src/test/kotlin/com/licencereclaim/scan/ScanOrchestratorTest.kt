@@ -55,6 +55,7 @@ class ScanOrchestratorTest(
     @Autowired val leaverStage: LeaverStage,
     @Autowired val addOnStage: AddOnStage,
     @Autowired val adminLogStage: AdminLogStage,
+    @Autowired val customerReportStage: CustomerReportStage,
     @Autowired val forwardingStage: ForwardingStage,
     @Autowired val editionStage: EditionStage,
     @Autowired val recompute: SavingsRecomputeService,
@@ -158,10 +159,11 @@ class ScanOrchestratorTest(
     /** The same pipeline, recording funnel events; the shared bean's analytics is switched off in tests. */
     private fun countingOrchestrator(
         analytics: com.licencereclaim.analytics.FunnelAnalytics, leaver: LeaverStage = leaverStage, adminLog: AdminLogStage = adminLogStage,
+        customerReport: CustomerReportStage = customerReportStage,
     ) = ScanOrchestrator(
         tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,
         org.springframework.core.task.SyncTaskExecutor(), org.springframework.core.task.SyncTaskExecutor(),
-        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaver, addOnStage, adminLog, recompute,
+        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaver, addOnStage, adminLog, customerReport, recompute,
         java.time.Duration.ofSeconds(60), analytics,
     )
 
@@ -541,7 +543,7 @@ class ScanOrchestratorTest(
         }
         val shuttingDown = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, pool, pool,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute, java.time.Duration.ofMillis(300),
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, customerReportStage, recompute, java.time.Duration.ofMillis(300),
         )
         try {
             val finished = shuttingDown.start(doneTenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
@@ -586,7 +588,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, customerReportStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
@@ -611,7 +613,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, customerReportStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(
@@ -761,6 +763,27 @@ class ScanOrchestratorTest(
         org.mockito.kotlin.verify(repo).save(
             org.mockito.kotlin.eq(tenant.id), org.mockito.kotlin.eq(job.id),
             org.mockito.kotlin.argThat { fetched == false && unavailableReason == "ADMIN_LOG_STAGE_ERROR" },
+            org.mockito.kotlin.eq(emptyList()),
+        )
+    }
+
+    @Test
+    fun `the customer report stage throwing fails nothing, and the scan records both reads unknown`() {
+        seedPrices()
+        val repo = org.mockito.Mockito.mock(com.licencereclaim.persistence.CustomerReportRepository::class.java)
+        val throwing = object : CustomerReportStage(repo) {
+            override fun run(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob, client: com.licencereclaim.google.GoogleWorkspaceClient, reportDate: java.time.LocalDate) {
+                throw IllegalStateException("simulated bug in the customer report stage")
+            }
+        }
+        val tenant = tenants.create("C-orch-customer-throws", "orch-customer-throws.test")
+        val job = countingOrchestrator(com.licencereclaim.analytics.RecordingAnalytics(), customerReport = throwing).runNow(tenant.id, 90, FixtureDomain.client, FixtureDomain.TODAY)
+
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(results.verdicts(tenant.id, job.id)).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        org.mockito.kotlin.verify(repo).save(
+            org.mockito.kotlin.eq(tenant.id), org.mockito.kotlin.eq(job.id),
+            org.mockito.kotlin.eq(com.licencereclaim.persistence.CustomerReportRecord.unread("CUSTOMER_REPORT_STAGE_ERROR")),
             org.mockito.kotlin.eq(emptyList()),
         )
     }

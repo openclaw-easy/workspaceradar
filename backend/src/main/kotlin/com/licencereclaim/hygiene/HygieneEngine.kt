@@ -113,6 +113,10 @@ class HygieneEngine {
                     },
                     passwordLengthComplianceRaw = lengthRaw,
                     lessSecureAppsAllowed = bool(p[LESS_SECURE_APPS]),
+                    // Spec 2026-11-20 §1.1: present only when the report asked for them; a missing value is unknown.
+                    twoSvProtected = bool(p[TWO_SV_PROTECTED]),
+                    passkeysEnrolled = count(p[PASSKEYS_ENROLLED]),
+                    securityKeys = count(p[SECURITY_KEYS]),
                 )
             }
             facts.copy(
@@ -176,5 +180,15 @@ class HygieneEngine {
             TWO_SV_ENROLLED, TWO_SV_ENFORCED, ADMIN_ROLES, AUTHORIZED_APPS,
             PASSWORD_STRENGTH, PASSWORD_LENGTH_COMPLIANCE, LESS_SECURE_APPS,
         )
+
+        const val TWO_SV_PROTECTED = "accounts:is_2sv_protected"
+        const val PASSKEYS_ENROLLED = "accounts:num_passkeys_enrolled"
+        const val SECURITY_KEYS = "accounts:num_security_keys"
+
+        /**
+         * Spec 2026-11-20 §1.1: optional, asked only when Google accepts them ([com.licencereclaim.google.OptionalSignalGuard.probeNames]),
+         * since one name Google refuses fails the whole report with a 400. Same scope, `admin.reports.usage.readonly`.
+         */
+        val STRENGTH_PARAMETERS = listOf(TWO_SV_PROTECTED, PASSKEYS_ENROLLED, SECURITY_KEYS)
     }
 }

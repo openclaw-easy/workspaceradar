@@ -25,9 +25,12 @@ object AdminLogAnswers {
         "CREATE_EMAIL_MONITOR", "DELETE_EMAIL_MONITOR", "REQUEST_MAILBOX_DUMP", "MAIL_ROUTING_DESTINATION_ADDED", "MAIL_ROUTING_DESTINATION_REMOVED",
     )
     const val ADMIN_CHANGES_ANCHOR = "/security#admin-changes"
+    /** Ruling 366: Security's Admin changes in its 6-month view, which holds every event of the scan's view. */
+    const val ADMIN_CHANGES_FULL = "/security?adminLog=full#admin-changes"
     /** Ruling 341: Security's day heading ("d MMMM yyyy", the full month) and its row time ("HH:mm"); never "Sept". */
     private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.ENGLISH)
     private val CHANGES = AskStep(AskStepKind.SECURITY, AskText.SEE_ADMIN_CHANGES, ADMIN_CHANGES_ANCHOR)
+    private val CHANGES_FULL = AskStep(AskStepKind.SECURITY, AskText.SEE_ADMIN_CHANGES, ADMIN_CHANGES_FULL)
 
     private fun notRead(q: AskQuestion, s: AskScan, scan: AdminLogScanRecord?): AskAnswer? = when {
         scan == null -> AskAnswers.answer(q, AskState.UNKNOWN, AskText.ADMIN_LOG_NOT_READ, next = listOf(CHANGES))
@@ -49,7 +52,12 @@ object AdminLogAnswers {
         val b = i.briefing
         val since = b.since?.takeUnless { b.firstLook }?.let { "since ${AskText.date(it)}" } ?: AskText.IN_FIRST_LOOK
         // Ruling 231: what an automated process did is not a change a person made.
-        val items = timeline(i.newOn.filter { it.actorKind != AdminLogActorKind.SYSTEM }, i.emails, s.zone)
+        val listed = i.newOn.filter { it.actorKind != AdminLogActorKind.SYSTEM }
+        val items = timeline(listed, i.emails, s.zone)
+        // Ruling 366: Security's default view keeps only what is later than 30 days before the read's end; a listed change at or
+        // before that (news since a previous read more than 30 days back) is only in the 6-month view.
+        val recentFrom = checkNotNull(i.scan) { "notRead answers a scan with no admin-log read" }.windowEnd.minus(AdminLogTimeline.RECENT)
+        val step = if (listed.any { !it.occurredAt.isAfter(recentFrom) }) CHANGES_FULL else CHANGES
         val partial = if (b.incomplete) " ${BriefingTemplate.ADMIN_LOG_PARTIAL}" else ""
         // Ruling 290: Home's lead already says when part of the log was unread.
         val sentence = when {
@@ -61,7 +69,7 @@ object AdminLogAnswers {
         }
         return AskAnswers.answer(
             q, if (b.incomplete) AskState.PARTIAL else AskState.ANSWERED, sentence, items = items,
-            listHref = ADMIN_CHANGES_ANCHOR, listLabel = AskText.SEE_ADMIN_CHANGES, next = listOf(CHANGES),
+            listHref = step.href, listLabel = AskText.SEE_ADMIN_CHANGES, next = listOf(step),
         )
     }
 
@@ -88,7 +96,8 @@ object AdminLogAnswers {
             listOfNotNull(if (partial) AskText.MAIL_ACCESS_PARTIAL else null, AskText.DELEGATION_NOTE),
             // Ruling 333: the count is of the listed events (removals too), each a row of Security's Admin changes timeline.
             listOf(AskAnswers.count(items.size, "event", "events", AskText.source("Security, Admin changes", s.scanOn))),
-            items, ADMIN_CHANGES_ANCHOR, AskText.SEE_ADMIN_CHANGES, listOf(CHANGES),
+            // Ruling 366: and it is of the whole 180-day view, so the list opens in Security's 6-month view, not its 30 days.
+            items, ADMIN_CHANGES_FULL, AskText.SEE_ADMIN_CHANGES, listOf(CHANGES_FULL),
         )
     }
 }

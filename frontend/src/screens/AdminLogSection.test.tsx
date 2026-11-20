@@ -107,6 +107,23 @@ describe("AdminLogSection", () => {
     }
   });
 
+  it("opens straight in the 6-month view for ?adminLog=full, the view Ask Radar's mail-access count is of (ruling 366)", async () => {
+    window.history.replaceState(null, "", "/security?adminLog=full#admin-changes");
+    try {
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input) === "/api/v1/scans/job-1/admin-log?full=true" ? jsonResponse(200, view({ full: true })) : new Response(null, { status: 404 }),
+      );
+      await act(async () => {
+        render(<AdminLogSection jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/scans/job-1/admin-log?full=true"]);
+      expect(screen.getByText(ADMIN_LOG_INTRO_FULL)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Show 6 months" })).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("lists the scan's admin changes by day, newest first, with Google's event names and the evidence link", async () => {
     await show(jsonResponse(200, view()));
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/admin-log");

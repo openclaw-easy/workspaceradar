@@ -38,8 +38,12 @@ const FILTERS: Array<{ value: Filter; label: string; groups: AdminLogGroup[] | n
 
 export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: string; scanStatus?: string | null }) {
   // `request` carries a counter so a failed six-month read can be asked for again. Its parent keys it by the job, so its
-  // state is one scan's.
-  const [request, setRequest] = useState({ full: false, n: 0 });
+  // state is one scan's. Ruling 366: `?adminLog=full` (Ask Radar's mail-access link, whose count is of the 6-month view) opens
+  // it in that view; read once, on mount, from `window.location` so a screen rendered without a router works.
+  const [request, setRequest] = useState(() => ({
+    full: typeof window !== "undefined" && new URLSearchParams(window.location.search).get("adminLog") === "full",
+    n: 0,
+  }));
   const [data, setData] = useState<AdminLogDto | null>(null);
   const [failed, setFailed] = useState(false);
   const [doneKey, setDoneKey] = useState<string | null>(null);

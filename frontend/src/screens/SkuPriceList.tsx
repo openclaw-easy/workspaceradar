@@ -205,6 +205,12 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
                 <TableCell component="th" scope="row">
                   <Box sx={{ fontWeight: 500 }}>{shortLicenceName(sku.skuName) ?? sku.skuId}</Box>
                   <Box sx={{ color: "text.secondary", fontFamily: "monospace", fontSize: "0.75rem" }}>{sku.skuId}</Box>
+                  {/* Ruling 367: a kept rate for an edition no longer held sits here (ruling 359), still marked not seen. */}
+                  {sku.seenOnLatestScan === false && (
+                    <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.25, maxWidth: "40ch" }}>
+                      {notSeenText(sku)}
+                    </Typography>
+                  )}
                 </TableCell>
                 <TableCell align="right">
                   {sku.declaredPrice ? (

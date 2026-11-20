@@ -119,3 +119,13 @@ format follows it.
      server constant today; this is defence in depth. Costs if wrong: a legitimate step not drawn.
 365. **"Your rate is kept." only when a rate is declared, for NOT_HELD rows too** (amends spec §0b point 4): a NOT_HELD row can
      come from an open add-on finding with no rate, or an override in a previous currency. Costs if wrong: none.
+366. **An admin-log answer links the view its list is from.** Security's Admin changes opens on the 30 days before the read's
+     end (`AdminLogTimeline.RECENT`, which `AdminLogController` now uses); `?adminLog=full` opens it in the 6-month view, read once
+     on mount by `AdminLogSection`. `MAIL_ACCESS` counts the scan's whole 180-day view (ruling 333), so its list and its step link
+     `/security?adminLog=full#admin-changes`: a mailbox export or a routing from October is then in the list the link opens.
+     `ADMIN_CHANGES` lists only events new on the scan, which are after the previous read (less an hour), so they are in the
+     default view unless a listed change is at or before 30 days before the read's end (a previous read more than 30 days back);
+     only then does it link the full view. Costs if wrong: a link opens the 6-month view where the 30 days would have done.
+367. **A not-seen Archived User rate says so in its own table.** Ruling 359 moved a kept Archived User rate whose edition is no
+     longer held into the Archived User table, which had no not-seen line; it now renders `notSeenText` under the name, as the
+     main list does. That table has no seats column, so there is no dash to add. Costs if wrong: none.

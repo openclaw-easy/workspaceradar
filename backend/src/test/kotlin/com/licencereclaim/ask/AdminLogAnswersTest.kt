@@ -63,6 +63,24 @@ class AdminLogAnswersTest {
             "16 November 2026, 10:30" to AdminLogSentences.sentence(events[0], labels, BERLIN),
         )
         assertThat(a.next.single().href).isEqualTo("/security#admin-changes")
+        assertThat(a.listHref).describedAs("every listed change is in Security's default 30-day view").isEqualTo("/security#admin-changes")
+    }
+
+    @Test
+    fun `admin changes link the 6-month view only when a listed change is older than Security's default 30 days (ruling 366)`() {
+        val b = BriefingAdminLog(suspended = 1, since = LocalDate.of(2026, 10, 10))
+        // windowEnd less 30 days is 20 October 2026 09:00 UTC; the default view keeps only what is strictly later.
+        val inside = AdminLogAnswers.adminChanges(scan(), AdminChangesInputs(allRead, b, listOf(event("SUSPEND_USER", "2026-10-20T09:00:01Z", 4)), emails))
+        assertThat(inside.listHref).isEqualTo("/security#admin-changes")
+        assertThat(inside.next.single().href).isEqualTo("/security#admin-changes")
+        val edge = AdminLogAnswers.adminChanges(scan(), AdminChangesInputs(allRead, b, listOf(event("SUSPEND_USER", "2026-10-20T09:00:00Z", 4)), emails))
+        assertThat(edge.listHref).isEqualTo("/security?adminLog=full#admin-changes")
+        assertThat(edge.next.single().href).isEqualTo("/security?adminLog=full#admin-changes")
+        // An automated event is not listed, so it never widens the link.
+        val system = AdminLogAnswers.adminChanges(
+            scan(), AdminChangesInputs(allRead, b, listOf(event("UNSUSPEND_USER", "2026-10-12T09:00:00Z", 4, actor = AdminLogActorKind.SYSTEM)), emails),
+        )
+        assertThat(system.listHref).isEqualTo("/security#admin-changes")
     }
 
     @Test
@@ -128,6 +146,10 @@ class AdminLogAnswersTest {
         assertThat(a.items.map { it.label }).containsExactly("16 November 2026, 10:30", "11 October 2026, 11:30", "5 October 2026, 11:30")
         assertThat(a.figures.single().value).describedAs("one per listed event").isEqualTo(a.items.size.toLong() + a.moreCount)
         assertThat(a.figures.single().source).isEqualTo("Security, Admin changes, scan of 19 November 2026")
+        // Ruling 366: the count is of the 180-day view, so the list it links opens Security in its 6-month view, where the
+        // October export and routing are; the default 30 days would not show them.
+        assertThat(a.listHref).isEqualTo("/security?adminLog=full#admin-changes")
+        assertThat(a.next.single().href).isEqualTo("/security?adminLog=full#admin-changes")
     }
 
     @Test

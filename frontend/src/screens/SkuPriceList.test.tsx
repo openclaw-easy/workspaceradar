@@ -225,5 +225,24 @@ describe("SkuPriceList", () => {
     expect(within(optional).getByText("1010340006")).toBeVisible();
     expect(within(screen.getByRole("table", { name: "Your licences" })).queryByText("1010340006")).not.toBeInTheDocument();
     expect(within(optional).getByRole("button", { name: /Set your rate for/ })).toBeVisible();
+    expect(within(optional).queryByText(/Not seen/)).toBeNull();
+  });
+
+  it("says a kept Archived User rate whose edition is no longer held is not seen, in its own table (ruling 367)", async () => {
+    mockPrices(200, {
+      ...prices,
+      skus: [
+        ...prices.skus,
+        {
+          skuId: "1010340004", skuName: "Google Workspace Business Plus - Archived User", seatCount: 0, listPrice: null, declaredPrice: eur(400),
+          committedSeats: null, seatsDeclarable: false, archivedUserOption: true, seenOnLatestScan: false, notSeen: "NOT_HELD", productName: null,
+        },
+      ],
+    });
+    render(<SkuPriceList onPick={() => {}} />);
+    const optional = await screen.findByRole("table", { name: "Optional: what an Archived User licence costs you" });
+    const row = within(optional.querySelector('[data-sku-id="1010340004"]') as HTMLElement);
+    expect(row.getByText("Not seen on the latest scan. Your rate is kept.")).toBeVisible();
+    expect(row.getByText("4.00 EUR")).toBeVisible();
   });
 });

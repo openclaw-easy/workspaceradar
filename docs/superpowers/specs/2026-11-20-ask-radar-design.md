@@ -400,7 +400,7 @@ this scan, so Radar cannot say what changed. That does not mean nothing did."
   "Radar found no admin changes since {D} in the part of the log it could read."
 - **Items:** the newest 5 timeline rows built from the new events made by a person (`actor_kind` not `SYSTEM`, ruling 231),
   newest first: "{time, tenant zone, d MMM HH:mm} · {timeline sentence}". Settings rows are the timeline's grouped row.
-- **Next:** "See admin changes" → `/security#admin-changes`.
+- **Next:** "See admin changes" → `/security#admin-changes`; `/security?adminLog=full#admin-changes` (the 6-month view) when a listed change is 30 days or more before the read's end (ruling 366).
 - **Related:** `WHO_ADMINS`, `MAIL_ACCESS`.
 
 #### `MAIL_ACCESS` — "Was anyone's mail exported, monitored or rerouted?"
@@ -417,7 +417,7 @@ this scan, so Radar cannot say what changed. That does not mean nothing did."
   may be missing." With n = 0 the first sentence is "Radar found none since {W} in the part of the log it could read."
 - **Items:** newest first, the timeline sentences of these events ("admin@… requested an export of small@…'s mailbox"), with
   monitor removals and route removals shown as the timeline shows them.
-- **Next:** "See admin changes" → `/security#admin-changes`.
+- **Next:** "See admin changes" → `/security?adminLog=full#admin-changes`, the 6-month view the count is of (ruling 366); also the list's link.
 - **Related:** `FORWARDING_OUTSIDE`, `ADMIN_CHANGES`.
 
 ## 2. Where it lives, and how it is used

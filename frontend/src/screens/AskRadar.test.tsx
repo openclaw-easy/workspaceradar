@@ -339,6 +339,7 @@ describe("AskRadar", () => {
         { kind: "PROPOSAL", label: "No proposal", href: null, proposalIds: [] },
         { kind: "APPROVE_ALL", label: "Nothing to review", href: null, proposalIds: [] },
         { kind: "PEOPLE", label: "See People", href: "/people", proposalIds: [] },
+        { kind: "SECURITY", label: "See admin changes", href: "/security?adminLog=full#admin-changes", proposalIds: [] },
       ],
     }))]]);
     const user = userEvent.setup();
@@ -349,6 +350,8 @@ describe("AskRadar", () => {
       expect(card.queryByText(name)).toBeNull();
     }
     expect(card.getByRole("link", { name: "See People" })).toHaveAttribute("href", "/people");
+    // Ruling 366: an app path with a query is still the app's own.
+    expect(card.getByRole("link", { name: "See admin changes" })).toHaveAttribute("href", "/security?adminLog=full#admin-changes");
     expect(card.queryByRole("link", { name: "dormant1@e2e.example" })).toBeNull();
     expect(card.getByText("dormant1@e2e.example")).toBeVisible();
     expect(card.queryByRole("link", { name: "See the idle seats" })).toBeNull();

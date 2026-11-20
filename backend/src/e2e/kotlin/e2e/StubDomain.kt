@@ -36,6 +36,15 @@ data class StubUser(
 }
 
 /**
+ * Spec 2026-11-19 (admin log) §5: one event in the stub's admin log, at a fixed instant so a moved clock and a rescan do not
+ * duplicate it. [params]: a `String` is a `value`, a `List<String>` a `multiValue`. [actor] null with `KEY`: an automated event.
+ */
+data class StubAdminEvent(
+    val qualifier: String, val name: String, val actor: String?, val user: String?, val at: Instant,
+    val params: List<Pair<String, Any>> = emptyList(), val callerType: String = "USER",
+)
+
+/**
  * The fixture domain (docs/E2E.md has the table). Its dates hang on "today" as the harness's clock sees it. [State] is the whole
  * of what can change: the scenario controls move it, and an approved release or its undo moves the licences.
  */
@@ -65,7 +74,7 @@ object StubDomain {
     val VOICE_STARTER = StubAddOn("101033", "1010330003", "Google Voice Starter")
     val VAULT = StubAddOn("Google-Vault", "Google-Vault", "Google Vault")
     val VAULT_FORMER = StubAddOn("Google-Vault", "Google-Vault-Former-Employee", "Google Vault - Former Employee")
-    val ARCHIVED_STANDARD = StubAddOn("101034", "1010340002", "Google Workspace Business Standard - Archived User")
+    val ARCHIVED_STANDARD = StubAddOn("101034", "1010340006", "Google Workspace Business Standard - Archived User")
 
     /** Products this domain does not have, answered as Google might (checked live, spec §3): a 400 for one, a 404 for another. */
     const val NOT_READABLE_400 = "101005"
@@ -86,6 +95,53 @@ object StubDomain {
     const val REPORT_REACH_DAYS = 30L
 
     private fun id(n: Int) = "1000000000000000000%02d".format(n)
+
+    private fun e(local: String) = "$local@$DOMAIN"
+
+    /** The fixture's admin log (docs/E2E.md): anchored to the day the state was made, at 09:30 UTC. */
+    fun adminEvents(day: LocalDate): List<StubAdminEvent> {
+        fun at(daysAgo: Long, minutes: Long = 0) = at(day, daysAgo).plusSeconds(minutes * 60)
+        val admin = ADMIN_EMAIL
+        val gmail = listOf("Autoforwarding", "Autoforwarding", "Autoforwarding", "Spam filter", "Approved senders", "Image URL proxy")
+        return listOf(
+            StubAdminEvent("q01", "SUSPEND_USER", admin, e("leaver"), at(40)),
+            StubAdminEvent("q02", "CREATE_DATA_TRANSFER_REQUEST", admin, e("leaver"), at(39),
+                listOf("DESTINATION_USER_EMAIL" to e("alice"), "APPLICATION_NAME" to listOf("Drive and Docs"))),
+            StubAdminEvent("q03", "MAIL_ROUTING_DESTINATION_ADDED", admin, e("leaver"), at(39, 5), listOf("NEW_VALUE" to e("alice"))),
+            StubAdminEvent("q04", "REVOKE_3LO_TOKEN", admin, e("leaver"), at(38), listOf("APP_NAME" to "Old CRM", "APP_ID" to "778")),
+            StubAdminEvent("q05", "SUSPEND_USER", admin, e("small"), at(50)),
+            // Its search query must reach no table and no evidence row.
+            StubAdminEvent("q06", "REQUEST_MAILBOX_DUMP", admin, e("small"), at(45),
+                listOf("SEARCH_QUERY_FOR_DUMP" to "from:boss@$DOMAIN secret", "PACKAGE_CONTENT" to "FULL_MESSAGE")),
+            StubAdminEvent("q07", "CREATE_EMAIL_MONITOR", admin, e("bob"), at(3),
+                listOf("EMAIL_MONITOR_DEST_EMAIL" to "watch@audit.outside.example", "END_DATE_TIME" to at(-30).toString(), "EMAIL_MONITOR_LEVEL_CHAT" to "FULL_MESSAGE")),
+            StubAdminEvent("q08", "TURN_OFF_2_STEP_VERIFICATION", admin, e("erin"), at(2)),
+            // The rename chain: an old event under small@'s earlier address reaches her seat.
+            StubAdminEvent("q09", "REVOKE_ADMIN_PRIVILEGE", admin, e("small.old"), at(65)),
+            StubAdminEvent("q10", "RENAME_USER", admin, e("small.old"), at(55), listOf("NEW_VALUE" to e("small"))),
+            // An account Radar has no record of.
+            StubAdminEvent("q11", "SUSPEND_USER", admin, e("former"), at(20)),
+            // An actor outside the domain: a reseller.
+            StubAdminEvent("q12", "ENFORCE_STRONG_AUTHENTICATION", "reseller@partner.example", null, at(20), listOf("OLD_VALUE" to "false", "NEW_VALUE" to "true")),
+            StubAdminEvent("q13", "CHANGE_LICENSE_AUTO_ASSIGN", admin, null, at(10),
+                listOf("PRODUCT_NAME" to "Google Workspace", "SKU_NAME" to STANDARD_NAME, "NEW_VALUE" to "false")),
+            StubAdminEvent("q14", "ADD_APPLICATION", admin, null, at(15), listOf("APP_ID" to "1234", "APPLICATION_NAME" to "Zoom for Google Workspace")),
+            // An automated follow-up: shown, never counted as an admin change.
+            StubAdminEvent("q15", "UNSUSPEND_USER", null, e("former"), at(19), callerType = "KEY"),
+        ) + gmail.mapIndexed { i, setting ->
+            StubAdminEvent("g$i", "CHANGE_APPLICATION_SETTING", admin, null, at(1, i * 5L), listOf(
+                "APPLICATION_NAME" to "Gmail", "SETTING_NAME" to setting, "OLD_VALUE" to "a", "APPLICATION_EDITION" to "business_standard_2021",
+                "NEW_VALUE" to if (setting == "Approved senders") "approved.sender@partner.example" else "b",
+            ))
+        } + listOf(
+            // Ruling 235, as seen live: one change logged once per edition, and a Gmail change logged again as an email setting at
+            // the same second. Both are the changes above, so the counts stay "4 Gmail settings" and Spam filter is changed once.
+            StubAdminEvent("g3-edition", "CHANGE_APPLICATION_SETTING", admin, null, at(1, 15), listOf(
+                "APPLICATION_NAME" to "GMAIL", "SETTING_NAME" to "Spam filter", "OLD_VALUE" to "a", "APPLICATION_EDITION" to "business_starter_2020", "NEW_VALUE" to "b",
+            )),
+            StubAdminEvent("g4-email", "CHANGE_EMAIL_SETTING", admin, null, at(1, 20), listOf("SETTING_NAME" to "Approved senders list", "NEW_VALUE" to "b")),
+        )
+    }
 
     private fun users() = listOf(
         // Active by Gmail and Drive, yet the Directory's last login is 100 days old: SUPER_ADMIN_NOT_SIGNING_IN, and the sole super admin.
@@ -110,6 +166,15 @@ object StubDomain {
 
     class State {
         @Volatile var users: List<StubUser> = users()
+        /** The day the admin log is anchored to (real time when the state was made), so moving the clock does not move the events. */
+        private val adminLogDay: LocalDate = LocalDate.now(ZoneOffset.UTC)
+        val adminEvents: MutableList<StubAdminEvent> = java.util.concurrent.CopyOnWriteArrayList(adminEvents(adminLogDay))
+        /** `POST /__stub/scenario/admin-log-refused`: every admin log request answers 403. */
+        @Volatile var adminLogRefused: Boolean = false
+        /** `POST /__stub/scenario/admin-log-flood`: `CHANGE_APPLICATION_SETTING` has six pages. */
+        @Volatile var adminLogFlood: Boolean = false
+        /** `POST /__stub/scenario/admin-log-unknown-event`: Google answers 400 for this one name. */
+        @Volatile var adminLogUnknown: String? = null
         /** The (email -> sku) a core licence is held on. An approved release takes one out; its undo puts it back. */
         val coreLicences: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap(
             users.filter { it.licensed }.associate { it.email to STANDARD_SKU },
@@ -135,9 +200,10 @@ object StubDomain {
 
         fun user(key: String): StubUser? = users.firstOrNull { it.id == key || it.email.equals(key, ignoreCase = true) }
 
-        fun next() {
+        fun next(now: Instant) {
             users = users.filterNot { it.local == GONE_ON_NEXT }
             coreLicences.remove("$GONE_ON_NEXT@$DOMAIN")
+            adminEvents += StubAdminEvent("q-next-erin", "DELETE_USER", ADMIN_EMAIL, "$GONE_ON_NEXT@$DOMAIN", now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
             label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed"
         }
 
@@ -154,8 +220,11 @@ object StubDomain {
             label += ", admin signed in"
         }
 
-        fun secondSuperAdmin() {
+        fun secondSuperAdmin(now: Instant) {
             users = users.map { if (it.local == "carol") it.copy(superAdmin = true, adminRoles = 1) else it }
+            // Live 2026-11-19: making a super admin logs ASSIGN_ROLE with _SEED_ADMIN_ROLE, not GRANT_ADMIN_PRIVILEGE.
+            adminEvents += StubAdminEvent("q-carol", "ASSIGN_ROLE", ADMIN_EMAIL, "carol@$DOMAIN", now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+                listOf("ROLE_NAME" to "_SEED_ADMIN_ROLE", "ROLE_ASSIGNMENT_ID" to "77"))
             label += ", carol is a second super admin"
         }
     }

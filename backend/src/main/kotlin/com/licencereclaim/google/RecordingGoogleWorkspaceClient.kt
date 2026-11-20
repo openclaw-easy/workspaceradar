@@ -78,6 +78,11 @@ class RecordingGoogleWorkspaceClient(
         delegate.listAddOnAssignments()
             .also { record("licensing", "addOns.listForProduct", emptyMap<String, Any>(), it) }
 
+    /** Spec correction 7: without this the interface default would answer for every fake-driven scan. */
+    override fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>): AdminLogListing =
+        delegate.getAdminLogEvents(since)
+            .also { record("reports", "activities.list admin", since.entries.associate { it.key.name to it.value.toString() }, it) }
+
     override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability =
         delegate.usageAvailability(date, parameters)
             .also {

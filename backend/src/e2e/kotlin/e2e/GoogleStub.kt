@@ -348,6 +348,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val end = instant(req, "endTime")
         if (end != null && end.isAfter(clock.instant().plus(1, ChronoUnit.MINUTES))) throw Refused(400, errorBody(400, "End time can not be greater than current time", "invalid"))
         val userKey = decode(parts[5])
+        if (parts[7] == "admin") return adminLog(req, userKey, start)
         val today = today()
         val events: List<Pair<StubUser, Map<String, Any?>>> = when (parts[7]) {
             "gemini_in_workspace_apps" -> {
@@ -379,6 +380,48 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val (rows, next) = page(req, inWindow, 1..1000)
         return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
     }
+
+    /** Spec 2026-11-19 (admin log) §5: one name per request, its group's window, the field mask applied, paged, newest first as live. */
+    private fun adminLog(req: Req, userKey: String, start: Instant): Reply {
+        if (userKey != "all") unrecognised(req, "the admin log is read for the domain")
+        val name = req.query["eventName"] ?: unrecognised(req, "the admin log is read one event name at a time, never whole")
+        // Live 2026-11-19: a comma list is Google's own 400, not something the stub fails to understand.
+        if (',' in name) throw Refused(400, errorBody(400, "Invalid request: filter.event_type doesn't follow \\w+ pattern", "invalid"))
+        if (name !in ADMIN_EVENT_NAMES) unrecognised(req, "the app reads no admin event named $name")
+        if (req.query["endTime"] != null) unrecognised(req, "the admin log read sends no endTime")
+        val window = if (name in ADMIN_SETTINGS_NAMES) 35L else 180L
+        val expected = clock.instant().minus(window, ChronoUnit.DAYS)
+        if (start.isBefore(expected.minus(1, ChronoUnit.DAYS)) || start.isAfter(expected.plus(1, ChronoUnit.DAYS))) {
+            unrecognised(req, "startTime $start is not $name's $window-day window")
+        }
+        if (state.adminLogRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+        if (name == state.adminLogUnknown) throw Refused(400, errorBody(400, "Invalid request: filter.event_type doesn't follow \\w+ pattern", "invalid"))
+        val now = clock.instant()
+        val events = if (state.adminLogFlood && name == "CHANGE_APPLICATION_SETTING") {
+            (0 until 5500).map { i -> StubAdminEvent("flood-$i", name, StubDomain.ADMIN_EMAIL, null, now.minus(2, ChronoUnit.DAYS).minusSeconds(i.toLong()), listOf("APPLICATION_NAME" to "Gmail", "SETTING_NAME" to "Rule $i")) }
+        } else {
+            state.adminEvents.filter { it.name == name }
+        }
+        val items = events.filter { !it.at.isBefore(start) && !it.at.isAfter(now) }.sortedByDescending { it.at }.map(::adminItem)
+        val (rows, next) = page(req, items, 1..1000)
+        return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
+    }
+
+    /** Google's shape, with the fields the mask must drop (ipAddress, ownerDomain, actor.profileId) present. */
+    private fun adminItem(e: StubAdminEvent): Map<String, Any?> = mapOf(
+        "kind" to "admin#reports#activity", "etag" to "\"stub\"",
+        "id" to mapOf("time" to GOOGLE_TIME.format(e.at), "uniqueQualifier" to e.qualifier, "applicationName" to "admin", "customerId" to StubDomain.CUSTOMER_ID),
+        "actor" to if (e.callerType == "USER") mapOf("callerType" to "USER", "email" to e.actor, "profileId" to "stub-profile") else mapOf("callerType" to e.callerType, "key" to "SYSTEM"),
+        "ipAddress" to "203.0.113.7",
+        "ownerDomain" to StubDomain.DOMAIN,
+        "events" to listOf(mapOf(
+            "type" to if (e.user != null) "USER_SETTINGS" else "DOMAIN_SETTINGS",
+            "name" to e.name,
+            "parameters" to listOfNotNull(e.user?.let { mapOf("name" to "USER_EMAIL", "value" to it) }) + e.params.map { (n, v) ->
+                if (v is List<*>) mapOf("name" to n, "multiValue" to v) else mapOf("name" to n, "value" to v)
+            },
+        )),
+    )
 
     private fun instant(req: Req, name: String): Instant? =
         req.query[name]?.let { runCatching { Instant.parse(it) }.getOrElse { _ -> throw Refused(400, errorBody(400, "Invalid value '$it' for $name", "invalid")) } }
@@ -480,13 +523,18 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
                 "addOns" to state.addOns.entries.map { mapOf("email" to it.key.first, "product" to it.key.second, "sku" to it.value.sku) },
                 "users" to state.users.map { mapOf("email" to it.email, "id" to it.id, "licensed" to (it.email in state.coreLicences), "suspended" to it.suspended, "archived" to it.archived, "superAdmin" to it.superAdmin, "lastLoginDaysAgo" to it.lastLoginDaysAgo, "lastUseDaysAgo" to it.lastUseDaysAgo, "usedMb" to it.usedMb) },
             )
-            method == "POST" && path == "/__stub/scenario/next" -> { state.next(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/next" -> { state.next(clock.instant()); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-signed-in" -> { state.adminSignedIn(); mapOf("scenario" to state.label) }
-            method == "POST" && path == "/__stub/scenario/second-super-admin" -> { state.secondSuperAdmin(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/second-super-admin" -> { state.secondSuperAdmin(clock.instant()); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/negative-total-quota" -> { state.useNegativeTotalQuota(); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reject-mail-app-keys" -> { state.rejectMailAppKeys = true; state.label += ", mail-app keys refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/accept-mail-app-keys" -> { state.rejectMailAppKeys = false; state.label += ", mail-app keys accepted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/addon-refused" -> { state.refusedProducts += StubDomain.APPSHEET; state.label += ", AppSheet refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/admin-log-refused" -> { state.adminLogRefused = true; state.label += ", admin log refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/admin-log-flood" -> { state.adminLogFlood = true; state.label += ", admin log settings flood"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/admin-log-unknown-event" -> {
+                state.adminLogUnknown = "WEAK_PROGRAMMATIC_LOGIN_SETTINGS_CHANGED"; state.label += ", one admin event name refused"; mapOf("scenario" to state.label)
+            }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -497,6 +545,25 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
     }
 
     private companion object {
+        /** The 42 names the app may ask the admin log for (spec §1.1 and rulings 233, 234); anything else is unrecognised. */
+        val ADMIN_SETTINGS_NAMES = setOf(
+            "CHANGE_APPLICATION_SETTING", "CREATE_APPLICATION_SETTING", "DELETE_APPLICATION_SETTING",
+            "CHANGE_EMAIL_SETTING", "CHANGE_GMAIL_SETTING", "CREATE_GMAIL_SETTING", "DELETE_GMAIL_SETTING",
+        )
+        val ADMIN_EVENT_NAMES = ADMIN_SETTINGS_NAMES + setOf(
+            "SUSPEND_USER", "UNSUSPEND_USER", "DELETE_USER", "UNDELETE_USER", "ARCHIVE_USER", "UNARCHIVE_USER", "RENAME_USER",
+            "CREATE_DATA_TRANSFER_REQUEST", "MAIL_ROUTING_DESTINATION_ADDED", "MAIL_ROUTING_DESTINATION_REMOVED",
+            "REVOKE_3LO_TOKEN", "REVOKE_3LO_DEVICE_TOKENS", "REVOKE_ASP", "RESET_SIGNIN_COOKIES",
+            "GRANT_ADMIN_PRIVILEGE", "REVOKE_ADMIN_PRIVILEGE", "GRANT_DELEGATED_ADMIN_PRIVILEGES", "ASSIGN_ROLE", "UNASSIGN_ROLE",
+            "CREATE_EMAIL_MONITOR", "DELETE_EMAIL_MONITOR", "REQUEST_MAILBOX_DUMP",
+            "TURN_OFF_2_STEP_VERIFICATION", "ENFORCE_STRONG_AUTHENTICATION", "ALLOW_STRONG_AUTHENTICATION",
+            "CHANGE_ALLOWED_TWO_STEP_VERIFICATION_METHODS", "WEAK_PROGRAMMATIC_LOGIN_SETTINGS_CHANGED",
+            "ADD_TO_TRUSTED_OAUTH2_APPS", "UNBLOCK_ALL_THIRD_PARTY_API_ACCESS",
+            "AUTHORIZE_API_CLIENT_ACCESS", "REMOVE_API_CLIENT_ACCESS", "ADD_APPLICATION", "REMOVE_APPLICATION",
+            "CHANGE_LICENSE_AUTO_ASSIGN", "UPDATE_DYNAMIC_LICENSE",
+        )
+        /** As Google sent it live (2026-11-19): RFC 3339 with milliseconds. */
+        val GOOGLE_TIME: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
         const val ADMIN = "admin.googleapis.com"
         const val LICENSING = "licensing.googleapis.com"
         const val OAUTH = "oauth2.googleapis.com"

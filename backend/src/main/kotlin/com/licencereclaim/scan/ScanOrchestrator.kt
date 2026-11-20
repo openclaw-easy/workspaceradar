@@ -94,6 +94,7 @@ class ScanOrchestrator(
     private val edition: EditionStage,
     private val leaver: LeaverStage,
     private val addOns: AddOnStage,
+    private val adminLog: AdminLogStage,
     private val recompute: SavingsRecomputeService,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
@@ -464,6 +465,17 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("add-on licences for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                 runCatching { addOns.recordUnavailable(tenant, job, "ADDON_STAGE_ERROR") }
+            }
+
+            // Google's admin audit log (spec 2026-11-19 admin log §1.7): the same isolation; a failure is the whole log unknown.
+            if (!stillInFlight("admin log")) return
+            try {
+                adminLog.run(tenant, job, recording)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("admin log for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { adminLog.recordUnavailable(tenant, job, "ADMIN_LOG_STAGE_ERROR") }
             }
 
             // COMPLETE requires every sampled date to have been fetched with every application

@@ -30,6 +30,8 @@ class FakeGoogleWorkspaceClient(
     private val rejectedParameters: Set<String> = emptySet(),
     /** Spec 2026-11-19 §3: the add-on listing. Defaults to every product read and empty: a domain with no add-on. */
     private val addOns: AddOnListing = AddOnListing(emptyList(), AddOnProducts.IDS.associateWith { AddOnRead.READ }),
+    /** Spec 2026-11-19 (admin log): the admin log. Defaults to every name read and empty: a domain whose admins changed nothing. */
+    private val adminLog: AdminLogListing = AdminLogListing.allRead(emptyList()),
 ) : GoogleWorkspaceClient {
 
     override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
@@ -96,6 +98,14 @@ class FakeGoogleWorkspaceClient(
 
     override fun listAiAddOnAssignments(): AiAddOnListing = aiAddOns
     override fun listAddOnAssignments(): AddOnListing = addOns
+
+    /** Each `since` the admin-log read was asked with. */
+    val adminLogAsked: MutableList<Map<AdminLogGroup, Instant>> = mutableListOf()
+
+    override fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>): AdminLogListing {
+        adminLogAsked += since
+        return adminLog.copy(events = adminLog.events.filter { e -> since[e.group]?.let { !e.at.isBefore(it) } ?: false })
+    }
 
     override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity {
         if (!geminiActivityAvailable) {

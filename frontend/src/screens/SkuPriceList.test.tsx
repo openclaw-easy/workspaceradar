@@ -169,4 +169,19 @@ describe("SkuPriceList", () => {
     rerender(<SkuPriceList onPick={vi.fn()} refreshKey={1} />);
     await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2));
   });
+
+  it("lists the Archived User prices apart, under their own heading, with no seat count", async () => {
+    mockPrices(200, {
+      ...prices,
+      skus: [
+        ...prices.skus,
+        { skuId: "1010340006", skuName: "Google Workspace Business Standard - Archived User", seatCount: 0, listPrice: null, declaredPrice: null, committedSeats: null, seatsDeclarable: false, archivedUserOption: true },
+      ],
+    });
+    render(<SkuPriceList onPick={() => {}} />);
+    const optional = await screen.findByRole("table", { name: "Optional: what an Archived User licence costs you" });
+    expect(within(optional).getByText("1010340006")).toBeVisible();
+    expect(within(screen.getByRole("table", { name: "Your licences" })).queryByText("1010340006")).not.toBeInTheDocument();
+    expect(within(optional).getByRole("button", { name: /Set your rate for/ })).toBeVisible();
+  });
 });

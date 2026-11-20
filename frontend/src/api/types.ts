@@ -202,6 +202,35 @@ export interface SeatPageDto {
   addOnsUnread?: string[];
   archivedAccounts?: InventoryAccountDto[];
   vaultFormerEmployees?: InventoryAccountDto[];
+  leavers?: LeaverDto[];
+  /** Ruling 260: the leaver checklist could not be built right now; `leavers` is then empty and is not "no leavers". */
+  leaversUnavailable?: boolean;
+}
+
+export type LeaverStepStatus = "SEEN" | "NOT_SEEN" | "UNKNOWN" | "INFO";
+
+export interface LeaverSummaryDto {
+  seen: number;
+  total: number;
+  unknown: number;
+  logRead: boolean;
+}
+
+export interface LeaverStepDto {
+  step: string;
+  title: string;
+  status: LeaverStepStatus;
+  lines: string[];
+  links: { label: string; url: string }[];
+}
+
+/** Spec 2026-11-19 (admin log) §3: one leaver's offboarding steps as Google's admin log shows them. */
+export interface LeaverDto {
+  seatId: string;
+  email: string;
+  kind: "SUSPENDED" | "GONE";
+  summary: LeaverSummaryDto;
+  steps: LeaverStepDto[];
 }
 
 /** Spec 2026-11-19 §3: one add-on licence a seat holds. */
@@ -364,6 +393,8 @@ export interface TenantSkuPriceDto {
   committedSeats: number | null;
   /** False for an add-on: the server takes no seat count for it (ruling 184, amended). Absent means true. */
   seatsDeclarable?: boolean;
+  /** Ruling 228: an Archived User SKU offered for pricing only. Absent means false. */
+  archivedUserOption?: boolean;
 }
 
 /** Whether an unassigned licence costs money: until renewal (annual), never (Flexible), unknown. */
@@ -702,6 +733,40 @@ export interface ForwardingViewDto {
   events: ForwardingEventDto[];
 }
 
+/** Spec 2026-11-19 (admin log) §1.1 and rulings 233, 234. */
+export type AdminLogGroup = "ACCOUNTS" | "OFFBOARDING" | "ADMIN_ACCESS" | "MAIL_ACCESS" | "SIGN_IN" | "APP_ACCESS" | "LICENSING" | "SETTINGS";
+
+export interface AdminLogRowDto {
+  at: string;
+  /** "09:30" in the tenant's zone, the zone the days are grouped by. */
+  time: string;
+  group: AdminLogGroup;
+  /** Google's event names, verbatim. */
+  eventNames: string[];
+  sentence: string;
+  /** For a settings row, one line per setting. */
+  settings: string[];
+  automatic: boolean;
+  evidenceUrl: string | null;
+}
+
+export interface AdminLogDayDto {
+  date: string;
+  rows: AdminLogRowDto[];
+}
+
+/** `GET /api/v1/scans/{id}/admin-log`. UNAVAILABLE: nothing of the log was read, never "no changes". */
+export interface AdminLogDto {
+  jobId: string;
+  state: HygieneViewState;
+  unavailableReason: string | null;
+  windowEnd: string | null;
+  full: boolean;
+  unreadGroups: AdminLogGroup[];
+  days: AdminLogDayDto[];
+  truncated: boolean;
+}
+
 export interface ForwardingEventDto {
   primaryEmail: string;
   destinationDomain: string;
@@ -997,6 +1062,8 @@ export interface HomeDto {
   recentActions: ActionDto[];
   /** The directory write scope is granted, so a suspension can run without a trip to Google; meaningful only with `actionsEnabled`. */
   canSuspend: boolean;
+  /** Spec §2.4: the briefing's admin-log lead for this scan; absent or null when it has none. */
+  adminLogLine?: string | null;
 }
 
 export interface LeadDto {
@@ -1021,6 +1088,7 @@ export interface NumberDto {
 }
 
 export interface ProposalDto {
+  leaver?: LeaverSummaryDto | null;
   id: string;
   kind: ProposalKind;
   subjectType: SubjectType;

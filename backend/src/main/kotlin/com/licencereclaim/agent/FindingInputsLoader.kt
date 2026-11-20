@@ -41,6 +41,7 @@ class FindingInputsLoader(
     private val calendar: BusinessCalendar,
     private val pricing: InsightPricing,
     private val addOns: com.licencereclaim.persistence.AddOnRepository,
+    private val adminLogs: com.licencereclaim.adminlog.AdminLogReader,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -110,8 +111,17 @@ class FindingInputsLoader(
         }
         val addOnScan = addOns.scan(tenant.id, job.id)
         val addOnLicences = if (addOnScan?.fetched == true) addOns.licences(tenant.id, job.id) else emptyList()
+        // Ruling 271: the admin log is optional to the agent hook; a failure reading it gives no dates, never a failed hook.
+        val logDates = try {
+            adminLogs.findingDates(tenant.id, job.id, tenant.timeZone)
+        } catch (e: Exception) {
+            log.warn("Admin log dates could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+            com.licencereclaim.adminlog.AdminLogFindingDates(emptyMap(), emptyMap())
+        }
         return FindingInputs(
             currency = tenant.currency,
+            adminGrantedOn = logDates.grantedOn,
+            deletedOn = logDates.deletedOn,
             verdicts = verdicts,
             savingsLines = lines,
             activePricedLines = activePriced,

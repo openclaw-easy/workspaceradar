@@ -11,6 +11,13 @@ import com.licencereclaim.savings.SavingsLabels
 import java.time.LocalDate
 import java.util.UUID
 
+/**
+ * Spec 2026-11-19 (admin log) §4, ruling 225: what the Archived User review needs beyond the findings. Supplied only by the scan
+ * hook's context; null, no review is raised. [declaredMinor]: the admin's own price per Archived User SKU in [currency], the only
+ * price it ever states (Rule 3). [archivedSeats]: seats on Archived User licences when product 101034 was READ, else null.
+ */
+data class ArchivedUserFacts(val currency: Currency, val declaredMinor: Map<String, Long>, val holders: Set<UUID>, val archivedSeats: Int?)
+
 /** What [ProposalRules] needs beyond the findings themselves. All of it is stored data. */
 data class ProposalContext(
     val findings: List<Finding>,
@@ -39,12 +46,21 @@ data class ProposalContext(
     val suspensionsEnabled: Boolean,
     /** What this scan measured of the pooled storage, for the sentence a release adds ([StorageCheck]). Never a reason to withhold one. */
     val domainStorage: DomainStorage? = null,
+    /**
+     * Every REVIEW key the tenant has had in any state in the last [ProposalRules.REVIEW_MEMORY_DAYS] days, with the findings its
+     * rows rested on: a review raised once per finding is not raised again on that finding, and is on a new one (spec §4.1).
+     */
+    val raisedReviews: Map<String, Set<UUID>> = emptyMap(),
+    /** Null (the default, and every context but the scan hook's): no Archived User review is raised. */
+    val archivedUser: ArchivedUserFacts? = null,
 )
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
 object ProposalRules {
     const val EXPIRES_AFTER_DAYS = 14L
     const val DECLINE_COOLDOWN_DAYS = 90L
+    /** How far back [ProposalContext.raisedReviews] reaches (spec 2026-11-19 admin log §4.1). */
+    const val REVIEW_MEMORY_DAYS = 365L
     const val CONSOLE_2SV = "https://admin.google.com/ac/security/2sv"
     const val CONSOLE_ROLES = "https://admin.google.com/ac/roles"
     const val CONSOLE_USERS = "https://admin.google.com/ac/users"
@@ -134,7 +150,7 @@ object ProposalRules {
         // And only on the scan that found it: a finding kept open by a later scan keeps its old flag,
         // which must not raise the review again once it was done or expired.
         for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.firstScanJobId == c.thisScanJobId && it.details["newSinceLastScan"] == true }) {
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(ProposalText.detailDate(f, "grantedOn")), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }) {
@@ -187,20 +203,61 @@ object ProposalRules {
                 AddOnTreatment.INVENTORY -> Unit
             }
         }
+        // Spec 2026-11-19 (admin log) §4.1: Archived User as the alternative to releasing a suspended seat's licence, once per finding (ruling 227).
+        for (cand in archiveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
     }
 
-    private class Line(val skuId: String, val monthlyMinor: Long, val provenance: PriceProvenance?)
+    /**
+     * Spec §4.1: for each open, HIGH, OPEN `SUSPENDED_STILL_LICENSED` finding on a seat [writeBlocker] allows, not ignored and not
+     * already on an Archived User licence, holding an edition Google has an Archived User SKU for. Ignores [ProposalContext.raisedReviews]:
+     * the scan hook also rewrites the open ones' text from this list (ruling 226), so a price entered later shows up.
+     */
+    fun archiveReviews(c: ProposalContext): List<ProposalCandidate> {
+        val au = c.archivedUser ?: return emptyList()
+        return c.findings.filter {
+            it.open && it.adminState == AdminState.OPEN && it.kind == FindingKind.SUSPENDED_STILL_LICENSED && it.kind !in c.ignoredKinds && it.confidence == Confidence.HIGH
+        }.mapNotNull { f ->
+            val seat = f.subjectId ?: return@mapNotNull null
+            if (seat in c.ignoredSeats || writeBlocker(seat, c) != null || seat in au.holders) return@mapNotNull null
+            val line = allLines(f).filter { it.skuId in AddOnProducts.ARCHIVED_USER_SKU_FOR }.minByOrNull { it.skuId } ?: return@mapNotNull null
+            val auSku = AddOnProducts.ARCHIVED_USER_SKU_FOR.getValue(line.skuId)
+            // A seat figure in another currency than the admin's Archived User price is no figure to compare with.
+            val seatMinor = line.monthlyMinor?.takeIf { f.currency == null || f.currency == au.currency }
+            ProposalCandidate(
+                ProposalKind.REVIEW, SubjectType.SEAT, seat, null, listOf(f.id), null, null, null, Realisable.NONE,
+                ProposalText.archiveInstead(
+                    c.skuNames[line.skuId] ?: line.skuId, AddOnProducts.ARCHIVED_USER_SKU_NAMES[auSku] ?: auSku, seatMinor,
+                    line.provenance == PriceProvenance.LIST_PRICE_ESTIMATE, au.declaredMinor[auSku], au.currency, au.archivedSeats,
+                ),
+                CONSOLE_USERS, FindingKind.SUSPENDED_STILL_LICENSED,
+            )
+        }
+    }
 
-    /** The seat's licence lines that carry a figure; a line without one is listed, never proposed. */
-    private fun releasableLines(f: Finding): List<Line> =
+    /** The one key of a seat's Archived User review (ruling 227). */
+    fun archiveReviewKey(seat: UUID): String = ProposalKey.of(ProposalKind.REVIEW, seat, null, FindingKind.SUSPENDED_STILL_LICENSED)
+
+    /** Spec §4.1: raised once per finding: an earlier row of the same key rested on one of the candidate's findings. */
+    private fun raised(cand: ProposalCandidate, c: ProposalContext): Boolean =
+        c.raisedReviews[cand.key]?.let { earlier -> cand.findingIds.any { it in earlier } } ?: false
+
+    private class Line(val skuId: String, val monthlyMinor: Long?, val provenance: PriceProvenance?)
+
+    /** Every licence line of the finding, priced or not: the one reader of `details["lines"]`. */
+    private fun allLines(f: Finding): List<Line> =
         (f.details["lines"] as? List<*>).orEmpty().mapNotNull { raw ->
             val m = raw as? Map<*, *> ?: return@mapNotNull null
             val sku = m["skuId"] as? String ?: return@mapNotNull null
-            val minor = (m["monthlyMinor"] as? Number)?.toLong() ?: return@mapNotNull null
             val prov = (m["provenance"] as? String)?.let { name -> PriceProvenance.entries.firstOrNull { it.name == name } }
-            Line(sku, minor, prov)
+            Line(sku, (m["monthlyMinor"] as? Number)?.toLong(), prov)
         }
+
+    private class PricedLine(val skuId: String, val monthlyMinor: Long, val provenance: PriceProvenance?)
+
+    /** The seat's licence lines that carry a figure; a line without one is listed, never proposed. */
+    private fun releasableLines(f: Finding): List<PricedLine> =
+        allLines(f).mapNotNull { l -> l.monthlyMinor?.let { PricedLine(l.skuId, it, l.provenance) } }
 
     private fun realisable(c: ProposalContext, minor: Long?): Realisable = realisable(c.planType, minor)
 
@@ -236,7 +293,7 @@ object ProposalText {
     }
 
     /** How long Google lets an admin restore a deleted user. */
-    private const val RESTORE_DAYS = 20L
+    internal const val RESTORE_DAYS = 20L
 
     fun release(f: Finding, skuId: String, skuName: String, minor: Long, currency: Currency, c: ProposalContext, releases: Int = 1): String =
         release(f.kind == FindingKind.SUSPENDED_STILL_LICENSED, f.details["daysInactive"]?.toString(), skuName, minor, currency, c.planType, c.renewalDate, StorageCheck.afterRelease(c.domainStorage, skuId, releases), heldMb(listOf(f)), neverSignedIn(listOf(f)))
@@ -270,6 +327,32 @@ object ProposalText {
                 "so a released account that still exists may still count: check before renewal."
         }
         else -> "Releasing it saves ${MoneyText.grouped(minor)} $currency a month: from the next cycle if you're on the Flexible plan, at renewal on an annual plan${SavingsLabels.IF_FEWER}."
+    }
+
+    /** Spec 2026-11-19 (admin log) §4.3, verbatim: five sentences; the price is only ever the admin's own (§4.2). */
+    fun archiveInstead(
+        skuName: String, archivedSkuName: String, seatMinor: Long?, seatListPrice: Boolean, archivedMinor: Long?, currency: Currency, archivedSeats: Int?,
+    ): String {
+        fun m(minor: Long) = "${MoneyText.grouped(minor)} $currency"
+        val keep = "If you need to keep this person's mail and files, archiving the account keeps them without ${article(skuName)} $skuName licence: " +
+            "Google bills ${article(archivedSkuName)} $archivedSkuName licence instead, and frees the $skuName licence for reassignment within 24 hours."
+        val price = when {
+            archivedMinor != null && seatMinor != null && archivedMinor < seatMinor ->
+                "With the price you entered, that is ${m(archivedMinor)} a month instead of ${m(seatMinor)}${if (seatListPrice) " (list price)" else ""}."
+            archivedMinor != null && seatMinor != null ->
+                "With the price you entered, ${m(archivedMinor)} a month, archiving does not cost less than this licence (${m(seatMinor)})."
+            archivedMinor != null -> "You entered ${m(archivedMinor)} a month for it; no price is known for this licence to compare with."
+            else -> "Google publishes no Archived User price. Enter what you pay for $archivedSkuName in Settings to compare."
+        }
+        // A listing with no assignment never proves there is no subscription, so this never says there is none.
+        val subscription = if (archivedSeats != null && archivedSeats > 0) {
+            "Your domain already has $archivedSeats ${if (archivedSeats == 1) "account" else "accounts"} on Archived User licences; check that one is free before archiving."
+        } else {
+            "You may need to buy an Archived User subscription first; the Admin console offers it when you archive."
+        }
+        val after = "An archived account cannot sign in, and add-on licences such as Vault or Voice stay on it until you remove them. " +
+            "To bring it back later you need a free $skuName licence; without one, unarchiving fails."
+        return listOf(keep, price, subscription, after, "What freeing the licence saves depends on your plan, as for a release.").joinToString(" ")
     }
 
     /** Spec 2026-11-19 §3, verbatim. */
@@ -337,11 +420,25 @@ object ProposalText {
     fun twoSv(count: Int) =
         "$count ${if (count == 1) "account has" else "accounts have"} no 2-step verification, and it is not enforced for the domain. Enforcement is set in the Admin console."
 
-    fun newAdmin() = "This account was given an admin role since the last scan. Check that it is intended."
+    /** Spec §2.5: dated when the log shows the grant; otherwise unchanged. */
+    fun newAdmin(grantedOn: LocalDate? = null) = if (grantedOn == null) {
+        "This account was given an admin role since the last scan. Check that it is intended."
+    } else {
+        "This account was given an admin role on ${grantedOn.format(SavingsLabels.longDate)} (Google's admin log). Check that it is intended."
+    }
 
     fun forwarding(domain: String) = "Mail from this account is forwarded to $domain, outside your domain. Check whether that is intended."
 
-    fun userGone(f: Finding) = userGone(goneAfter(f))
+    /** Spec §3.3: the deletion's date when the log shows it, else the `goneAfter` sentence. Never "days left", so it stays true when stored. */
+    fun userGone(f: Finding) = detailDate(f, "deletedOn")?.let(::userDeleted) ?: userGone(goneAfter(f))
+
+    fun userDeleted(on: LocalDate): String =
+        "This account was deleted on ${on.format(SavingsLabels.longDate)} (Google's admin log). If its Drive files were not transferred, " +
+            "Google lets you restore it for $RESTORE_DAYS days, so act by ${on.plusDays(RESTORE_DAYS - 1).format(SavingsLabels.longDate)} at the latest; " +
+            "after that the window may have closed. Check its mail too."
+
+    /** A date a finding recorded under [key]; one that cannot be read is no date. */
+    fun detailDate(f: Finding, key: String): LocalDate? = (f.details[key] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     /**
      * No log is read here, so whether the account was deleted, or its files transferred, is not known: the sentence never

@@ -372,4 +372,151 @@ class AgentScanHookTest : AgentTestBase() {
         scan(emptyList())
         assertThat(findings.open(tenant.id).map { it.key }).doesNotContain(key)
     }
+
+    @Autowired lateinit var prices: com.licencereclaim.persistence.SkuPriceRepository
+
+    @Test
+    fun `an Archived User review is raised once per suspended seat, takes the admin's price on the next scan, and is not raised again once declined`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-archive", "hook-archive.test").id
+        scan(tenantId, FixtureDomain.client)
+        val first = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(first).hasSize(5)
+        assertThat(first).allSatisfy { assertThat(it.explanation).contains("Google publishes no Archived User price.") }
+
+        prices.upsertOverride(tenantId, "1010340005", com.licencereclaim.money.Money(400, com.licencereclaim.money.Currency.EUR), "test")
+        scan(tenantId, FixtureDomain.client)
+        val second = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(second.map { it.id }).containsExactlyInAnyOrderElementsOf(first.map { it.id })
+        assertThat(second).allSatisfy { assertThat(it.explanation).contains("With the price you entered, that is 4.00 EUR a month instead of 13.80 EUR (list price).") }
+
+        val declined = second.first()
+        jdbc.sql("update agent_proposal set state = 'DECLINED', decided_at = now() - interval '100 days' where id = ?").param(declined.id).update()
+        scan(tenantId, FixtureDomain.client)
+        assertThat(reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED).map { it.id }).doesNotContain(declined.id).hasSize(4)
+    }
+
+    /** The fixture domain, with an add-on listing: [assignments] on it, [unread] products not read. */
+    private fun addOnClient(assignments: List<LicenceAssignment>, unread: Set<String> = emptySet()) = FakeGoogleWorkspaceClient(
+        FixtureDomain.client.listUsers(), FixtureDomain.client.listLicenceAssignments(),
+        usageByDate = FixtureDomain.sampleDates.associateWith { FixtureDomain.client.getUserUsageReport(it, ActivitySignalMapper().parameterNames()).rows },
+        addOns = AddOnListing(assignments, AddOnProducts.IDS.associateWith { if (it in unread) AddOnRead.UNREAD else AddOnRead.READ }),
+    )
+
+    @Test
+    fun `an Archived User holder gets no review and loses an open one, the others count it, and an unread product claims nothing`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-archive-holder", "hook-archive-holder.test").id
+        val holder = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-suspended-0@") }
+        val holderSeat = ReclamationCalculator.seatIdFor(tenantId, holder.id)
+        val archived = LicenceAssignment(holder.primaryEmail, AddOnProducts.ARCHIVED_USER, "1010340005", "Google Workspace Business Starter - Archived User")
+        val buy = "You may need to buy an Archived User subscription first; the Admin console offers it when you archive."
+
+        scan(tenantId, addOnClient(emptyList()))
+        val first = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(first).hasSize(5).allSatisfy { assertThat(it.explanation).contains(buy) }
+        val holderReview = first.single { it.subjectId == holderSeat }
+
+        // The seat now holds an Archived User licence: its open review is withdrawn, and the others say one account is on one.
+        scan(tenantId, addOnClient(listOf(archived)))
+        assertThat(proposals.find(tenantId, holderReview.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        val second = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(second.map { it.subjectId }).hasSize(4).doesNotContain(holderSeat)
+        assertThat(second).allSatisfy {
+            assertThat(it.explanation).contains("Your domain already has 1 account on Archived User licences; check that one is free before archiving.")
+        }
+
+        // Archived User not read: no count is claimed, and the withdrawn review is not raised again on the same finding.
+        scan(tenantId, addOnClient(emptyList(), unread = setOf(AddOnProducts.ARCHIVED_USER)))
+        val third = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(third.map { it.id }).containsExactlyInAnyOrderElementsOf(second.map { it.id })
+        assertThat(third).allSatisfy { assertThat(it.explanation).contains(buy).doesNotContain("already has") }
+    }
+
+    @Autowired lateinit var loader: FindingInputsLoader
+
+    @Test
+    fun `an admin log the reader cannot map leaves the briefing without its part and the agent hook running`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-log-broken", "hook-log-broken.test").id
+        val client = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getAdminLogEvents(since: Map<com.licencereclaim.google.AdminLogGroup, java.time.Instant>) =
+                com.licencereclaim.google.AdminLogListing.allRead(emptyList())
+        }
+        val job = scan(tenantId, client)
+        val raised = findings.open(tenantId).count { it.lastScanJobId == job.id }
+        // Forced failure: a stored row the reader cannot map (details must be an object), inside every later view.
+        val at = java.time.Instant.now().minus(java.time.Duration.ofDays(3))
+        jdbc.sql(
+            """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, target_kind, details, first_scan_job_id, first_seen_at)
+               values (?, 'broken', 'DELETE_USER', 'ACCOUNTS', ?, 'SYSTEM', 'UNMATCHED', '[1]'::jsonb, ?, ?)""",
+        ).params(tenantId, java.sql.Timestamp.from(at), job.id, java.sql.Timestamp.from(at)).update()
+
+        val tenant = tenants.find(tenantId)!!
+        assertThat(facts(tenantId, job).adminLog).describedAs("the briefing goes out without its admin-log part").isEqualTo(BriefingAdminLog.NONE)
+        val inputs = loader.load(tenant, job)
+        assertThat(inputs.adminGrantedOn).isEmpty()
+        assertThat(inputs.deletedOn).isEmpty()
+
+        // A rescan with the row in its view still reconciles the findings.
+        val again = scan(tenantId, client)
+        assertThat(jobs.find(tenantId, again.id)!!.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        assertThat(findings.open(tenantId).count { it.lastScanJobId == again.id }).isEqualTo(raised).isPositive()
+    }
+
+    @Test
+    fun `an open Archived User review is withdrawn when its seat becomes an admin or the connected admin`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-archive-admin", "hook-archive-admin.test").id
+        scan(tenantId, FixtureDomain.client)
+        val first = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        val madeAdmin = first.single { it.subjectId == seatIdByEmailPrefix(tenantId, "bs-suspended-0@") }
+        val connected = first.single { it.subjectId == seatIdByEmailPrefix(tenantId, "bs-suspended-1@") }
+        val connectedEmail = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-suspended-1@") }.primaryEmail
+        jdbc.sql(
+            """insert into oauth_credential (tenant_id, admin_email, refresh_token_encrypted, granted_scopes)
+               values (?, ?, ?, ARRAY['scope']::text[])""",
+        ).params(tenantId, connectedEmail.uppercase(), ByteArray(16)).update()
+
+        // Its words would otherwise go on suggesting to archive an admin's account (the rules no longer raise or rewrite it).
+        scan(tenantId, object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers() = FixtureDomain.client.listUsers().map { u -> if (u.primaryEmail.startsWith("bs-suspended-0@")) u.copy(isAdmin = true) else u }
+        })
+        assertThat(proposals.find(tenantId, madeAdmin.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(proposals.find(tenantId, connected.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED).map { it.id })
+            .describedAs("the other three stay open").hasSize(3).doesNotContain(madeAdmin.id, connected.id)
+    }
+
+    @Test
+    fun `an Archived User review is raised again on a new finding of the seat, and a decided one keeps its words`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-archive-again", "hook-archive-again.test").id
+        scan(tenantId, FixtureDomain.client)
+        val seat = seatIdByEmailPrefix(tenantId, "bs-suspended-0@")
+        val first = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        val declined = first.single { it.subjectId == seat }
+        val done = first.first { it.subjectId != seat }
+        jdbc.sql("update agent_proposal set state = 'DECLINED', decided_at = now() - interval '100 days' where id = ?").param(declined.id).update()
+        jdbc.sql("update agent_proposal set state = 'EXECUTED', decided_at = now() where id = ?").param(done.id).update()
+        val oldFinding = findings.open(tenantId).single { it.subjectId == seat && it.kind == FindingKind.SUSPENDED_STILL_LICENSED }
+
+        // The account leaves the directory (the finding resolves), then is back and suspended: a new finding, a new review.
+        prices.upsertOverride(tenantId, "1010340005", com.licencereclaim.money.Money(400, com.licencereclaim.money.Currency.EUR), "test")
+        scan(tenantId, FixtureDomain.clientWithout("bs-suspended-0"))
+        assertThat(findings.find(tenantId, oldFinding.id)!!.resolvedAt).isNotNull()
+        assertThat(reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED).map { it.subjectId }).doesNotContain(seat)
+        scan(tenantId, FixtureDomain.client)
+        val newFinding = findings.open(tenantId).single { it.subjectId == seat && it.kind == FindingKind.SUSPENDED_STILL_LICENSED }
+        assertThat(newFinding.id).isNotEqualTo(oldFinding.id)
+        val again = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED).single { it.subjectId == seat }
+        assertThat(again.id).isNotEqualTo(declined.id)
+        assertThat(again.findingIds).containsExactly(newFinding.id)
+        assertThat(again.explanation).contains("With the price you entered, that is 4.00 EUR a month instead of 13.80 EUR (list price).")
+
+        // Only PROPOSED rows are rewritten: a declined or done review keeps the words it was decided on.
+        assertThat(proposals.find(tenantId, declined.id)!!.explanation).isEqualTo(declined.explanation).contains("Google publishes no Archived User price.")
+        assertThat(proposals.find(tenantId, done.id)!!.explanation).isEqualTo(done.explanation)
+        assertThat(reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED).map { it.id }).doesNotContain(done.id)
+    }
 }

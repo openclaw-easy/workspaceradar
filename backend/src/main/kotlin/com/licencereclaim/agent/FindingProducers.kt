@@ -81,6 +81,10 @@ data class FindingInputs(
     val leaverStorageMb: Map<UUID, Long> = emptyMap(),
     /** The previous finished scan's start date, in the tenant's time zone: a seat it judged was still there then. Null, no date is claimed. */
     val previousScanStartedOn: LocalDate? = null,
+    /** Spec 2026-11-19 (admin log) §2.5: the tenant-zone date of the latest admin-access grant to a seat new on this scan. */
+    val adminGrantedOn: Map<UUID, LocalDate> = emptyMap(),
+    /** Spec §3.3: the tenant-zone date of the latest `DELETE_USER` of a seat in this scan's view of the log. */
+    val deletedOn: Map<UUID, LocalDate> = emptyMap(),
     /** Seats whose [FindingKind.SUPER_ADMIN_NOT_SIGNING_IN] this scan could not judge ([FindingProducers.signInUnknownSeats]): their open findings stay open, as [unavailableKinds] does for a whole kind. */
     val signInUnknownSeats: Set<UUID> = emptySet(),
     /** The tenant's zone: the day a date in a finding is stated in. */
@@ -141,7 +145,12 @@ object FindingProducers {
             for (h in i.hygiene.sortedBy { it.seatId }) {
                 if (h.suspended || h.archived || !h.inReport) continue
                 if (h.twoSvEnrolled == false) add(FindingCandidate(FindingKind.NO_2SV, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("enforced" to h.twoSvEnforced)))
-                if (h.admin == true) add(FindingCandidate(FindingKind.ADMIN_ROLE, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("adminRoles" to h.adminRoles, "newSinceLastScan" to newSince(h.seatId, i.previousAdminSeatIds))))
+                if (h.admin == true) {
+                    val isNew = newSince(h.seatId, i.previousAdminSeatIds)
+                    val granted = i.adminGrantedOn[h.seatId]?.takeIf { isNew }?.let { mapOf("grantedOn" to it.toString()) }.orEmpty()
+                    add(FindingCandidate(FindingKind.ADMIN_ROLE, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH,
+                        mapOf("adminRoles" to h.adminRoles, "newSinceLastScan" to isNew) + granted))
+                }
                 if ((h.authorizedApps ?: 0) > 0) add(FindingCandidate(FindingKind.THIRD_PARTY_APP, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("authorizedApps" to h.authorizedApps)))
             }
             addAll(superAdminContinuity(i))
@@ -174,7 +183,10 @@ object FindingProducers {
             for (seat in (previous - i.currentSeatIds - i.archivedSeatIds).sorted()) {
                 val cost = i.releasedLicenceValueBySeat[seat]
                 add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, cost?.monthlyMinor, cost?.monthlyMinor?.let { i.currency }, cost?.provenance, Confidence.HIGH,
-                    i.previousScanStartedOn?.let { mapOf("goneAfter" to it.toString()) }.orEmpty()))
+                    i.previousScanStartedOn?.let { mapOf("goneAfter" to it.toString()) }.orEmpty() +
+                        // Ruling 268: only a deletion on or after the day the seat was last seen is this departure's.
+                        i.deletedOn[seat]?.takeIf { d -> i.previousScanStartedOn?.let { !d.isBefore(it) } ?: true }
+                            ?.let { mapOf("deletedOn" to it.toString()) }.orEmpty()))
             }
         }
     }

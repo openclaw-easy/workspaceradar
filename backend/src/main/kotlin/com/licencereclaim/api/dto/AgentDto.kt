@@ -77,6 +77,8 @@ data class HomeDto(
     val addOnReleaseCount: Int = 0,
     val addOnReleaseMonthlyMinor: Long? = null,
     val addOnReleaseEstimated: Boolean = false,
+    /** Spec §2.4: the ADMIN_LOG lead from the same facts as the email; null when there is no such part. */
+    val adminLogLine: String? = null,
 )
 
 data class LeadDto(val headline: String, val text: String, val writtenBy: WrittenBy)
@@ -132,6 +134,8 @@ data class ProposalDto(
     val withdrawable: Boolean = false,
     /** A release of an add-on, billed on a plan the app does not know: its figure never takes the Workspace plan's timing (rulings 194, 197). */
     val addOn: Boolean = false,
+    /** Spec §3.1: for a release of a suspended seat or a departed-account review, how many offboarding steps the admin log shows. */
+    val leaver: LeaverSummaryDto? = null,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */

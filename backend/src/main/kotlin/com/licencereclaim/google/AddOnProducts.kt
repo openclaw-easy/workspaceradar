@@ -25,6 +25,25 @@ object AddOnProducts {
     /** Ruling 177: included with most Business editions at no extra cost, so releasing it saves nothing. */
     const val APPSHEET_CORE_SKU = "1010380001"
 
+    /** Spec 2026-11-19 (admin log) §4.1: each Workspace edition's Archived User SKU, from Google's table (checked 2026-11-19). */
+    val ARCHIVED_USER_SKU_FOR: Map<String, String> = mapOf(
+        "1010020027" to "1010340005",
+        "1010020028" to "1010340006",
+        "1010020025" to "1010340003",
+        "1010020026" to "1010340004",
+        "1010020020" to "1010340001",
+        "Google-Apps-Unlimited" to "1010340002",
+    )
+
+    val ARCHIVED_USER_SKU_NAMES: Map<String, String> = mapOf(
+        "1010340005" to "Google Workspace Business Starter - Archived User",
+        "1010340006" to "Google Workspace Business Standard - Archived User",
+        "1010340003" to "Google Workspace Business Plus - Archived User",
+        "1010340004" to "Google Workspace Enterprise Standard - Archived User",
+        "1010340001" to "Google Workspace Enterprise Plus - Archived User",
+        "1010340002" to "G Suite Business - Archived User",
+    )
+
     val ALL: List<AddOnProduct> = listOf(
         AddOnProduct(ARCHIVED_USER, "Archived User", AddOnTreatment.INVENTORY),
         AddOnProduct(VAULT, "Google Vault", AddOnTreatment.REVIEW),

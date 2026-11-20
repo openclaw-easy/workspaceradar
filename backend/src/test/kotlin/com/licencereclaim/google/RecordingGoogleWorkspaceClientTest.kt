@@ -104,4 +104,20 @@ class RecordingGoogleWorkspaceClientTest(
         assertThat(row.responseBody).contains("2048").doesNotContain("7777").doesNotContain("other")
         assertThat(beats).describedAs("the heartbeat runs, so a reaped job stops here").isEqualTo(1)
     }
+
+    @Test
+    fun `the admin log read is delegated, not answered by the interface default, and recorded once`() {
+        val at = java.time.Instant.parse("2026-11-01T09:30:00Z")
+        val event = AdminLogEvent("$at|q|SUSPEND_USER|0", "SUSPEND_USER", AdminLogGroup.ACCOUNTS, at, "admin@x.test", "USER", "a@x.test", null, null)
+        val fake = FakeGoogleWorkspaceClient(emptyList(), emptyList(), emptyMap(), adminLog = AdminLogListing.allRead(listOf(event)))
+        val since = AdminLogGroup.entries.associateWith { at.minus(it.window) }
+        val tenant = tenants.create("C-ev-adminlog", "ev-adminlog.test")
+        val job = jobs.create(tenant.id, 90)
+        val recording = RecordingGoogleWorkspaceClient(fake, evidence, tenant.id, job.id, objectMapper)
+
+        val listing = recording.getAdminLogEvents(since)
+
+        assertThat(listing.events).containsExactly(event)
+        assertThat(evidence.all(tenant.id, job.id).filter { it.endpoint == "activities.list admin" }).hasSize(1)
+    }
 }

@@ -138,6 +138,7 @@ price) at more of the Workspace bill.
 ### 1. AI seat utilisation
 
 - **Every other licence product (2026-11-19):** Archived User, Vault, Voice, AppSheet and eight more are read per product; `ADDON_ON_IDLE_SEAT` flags one on a dormant, suspended or archived seat (not in the idle figure), with an approved release or a review; archived accounts are listed on People and Home.
+- **Archived User instead of release (2026-11-19):** a REVIEW on a suspended seat, priced only by the admin's own Archived User rate (Settings), with no figure of its own.
 
 - **Delivers:** every seat holding a paid AI add-on, and whether that person used Gemini in
   Workspace apps within the window, joined to the add-on's cost.
@@ -204,6 +205,7 @@ price) at more of the Workspace bill.
   to the licence view, not a security suite. Every fact is tri-state: a missing parameter is
   unknown, never compliant or non-compliant; an empty report is `UNAVAILABLE`. Unrecognised
   password labels are shown verbatim as "Unknown (Google: …)".
+- **Admin changes (2026-11-19):** Google's admin audit log, 42 named events, on a Security timeline (30 days, or each group's window) and as a template-only briefing part; automated events are shown, never counted; setting values are never kept.
 
 ### 5–9. Not building
 
@@ -261,6 +263,8 @@ Login audit event `email_forwarding_out_of_domain` over 180 days (existing
 `admin.reports.audit.readonly` scope): who turned forwarding on, to which outside domain, when
 (`scan/ForwardingStage.kt`, `V16`). Only the domain is stored; the raw evidence has the
 address's local part blanked. Security screen card; "couldn't check" never reads as "nobody".
+
+- **Leaver checklist (2026-11-19):** each suspended, still-licensed or departed seat's offboarding steps as the admin log shows them (Seen, Not seen, Unknown), on People and on its proposal; the restore countdown for a deletion.
 
 ### 15. Wrong plan for the whole domain
 

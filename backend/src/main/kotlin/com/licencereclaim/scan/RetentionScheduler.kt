@@ -48,6 +48,7 @@ class RetentionScheduler(
     private val proposals: ProposalRepository,
     private val actions: ActionRepository,
     private val abandonWarning: AbandonWarning,
+    private val adminLogs: com.licencereclaim.persistence.AdminLogRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -70,6 +71,13 @@ class RetentionScheduler(
         if (scans > 0 || people > 0) {
             log.info("pruned {} scan(s) and {} seat(s) older than {}", scans, people, cutoff)
         }
+    }
+
+    /** Spec 2026-11-19 (admin log) §1.3: no admin-log event is kept past the window Radar reads it in (180 days, settings 35). */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneAdminLog() {
+        val removed = adminLogs.pruneOutsideWindows(Instant.now())
+        if (removed > 0) log.info("pruned {} admin_log_event row(s) past their window", removed)
     }
 
     /**

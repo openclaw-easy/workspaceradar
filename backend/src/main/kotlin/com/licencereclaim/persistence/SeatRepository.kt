@@ -28,7 +28,8 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
     fun pruneUnreferenced(lastSeenBefore: Instant): Int =
         jdbc.sql(
             "delete from seat s where s.last_seen_at < ? and " +
-                SEAT_REFERENCES.joinToString(" and ") { "not exists (select 1 from $it r where r.${SEAT_COLUMN.getOrDefault(it, "seat_id")} = s.id)" },
+                SEAT_REFERENCES.flatMap { table -> SEAT_COLUMNS.getOrDefault(table, listOf("seat_id")).map { "not exists (select 1 from $table r where r.$it = s.id)" } }
+                    .joinToString(" and "),
         ).param(Timestamp.from(lastSeenBefore)).update()
 
     /** One batched statement for the whole roster (audit B11), not a round trip per user. */
@@ -115,10 +116,16 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
     companion object {
         /** Every table with a foreign key to `seat`. `RetentionSchedulerTest` checks this against
          *  the database catalogue, so a table added later cannot be missed and lose its rows. */
-        val SEAT_REFERENCES = listOf("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "ai_seat", "seat_hygiene", "seat_leaver_storage", "addon_licence", "agent_finding", "agent_proposal", "action_evidence")
+        val SEAT_REFERENCES = listOf("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "ai_seat", "seat_hygiene", "seat_leaver_storage", "addon_licence", "agent_finding", "agent_proposal", "action_evidence", "admin_log_event")
 
-        /** The agent's rows point at a seat through `subject_id` (the subject may also be the domain); every other table uses `seat_id`. */
-        private val SEAT_COLUMN = mapOf("agent_finding" to "subject_id", "agent_proposal" to "subject_id", "action_evidence" to "subject_id")
+        /**
+         * The column(s) each table points at a seat through; `seat_id` unless named here. The agent's rows use `subject_id` (the
+         * subject may also be the domain); an admin-log event names two (ruling 200).
+         */
+        private val SEAT_COLUMNS = mapOf(
+            "agent_finding" to listOf("subject_id"), "agent_proposal" to listOf("subject_id"), "action_evidence" to listOf("subject_id"),
+            "admin_log_event" to listOf("target_seat_id", "actor_seat_id"),
+        )
     }
 }
 

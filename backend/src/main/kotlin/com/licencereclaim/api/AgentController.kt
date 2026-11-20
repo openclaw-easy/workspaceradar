@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.adminlog.LeaverChecklistService
 import com.licencereclaim.agent.ActionExecutor
 import com.licencereclaim.agent.ActionOutcome
 import com.licencereclaim.agent.AddOnRelease
@@ -58,6 +59,7 @@ import com.licencereclaim.api.dto.RefusedDto
 import com.licencereclaim.api.dto.RoutineDto
 import com.licencereclaim.api.dto.RoutineUpdateRequestDto
 import com.licencereclaim.api.dto.WatchLineDto
+import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.billing.BillingReasons
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.insight.WrittenBy
@@ -135,6 +137,7 @@ class AgentController(
     private val profile: DomainProfile,
     private val contexts: com.licencereclaim.agent.ProposalContexts,
     private val licences: com.licencereclaim.scan.DomainLicenceService,
+    private val leaverChecklists: LeaverChecklistService,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
@@ -214,12 +217,13 @@ class AgentController(
                 addOnReleaseCount = addOnsSummed.size,
                 addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
+                adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
             ),
         )
     }
 
     /**
-     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH), in the briefing's
+     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH, ADMIN_LOG), in the briefing's
      * words for this scan; never waits on the model ([BriefingService.storedOrTemplate]).
      */
     private fun lead(tenant: Tenant, job: ScanJob, facts: BriefingFacts): LeadDto {
@@ -587,6 +591,11 @@ class AgentController(
             val skuNames = results.skuNamesForTenant(tenantId)
             val byFinding = findings.byIds(tenantId, rows.flatMap { it.findingIds }.toSet()).associateBy { it.id }
             val latest = if (props.actionsEnabled) actions.latestForProposals(tenantId, rows.map { it.id }) else emptyMap()
+            // Spec §3.1: the release of a suspended seat and the departed-account review carry the leaver's summary.
+            val onLeaver = rows.filter { p -> p.subjectId != null && leaverProposal(p, p.findingIds.mapNotNull(byFinding::get)) }
+            val leaverSeats = onLeaver.mapNotNull { it.subjectId }.toSet()
+            val leaverSummaries = if (leaverSeats.isEmpty()) emptyMap() else leaverSummaries(leaverSeats)
+            val onLeaverIds = onLeaver.map { it.id }.toSet()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
                 ProposalDto(
@@ -601,9 +610,24 @@ class AgentController(
                     withdrawable = p.state == ProposalState.APPROVED && p.holdReason != HoldReason.UNKNOWN_OUTCOME &&
                         latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
                     addOn = AddOnRelease.of(p, p.findingIds.mapNotNull(byFinding::get)),
+                    leaver = p.subjectId?.takeIf { p.id in onLeaverIds }?.let(leaverSummaries::get)?.toDto(),
                 )
             }
         }
+
+        /** A summary is extra: a failure building one leaves the proposal without it, never fails the answer (logged by seat id only). */
+        private fun leaverSummaries(seatIds: Set<UUID>): Map<UUID, com.licencereclaim.adminlog.LeaverSummary> = try {
+            tenants.find(tenantId)?.let { t -> leaverChecklists.summaries(t, jobs.latestFinished(tenantId), seatIds) }.orEmpty()
+        } catch (e: Exception) {
+            log.warn("tenant {}: leaver summary failed for seats {}: {}", tenantId, seatIds.sorted(), e.javaClass.simpleName)
+            emptyMap()
+        }
+    }
+
+    /** A release resting on a suspended seat's finding, or the review of an account gone from the directory. */
+    private fun leaverProposal(p: Proposal, findings: List<Finding>): Boolean = findings.any {
+        (p.kind == ProposalKind.RELEASE_LICENCE && it.kind == FindingKind.SUSPENDED_STILL_LICENSED) ||
+            (p.kind == ProposalKind.REVIEW && it.kind == FindingKind.USER_GONE)
     }
 
     /** Turns actions into DTOs with one address map, one SKU-name map, one proposals read and one undone-by read per request. */
@@ -659,8 +683,11 @@ class AgentController(
     companion object {
         const val BASE = "/api/v1/agent"
         const val NOTHING_TO_DO = "Nothing needs your attention."
-        /** Home's lead: the first of these the briefing has, as the template picks its headline. */
-        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH)
+        /**
+         * Home's lead: the first of these the briefing has, as the template picks its headline. ADMIN_LOG last (ruling 215):
+         * alone, it pairs with its own headline "Admin changes on {domain}", never "Nothing needs your attention".
+         */
+        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG)
         const val ALREADY_SET = "ALREADY_SET"
         const val MAX_REASON = 200
         /** Most ids one approve-all takes. */

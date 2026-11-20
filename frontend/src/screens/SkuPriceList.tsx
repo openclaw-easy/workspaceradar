@@ -78,7 +78,9 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
   if (state === "loading" || data === null) {
     return <Skeleton variant="rounded" height={120} sx={{ mb: 2.5 }} aria-label="Loading your licences" />;
   }
-  if (data.skus.length === 0) {
+  const main = data.skus.filter((s) => !s.archivedUserOption);
+  const archived = data.skus.filter((s) => s.archivedUserOption);
+  if (main.length === 0 && archived.length === 0) {
     return (
       <Typography component="p" variant="body2" sx={{ color: "text.secondary", mb: 2.5 }}>
         Your licences appear here after your first scan.
@@ -107,7 +109,7 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
           </TableRow>
         </TableHead>
         <TableBody>
-          {data.skus.map((sku) => (
+          {main.map((sku) => (
             <TableRow key={sku.skuId} data-sku-id={sku.skuId}>
               <TableCell component="th" scope="row">
                 <Box sx={{ fontWeight: 500 }}>{shortLicenceName(sku.skuName) ?? sku.skuId}</Box>
@@ -177,6 +179,54 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
         </TableBody>
       </Table>
     </TableContainer>
+    {archived.length > 0 && (
+      <TableContainer sx={{ mb: 3, border: 1, borderColor: "divider", borderRadius: 2 }}>
+        <Table size="small" aria-label="Optional: what an Archived User licence costs you">
+          <caption>
+            <Typography component="span" variant="body2" sx={{ color: "text.secondary" }}>
+              Optional: what an Archived User licence costs you
+            </Typography>
+          </caption>
+          <TableHead>
+            <TableRow>
+              <TableCell>Licence</TableCell>
+              <TableCell align="right">Your rate</TableCell>
+              <TableCell />
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {archived.map((sku) => (
+              <TableRow key={sku.skuId} data-sku-id={sku.skuId}>
+                <TableCell component="th" scope="row">
+                  <Box sx={{ fontWeight: 500 }}>{shortLicenceName(sku.skuName) ?? sku.skuId}</Box>
+                  <Box sx={{ color: "text.secondary", fontFamily: "monospace", fontSize: "0.75rem" }}>{sku.skuId}</Box>
+                </TableCell>
+                <TableCell align="right">
+                  {sku.declaredPrice ? (
+                    <Box component="span" sx={{ typography: "figure" }}>
+                      {money(sku.declaredPrice)}
+                    </Box>
+                  ) : (
+                    <Chip size="small" variant="outlined" label="Not priced" />
+                  )}
+                </TableCell>
+                <TableCell align="right">
+                  <Button
+                    size="small"
+                    startIcon={<EditRoundedIcon />}
+                    onClick={() => onPick(sku)}
+                    aria-label={`Set your rate for ${shortLicenceName(sku.skuName) ?? sku.skuId}`}
+                    sx={{ whiteSpace: "nowrap" }}
+                  >
+                    Set rate
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    )}
     {editing && (
       <SeatsDialog
         sku={editing}

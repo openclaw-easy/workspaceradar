@@ -35,6 +35,26 @@ text with the next request Google needs: "…and, for a suspended account that s
 storage use (accounts:used_quota_in_mb), so the administrator knows how much data the account holds before releasing its
 licence."
 
+**Admin log read, held for the next request (2026-11-19, owner's decision).** The admin changes and leaver checklist read a
+fixed list of 42 `admin` audit-log events under the already verified `admin.reports.audit.readonly`, so they need no new
+approval. With the next scope request, replace the `admin.reports.audit.readonly` text below with:
+
+> Optional features read the Reports API activity logs (`activities.list`), which the usage scope cannot read: (1) for
+> Gemini add-on licences, the `gemini_in_workspace_apps` log, to show whether each licensed user uses Gemini; (2) the
+> `login` log's `email_forwarding_out_of_domain` event, to warn the administrator about forwarding to an outside address
+> (only the outside domain is kept); (3) the `vault` log, only to learn whether anyone used Google Vault recently; (4) a
+> fixed list of `admin` log events, each requested by name: account suspension, deletion, archiving and renaming;
+> offboarding steps (data transfer requests, mail routing, token revocation); admin privilege and role grants; email
+> monitors and mailbox exports; 2-step verification and app access settings; apps given domain-wide access and
+> Marketplace apps installed or removed; automatic licence assignment; and application setting changes. They show the
+> administrator what changed in the Admin console this week and which offboarding steps each departing user has had.
+> Kept: the event, its time, who made it and the account it concerns, plus a few short facts it needs (app, Gmail and email
+> setting names, never their values; the short on/off or level value of sign-in and licensing settings; app, API client,
+> product and licence names; an access scope count and, if short, the scope list; the allowed 2-step verification method; an email monitor's end date; the org unit a setting applies to; whether a role is the super admin role). Outside destination
+> addresses are reduced to their domain, no IP address or search query is kept, and Google's raw response is kept for
+> 30 days with the same cuts (the administrator and the account named are kept as Google wrote them). If an administrator declines
+> the scope, the app still works and says it could not check.
+
 **December suspension review: dropped for now, owner's decision 2026-11-05.** Text below about December describes that plan. To revive it: a non-admin test user at least 30 days old, a scan with complete usage reports, the film, `AGENT_SUSPENSIONS_ENABLED=true`, and the suspension copy restored (`docs/legal/README.md`).
 
 ## Scope justifications (paste one per sensitive scope)

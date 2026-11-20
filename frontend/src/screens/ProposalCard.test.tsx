@@ -748,4 +748,15 @@ describe("ProposalCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Snooze 7 days" }));
     await waitFor(() => expect(onDecided).toHaveBeenCalledWith("p1", "SNOOZE"));
   });
+
+  it("a leaver's release says how many offboarding steps the admin log shows, and links to the checklist", () => {
+    renderCard({ leaver: { seen: 3, total: 4, unknown: 0, logRead: true } });
+    expect(screen.getByText("3 of 4 steps seen in Google's admin log")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the leaver checklist" })).toHaveAttribute("href", "/people#leaver-seat-1");
+  });
+
+  it("a leaver whose log could not be read says so", () => {
+    renderCard({ leaver: { seen: 0, total: 4, unknown: 4, logRead: false } });
+    expect(screen.getByText("Google's admin log could not be read on this scan")).toBeVisible();
+  });
 });

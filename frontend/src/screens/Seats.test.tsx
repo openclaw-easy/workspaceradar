@@ -89,6 +89,29 @@ describe("Seats", () => {
     expect(calledUrl).toContain("size=50");
   });
 
+  it("says the leaver checklist could not be built, and never that there are no leavers", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ leavers: [], leaversUnavailable: true })));
+
+    await act(async () => {
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("rowheader", { name: "a.person@example.com" })).toBeVisible();
+    expect(screen.getByText("The leaver checklist could not be built right now. Reload to try again.")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Leavers" })).toBeNull();
+  });
+
+  it("shows nothing about leavers when the list is empty, since an older scan lists none", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, seatPage({ leavers: [] })));
+
+    await act(async () => {
+      renderAt("/people", <Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+
+    expect(await screen.findByRole("rowheader", { name: "a.person@example.com" })).toBeVisible();
+    expect(screen.queryByText(/leaver/i)).toBeNull();
+  });
+
   it("offers one filter control: the common views as chips, only the narrower ones in the menu", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, seatPage({})));
     await act(async () => {

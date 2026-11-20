@@ -106,6 +106,50 @@ data class AddOnListing(
     }
 }
 
+/** How one admin-log event name's listing went (spec 2026-11-19 admin log §1.2, ruling 193's pattern). */
+enum class AdminLogRead { READ, NOT_READABLE, UNREAD }
+
+/**
+ * One event from Google's `admin` audit log, of a name in [AdminLogEvents]. [key] is Google's own identity
+ * (`{id.time}|{id.uniqueQualifier}|{name}|{index}`, rulings 201 and 202). Addresses are lower-cased; [details] is already the
+ * whitelist ([AdminLogParameters.details]). [renamedTo] is `RENAME_USER`'s `NEW_VALUE`, only for that event.
+ */
+data class AdminLogEvent(
+    val key: String,
+    val name: String,
+    val group: AdminLogGroup,
+    val at: Instant,
+    val actorEmail: String?,
+    val actorCallerType: String?,
+    val userEmail: String?,
+    val destinationUserEmail: String?,
+    val renamedTo: String?,
+    val details: Map<String, Any> = emptyMap(),
+)
+
+/**
+ * The admin log as one scan read it, name by name. A name [AdminLogRead.NOT_READABLE] (400 or 404 on its first page) or
+ * [AdminLogRead.UNREAD] (refused, failed, too many events, not understood) is unknown on this read, never "none", and none
+ * of its events is here.
+ */
+data class AdminLogListing(
+    val events: List<AdminLogEvent>,
+    val readByName: Map<String, AdminLogRead>,
+    val reasonByName: Map<String, String> = emptyMap(),
+) {
+    val readNames: Set<String> get() = readByName.filterValues { it == AdminLogRead.READ }.keys
+    val unreadNames: Set<String> get() = readByName.filterValues { it == AdminLogRead.UNREAD }.keys
+    val notReadableNames: Set<String> get() = readByName.filterValues { it == AdminLogRead.NOT_READABLE }.keys
+
+    companion object {
+        fun unavailable(reason: String) = AdminLogListing(
+            emptyList(), AdminLogEvents.NAMES.associateWith { AdminLogRead.UNREAD }, AdminLogEvents.NAMES.associateWith { reason },
+        )
+
+        fun allRead(events: List<AdminLogEvent>) = AdminLogListing(events, AdminLogEvents.NAMES.associateWith { AdminLogRead.READ })
+    }
+}
+
 /** One user's Gemini-in-Workspace-apps activity over a window: how many events, and the latest. */
 data class GeminiUserActivity(val eventCount: Int, val lastActivityAt: Instant)
 

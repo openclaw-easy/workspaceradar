@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { HygieneDto, HygieneSummary, SeatHygieneDto, Tally } from "../api/types";
 import { formatLongDate } from "../format/date";
+import AdminLogSection from "./AdminLogSection";
 import ForwardingSection from "./ForwardingSection";
 import {
   Alert,
@@ -93,6 +94,8 @@ function Security({ jobId, scanStatus }: SecurityProps) {
           {PROMISE}
         </Typography>
       </Box>
+      {/* Keyed by the job: a previous scan's rows, failure note or six-month request never carry over to another scan. */}
+      <AdminLogSection key={jobId} jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
       {content(load)}
     </Box>

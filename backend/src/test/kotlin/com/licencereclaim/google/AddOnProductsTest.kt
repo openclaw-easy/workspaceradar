@@ -28,4 +28,16 @@ class AddOnProductsTest {
         }
         assertThat(AddOnProducts.treatment("999999", "x")).describedAs("a product the table does not describe").isEqualTo(AddOnTreatment.INVENTORY)
     }
+
+    @Test
+    fun `each Workspace edition's Archived User SKU, from Google's table, and none for any other`() {
+        assertThat(AddOnProducts.ARCHIVED_USER_SKU_FOR).isEqualTo(mapOf(
+            "1010020027" to "1010340005", "1010020028" to "1010340006", "1010020025" to "1010340003",
+            "1010020026" to "1010340004", "1010020020" to "1010340001", "Google-Apps-Unlimited" to "1010340002",
+        ))
+        assertThat(AddOnProducts.ARCHIVED_USER_SKU_NAMES.getValue("1010340006")).isEqualTo("Google Workspace Business Standard - Archived User")
+        assertThat(AddOnProducts.ARCHIVED_USER_SKU_NAMES.getValue("1010340002")).isEqualTo("G Suite Business - Archived User")
+        assertThat(AddOnProducts.ARCHIVED_USER_SKU_NAMES.keys).containsExactlyInAnyOrderElementsOf(AddOnProducts.ARCHIVED_USER_SKU_FOR.values)
+        assertThat(AddOnProducts.ARCHIVED_USER_SKU_FOR).doesNotContainKey("1010020030")
+    }
 }

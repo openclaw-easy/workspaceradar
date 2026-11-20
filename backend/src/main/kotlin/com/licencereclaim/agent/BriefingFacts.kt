@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class BriefingPart { NUMBER, DONE, CHANGES, PROPOSE, WATCH }
+enum class BriefingPart { NUMBER, DONE, CHANGES, ADMIN_LOG, PROPOSE, WATCH }
 
 /** A counted, priced group: how many, what a month, how many unpriced, whether a list price fed it. */
 data class BriefingAmount(val count: Int, val monthlyMinor: Long?, val unpricedCount: Int, val estimated: Boolean) {
@@ -61,6 +61,40 @@ data class BriefingWatch(
 }
 
 /**
+ * Spec 2026-11-19 (admin log) §2.2: what Google's admin log shows as new on this scan, in counts and kinds only (no name,
+ * address, app name or setting value: `BriefingPrivacyTest`). The template writes it; the model never sees it ([BriefingFacts.stable]).
+ * [since] is the earliest window covered (rulings 209, 246); [unreadWhole]: nothing of the log was read, after a scan that read it.
+ */
+data class BriefingAdminLog(
+    val autoLicensing: Int = 0,
+    val emailMonitors: Int = 0,
+    val mailboxExports: Int = 0,
+    val adminGrants: Int = 0,
+    val apiClientsDelegated: Int = 0,
+    val twoSvOff: Int = 0,
+    val signInSettings: Int = 0,
+    val appsInstalled: Int = 0,
+    val suspended: Int = 0,
+    val deleted: Int = 0,
+    val transfers: Int = 0,
+    val appSettings: Int = 0,
+    val apps: Int = 0,
+    val since: LocalDate? = null,
+    val firstLook: Boolean = false,
+    val incomplete: Boolean = false,
+    /** This scan read every `ADMIN_ACCESS` name: CHANGES may leave admin roles to this part (ruling 212). */
+    val adminAccessRead: Boolean = false,
+    val unreadWhole: Boolean = false,
+) {
+    val empty: Boolean get() = listOf(
+        autoLicensing, emailMonitors, mailboxExports, adminGrants, apiClientsDelegated, twoSvOff, signInSettings, appsInstalled,
+        suspended, deleted, transfers, appSettings,
+    ).all { it == 0 }
+
+    companion object { val NONE = BriefingAdminLog() }
+}
+
+/**
  * What one briefing says (spec §3.1), frozen when queued. Counts, figures, kinds and dates only.
  * No field may ever hold an email, a Google id, an org unit or a seat id: `BriefingPrivacyTest`
  * serialises it and looks. Seat labels for the names-in-email mode travel beside it, never in it.
@@ -107,6 +141,8 @@ data class BriefingFacts(
     val openProposalsMonthlyMinor: Long? = null,
     /** The email carries signed confirm links, so the PROPOSE lead does not send the admin to the app. Not a figure; reset by [stable]. */
     val approveFromEmail: Boolean = false,
+    /** Spec 2026-11-19 (admin log) §2.2; none in a message queued before this field. */
+    val adminLog: BriefingAdminLog = BriefingAdminLog.NONE,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -120,12 +156,13 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
         if (!done.empty) add(BriefingPart.DONE)
         if (!changes.empty) add(BriefingPart.CHANGES)
+        if (!adminLog.empty) add(BriefingPart.ADMIN_LOG)
         if (proposals.isNotEmpty()) add(BriefingPart.PROPOSE)
         if (!watch.empty) add(BriefingPart.WATCH)
     }
@@ -182,6 +219,8 @@ data class BriefingInputs(
     val previousBriefingAt: Instant? = null,
     /** Ruling 197: which of [openProposals] and [doneProposals] are add-on releases ([AddOnRelease]). */
     val addOnReleaseIds: Set<UUID> = emptySet(),
+    /** Spec 2026-11-19 (admin log) §2.2: what the admin log shows as new on this scan ([com.licencereclaim.adminlog.AdminLogReader.briefing]). */
+    val adminLog: BriefingAdminLog = BriefingAdminLog.NONE,
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -252,7 +291,8 @@ object BriefingFactsBuilder {
                 usersGone = created.count { it.kind == FindingKind.USER_GONE },
                 // "New" only where the previous scan could see the situation and did not ([FindingProducers]):
                 // a finding row created now may only mean the first scan, or a first one that could read it.
-                newAdminRoles = created.count { it.kind == FindingKind.ADMIN_ROLE && it.newSinceLastScan },
+                // Ruling 212: said once. The log states the grants when it read every admin-access name and accounts for them.
+                newAdminRoles = newAdminRoles(created.count { it.kind == FindingKind.ADMIN_ROLE && it.newSinceLastScan }, i.adminLog),
                 newOutsideForwarding = created.count { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE && it.newSinceLastScan },
                 nowCountedActive = transitions?.nowCountedActive?.count { it !in i.ignoredSeats } ?: 0,
             ),
@@ -280,16 +320,20 @@ object BriefingFactsBuilder {
                 ?: BriefingDone.NONE,
             openProposalsMonthlyMinor = ranked.takeIf { r -> r.all { it.monthlyMinor != null && (it.currency == null || it.currency == i.summary.currency) } }
                 ?.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor!! },
+            adminLog = i.adminLog,
         )
         // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told. CHANGES compares
         // only the last two scans, so it must reach back to the previous briefing: after a scan in between, an empty change
-        // set says nothing about what moved before that scan.
+        // set says nothing about what moved before that scan. A week with an ADMIN_LOG part is never quiet (spec 2026-11-19 §2.2).
         val previous = i.previousBriefingAt
         val reachesBack = previous != null && (change == null || !change.from.startedAt.isAfter(previous))
-        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty &&
+        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty &&
             ranked.none { it.createdAt.isAfter(previous) } && !(facts.watch.daysToRenewal != null && facts.watch.daysToRenewal <= 30)
         return if (quiet) facts.copy(quiet = true, quietSince = previous!!.atZone(i.zone).toLocalDate()) else facts
     }
+
+    /** CHANGES' "new admin roles", unless the admin log says them (ruling 212). */
+    fun newAdminRoles(newRoles: Int, log: BriefingAdminLog): Int = if (log.adminAccessRead && log.adminGrants >= newRoles) 0 else newRoles
 
     /** A release's figure only in the facts' [currency]: nothing is ever converted, so any other is unpriced here. */
     private fun doneFigure(p: Proposal?, currency: Currency): DoneFigure? =

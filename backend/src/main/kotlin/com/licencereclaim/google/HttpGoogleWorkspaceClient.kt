@@ -10,6 +10,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 
 /**
@@ -335,6 +336,111 @@ class HttpGoogleWorkspaceClient(
             items += page.items.filter { it.productId == productId }
             pageToken = cursor.next(page.nextPageToken)
             if (pageToken == null) return AddOnProductRead.Read(items)
+        }
+    }
+
+    /**
+     * Spec 2026-11-19 (admin log) §1.2: each name on its own, from its group's start, up to now (no `endTime`). The ruling 193
+     * pattern: a 401 or 403 means the scope is not granted, so every remaining name is unread without a request; the first
+     * name that spends its retries makes every later one unread without a request; a 400 or 404 on a first page is not
+     * readable; anything else leaves that name unread and the rest are still read.
+     */
+    override fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>): AdminLogListing {
+        val events = mutableListOf<AdminLogEvent>()
+        val read = linkedMapOf<String, AdminLogRead>()
+        val reasons = linkedMapOf<String, String>()
+        var stop: String? = null
+        for (spec in AdminLogEvents.ALL) {
+            val start = since[spec.group]
+            val stopped = stop
+            val outcome = when {
+                stopped != null -> AdminLogNameRead.Failed(AdminLogRead.UNREAD, stopped)
+                start == null -> AdminLogNameRead.Failed(AdminLogRead.UNREAD, "NO_WINDOW")
+                else -> try {
+                    listAdminLogName(spec, start)
+                } catch (e: RetryableGoogleException) {
+                    stop = "TRANSIENT_ERROR"
+                    AdminLogNameRead.Failed(AdminLogRead.UNREAD, "TRANSIENT_ERROR")
+                } catch (e: PermanentGoogleException) {
+                    AdminLogNameRead.Failed(AdminLogRead.UNREAD, "UNREADABLE_RESPONSE")
+                }
+            }
+            when (outcome) {
+                is AdminLogNameRead.Read -> { events += outcome.events; read[spec.name] = AdminLogRead.READ }
+                is AdminLogNameRead.Failed -> {
+                    read[spec.name] = outcome.read
+                    reasons[spec.name] = outcome.reason
+                    if (outcome.reason == "PERMISSION_DENIED") stop = "PERMISSION_DENIED"
+                }
+            }
+        }
+        return AdminLogListing(events, read, reasons)
+    }
+
+    private sealed interface AdminLogNameRead {
+        data class Read(val events: List<AdminLogEvent>) : AdminLogNameRead
+        data class Failed(val read: AdminLogRead, val reason: String) : AdminLogNameRead
+    }
+
+    /** One name, every page or nothing: more than [MAX_ADMIN_LOG_PAGES] pages is `TOO_MANY_EVENTS`, since Google states no order. */
+    private fun listAdminLogName(spec: AdminLogEventSpec, start: Instant): AdminLogNameRead {
+        val out = mutableListOf<AdminLogEvent>()
+        val endpoint = "activities.list admin ${spec.name}"
+        val cursor = PageCursor("reports.$endpoint")
+        val startTime = start.truncatedTo(ChronoUnit.SECONDS).toString()
+        var pageToken: String? = null
+        var pages = 0
+        while (true) {
+            val url = buildString {
+                append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/admin")
+                append("?eventName=${queryValue(spec.name)}&startTime=${queryValue(startTime)}&maxResults=1000")
+                append("&fields=${queryValue(ADMIN_LOG_FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf("eventName" to spec.name, "startTime" to startTime, "pageToken" to pageToken)
+            val body = when (val r = fetchOptional("reports", endpoint, requestParams, url) { AdminLogEvidence.rebuild(it, spec) }) {
+                is Optional.Unavailable ->
+                    // The same answer as a product the domain does not have: only a first page's 400/404 says anything about the name.
+                    return AdminLogNameRead.Failed(
+                        if (pageToken == null && r.reason in NOT_READABLE_FOR_DOMAIN) AdminLogRead.NOT_READABLE else AdminLogRead.UNREAD, r.reason,
+                    )
+                is Optional.Body -> r.body
+            }
+            // A 200 that is not a JSON object (`null`, `[]`, nothing) says nothing about the name: unknown, never "none".
+            if (!runCatching { json.readTree(body).isObject }.getOrDefault(false)) {
+                return AdminLogNameRead.Failed(AdminLogRead.UNREAD, "UNREADABLE_RESPONSE")
+            }
+            val page = parsePage("reports.$endpoint", body, "items") { parseAdminLogItem(it, spec) }
+            out += page.items.flatten()
+            pages++
+            pageToken = cursor.next(page.nextPageToken)
+            if (pageToken == null) return AdminLogNameRead.Read(out)
+            if (pages >= MAX_ADMIN_LOG_PAGES) return AdminLogNameRead.Failed(AdminLogRead.UNREAD, "TOO_MANY_EVENTS")
+        }
+    }
+
+    /** Rulings 201 and 202: only events of the requested name, indexed among themselves; a time that cannot be read fails the page. */
+    private fun parseAdminLogItem(node: JsonNode, spec: AdminLogEventSpec): List<AdminLogEvent> {
+        val id = node["id"]
+        val at = AdminLogParameters.time(id?.get("time").textOrNull())
+            ?: throw PermanentGoogleException("an admin log item without a readable id.time")
+        val qualifier = id?.get("uniqueQualifier").textOrNull() ?: ""
+        val actor = node["actor"]
+        val actorEmail = actor?.get("email").textOrNull()?.trim()?.lowercase()
+        val callerType = actor?.get("callerType").textOrNull()
+        val matching = node["events"]?.takeIf { it.isArray }?.filter { it["name"].textOrNull() == spec.name }.orEmpty()
+        return matching.mapIndexed { index, event ->
+            val params = AdminLogEvidence.parameters(event)
+            fun address(name: String) = params.firstOrNull { it.name == name }?.value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            AdminLogEvent(
+                key = "$at|$qualifier|${spec.name}|$index",
+                name = spec.name, group = spec.group, at = at,
+                actorEmail = actorEmail, actorCallerType = callerType,
+                userEmail = address("USER_EMAIL"),
+                destinationUserEmail = address("DESTINATION_USER_EMAIL"),
+                renamedTo = if (spec.name == AdminLogEvents.RENAME_USER) address("NEW_VALUE") else null,
+                details = AdminLogParameters.details(spec.name, params),
+            )
         }
     }
 
@@ -847,6 +953,11 @@ class HttpGoogleWorkspaceClient(
         private const val ALL_USERS = "all"
         private const val NOT_ONLY_THIS_USER = """{"omitted":"this answer could not be shown to name only the user asked about, so it was not kept"}"""
         private const val FORWARDING_FIELDS = "nextPageToken,items(id/time,actor/email,events(name,parameters(name,value)))"
+        /** Spec 2026-11-19 (admin log) §1.2, verbatim: no `ipAddress`, `ownerDomain`, `resourceDetails` or `actor.profileId`. */
+        const val ADMIN_LOG_FIELDS =
+            "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value,multiValue,boolValue,intValue)))"
+        /** A name that needs more pages than this is unread on the scan (`TOO_MANY_EVENTS`). */
+        const val MAX_ADMIN_LOG_PAGES = 5
         private const val LICENCE_FIELDS = "nextPageToken,items(userId,productId,skuId,skuName)"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
         /** Optional-read outcomes that are about the one user asked for (unknown or invalid key). */

@@ -54,6 +54,7 @@ class ScanOrchestratorTest(
     @Autowired val hygieneStage: HygieneStage,
     @Autowired val leaverStage: LeaverStage,
     @Autowired val addOnStage: AddOnStage,
+    @Autowired val adminLogStage: AdminLogStage,
     @Autowired val forwardingStage: ForwardingStage,
     @Autowired val editionStage: EditionStage,
     @Autowired val recompute: SavingsRecomputeService,
@@ -155,10 +156,12 @@ class ScanOrchestratorTest(
     }
 
     /** The same pipeline, recording funnel events; the shared bean's analytics is switched off in tests. */
-    private fun countingOrchestrator(analytics: com.licencereclaim.analytics.FunnelAnalytics, leaver: LeaverStage = leaverStage) = ScanOrchestrator(
+    private fun countingOrchestrator(
+        analytics: com.licencereclaim.analytics.FunnelAnalytics, leaver: LeaverStage = leaverStage, adminLog: AdminLogStage = adminLogStage,
+    ) = ScanOrchestrator(
         tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,
         org.springframework.core.task.SyncTaskExecutor(), org.springframework.core.task.SyncTaskExecutor(),
-        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaver, addOnStage, recompute,
+        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaver, addOnStage, adminLog, recompute,
         java.time.Duration.ofSeconds(60), analytics,
     )
 
@@ -538,7 +541,7 @@ class ScanOrchestratorTest(
         }
         val shuttingDown = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, pool, pool,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, recompute, java.time.Duration.ofMillis(300),
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute, java.time.Duration.ofMillis(300),
         )
         try {
             val finished = shuttingDown.start(doneTenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
@@ -583,7 +586,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
@@ -608,7 +611,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(
@@ -739,4 +742,50 @@ class ScanOrchestratorTest(
     private fun countActivity(jobId: java.util.UUID): Int =
         jdbc.sql("select count(*) from seat_activity where scan_job_id = ?")
             .param(jobId).query(Int::class.java).single()
+
+    @Test
+    fun `the admin log stage throwing fails nothing, and the scan records the whole log unknown`() {
+        seedPrices()
+        val repo = org.mockito.Mockito.mock(com.licencereclaim.persistence.AdminLogRepository::class.java)
+        val throwing = object : AdminLogStage(repo, org.mockito.Mockito.mock(com.licencereclaim.persistence.SeatRepository::class.java)) {
+            override fun run(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob, client: com.licencereclaim.google.GoogleWorkspaceClient) {
+                throw IllegalStateException("simulated bug in the admin log stage")
+            }
+        }
+        val tenant = tenants.create("C-orch-adminlog-throws", "orch-adminlog-throws.test")
+        val job = countingOrchestrator(com.licencereclaim.analytics.RecordingAnalytics(), adminLog = throwing).runNow(tenant.id, 90, FixtureDomain.client, FixtureDomain.TODAY)
+
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(results.verdicts(tenant.id, job.id)).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        // mockito-kotlin's matchers (already used by RetentionSchedulerTest): Mockito's own return null into Kotlin's non-null parameters.
+        org.mockito.kotlin.verify(repo).save(
+            org.mockito.kotlin.eq(tenant.id), org.mockito.kotlin.eq(job.id),
+            org.mockito.kotlin.argThat { fetched == false && unavailableReason == "ADMIN_LOG_STAGE_ERROR" },
+            org.mockito.kotlin.eq(emptyList()),
+        )
+    }
+
+    @Test
+    fun `an admin's console work is never a use signal, a price or a verdict`() {
+        seedPrices()
+        val quiet = tenants.create("C-orch-adminlog-quiet", "orch-adminlog-quiet.test")
+        val busy = tenants.create("C-orch-adminlog-busy", "orch-adminlog-busy.test")
+        val at = java.time.Instant.now().minus(java.time.Duration.ofDays(2))
+        val events = FixtureDomain.client.listUsers().take(40).mapIndexed { i, u ->
+            com.licencereclaim.google.AdminLogEvent("$at|q$i|UNSUSPEND_USER|0", "UNSUSPEND_USER", com.licencereclaim.google.AdminLogGroup.ACCOUNTS, at,
+                FixtureDomain.client.listUsers().first().primaryEmail, "USER", u.primaryEmail, null, null)
+        }
+        val client = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getAdminLogEvents(since: Map<com.licencereclaim.google.AdminLogGroup, java.time.Instant>) =
+                com.licencereclaim.google.AdminLogListing.allRead(events)
+        }
+        val a = orchestrator.runNow(quiet.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val b = orchestrator.runNow(busy.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
+
+        fun summary(t: java.util.UUID, j: java.util.UUID) = results.verdicts(t, j).groupingBy { it.state to it.confidence }.eachCount() to
+            results.savingsLines(t, j).sumOf { it.monthlyAmount?.minorUnits ?: 0L }
+        assertThat(summary(busy.id, b.id)).isEqualTo(summary(quiet.id, a.id))
+        assertThat(jobs.find(busy.id, b.id)!!.committedMonthlyMinor).isEqualTo(jobs.find(quiet.id, a.id)!!.committedMonthlyMinor)
+        assertThat(jdbc.sql("select count(*) from admin_log_event where tenant_id = ?").param(busy.id).query(Int::class.java).single()).isEqualTo(40)
+    }
 }

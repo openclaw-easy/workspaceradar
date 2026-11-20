@@ -92,6 +92,29 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         jdbc.sql("select proposal_key from agent_proposal where tenant_id = ? and state = 'DECLINED' and decided_at >= ?").params(tenantId, Timestamp.from(since))
             .query { rs, _ -> rs.getString("proposal_key") }.list().toSet()
 
+    /**
+     * Spec 2026-11-19 (admin log) §4.1: every REVIEW key the tenant has had since [since], in any state, with the findings its
+     * rows rested on, so a review is "raised" once per finding, not once per key.
+     */
+    fun reviewFindingIdsSince(tenantId: UUID, since: Instant): Map<String, Set<UUID>> =
+        jdbc.sql("select proposal_key, finding_ids from agent_proposal where tenant_id = ? and kind = 'REVIEW' and created_at >= ?")
+            .params(tenantId, Timestamp.from(since))
+            .query { rs, _ -> rs.getString("proposal_key") to (rs.getArray("finding_ids").array as Array<*>).map { it as UUID } }.list()
+            .groupBy({ it.first }, { it.second }).mapValues { (_, ids) -> ids.flatten().toSet() }
+
+    /** Withdraws the PROPOSED rows of [keys] (a review whose premise a scan has seen go). */
+    fun skipProposedByKeys(tenantId: UUID, keys: Set<String>, now: Instant): Int =
+        if (keys.isEmpty()) 0
+        else jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ? where tenant_id = ? and state = 'PROPOSED' and proposal_key = any(?)")
+            .params(Timestamp.from(now), tenantId, keys.toTypedArray()).update()
+
+    /** Ruling 226: an open proposal's words, refreshed from the current facts; nothing else about it changes. Returns the rows rewritten. */
+    fun rewriteOpenExplanations(tenantId: UUID, textByKey: Map<String, String>): Int =
+        textByKey.entries.sumOf { (key, text) ->
+            jdbc.sql("update agent_proposal set explanation = ? where tenant_id = ? and proposal_key = ? and state = 'PROPOSED' and explanation <> ?")
+                .params(text, tenantId, key, text).update()
+        }
+
     fun find(tenantId: UUID, id: UUID): Proposal? =
         jdbc.sql("$SELECT where tenant_id = ? and id = ?").params(tenantId, id).query { rs, _ -> map(rs) }.optional().orElse(null)
 

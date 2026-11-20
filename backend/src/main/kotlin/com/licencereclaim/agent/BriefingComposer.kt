@@ -1,5 +1,6 @@
 package com.licencereclaim.agent
 
+import com.licencereclaim.adminlog.AdminLogReader
 import com.licencereclaim.insight.WrittenBy
 import com.licencereclaim.mail.OutgoingEmail
 import com.licencereclaim.persistence.ActionRepository
@@ -53,6 +54,7 @@ class BriefingComposer(
     private val history: HistoryService,
     private val briefings: BriefingService,
     private val contexts: ProposalContexts,
+    private val adminLogs: AdminLogReader,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val tokens by lazy { AgentTokens(props.linkKey) }
@@ -213,7 +215,16 @@ class BriefingComposer(
             degradedSeats = reading.judgedOnIncompleteEvidence,
             ignoredSeats = contexts.ignoredSeats(tenant.id),
             ignoredKinds = contexts.ignoredKinds(tenant.id),
+            adminLog = adminLogFacts(tenant, job),
         )
+    }
+
+    /** Ruling 271: the admin log is optional to the briefing (and so to Home); a failure reading it leaves its part out. */
+    private fun adminLogFacts(tenant: Tenant, job: ScanJob): BriefingAdminLog = try {
+        adminLogs.briefing(tenant, job)
+    } catch (e: Exception) {
+        log.warn("Admin log briefing facts could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+        BriefingAdminLog.NONE
     }
 
     /** Seat addresses for the proposal lines, only when the admin allowed names in email, and never in a sample (spec §3.6, §3.7). */
@@ -257,6 +268,8 @@ class BriefingComposer(
             URLEncoder.encode(tokens.issue(tenantId, recipient.trim().lowercase()), StandardCharsets.UTF_8)
 
     companion object {
+        private val log = org.slf4j.LoggerFactory.getLogger(BriefingComposer::class.java)
+
         /** The most licences one email's approve-all link covers. */
         const val MAX_BATCH = 50
 

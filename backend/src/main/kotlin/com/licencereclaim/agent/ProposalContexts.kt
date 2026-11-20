@@ -6,6 +6,7 @@ import com.licencereclaim.dormancy.DormancyVerdict
 import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.hygiene.SeatHygiene
 import com.licencereclaim.persistence.AddOnRepository
+import com.licencereclaim.persistence.AddOnScanRecord
 import com.licencereclaim.persistence.AgentPreferenceRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
@@ -51,21 +52,24 @@ class ProposalContexts(
         return context(tenant, job, findings.open(tenant.id), results.verdicts(tenant.id, job.id), hygieneSeats, now, today)
     }
 
-    /** For the scan hook, whose rules word the sentences. */
+    /** For the scan hook, whose rules word the sentences. The add-on read is read once and feeds both of its facts. */
     fun build(
         tenant: Tenant, job: ScanJob, findings: List<Finding>, verdicts: List<DormancyVerdict>, hygiene: List<SeatHygiene>,
         now: Instant, today: LocalDate,
-    ): ProposalContext = context(tenant, job, findings, verdicts, hygiene, now, today).copy(
-        domainStorage = storage.forScan(tenant.id, job.id),
-        raisedReviews = proposals.reviewFindingIdsSince(tenant.id, now.minus(Duration.ofDays(ProposalRules.REVIEW_MEMORY_DAYS))),
-        archivedUser = archivedUserFacts(tenant, job),
-    )
+    ): ProposalContext {
+        val addOnScan = addOns.scan(tenant.id, job.id)
+        return context(tenant, job, findings, verdicts, hygiene, now, today).copy(
+            domainStorage = storage.forScan(tenant.id, job.id),
+            raisedReviews = proposals.reviewFindingIdsSince(tenant.id, now.minus(Duration.ofDays(ProposalRules.REVIEW_MEMORY_DAYS))),
+            archivedUser = archivedUserFacts(tenant, job, addOnScan),
+            addOnProductsRead = addOnScan?.readProducts.orEmpty(),
+        )
+    }
 
     /** Spec 2026-11-19 (admin log) §4: who already holds an Archived User licence on this scan, whether product 101034 was read, and the admin's prices. */
-    private fun archivedUserFacts(tenant: Tenant, job: ScanJob): ArchivedUserFacts {
-        val scan = addOns.scan(tenant.id, job.id)
+    private fun archivedUserFacts(tenant: Tenant, job: ScanJob, scan: AddOnScanRecord?): ArchivedUserFacts {
         val fetched = scan != null && scan.fetched
-        val read = fetched && AddOnProducts.ARCHIVED_USER !in scan.unreadProducts + scan.notReadableProducts
+        val read = AddOnProducts.ARCHIVED_USER in scan?.readProducts.orEmpty()
         val holders = if (fetched) addOns.licences(tenant.id, job.id).filter { it.productId == AddOnProducts.ARCHIVED_USER }.map { it.seatId }.toSet() else emptySet()
         // Rule 3: only the admin's own price, in the tenant's currency; never a list price or a third party's figure.
         val declared = prices.overrides(tenant.id).values

@@ -107,6 +107,27 @@ class AddOnActionTest : ActionsTestBase() {
     }
 
     @Test
+    fun `an undone add-on release is not proposed again while its product is unread, and is once a scan reads it (ruling 273)`() {
+        val t = scanned("redo")
+        val p = approve(t, addOnRelease(t))
+        val record = executor.execute(tenants.find(t)!!, p.id)!!
+        assertThat(record.outcome).isEqualTo(ActionOutcome.DONE)
+        writer.reset()
+        writer.answer("GET", "licensing.licenseAssignments.get", Scripted(404, "{}"))
+        assertThat(decisions.undo(tenants.find(t)!!, record.id, "admin@addon-act-redo.test")).isInstanceOf(ApproveOutcome.Approved::class.java)
+        assertThat(proposals.find(t, p.id)!!.state).describedAs("the release stays executed; its undo is a row of its own").isEqualTo(ProposalState.EXECUTED)
+
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, client(held = true, unread = true), FixtureDomain.TODAY)
+        assertThat(openReleases(t)).describedAs("AppSheet unread: nothing on this scan measured the licence").isZero()
+
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, client(held = true), FixtureDomain.TODAY)
+        assertThat(openReleases(t)).describedAs("read again, the licence is back on the seat").isEqualTo(1)
+    }
+
+    private fun openReleases(t: UUID): Int =
+        proposals.openForSeat(t, seatIdByEmailPrefix(t, "bs-dormant-0@")).count { it.kind == ProposalKind.RELEASE_LICENCE && it.skuId == sku && it.state == ProposalState.PROPOSED }
+
+    @Test
     fun `a scan that read the product and no longer lists it withdraws an open add-on release`() {
         val t = scanned("gone")
         val p = addOnRelease(t)

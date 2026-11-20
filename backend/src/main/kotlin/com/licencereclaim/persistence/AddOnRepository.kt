@@ -1,5 +1,6 @@
 package com.licencereclaim.persistence
 
+import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
 import org.springframework.jdbc.core.JdbcTemplate
@@ -16,7 +17,11 @@ data class AddOnScanRecord(
     val notReadableProducts: Set<String>,
     val unmatchedAssignments: Int,
     val unavailableReason: String?,
-)
+) {
+    /** Ruling 273: the products this read listed; none when the read did not run. NOT_READABLE is unread here too. */
+    val readProducts: Set<String>
+        get() = if (!fetched) emptySet() else AddOnProducts.IDS.toSet() - unreadProducts - notReadableProducts
+}
 
 /** One add-on licence on one seat at one scan, with the price it is costed at. */
 data class AddOnLicenceRecord(

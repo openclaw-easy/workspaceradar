@@ -321,6 +321,8 @@ class AskServiceTest : AgentTestBase() {
         // Two finished scans the hook never ran on (as when AgentScanHook.afterScan failed): no finding names either.
         seedFinishedScan(jdbc, tenant.id, 3, startedAt = Instant.now().minus(8, ChronoUnit.DAYS))
         val latest = seedFinishedScan(jdbc, tenant.id, 3)
+        // Just finished: inside ruling 360's grace, so a missing reconcile still reads as not finished.
+        jdbc.sql("update scan_job set finished_at = now() where id = ?").param(latest).update()
         val t = tenants.find(tenant.id)!!
         val job = jobs.find(tenant.id, latest)!!
         assertThat(findingRepo.touchedByScan(tenant.id, latest)).isFalse()
@@ -332,6 +334,41 @@ class AskServiceTest : AgentTestBase() {
         val (ft, fj) = runFixtureScan("ask-reconciled")
         assertThat(findingRepo.touchedByScan(ft, fj)).describedAs("the hook ran on the fixture scan").isTrue()
         assertThat(findingRepo.touchedByScan(tenant.id, fj)).describedAs("tenant-scoped").isFalse()
+    }
+
+    @Test
+    fun `the hook counts as run 5 minutes after the scan finished, exactly at the boundary (ruling 360)`() {
+        val finished = Instant.parse("2026-11-20T10:00:00Z")
+        assertThat(AskService.hookSettled(finished, finished.plus(AskService.HOOK_GRACE))).isTrue()
+        assertThat(AskService.hookSettled(finished, finished.plus(AskService.HOOK_GRACE).minusMillis(1))).isFalse()
+        assertThat(AskService.hookSettled(null, finished.plusSeconds(86_400))).describedAs("never marked finished").isFalse()
+    }
+
+    /** Two finished scans no finding names (the hook never ran, or ran and found nothing), the latest finished [minutesAgo]. */
+    private fun cleanDomain(tag: String, minutesAgo: Long): Pair<com.licencereclaim.persistence.Tenant, com.licencereclaim.persistence.ScanJob> {
+        val tenant = tenants.create("C-ask-$tag", "ask-$tag.test")
+        seedFinishedScan(jdbc, tenant.id, 3, startedAt = Instant.now().minus(8, ChronoUnit.DAYS))
+        val latest = seedFinishedScan(jdbc, tenant.id, 3, startedAt = Instant.now().minus(minutesAgo + 2, ChronoUnit.MINUTES))
+        jdbc.sql("update scan_job set finished_at = now() - make_interval(mins => ?) where id = ?").params(minutesAgo.toInt(), latest).update()
+        return tenants.find(tenant.id)!! to jobs.find(tenant.id, latest)!!
+    }
+
+    @Test
+    fun `a clean domain whose scan finished minutes ago is answered none, one just finished is not yet (ruling 360)`() {
+        val (t, job) = cleanDomain("clean-10", minutesAgo = 10)
+        assertThat(job.finishedAt).isNotNull()
+        assertThat(findingRepo.touchedByScan(t.id, job.id)).isFalse()
+        val leavers = AskFixtures.honest(ask.answer(t, job, AskQuestion.LEAVERS))
+        assertThat(leavers.state).isEqualTo(AskState.ANSWERED)
+        assertThat(leavers.sentence).isEqualTo("No suspended account still holds a licence, and no account has gone since the last scan.")
+        val joined = AskFixtures.honest(ask.answer(t, job, AskQuestion.JOINED_LEFT))
+        assertThat(joined.state).isEqualTo(AskState.ANSWERED)
+        assertThat(joined.sentence).startsWith("Since the scan of").endsWith("no account joined or left the directory.")
+
+        val (rt, recent) = cleanDomain("clean-4", minutesAgo = 4)
+        for (q in listOf(AskQuestion.LEAVERS, AskQuestion.JOINED_LEFT)) {
+            assertThat(ask.answer(rt, recent, q).state).describedAs("$q, 4 minutes after finishing").isEqualTo(AskState.UNKNOWN)
+        }
     }
 
     @Test

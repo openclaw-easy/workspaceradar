@@ -57,11 +57,11 @@ function serve(
   });
 }
 
-function renderSettings(opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string; planKey?: string } = {}) {
+function renderSettings(opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string; planKey?: string; securityReads?: boolean } = {}) {
   return renderAt(
     opts.path ?? "/settings",
     <WithBilling billing={opts.locked ? billingDto() : null} refresh={opts.refresh}>
-      <AgentSettings adminEmail="admin@example.com" planKey={opts.planKey} />
+      <AgentSettings adminEmail="admin@example.com" planKey={opts.planKey} securityReadsEnabled={opts.securityReads} />
     </WithBilling>,
   );
 }
@@ -116,6 +116,77 @@ describe("AgentSettings", () => {
       renderSettings();
       await screen.findByText("Approved actions: not yet available in this deployment");
       expect(screen.queryByText(/granted/)).toBeNull();
+    });
+  });
+
+  describe("Permissions (settings audit spec §4.2)", () => {
+    const SCOPES = [
+      "https://www.googleapis.com/auth/cloud-identity.policies.readonly",
+      "https://www.googleapis.com/auth/admin.directory.orgunit.readonly",
+      "https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly",
+    ];
+    const READ_GRANT = "/oauth2/grant?feature=SECURITY_READ&return=%2Fsettings%3Fgrant%3DSECURITY_READ";
+    const audit = (missing: string[]) =>
+      jsonResponse(200, { state: "READ", message: null, jobId: "job-1", scanStartedAt: null, checks: [], missingScopes: missing.map((scope) => ({ scope, sentence: "" })), grantUrl: null });
+    const securityCalls = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u).startsWith("/api/v1/security"));
+
+    it("with the security reads off, the card is as before: no Permissions heading, no read line, no request", async () => {
+      serve({ settings: { ...SETTINGS, actionsEnabled: true, canSuspend: true } });
+      renderSettings();
+      expect(await screen.findByText("Permission to suspend users: granted")).toBeVisible();
+      expect(screen.queryByRole("heading", { name: "Permissions" })).toBeNull();
+      expect(screen.queryByText(/Read settings, org units and admin roles/)).toBeNull();
+      expect(securityCalls()).toHaveLength(0);
+    });
+
+    it("says the read permission is allowed when no read scope is missing, with the suspend line under it", async () => {
+      serve({ settings: { ...SETTINGS, actionsEnabled: true, canSuspend: true } }, { "GET /api/v1/security/settings": () => audit([]) });
+      renderSettings({ securityReads: true });
+      expect(await screen.findByText("Read settings, org units and admin roles: allowed")).toBeVisible();
+      expect(screen.getByRole("heading", { level: 3, name: "Permissions" })).toBeVisible();
+      expect(screen.getByText("Permission to suspend users: granted")).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Allow in Google" })).toBeNull();
+    });
+
+    it("says partly when some are missing, and links Google's screen from the app's own address", async () => {
+      serve({}, { "GET /api/v1/security/settings": () => audit([SCOPES[2]]) });
+      renderSettings({ securityReads: true });
+      const line = await screen.findByText(/^Read settings, org units and admin roles: partly/);
+      expect(within(line).getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", READ_GRANT);
+      // Actions off: no suspend line.
+      expect(screen.queryByText(/Permission to suspend users/)).toBeNull();
+    });
+
+    it("says not yet when none is held", async () => {
+      serve({}, { "GET /api/v1/security/settings": () => audit(SCOPES) });
+      renderSettings({ securityReads: true });
+      const line = await screen.findByText(/^Read settings, org units and admin roles: not yet/);
+      expect(within(line).getByRole("link", { name: "Allow in Google" })).toHaveAttribute("href", READ_GRANT);
+    });
+
+    it("never says allowed when the answer does not come", async () => {
+      serve({}, { "GET /api/v1/security/settings": () => new Response(null, { status: 500 }) });
+      renderSettings({ securityReads: true });
+      expect(await screen.findByText("Read settings, org units and admin roles: could not check right now")).toBeVisible();
+      expect(screen.queryByText(/: allowed/)).toBeNull();
+    });
+
+    it("says nothing about reading when the server has the feature off after all", async () => {
+      serve({}, { "GET /api/v1/security/settings": () => new Response(null, { status: 404 }) });
+      renderSettings({ securityReads: true });
+      await screen.findByText("Approved actions: not yet available in this deployment");
+      await waitFor(() => expect(securityCalls()).toHaveLength(1));
+      expect(screen.queryByText(/Read settings, org units and admin roles/)).toBeNull();
+    });
+
+    it("tells a partial read grant in its own words on the way back (the ?grant= marker)", async () => {
+      serve({}, { "GET /api/v1/security/settings": () => audit([SCOPES[2]]) });
+      renderSettings({ securityReads: true, path: "/settings?grant=SECURITY_READ&grant_error=partial" });
+      expect(
+        await screen.findByText(
+          "Google stored the permission without part of what Radar asked for. The settings section says what Radar may not see; allow it again and leave every box ticked.",
+        ),
+      ).toBeVisible();
     });
   });
 

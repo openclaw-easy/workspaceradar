@@ -18,7 +18,9 @@ import type { HygieneDto, HygieneSummary, SeatHygieneDto, Tally } from "../api/t
 import { formatLongDate } from "../format/date";
 import { useHashScroll } from "../hooks/useHashScroll";
 import AdminLogSection from "./AdminLogSection";
+import AdminRolesList from "./AdminRolesList";
 import ForwardingSection from "./ForwardingSection";
+import SettingsAuditSection from "./SettingsAuditSection";
 import {
   Alert,
   Box,
@@ -43,6 +45,8 @@ export interface SecurityProps {
   jobId: string;
   /** Refetch when the scan's status moves on, so a view opened mid-scan fills in. */
   scanStatus?: string | null;
+  /** Settings audit spec §4: the Admin console settings and the admin roles. Off (the default), Security is exactly as before. */
+  securityReadsEnabled?: boolean;
 }
 
 type Load = { kind: "loading" } | { kind: "ok"; value: HygieneDto } | { kind: "unauthenticated" } | { kind: "scanFailed" } | { kind: "error" };
@@ -65,7 +69,7 @@ const PAGE = 50;
 const PROMISE =
   "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.";
 
-function Security({ jobId, scanStatus }: SecurityProps) {
+function Security({ jobId, scanStatus, securityReadsEnabled = false }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   // Spec 2026-11-20 §2.4: Ask Radar's links land here. `admin-changes` is AdminLogSection's own: its card waits on its own fetch.
   useHashScroll(["account-hygiene", "forwarding"], load.kind !== "loading");
@@ -97,15 +101,18 @@ function Security({ jobId, scanStatus }: SecurityProps) {
           {PROMISE}
         </Typography>
       </Box>
+      {/* Keyed by the job, as the admin log: one scan's settings never carry over to another. Its own `#settings-audit` scroll. */}
+      {securityReadsEnabled && <SettingsAuditSection key={jobId} jobId={jobId} scanStatus={scanStatus} />}
       {/* Keyed by the job: a previous scan's rows, failure note or six-month request never carry over to another scan. */}
       <AdminLogSection key={jobId} jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
-      <Box id="account-hygiene">{content(load)}</Box>
+      <Box id="account-hygiene">{content(load, securityReadsEnabled)}</Box>
+      {securityReadsEnabled && <AdminRolesList key={jobId} jobId={jobId} scanStatus={scanStatus} />}
     </Box>
   );
 }
 
-function content(load: Load): ReactNode {
+function content(load: Load, roleNames: boolean): ReactNode {
   switch (load.kind) {
     case "loading":
       return <LinearProgress aria-label="Loading account hygiene" />;
@@ -164,10 +171,10 @@ function content(load: Load): ReactNode {
       </Alert>
     );
   }
-  return <Ready view={view} summary={view.summary!} />;
+  return <Ready view={view} summary={view.summary!} roleNames={roleNames} />;
 }
 
-function Ready({ view, summary }: { view: HygieneDto; summary: HygieneSummary }) {
+function Ready({ view, summary, roleNames }: { view: HygieneDto; summary: HygieneSummary; roleNames: boolean }) {
   const [filter, setFilter] = useState<Filter>("admins");
   const [showAll, setShowAll] = useState(false);
 
@@ -260,7 +267,7 @@ function Ready({ view, summary }: { view: HygieneDto; summary: HygieneSummary })
             </TableHead>
             <TableBody>
               {shown.map((s) => (
-                <SeatRow key={s.seatId} seat={s} />
+                <SeatRow key={s.seatId} seat={s} roleNames={roleNames} />
               ))}
             </TableBody>
           </Table>
@@ -329,7 +336,7 @@ function Fact({
   );
 }
 
-function SeatRow({ seat }: { seat: SeatHygieneDto }) {
+function SeatRow({ seat, roleNames }: { seat: SeatHygieneDto; roleNames: boolean }) {
   return (
     <TableRow>
       <TableCell component="th" scope="row" sx={{ overflowWrap: "anywhere", minWidth: 200 }}>
@@ -345,7 +352,19 @@ function SeatRow({ seat }: { seat: SeatHygieneDto }) {
           </Typography>
         )}
       </TableCell>
-      <TableCell align="right">{adminRoles(seat)}</TableCell>
+      <TableCell align="right">
+        {adminRoles(seat)}
+        {/* Settings audit spec §2: the roles by name, with the feature on and the roles read. An empty list adds nothing: never "no role". */}
+        {roleNames && seat.roleNames && seat.roleNames.length > 0 && (
+          <Box component="span" sx={{ display: "block" }}>
+            {seat.roleNames.map((name) => (
+              <Typography key={name} component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                {name}
+              </Typography>
+            ))}
+          </Box>
+        )}
+      </TableCell>
       <TableCell>{yesNo(seat.twoSvEnrolled)}</TableCell>
       <TableCell>{yesNo(seat.twoSvEnforced)}</TableCell>
       <TableCell>{password(seat)}</TableCell>

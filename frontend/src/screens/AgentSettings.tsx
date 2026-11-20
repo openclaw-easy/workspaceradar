@@ -49,6 +49,7 @@ import type {
   PreferenceKind,
   PreferenceRequestDto,
   RoutineDto,
+  SettingsAuditDto,
 } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
@@ -67,6 +68,8 @@ import {
   SIGN_IN_AGAIN_TEXT,
 } from "../lib/agent";
 import { useGrantNotice } from "../hooks/useGrantNotice";
+import { SECURITY_READ_GRANT_URL_FROM_SETTINGS } from "../lib/actions";
+import { ALLOW_IN_GOOGLE, PERMISSIONS_HEADING, type ReadPermission, readPermission } from "../lib/securityCopy";
 import { isLocked, PAID_PLAN_NAME } from "../lib/billing";
 import { PaidButton } from "./PaidFeature";
 import { visuallyHidden } from "../styles/visuallyHidden";
@@ -79,6 +82,8 @@ export interface AgentSettingsProps {
   adminEmail: string | null;
   /** The plan and renewal date as last saved, as one value: the renewal countdown's availability hangs on them. */
   planKey?: string;
+  /** Settings audit spec §4.2: the read permission's line under "Permissions". Off (the default), the card is as before. */
+  securityReadsEnabled?: boolean;
 }
 
 type Loaded = { settings: AgentSettingsDto; routines: RoutineDto[]; prefs: PreferenceDto[] };
@@ -114,7 +119,7 @@ const filterZones = createFilterOptions<string>({ stringify: (z) => `${z} ${z.re
 
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export default function AgentSettings({ adminEmail, planKey }: AgentSettingsProps) {
+export default function AgentSettings({ adminEmail, planKey, securityReadsEnabled = false }: AgentSettingsProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const grantNotice = useGrantNotice();
@@ -168,12 +173,22 @@ export default function AgentSettings({ adminEmail, planKey }: AgentSettingsProp
           {grantNotice.text}
         </Alert>
       )}
-      <Loaded initial={load.value} adminEmail={adminEmail} planKey={planKey} />
+      <Loaded initial={load.value} adminEmail={adminEmail} planKey={planKey} securityReadsEnabled={securityReadsEnabled} />
     </>
   );
 }
 
-function Loaded({ initial, adminEmail, planKey }: { initial: Loaded; adminEmail: string | null; planKey?: string }) {
+function Loaded({
+  initial,
+  adminEmail,
+  planKey,
+  securityReadsEnabled,
+}: {
+  initial: Loaded;
+  adminEmail: string | null;
+  planKey?: string;
+  securityReadsEnabled: boolean;
+}) {
   const [routines, setRoutines] = useState(initial.routines);
   const [timeZone, setTimeZone] = useState(initial.settings.timeZone);
 
@@ -206,7 +221,12 @@ function Loaded({ initial, adminEmail, planKey }: { initial: Loaded; adminEmail:
         adminEmail={adminEmail}
         onChange={(r) => setRoutines((all) => all.map((x) => (x.kind === r.kind ? r : x)))}
       />
-      <ApprovedActions actionsEnabled={initial.settings.actionsEnabled} canSuspend={initial.settings.canSuspend} suspensionsEnabled={initial.settings.suspensionsEnabled} />
+      <ApprovedActions
+        actionsEnabled={initial.settings.actionsEnabled}
+        canSuspend={initial.settings.canSuspend}
+        suspensionsEnabled={initial.settings.suspensionsEnabled}
+        securityReadsEnabled={securityReadsEnabled}
+      />
       <NamesInEmail initial={initial.settings.namesInEmail} />
       <TimeZone initial={timeZone} onSaved={(zone) => void zoneSaved(zone)} />
       <Preferences initial={initial.prefs} />
@@ -357,30 +377,91 @@ const GRANT_HERE = "/oauth2/grant?return=%2Fsettings";
 /**
  * Whether the agent can act on an approval at all, and whether it holds Google's permission to
  * suspend users. Both are facts the server states; nothing here changes them, and the permission
- * is only ever granted on Google's own screen.
+ * is only ever granted on Google's own screen. With the security reads on for the tenant, both
+ * permissions sit under "Permissions" with the read one first (spec §4.2, ruling 550).
  */
-function ApprovedActions({ actionsEnabled, canSuspend, suspensionsEnabled }: { actionsEnabled: boolean; canSuspend: boolean; suspensionsEnabled: boolean }) {
+function ApprovedActions({
+  actionsEnabled,
+  canSuspend,
+  suspensionsEnabled,
+  securityReadsEnabled,
+}: {
+  actionsEnabled: boolean;
+  canSuspend: boolean;
+  suspensionsEnabled: boolean;
+  securityReadsEnabled: boolean;
+}) {
+  const suspendLine = actionsEnabled && suspensionsEnabled && (
+    <Typography component="p" sx={{ mt: 1 }}>
+      {canSuspend ? (
+        "Permission to suspend users: granted"
+      ) : (
+        <>
+          Permission to suspend users: not yet. Google asks for it the first time you approve a suspension; you can also{" "}
+          <Link href={GRANT_HERE}>grant it now</Link>.
+        </>
+      )}
+    </Typography>
+  );
   return (
     <SettingsCard id="agent-actions-heading" title="Approved actions">
       <Hint>Nothing changes in your domain until you approve that specific change. Each one is logged, with what Google answered.</Hint>
       <Typography component="p" sx={{ fontWeight: 500 }}>
         {actionsEnabled ? "Approved actions: on" : "Approved actions: not yet available in this deployment"}
       </Typography>
-      {actionsEnabled && suspensionsEnabled && (
-        <Typography component="p" sx={{ mt: 1 }}>
-          {canSuspend ? (
-            "Permission to suspend users: granted"
-          ) : (
-            <>
-              Permission to suspend users: not yet. Google asks for it the first time you approve a suspension; you can also{" "}
-              <Link href={GRANT_HERE}>grant it now</Link>.
-            </>
-          )}
-        </Typography>
+      {securityReadsEnabled ? (
+        <>
+          <Typography variant="h4" component="h3" sx={{ mt: 2.5, mb: 0.5 }}>
+            {PERMISSIONS_HEADING}
+          </Typography>
+          <ReadPermissionLine />
+          {suspendLine}
+        </>
+      ) : (
+        suspendLine
       )}
     </SettingsCard>
   );
 }
+
+/**
+ * "Read settings, org units and admin roles: allowed / partly / not yet", from the scopes Security's settings answer says
+ * are missing. Until it answers the line is left out; an answer that does not come says so (unknown is never "allowed").
+ */
+function ReadPermissionLine() {
+  const [state, setState] = useState<ReadPermission | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchJson<SettingsAuditDto>("/api/v1/security/settings").then((result) => {
+      if (cancelled) return;
+      if (result.kind !== "ok" || !result.value || !Array.isArray(result.value.missingScopes)) {
+        // Off for the tenant after all (404): nothing to say. Anything else: said as unknown, never as allowed.
+        setState(result.kind === "notFound" ? null : "could not check right now");
+        return;
+      }
+      const missing = result.value.missingScopes.length;
+      setState(missing === 0 ? "allowed" : missing >= READ_SCOPES ? "not yet" : "partly");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (state === null) return null;
+  return (
+    <Typography component="p" sx={{ mt: 1 }}>
+      {readPermission(state)}
+      {(state === "partly" || state === "not yet") && (
+        <>
+          {". "}
+          <Link href={SECURITY_READ_GRANT_URL_FROM_SETTINGS}>{ALLOW_IN_GOOGLE}</Link>
+        </>
+      )}
+    </Typography>
+  );
+}
+
+/** The read grant's three scopes (settings, org units, admin roles). */
+const READ_SCOPES = 3;
 
 // ---- Names in email ----
 

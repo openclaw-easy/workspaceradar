@@ -532,7 +532,13 @@ function App() {
                 />
                 <Route
                   path="/security"
-                  element={<Security jobId={jobId} scanStatus={scanPoll.data?.status ?? null} />}
+                  element={
+                    <Security
+                      jobId={jobId}
+                      scanStatus={scanPoll.data?.status ?? null}
+                      securityReadsEnabled={state.session.securityReadsEnabled === true}
+                    />
+                  }
                 />
                 <Route
                   path="/settings"

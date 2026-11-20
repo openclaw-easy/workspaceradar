@@ -152,8 +152,7 @@ E2E: §6.
   asked Radar to leave {k} of them alone; they are still in the figure." When every idle seat is unpriced, the first
   sentence is "{n} idle {seat/seats} hold licences with no known price, so Radar shows no figure." and the plan sentence is
   left out.
-- **ANSWERED (count = 0, nothing unjudged):** "No seat is idle: every account holding a licence was used in the last {T}
-  days." ({T} = S's threshold.)
+- **ANSWERED (count = 0, nothing unjudged):** "No seat holding a licence is idle on this scan." (ruling 347: an account created inside the window is never idle, so "every account was used" over-claimed)
 - **PARTIAL:** unjudged > 0 adds "{j} {seat/seats} could not be judged on this scan and are not counted." With count 0 the
   first sentence is "Radar found no idle seat among the accounts it could judge."
 - **Items:** idle seats by monthly figure, highest first, then address; each "{email} · {X} a month · suspended" or
@@ -191,7 +190,7 @@ E2E: §6.
 - **ANSWERED (n > 0):** "{n} {account holds a licence/accounts hold licences} that nobody has used in the 30 days or more
   since Radar first saw {it/them}." When priced: "{X} a month {prov}." When k > 0: "Nobody has ever signed in to {k} of
   them." Always: "Accounts unused for more than {T} days are counted as idle instead."
-- **ANSWERED (n = 0):** "Every licence Radar has watched for 30 days or more has been used."
+- **ANSWERED (n = 0):** "No account in use holds a licence that nobody has used in the 30 days or more since Radar first saw it." (ruling 347; the idle note always follows)
 - **Items:** by address: "{email} · {SKU names} · licensed since {first seen date}", "· never signed in" when so.
 - **Next:** "See them in People" → `/people?filter=NEVER_USED`. No proposal: the rules propose only on idle seats, and a
   licence inside the window may belong to someone about to start.

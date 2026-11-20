@@ -173,7 +173,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      (45), the rename ("changed small@e2e.example's address", 55) and "removed admin privileges from small@e2e.example" (65).
    - small@'s evidence drawer: the `REQUEST_MAILBOX_DUMP` response names her, and holds no `SEARCH_QUERY_FOR_DUMP`.
    - People, "Leavers": `leaver@` "4 of 4 steps seen"; `small@` "1 of 4", with "Mailbox export requested on …" and storage
-     "less than 1 GB"; each Not seen line says since when the log was read and what would not show there (for example, that a Gmail routing rule, a group or a delegate is not in the log).
+     "less than 1 GB"; each Not seen line names the date the log was read from; only the Mail line adds that a Gmail routing rule, a group or a delegate would not show in the log.
    - Archived User: `leaver@`'s and `small@`'s reviews say "Google publishes no Archived User price." and "Your domain already has
      1 account on Archived User licences". Settings lists `1010340006` with the add-ons (archived@ holds one, so it is not repeated
      under "Optional: what an Archived User licence costs you"); set a rate below the list price there, e.g. 4.00, force a rescan:

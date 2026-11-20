@@ -50,7 +50,7 @@ approval. With the next scope request, replace the `admin.reports.audit.readonly
 > administrator what changed in the Admin console this week and which offboarding steps each departing user has had.
 > Kept: the event, its time, who made it and the account it concerns, plus a few short facts it needs (app, Gmail and email
 > setting names, never their values; the short on/off or level value of sign-in and licensing settings; app, API client,
-> product and licence names; an access scope count; whether a role is the super admin role). Outside destination
+> product and licence names; an access scope count and, if short, the scope list; the allowed 2-step verification method; an email monitor's end date; the org unit a setting applies to; whether a role is the super admin role). Outside destination
 > addresses are reduced to their domain, no IP address or search query is kept, and Google's raw response is kept for
 > 30 days with the same cuts (the administrator and the account named are kept as Google wrote them). If an administrator declines
 > the scope, the app still works and says it could not check.

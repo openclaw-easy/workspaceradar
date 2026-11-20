@@ -65,6 +65,15 @@ class ActionRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? order by started_at desc, id limit ? offset ?")
             .params(tenantId, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
 
+    /** Spec 2026-11-20 §5: every row of the tenant, newest first, at most [limit] (the CSV export). */
+    fun export(tenantId: UUID, limit: Int): List<ActionRecord> =
+        jdbc.sql("$SELECT where tenant_id = ? order by started_at desc, id limit ?")
+            .params(tenantId, limit).query { rs, _ -> map(rs) }.list()
+
+    /** How many rows the tenant has, so the export can say when it kept only the newest. */
+    fun count(tenantId: UUID): Int =
+        jdbc.sql("select count(*) from action_evidence where tenant_id = ?").param(tenantId).query(Int::class.java).single()
+
     /** Finished actions since [since], newest first, for Home's "done recently". */
     fun recent(tenantId: UUID, since: Instant, limit: Int): List<ActionRecord> =
         jdbc.sql("$SELECT where tenant_id = ? and outcome <> 'RUNNING' and started_at >= ? order by started_at desc, id limit ?")

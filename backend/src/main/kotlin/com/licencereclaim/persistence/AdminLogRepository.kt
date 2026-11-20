@@ -1,6 +1,7 @@
 package com.licencereclaim.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.google.AdminLogEvents
 import com.licencereclaim.google.AdminLogGroup
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -9,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /** Spec 2026-11-19 (admin log) §1.3: what one scan's read of the log could see. */
@@ -25,6 +28,13 @@ data class AdminLogScanRecord(
     val wholeLogUnread: Boolean get() = !fetched || readEvents.isEmpty()
 
     fun windowStart(group: AdminLogGroup): Instant = windowEnd.minus(group.window)
+
+    /**
+     * Rulings 255, 269, 286: where this read of every one of [names] begins, as a date in [zone]: the latest window start of
+     * their groups, never earlier than [today] minus the group's window (pruning has dropped what is older). Null for no known name.
+     */
+    fun readSince(names: Set<String>, zone: ZoneId, today: LocalDate): LocalDate? =
+        names.mapNotNull(AdminLogEvents::group).maxOfOrNull { g -> maxOf(windowStart(g).atZone(zone).toLocalDate(), today.minusDays(g.window.toDays())) }
 }
 
 enum class AdminLogActorKind { SEAT, OUTSIDE, SYSTEM, UNKNOWN }

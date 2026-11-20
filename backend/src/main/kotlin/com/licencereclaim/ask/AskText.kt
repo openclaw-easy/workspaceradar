@@ -372,4 +372,30 @@ object AskText {
     const val FORWARDING_ROUTING = "Mail routing an admin set up is in the admin log: ask \"Was anyone's mail exported, monitored or rerouted?\""
     fun forwardingItem(domain: String, on: String) = "to $domain · turned on $on"
     const val SEE_FORWARDING = "See forwarding"
+
+    // ---- ADMIN_CHANGES, MAIL_ACCESS (spec §1.5) ----
+
+    const val ADMIN_LOG_NOT_READ = "This scan did not read Google's admin log."
+    fun adminLogUnread(agent: String) =
+        "Google's admin log could not be read on this scan, so $agent cannot say what changed. That does not mean nothing did."
+    const val IN_FIRST_LOOK = "in the 7 days before this scan"
+    fun noChanges(agent: String, since: String) = "No admin changes of the kinds $agent reads $since."
+    fun noChangesInReadPart(agent: String, since: String) = "$agent found no admin changes $since in the part of the log it could read."
+    /** Ruling 331: changes a person made that none of the lead's bits counts. */
+    fun uncountedChanges(since: String) = "Google's admin log shows changes a person made $since, none of them of the kinds the weekly briefing counts."
+    const val SEE_ADMIN_CHANGES = "See admin changes"
+    fun mailAccess(since: String, exports: Int, monitors: Int, routed: Int): String {
+        val bits = listOfNotNull(
+            if (exports > 0) "$exports mailbox ${pl(exports, "export", "exports")} requested" else null,
+            if (monitors > 0) "$monitors email ${pl(monitors, "monitor", "monitors")} set up" else null,
+            if (routed > 0) "mail of $routed ${pl(routed, "account", "accounts")} routed to another address" else null,
+        )
+        return "Google's admin log since $since shows ${bits.joinToString(", ")}."
+    }
+    fun noMailAccess(since: String) = "No mailbox export, email monitor or mail routing is in Google's admin log since $since."
+    fun noMailAccessInReadPart(agent: String, since: String) = "$agent found none since $since in the part of the log it could read."
+    /** Ruling 332: only removals are in the log, so the answer lists them without a set-up to count. */
+    fun mailAccessRemovalsOnly(since: String) = "Google's admin log since $since shows only email monitors or mail routes being removed."
+    const val MAIL_ACCESS_PARTIAL = "Part of the log could not be read on this scan, so some of these may be missing."
+    const val DELEGATION_NOTE = "Gmail delegation and a person's own forwarding are not in the admin log."
 }

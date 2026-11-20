@@ -1294,6 +1294,8 @@ export interface HomeDto {
   canSuspend: boolean;
   /** Spec §2.4: the briefing's admin-log lead for this scan; absent or null when it has none. */
   adminLogLine?: string | null;
+  /** Ruling 490: the briefing's FLAGGED lead (Google's account warnings, counts only); absent or null when it has none. */
+  flaggedLine?: string | null;
   /** Spec 2026-11-20 §3: Ask Radar's chips. Absent reads as none, and the section is not shown. */
   ask?: AskQuestionDto[];
 }

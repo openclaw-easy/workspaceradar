@@ -74,6 +74,11 @@ export function AgentLines({ home }: { home: HomeDto }) {
   if (line && !home.lead?.text.includes(line)) {
     changes.push({ key: "ADMIN_LOG", text: line, href: null, after: { label: "See admin changes", href: "/security" } });
   }
+  // Ruling 490: Google's account warnings, in the briefing's words (counts, no names), beside the other parts; once, as above.
+  const flagged = home.flaggedLine;
+  if (flagged && !home.lead?.text.includes(flagged)) {
+    changes.push({ key: "FLAGGED", text: flagged, href: null, after: { label: "See Google's warnings", href: "/security" } });
+  }
   const watch = home.watch.map((w) => ({
     key: w.kind,
     text:

@@ -28,4 +28,22 @@ describe("AgentLines", () => {
     renderAt("/home", <AgentLines home={homeDto({ adminLogLine: line })} />);
     expect(screen.getByText(/1 account suspended/)).toBeVisible();
   });
+
+  it("shows Google's warnings line under What changed beside the other parts, with a link to Security", () => {
+    const flagged =
+      "In case you missed it, Google flagged in its sign-in log since 12 November 2026: 1 account disabled as hijacked. The Admin console's alert center and the account's page have the details.";
+    renderAt(
+      "/home",
+      <AgentLines home={homeDto({ adminLogLine: "In Google's admin log since 12 November 2026: 1 account suspended.", flaggedLine: flagged })} />,
+    );
+    expect(screen.getByText(/1 account disabled as hijacked/)).toBeVisible();
+    expect(screen.getByText(/1 account suspended/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "See Google's warnings" })).toHaveAttribute("href", "/security");
+  });
+
+  it("shows Google's warnings line once when the lead already says it", () => {
+    const flagged = "In case you missed it, Google flagged in its sign-in log since 12 November 2026: suspicious sign-ins on 1 account.";
+    renderAt("/home", <AgentLines home={homeDto({ flaggedLine: flagged, lead: { headline: "Google's account warnings", text: flagged, writtenBy: "TEMPLATE" } })} />);
+    expect(screen.queryByText(/suspicious sign-ins/)).toBeNull();
+  });
 });

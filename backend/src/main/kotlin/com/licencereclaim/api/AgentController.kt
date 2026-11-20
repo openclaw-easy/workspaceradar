@@ -219,6 +219,8 @@ class AgentController(
                 addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
+                // Ruling 490: Google's warnings beside the other parts, as the email says them (counts only, never an address).
+                flaggedLine = facts?.takeIf { BriefingPart.FLAGGED in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.FLAGGED, it) },
                 ask = if (job != null) {
                     AskQuestionDto.chips({ entitlement.isPaid(tenant) }) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
                 } else emptyList(),

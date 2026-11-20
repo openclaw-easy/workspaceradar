@@ -15,13 +15,14 @@ Revised 2026-11-03: a licence write is checked by two reads, so Annex 1 says "ea
 Revised 2026-11-05, owner's approval: Annex 1 lists the super administrator flag and suspended licensed accounts' storage.
 Revised 2026-11-12, billing audit: Annex 3's SES row adds the notice when a paid plan ends because Google refused our access.
 Revised 2026-11-19, licence signals: Annex 1 lists add-on licences, mail-app activity and the first-sign-in and password facts.
+Revised 2026-11-20, admin log: Annex 1 lists the admin audit-log events and their retention.
 -->
 
 # Data Processing Agreement
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-5 October 2026, last updated 19 November 2026. It forms part of the Terms of Service.
+5 October 2026, last updated 20 November 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 
@@ -141,7 +142,8 @@ Policy, section 5, as described in the Privacy Policy, section 2.
 | Suspended users who still hold a licence: how much storage the account uses (one figure per account) | same |
 | Users holding a Gemini add-on: number of Gemini uses and latest use time | same |
 | Users who turned on mail forwarding to an outside address (last six months): email, the outside domain only, and when | same |
-| Raw Google API responses, restricted by the Processor's requests to the fields above: Google user id, email address, organisational unit, suspended/archived status, administrator status, creation and last sign-in time, licence held, the usage and security values above, and, for Gemini add-on holders, when they used Gemini, and forwarding records with the outside address reduced to its domain. No IP addresses, names, other profile details or content | 30 days |
+| **Admin log.** A fixed list of 42 Admin console events from Google's admin audit log, each requested by name (account suspension, deletion, archiving and renaming; offboarding steps; admin privilege and role changes; email monitors and mailbox export requests; 2-step verification and app access settings; apps given domain-wide access and Marketplace apps installed or removed; automatic licence assignment; application setting changes): the event, its time, the administrator who made it and the account it concerns (held as the Processor's internal record of the account, an outside address as its domain only), setting names (never values), data transfer app names, outside destinations as domains, and whether a role is the super administrator role. No IP addresses, role names, setting values or mailbox export search terms | 180 days (setting changes 35 days), never longer than Google keeps the log; deleted with its scan and on disconnect |
+| Raw Google API responses, restricted by the Processor's requests to the fields above: Google user id, email address, organisational unit, suspended/archived status, administrator status, creation and last sign-in time, licence held, the usage and security values above, and, for Gemini add-on holders, when they used Gemini, forwarding records with the outside address reduced to its domain, and admin log events (addresses outside the Controller's accounts as `***@domain`, kept for 30 days like every raw response). No IP addresses, names, other profile details or content | 30 days |
 | The agent's findings (a situation noticed about a user, such as a licence nobody used, tied to the user's account record in the scan, with its cost where it has one), its proposals (what it suggests doing, with who decided it, when, and any reason the administrator typed) and the rules an administrator gives it (for example "never propose anything for this person"), with who added them | Findings 12 months after they are resolved; decided proposals 12 months after the decision; rules until deleted or disconnect |
 | Actions carried out on an administrator's approval of that specific change (releasing a licence, re-assigning it): the user, the licence, who approved it and when, the outcome, and Google's request and response for each check and for the change, verbatim (the user's Google id, email address, suspended status and whether they are an administrator, or the licence assignment) | 12 months after the action finished |
 | The agent's emails: the recipient's address, the email's text and its delivery record. Users are named in an email only if an administrator switched names on | The text 30 days; the record 12 months |

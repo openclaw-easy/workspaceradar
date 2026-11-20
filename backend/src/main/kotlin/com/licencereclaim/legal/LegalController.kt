@@ -84,7 +84,7 @@ class LegalController(private val operator: OperatorDetails) {
                 "privacy-policy.md",
                 "What WorkspaceRadar reads from Google Workspace (directory, licences and usage reports, never " +
                     "email or file content), what it keeps, for how long, and how to delete it.",
-                updated = LocalDate.of(2026, 11, 19),
+                updated = LocalDate.of(2026, 11, 20),
             ),
             "/terms" to Source(
                 "terms-of-service.md",
@@ -102,7 +102,7 @@ class LegalController(private val operator: OperatorDetails) {
                 "data-processing-agreement.md",
                 "The data processing agreement (Art. 28 GDPR) between a Google Workspace customer and " +
                     "WorkspaceRadar, including sub-processors and hosting in the EU (Ireland).",
-                updated = LocalDate.of(2026, 11, 19),
+                updated = LocalDate.of(2026, 11, 20),
             ),
             "/impressum" to Source(
                 "impressum.md",

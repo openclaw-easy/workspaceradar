@@ -26,7 +26,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]`; with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,admin-log-refused,admin-log-flood,admin-log-unknown-event,reset}` |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
 load. The Rescan button sends it; from curl: `curl -b jar -X POST localhost:8080/api/v1/scans -H 'Content-Type: application/json' -d '{"force":true}'`.
@@ -91,7 +91,16 @@ All on Business Standard (`1010020028`). `GET /__stub/fixture` shows the current
 | `ghost@` | 14 | Licensed, created 1000 days ago, never signed in, first password never set | `DORMANT_SEAT` with "Nobody has ever signed in to this account …, and its first password was never set." on its release |
 | `newhire@` | 15 | Licensed, created 10 days ago, never signed in | No finding (inside the window); People's Never signed in tag |
 
-**Add-ons.** `dormant1@` and `bob@` hold AppSheet Enterprise Standard (`101038`); `leaver@` Google Voice Starter; `small@` Google Vault; `nolicence@` Vault Former Employee; `archived@` an Archived User licence. Licensing answers 400 for `101005` and 404 for `101040` (the products the domain does not have); every other product lists its holders or nothing.
+**Add-ons.** `dormant1@` and `bob@` hold AppSheet Enterprise Standard (`101038`); `leaver@` Google Voice Starter; `small@` Google Vault; `nolicence@` Vault Former Employee; `archived@` an Archived User licence (`1010340006`). Licensing answers 400 for `101005` and 404 for `101040` (the products the domain does not have); every other product lists its holders or nothing.
+
+**Admin log** (anchored to the day the stub's state was made, 09:30 UTC; the numbers are days back): `admin@` suspends `leaver@` (40),
+requests a transfer of "Drive and Docs" to `alice@` and routes `leaver@`'s mail to `alice@` (39), revokes a token (38); suspends `small@`
+(50) and requests an export of her mailbox with a search query (45); sets up an email monitor on `bob@` to
+`audit.outside.example` (3); turns off `erin@`'s 2-step verification (2); `small.old@` loses admin privileges (65) and is
+renamed `small@` (55); `former@`, no seat, is suspended (20) and, automated, unsuspended (19); `reseller@partner.example`
+enforces 2-step verification (20); automatic licensing is turned off (10); a Marketplace app is installed (15); six Gmail
+setting changes yesterday, one with an address as its value. `scenario/next` adds `DELETE_USER` for `erin@`;
+`second-super-admin` adds `ASSIGN_ROLE` (`_SEED_ADMIN_ROLE`) for `carol@`. The window of an event is its group's: 180 days, settings 35.
 
 The domain uses about 14,868 GB. With 13 seats at 2 TB the pool is 26,624 GB, and after the 5 proposed releases 16,384 GB: tight, so each release carries the storage sentence. Reports have landed up to three days back; nearer dates answer `DATA_NOT_AVAILABLE`. Landed dates are complete, so
 verdicts are HIGH confidence.
@@ -101,6 +110,9 @@ verdicts are HIGH confidence.
 Start it, sign in, and with the browser's console and network panes open:
 
 1. **The scan.** Connect screen to `/__e2e/login`, the first scan runs, Home shows the euro figure. It finishes COMPLETE.
+   Home's "What changed" carries the admin log's first-look line (only on this first scan: a first look reads 7 days back):
+   "In Google's admin log in the 7 days before this scan: 1 email monitor set up, 2-step verification turned off for 1 account,
+   4 app settings changed in 1 app." with "See admin changes".
 2. **The stub's log.** `unrecognised` is empty. `/__e2e/status` has an empty `outboundRefused`. No console errors, no failed
    requests, no CSP violations.
 3. **Storage reads.** `/__stub/log?contains=used_quota` shows one request each for `leaver`'s and `small`'s ids, with `/users/all/` in
@@ -110,8 +122,15 @@ Start it, sign in, and with the browser's console and network panes open:
 5. **A release and its undo.** Approve one on `/p/{id}`. The log shows the Directory read, the licence read and the `DELETE`; Activity
    shows Google's answer. Undo it: `POST` to `.../user`, and the licence is back in `/__stub/fixture`. Proposals to suspend do not
    appear, and no `PUT` ever reaches the stub.
-6. **The second scan.** `POST /__stub/scenario/next`, force a rescan: `USER_GONE` for `erin@` with its dated sentence.
-   `admin-signed-in` and `second-super-admin`, rescan: the two super admin findings resolve.
+6. **The second scan.** `POST /__stub/scenario/next`, force a rescan: `USER_GONE` for `erin@` with its dated sentence:
+   "This account was deleted on {today} (Google's admin log) …".
+   - The briefing facts on Home say "… since {the previous scan's date}: 1 account deleted."; People lists `erin@` as gone,
+     "Deleted on {today}", "Restore by {today + 19}: 19 days left." Move the clock to that day (`/__e2e/clock?date=…`), reload
+     People: "today is the last whole day"; a day later: "The window may have closed on …". Put the clock back (no date).
+   - `admin-signed-in` and `second-super-admin`, rescan: the two super admin findings resolve; erin's `USER_GONE` resolves too
+     (she is no longer in the Directory, so read her People line before this rescan); carol's admin role review reads
+     "This account was given an admin role on {today} (Google's admin log)."
+   - One more rescan with nothing new: no admin log line on Home.
 7. **The renewal countdown.** Annual plan, renewal date 90 days out, switch it on in Settings, `POST /__e2e/routines/run`, read
    `/__e2e/mail`. Then 30 and 16 days (by the date, or by the clock), a Monday with the weekly briefing on (held to the next day),
    a stale scan (the fixed notice) and a date passed before sending (`lastError` is `RENEWAL_DATE_PASSED` in the outbox).
@@ -139,3 +158,29 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      back in `/__stub/fixture`.
    - `POST /__stub/scenario/addon-refused`, rescan: People says "Could not read on this scan: AppSheet"; the AppSheet finding
      stays open and an open AppSheet release is not withdrawn.
+
+10. **Admin log (spec 2026-11-19 admin log).** Walk it after steps 1 to 9: by now `erin@` is deleted and `carol@` is a super admin, so
+   today's two events (the deletion, the role given to carol) sit above everything below. Do not repeat `scenario/next` or
+   `second-super-admin`; step 6 has used them.
+   - `POST /__stub/log/clear`, force one rescan, then `/__stub/log?contains=applications/admin`: 42 requests, each with `eventName=`
+     and no `endTime`; settings names start 35 days back, the rest 180; `unrecognised` empty.
+   - Security, "Admin changes" (30 days), newest first by day: yesterday's Gmail row reads "admin@e2e.example changed 4 Gmail settings"
+     and opens to "Autoforwarding changed (changed 3 times)" and three more lines, no value anywhere; `CHANGE_APPLICATION_SETTING`
+     in small type and "Google's response" opening JSON with no `NEW_VALUE`. Already in this view: the reseller ("an admin at
+     partner.example", 20 days), `former@` suspended ("an account Radar has no record of", 20), its unsuspension marked "automatic"
+     (19), the Marketplace app (15) and automatic licensing turned off (10). "Show 6 months" adds only what is older than 30 days: the
+     leaver's four steps (suspended 40, transfer and mail routing 39, token revoked 38), small@'s suspension (50) and mailbox export
+     (45), the rename ("changed small@e2e.example's address", 55) and "removed admin privileges from small@e2e.example" (65).
+   - small@'s evidence drawer: the `REQUEST_MAILBOX_DUMP` response names her, and holds no `SEARCH_QUERY_FOR_DUMP`.
+   - People, "Leavers": `leaver@` "4 of 4 steps seen"; `small@` "1 of 4", with "Mailbox export requested on …" and storage
+     "less than 1 GB"; each Not seen line says what the log cannot see.
+   - Archived User: `leaver@`'s and `small@`'s reviews say "Google publishes no Archived User price." and "Your domain already has
+     1 account on Archived User licences". Settings lists `1010340006` with the add-ons (archived@ holds one, so it is not repeated
+     under "Optional: what an Archived User licence costs you"); set a rate below the list price there, e.g. 4.00, force a rescan:
+     both reviews now say "With the price you entered, that is 4.00 EUR a month instead of … EUR (list price)."
+   - `POST /__stub/scenario/admin-log-unknown-event`, rescan: Security says "Part of Google's admin log could not be read on this scan
+     (sign-in protection)". `reset`, then `admin-log-flood`, rescan: the log shows five pages of `CHANGE_APPLICATION_SETTING` and no
+     sixth; Security names "app settings". `reset`, then `admin-log-refused`, rescan: one admin request; Security says "Google's admin
+     log could not be read on this scan, so no admin changes are shown. That does not mean there were none."; the scan is COMPLETE.
+     `reset` after. (`reset` rebuilds the fixture, so `erin@` and the log's anchor day start over.)
+   - `/__e2e/status`: `outboundRefused` empty.

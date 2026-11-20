@@ -8,7 +8,7 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } from "@mui/material";
 import { useEffect, useId, useRef, useState } from "react";
-import { Link as RouterLink, useSearchParams } from "react-router";
+import { Link as RouterLink, useLocation, useSearchParams } from "react-router";
 import { fetchJson } from "../api/client";
 import type { AskAnswerDto, AskQuestionDto, AskQuestionId, AskStepDto, Currency, PlanType } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
@@ -22,6 +22,7 @@ import {
   FEWER_QUESTIONS,
   HOW_COUNTED,
   LOADING_LABEL,
+  LOCKED_SUFFIX,
   MORE_QUESTIONS,
   NEW_TAB,
   RELOAD,
@@ -43,6 +44,20 @@ import { PaidButton } from "./PaidFeature";
 /** Touch targets of at least 44 px (spec §2.5). */
 const TOUCH = { minHeight: 44 } as const;
 const CHIP_SX = { ...TOUCH, height: "auto", py: 0.75, "& .MuiChip-label": { whiteSpace: "normal" } } as const;
+
+/**
+ * The history entries whose `?ask=` has already been brought into view in this page load. A deep link scrolls once: the section
+ * mounting again on the same entry (a rescan finishing swaps Home's panel out and back) or a refreshed answer must not pull the
+ * page. Module-wide on purpose: a remount loses refs, and a reload is a new page load that should scroll again.
+ */
+const scrolledEntries = new Set<string>();
+
+/** A path in this app: `/x`, never `//host` or `/\host`, which a browser reads as another origin. */
+function internal(href: string | null): href is string {
+  return href !== null && href.startsWith("/") && !href.startsWith("//") && !href.startsWith("/\\");
+}
+/** The one place a CONSOLE step may send the admin (defence in depth: the server writes these). */
+const CONSOLE_ORIGIN = "https://admin.google.com/";
 
 type View = { kind: "loading" } | { kind: "ok"; answer: AskAnswerDto } | { kind: "stale" } | { kind: "error" };
 
@@ -66,7 +81,12 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
   // Keyed by what was asked, so a new question or a retry reads as loading during render.
   const key = asked ? `${asked.id}|${jobId}|${attempt}` : null;
   const [result, setResult] = useState<{ key: string; view: View } | null>(null);
+  // What is on screen, for the effect to tell a fresh question (loading) from a quiet refresh of the one shown.
+  const shown = useRef<{ key: string; view: View } | null>(null);
   const view: View | null = key === null ? null : result?.key === key ? result.view : { kind: "loading" };
+  // Bumped after an approval through this section: the open answer is asked again, quietly (no skeleton, focus or scroll).
+  const [quiet, setQuiet] = useState(0);
+  const location = useLocation();
   const [live, setLive] = useState("");
   // Set by a press: the answer that arrives takes focus. A deep link only scrolls (spec §2.5).
   const pressed = useRef(false);
@@ -74,7 +94,18 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
   const reduced = usePrefersReducedMotion();
   const { billing, openPlan } = useBilling();
   const locked = isLocked(billing);
-  const approveAll = useApproveAll({ available: false, currency, planType, locked, pollMs, onFinished: onChanged });
+  const approveAll = useApproveAll({
+    available: false,
+    currency,
+    planType,
+    locked,
+    pollMs,
+    onFinished: () => {
+      onChanged();
+      setQuiet((n) => n + 1);
+    },
+  });
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   const chipsId = useId();
   // The answer's heading and card are found by id: a typed ref on an MUI element rendered as another tag fights its types.
@@ -86,6 +117,8 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
   useEffect(() => {
     if (key === null || askedId === null) return;
     let cancelled = false;
+    // Already showing this question's answer: a refresh after an approval. Only a good answer replaces it, unannounced.
+    const refresh = shown.current?.key === key;
     fetchJson<AskAnswerDto>(askUrl(askedId, jobId)).then((r) => {
       if (cancelled) return;
       const next: View =
@@ -94,24 +127,31 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
           : r.kind === "error" && r.status === 409 && r.reason === "NOT_LATEST_SCAN"
             ? { kind: "stale" }
             : { kind: "error" };
-      setResult({ key, view: next });
-      setLive(next.kind === "ok" ? ANSWER_READY : next.kind === "stale" ? STALE_ANSWER : askFailure(agentName));
+      if (refresh && next.kind !== "ok") return;
+      shown.current = { key, view: next };
+      setResult(shown.current);
+      if (!refresh) setLive(next.kind === "ok" ? ANSWER_READY : next.kind === "stale" ? STALE_ANSWER : askFailure(agentName));
     });
     return () => {
       cancelled = true;
     };
-  }, [key, askedId, jobId, agentName]);
+  }, [key, askedId, jobId, agentName, quiet]);
 
   const arrived = view !== null && view.kind !== "loading" ? key : null;
+  const entry = location.key;
   useEffect(() => {
     if (arrived === null) return;
+    const firstOnEntry = !scrolledEntries.has(entry);
+    scrolledEntries.add(entry);
     if (pressed.current) {
       pressed.current = false;
       document.getElementById(answerId)?.focus();
-    } else {
+    } else if (firstOnEntry) {
       document.getElementById(cardId)?.scrollIntoView?.({ block: "start", behavior: reduced ? "auto" : "smooth" });
     }
-  }, [arrived, reduced, answerId, cardId]);
+    // Only on a new answer: `reduced` or `entry` changing alone must not scroll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived, answerId, cardId]);
 
   function setAsk(id: AskQuestionId | null) {
     setSearchParams(
@@ -136,23 +176,47 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
     const id = asked?.id;
     pressed.current = false;
     setAsk(null);
-    if (id) chips.current.get(id)?.focus();
+    const back = id ? chips.current.get(id) : undefined;
+    (back ?? toggleRef.current)?.focus();
   }
 
   function toggle() {
     const next = !expanded;
+    // Collapsing hides an unstarred question's chip: its answer closes with it, so nothing is open under a chip that is gone.
+    if (!next && asked && !asked.starred) {
+      pressed.current = false;
+      setAsk(null);
+    }
     setExpanded(next);
     writeExpanded(next);
   }
 
+  /**
+   * One of Home's own sections, on this page: brought into view when it is there. When it is not yet (still loading, or not
+   * shown for this domain), the hash is set, so the section's own `useHashScroll` brings it in once it renders, and nothing
+   * more happens if it never does.
+   */
   function scrollTo(id: string) {
-    document.getElementById(id)?.scrollIntoView?.({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView?.({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    else window.location.hash = id;
   }
 
   const chip = (question: AskQuestionDto) => (
     <Chip
       key={question.id}
-      label={question.text}
+      label={
+        question.locked ? (
+          <>
+            {question.text}
+            <Box component="span" sx={visuallyHidden}>
+              {LOCKED_SUFFIX}
+            </Box>
+          </>
+        ) : (
+          question.text
+        )
+      }
       clickable
       component="button"
       color={asked?.id === question.id ? "primary" : "default"}
@@ -175,17 +239,28 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
     else groups.push({ group: question.group, heading: question.groupHeading, questions: [question] });
   }
 
+  // A step with nowhere to go is not drawn: no fallback address, no empty proposal link.
   function step(s: AskStepDto) {
     const k = `${s.kind}-${s.label}`;
     switch (s.kind) {
-      case "APPROVE_ALL":
-        return locked ? (
-          <PaidButton key={k} label={s.label} variant="outlined" size="small" />
-        ) : (
-          <Button key={k} variant="outlined" size="small" sx={TOUCH} onClick={() => void approveAll.openWith(s.proposalIds)}>
+      case "APPROVE_ALL": {
+        if (s.proposalIds.length === 0) return null;
+        if (locked) return <PaidButton key={k} label={s.label} variant="outlined" size="small" />;
+        const reading = approveAll.phase === "loading";
+        return (
+          <Button
+            key={k}
+            variant="outlined"
+            size="small"
+            sx={TOUCH}
+            disabled={approveAll.phase !== "idle"}
+            aria-busy={reading}
+            onClick={(e) => void approveAll.openWith(s.proposalIds, e.currentTarget)}
+          >
             {s.label}
           </Button>
         );
+      }
       case "UPGRADE":
         return (
           <Button key={k} variant="outlined" size="small" sx={TOUCH} onClick={openPlan}>
@@ -193,8 +268,7 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
           </Button>
         );
       case "CONSOLE":
-        // A console step always carries its address; one without it has nowhere to go and is not drawn.
-        if (s.href === null) return null;
+        if (s.href === null || !s.href.startsWith(CONSOLE_ORIGIN)) return null;
         return (
           // Named in full by aria-label: a hidden span's leading space is lost by some name computations ("console(opens…").
           <Button key={k} size="small" sx={TOUCH} href={s.href} target="_blank" rel="noopener noreferrer" aria-label={`${s.label}${NEW_TAB}`}>
@@ -202,13 +276,15 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
           </Button>
         );
       case "PROPOSAL":
+        if (s.proposalIds.length === 0) return null;
         return (
-          <Button key={k} size="small" sx={TOUCH} component={RouterLink} to={`/p/${s.proposalIds[0] ?? ""}`}>
+          <Button key={k} size="small" sx={TOUCH} component={RouterLink} to={`/p/${encodeURIComponent(s.proposalIds[0])}`}>
             {s.label}
           </Button>
         );
       default: {
-        const href = s.href ?? "/home";
+        const href = s.href;
+        if (!internal(href)) return null;
         // Home's own sections are on this page: brought into view, no navigation.
         if (href.startsWith("/home#")) {
           return (
@@ -263,7 +339,7 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
             <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
               {a.items.map((it, i) => (
                 <Typography key={`${it.label}-${i}`} component="li" variant="body2" sx={{ mb: 0.75, overflowWrap: "anywhere" }}>
-                  {it.href ? (
+                  {internal(it.href) ? (
                     <Link component={RouterLink} to={it.href}>
                       {it.label}
                     </Link>
@@ -280,7 +356,7 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
                   {it.proposalId && it.proposalLabel && (
                     <>
                       {" "}
-                      <Link component={RouterLink} to={`/p/${it.proposalId}`}>
+                      <Link component={RouterLink} to={`/p/${encodeURIComponent(it.proposalId)}`}>
                         {it.proposalLabel}
                       </Link>
                     </>
@@ -291,7 +367,7 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
             {a.moreCount > 0 && (
               <Typography component="p" variant="body2">
                 {andMore(a.moreCount)}
-                {a.listHref && a.listLabel && (
+                {internal(a.listHref) && a.listLabel && (
                   <>
                     {" · "}
                     <Link component={RouterLink} to={a.listHref}>
@@ -367,7 +443,7 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
           {questions.filter((x) => x.starred).map(chip)}
         </Stack>
       )}
-      <Button size="small" aria-expanded={expanded} aria-controls={chipsId} onClick={toggle} sx={{ mt: 1, ...TOUCH }}>
+      <Button ref={toggleRef} size="small" aria-expanded={expanded} aria-controls={chipsId} onClick={toggle} sx={{ mt: 1, ...TOUCH }}>
         {expanded ? FEWER_QUESTIONS : MORE_QUESTIONS}
       </Button>
       <Box role="status" aria-live="polite" sx={visuallyHidden}>
@@ -411,8 +487,10 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
               </Button>
             </Stack>
           )}
+          {/* role none: the live region above already says it once. */}
           {view.kind === "error" && (
             <Alert
+              role="none"
               severity="warning"
               variant="outlined"
               sx={{ mt: 1 }}

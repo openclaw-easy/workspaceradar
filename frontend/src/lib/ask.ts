@@ -16,8 +16,10 @@ export const ANSWER_READY = "Answer ready.";
 export const STALE_ANSWER = "A newer scan has finished. Reload to ask about it.";
 export const RELOAD = "Reload";
 export const TRY_AGAIN = "Try again";
-/** Visually hidden after a link that leaves the app, as the timeline says it. */
+/** Appended to the accessible name (`aria-label`) of a link that leaves the app. */
 export const NEW_TAB = " (opens in a new tab)";
+/** Visually hidden after a locked question's text, so its name says what the lock icon shows. */
+export const LOCKED_SUFFIX = ", paid plan";
 
 export const STATE_LABEL: Record<Exclude<AskState, "ANSWERED">, string> = {
   UNKNOWN: "Could not check",

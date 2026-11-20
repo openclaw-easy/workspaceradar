@@ -9,7 +9,7 @@
  */
 import { Alert, Button, LinearProgress } from "@mui/material";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { fetchJson } from "../api/client";
+import { type FetchResult, fetchJson } from "../api/client";
 import type { ActionDto, ApproveAllResponseDto, Currency, PlanType, ProposalDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import { approveAllSummary, CHECKING_APPROVAL, NOT_APPROVED_AFTER_CHECK, outcomeUnknown, SIGNED_OUT_NOT_APPROVED } from "../lib/actions";
@@ -21,6 +21,8 @@ import { SignInAgainLink } from "./SignInAgain";
 const API = "/api/v1/agent";
 /** As many rows as the endpoints serve in one page. */
 const PAGE = 200;
+/** Ask Radar's ids are read one proposal each, at most this many at once. */
+const READ_CONCURRENCY = 8;
 /** How long to wait for the runner before saying how many are still running. */
 const WAIT_MS = 180_000;
 
@@ -70,8 +72,13 @@ function refusedText(refused: ApproveAllResponseDto["refused"]): string {
 export function useApproveAll({ available, currency, planType, locked, pollMs, onFinished }: ApproveAllOptions): {
   button: ReactNode;
   notices: ReactNode;
-  /** Spec 2026-11-20 §2.3 (ruling 301): the dialog over exactly these ids, read one by one; nothing is approved here. */
-  openWith: (ids: string[]) => Promise<void>;
+  /**
+   * Spec 2026-11-20 §2.3 (ruling 301): the dialog over exactly these ids, read one by one; nothing is approved here.
+   * [opener] gets focus back when the dialog is cancelled (it was disabled while the list loaded).
+   */
+  openWith: (ids: string[], opener?: HTMLElement | null) => Promise<void>;
+  /** Where the flow is: anything but "idle" means a press of an opener starts nothing, so openers show it. */
+  phase: Phase["kind"];
 } {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -84,11 +91,13 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
   }, [showing, notice]);
   // The button went disabled while the list loaded, so the dialog found focus on <body> and would give it back there.
   const opener = useRef<HTMLButtonElement>(null);
+  // Ask Radar's button, when openWith was pressed from there instead of Home's own.
+  const otherOpener = useRef<HTMLElement | null>(null);
   const backToOpener = useRef(false);
   useEffect(() => {
     if (phase.kind === "idle" && backToOpener.current) {
       backToOpener.current = false;
-      opener.current?.focus();
+      (otherOpener.current ?? opener.current)?.focus();
     }
   }, [phase.kind]);
   const mounted = useRef(true);
@@ -100,6 +109,7 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
   }, []);
 
   async function open() {
+    otherOpener.current = null;
     setNotice(null);
     setPhase({ kind: "loading" });
     const result = await fetchJson<ProposalDto[]>(`${API}/proposals?state=PROPOSED&size=${PAGE}`);
@@ -125,14 +135,15 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
    * open are offered. The server sends one id past [PAGE] when there are more (ruling 305): the first [PAGE] are read, and the
    * dialog says "these", not "all".
    */
-  async function openWith(ids: string[]) {
-    // One read at a time: a second press while the list loads, or with the dialog up, starts nothing.
+  async function openWith(ids: string[], from: HTMLElement | null = null) {
+    // The opener is disabled until the flow is idle again (`phase`); this guards a press that lands in between.
     if (phase.kind !== "idle") return;
+    otherOpener.current = from;
     setNotice(null);
     setPhase({ kind: "loading" });
     const unique = [...new Set(ids)];
     const wanted = unique.slice(0, PAGE);
-    const results = await Promise.all(wanted.map((id) => fetchJson<ProposalDto>(`${API}/proposals/${encodeURIComponent(id)}`)));
+    const results = await readEach(wanted);
     if (!mounted.current) return;
     if (results.some((r) => r.kind === "unauthenticated")) {
       setPhase({ kind: "idle" });
@@ -152,6 +163,20 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
       return;
     }
     setPhase({ kind: "confirm", releases, more: unique.length > PAGE });
+  }
+
+  /** Each proposal read on its own, at most [READ_CONCURRENCY] at once, the results in the ids' order. */
+  async function readEach(ids: string[]): Promise<Array<FetchResult<ProposalDto>>> {
+    const out = new Array<FetchResult<ProposalDto>>(ids.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < ids.length) {
+        const i = next++;
+        out[i] = await fetchJson<ProposalDto>(`${API}/proposals/${encodeURIComponent(ids[i])}`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, ids.length) }, worker));
+    return out;
   }
 
   /** Waits until none of `ids` is still running (held ones count as stopped), or time is up. */
@@ -336,5 +361,5 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
     </>
   );
 
-  return { button, notices, openWith };
+  return { button, notices, openWith, phase: phase.kind };
 }

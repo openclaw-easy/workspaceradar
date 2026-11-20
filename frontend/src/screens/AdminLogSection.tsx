@@ -67,7 +67,8 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
     };
   }, [jobId, full, key]);
   // Spec 2026-11-20 §2.4: `/security#admin-changes` scrolls once this card is rendered, which waits on its own fetch.
-  useHashScroll(["admin-changes"], data !== null || failed);
+  // Not on PENDING or NOT_RECORDED: no card is drawn then, and a later READY must still scroll.
+  useHashScroll(["admin-changes"], failed || (data !== null && data.state !== "PENDING" && data.state !== "NOT_RECORDED"));
 
   if (data === null && failed) {
     return (

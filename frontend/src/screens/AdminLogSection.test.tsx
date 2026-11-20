@@ -80,6 +80,33 @@ describe("AdminLogSection", () => {
     }
   });
 
+  it("scrolls for /security#admin-changes when a pending log turns READY on a later read", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.history.replaceState(null, "", "/security#admin-changes");
+    try {
+      let reads = 0;
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input) === "/api/v1/scans/job-1/admin-log"
+          ? jsonResponse(200, ++reads === 1 ? view({ state: "PENDING", days: [] }) : view())
+          : new Response(null, { status: 404 }),
+      );
+      let rerender: (ui: React.ReactElement) => void = () => {};
+      await act(async () => {
+        rerender = render(<AdminLogSection jobId="job-1" scanStatus="RUNNING" />).rerender;
+      });
+      expect(document.getElementById("admin-changes")).toBeNull();
+      expect(scroll).not.toHaveBeenCalled();
+      await act(async () => rerender(<AdminLogSection jobId="job-1" scanStatus="COMPLETE" />));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(document.getElementById("admin-changes"));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("lists the scan's admin changes by day, newest first, with Google's event names and the evidence link", async () => {
     await show(jsonResponse(200, view()));
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/admin-log");

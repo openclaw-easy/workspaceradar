@@ -195,15 +195,24 @@ describe("AskRadar", () => {
     expect(calls("/api/v1/agent/proposals/approve-all")).toHaveLength(0);
   });
 
-  it("reads only the first 200 of 201 ids and says the dialog holds these, not all (ruling 305)", async () => {
+  it("reads only the first 200 of 201 ids, 8 at a time, and says the dialog holds these, not all (ruling 305)", async () => {
     const ids = Array.from({ length: 201 }, (_, i) => `p-${i + 1}`);
+    let inFlight = 0;
+    let most = 0;
     serve([
       ["/api/v1/agent/ask/SAVINGS_WHEN", () => jsonResponse(200, answer({ next: [{ kind: "APPROVE_ALL", label: "Review the first 200 releases", href: null, proposalIds: ids }] }))],
-      // Two still open; the rest decided since the answer, so the dialog stays small.
-      ["/api/v1/agent/proposals/", (url) =>
-        url === "/api/v1/agent/proposals/p-1" || url === "/api/v1/agent/proposals/p-2"
-          ? jsonResponse(200, proposalDto({ id: url.slice(url.lastIndexOf("/") + 1), primaryEmail: `${url.slice(url.lastIndexOf("/") + 1)}@e2e.example` }))
-          : jsonResponse(200, proposalDto({ id: url.slice(url.lastIndexOf("/") + 1), state: "APPROVED" }))],
+      // Two still open; the rest decided since the answer, so the dialog stays small. Each answers a tick later, so the
+      // number in flight at once can be counted.
+      ["/api/v1/agent/proposals/", async (url) => {
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        inFlight--;
+        const id = url.slice(url.lastIndexOf("/") + 1);
+        return id === "p-1" || id === "p-2"
+          ? jsonResponse(200, proposalDto({ id, primaryEmail: `${id}@e2e.example` }))
+          : jsonResponse(200, proposalDto({ id, state: "APPROVED" }));
+      }],
     ]);
     const user = userEvent.setup();
     renderAsk();
@@ -214,6 +223,8 @@ describe("AskRadar", () => {
     const read = calls("/api/v1/agent/proposals/").map(([u]) => String(u));
     expect(read).toHaveLength(200);
     expect(read).not.toContain("/api/v1/agent/proposals/p-201");
+    // At most 8 at once (fix round 1, item 11), but more than one: the cap, not a queue of one.
+    expect(most).toBe(8);
   });
 
   it("with actions off, See the releases brings Home's proposals into view and asks for nothing", async () => {
@@ -257,6 +268,156 @@ describe("AskRadar", () => {
     expect(calls("/api/v1/agent/proposals/")).toHaveLength(0);
   });
 
+  it("asks the open answer again quietly once an approval through it has run, keeping the card meanwhile", async () => {
+    let asks = 0;
+    serve([
+      ["/api/v1/agent/ask/SAVINGS_WHEN", () => jsonResponse(200, ++asks === 1 ? answer() : answer({ next: [] }))],
+      ["/api/v1/agent/proposals/approve-all", () => jsonResponse(200, { approved: ["p-1"], refused: [], grantUrl: null })],
+      ["/api/v1/agent/proposals?state=APPROVED", () => jsonResponse(200, [])],
+      ["/api/v1/agent/proposals/p-1", () => jsonResponse(200, proposalDto({ id: "p-1", primaryEmail: "dormant1@e2e.example" }))],
+      ["/api/v1/agent/actions", () => jsonResponse(200, [])],
+    ]);
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const user = userEvent.setup();
+      renderAsk();
+      await user.click(screen.getByRole("button", { name: "What can I save, and when?" }));
+      const region = await screen.findByRole("region", { name: "What can I save, and when?" });
+      await user.click(within(region).getByRole("button", { name: "Review the 3 releases" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Approve 1 release?" }));
+      await user.click(dialog.getByRole("button", { name: "Release 1 licence" }));
+      await waitFor(() => expect(within(region).queryByRole("button", { name: "Review the 3 releases" })).toBeNull());
+      // The same card, refreshed in place: never the skeleton, never a scroll, focus not pulled to its heading.
+      expect(screen.getByRole("region", { name: "What can I save, and when?" })).toBe(region);
+      expect(screen.queryByLabelText("Loading the answer")).toBeNull();
+      expect(scroll).not.toHaveBeenCalled();
+      expect(screen.getByRole("heading", { level: 3, name: "What can I save, and when?" })).not.toHaveFocus();
+      expect(calls("/api/v1/agent/ask/SAVINGS_WHEN").length).toBeGreaterThanOrEqual(2);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("disables Review the releases while it reads them, and gives it focus back when the dialog is cancelled", async () => {
+    let land: () => void = () => {};
+    const held = new Promise<void>((resolve) => (land = resolve));
+    serve([
+      ["/api/v1/agent/ask/SAVINGS_WHEN", () => jsonResponse(200, answer({ next: [{ kind: "APPROVE_ALL", label: "Review the 1 release", href: null, proposalIds: ["p-1"] }] }))],
+      ["/api/v1/agent/proposals/p-1", async () => {
+        await held;
+        return jsonResponse(200, proposalDto({ id: "p-1", primaryEmail: "dormant1@e2e.example" }));
+      }],
+    ]);
+    const user = userEvent.setup();
+    renderAsk();
+    await user.click(screen.getByRole("button", { name: "What can I save, and when?" }));
+    const review = await screen.findByRole("button", { name: "Review the 1 release" });
+    await user.click(review);
+    expect(review).toBeDisabled();
+    expect(review).toHaveAttribute("aria-busy", "true");
+    land();
+    const dialog = within(await screen.findByRole("dialog", { name: "Approve 1 release?" }));
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(review).toHaveFocus());
+    expect(review).toBeEnabled();
+    expect(review).toHaveAttribute("aria-busy", "false");
+    expect(calls("/api/v1/agent/proposals/p-1")).toHaveLength(1);
+  });
+
+  it("draws no step and no link for an address outside the app or the Admin console, and none for a step with nowhere to go", async () => {
+    serve([["/api/v1/agent/ask/SAVINGS_WHEN", () => jsonResponse(200, answer({
+      items: [{ label: "dormant1@e2e.example", detail: "", seatId: null, href: "https://evil.example/x", proposalId: null, proposalLabel: null }],
+      listHref: "//evil.example/list",
+      next: [
+        { kind: "CONSOLE", label: "Hostile console", href: "javascript:alert(1)", proposalIds: [] },
+        { kind: "CONSOLE", label: "Lookalike console", href: "https://admin.google.com.evil.example/", proposalIds: [] },
+        { kind: "PEOPLE", label: "Protocol-relative", href: "//evil.example/people", proposalIds: [] },
+        { kind: "SECURITY", label: "Backslash", href: "/\\evil.example", proposalIds: [] },
+        { kind: "SETTINGS", label: "No address", href: null, proposalIds: [] },
+        { kind: "PROPOSAL", label: "No proposal", href: null, proposalIds: [] },
+        { kind: "APPROVE_ALL", label: "Nothing to review", href: null, proposalIds: [] },
+        { kind: "PEOPLE", label: "See People", href: "/people", proposalIds: [] },
+      ],
+    }))]]);
+    const user = userEvent.setup();
+    renderAsk();
+    await user.click(screen.getByRole("button", { name: "What can I save, and when?" }));
+    const card = within(await screen.findByRole("region", { name: "What can I save, and when?" }));
+    for (const name of ["Hostile console", "Lookalike console", "Protocol-relative", "Backslash", "No address", "No proposal", "Nothing to review"]) {
+      expect(card.queryByText(name)).toBeNull();
+    }
+    expect(card.getByRole("link", { name: "See People" })).toHaveAttribute("href", "/people");
+    expect(card.queryByRole("link", { name: "dormant1@e2e.example" })).toBeNull();
+    expect(card.getByText("dormant1@e2e.example")).toBeVisible();
+    expect(card.queryByRole("link", { name: "See the idle seats" })).toBeNull();
+  });
+
+  it("a section of Home not drawn yet sets the address's hash for it, rather than doing nothing or failing", async () => {
+    serve([["/api/v1/agent/ask/SAVINGS_WHEN", () => jsonResponse(200, answer({
+      next: [{ kind: "HOME", label: "See the renewal plan", href: "/home#renewal-plan", proposalIds: [] }],
+    }))]]);
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const user = userEvent.setup();
+      renderAsk();
+      await user.click(screen.getByRole("button", { name: "What can I save, and when?" }));
+      await user.click(await screen.findByRole("button", { name: "See the renewal plan" }));
+      expect(window.location.hash).toBe("#renewal-plan");
+      expect(scroll).not.toHaveBeenCalled();
+      expect(screen.getByRole("region", { name: "What can I save, and when?" })).toBeVisible();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("names a locked question's chip as a paid one", async () => {
+    const user = userEvent.setup();
+    renderAsk();
+    await user.click(screen.getByRole("button", { name: "More questions" }));
+    expect(screen.getByRole("button", { name: "Who has Gemini but no Gemini activity?, paid plan" })).toBeVisible();
+  });
+
+  it("collapsing closes an open answer whose chip it hides, and keeps focus on the toggle", async () => {
+    serve([["/api/v1/agent/ask/SUSPENDED_LICENSED", () => jsonResponse(200, answer({ question: "SUSPENDED_LICENSED", questionText: "Which suspended accounts still hold a licence?" }))]]);
+    const user = userEvent.setup();
+    renderAsk("/home?ask=SUSPENDED_LICENSED");
+    await screen.findByRole("region", { name: "Which suspended accounts still hold a licence?" });
+    await user.click(screen.getByRole("button", { name: "Fewer questions" }));
+    expect(screen.queryByRole("region", { name: "Which suspended accounts still hold a licence?" })).toBeNull();
+    expect(screen.getByRole("button", { name: "More questions" })).toHaveFocus();
+  });
+
+  it("brings a deep-linked answer into view once per history entry: mounting again on it does not pull the page", async () => {
+    serve([["/api/v1/agent/ask/SUSPENDED_LICENSED", () => jsonResponse(200, answer({ question: "SUSPENDED_LICENSED", questionText: "Which suspended accounts still hold a licence?" }))]]);
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    const tree = (shown: boolean) => (
+      <MemoryRouter initialEntries={[{ pathname: "/home", search: "?ask=SUSPENDED_LICENSED", key: "deep-link-once" }]}>
+        <WithBilling billing={null}>
+          {shown && <AskRadar questions={QUESTIONS} jobId="job-1" agentName="Radar" currency="EUR" planType="UNKNOWN" pollMs={1} onChanged={() => {}} />}
+        </WithBilling>
+      </MemoryRouter>
+    );
+    try {
+      const { rerender } = render(tree(true));
+      await screen.findByRole("region", { name: "Which suspended accounts still hold a licence?" });
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      rerender(tree(false));
+      rerender(tree(true));
+      await screen.findByRole("region", { name: "Which suspended accounts still hold a licence?" });
+      expect(calls("/api/v1/agent/ask/SUSPENDED_LICENSED")).toHaveLength(2);
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("shows a locked answer with Upgrade and no figures", async () => {
     serve([["/api/v1/agent/ask/GEMINI_NO_ACTIVITY", () => jsonResponse(200, answer({
       question: "GEMINI_NO_ACTIVITY", questionText: "Who has Gemini but no Gemini activity?", state: "LOCKED",
@@ -293,6 +454,9 @@ describe("AskRadar", () => {
     await user.click(screen.getByRole("button", { name: "Who has left, and what is still to do?" }));
     const card = within(await screen.findByRole("region", { name: "Who has left, and what is still to do?" }));
     expect(card.getByText("Radar couldn't answer right now.")).toBeVisible();
+    // Said once: by the live region, not again by an alert.
+    expect(card.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Radar couldn't answer right now.");
     await user.click(card.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("5 idle seats cost 72.00 EUR a month at Google's list prices.")).toBeVisible();
     expect(calls("/api/v1/agent/ask/LEAVERS")).toHaveLength(2);

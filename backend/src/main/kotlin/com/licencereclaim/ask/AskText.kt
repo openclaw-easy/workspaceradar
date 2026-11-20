@@ -211,8 +211,9 @@ object AskText {
         EditionCaveat.NO_NOISE_CANCELLATION -> "You can do without Meet's noise cancellation."
     }
 
+    /** Ruling 321: neutral, since the engine also gives no saving for a mixed declared/list pair it cannot bound, not only for a missing price. */
     fun editionNoPrice(target: String, agent: String) =
-        "The whole domain would fit $target's storage, but no price is known for one of the two editions, so $agent shows no saving. Enter your rates in Settings to see one."
+        "The whole domain would fit $target's storage, but $agent cannot work out a saving from the prices it has for the two editions. Enter your rates for both in Settings to see one."
     fun editionStorage(used: String, kept: Int, current: String) =
         "Your domain uses $used of storage, more than a cheaper Business edition holds for $kept ${pl(kept, "user", "users")} with 20% to spare, so $current stays."
     const val VAULT_IN_USE = "Someone used Vault in the last six months, and Vault needs Business Plus, so Plus stays."
@@ -243,11 +244,16 @@ object AskText {
         "$agent could not judge any of the $holders ${pl(holders, "person", "people")} with a Gemini licence yet."
     fun theirLicencesCost(count: Int, money: String, prov: String) =
         "${pl(count, "Their licence costs", "Their licences cost")} $money a month $prov."
+    /** Ruling 320: the screen's own sum, of the priced idle licences only, and named as such. */
+    fun pricedPartCost(priced: Int, money: String, prov: String) =
+        "The $priced with a price ${pl(priced, "costs", "cost")} $money a month $prov."
+    fun geminiUnpricedPart(count: Int, skuNames: List<String>) =
+        "$count ${pl(count, "has", "have")} no price set; enter what you pay for ${skuNames.joinToString(", ")} in Settings to see what ${pl(count, "it costs", "they cost")}."
     fun geminiUnpriced(skuNames: List<String>) =
         "No price is set for ${skuNames.joinToString(", ")}; enter what you pay in Settings to see what they cost."
-    /** Ruling 317: a licence priced in another currency is never summed with the tenant's, and the answer says why there is no figure. */
+    /** Ruling 317: a licence priced in another currency is never summed with the tenant's, and the answer says it is left out. */
     fun geminiOtherCurrency(count: Int, currencies: List<Currency>, tenant: Currency, agent: String) =
-        "$count of them ${pl(count, "is", "are")} priced in ${currencies.joinToString(", ")}, not in $tenant, so $agent shows no figure."
+        "$count of them ${pl(count, "is", "are")} priced in ${currencies.joinToString(", ")}, not in $tenant, so $agent leaves ${pl(count, "it", "them")} out of any sum."
     const val NOTEBOOKLM = "NotebookLM and the Gemini app are not in this log."
     fun notJudgedReason(r: NotJudgedReason, agent: String): String = when (r) {
         NotJudgedReason.FIRST_OBSERVATION -> "$agent saw the licence for the first time on this scan"
@@ -255,7 +261,9 @@ object AskText {
         NotJudgedReason.ACCOUNT_TOO_NEW -> "the account is new"
         NotJudgedReason.ACTIVITY_UNAVAILABLE -> "the activity could not be read"
     }
-    fun geminiNotJudged(count: Int, reasons: List<String>) = "$count ${pl(count, "is", "are")} not judged yet: ${reasons.joinToString("; ")}."
+    /** Ruling 319: with no reason recorded, the sentence ends at "yet". */
+    fun geminiNotJudged(count: Int, reasons: List<String>) =
+        "$count ${pl(count, "is", "are")} not judged yet" + (if (reasons.isEmpty()) "." else ": ${reasons.joinToString("; ")}.")
 
     // ---- ADDONS_ON_IDLE ----
 

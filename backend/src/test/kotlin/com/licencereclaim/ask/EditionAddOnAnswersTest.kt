@@ -74,7 +74,7 @@ class EditionAddOnAnswersTest {
 
         val unpriced = EditionAddOnAnswers.cheaperEdition(scan(), fit(EditionFitState.RECOMMENDED, target = BusinessEdition.STARTER))
         assertThat(unpriced.sentence).isEqualTo(
-            "The whole domain would fit Business Starter's storage, but no price is known for one of the two editions, so Radar shows no saving. Enter your rates in Settings to see one.",
+            "The whole domain would fit Business Starter's storage, but Radar cannot work out a saving from the prices it has for the two editions. Enter your rates for both in Settings to see one.",
         )
         assertThat(unpriced.figures).isEmpty()
     }
@@ -279,12 +279,11 @@ class EditionAddOnAnswersTest {
         val usd = EditionAddOnAnswers.gemini(scan(), GeminiInputs(aiScan(), listOf(ai(1, "bob@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS, minor = 2400, currency = Currency.USD))))
         assertThat(usd.items.single().detail).isEqualTo("Gemini Business · 24.00 USD a month")
         assertThat(usd.figures.map { it.unit }).containsExactly(AskUnit.COUNT)
-        assertThat(usd.notes).containsExactly("1 of them is priced in USD, not in EUR, so Radar shows no figure.", "NotebookLM and the Gemini app are not in this log.")
+        assertThat(usd.notes).containsExactly("1 of them is priced in USD, not in EUR, so Radar leaves it out of any sum.", "NotebookLM and the Gemini app are not in this log.")
 
         val mixed = EditionAddOnAnswers.gemini(scan(), GeminiInputs(aiScan(), listOf(
             ai(1, "a@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS), ai(2, "b@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS, minor = null),
         )))
-        assertThat(mixed.figures.map { it.unit }).describedAs("a partial sum would understate").containsExactly(AskUnit.COUNT)
         assertThat(mixed.sentence).isEqualTo("2 of 2 people with a Gemini licence show no Gemini activity in Workspace apps since 20 October 2026.")
     }
 
@@ -318,5 +317,49 @@ class EditionAddOnAnswersTest {
         assertThat(a.figures.last().provenance).isEqualTo(AskProvenance.LIST_PRICE_ESTIMATE)
         assertThat(a.items.map { it.label }).describedAs("highest figure first").containsExactly("leaver@example.test", "dormant1@example.test")
         assertThat(AddOnWatchFacts(emptyList()).monthlyMinor).describedAs("never a zero").isNull()
+    }
+
+    // ---- review fixes (rulings 318 to 321) ----
+
+    @Test
+    fun `the Gemini window is named in UTC days, as the AI seats screen shows it (ruling 318)`() {
+        val ny = scan().copy(zone = java.time.ZoneId.of("America/New_York"))
+        val a = EditionAddOnAnswers.gemini(ny, GeminiInputs(aiScan(), listOf(ai(1, "bob@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS))))
+        assertThat(a.sentence).isEqualTo("1 of 1 person with a Gemini licence shows no Gemini activity in Workspace apps since 20 October 2026.")
+    }
+
+    @Test
+    fun `a not-judged licence with no recorded reason ends the sentence at yet (ruling 319)`() {
+        val a = honest(EditionAddOnAnswers.gemini(scan(), GeminiInputs(aiScan(), listOf(
+            ai(1, "a@example.test", AiSeatVerdict.IN_USE), ai(2, "b@example.test", AiSeatVerdict.NOT_JUDGED, reason = null),
+        ))))
+        assertThat(a.notes).contains("1 is not judged yet.")
+        assertThat(a.notes.joinToString(" ")).doesNotContain("yet: .")
+    }
+
+    @Test
+    fun `priced and unpriced idle Gemini licences give the priced sum, named as such, as the screen does (ruling 320)`() {
+        val a = EditionAddOnAnswers.gemini(scan(), GeminiInputs(aiScan(), listOf(
+            ai(1, "a@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS),
+            ai(2, "b@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS),
+            ai(3, "c@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS, minor = null),
+        )))
+        assertThat(a.notes).containsExactly(
+            "The 2 with a price cost 44.00 EUR a month at your rates.",
+            "1 has no price set; enter what you pay for Gemini Business in Settings to see what it costs.",
+            "NotebookLM and the Gemini app are not in this log.",
+        )
+        assertThat(a.figures.map { it.value }).containsExactly(3L, 4400L)
+
+        val foreign = EditionAddOnAnswers.gemini(scan(), GeminiInputs(aiScan(), listOf(
+            ai(1, "a@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS),
+            ai(2, "b@example.test", AiSeatVerdict.NO_ACTIVITY_IN_APPS, minor = 2400, currency = Currency.USD),
+        )))
+        assertThat(foreign.notes).describedAs("never summed across currencies (ruling 317)").containsExactly(
+            "The 1 with a price costs 22.00 EUR a month at your rates.",
+            "1 of them is priced in USD, not in EUR, so Radar leaves it out of any sum.",
+            "NotebookLM and the Gemini app are not in this log.",
+        )
+        assertThat(foreign.figures.last().value).isEqualTo(2200L)
     }
 }

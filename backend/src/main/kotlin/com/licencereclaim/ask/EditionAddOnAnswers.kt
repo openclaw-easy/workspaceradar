@@ -11,6 +11,7 @@ import com.licencereclaim.persistence.AiSeatRecord
 import com.licencereclaim.savings.BusinessEdition
 import com.licencereclaim.savings.EditionFit
 import com.licencereclaim.savings.EditionFitState
+import java.time.ZoneOffset
 import java.util.UUID
 
 /** [scan]: the scan's `ai_scan` row; [seats]: its `ai_seat` rows, read only when the assignments were fetched. */
@@ -118,7 +119,9 @@ object EditionAddOnAnswers {
         if (scan.activityFetched == false || windowStart == null) {
             return AskAnswers.answer(q, AskState.UNKNOWN, AskText.geminiActivityUnread(s.agent), next = listOf(seeAi))
         }
-        val since = AskText.date(windowStart.atZone(s.zone).toLocalDate())
+        // Ruling 318: the window is in UTC days (AiSeatEngine.window) and the AI seats screen shows its start so; the answer names
+        // the same day, an exception to "dates in the tenant's zone", or a tenant west of UTC reads a day that was never read.
+        val since = AskText.date(windowStart.atZone(ZoneOffset.UTC).toLocalDate())
         val idle = i.seats.filter { it.verdict == AiSeatVerdict.NO_ACTIVITY_IN_APPS }
         val notJudged = i.seats.filter { it.verdict == AiSeatVerdict.NOT_JUDGED }
         val sentence = when {
@@ -129,20 +132,24 @@ object EditionAddOnAnswers {
         }
         fun priced(r: AiSeatRecord) = r.monthlyAmountMinor != null && r.currency == s.currency
         val notes = mutableListOf<String>()
-        // A figure only when every idle licence is priced in the tenant's currency: a partial sum would understate.
-        val parts = if (idle.isNotEmpty() && idle.all(::priced)) {
-            AskAnswers.parts(idle.map { AskAnswers.Priced(it.monthlyAmountMinor, it.currency, it.provenance) }, s.currency)
-        } else emptyMap()
+        // Ruling 320: as the AI seats screen sums them, the priced idle licences only (in the tenant's currency, ruling 317), and the
+        // sentence names which licences the sum covers; the unpriced are counted, never summed as zero.
+        val pricedIdle = idle.filter(::priced)
+        val parts = AskAnswers.parts(pricedIdle.map { AskAnswers.Priced(it.monthlyAmountMinor, it.currency, it.provenance) }, s.currency)
+        val unpriced = idle.filter { it.monthlyAmountMinor == null }
+        val unpricedNames = unpriced.map { it.skuName }.distinct().sorted()
         if (parts.isNotEmpty()) {
-            notes += AskText.theirLicencesCost(idle.size, AskText.money(parts.values.sum(), s.currency), AskText.prov(parts.keys))
-        } else if (idle.isNotEmpty()) {
-            val unpriced = idle.filter { it.monthlyAmountMinor == null }
-            if (unpriced.isNotEmpty()) notes += AskText.geminiUnpriced(unpriced.map { it.skuName }.distinct().sorted())
-            // Ruling 317: priced, but in another currency than the tenant's: never converted, and said.
-            val foreign = idle.filter { it.monthlyAmountMinor != null && it.currency != s.currency }
-            if (foreign.isNotEmpty()) {
-                notes += AskText.geminiOtherCurrency(foreign.size, foreign.map { it.currency }.distinct().sortedBy { it.name }, s.currency, s.agent)
-            }
+            val money = AskText.money(parts.values.sum(), s.currency)
+            notes += if (pricedIdle.size == idle.size) AskText.theirLicencesCost(idle.size, money, AskText.prov(parts.keys))
+            else AskText.pricedPartCost(pricedIdle.size, money, AskText.prov(parts.keys))
+            if (unpriced.isNotEmpty()) notes += AskText.geminiUnpricedPart(unpriced.size, unpricedNames)
+        } else if (unpriced.isNotEmpty()) {
+            notes += AskText.geminiUnpriced(unpricedNames)
+        }
+        // Ruling 317: priced, but in another currency than the tenant's: never converted, and said.
+        val foreign = idle.filter { it.monthlyAmountMinor != null && it.currency != s.currency }
+        if (foreign.isNotEmpty()) {
+            notes += AskText.geminiOtherCurrency(foreign.size, foreign.map { it.currency }.distinct().sortedBy { it.name }, s.currency, s.agent)
         }
         notes += AskText.NOTEBOOKLM
         if (notJudged.isNotEmpty()) {

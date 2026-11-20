@@ -129,3 +129,9 @@ format follows it.
 367. **A not-seen Archived User rate says so in its own table.** Ruling 359 moved a kept Archived User rate whose edition is no
      longer held into the Archived User table, which had no not-seen line; it now renders `notSeenText` under the name, as the
      main list does. That table has no seats column, so there is no dash to add. Costs if wrong: none.
+368. **Ruling 350's reason is corrected; its answer stands** (amends 350). A suspended licensed account is never "used lately"
+     for Radar: `DormancyEngine` judges every suspended seat DORMANT, and every DORMANT licensed seat gets a savings line and so a
+     `SUSPENDED_STILL_LICENSED` finding. A suspended licensed seat with no open leaver finding therefore comes from a snoozed or
+     ignored finding, a licence People counts without a seat-licence row, or a hook failure inside ruling 360's grace. Radar
+     cannot tell those apart from the answer's inputs, so `LEAVERS` keeps its UNKNOWN sentence rather than naming a cause. Costs
+     if wrong: an admin who snoozed a leaver sees "cannot say yet" instead of a reason.

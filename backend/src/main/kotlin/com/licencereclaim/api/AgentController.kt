@@ -42,6 +42,7 @@ import com.licencereclaim.api.dto.AgentSettingsUpdateDto
 import com.licencereclaim.api.dto.ApprovalDto
 import com.licencereclaim.api.dto.ApproveAllRequestDto
 import com.licencereclaim.api.dto.ApproveAllResponseDto
+import com.licencereclaim.api.dto.AskQuestionDto
 import com.licencereclaim.api.dto.ChangeLineDto
 import com.licencereclaim.api.dto.CreateProposalRequestDto
 import com.licencereclaim.api.dto.DecisionRequestDto
@@ -217,6 +218,7 @@ class AgentController(
                 addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
+                ask = if (job != null) AskQuestionDto.all(entitlement.isPaid(tenant)) else emptyList(),
             ),
         )
     }

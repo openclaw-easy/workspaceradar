@@ -34,6 +34,7 @@ class AgentApiOffTest : ApiTestBase() {
             HttpMethod.PUT to "/api/v1/agent/settings",
             HttpMethod.GET to "/api/v1/agent/profile",
             HttpMethod.PUT to "/api/v1/agent/profile/answered",
+            HttpMethod.GET to "/api/v1/agent/ask/SAVINGS_WHEN?jobId=$id",
         )
         val bodies = mapOf(
             "/api/v1/agent/proposals" to """{"seatId":"$id","kind":"SUSPEND_USER"}""",

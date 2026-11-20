@@ -54,6 +54,7 @@ import {
 } from "../lib/actions";
 import { ACTIONS_OFF, decisionErrorText, figureParts, leadSentence, leaverSummaryText, planRealisable, proposalTitle, realisableOn } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
+import { PASSKEY_REVIEW_NOTE, reviewLinkLabel } from "../lib/hygieneCopy";
 import ApproveDialog from "./ApproveDialog";
 import EvidenceDrawer from "./EvidenceDrawer";
 import { PaidButton } from "./PaidFeature";
@@ -393,6 +394,12 @@ export default function ProposalCard({
         </Typography>
       )}
 
+      {isReview && p.reviewOf === "ADMIN_NO_PASSKEY" && (
+        <Typography component="p" variant="body2" sx={{ mt: 0.75, color: "text.secondary" }}>
+          {PASSKEY_REVIEW_NOTE}
+        </Typography>
+      )}
+
       {p.leaver && (
         <Typography component="p" variant="body2" sx={{ mt: 0.75 }}>
           <span>{leaverSummaryText(p.leaver)}</span>
@@ -426,7 +433,7 @@ export default function ProposalCard({
                   rel="noopener noreferrer"
                   endIcon={<OpenInNewRoundedIcon fontSize="small" aria-hidden />}
                 >
-                  Open Admin console
+                  {reviewLinkLabel(p.reviewUrl)}
                 </Button>
               )}
               <Button variant="outlined" size="small" disabled={disabled} onClick={() => void decide({ decision: "DONE" })}>

@@ -67,10 +67,22 @@ describe("ActionsTab", () => {
     expect(getComputedStyle(row.closest(".MuiTableContainer-root") as HTMLElement).position).toBe("relative");
   });
 
-  it("says what shows up here when nothing has been done", async () => {
+  it("says what shows up here when nothing has been done, with no CSV to download", async () => {
     serve({ [LIST]: () => jsonResponse(200, []) });
     renderTab();
     expect(await screen.findByText("Nothing done yet. When you approve a proposal, what I did and what Google answered show up here.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: /CSV/ })).toBeNull();
+  });
+
+  it("offers the whole log as a CSV file: a plain download link, shown with the rows (spec 2026-11-20 §5)", async () => {
+    serve({ [LIST]: () => jsonResponse(200, [actionDto()]) });
+    renderTab();
+    const link = await screen.findByRole("link", { name: "Download CSV of the whole action log" });
+    expect(link).toHaveTextContent("Download CSV");
+    expect(link).toHaveAttribute("href", "/api/v1/agent/actions.csv");
+    expect(link).toHaveAttribute("download");
+    // A link, not a fetch: nothing was asked of the CSV endpoint by drawing the tab.
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).not.toContain("/api/v1/agent/actions.csv");
   });
 
   it("offers a retry when the actions did not load", async () => {

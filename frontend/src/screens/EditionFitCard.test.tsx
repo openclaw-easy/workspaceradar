@@ -4,7 +4,7 @@
  * change anything (Rule 8).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EditionFitDto } from "../api/types";
+import type { EditionFitDto, StoragePressureDto } from "../api/types";
 import { editionCopy, formatStorage } from "../lib/edition";
 import { render, screen, within } from "../test/render";
 import EditionFitCard from "./EditionFitCard";
@@ -86,5 +86,68 @@ describe("EditionFitCard", () => {
     const { container } = render(<EditionFitCard jobId="job-1" />);
     await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe("the storage line (spec 2026-11-20 §6)", () => {
+    const bands = (over: Partial<StoragePressureDto> = {}): StoragePressureDto => ({
+      bandsState: "READ", bandsReportDate: "2026-11-18", usersQuotaLt50: 30, usersQuota50To80: 7, usersQuotaGe80: 3, usedMb: null, poolMb: null, ...over,
+    });
+    const unread = { bandsState: "UNREAD" as const, bandsReportDate: null, usersQuotaLt50: null, usersQuota50To80: null, usersQuotaGe80: null };
+
+    async function renderFit(fit: EditionFitDto) {
+      mock(fit);
+      const view = render(<EditionFitCard jobId="job-1" />);
+      await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 0));
+      return view;
+    }
+
+    it("stands alone when the card does not show, in each of its three forms", async () => {
+      const off = { state: "FITS_CURRENT" as const, target: null, monthlySaving: null };
+      const { unmount } = await renderFit(dto({ ...off, storagePressure: bands({ usedMb: 1_700 * 1024, poolMb: 2_000 * 1024 }) }));
+      expect(screen.getByTestId("storage-pressure")).toHaveTextContent(
+        "Storage: the domain uses about 1.7 TB of its 2 TB pool (85 %). 3 of 40 users have used 80 % or more of their storage quota (Google's count of 18 November 2026).",
+      );
+      expect(screen.queryByRole("heading")).toBeNull();
+      unmount();
+
+      const second = await renderFit(dto({ ...off, storagePressure: bands() }));
+      expect(screen.getByTestId("storage-pressure")).toHaveTextContent(/^Storage: 3 of 40 users have used 80 % or more/);
+      second.unmount();
+
+      await renderFit(dto({ ...off, storagePressure: { ...bands(), ...unread, usedMb: 900 * 1024, poolMb: 1_000 * 1024 } }));
+      expect(screen.getByTestId("storage-pressure")).toHaveTextContent("Storage: the domain uses about 900 GB of its 1,000 GB pool (90 %).");
+    });
+
+    it("is absent when nothing is near full, and when Google's counts were not read", async () => {
+      const off = { state: "NOT_JUDGED" as const, target: null, monthlySaving: null };
+      const { container, unmount } = await renderFit(dto({ ...off, storagePressure: bands({ usersQuotaGe80: 0 }) }));
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+      const second = await renderFit(dto({ ...off, storagePressure: { ...bands(), ...unread } }));
+      expect(second.container).toBeEmptyDOMElement();
+      expect(screen.queryByText(/no one/i)).toBeNull();
+    });
+
+    it("sits above the card when the card shows, and the card warns before a smaller pool only when someone is near full", async () => {
+      const { container, unmount } = await renderFit(dto({ storagePressure: bands() }));
+      const line = screen.getByTestId("storage-pressure");
+      const card = screen.getByRole("region", { name: "Your plan may be bigger than you need" });
+      expect(line.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(card).getByText("3 users are already near their storage quota: check them before moving to a smaller pool.")).toBeVisible();
+      expect(container.firstChild).toBe(line);
+      unmount();
+
+      await renderFit(dto({ storagePressure: bands({ usersQuotaGe80: 0 }) }));
+      expect(screen.getByRole("region", { name: "Your plan may be bigger than you need" })).toBeVisible();
+      expect(screen.queryByText(/already near their storage quota/)).toBeNull();
+      expect(screen.queryByTestId("storage-pressure")).toBeNull();
+    });
+
+    it("never warns from counts it could not read", async () => {
+      await renderFit(dto({ storagePressure: { ...bands(), ...unread } }));
+      expect(screen.getByRole("region", { name: "Your plan may be bigger than you need" })).toBeVisible();
+      expect(screen.queryByText(/near their storage quota/)).toBeNull();
+    });
   });
 });

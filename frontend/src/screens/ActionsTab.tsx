@@ -3,6 +3,9 @@
  * first, with what it did, to whom, who approved it, how Google answered, and, behind "Details",
  * the two Google calls exactly as they were sent and answered (Rule 9). "Undo" appears only where
  * the server says the action is `undoable`.
+ *
+ * Spec 2026-11-20 §5: "Download CSV" is a plain link to the whole log (the domain's own record, not paid), shown once the
+ * list has rows. This tab is shown only while actions are on, which is also when the server answers the file.
  */
 import {
   Alert,
@@ -32,6 +35,7 @@ import { fetchJson } from "../api/client";
 import type { ActionCallDto, ActionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { actionOutcomeText, actionTitle } from "../lib/actions";
+import { ACTIONS_CSV_URL, DOWNLOAD_CSV, DOWNLOAD_CSV_LABEL } from "../lib/hygieneCopy";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import { useUndoing } from "../hooks/useUndoing";
 import SaidList from "./SaidList";
@@ -127,6 +131,11 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
   return (
     <>
       <SaidList said={undo.said} sx={{ mb: 1.5 }} />
+      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 1 }}>
+        <Link href={ACTIONS_CSV_URL} download aria-label={DOWNLOAD_CSV_LABEL} variant="body2">
+          {DOWNLOAD_CSV}
+        </Link>
+      </Box>
       <TableContainer component={Paper} variant="outlined">
         <Table size="small" aria-label="Changes your agent made">
           <TableHead>

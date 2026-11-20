@@ -62,7 +62,8 @@ object MoneyAnswers {
             .mapNotNull { (p, m) -> AskAnswers.provenanceOf(p)?.let { it to m.minorUnits } }.filter { it.second > 0 }.toMap()
         val figures = listOfNotNull(
             AskAnswers.count(count, "seat", "seats", AskText.source("People, Idle", s.scanOn)),
-            AskAnswers.money(parts, s.currency, AskText.source("the idle figure", s.scanOn)),
+            // The summary's own currency: its amounts are in it (ruling 309).
+            AskAnswers.money(parts, summary.currency, AskText.source("the idle figure", s.scanOn)),
         )
         val notes = mutableListOf<String>()
         val sentence = when {
@@ -72,7 +73,7 @@ object MoneyAnswers {
             else -> {
                 notes += AskText.savingsWhen(s.planType, renewal, s.agent)
                 if (idle.unpricedCount > 0) notes += AskText.idleUnpricedPart(idle.unpricedCount)
-                AskText.idleCost(count, AskText.money(minor, s.currency), AskText.prov(parts.keys))
+                AskText.idleCost(count, AskText.money(minor, summary.currency), AskText.prov(parts.keys))
             }
         }
         if (count > 0 && i.ignored > 0) notes += AskText.idleIgnored(i.ignored, s.agent)
@@ -82,7 +83,8 @@ object MoneyAnswers {
             val why = if (r.suspended) AskText.SUSPENDED else r.daysInactive?.let(AskText::noActivityFor)
             AskItem(
                 label = r.primaryEmail,
-                detail = listOfNotNull(r.monthlyAmountMinor?.let { AskText.perMonth(it, s.currency) } ?: AskText.NO_PRICE_KNOWN, why).joinToString(" · "),
+                detail = listOfNotNull(r.monthlyAmountMinor?.let { AskText.seatPerMonth(it, s.currency, r.unpricedSkuCount) } ?: AskText.NO_PRICE_KNOWN, why)
+                    .joinToString(" · "),
                 seatId = r.seatId, proposalId = p?.id, proposalLabel = p?.let { AskText.REVIEW_RELEASE },
             )
         }
@@ -110,9 +112,13 @@ object MoneyAnswers {
             s.currency,
         )
         val notes = mutableListOf<String>()
-        if (parts.isNotEmpty()) notes += AskText.together(count, AskText.money(parts.values.sum(), s.currency), AskText.prov(parts.keys))
+        // Ruling 309: an account used lately has no savings line, so the figure covers only the others, and says so.
         val used = i.rows.count { it.state == DormancyState.ACTIVE }
-        if (used > 0) notes += AskText.suspendedUsed(used, s.thresholdDays, s.agent)
+        if (parts.isNotEmpty()) {
+            val money = AskText.money(parts.values.sum(), s.currency)
+            notes += if (used > 0) AskText.notUsedLatelyCost(count - used, money, AskText.prov(parts.keys)) else AskText.together(count, money, AskText.prov(parts.keys))
+        }
+        if (used > 0) notes += AskText.suspendedUsed(used, s.thresholdDays, s.agent, outOfFigure = parts.isNotEmpty())
         val unpriced = i.rows.count { it.unpricedSkuCount > 0 }
         if (unpriced > 0) notes += AskText.holdUnpriced(unpriced)
         val items = i.rows.sortedWith(byFigureThenAddress).map { r ->
@@ -123,7 +129,7 @@ object MoneyAnswers {
                 label = r.primaryEmail,
                 detail = listOfNotNull(
                     r.skuIds.joinToString(", ") { i.skuNames[it] ?: it }.ifEmpty { null },
-                    r.monthlyAmountMinor?.let { AskText.perMonth(it, s.currency) },
+                    r.monthlyAmountMinor?.let { AskText.seatPerMonth(it, s.currency, r.unpricedSkuCount) },
                     if (r.state == DormancyState.ACTIVE) AskText.usedInLast(s.thresholdDays) else null,
                 ).joinToString(" · "),
                 seatId = r.seatId,
@@ -135,10 +141,11 @@ object MoneyAnswers {
                 },
             )
         }
-        val releases = inCurrency(i.rows.mapNotNull { i.proposals.idleRelease(it.seatId) }, s)
+        // Every Workspace release on these seats (a seat may hold two), as SAVINGS_WHEN's button counts them.
+        val releases = inCurrency(i.proposals.idleReleases().filter { it.subjectId in seats }, s)
         return AskAnswers.answer(
             q, AskState.ANSWERED, AskText.suspendedHold(count), notes,
-            listOfNotNull(countFigure, AskAnswers.money(parts, s.currency, AskText.source("the idle figure of suspended accounts", s.scanOn))),
+            listOfNotNull(countFigure, AskAnswers.money(parts, s.currency, AskText.source("People, Suspended, still licensed", s.scanOn))),
             items, SUSPENDED_LIST, AskText.SEE_IN_PEOPLE,
             listOf(AskAnswers.approveStep(releases, s), AskStep(AskStepKind.PEOPLE, AskText.OPEN_LEAVERS, "/people#leavers"), people),
         )

@@ -125,6 +125,15 @@ class MoneyAnswersTest {
     }
 
     @Test
+    fun `the idle figure is worded in the summary's own currency`() {
+        val usd = summary().copy(currency = Currency.USD, realisableAtRenewal = Money(7200, Currency.USD),
+            byProvenance = mapOf(PriceProvenance.LIST_PRICE_ESTIMATE to Money(7200, Currency.USD)))
+        val a = MoneyAnswers.savingsWhen(scan(), SavingsInputs(usd, 0, emptyList(), noProposals))
+        assertThat(a.sentence).isEqualTo("5 idle seats cost 72.00 USD a month at Google's list prices.")
+        assertThat(a.figures.last().currency).isEqualTo(Currency.USD)
+    }
+
+    @Test
     fun `declared rates read as yours, and an ignored seat is still in the figure`() {
         val a = MoneyAnswers.savingsWhen(
             scan(), SavingsInputs(summary(count = 1, byProvenance = mapOf(PriceProvenance.ADMIN_DECLARED to eur(7200))), 1, emptyList(), noProposals),
@@ -205,9 +214,9 @@ class MoneyAnswersTest {
             scan(), SuspendedInputs(rows, lines, mapOf("1010020028" to "Business Standard"), OpenProposals(listOf(archive), listOf(idle))),
         )
         assertThat(a.sentence).isEqualTo("3 suspended accounts still hold licences.")
-        assertThat(a.notes).containsExactly(
-            "Together they cost 28.80 EUR a month at your rates and Google's list prices.",
-            "1 of them was used in the last 90 days, so Radar proposes no release for it yet.",
+        assertThat(a.notes).describedAs("ruling 309: the figure names the accounts it covers").containsExactly(
+            "The 2 not used lately cost 28.80 EUR a month at your rates and Google's list prices.",
+            "1 of them was used in the last 90 days, so Radar proposes no release for it yet, and its licences are not in the figure.",
         )
         assertThat(a.items.map { it.label }).containsExactly("leaver@example.test", "small@example.test", "recent@example.test")
         assertThat(a.items[0].detail).isEqualTo("Business Standard · 14.40 EUR a month")
@@ -215,6 +224,50 @@ class MoneyAnswersTest {
         assertThat(a.items[1].proposalLabel).describedAs("no release open: the Archived User review").isEqualTo("Archived User instead")
         assertThat(a.listHref).isEqualTo("/people?filter=SUSPENDED_LICENSED")
         assertThat(a.next.map { it.href }).contains("/people#leavers", "/people?filter=SUSPENDED_LICENSED")
+        assertThat(a.figures.last().source).describedAs("a screen that exists").isEqualTo("People, Suspended, still licensed, scan of 19 November 2026")
+    }
+
+    @Test
+    fun `with no account used lately the figure is all of them, together`() {
+        val rows = listOf(row(1, "a@example.test", suspended = true, minor = 1440), row(2, "b@example.test", suspended = true, minor = 1440))
+        val lines = listOf(
+            PricedLicence(seat(1), "1010020028", eur(1440), PriceProvenance.LIST_PRICE_ESTIMATE),
+            PricedLicence(seat(2), "1010020028", eur(1440), PriceProvenance.LIST_PRICE_ESTIMATE),
+        )
+        val a = MoneyAnswers.suspendedLicensed(scan(), SuspendedInputs(rows, lines, emptyMap(), noProposals))
+        assertThat(a.notes).containsExactly("Together they cost 28.80 EUR a month at Google's list prices.")
+        val all = MoneyAnswers.suspendedLicensed(
+            scan(), SuspendedInputs(listOf(row(3, state = DormancyState.ACTIVE, suspended = true, minor = null, provenance = null)), emptyList(), emptyMap(), noProposals),
+        )
+        assertThat(all.notes).describedAs("no figure, nothing left out of one")
+            .containsExactly("1 of them was used in the last 90 days, so Radar proposes no release for it yet.")
+    }
+
+    @Test
+    fun `a suspended seat with two Workspace releases counts both behind the button`() {
+        val idle = finding(FindingKind.SUSPENDED_STILL_LICENSED, seat(1))
+        val first = proposal(ProposalKind.RELEASE_LICENCE, seat(1), listOf(idle), sku = "1010020028")
+        val second = proposal(ProposalKind.RELEASE_LICENCE, seat(1), listOf(idle), sku = "1010020025")
+        val elsewhere = proposal(ProposalKind.RELEASE_LICENCE, seat(7), listOf(idle), sku = "1010020028")
+        val a = MoneyAnswers.suspendedLicensed(
+            scan(), SuspendedInputs(listOf(row(1, suspended = true)), emptyList(), emptyMap(), OpenProposals(listOf(first, second, elsewhere), listOf(idle))),
+        )
+        val step = a.next.first()
+        assertThat(step.label).isEqualTo("Review the 2 releases")
+        assertThat(step.proposalIds).describedAs("only this answer's seats").containsExactlyInAnyOrder(first.id, second.id)
+    }
+
+    @Test
+    fun `a seat priced only in part says so in its item`() {
+        val part = row(1, "part@example.test", minor = 1440, unpriced = 1)
+        val idle = MoneyAnswers.savingsWhen(scan(), SavingsInputs(summary(count = 1), 0, listOf(part), noProposals))
+        assertThat(idle.items.single().detail).isEqualTo("14.40 EUR a month (part priced) · no activity for 120 days")
+        val suspended = MoneyAnswers.suspendedLicensed(
+            scan(), SuspendedInputs(listOf(row(1, "part@example.test", suspended = true, minor = 1440, unpriced = 1)), emptyList(), mapOf("1010020028" to "Business Standard"), noProposals),
+        )
+        assertThat(suspended.items.single().detail).isEqualTo("Business Standard · 14.40 EUR a month (part priced)")
+        val whole = MoneyAnswers.savingsWhen(scan(), SavingsInputs(summary(count = 1), 0, listOf(row(2)), noProposals))
+        assertThat(whole.items.single().detail).doesNotContain("part priced")
     }
 
     @Test

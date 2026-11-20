@@ -43,6 +43,10 @@ object AskText {
 
     fun money(minor: Long, currency: Currency): String = "${MoneyText.grouped(minor)} $currency"
     fun perMonth(minor: Long, currency: Currency): String = "${money(minor, currency)} a month"
+    /** A seat's figure that leaves out a licence with no known price ([com.licencereclaim.persistence.SeatRow.unpricedSkuCount], ruling 309). */
+    const val PART_PRICED = "(part priced)"
+    fun seatPerMonth(minor: Long, currency: Currency, unpricedSkus: Int): String =
+        perMonth(minor, currency) + if (unpricedSkus > 0) " $PART_PRICED" else ""
     fun date(d: LocalDate): String = d.format(SavingsLabels.longDate)
     fun source(where: String, scanOn: LocalDate): String = "$where, scan of ${date(scanOn)}"
 
@@ -120,8 +124,12 @@ object AskText {
     fun suspendedHold(count: Int) =
         if (count == 1) "1 suspended account still holds a licence." else "$count suspended accounts still hold licences."
     fun together(count: Int, money: String, prov: String) = "${if (count == 1) "It costs" else "Together they cost"} $money a month $prov."
-    fun suspendedUsed(count: Int, threshold: Int, agent: String) =
-        "$count of them ${pl(count, "was", "were")} used in the last $threshold days, so $agent proposes no release for ${pl(count, "it", "them")} yet."
+    /** Ruling 309: when some were used lately, the figure names the accounts it covers (theirs have no savings line). */
+    fun notUsedLatelyCost(count: Int, money: String, prov: String) = "The $count not used lately ${pl(count, "costs", "cost")} $money a month $prov."
+    /** [outOfFigure]: a figure is shown, and these accounts' licences are not in it (ruling 309). */
+    fun suspendedUsed(count: Int, threshold: Int, agent: String, outOfFigure: Boolean = false) =
+        "$count of them ${pl(count, "was", "were")} used in the last $threshold days, so $agent proposes no release for ${pl(count, "it", "them")} yet" +
+            (if (outOfFigure) ", and ${pl(count, "its", "their")} licences are not in the figure." else ".")
     fun holdUnpriced(count: Int) = "$count ${pl(count, "holds", "hold")} a licence with no known price."
     const val NO_SUSPENDED_LICENSED = "No suspended account holds a licence."
     fun usedInLast(threshold: Int) = "used in the last $threshold days"

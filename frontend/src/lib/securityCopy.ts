@@ -72,16 +72,17 @@ export const VERDICT_LABEL: Record<SettingVerdict, string> = { RISKY: "Risky", O
 
 /**
  * Spec §4.1's sources in small type. Evidence is the sign-in log for forwarding, and Google's usage report for mail apps,
- * which is where IMAP and POP use is read (ruling 551). An unknown has no source: its reason says why.
+ * which is where IMAP and POP use is read (ruling 551). An unknown has no source: its reason says why. Each label starts the
+ * row's detail line (`SettingsAuditSection`'s `Row`, its only use), so each is capitalised.
  */
 export function sourceLabel(check: SettingCheckId, source: SettingVerdictSource): string | null {
   switch (source) {
     case "DEFAULT":
       return "Google's default";
     case "POLICY":
-      return "set in the Admin console";
+      return "Set in the Admin console";
     case "EVIDENCE":
-      return check === "MAIL_APPS" ? "seen in Google's usage report" : "seen in Google's sign-in log";
+      return check === "MAIL_APPS" ? "Seen in Google's usage report" : "Seen in Google's sign-in log";
     case "NONE":
       return null;
   }

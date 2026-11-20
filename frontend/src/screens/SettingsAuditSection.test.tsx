@@ -178,11 +178,11 @@ describe("SettingsAuditSection", () => {
       expect(items[0]).toHaveTextContent("Risky/ (the top-level organisational unit)1 active user");
       expect(items[0]).toHaveTextContent("Google's default · Forwarding allowed to any address");
       expect(items[1]).toHaveTextContent("/Leavers");
-      expect(items[1]).toHaveTextContent("seen in Google's sign-in log · 1 person forwards mail outside your domain (Google's sign-in log)");
+      expect(items[1]).toHaveTextContent("Seen in Google's sign-in log · 1 person forwards mail outside your domain (Google's sign-in log)");
       expect(items[2]).toHaveTextContent("/Sales (for some people there, through a group or licence rule)4 active users");
       expect(items[2]).not.toHaveTextContent("group or licence rule also");
       expect(items[3]).toHaveTextContent("Fine/Sales/EU2 active users");
-      expect(items[3]).toHaveTextContent("set in the Admin console · Forwarding allowed to your own domain only · 2 group or licence rules also apply to some people here.");
+      expect(items[3]).toHaveTextContent("Set in the Admin console · Forwarding allowed to your own domain only · 2 group or licence rules also apply to some people here.");
       expect(forwarding.getByText("and 2 empty units")).toBeVisible();
     });
 
@@ -214,7 +214,7 @@ describe("SettingsAuditSection", () => {
       expect(unknown).toHaveTextContent("Nothing is set in the Admin console that Radar can see, and Google documents no default for this setting.");
       expect(unknown).not.toHaveTextContent("Google's default");
       // Mail-app use is read from the usage report, not the sign-in log (ruling 551).
-      expect(fine).toHaveTextContent("seen in Google's usage report · IMAP on · POP off");
+      expect(fine).toHaveTextContent("Seen in Google's usage report · IMAP on · POP off");
       const third = checkRegion("Third-party app access").getByRole("listitem");
       expect(third).toHaveTextContent("Could not tell");
       expect(third).toHaveTextContent("Google says: sign-in only · Radar shows this setting but does not judge it yet.");
@@ -233,7 +233,7 @@ describe("SettingsAuditSection", () => {
       expect(first).toHaveAttribute("data-verdict", "UNKNOWN");
       expect(within(first).getByText("Could not tell")).toBeVisible();
       expect(first.querySelector(".MuiChip-colorSuccess")).toBeNull();
-      expect(first).not.toHaveTextContent("set in the Admin console");
+      expect(first).not.toHaveTextContent("Set in the Admin console");
       expect(second).toHaveAttribute("data-verdict", "OK");
       expect(drive.getByRole("link", { name: /Open in Admin console/ })).toHaveAttribute("href", "https://admin.google.com/");
     });

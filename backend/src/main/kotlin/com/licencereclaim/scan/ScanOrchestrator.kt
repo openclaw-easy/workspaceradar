@@ -96,6 +96,8 @@ class ScanOrchestrator(
     private val addOns: AddOnStage,
     private val adminLog: AdminLogStage,
     private val recompute: SavingsRecomputeService,
+    /** Settings audit spec §1-§2: after the admin log, isolated like it; off for a tenant, it asks and stores nothing. */
+    private val securityReads: SecurityReadStage,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
      *  on ECS. */
@@ -476,6 +478,18 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("admin log for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                 runCatching { adminLog.recordUnavailable(tenant, job, "ADMIN_LOG_STAGE_ERROR") }
+            }
+
+            // The settings, org units and admin roles (settings audit spec §1.2, ruling 512): the same isolation; a failure is
+            // the whole read unknown, never "fine", and nothing here touches a verdict, a price or a total.
+            if (!stillInFlight("security reads")) return
+            try {
+                securityReads.run(tenant, job, recording, rosterResult.roster)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("security reads for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { securityReads.recordUnavailable(tenant, job) }
             }
 
             // COMPLETE requires every sampled date to have been fetched with every application

@@ -32,7 +32,27 @@ class FakeGoogleWorkspaceClient(
     private val addOns: AddOnListing = AddOnListing(emptyList(), AddOnProducts.IDS.associateWith { AddOnRead.READ }),
     /** Spec 2026-11-19 (admin log): the admin log. Defaults to every name read and empty: a domain whose admins changed nothing. */
     private val adminLog: AdminLogListing = AdminLogListing.allRead(emptyList()),
+    /** Settings audit spec §1.2: the org units. Defaults to unknown: a scan with the reads on and no fixture of them. */
+    private val orgUnits: OrgUnitListing = OrgUnitListing.unavailable("NOT_SUPPORTED"),
+    /** The policies, every asked type read; null: the Policy API's default answer, every type unread. */
+    private val policies: List<SettingPolicy>? = null,
+    private val roles: RoleListing = RoleListing.unavailable("NOT_SUPPORTED"),
 ) : GoogleWorkspaceClient {
+
+    /** How many times each security read was asked: a gate that is off must leave these at zero. */
+    var orgUnitReads = 0
+    var policyReads = 0
+    var roleReads = 0
+
+    override fun getOrgUnits(): OrgUnitListing = orgUnits.also { orgUnitReads++ }
+
+    override fun getPolicies(types: List<String>, budget: java.time.Duration): PolicyListing {
+        policyReads++
+        val read = policies ?: return PolicyListing.unavailable(types, "NOT_SUPPORTED")
+        return PolicyListing(read.filter { it.settingType in types }, types.associateWith { PolicyTypeRead.READ })
+    }
+
+    override fun getRoles(): RoleListing = roles.also { roleReads++ }
 
     override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
         forwardingEvents?.let { es -> ForwardingActivity(es.filter { it.at >= start && it.at < end }, fetched = true, windowStart = start, windowEnd = end) }

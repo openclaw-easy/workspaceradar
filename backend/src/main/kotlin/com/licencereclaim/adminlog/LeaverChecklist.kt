@@ -68,9 +68,13 @@ object LeaverChecklist {
         fun since(names: Set<String>): String = scan?.let { s ->
             names.mapNotNull(AdminLogEvents::group).maxOfOrNull(s::windowStart)?.let(::day)
         }.orEmpty()
-        fun latest(names: Set<String>): AdminLogEventRow? = events.filter { it.name in names }.maxByOrNull { it.occurredAt }
-        fun logStep(step: LeaverStep, title: String, names: Set<String>, seen: (AdminLogEventRow) -> String, notSeen: (String) -> String): ChecklistStep {
-            latest(names)?.let { return ChecklistStep(step, title, StepStatus.SEEN, listOf(seen(it))) }
+        fun latest(names: Set<String>, keep: (AdminLogEventRow) -> Boolean = { true }): AdminLogEventRow? =
+            events.filter { it.name in names && keep(it) }.maxByOrNull { it.occurredAt }
+        fun logStep(
+            step: LeaverStep, title: String, names: Set<String>, seen: (AdminLogEventRow) -> String, notSeen: (String) -> String,
+            keep: (AdminLogEventRow) -> Boolean = { true },
+        ): ChecklistStep {
+            latest(names, keep)?.let { return ChecklistStep(step, title, StepStatus.SEEN, listOf(seen(it))) }
             return if (unknown(names)) ChecklistStep(step, title, StepStatus.UNKNOWN, listOf(UNKNOWN_LINE))
             else ChecklistStep(step, title, StepStatus.NOT_SEEN, listOf(notSeen(since(names))))
         }
@@ -80,12 +84,17 @@ object LeaverChecklist {
             steps += logStep(LeaverStep.SUSPENDED, "Suspended", setOf("SUSPEND_USER"), { "Suspended on ${day(it.occurredAt)} by ${labels.actor(it)}." },
                 { w -> "Suspended. The admin log since $w does not say when: it may be older, or Google may have suspended it." })
         }
-        val deletion = if (input.kind == LeaverKind.GONE) latest(setOf("DELETE_USER")) else null
+        // Ruling 268: a deletion before the day the seat was last seen (deleted and restored then) is not this departure's.
+        fun thisDeparture(e: AdminLogEventRow) = input.goneAfter?.let { !e.occurredAt.atZone(zone).toLocalDate().isBefore(it) } ?: true
+        val earlierDeletion = input.kind == LeaverKind.GONE && events.any { it.name == "DELETE_USER" && !thisDeparture(it) }
+        val deletion = if (input.kind == LeaverKind.GONE) latest(setOf("DELETE_USER"), ::thisDeparture) else null
         if (input.kind == LeaverKind.GONE) {
             steps += logStep(LeaverStep.DELETED, "Deleted", setOf("DELETE_USER"), { "Deleted on ${day(it.occurredAt)} by ${labels.actor(it)}." }, { w ->
-                input.goneAfter?.let { "Gone after ${it.format(SavingsLabels.longDate)}. The admin log since $w shows no deletion." }
-                    ?: "Gone from the directory. The admin log since $w shows no deletion."
-            })
+                // With an earlier deletion in the view, "since W shows no deletion" would be false: it is said from goneAfter.
+                val from = input.goneAfter?.takeIf { earlierDeletion }?.format(SavingsLabels.longDate) ?: w
+                input.goneAfter?.let { "Gone after ${it.format(SavingsLabels.longDate)}. The admin log since $from shows no deletion." }
+                    ?: "Gone from the directory. The admin log since $from shows no deletion."
+            }, keep = ::thisDeparture)
         }
         steps += logStep(LeaverStep.DATA_TRANSFER, "Data transfer", setOf("CREATE_DATA_TRANSFER_REQUEST"), { e ->
             // Ruling 224. Requested only: the log never shows that a transfer finished.

@@ -116,6 +116,19 @@ class LeaverChecklistTest {
     }
 
     @Test
+    fun `a deletion and restore from before the seat was last seen is not this departure, and gives no restore window`() {
+        // Deleted on 1 September and restored, seen on the scan of 12 November, gone again: the newest deletion is not in the log.
+        val entry = build(input(LeaverKind.GONE, e("DELETE_USER", "2026-09-01T09:30:00Z"), goneAfter = LocalDate.of(2026, 11, 12)))
+        assertThat(entry.step(LeaverStep.DELETED).status).isEqualTo(StepStatus.NOT_SEEN)
+        assertThat(entry.step(LeaverStep.DELETED).lines).containsExactly("Gone after 12 November 2026. The admin log since 12 November 2026 shows no deletion.")
+        assertThat(entry.steps.map { it.step }).describedAs("never \"the window may have closed\" from the old deletion").doesNotContain(LeaverStep.RESTORE_WINDOW)
+        // Its newest deletion in the log as well: that one is the departure, the older one changes nothing.
+        val both = build(input(LeaverKind.GONE, e("DELETE_USER", "2026-09-01T09:30:00Z"), e("DELETE_USER", "2026-11-14T09:30:00Z"), goneAfter = LocalDate.of(2026, 11, 12)))
+        assertThat(both.step(LeaverStep.DELETED).lines).containsExactly("Deleted on 14 November 2026 by admin@x.test.")
+        assertThat(both.step(LeaverStep.RESTORE_WINDOW).lines).contains("Restore by 3 December 2026: 14 days left.")
+    }
+
+    @Test
     fun `mail - a route removed is not in place, forwarding by the account itself is seen, and an email monitor shows with its end`() {
         val removed = build(input(LeaverKind.SUSPENDED,
             e("MAIL_ROUTING_DESTINATION_ADDED", "2026-10-01T09:30:00Z", mapOf("destinationDomain" to "x.test")),

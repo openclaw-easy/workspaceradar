@@ -184,7 +184,9 @@ object FindingProducers {
                 val cost = i.releasedLicenceValueBySeat[seat]
                 add(FindingCandidate(FindingKind.USER_GONE, SubjectType.SEAT, seat, null, cost?.monthlyMinor, cost?.monthlyMinor?.let { i.currency }, cost?.provenance, Confidence.HIGH,
                     i.previousScanStartedOn?.let { mapOf("goneAfter" to it.toString()) }.orEmpty() +
-                        i.deletedOn[seat]?.let { mapOf("deletedOn" to it.toString()) }.orEmpty()))
+                        // Ruling 268: only a deletion on or after the day the seat was last seen is this departure's.
+                        i.deletedOn[seat]?.takeIf { d -> i.previousScanStartedOn?.let { !d.isBefore(it) } ?: true }
+                            ?.let { mapOf("deletedOn" to it.toString()) }.orEmpty()))
             }
         }
     }

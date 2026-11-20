@@ -479,4 +479,14 @@ class FindingProducersTest {
         val found = FindingProducers.produce(inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c)).copy(deletedOn = mapOf(c to on)))
         assertThat(found.single { it.kind == FindingKind.USER_GONE }.details["deletedOn"]).isEqualTo("2026-11-18")
     }
+
+    @Test
+    fun `a deletion from before the seat was last seen is an earlier departure, never this one's date`() {
+        // Deleted and restored in September, seen on the scan of 12 November, gone again with its newest deletion not in the log.
+        val gone = inputs(listOf(verdict(a, DormancyState.ACTIVE, days = 1)), previousSeatIds = setOf(a, c)).copy(previousScanStartedOn = java.time.LocalDate.of(2026, 11, 12))
+        val older = FindingProducers.produce(gone.copy(deletedOn = mapOf(c to java.time.LocalDate.of(2026, 9, 1)))).single { it.kind == FindingKind.USER_GONE }
+        assertThat(older.details).containsEntry("goneAfter", "2026-11-12").doesNotContainKey("deletedOn")
+        val sameDay = FindingProducers.produce(gone.copy(deletedOn = mapOf(c to java.time.LocalDate.of(2026, 11, 12)))).single { it.kind == FindingKind.USER_GONE }
+        assertThat(sameDay.details["deletedOn"]).describedAs("on the day the seat was last seen counts").isEqualTo("2026-11-12")
+    }
 }

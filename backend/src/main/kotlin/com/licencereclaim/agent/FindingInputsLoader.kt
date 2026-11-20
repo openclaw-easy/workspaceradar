@@ -111,7 +111,13 @@ class FindingInputsLoader(
         }
         val addOnScan = addOns.scan(tenant.id, job.id)
         val addOnLicences = if (addOnScan?.fetched == true) addOns.licences(tenant.id, job.id) else emptyList()
-        val logDates = adminLogs.findingDates(tenant.id, job.id, tenant.timeZone)
+        // Ruling 271: the admin log is optional to the agent hook; a failure reading it gives no dates, never a failed hook.
+        val logDates = try {
+            adminLogs.findingDates(tenant.id, job.id, tenant.timeZone)
+        } catch (e: Exception) {
+            log.warn("Admin log dates could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+            com.licencereclaim.adminlog.AdminLogFindingDates(emptyMap(), emptyMap())
+        }
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,

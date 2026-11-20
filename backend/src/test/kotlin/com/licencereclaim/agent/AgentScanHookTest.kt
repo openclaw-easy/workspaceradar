@@ -433,6 +433,37 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(third).allSatisfy { assertThat(it.explanation).contains(buy).doesNotContain("already has") }
     }
 
+    @Autowired lateinit var loader: FindingInputsLoader
+
+    @Test
+    fun `an admin log the reader cannot map leaves the briefing without its part and the agent hook running`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-log-broken", "hook-log-broken.test").id
+        val client = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getAdminLogEvents(since: Map<com.licencereclaim.google.AdminLogGroup, java.time.Instant>) =
+                com.licencereclaim.google.AdminLogListing.allRead(emptyList())
+        }
+        val job = scan(tenantId, client)
+        val raised = findings.open(tenantId).count { it.lastScanJobId == job.id }
+        // Forced failure: a stored row the reader cannot map (details must be an object), inside every later view.
+        val at = java.time.Instant.now().minus(java.time.Duration.ofDays(3))
+        jdbc.sql(
+            """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, target_kind, details, first_scan_job_id, first_seen_at)
+               values (?, 'broken', 'DELETE_USER', 'ACCOUNTS', ?, 'SYSTEM', 'UNMATCHED', '[1]'::jsonb, ?, ?)""",
+        ).params(tenantId, java.sql.Timestamp.from(at), job.id, java.sql.Timestamp.from(at)).update()
+
+        val tenant = tenants.find(tenantId)!!
+        assertThat(facts(tenantId, job).adminLog).describedAs("the briefing goes out without its admin-log part").isEqualTo(BriefingAdminLog.NONE)
+        val inputs = loader.load(tenant, job)
+        assertThat(inputs.adminGrantedOn).isEmpty()
+        assertThat(inputs.deletedOn).isEmpty()
+
+        // A rescan with the row in its view still reconciles the findings.
+        val again = scan(tenantId, client)
+        assertThat(jobs.find(tenantId, again.id)!!.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        assertThat(findings.open(tenantId).count { it.lastScanJobId == again.id }).isEqualTo(raised).isPositive()
+    }
+
     @Test
     fun `an open Archived User review is withdrawn when its seat becomes an admin or the connected admin`() {
         seedPrices()

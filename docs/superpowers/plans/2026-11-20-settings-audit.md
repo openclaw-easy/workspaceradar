@@ -9,7 +9,7 @@ org-unit tree and admin roles under one incremental read grant, raise REVIEW fin
 ARCHIVE action (with undo) under `admin.directory.user`; then prepare the bundled Google submission.
 
 **Spec:** [`docs/superpowers/specs/2026-11-20-settings-audit-design.md`](../specs/2026-11-20-settings-audit-design.md).
-Rulings: `docs/decisions/2026-11-20-settings-audit-rulings.md` (369–412; planning and build rulings continue from 413).
+Rulings: `docs/decisions/2026-11-20-settings-audit-rulings.md` (369–399 and 500–512; planning and build rulings continue from 513).
 
 **Batches** (tasks in one batch touch disjoint files and can run in parallel):
 
@@ -29,7 +29,7 @@ Rulings: `docs/decisions/2026-11-20-settings-audit-rulings.md` (369–412; plann
   `licencereclaim.security-reads.preview-customer-ids`, `agent.archive-enabled`, `agent.write-preview-customer-ids`. Off
   for a tenant means no offer, no grant, no Google call, no proposal, no execution for that feature.
 - Unknown is never fine: no sentence calls a setting fine, a role list complete, or an archive done unless Google said so.
-- The security reads never fail a scan, never touch a verdict, a price or a total (Rules 2, 3; ruling 412).
+- The security reads never fail a scan, never touch a verdict, a price or a total (Rules 2, 3; ruling 512).
 - Google writes stay in `google/write/`, called only by `ActionExecutor` for an APPROVED proposal; exactly one writer method
   is added (`setArchived`) (Rule 8, ruling 396). Every write keeps its fresh read and Google's answer verbatim.
 - Copy verbatim from the spec (§1.5, §1.7, §2, §3.2, §4.1). Rulings: "N. **Title.** Why. Costs if wrong: …".

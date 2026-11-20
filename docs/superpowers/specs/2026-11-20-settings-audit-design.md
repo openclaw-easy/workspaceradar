@@ -191,7 +191,7 @@ responses are `scan_evidence` rows (30 days), restricted by the `fields` masks a
 - **Where it shows:** Security's account-hygiene table gains each admin's role names ("Super Admin", "Help Desk Admin
   for /Sales", "until 4 December"); a new "Admin roles" list under it shows every assignment, groups and unmatched
   accounts included. Ask Radar's `WHO_ADMINS` items use the role names when the roles were read, and add "{n} {group
-  holds/groups hold} an admin role: everyone in {it/them} is an admin, and Radar cannot see who that is." (ruling 410).
+  holds/groups hold} an admin role: everyone in {it/them} is an admin, and Radar cannot see who that is." (ruling 510).
 - **One finding, `ADMIN_ROLE_VIA_GROUP`** (`DOMAIN`, details: role names and count), raised when the roles read shows a
   GROUP assignment, resolved when a READ shows none, untouched when not READ. REVIEW, `CONSOLE_ROLES`: "{n} {group
   holds/groups hold} admin roles ({role names}). Anyone added to {that group/those groups} becomes an admin without an
@@ -213,8 +213,8 @@ responses are `scan_evidence` rows (30 days), restricted by the `fields` masks a
   (`NOT_ARCHIVED` otherwise) and is not refused for an admin role, as every undo.
 - **Outcome:** `ActionRules.outcomeOf` unchanged. A 2xx to `UNARCHIVE_USER` whose body still says `archived: true` is
   FAILED `UNARCHIVE_NO_FREE_LICENCE`: Google's documented behaviour when no licence is free, and nothing changed
-  (ruling 401). A 4xx to `ARCHIVE_USER` is FAILED with Google's message shown, which is how a domain without an
-  Archived User subscription finds out; nothing is checked for it beforehand (ruling 402).
+  (ruling 501). A 4xx to `ARCHIVE_USER` is FAILED with Google's message shown, which is how a domain without an
+  Archived User subscription finds out; nothing is checked for it beforehand (ruling 502).
 - **Evidence:** the read and the write verbatim in `action_evidence`, as every write (Rule 8, Rule 9).
 
 ### 3.2 When it is proposed
@@ -229,7 +229,7 @@ responses are `scan_evidence` rows (30 days), restricted by the `fields` masks a
   unchanged; sentence 3 becomes "If your domain has no Archived User subscription, Google refuses and nothing changes;
   the Admin console offers one when you archive by hand." or the existing "already has {n}" variant; and sentence 4 adds
   "Its data keeps counting toward your domain's storage."). No total moves.
-- **Exclusive with the release (ruling 400):** approving an `ARCHIVE_USER` is refused (409 `OTHER_CHANGE_APPROVED`)
+- **Exclusive with the release (ruling 500):** approving an `ARCHIVE_USER` is refused (409 `OTHER_CHANGE_APPROVED`)
   while a release on the same seat is APPROVED or running, and the reverse; the executor skips a release on a seat with
   a DONE archive newer than the newest scan (`SEAT_ARCHIVED`).
 - **Approve dialog:** "Radar will archive {email} in Google Workspace. The account cannot sign in afterwards, and
@@ -241,7 +241,7 @@ responses are `scan_evidence` rows (30 days), restricted by the `fields` masks a
 
 Built and tested; off by ruling 91. Nothing in the code changes. Once Google verifies `admin.directory.user`:
 `AGENT_SUSPENSIONS_ENABLED=true`, the preview list emptied, the suspension copy restored in the privacy policy §3 and
-DPA annexes (`docs/legal/README.md`, 2026-11-03 entry), and `docs/OAUTH-VERIFICATION.md`'s status updated (ruling 404).
+DPA annexes (`docs/legal/README.md`, 2026-11-03 entry), and `docs/OAUTH-VERIFICATION.md`'s status updated (ruling 504).
 
 ## 4. Interface
 
@@ -279,14 +279,14 @@ DPA annexes (`docs/legal/README.md`, 2026-11-03 entry), and `docs/OAUTH-VERIFICA
 | `AGENT_SUSPENSIONS_ENABLED` | false | unchanged |
 
 One `FeatureGates` component answers `securityReads(tenant)`, `suspensions(tenant)`, `archive(tenant)`; every reader of
-`props.suspensionsEnabled` moves to it (ruling 389, 405). Off for a tenant, nothing proposes, approves, runs, requests a
+`props.suspensionsEnabled` moves to it (ruling 389, 505). Off for a tenant, nothing proposes, approves, runs, requests a
 scope or calls Google for that feature, even if the scope is already held.
 
-**Grants (ruling 370, 409):** `/oauth2/grant?feature=DIRECTORY_WRITE|SECURITY_READ`; no `feature` means
+**Grants (ruling 370, 509):** `/oauth2/grant?feature=DIRECTORY_WRITE|SECURITY_READ`; no `feature` means
 `DIRECTORY_WRITE`, so old links keep working; an unknown feature or one off for the tenant is 404. The URL asks for
 `SENSITIVE` plus the feature's scopes with `include_granted_scopes=true` and `login_hint`, so Google shows only what is
 new. `GrantMark` carries the feature. `extendGrant` stores whatever was granted and answers `EXTENDED` when every scope of
-the feature is held, `PARTIAL` otherwise (ruling 408). A `SECURITY_READ` grant that adds any scope starts a scan at once,
+the feature is held, `PARTIAL` otherwise (ruling 508). A `SECURITY_READ` grant that adds any scope starts a scan at once,
 counted as the tenant's manual start (ruling 390); a `DIRECTORY_WRITE` grant wakes the runner as today.
 
 ## 6. What only live Google settles, and the film

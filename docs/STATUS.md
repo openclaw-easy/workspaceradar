@@ -11,7 +11,7 @@ This file is the **current state**. What happened each day, and why, is in
 ## 0. Where it stands
 
 **2026-11-20: hygiene extras built on branch `hygiene-extras-2026-11`, not merged, not deployed** (should-haves 9, 10, 11, 12,
-13, 15, 17; spec `docs/superpowers/specs/2026-11-20-hygiene-extras-design.md`, rulings 400 to 475 in
+13, 15, 17; spec `docs/superpowers/specs/2026-11-20-hygiene-extras-design.md`, rulings 400 to 492 in
 `docs/decisions/2026-11-20-hygiene-extras-rulings.md`, feature register §4, §15, §20). Security gains the admin accounts table
 (sign-in protection, second steps used, super admin recovery presence), mail authentication (MX, SPF, DMARC, DKIM from public DNS),
 "Flagged by Google" (the `login` log's ten account warnings) and the app list; Home the storage line; Activity the action log as
@@ -19,8 +19,10 @@ CSV; three findings (`ADMIN_NO_PASSKEY`, `SUPER_ADMIN_NO_RECOVERY`, `MAIL_DNS_GA
 part. Migration V44 (expand-only; renumber if the item-8 branch merges first). No new scope, no new Google write; the held
 justification wording is in `OAUTH-VERIFICATION.md`. Privacy policy, DPA and data inventory updated and dated 2026-11-20: if the
 release ships on a later day, re-date them. **Before the owner deploys:** `scripts/e2e-server.sh` and `docs/E2E.md` step 12
-(**not yet walked**; what stays stubbed there: Google, and DNS through `FixtureDnsResolver`), then the six live checks on the
-owner's tenant (§3), presence only for recovery. Rolling back after a scan on this release needs the rows in the spec's
+(walked on 2026-11-20 after the final fix wave, rulings 482 to 492; what stays stubbed there: Google, and DNS through
+`FixtureDnsResolver`), then the six live checks on the owner's tenant (§3), presence only for recovery. The final wave fixed a
+start-up defect no test or harness could see: production never created its DNS resolver (ruling 488). Live check 3 (whether
+`users.get` returns the recovery keys under the read-only scope) gates the deploy; the evidence now records `keysReturned`. Rolling back after a scan on this release needs the rows in the spec's
 "Rollback" note deleted first.
 
 **2026-11-10: the Marketplace listing is approved and live** (https://workspace.google.com/marketplace/app/workspaceradar/914438602226). Reviewer account deleted, Demo User's licence released

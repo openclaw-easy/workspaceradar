@@ -26,7 +26,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]`; with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,admin-log-refused,admin-log-flood,admin-log-unknown-event,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reset}` |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
 load. The Rescan button sends it; from curl: `curl -b jar -X POST localhost:8080/api/v1/scans -H 'Content-Type: application/json' -d '{"force":true}'`.
@@ -158,7 +158,10 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      Directory read, `GET` and `DELETE` on `/product/101038/sku/1010380002/user/dormant1@e2e.example`; undo: a `POST` puts it
      back in `/__stub/fixture`.
    - `POST /__stub/scenario/addon-refused`, rescan: People says "Could not read on this scan: AppSheet"; the AppSheet finding
-     stays open and an open AppSheet release is not withdrawn.
+     stays open, and no new AppSheet release is proposed (ruling 273): Home and Activity's proposals show none, and the undone one stays
+     `EXECUTED`. Settings lists AppSheet Enterprise Standard with "—" for its seats, "Not seen on the latest scan: Google's list of
+     AppSheet licences could not be read. Your rate is kept." under its name, and the rate set above (ruling 274).
+     `POST /__stub/scenario/addon-accepted`, rescan: the row is back with its seat count, and a release of it is proposed again.
 
 10. **Admin log (spec 2026-11-19 admin log).** Walk it after steps 1 to 9: by now `erin@` is deleted and `carol@` is a super admin, so
    today's two events (the deletion, the role given to carol) sit above everything below. Do not repeat `scenario/next` or
@@ -185,4 +188,65 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      sixth; Security names "app settings". `reset`, clear the log again, then `admin-log-refused`, rescan: one admin request; Security says "Google's admin
      log could not be read on this scan, so no admin changes are shown. That does not mean there were none."; the scan is COMPLETE.
      `reset` after. (`reset` rebuilds the fixture, so `erin@` and the log's anchor day start over.)
+   - `/__e2e/status`: `outboundRefused` empty.
+
+11. **Ask Radar (spec 2026-11-20).** Walk it last, on a fresh start (ruling 294): `scripts/e2e-server.sh stop`, `start`, sign in at
+   `/__e2e/login?next=/home`; the first scan runs. Where a figure is named below, it is the one the screen it links to shows.
+   The sentences are the ones in `AskText.kt` at the time of writing (rulings 307 to 345); a mismatch means read the code, not the doc.
+   - `POST /__stub/log/clear`. Home shows "Ask Radar" under the lead with four chips and "More questions". Press each, then
+     "More questions" and each of the other eleven: `/__stub/log` stays at `total: 0`, `/__e2e/status` has an empty
+     `outboundRefused`, no console error. Reload: the strip is still expanded. On a phone width the chips wrap, with no sideways scroll.
+   - On this first scan:
+     - "What can I save, and when?": "5 idle seats cost {Home's figure} a month at Google's list prices.", then "When you save it
+       depends on your plan: from the next billing cycle on Flexible, at renewal on an annual plan. Tell Radar your plan in Settings.";
+       dormant1@, dormant2@, ghost@, leaver@, small@; "Review the 5 releases" opens Approve all listing those five, and Cancel
+       approves nothing (no `approve-all` request). "See the idle seats" lists five under People's "Idle (dormant, holds a licence)".
+     - "Which suspended accounts still hold a licence?": "2 suspended accounts still hold licences." with leaver@ and small@, not
+       nolicence@; "See them in People" lists the same two.
+     - "Which licences were never used?": "Not yet", "Radar calls a licence never used only after it has watched it for 30 days. It
+       first saw your licences on {today}, so it can answer from {today + 30}."
+     - "Would a cheaper edition fit the whole domain?": "Your domain uses 14.5 TB of storage, more than a cheaper Business edition
+       holds for {n} users with 20% to spare, so Business Standard stays."
+     - "Who has Gemini but no Gemini activity?": "Partly checked"; "Of the 1 person with a Gemini licence Radar could judge, all show
+       Gemini activity in Workspace apps." and "1 is not judged yet: Radar saw the licence for the first time on this scan."
+     - "Which add-ons sit on unused accounts?": "3 add-on licences sit on suspended, archived or unused accounts." with dormant1@
+       (AppSheet), leaver@ (Voice), small@ (Vault); "Set a price for each in Settings to see what they cost."; not "Partly checked"
+       (Licensing's 400 and 404 for products the domain lacks are silent, ruling 305).
+     - "Am I paying for licences nobody holds?": "Not yet", "Google tells Radar who holds a licence, not how many you pay for. …",
+       with "Enter your seats" opening Settings at the licence list.
+     - "Who has left, and what is still to do?": "2 leavers: 2 suspended and still licensed."; leaver@ "suspended · 4 of 4 steps seen in
+       Google's admin log", small@ "… 1 of 4 …"; each address opens its People entry.
+     - "Who joined or left since the last scan?": "Not yet", "This is Radar's first scan of e2e.example, so there is nothing to
+       compare with yet. Ask again after the next scan."
+     - "Who looks inactive by last sign-in but is working?": admin@ and dave@, each with People's own sentence.
+     - "Which admins have no 2-step verification?": "Every admin account uses 2-step verification: 1 of 1 (Google's account report
+       of {date})." and "Across all {k} active accounts, 1 has none."; "See account hygiene" opens Security at the hygiene table.
+     - "Who can administer the domain?": "1 account holds an admin role, 1 of them super admin (Google's account report of {date}).",
+       admin@ "super admin", "Only one account can administer everything. If it is locked out, Google support is the only way back.",
+       and "Review".
+     - "Whose mail is forwarded outside the domain?": "1 person turned on automatic forwarding to an address outside your domain
+       since {date}. …"; bob@ "to agency-outside.example · turned on {date}"; "See forwarding" opens Security there.
+     - "What changed in the Admin console since the last scan?": the first-look wording ("in the 7 days before this scan"); "See admin
+       changes" opens Security there. Times in the items carry the full month, as Security's do.
+     - "Was anyone's mail exported, monitored or rerouted?": "Google's admin log since {date} shows 1 mailbox export requested, 1 email
+       monitor set up, mail of 1 account routed to another address."; bob@'s monitor, small@'s export and leaver@'s routing among the items.
+     - An "Ask next" chip asks its question; Escape inside a card closes it and gives focus back to its chip; "How this was counted"
+       lists each figure with its provenance and source.
+   - `POST /__stub/scenario/next`, force a rescan: "Who joined or left …" reads "Since the scan of {today}: none joined, 1 account
+     gone." with erin@ "gone, deleted on {today}"; "Who has left …" adds her with "Restore by {today + 19}: 19 days left.". Open
+     `/home?ask=SAVINGS_WHEN` in the address bar: the answer opens scrolled into view, and focus does not move.
+   - Settings: a rate for Business Standard, then Annual with a renewal date ahead; rescan: "What can I save …" reads "… at your rates."
+     and "On your annual plan the bill drops only at renewal on {date}, if you renew for fewer licences.", and "See the renewal plan"
+     scrolls to Home's renewal plan.
+   - `hygiene-empty`, rescan: the two admin questions read "Could not check" and "Radar could not read Google's account report on this
+     scan, so it cannot say who uses 2-step verification." (who holds an admin role, for the other), never "Every". `reset`,
+     `forwarding-refused`, rescan: the forwarding question "Could not check", "Radar could not read Google's sign-in log on this scan,
+     so it cannot say whether anyone forwards mail outside your domain." `reset`, `admin-log-refused`, rescan: the two admin-log
+     questions "Could not check", "Google's admin log could not be read on this scan, so Radar cannot say what changed. That does not
+     mean nothing did."; "Who has left …" "Partly checked" with "Google's admin log could not be read on this scan, so the offboarding
+     steps could not be checked." and no step counts. `reset`, `addon-refused`, rescan: "Which add-ons …" "Partly checked" with "Could
+     not read on this scan: AppSheet. Add-ons of those kinds may be missing here, or out of date.", and dormant1@'s AppSheet item ends
+     "· last seen on the scan of {date}". `reset` after.
+   - A stale answer: open an answer; in a second tab force a rescan and wait for it to finish; back in the first tab press another
+     chip: "A newer scan has finished. Reload to ask about it." with Reload, which shows the new scan.
    - `/__e2e/status`: `outboundRefused` empty.

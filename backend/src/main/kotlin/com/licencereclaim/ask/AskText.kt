@@ -1,5 +1,6 @@
 package com.licencereclaim.ask
 
+import com.licencereclaim.adminlog.LeaverSummary
 import com.licencereclaim.ai.NotJudgedReason
 import com.licencereclaim.history.BankedRealisation
 import com.licencereclaim.money.Currency
@@ -280,4 +281,47 @@ object AskText {
     const val ADDONS_INVENTORY = "Archived User and Vault Former Employee licences are meant for such accounts and are not counted."
     const val SET_PRICES = "Set prices in Settings"
     const val NO_RECORDED_ACTIVITY = "no recorded activity"
+
+    // ---- LEAVERS ----
+
+    fun leavers(count: Int, suspended: Int, gone: Int): String {
+        val parts = listOfNotNull(
+            if (suspended > 0) "$suspended suspended and still licensed" else null,
+            if (gone > 0) "$gone gone since the last scan" else null,
+        )
+        return "$count ${pl(count, "leaver", "leavers")}: ${parts.joinToString(", ")}."
+    }
+    const val NO_LEAVERS = "No suspended account still holds a licence, and no account has gone since the last scan."
+    fun noLeaversFirstScan(agent: String) = "No suspended account still holds a licence. This is the first scan, so $agent cannot yet tell who has gone."
+    const val LEAVERS_LOG_NOT_READ = "Google's admin log was not read on this scan, so the offboarding steps are not shown."
+    const val LEAVERS_LOG_UNREAD = "Google's admin log could not be read on this scan, so the offboarding steps could not be checked."
+    /** Ruling 221, as People's `leaverSummaryText` says it. */
+    fun leaverSummary(s: LeaverSummary) = "${s.seen} of ${s.total} steps seen in Google's admin log" + if (s.unknown > 0) "; ${s.unknown} could not be checked" else ""
+    fun deletedOn(d: LocalDate) = "deleted on ${date(d)}"
+    fun goneAfter(d: LocalDate) = "gone after ${date(d)}"
+    const val GONE = "gone"
+    /** Ruling 322: where a leaver count comes from when People shows no Leavers section on the scan. */
+    const val LEAVER_SOURCE = "the directory and licences"
+
+    // ---- JOINED_LEFT ----
+
+    fun firstScan(agent: String, domain: String) =
+        "This is $agent's first scan of $domain, so there is nothing to compare with yet. Ask again after the next scan."
+    fun joinedLeft(previous: LocalDate, joined: Int, gone: Int): String {
+        if (joined == 0 && gone == 0) return "Since the scan of ${date(previous)}, no account joined or left the directory."
+        val a = if (joined == 0) "none joined" else "$joined ${pl(joined, "account", "accounts")} joined"
+        val g = if (gone == 0) "none gone" else "$gone ${pl(gone, "account", "accounts")} gone"
+        return "Since the scan of ${date(previous)}: $a, $g."
+    }
+    fun goneItem(deleted: LocalDate?) = "gone" + (deleted?.let { ", deleted on ${date(it)}" } ?: "")
+    fun joinedItem(created: LocalDate?) = "joined" + (created?.let { ", created ${date(it)}" } ?: "")
+    const val SEE_PEOPLE = "See People"
+
+    // ---- LAST_LOGIN_WRONG ----
+
+    fun lastLoginWrong(count: Int, threshold: Int) =
+        "$count ${pl(count, "person is", "people are")} in use although their last sign-in is more than $threshold days old, or not recorded. " +
+            "Judged by last sign-in alone, as most tools do, they would look inactive."
+    fun readsMore(agent: String) = "$agent reads what people do in Gmail, Drive, Chat and mail apps, not only sign-ins."
+    fun allSignedIn(agent: String, threshold: Int) = "Everyone $agent judged active has also signed in within $threshold days."
 }

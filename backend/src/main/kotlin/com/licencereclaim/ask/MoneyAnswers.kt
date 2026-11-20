@@ -2,7 +2,6 @@ package com.licencereclaim.ask
 
 import com.licencereclaim.agent.BriefingFactsBuilder
 import com.licencereclaim.agent.Finding
-import com.licencereclaim.agent.Proposal
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.persistence.SeatRow
 import com.licencereclaim.pricing.PricedLicence
@@ -46,9 +45,6 @@ object MoneyAnswers {
 
     /** The declared renewal date, only when it is today or later: a passed date is no date (ruling 307). */
     private fun upcomingRenewal(s: AskScan): LocalDate? = s.renewalDate?.takeIf { !it.isBefore(s.today) }
-
-    /** As Home sums them (ruling 197, spec §2.3): only releases in the tenant's currency go behind the button. */
-    private fun inCurrency(releases: List<Proposal>, s: AskScan) = releases.filter { it.currency == s.currency }
 
     fun savingsWhen(s: AskScan, i: SavingsInputs): AskAnswer {
         val q = AskQuestion.SAVINGS_WHEN
@@ -96,7 +92,7 @@ object MoneyAnswers {
         }
         return AskAnswers.answer(
             q, if (unjudged > 0) AskState.PARTIAL else AskState.ANSWERED, sentence, notes, figures, items, IDLE_LIST, AskText.SEE_IDLE,
-            listOf(AskAnswers.approveStep(inCurrency(i.proposals.idleReleases(), s), s), AskStep(AskStepKind.PEOPLE, AskText.SEE_IDLE, IDLE_LIST), plan),
+            listOf(AskAnswers.approveStep(AskAnswers.inCurrency(i.proposals.idleReleases(), s), s), AskStep(AskStepKind.PEOPLE, AskText.SEE_IDLE, IDLE_LIST), plan),
         )
     }
 
@@ -142,7 +138,7 @@ object MoneyAnswers {
             )
         }
         // Every Workspace release on these seats (a seat may hold two), as SAVINGS_WHEN's button counts them.
-        val releases = inCurrency(i.proposals.idleReleases().filter { it.subjectId in seats }, s)
+        val releases = AskAnswers.inCurrency(i.proposals.idleReleases().filter { it.subjectId in seats }, s)
         return AskAnswers.answer(
             q, AskState.ANSWERED, AskText.suspendedHold(count), notes,
             listOfNotNull(countFigure, AskAnswers.money(parts, s.currency, AskText.source("People, Suspended, still licensed", s.scanOn))),

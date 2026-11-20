@@ -71,6 +71,13 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
             .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }
             .list().toMap()
 
+    /** When the Directory says each of [seatIds] was created; a seat of another tenant matches nothing. */
+    fun creationTimes(tenantId: UUID, seatIds: Set<UUID>): Map<UUID, Instant> =
+        if (seatIds.isEmpty()) emptyMap()
+        else jdbc.sql("select id, creation_time from seat where tenant_id = ? and id = any(?)").params(tenantId, seatIds.toTypedArray())
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getTimestamp("creation_time")?.toInstant() }
+            .list().mapNotNull { (id, at) -> at?.let { id to it } }.toMap()
+
     /** Seats the Directory last listed as archived. */
     fun archivedIds(tenantId: UUID): Set<UUID> =
         jdbc.sql("select id from seat where tenant_id = ? and archived").param(tenantId)

@@ -49,6 +49,9 @@ object AskAnswers {
         return AskFigure(total, AskUnit.MONEY_MONTHLY, currency, provenance, parts, source, label, "${AskText.perMonth(total, currency)} · $label · $source")
     }
 
+    /** Ruling 308: only releases in the tenant's currency go behind an approve step, as Home sums them (spec §2.3). */
+    fun inCurrency(releases: List<Proposal>, s: AskScan): List<Proposal> = releases.filter { it.currency == s.currency }
+
     /**
      * Spec §2.3: "Review the {n} releases" opens the existing Approve all dialog over exactly these ids (at most 200); with actions
      * off it is "See the {n} releases" and scrolls to the proposals. Only open releases count; null when there is none.

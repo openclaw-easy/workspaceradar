@@ -1,5 +1,6 @@
 package com.licencereclaim.adminlog
 
+import com.licencereclaim.agent.Finding
 import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.ProposalText
 import com.licencereclaim.persistence.AdminLogTargetKind
@@ -30,11 +31,18 @@ class LeaverChecklistService(
     private val leaverStorage: LeaverStorageRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    /**
+     * Ruling 220, 285: the leaver set of [jobId]: open `SUSPENDED_STILL_LICENSED` and `USER_GONE` findings last seen on it, one per
+     * seat, or only those among [only]. The checklists below and Ask Radar's `LEAVERS` read the same set.
+     */
+    fun leaverFindings(tenantId: UUID, jobId: UUID, only: Set<UUID>? = null): List<Finding> =
+        findings.open(tenantId)
+            .filter { it.kind in KINDS && it.lastScanJobId == jobId && it.subjectId != null && (only == null || it.subjectId in only) }
+            .distinctBy { it.subjectId }
+
     /** Every leaver on [job], or only those among [only] (a proposal's seats), whose events alone are then read. */
     fun forScan(tenant: Tenant, job: ScanJob, only: Set<UUID>? = null): List<LeaverView> {
-        val leavers = findings.open(tenant.id)
-            .filter { it.kind in KINDS && it.lastScanJobId == job.id && it.subjectId != null && (only == null || it.subjectId in only) }
-            .distinctBy { it.subjectId }
+        val leavers = leaverFindings(tenant.id, job.id, only)
         if (leavers.isEmpty()) return emptyList()
         // Ruling 267: no admin_log_scan row (every scan before V43, or a stage that recorded nothing) means the read was never
         // tried, so "Could not check on this scan." would be false: no leavers, and so no summary on any proposal.

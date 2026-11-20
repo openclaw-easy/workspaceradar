@@ -2,6 +2,7 @@ package com.licencereclaim.insight
 
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
+import com.licencereclaim.persistence.SeatRow
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -32,6 +33,11 @@ object SeatExplainer {
     const val CREATION_SIGNAL = "accounts:creation_time"
     private const val SIGN_IN = "Google (sign-in)"
     private val DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH).withZone(ZoneOffset.UTC)
+
+    /** Ruling 288: the "why" of one People row, the one builder People's rows and Ask Radar's `LAST_LOGIN_WRONG` read. */
+    fun explain(row: SeatRow): String = explain(
+        SeatExplanationInput(row.state, row.confidence, row.suspended, row.lastActivityAt, row.determiningSignal, row.lastLoginMisleading, holdsLicence = row.skuIds.isNotEmpty()),
+    )
 
     fun explain(input: SeatExplanationInput): String {
         val main = when {

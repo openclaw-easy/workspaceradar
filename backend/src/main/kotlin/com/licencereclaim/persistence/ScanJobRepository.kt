@@ -193,6 +193,14 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? and status in (?, ?) order by started_at asc")
             .params(tenantId, ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name).query(::map).list()
 
+    /** Ruling 287: the newest scan of the tenant that finished (COMPLETE or PARTIAL) and started before [job]: "the last scan". */
+    fun previousFinished(tenantId: UUID, job: ScanJob): ScanJob? {
+        val started = job.startedAt ?: return null
+        return jdbc.sql("$SELECT where tenant_id = ? and id <> ? and status in (?, ?) and started_at < ? order by started_at desc limit 1")
+            .params(tenantId, job.id, ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name, Timestamp.from(started))
+            .query(::map).optional().orElse(null)
+    }
+
     /**
      * Retention (docs/decisions/2026-09-27-scan-history-retention.md): deletes every scan that
      * started before [olderThan], and with it -- `on delete cascade` -- everything it stored.

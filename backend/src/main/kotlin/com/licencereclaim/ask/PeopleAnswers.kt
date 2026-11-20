@@ -22,6 +22,10 @@ data class LeaverInputs(
     val emails: Map<UUID, String>,
     val hasPrevious: Boolean,
     val proposals: OpenProposals,
+    /** The agent's hook reconciled the scan's findings (ruling 349); without it no finding-derived "none" is said. */
+    val reconciled: Boolean = true,
+    /** People's SUSPENDED_LICENSED `seatRowCount`, read only when no leaver finding exists (ruling 350). */
+    val suspendedLicensed: Int = 0,
 )
 
 /**
@@ -36,6 +40,8 @@ data class JoinedLeftInputs(
     val creationTimes: Map<UUID, Instant>,
     val proposals: OpenProposals,
     val checklistSeats: Set<UUID> = emptySet(),
+    /** Ruling 349: the agent's hook reconciled the scan's findings. */
+    val reconciled: Boolean = true,
 )
 
 /** Spec 2026-11-20 §1.3: who left and what is still to do, who joined or left, and whom last sign-in misreads. Pure. */
@@ -60,7 +66,17 @@ object PeopleAnswers {
             all.size, "leaver", "leavers", AskText.source(if (shown) "People, Leavers" else AskText.LEAVER_SOURCE, s.scanOn),
         )
         if (all.isEmpty()) {
-            // The leaver set comes from the findings, which every finished scan reads: none is a true answer (spec §1.3).
+            // Ruling 349: the leaver set comes from the findings the agent's hook makes after the scan finishes; none is a true
+            // answer only once it has reconciled this scan.
+            if (!i.reconciled) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.notReconciled(s.agent), next = listOf(AskStep(AskStepKind.PEOPLE, AskText.SEE_PEOPLE, "/people")))
+            // Ruling 350: People lists suspended accounts still licensed that no leaver finding names (used lately, or kept open
+            // from an older scan): "No suspended account still holds a licence" would be false.
+            if (i.suspendedLicensed > 0) {
+                return AskAnswers.answer(
+                    q, AskState.UNKNOWN, AskText.suspendedNotLeavers(i.suspendedLicensed, s.agent),
+                    next = listOf(AskStep(AskStepKind.PEOPLE, AskText.SEE_IN_PEOPLE, MoneyAnswers.SUSPENDED_LIST)),
+                )
+            }
             val sentence = if (i.hasPrevious) AskText.NO_LEAVERS else AskText.noLeaversFirstScan(s.agent)
             return AskAnswers.answer(
                 q, AskState.ANSWERED, sentence, figures = listOf(countFigure), next = listOf(AskStep(AskStepKind.PEOPLE, AskText.SEE_PEOPLE, "/people")),
@@ -116,6 +132,8 @@ object PeopleAnswers {
         val q = AskQuestion.JOINED_LEFT
         val seePeople = AskStep(AskStepKind.PEOPLE, AskText.SEE_PEOPLE, "/people")
         val previous = i.previousStartedAt ?: return AskAnswers.answer(q, AskState.NOT_YET, AskText.firstScan(s.agent, s.domain), next = listOf(seePeople))
+        // Ruling 349: no account joined or left is said only once the agent's hook has reconciled this scan.
+        if (i.created.isEmpty() && !i.reconciled) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.notReconciled(s.agent), next = listOf(seePeople))
         val gone = people(i.created.filter { it.kind == FindingKind.USER_GONE }, i.emails)
         val joined = people(i.created.filter { it.kind == FindingKind.NEW_USER }, i.emails)
         val source = AskText.source("the directory", s.scanOn)
@@ -136,14 +154,15 @@ object PeopleAnswers {
     }
 
     /** [rows]: every row of People's `MISSED_BY_LAST_LOGIN` filter on the scan (all of them, not a page: the count is theirs). */
-    fun lastLoginWrong(s: AskScan, rows: List<SeatRow>): AskAnswer {
+    fun lastLoginWrong(s: AskScan, rows: List<SeatRow>, count: Int = rows.size): AskAnswer {
         val q = AskQuestion.LAST_LOGIN_WRONG
         val seeThem = AskStep(AskStepKind.PEOPLE, AskText.SEE_IN_PEOPLE, MISSED_LIST)
-        val countFigure = AskAnswers.count(rows.size, "person", "people", AskText.source("People, In use, but not signed in recently", s.scanOn))
-        if (rows.isEmpty()) return AskAnswers.answer(q, AskState.ANSWERED, AskText.allSignedIn(s.agent, s.thresholdDays), figures = listOf(countFigure), next = listOf(seeThem))
+        // Ruling 354: [count] is the filter's seatRowCount, the list's own number even past AskService.ALL_ROWS.
+        val countFigure = AskAnswers.count(count, "person", "people", AskText.source("People, In use, but not signed in recently", s.scanOn))
+        if (count == 0) return AskAnswers.answer(q, AskState.ANSWERED, AskText.allSignedIn(s.agent, s.thresholdDays), figures = listOf(countFigure), next = listOf(seeThem))
         val items = rows.sortedBy { it.primaryEmail }.map { AskItem(label = it.primaryEmail, detail = SeatExplainer.explain(it), seatId = it.seatId) }
         return AskAnswers.answer(
-            q, AskState.ANSWERED, AskText.lastLoginWrong(rows.size, s.thresholdDays), listOf(AskText.readsMore(s.agent)), listOf(countFigure),
+            q, AskState.ANSWERED, AskText.lastLoginWrong(count, s.thresholdDays), listOf(AskText.readsMore(s.agent)), listOf(countFigure),
             items, MISSED_LIST, AskText.SEE_IN_PEOPLE, listOf(seeThem),
         )
     }

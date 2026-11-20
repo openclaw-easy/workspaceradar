@@ -18,7 +18,14 @@ import java.util.UUID
 data class GeminiInputs(val scan: AiScanRecord?, val seats: List<AiSeatRecord>)
 
 /** [scan]: the scan's `addon_scan` row; [watch]: Home's add-on rule ([com.licencereclaim.agent.AddOnWatch]). */
-data class AddOnInputs(val scan: AddOnScanRecord?, val watch: AddOnWatchFacts, val emails: Map<UUID, String>, val proposals: OpenProposals)
+data class AddOnInputs(
+    val scan: AddOnScanRecord?,
+    val watch: AddOnWatchFacts,
+    val emails: Map<UUID, String>,
+    val proposals: OpenProposals,
+    /** Ruling 349: the agent's hook reconciled the scan's findings, which the watch lines are. */
+    val reconciled: Boolean = true,
+)
 
 /** Spec 2026-11-20 §1.2: the edition card's verdict, the AI seat view, and the add-ons on idle accounts. Pure. */
 object EditionAddOnAnswers {
@@ -30,6 +37,8 @@ object EditionAddOnAnswers {
     const val EDITION_CARD = "/home#edition-fit"
     const val AI_SEATS = "/people/ai"
     const val LICENCES_SETTINGS = "/settings#licences"
+    /** Where Home's add-on watch line links (`findingHref("ADDON_ON_IDLE_SEAT")`). */
+    const val PEOPLE = "/people"
 
     fun cheaperEdition(s: AskScan, fit: EditionFit?): AskAnswer {
         val q = AskQuestion.CHEAPER_EDITION
@@ -149,7 +158,7 @@ object EditionAddOnAnswers {
         // Ruling 317: priced, but in another currency than the tenant's: never converted, and said.
         val foreign = idle.filter { it.monthlyAmountMinor != null && it.currency != s.currency }
         if (foreign.isNotEmpty()) {
-            notes += AskText.geminiOtherCurrency(foreign.size, foreign.map { it.currency }.distinct().sortedBy { it.name }, s.currency, s.agent)
+            notes += AskText.otherCurrency(foreign.size, foreign.map { it.currency }.distinct().sortedBy { it.name }, s.currency, s.agent)
         }
         notes += AskText.NOTEBOOKLM
         if (notJudged.isNotEmpty()) {
@@ -181,6 +190,8 @@ object EditionAddOnAnswers {
         val unread = scan.unreadProducts.map(AddOnProducts::name).distinct().sorted()
         val lines = i.watch.lines
         val count = lines.size
+        // Ruling 349: the watch lines are the hook's findings; none is said only once it has reconciled this scan.
+        if (count == 0 && !i.reconciled) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.notReconciled(s.agent))
         val sentence = when {
             count > 0 -> AskText.addOnsSit(count)
             unread.isEmpty() && scan.notReadableProducts.isEmpty() -> AskText.NO_ADDONS_ON_IDLE
@@ -236,7 +247,8 @@ object EditionAddOnAnswers {
                 AskAnswers.count(count, "add-on licence", "add-on licences", AskText.source("Home, add-ons on idle accounts", s.scanOn)),
                 AskAnswers.money(parts, s.currency, AskText.source("Home, add-ons on idle accounts", s.scanOn)),
             ),
-            items, next = next,
+            // Ruling 352: Home's add-on line opens People, where each seat's add-on chips are listed; the "and k more" goes there.
+            items, if (count > 0) PEOPLE else null, if (count > 0) AskText.SEE_PEOPLE else null, next,
         )
     }
 }

@@ -81,6 +81,9 @@ class AskService(
         val j = job.id
         // Home's own list (ruling 280), this tenant's only.
         fun openProposals(open: List<Finding>) = OpenProposals(proposals.open(t, clock.instant(), s.today), open)
+        // Ruling 349: the agent's hook reconciles S's findings after S is marked finished, and swallows its failures. A finding it
+        // last saw on S is the evidence, else one it created, last saw or resolved on S (one exists query).
+        fun reconciled(open: List<Finding>) = open.any { it.lastScanJobId == j } || findings.touchedByScan(t, j)
         return when (q) {
             AskQuestion.SAVINGS_WHEN -> {
                 val open = findings.open(t)
@@ -100,6 +103,11 @@ class AskService(
                 SuspendedInputs(
                     results.seatRows(t, j, null, ALL_ROWS, 0, suspended = true, licensed = true), results.savingsLines(t, j), results.skuNames(t, j),
                     openProposals(findings.open(t)),
+                    // Ruling 354: the list's own count.
+                    count = results.seatRowCount(t, j, null, suspended = true, licensed = true),
+                    // Ruling 351: People renders its Leavers section when forScan has a leaver: one leaver finding on S and the
+                    // scan's admin-log row (ruling 267), read here without building the checklists.
+                    leaversShown = leavers.leaverFindings(t, j).isNotEmpty() && adminLogs.scan(t, j) != null,
                 ),
             )
             AskQuestion.NEVER_USED -> MoneyAnswers.neverUsed(
@@ -111,6 +119,7 @@ class AskService(
                     evidenceComplete = results.usageEvidenceComplete(t, j),
                     findings = findings.open(t).filter { it.kind == FindingKind.NEVER_USED_LICENCE && it.lastScanJobId == j },
                     skuNames = results.skuNames(t, j),
+                    count = results.seatRowCount(t, j, null, neverUsedOnly = true),
                 ),
             )
             AskQuestion.CHEAPER_EDITION -> {
@@ -127,17 +136,24 @@ class AskService(
                 EditionAddOnAnswers.gemini(s, GeminiInputs(scan, if (scan?.assignmentsFetched == true) aiSeats.seats(t, j) else emptyList()))
             }
             // Every seat's address, so every watched line has its row (the count is the list's length).
-            AskQuestion.ADDONS_ON_IDLE -> EditionAddOnAnswers.addOnsOnIdle(
-                s, AddOnInputs(addOns.scan(t, j), addOnWatch.read(tenant), seats.emails(t), openProposals(findings.open(t))),
-            )
+            AskQuestion.ADDONS_ON_IDLE -> {
+                val open = findings.open(t)
+                EditionAddOnAnswers.addOnsOnIdle(s, AddOnInputs(addOns.scan(t, j), addOnWatch.read(tenant), seats.emails(t), openProposals(open), reconciled(open)))
+            }
             AskQuestion.PAID_UNASSIGNED -> MoneyAnswers.paidUnassigned(s, licences.unassigned(tenant))
             AskQuestion.LEAVERS -> {
                 val leaving = leavers.leaverFindings(t, j)
                 // People's Leavers checklist, by seat (ruling 322): none without the scan's admin-log read.
                 val checklists = if (leaving.isEmpty()) emptyMap() else leavers.forScan(tenant, job).associate { it.entry.seatId to it.entry }
+                val open = findings.open(t)
                 PeopleAnswers.leavers(
                     s,
-                    LeaverInputs(leaving, checklists, adminLogs.scan(t, j), seats.emails(t), jobs.previousFinished(t, job) != null, openProposals(findings.open(t))),
+                    LeaverInputs(
+                        leaving, checklists, adminLogs.scan(t, j), seats.emails(t), jobs.previousFinished(t, job) != null, openProposals(open),
+                        reconciled = leaving.isNotEmpty() || reconciled(open),
+                        // Ruling 350: People's suspended-licensed count, read only when no leaver finding would contradict it.
+                        suspendedLicensed = if (leaving.isEmpty()) results.seatRowCount(t, j, null, suspended = true, licensed = true) else 0,
+                    ),
                 )
             }
             AskQuestion.JOINED_LEFT -> {
@@ -146,20 +162,23 @@ class AskService(
                 val gone = created.filter { it.kind == FindingKind.USER_GONE }.mapNotNull { it.subjectId }.toSet()
                 // Ruling 322: a `#leaver-` link only for a seat People's Leavers checklist shows (forScan, narrowed to these seats).
                 val checklistSeats = if (gone.isEmpty()) emptySet() else leavers.forScan(tenant, job, only = gone).map { it.entry.seatId }.toSet()
+                val open = findings.open(t)
                 PeopleAnswers.joinedLeft(
                     s,
                     JoinedLeftInputs(
-                        jobs.previousFinished(t, job)?.startedAt, created, seats.emails(t), seats.creationTimes(t, joined), openProposals(findings.open(t)),
-                        checklistSeats,
+                        jobs.previousFinished(t, job)?.startedAt, created, seats.emails(t), seats.creationTimes(t, joined), openProposals(open),
+                        checklistSeats, reconciled = created.isNotEmpty() || reconciled(open),
                     ),
                 )
             }
-            // Every row of People's MISSED_BY_LAST_LOGIN filter, not a page: the count is seatRowCount's.
-            AskQuestion.LAST_LOGIN_WRONG -> PeopleAnswers.lastLoginWrong(s, results.seatRows(t, j, null, ALL_ROWS, 0, lastLoginMisleadingOnly = true))
+            // Every row of People's MISSED_BY_LAST_LOGIN filter, not a page; the count is seatRowCount's itself (ruling 354).
+            AskQuestion.LAST_LOGIN_WRONG -> PeopleAnswers.lastLoginWrong(
+                s, results.seatRows(t, j, null, ALL_ROWS, 0, lastLoginMisleadingOnly = true), results.seatRowCount(t, j, null, lastLoginMisleadingOnly = true),
+            )
             AskQuestion.ADMINS_NO_2SV, AskQuestion.WHO_ADMINS -> {
                 val scan = hygiene.scan(t, j)
                 val open = findings.open(t)
-                val inputs = HygieneInputs(scan, if (scan?.fetched == true) hygiene.seats(t, j) else emptyList(), seats.emails(t), open, openProposals(open))
+                val inputs = HygieneInputs(scan, if (scan?.fetched == true) hygiene.seats(t, j) else emptyList(), seats.emails(t), open, openProposals(open), reconciled(open))
                 if (q == AskQuestion.ADMINS_NO_2SV) SecurityAnswers.adminsNo2sv(s, inputs) else SecurityAnswers.whoAdmins(s, inputs)
             }
             AskQuestion.FORWARDING_OUTSIDE -> {
@@ -188,7 +207,11 @@ class AskService(
     }
 
     companion object {
-        /** More rows than any Business domain has seats (300 at most): a list answer sorts the whole filtered list and sends five. */
+        /**
+         * More rows than any Business domain has seats (300 at most): a list answer sorts the whole filtered list and sends five.
+         * Its count is the filter's own `seatRowCount` (ruling 354), so past this cap the number stays the list's, the items stay
+         * capped, and no part sum is stated.
+         */
         const val ALL_ROWS = 5_000
     }
 }

@@ -362,4 +362,40 @@ class EditionAddOnAnswersTest {
         )
         assertThat(foreign.figures.last().value).isEqualTo(2200L)
     }
+
+    // ---- final review ----
+
+    @Test
+    fun `the add-on list links the screen Home's add-on line opens, so its more has somewhere to go (final review 5)`() {
+        val lines = (1..7).map { addOn(it, "1010380002", "AppSheet Enterprise Standard", "DORMANT", null, PriceProvenance.UNPRICED, days = 120) }
+        val all = (1..7).associate { seat(it) to "p$it@example.test" }
+        val a = EditionAddOnAnswers.addOnsOnIdle(scan(), AddOnInputs(read(), AddOnWatchFacts(lines), all, OpenProposals(emptyList(), emptyList())))
+        assertThat(a.moreCount).isEqualTo(2)
+        assertThat(a.listHref).isEqualTo("/people")
+        assertThat(a.listLabel).isEqualTo("See People")
+        val none = EditionAddOnAnswers.addOnsOnIdle(scan(), AddOnInputs(read(), AddOnWatchFacts(emptyList()), all, OpenProposals(emptyList(), emptyList())))
+        assertThat(none.listHref).isNull()
+    }
+
+    @Test
+    fun `no add-on on an idle account is said only once the agent has reconciled the scan (final review 3)`() {
+        val a = honest(EditionAddOnAnswers.addOnsOnIdle(scan(), AddOnInputs(read(), AddOnWatchFacts(emptyList()), emails, OpenProposals(emptyList(), emptyList()), reconciled = false)))
+        assertThat(a.state).isEqualTo(AskState.UNKNOWN)
+        assertThat(a.sentence).isEqualTo("Radar has not finished its checks on this scan yet; ask again in a minute.")
+        assertThat(a.figures).isEmpty()
+    }
+
+    @Test
+    fun `the edition card is linked only when Home renders it, on a recommendation (final review 10)`() {
+        val recommended = EditionAddOnAnswers.cheaperEdition(
+            scan(), fit(EditionFitState.RECOMMENDED, current = BusinessEdition.STANDARD, target = BusinessEdition.STARTER, saving = 1200, provenance = PriceProvenance.ADMIN_DECLARED),
+        )
+        assertThat(recommended.next.map { it.href }).containsExactly("/home#edition-fit")
+        for (f in listOf(
+            fit(EditionFitState.FITS_CURRENT, "STORAGE"), fit(EditionFitState.FITS_CURRENT, "VAULT_IN_USE"), fit(EditionFitState.FITS_CURRENT, "NOT_CHEAPER"),
+            fit(EditionFitState.NOT_JUDGED, "STORAGE_UNKNOWN"), fit(EditionFitState.NOT_APPLICABLE, "CHEAPEST"), fit(EditionFitState.NOT_APPLICABLE, "ALL_COUNTED"),
+        )) {
+            assertThat(EditionAddOnAnswers.cheaperEdition(scan(), f).next.map { it.href }).describedAs("${f.state} ${f.reason}").doesNotContain("/home#edition-fit")
+        }
+    }
 }

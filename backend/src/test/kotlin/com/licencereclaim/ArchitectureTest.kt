@@ -337,8 +337,8 @@ class ArchitectureTest {
         /** Every repository and reader method `AskService` may call: reads, each one (spec §3). */
         val ASK_READS = setOf(
             "jobs.previousFinished",
-            "results.seatRows", "results.savingsLines", "results.skuNames", "results.licenceFirstSeen", "results.neverUsedSeatSkus", "results.usageEvidenceComplete",
-            "findings.open", "findings.createdByScan",
+            "results.seatRows", "results.seatRowCount", "results.savingsLines", "results.skuNames", "results.licenceFirstSeen", "results.neverUsedSeatSkus", "results.usageEvidenceComplete",
+            "findings.open", "findings.createdByScan", "findings.touchedByScan",
             "proposals.open",
             "seats.emails", "seats.creationTimes",
             "savings.read",

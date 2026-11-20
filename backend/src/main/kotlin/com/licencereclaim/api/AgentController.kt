@@ -218,7 +218,9 @@ class AgentController(
                 addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
-                ask = if (job != null) AskQuestionDto.all(entitlement.isPaid(tenant)) else emptyList(),
+                ask = if (job != null) {
+                    AskQuestionDto.chips({ entitlement.isPaid(tenant) }) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
+                } else emptyList(),
             ),
         )
     }

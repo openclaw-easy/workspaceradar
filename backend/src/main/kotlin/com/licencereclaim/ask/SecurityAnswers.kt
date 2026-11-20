@@ -20,6 +20,8 @@ data class HygieneInputs(
     val emails: Map<UUID, String>,
     val findings: List<Finding>,
     val proposals: OpenProposals,
+    /** Ruling 349: the agent's hook reconciled the scan's findings. */
+    val reconciled: Boolean = true,
 )
 
 /** [rows]: the scan's `mail_forwarding`, read only when fetched; [seatByEmail]: lower-cased address to seat. */
@@ -48,7 +50,8 @@ object SecurityAnswers {
         val console = AskStep(AskStepKind.CONSOLE, AskText.OPEN_2SV_CONSOLE, ProposalRules.CONSOLE_2SV)
         val scan = i.scan
         if (scan == null || !scan.fetched) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.hygieneUnread(s.agent, AskText.USES_2SV), next = listOf(hygiene, console))
-        val date = AskText.date(scan.reportDate ?: s.scanOn)
+        // Ruling 353: Google's report date only; with none, no date is named rather than the scan's under Google's name.
+        val date = scan.reportDate?.let(AskText::date)
         // Ruling 289: Security's own tallies, over its own population.
         val summary = engine.summarise(i.rows)
         val admins = summary.admins.yes
@@ -84,9 +87,10 @@ object SecurityAnswers {
                 unreported > 0 || roleUnknown > 0 -> AskState.PARTIAL
                 else -> AskState.ANSWERED
             }, sentence, notes,
-            listOf(
+            listOfNotNull(
                 // Rulings 329, 340: each count is the complement, within what Google reported, of the Security card it names.
-                AskAnswers.count(without, "admin without it", "admins without it", AskText.source(AskText.ADMINS_2SV_COMPLEMENT, s.scanOn)),
+                // Ruling 356: with every admin unreported there is no count of admins without it to state.
+                if (noneReported) null else AskAnswers.count(without, "admin without it", "admins without it", AskText.source(AskText.ADMINS_2SV_COMPLEMENT, s.scanOn)),
                 AskAnswers.count(summary.twoSvEnrolled.no, "active account without it", "active accounts without it", AskText.source(AskText.ENROLLED_2SV_COMPLEMENT, s.scanOn)),
             ),
             items, HYGIENE_ANCHOR, AskText.SEE_HYGIENE,
@@ -99,7 +103,7 @@ object SecurityAnswers {
         val console = AskStep(AskStepKind.CONSOLE, AskText.OPEN_ROLES_CONSOLE, ProposalRules.CONSOLE_ROLES)
         val scan = i.scan
         if (scan == null || !scan.fetched) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.hygieneUnread(s.agent, AskText.HOLDS_ADMIN_ROLE), next = listOf(console))
-        val date = AskText.date(scan.reportDate ?: s.scanOn)
+        val date = scan.reportDate?.let(AskText::date)
         val summary = engine.summarise(i.rows)
         val active = HygieneEngine.active(i.rows)
         val admins = active.filter { it.admin == true }
@@ -111,6 +115,8 @@ object SecurityAnswers {
         val sole = current.any { it.kind == FindingKind.SOLE_SUPER_ADMIN }
         val notes = listOfNotNull(
             if (sole) AskText.SOLE_SUPER_ADMIN else null,
+            // Ruling 349: before the hook reconciled S, no sole-super-admin note or "new" mark is a judgement.
+            if (!i.reconciled) AskText.adminFindingsPending(s.agent) else null,
             if (roleUnknown > 0) AskText.roleUnreported(roleUnknown) else null,
             inactiveAdmins(i.rows)?.let(AskText::inactiveAdmins),
         )
@@ -127,7 +133,7 @@ object SecurityAnswers {
         }
         val soleReview = i.proposals.review(null, FindingKind.SOLE_SUPER_ADMIN)
         return AskAnswers.answer(
-            q, if (roleUnknown > 0) AskState.PARTIAL else AskState.ANSWERED,
+            q, if (roleUnknown > 0 || !i.reconciled) AskState.PARTIAL else AskState.ANSWERED,
             if (admins.isEmpty()) AskText.noAdminShown(date) else AskText.admins(admins.size, supers, date), notes,
             listOf(AskAnswers.count(admins.size, "admin account", "admin accounts", AskText.source("Security, account hygiene", s.scanOn))),
             items, HYGIENE_ANCHOR, AskText.SEE_HYGIENE,

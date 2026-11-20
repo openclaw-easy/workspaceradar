@@ -17,10 +17,20 @@ import java.util.UUID
 /** [summary]: `SavingsReader.read(...).summary`; [ignored]: `BriefingFactsBuilder.idleIgnored`; [rows]: People's IDLE filter. */
 data class SavingsInputs(val summary: SavingsSummary?, val ignored: Int, val rows: List<SeatRow>, val proposals: OpenProposals)
 
-/** [rows]: People's SUSPENDED_LICENSED filter; [lines]: the scan's savings lines, priced as stored. */
-data class SuspendedInputs(val rows: List<SeatRow>, val lines: List<PricedLicence>, val skuNames: Map<String, String>, val proposals: OpenProposals)
+/**
+ * [rows]: People's SUSPENDED_LICENSED filter; [lines]: the scan's savings lines, priced as stored. [count]: the filter's
+ * `seatRowCount`, the number the list shows; [leaversShown]: People renders its Leavers section on the scan (ruling 322).
+ */
+data class SuspendedInputs(
+    val rows: List<SeatRow>,
+    val lines: List<PricedLicence>,
+    val skuNames: Map<String, String>,
+    val proposals: OpenProposals,
+    val count: Int = rows.size,
+    val leaversShown: Boolean = false,
+)
 
-/** [rows]: People's NEVER_USED filter; [findings]: open NEVER_USED_LICENCE findings last seen on the scan. */
+/** [rows]: People's NEVER_USED filter; [findings]: open NEVER_USED_LICENCE findings last seen on the scan; [count]: the filter's `seatRowCount`. */
 data class NeverUsedInputs(
     val rows: List<SeatRow>,
     val firstSeen: Map<Pair<UUID, String>, Instant>,
@@ -28,6 +38,7 @@ data class NeverUsedInputs(
     val evidenceComplete: Boolean,
     val findings: List<Finding>,
     val skuNames: Map<String, String>,
+    val count: Int = rows.size,
 )
 
 /** Spec 2026-11-20 §1.2, the money questions answered from the screens' own readers. Pure. */
@@ -63,7 +74,7 @@ object MoneyAnswers {
         )
         val notes = mutableListOf<String>()
         val sentence = when {
-            count == 0 && unjudged == 0 -> AskText.noIdleSeat(s.thresholdDays)
+            count == 0 && unjudged == 0 -> AskText.NO_IDLE_SEAT
             count == 0 -> AskText.noIdleAmongJudged(s.agent)
             minor == null -> AskText.idleUnpriced(count, s.agent)
             else -> {
@@ -99,11 +110,13 @@ object MoneyAnswers {
     fun suspendedLicensed(s: AskScan, i: SuspendedInputs): AskAnswer {
         val q = AskQuestion.SUSPENDED_LICENSED
         val people = AskStep(AskStepKind.PEOPLE, AskText.SEE_IN_PEOPLE, SUSPENDED_LIST)
-        val count = i.rows.size
+        // Ruling 354: the list's own count (seatRowCount), so the number is the list's even past AskService.ALL_ROWS.
+        val count = i.count
         val countFigure = AskAnswers.count(count, "account", "accounts", AskText.source("People, Suspended, still licensed", s.scanOn))
         if (count == 0) return AskAnswers.answer(q, AskState.ANSWERED, AskText.NO_SUSPENDED_LICENSED, figures = listOf(countFigure), next = listOf(people))
         val seats = i.rows.map { it.seatId }.toSet()
-        val parts = AskAnswers.parts(
+        // A list cut short would make a part sum read as the whole: no sum then.
+        val parts = if (i.rows.size < count) emptyMap() else AskAnswers.parts(
             i.lines.filter { it.seatId in seats }.map { AskAnswers.Priced(it.monthlyAmount?.minorUnits, it.monthlyAmount?.currency, it.provenance) },
             s.currency,
         )
@@ -143,7 +156,8 @@ object MoneyAnswers {
             q, AskState.ANSWERED, AskText.suspendedHold(count), notes,
             listOfNotNull(countFigure, AskAnswers.money(parts, s.currency, AskText.source("People, Suspended, still licensed", s.scanOn))),
             items, SUSPENDED_LIST, AskText.SEE_IN_PEOPLE,
-            listOf(AskAnswers.approveStep(releases, s), AskStep(AskStepKind.PEOPLE, AskText.OPEN_LEAVERS, "/people#leavers"), people),
+            // Ruling 351: the checklist only where People renders its Leavers section (ruling 322's condition).
+            listOf(AskAnswers.approveStep(releases, s), if (i.leaversShown) AskStep(AskStepKind.PEOPLE, AskText.OPEN_LEAVERS, PeopleAnswers.LEAVERS_ANCHOR) else null, people),
         )
     }
 
@@ -157,12 +171,17 @@ object MoneyAnswers {
             return AskAnswers.answer(q, AskState.NOT_YET, AskText.neverUsedNotYet(s.agent, d, d.plusDays(30)), next = listOf(people))
         }
         if (!i.evidenceComplete) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.neverUsedUnknown(s.agent), next = listOf(people))
-        val count = i.rows.size
+        val count = i.count
         val countFigure = AskAnswers.count(count, "account", "accounts", AskText.source("People, Never used", s.scanOn))
-        if (count == 0) return AskAnswers.answer(q, AskState.ANSWERED, AskText.neverUsedNone(s.agent), figures = listOf(countFigure), next = listOf(people))
-        val parts = AskAnswers.parts(i.findings.map { AskAnswers.Priced(it.monthlyMinor, it.currency, it.provenance) }, s.currency)
+        if (count == 0) {
+            // Ruling 347: said of the accounts in use only, with where idle ones are counted.
+            return AskAnswers.answer(
+                q, AskState.ANSWERED, AskText.neverUsedNone(s.agent), listOf(AskText.idleInstead(s.thresholdDays)), listOf(countFigure), next = listOf(people),
+            )
+        }
         val notes = mutableListOf<String>()
-        if (parts.isNotEmpty()) notes += AskText.monthly(AskText.money(parts.values.sum(), s.currency), AskText.prov(parts.keys))
+        // Ruling 348: the figure covers the listed (seat, SKU) licences, and says which; a list cut short (ruling 354) has no sum.
+        val parts = if (i.rows.size < count) emptyMap() else neverUsedMoney(s, i, notes)
         val never = i.rows.count { it.neverSignedIn }
         if (never > 0) notes += AskText.neverSignedIn(never)
         notes += AskText.idleInstead(s.thresholdDays)
@@ -184,6 +203,27 @@ object MoneyAnswers {
             listOfNotNull(countFigure, AskAnswers.money(parts, s.currency, AskText.source("the never-used findings", s.scanOn))),
             items, NEVER_USED_LIST, AskText.SEE_IN_PEOPLE, listOf(people),
         )
+    }
+
+    /** The listed licences' sum in the tenant's currency, adding to [notes] what it covers when that is not every licence listed. */
+    private fun neverUsedMoney(s: AskScan, i: NeverUsedInputs, notes: MutableList<String>): Map<AskProvenance, Long> {
+        val listed = i.rows.flatMap { r -> i.neverUsedSkus[r.seatId].orEmpty().map { r.seatId to it } }.toSet()
+        val byLicence = i.findings.mapNotNull { f -> f.subjectId?.let { seat -> f.skuId?.let { sku -> (seat to sku) to f } } }
+            .filter { it.first in listed }.toMap()
+        val priced = byLicence.values.filter { it.monthlyMinor != null && it.currency != null && AskAnswers.provenanceOf(it.provenance) != null }
+        val (home, foreign) = priced.partition { it.currency == s.currency }
+        val parts = AskAnswers.parts(home.map { AskAnswers.Priced(it.monthlyMinor, it.currency, it.provenance) }, s.currency)
+        // A listed licence with no finding on the scan, or one with no price, has no known price here.
+        val unpriced = listed.size - home.size - foreign.size
+        if (parts.isNotEmpty()) {
+            val money = AskText.money(parts.values.sum(), s.currency)
+            notes += if (unpriced == 0 && foreign.isEmpty()) AskText.monthly(money, AskText.prov(parts.keys)) else AskText.pricedLicencesCost(home.size, money, AskText.prov(parts.keys))
+            if (unpriced > 0) notes += AskText.unassignedUnpriced(unpriced)
+        } else if (unpriced > 0) {
+            notes += AskText.neverUsedUnpriced(unpriced, s.agent)
+        }
+        if (foreign.isNotEmpty()) notes += AskText.otherCurrency(foreign.size, foreign.mapNotNull { it.currency }.distinct().sortedBy { it.name }, s.currency, s.agent)
+        return parts
     }
 
     fun paidUnassigned(s: AskScan, u: UnassignedSeats): AskAnswer {

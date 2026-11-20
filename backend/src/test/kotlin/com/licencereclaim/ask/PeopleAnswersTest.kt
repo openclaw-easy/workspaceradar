@@ -189,4 +189,40 @@ class PeopleAnswersTest {
         assertThat(a.listHref).isEqualTo("/people?filter=MISSED_BY_LAST_LOGIN")
         assertThat(PeopleAnswers.lastLoginWrong(scan(), emptyList()).sentence).isEqualTo("Everyone Radar judged active has also signed in within 90 days.")
     }
+
+    // ---- final review ----
+
+    @Test
+    fun `no leaver is said only once the agent has reconciled the scan (final review 3)`() {
+        val a = honest(PeopleAnswers.leavers(scan(), LeaverInputs(emptyList(), emptyMap(), logRead, emails, true, none, reconciled = false)))
+        assertThat(a.state).isEqualTo(AskState.UNKNOWN)
+        assertThat(a.sentence).isEqualTo("Radar has not finished its checks on this scan yet; ask again in a minute.")
+        assertThat(a.figures).describedAs("no count of none").isEmpty()
+    }
+
+    @Test
+    fun `suspended licensed accounts with no leaver finding are not called none (final review 3)`() {
+        val a = honest(PeopleAnswers.leavers(scan(), LeaverInputs(emptyList(), emptyMap(), logRead, emails, true, none, suspendedLicensed = 2)))
+        assertThat(a.state).isEqualTo(AskState.UNKNOWN)
+        assertThat(a.sentence).isEqualTo("2 suspended accounts still hold licences, but Radar has not counted them as leavers on this scan, so it cannot say yet who has left.")
+        assertThat(a.figures).isEmpty()
+        assertThat(a.next.map { it.href }).containsExactly("/people?filter=SUSPENDED_LICENSED")
+        val one = PeopleAnswers.leavers(scan(), LeaverInputs(emptyList(), emptyMap(), logRead, emails, false, none, suspendedLicensed = 1))
+        assertThat(one.sentence).isEqualTo("1 suspended account still holds a licence, but Radar has not counted it as a leaver on this scan, so it cannot say yet who has left.")
+    }
+
+    @Test
+    fun `nobody joined or left is said only once the agent has reconciled the scan (final review 3)`() {
+        val a = honest(PeopleAnswers.joinedLeft(scan(), JoinedLeftInputs(Instant.parse("2026-11-12T09:00:00Z"), emptyList(), emails, emptyMap(), none, reconciled = false)))
+        assertThat(a.state).isEqualTo(AskState.UNKNOWN)
+        assertThat(a.sentence).isEqualTo("Radar has not finished its checks on this scan yet; ask again in a minute.")
+        assertThat(a.figures).isEmpty()
+    }
+
+    @Test
+    fun `the last-sign-in count is the list's seatRowCount (final review 7)`() {
+        val a = PeopleAnswers.lastLoginWrong(scan(), listOf(row(5, "dave@example.test", state = DormancyState.ACTIVE, misleading = true)), count = 6)
+        assertThat(a.sentence).startsWith("6 people are in use")
+        assertThat(a.figures.single().value).isEqualTo(6)
+    }
 }

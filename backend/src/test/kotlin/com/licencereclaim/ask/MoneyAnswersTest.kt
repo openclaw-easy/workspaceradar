@@ -155,7 +155,8 @@ class MoneyAnswersTest {
     fun `no idle seat is a true none only when every seat was judged`() {
         val clear = honest(MoneyAnswers.savingsWhen(scan(), SavingsInputs(summary(count = 0, atRenewal = 0, byProvenance = emptyMap()), 0, emptyList(), noProposals)))
         assertThat(clear.state).isEqualTo(AskState.ANSWERED)
-        assertThat(clear.sentence).isEqualTo("No seat is idle: every account holding a licence was used in the last 90 days.")
+        assertThat(clear.sentence).describedAs("final review 1b: a new account is ACTIVE without use, so never \"every account was used\"")
+            .isEqualTo("No seat holding a licence is idle on this scan.")
 
         val partial = honest(MoneyAnswers.savingsWhen(scan(), SavingsInputs(summary(count = 0, atRenewal = 0, unknown = 3, byProvenance = emptyMap()), 0, emptyList(), noProposals)))
         assertThat(partial.state).isEqualTo(AskState.PARTIAL)
@@ -211,6 +212,14 @@ class MoneyAnswersTest {
         val fine = AskAnswers.answer(AskQuestion.ADMINS_NO_2SV, AskState.PARTIAL, "Of the 1 admin account Google reported on, all use 2-step verification.",
             notes = listOf("Across all 3 active accounts, 0 have none. Google did not say for 1 of them."))
         assertThat(honest(fine)).isSameAs(fine)
+        // Final review 11: a quantifier said of the zero group fails; one that only follows a preposition does not.
+        for (sentence in listOf("0 admin accounts, all of them suspended.", "0 accounts each use 2-step verification.")) {
+            assertThatThrownBy { honest(AskAnswers.answer(AskQuestion.ADMINS_NO_2SV, AskState.ANSWERED, sentence)) }.describedAs(sentence).isInstanceOf(AssertionError::class.java)
+        }
+        for (sentence in listOf("0 licences are priced for each month.", "0 seats in each organisational unit.", "Radar found 0 seats per each plan.")) {
+            val ok = AskAnswers.answer(AskQuestion.ADMINS_NO_2SV, AskState.ANSWERED, sentence)
+            assertThat(honest(ok)).describedAs(sentence).isSameAs(ok)
+        }
     }
 
     // ---- SUSPENDED_LICENSED ----
@@ -230,7 +239,7 @@ class MoneyAnswersTest {
         val idle = finding(FindingKind.SUSPENDED_STILL_LICENSED, seat(2))
         val archive = proposal(ProposalKind.REVIEW, seat(2), listOf(idle), minor = null, about = FindingKind.SUSPENDED_STILL_LICENSED)
         val a = MoneyAnswers.suspendedLicensed(
-            scan(), SuspendedInputs(rows, lines, mapOf("1010020028" to "Business Standard"), OpenProposals(listOf(archive), listOf(idle))),
+            scan(), SuspendedInputs(rows, lines, mapOf("1010020028" to "Business Standard"), OpenProposals(listOf(archive), listOf(idle)), leaversShown = true),
         )
         assertThat(a.sentence).isEqualTo("3 suspended accounts still hold licences.")
         assertThat(a.notes).describedAs("ruling 309: the figure names the accounts it covers").containsExactly(
@@ -365,19 +374,95 @@ class MoneyAnswersTest {
     }
 
     @Test
-    fun `a never-used finding priced in another currency is left out of the sum`() {
+    fun `a never-used finding priced in another currency is left out of the sum, and the answer says so`() {
         val rows = listOf(row(1, neverUsed = true, state = DormancyState.ACTIVE))
         val f = finding(FindingKind.NEVER_USED_LICENCE, seat(1), sku = "1010020028", minor = 1440, currency = Currency.USD)
         val a = neverUsed(firstSeenHoursBefore = 2000, rows = rows, findings = listOf(f))
         assertThat(a.notes).noneMatch { it.contains("a month") }
+        assertThat(a.notes).describedAs("final review 2, as ruling 317").contains("1 of them is priced in USD, not in EUR, so Radar leaves it out of any sum.")
         assertThat(a.figures.map { it.unit }).containsExactly(AskUnit.COUNT)
     }
 
     @Test
-    fun `every licence used is said only from a complete read`() {
-        val a = neverUsed(firstSeenHoursBefore = 2000)
+    fun `no never-used licence is said of the accounts in use only, and idle ones are named as counted elsewhere`() {
+        val a = honest(neverUsed(firstSeenHoursBefore = 2000))
         assertThat(a.state).isEqualTo(AskState.ANSWERED)
-        assertThat(a.sentence).isEqualTo("Every licence Radar has watched for 30 days or more has been used.")
+        // Final review 1a: People's never-used predicate covers ACTIVE unsuspended seats only, so never "every licence has been used".
+        assertThat(a.sentence).isEqualTo("No account in use holds a licence that nobody has used in the 30 days or more since Radar first saw it.")
+        assertThat(a.notes).containsExactly("Accounts unused for more than 90 days are counted as idle instead.")
+    }
+
+    // ---- final review ----
+
+    private fun neverUsedMany(rows: List<com.licencereclaim.persistence.SeatRow>, findings: List<com.licencereclaim.agent.Finding>, count: Int = rows.size) =
+        MoneyAnswers.neverUsed(
+            scan(),
+            NeverUsedInputs(
+                rows = rows, firstSeen = rows.associate { (it.seatId to "1010020028") to STARTED.minus(Duration.ofHours(2000)) },
+                neverUsedSkus = rows.associate { it.seatId to setOf("1010020028") }, evidenceComplete = true, findings = findings,
+                skuNames = mapOf("1010020028" to "Business Standard"), count = count,
+            ),
+        )
+
+    @Test
+    fun `the never-used figure names the licences it covers, never a silent part sum (final review 2)`() {
+        val rows = (1..3).map { row(it, neverUsed = true, state = DormancyState.ACTIVE) }
+        val priced = finding(FindingKind.NEVER_USED_LICENCE, seat(1), sku = "1010020028", minor = 1440)
+        val unpriced = finding(FindingKind.NEVER_USED_LICENCE, seat(2), sku = "1010020028", provenance = PriceProvenance.UNPRICED)
+        val usd = finding(FindingKind.NEVER_USED_LICENCE, seat(3), sku = "1010020028", minor = 1440, currency = Currency.USD)
+        // A finding on a seat outside the list is not in the figure: the sum covers the listed licences only.
+        val elsewhere = finding(FindingKind.NEVER_USED_LICENCE, seat(9), sku = "1010020028", minor = 99_900)
+        val a = honest(neverUsedMany(rows, listOf(priced, unpriced, usd, elsewhere)))
+        assertThat(a.notes).containsExactly(
+            "The 1 licence with a price costs 14.40 EUR a month at Google's list prices.",
+            "1 licence has no known price and is not in the figure.",
+            "1 of them is priced in USD, not in EUR, so Radar leaves it out of any sum.",
+            "Accounts unused for more than 90 days are counted as idle instead.",
+        )
+        assertThat(a.figures.single { it.unit == AskUnit.MONEY_MONTHLY }.value).isEqualTo(1440)
+
+        val none = honest(neverUsedMany(rows.take(1), listOf(unpriced.copy(subjectId = seat(1)))))
+        assertThat(none.notes.first()).isEqualTo("1 licence has no known price, so Radar shows no figure.")
+        assertThat(none.figures.map { it.unit }).containsExactly(AskUnit.COUNT)
+
+        val all = neverUsedMany(rows.take(1), listOf(priced))
+        assertThat(all.notes.first()).describedAs("every listed licence priced: the plain sum").isEqualTo("14.40 EUR a month at Google's list prices.")
+    }
+
+    @Test
+    fun `the counts are the list's own seatRowCount, and a list cut short states no part sum (final review 7)`() {
+        val suspended = MoneyAnswers.suspendedLicensed(
+            scan(),
+            SuspendedInputs(
+                listOf(row(1, suspended = true, minor = 1440)), listOf(PricedLicence(seat(1), "1010020028", eur(1440), PriceProvenance.LIST_PRICE_ESTIMATE)),
+                emptyMap(), noProposals, count = 7,
+            ),
+        )
+        assertThat(suspended.sentence).isEqualTo("7 suspended accounts still hold licences.")
+        assertThat(suspended.figures.map { it.value }).containsExactly(7L)
+        assertThat(suspended.notes).noneMatch { it.contains("a month") }
+
+        val never = neverUsedMany(listOf(row(1, neverUsed = true, state = DormancyState.ACTIVE)), listOf(finding(FindingKind.NEVER_USED_LICENCE, seat(1), sku = "1010020028", minor = 1440)), count = 7)
+        assertThat(never.sentence).startsWith("7 accounts hold licences")
+        assertThat(never.figures.map { it.value }).containsExactly(7L)
+        assertThat(never.notes).noneMatch { it.contains("a month") }
+    }
+
+    @Test
+    fun `the leaver checklist is offered only where People shows it (final review 4)`() {
+        val inputs = SuspendedInputs(listOf(row(1, suspended = true)), emptyList(), emptyMap(), noProposals)
+        val hidden = MoneyAnswers.suspendedLicensed(scan(), inputs)
+        assertThat(hidden.next.map { it.href }).doesNotContain("/people#leavers").contains("/people?filter=SUSPENDED_LICENSED")
+        val shown = MoneyAnswers.suspendedLicensed(scan(), inputs.copy(leaversShown = true))
+        assertThat(shown.next.map { it.href }).contains("/people#leavers")
+    }
+
+    @Test
+    fun `the renewal plan is linked only where Home renders it, else the plan's setting (final review 10)`() {
+        for ((plan, renewal) in listOf(PlanType.FLEXIBLE to null, PlanType.UNKNOWN to null, PlanType.ANNUAL_COMMITMENT to null, PlanType.FLEXIBLE to LocalDate.of(2027, 3, 31))) {
+            val a = MoneyAnswers.savingsWhen(scan(planType = plan, renewalDate = renewal), SavingsInputs(summary(plan = plan), 0, emptyList(), noProposals))
+            assertThat(a.next.map { it.href }).describedAs("$plan $renewal").doesNotContain("/home#renewal-plan").contains("/settings#plan")
+        }
     }
 
     // ---- PAID_UNASSIGNED ----

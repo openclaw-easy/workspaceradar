@@ -77,6 +77,17 @@ object AskText {
         "From the scan of ${date(scanOn)}." + if (stale) " This scan is $ageDays days old: run a scan to refresh." else ""
 
     fun unjudgeable(agent: String) = "$agent cannot judge this on this scan."
+    /** Ruling 349: the agent's hook has not reconciled the scan's findings, so a finding-derived "none" would be a guess. */
+    fun notReconciled(agent: String) = "$agent has not finished its checks on this scan yet; ask again in a minute."
+    /**
+     * Ruling 348: a sum that covers only some of the listed licences names them (as rulings 309 and 320 do), and the rest are
+     * counted: "{u} … no known price and … not in the figure."
+     */
+    fun pricedLicencesCost(priced: Int, money: String, prov: String) =
+        "The $priced ${pl(priced, "licence", "licences")} with a price ${pl(priced, "costs", "cost")} $money a month $prov."
+    /** Ruling 317's note, for any answer: a licence priced in another currency is never summed with the tenant's. */
+    fun otherCurrency(count: Int, currencies: List<Currency>, tenant: Currency, agent: String) =
+        "$count of them ${pl(count, "is", "are")} priced in ${currencies.joinToString(", ")}, not in $tenant, so $agent leaves ${pl(count, "it", "them")} out of any sum."
 
     // Spec §5's item and button words.
     const val REVIEW_RELEASE = "Review the release"
@@ -106,7 +117,8 @@ object AskText {
     fun idleUnpriced(count: Int, agent: String) = "$count idle ${pl(count, "seat holds a licence", "seats hold licences")} with no known price, so $agent shows no figure."
     fun idleUnpricedPart(count: Int) = "$count of them ${pl(count, "holds", "hold")} a licence with no known price, so the figure leaves ${pl(count, "it", "them")} out."
     fun idleIgnored(count: Int, agent: String) = "You asked $agent to leave $count of them alone; they are still in the figure."
-    fun noIdleSeat(threshold: Int) = "No seat is idle: every account holding a licence was used in the last $threshold days."
+    /** Final review 1b: never "every account was used": an account created inside the window is ACTIVE without any use. */
+    const val NO_IDLE_SEAT = "No seat holding a licence is idle on this scan."
     fun noIdleAmongJudged(agent: String) = "$agent found no idle seat among the accounts it could judge."
     fun unjudged(count: Int) = "$count ${pl(count, "seat", "seats")} could not be judged on this scan and ${pl(count, "is", "are")} not counted."
 
@@ -147,7 +159,10 @@ object AskText {
         "Some of this scan's usage reports were incomplete, so $agent cannot tell which licences were never used. The next complete scan will."
     fun neverUsedSome(count: Int, agent: String) =
         "$count ${pl(count, "account holds a licence", "accounts hold licences")} that nobody has used in the 30 days or more since $agent first saw ${pl(count, "it", "them")}."
-    fun neverUsedNone(agent: String) = "Every licence $agent has watched for 30 days or more has been used."
+    /** Final review 1a: People's never-used filter covers accounts in use (ACTIVE, not suspended) only; idle ones are counted as idle. */
+    fun neverUsedNone(agent: String) = "No account in use holds a licence that nobody has used in the 30 days or more since $agent first saw it."
+    fun neverUsedUnpriced(count: Int, agent: String) =
+        "$count ${pl(count, "licence has", "licences have")} no known price, so $agent shows no figure."
     fun monthly(money: String, prov: String) = "$money a month $prov."
     fun neverSignedIn(count: Int) = "Nobody has ever signed in to $count of them."
     fun idleInstead(threshold: Int) = "Accounts unused for more than $threshold days are counted as idle instead."
@@ -253,8 +268,6 @@ object AskText {
     fun geminiUnpriced(skuNames: List<String>) =
         "No price is set for ${skuNames.joinToString(", ")}; enter what you pay in Settings to see what they cost."
     /** Ruling 317: a licence priced in another currency is never summed with the tenant's, and the answer says it is left out. */
-    fun geminiOtherCurrency(count: Int, currencies: List<Currency>, tenant: Currency, agent: String) =
-        "$count of them ${pl(count, "is", "are")} priced in ${currencies.joinToString(", ")}, not in $tenant, so $agent leaves ${pl(count, "it", "them")} out of any sum."
     const val NOTEBOOKLM = "NotebookLM and the Gemini app are not in this log."
     fun notJudgedReason(r: NotJudgedReason, agent: String): String = when (r) {
         NotJudgedReason.FIRST_OBSERVATION -> "$agent saw the licence for the first time on this scan"
@@ -293,6 +306,10 @@ object AskText {
     }
     const val NO_LEAVERS = "No suspended account still holds a licence, and no account has gone since the last scan."
     fun noLeaversFirstScan(agent: String) = "No suspended account still holds a licence. This is the first scan, so $agent cannot yet tell who has gone."
+    /** Ruling 350: People lists suspended licensed accounts the leaver findings do not name, so "No suspended account …" would be false. */
+    fun suspendedNotLeavers(count: Int, agent: String) =
+        "$count suspended ${pl(count, "account still holds a licence", "accounts still hold licences")}, but $agent has not counted " +
+            "${pl(count, "it as a leaver", "them as leavers")} on this scan, so it cannot say yet who has left."
     const val LEAVERS_LOG_NOT_READ = "Google's admin log was not read on this scan, so the offboarding steps are not shown."
     const val LEAVERS_LOG_UNREAD = "Google's admin log could not be read on this scan, so the offboarding steps could not be checked."
     /** Ruling 221, as People's `leaverSummaryText` says it. */
@@ -330,22 +347,24 @@ object AskText {
     fun hygieneUnread(agent: String, what: String) = "$agent could not read Google's account report on this scan, so it cannot say who $what."
     const val USES_2SV = "uses 2-step verification"
     const val HOLDS_ADMIN_ROLE = "holds an admin role"
-    private fun report(date: String) = "(Google's account report of $date)"
-    fun adminsWithout2sv(count: Int, admins: Int, date: String) =
+    /** Final review 6: [date] is Google's report date, null when Google gave none; then no date is named, never the scan's. */
+    private fun of(date: String?) = date?.let { " of $it" } ?: ""
+    private fun report(date: String?) = "(Google's account report${of(date)})"
+    fun adminsWithout2sv(count: Int, admins: Int, date: String?) =
         "$count of $admins admin ${pl(admins, "account", "accounts")} ${pl(count, "has", "have")} no 2-step verification ${report(date)}."
-    fun allAdmins2sv(admins: Int, date: String) = "Every admin account uses 2-step verification: $admins of $admins ${report(date)}."
-    fun reportedAdmins2sv(reported: Int, date: String) =
+    fun allAdmins2sv(admins: Int, date: String?) = "Every admin account uses 2-step verification: $admins of $admins ${report(date)}."
+    fun reportedAdmins2sv(reported: Int, date: String?) =
         "Of the $reported admin ${pl(reported, "account", "accounts")} Google reported on, all use 2-step verification ${report(date)}."
     /** Ruling 326: what a report naming no admin shows; never "every" over none. */
-    fun noAdminShown(date: String) = "Google's account report of $date shows no account with an admin role."
+    fun noAdminShown(date: String?) = "Google's account report${of(date)} shows no account with an admin role."
     fun adminsUnreported(count: Int) = "For $count admin ${pl(count, "account", "accounts")}, Google's report did not say."
     fun roleUnreported(count: Int) = "Google did not say whether $count ${pl(count, "account holds", "accounts hold")} an admin role."
     /** Ruling 337: every admin unreported is unknown, never "all use" over none reported. */
-    fun adminsAllUnreported(admins: Int, date: String) =
-        "Google's report of $date did not say whether the $admins admin ${pl(admins, "account uses", "accounts use")} 2-step verification."
+    fun adminsAllUnreported(admins: Int, date: String?) =
+        "Google's report${of(date)} did not say whether the $admins admin ${pl(admins, "account uses", "accounts use")} 2-step verification."
     /** Ruling 299; ruling 338: a report listing no active account says only that, never "each" over none. */
-    fun domainWide2sv(active: Int, without: Int, unknown: Int, date: String): String =
-        if (active == 0) "Google's report of $date lists no active accounts."
+    fun domainWide2sv(active: Int, without: Int, unknown: Int, date: String?): String =
+        if (active == 0) "Google's report${of(date)} lists no active accounts."
         else if (without == 0 && unknown == 0) "Across all $active active accounts, each uses 2-step verification."
         else "Across all $active active accounts, $without ${pl(without, "has", "have")} none." + if (unknown > 0) " Google did not say for $unknown of them." else ""
     fun notEnforced(count: Int) = "Google reports it is not enforced for $count of them."
@@ -358,12 +377,16 @@ object AskText {
     const val SUPER_ADMIN_ITEM = "super admin"
     const val ADMIN_ROLE_ITEM = "admin role"
     /** Ruling 325 (the ledger's T8 ruling): it names the report's date, as every hygiene answer does (spec §1.4). */
-    fun admins(admins: Int, supers: Int, date: String) =
+    fun admins(admins: Int, supers: Int, date: String?) =
         "$admins ${pl(admins, "account holds", "accounts hold")} an admin role, $supers of them super ${pl(supers, "admin", "admins")} ${report(date)}."
     /** Ruling 327: Security's admin list shows these too, so the answer says why its count leaves them out. */
     fun inactiveAdmins(count: Int) =
         "$count suspended or archived ${pl(count, "account also holds", "accounts also hold")} an admin role; " +
             "${pl(count, "it cannot", "they cannot")} sign in, so ${pl(count, "it is", "they are")} not counted."
+    /** Ruling 349: before the hook reconciled the scan, the finding-derived parts of `WHO_ADMINS` are not said. */
+    fun adminFindingsPending(agent: String) =
+        "$agent has not finished its checks on this scan yet, so this answer does not say which roles are new or whether one account alone " +
+            "can administer everything; ask again in a minute."
     const val SOLE_SUPER_ADMIN = "Only one account can administer everything. If it is locked out, Google support is the only way back."
     fun lastSignedIn(d: LocalDate) = "last signed in ${date(d)}"
     fun newAdmin(grantedOn: LocalDate?) = "new since the last scan" + (grantedOn?.let { ", given on ${date(it)}" } ?: "")

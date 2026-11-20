@@ -18,6 +18,13 @@ data class AskQuestionDto(val id: AskQuestion, val group: AskGroup, val groupHea
     companion object {
         fun of(q: AskQuestion, paid: Boolean) = AskQuestionDto(q, q.group, AskText.group(q.group), AskText.question(q), q.starred, q.paid && !paid)
         fun all(paid: Boolean): List<AskQuestionDto> = AskQuestion.entries.map { of(it, paid) }
+
+        /**
+         * Home's chips (ruling 355): a billing read that fails never fails Home. The paid question then shows locked, as for a
+         * free tenant, and [onFailure] is told once.
+         */
+        fun chips(isPaid: () -> Boolean, onFailure: (Exception) -> Unit): List<AskQuestionDto> =
+            all(try { isPaid() } catch (e: Exception) { onFailure(e); false })
     }
 }
 

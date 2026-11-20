@@ -5,6 +5,7 @@ import com.licencereclaim.agent.AgentTestBase
 import com.licencereclaim.agent.FindingCandidate
 import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.SubjectType
+import com.licencereclaim.billing.seedFinishedScan
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.google.AddOnListing
 import com.licencereclaim.google.AddOnProducts
@@ -23,6 +24,7 @@ import com.licencereclaim.money.Currency
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.scan.SavingsRecomputeService
@@ -38,6 +40,9 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -270,12 +275,15 @@ class AskServiceTest : AgentTestBase() {
         val forwarding = ask.answer(tenants.find(tenant.id)!!, job, AskQuestion.FORWARDING_OUTSIDE)
         assertThat(forwarding.items.single().seatId).isEqualTo(forwarder)
 
-        // A USD tenant's answers are in USD: AskScan.currency is the tenant's, so a USD never-used finding is the figure.
+        // A USD tenant's answers are in USD: AskScan.currency is the tenant's, so a USD never-used finding is the figure. It is
+        // a listed (seat, SKU): the figure covers the licences the list shows, nothing else (ruling 348).
         assertThat(recompute.changeCurrency(tenant.id, Currency.USD)).describedAs("no scan in flight").isNull()
+        val (listedSeat, listedSkus) = results.neverUsedSeatSkus(tenant.id, job.id).entries.sortedBy { it.key }.first()
+        val usdKey = com.licencereclaim.agent.FindingKey.of(FindingKind.NEVER_USED_LICENCE, listedSeat, listedSkus.sorted().first())
         findingRepo.reconcile(
             tenant.id, job.id, Instant.now(),
-            listOf(FindingCandidate(FindingKind.NEVER_USED_LICENCE, SubjectType.SEAT, seat, "usd-sku", 50_000, Currency.USD, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH)),
-            findingRepo.open(tenant.id).map { it.key }.toSet(),
+            listOf(FindingCandidate(FindingKind.NEVER_USED_LICENCE, SubjectType.SEAT, listedSeat, listedSkus.sorted().first(), 50_000, Currency.USD, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH)),
+            findingRepo.open(tenant.id).map { it.key }.toSet() - usdKey,
         )
         val usd = tenants.find(tenant.id)!!
         assertThat(ask.scanOf(usd, job).currency).isEqualTo(Currency.USD)
@@ -307,18 +315,73 @@ class AskServiceTest : AgentTestBase() {
         }
     }
 
+    @Test
+    fun `before the agent has reconciled the scan, no finding-derived none is said (final review 3)`() {
+        val tenant = tenants.create("C-ask-unreconciled", "ask-unreconciled.test")
+        // Two finished scans the hook never ran on (as when AgentScanHook.afterScan failed): no finding names either.
+        seedFinishedScan(jdbc, tenant.id, 3, startedAt = Instant.now().minus(8, ChronoUnit.DAYS))
+        val latest = seedFinishedScan(jdbc, tenant.id, 3)
+        val t = tenants.find(tenant.id)!!
+        val job = jobs.find(tenant.id, latest)!!
+        assertThat(findingRepo.touchedByScan(tenant.id, latest)).isFalse()
+        for (q in listOf(AskQuestion.LEAVERS, AskQuestion.JOINED_LEFT)) {
+            val a = AskFixtures.honest(ask.answer(t, job, q))
+            assertThat(a.state).describedAs("$q").isEqualTo(AskState.UNKNOWN)
+            assertThat(a.sentence).isEqualTo("Radar has not finished its checks on this scan yet; ask again in a minute.")
+        }
+        val (ft, fj) = runFixtureScan("ask-reconciled")
+        assertThat(findingRepo.touchedByScan(ft, fj)).describedAs("the hook ran on the fixture scan").isTrue()
+        assertThat(findingRepo.touchedByScan(tenant.id, fj)).describedAs("tenant-scoped").isFalse()
+    }
+
+    @Test
+    fun `a tenant west of UTC reads the scan's date and today in its own zone (final review 13)`() {
+        val (t, j) = runFixtureScan("ask-la")
+        val la = ZoneId.of("America/Los_Angeles")
+        tenants.setTimeZone(t, la)
+        // 03:00 UTC on a past day: the evening before in Los Angeles.
+        val started = Instant.now().minus(1, ChronoUnit.DAYS).atZone(ZoneOffset.UTC).toLocalDate().atTime(3, 0).toInstant(ZoneOffset.UTC)
+        jdbc.sql("update scan_job set started_at = ? where id = ?").params(java.sql.Timestamp.from(started), j).update()
+        val tenant = tenants.find(t)!!
+        val job = jobs.find(t, j)!!
+        val before = Instant.now().atZone(la).toLocalDate()
+        val s = ask.scanOf(tenant, job)
+        val after = Instant.now().atZone(la).toLocalDate()
+        val laDay = started.atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
+        assertThat(s.scanOn).isEqualTo(laDay)
+        assertThat(s.today).isIn(before, after)
+        assertThat(s.zone).isEqualTo(la)
+        val savings = ask.answer(tenant, job, AskQuestion.SAVINGS_WHEN, s)
+        assertThat(savings.figures.first().source).isEqualTo("People, Idle, scan of ${AskText.date(laDay)}")
+        AskQuestion.entries.forEach { AskFixtures.honest(ask.answer(tenant, job, it, s)) }
+    }
+
+    @Test
+    fun `a PARTIAL scan is answered like any finished scan, honestly (final review 13)`() {
+        val (t, j) = runFixtureScan("ask-partial")
+        jdbc.sql("update scan_job set status = ? where id = ?").params(ScanStatus.PARTIAL.name, j).update()
+        val tenant = tenants.find(t)!!
+        val job = jobs.find(t, j)!!
+        assertThat(job.status).isEqualTo(ScanStatus.PARTIAL)
+        val answers = AskQuestion.entries.map { AskFixtures.honest(ask.answer(tenant, job, it)) }
+        assertThat(answers).allSatisfy { assertThat(it.sentence).isNotBlank() }
+        assertThat(counted(answers.single { it.question == AskQuestion.SAVINGS_WHEN })).isEqualTo(total(t, j, "&state=DORMANT&licensed=true"))
+    }
+
     private companion object {
         val UUID_TEXT = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""")
 
         /**
          * Ruling 334: each question's statements as measured on the fixture scan (one finished scan, billing off), plus 2: room for
          * an unrelated change to a shared reader, while a query per row (316 seats) still fails at once. They replace spec §3's
-         * "at most eight queries": the answers reuse the screens' readers, each several statements.
+         * "at most eight queries": the answers reuse the screens' readers, each several statements. Final review (rulings 351, 354):
+         * SUSPENDED_LICENSED 7 to 10 (its seatRowCount, and the Leavers section's two reads), NEVER_USED 6 to 7 and LAST_LOGIN_WRONG
+         * 3 to 4 (their seatRowCount).
          */
         private val MEASURED = mapOf(
-            AskQuestion.SAVINGS_WHEN to 12, AskQuestion.SUSPENDED_LICENSED to 7, AskQuestion.NEVER_USED to 6, AskQuestion.CHEAPER_EDITION to 11,
+            AskQuestion.SAVINGS_WHEN to 12, AskQuestion.SUSPENDED_LICENSED to 10, AskQuestion.NEVER_USED to 7, AskQuestion.CHEAPER_EDITION to 11,
             AskQuestion.GEMINI_NO_ACTIVITY to 2, AskQuestion.ADDONS_ON_IDLE to 8, AskQuestion.PAID_UNASSIGNED to 9, AskQuestion.LEAVERS to 14,
-            AskQuestion.JOINED_LEFT to 5, AskQuestion.LAST_LOGIN_WRONG to 3, AskQuestion.ADMINS_NO_2SV to 5, AskQuestion.WHO_ADMINS to 5,
+            AskQuestion.JOINED_LEFT to 5, AskQuestion.LAST_LOGIN_WRONG to 4, AskQuestion.ADMINS_NO_2SV to 5, AskQuestion.WHO_ADMINS to 5,
             AskQuestion.FORWARDING_OUTSIDE to 5, AskQuestion.ADMIN_CHANGES to 9, AskQuestion.MAIL_ACCESS to 4,
         )
         val STATEMENT_CEILINGS = MEASURED.mapValues { it.value + 2 }

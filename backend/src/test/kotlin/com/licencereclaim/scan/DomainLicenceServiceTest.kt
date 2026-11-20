@@ -98,4 +98,37 @@ class DomainLicenceServiceTest : AgentTestBase() {
         assertThat(row.notSeen).isNull()
         assertThat(row.assigned).isEqualTo(1)
     }
+
+    /** The fixture with every Workspace seat on Business Standard: Business Plus, and its Archived User SKU, are not held. */
+    private val standardOnly = object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+        override fun listLicenceAssignments(): List<LicenceAssignment> =
+            FixtureDomain.client.listLicenceAssignments().map { it.copy(skuId = "1010020028", skuName = "Google Workspace Business Standard") }
+    }
+
+    @Test
+    fun `a declared rate for a Workspace edition no longer held stays listed as not held, with its rate (Task 2)`() {
+        val t = tenant("ws-gone", declared = null)
+        prices.upsertOverride(t, "1010020025", Money(2500, Currency.EUR), "admin@dls-ws-gone.test")
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, standardOnly, FixtureDomain.TODAY)
+        val row = licences.licences(tenants.find(t)!!).single { it.skuId == "1010020025" }
+        assertThat(row.seenOnLatestScan).isFalse()
+        assertThat(row.notSeen).isEqualTo(NotSeenReason.NOT_HELD)
+        assertThat(row.declaredPrice).describedAs("the rate stays visible").isEqualTo(Money(2500, Currency.EUR))
+        assertThat(row.archivedUserOption).isFalse()
+    }
+
+    @Test
+    fun `a declared Archived User rate whose edition is no longer held sits with the Archived User rows (Task 2)`() {
+        val t = tenant("au-stale", declared = null)
+        // Business Plus's Archived User SKU: offered only while Plus is held, and Plus is gone.
+        prices.upsertOverride(t, "1010340003", Money(400, Currency.EUR), "admin@dls-au-stale.test")
+        orchestrator.runNow(t, FixtureDomain.THRESHOLD_DAYS, standardOnly, FixtureDomain.TODAY)
+        val rows = licences.licences(tenants.find(t)!!)
+        assertThat(rows.filter { it.archivedUserOption }.map { it.skuId }).describedAs("the held edition's option, and the stale rate")
+            .containsExactlyInAnyOrder("1010340006", "1010340003")
+        val stale = rows.single { it.skuId == "1010340003" }
+        assertThat(stale.skuName).isEqualTo("Google Workspace Business Plus - Archived User")
+        assertThat(stale.declaredPrice).isEqualTo(Money(400, Currency.EUR))
+        assertThat(stale.addOn).isTrue()
+    }
 }

@@ -230,4 +230,45 @@ class SecurityAnswersTest {
             assertThat(a.sentence).isEqualTo("Radar could not read Google's sign-in log on this scan, so it cannot say whether anyone forwards mail outside your domain.")
         }
     }
+
+    // ---- final review ----
+
+    @Test
+    fun `without Google's report date the sentences name no date, never the scan's as Google's (final review 6)`() {
+        val undated = report.copy(reportDate = null)
+        val rows = listOf(h(1, true, admin = true, superAdmin = true), h(2, false, admin = true), h(3, true))
+        val no2sv = calm(SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(undated, rows, emails, emptyList(), none)))
+        assertThat(no2sv.sentence).isEqualTo("1 of 2 admin accounts has no 2-step verification (Google's account report).")
+        val who = calm(SecurityAnswers.whoAdmins(scan(), HygieneInputs(undated, rows, emails, emptyList(), none)))
+        assertThat(who.sentence).isEqualTo("2 accounts hold an admin role, 1 of them super admin (Google's account report).")
+        val nobody = SecurityAnswers.whoAdmins(scan(), HygieneInputs(undated, listOf(h(3, true)), emails, emptyList(), none))
+        assertThat(nobody.sentence).isEqualTo("Google's account report shows no account with an admin role.")
+        val unreported = SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(undated, listOf(h(1, null, admin = true, superAdmin = true)), emails, emptyList(), none))
+        assertThat(unreported.sentence).isEqualTo("Google's report did not say whether the 1 admin account uses 2-step verification.")
+        val empty = SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(undated, listOf(h(1, true, admin = true, suspended = true)), emails, emptyList(), none))
+        assertThat(empty.notes).contains("Google's report lists no active accounts.")
+        for (a in listOf(no2sv, who, nobody, unreported, empty)) {
+            assertThat(listOf(a.sentence) + a.notes).noneMatch { it.contains("19 November 2026") }
+        }
+    }
+
+    @Test
+    fun `with every admin unreported the answer states no count of admins without it (final review 9)`() {
+        val rows = listOf(h(1, null, admin = true, superAdmin = true), h(2, null, admin = true), h(3, false))
+        val a = SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, rows, emails, emptyList(), none))
+        assertThat(a.state).isEqualTo(AskState.UNKNOWN)
+        assertThat(a.figures.map { it.source }).noneMatch { it.startsWith("Security, Admins with 2-step verification") }
+        assertThat(a.figures.map { it.value }).containsExactly(1L)
+    }
+
+    @Test
+    fun `who administers says it has not judged the findings before the agent reconciled the scan (final review 3)`() {
+        val rows = listOf(h(1, true, admin = true, superAdmin = true), h(2, true, admin = true))
+        val a = calm(SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, emptyList(), none, reconciled = false)))
+        assertThat(a.state).isEqualTo(AskState.PARTIAL)
+        assertThat(a.sentence).isEqualTo("2 accounts hold an admin role, 1 of them super admin (Google's account report of 16 November 2026).")
+        assertThat(a.notes).containsExactly(
+            "Radar has not finished its checks on this scan yet, so this answer does not say which roles are new or whether one account alone can administer everything; ask again in a minute.",
+        )
+    }
 }

@@ -79,6 +79,8 @@ object AskFixtures {
 
     val FORBIDDEN_STARTS = listOf("No ", "Nobody", "None", "Every")
 
+    private const val PREPOSITION = "(?:for|per|in|on|at|of|to|from|by|with|than|across|over|since)"
+
     /**
      * Ruling 339: "all", "each" or "every" said over a count of zero ("all 0", "Of the 0 …, all use", "0 of 0"): vacuous in any
      * state. Checked per sentence of the answer's sentence and notes.
@@ -86,7 +88,9 @@ object AskFixtures {
     private val VACUOUS = listOf(
         Regex("\\b(all|each|every|of the) 0\\b", RegexOption.IGNORE_CASE),
         Regex("\\b0 of 0\\b"),
-        Regex("\\b0\\b[^.]*\\b(all|each|every)\\b", RegexOption.IGNORE_CASE),
+        // Ruling 358: the quantifier said of the zero group itself ("0 admin accounts, all of them …", "0 accounts each use …"),
+        // within three words of the 0 and with no preposition between, so "0 licences are priced for each month" passes.
+        Regex("\\b0 (?:(?!$PREPOSITION\\b)[\\w-]+,? ){0,3}(?:all|each|every)\\b", RegexOption.IGNORE_CASE),
     )
 
     /**

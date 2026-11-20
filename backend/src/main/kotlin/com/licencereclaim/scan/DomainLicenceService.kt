@@ -77,8 +77,12 @@ class DomainLicenceService(
             val productOf = addOns.latestProductIds(tenant.id)
             notSeen.map { sku ->
                 val product = productOf[sku]
+                // Ruling 359: a rate for an Archived User SKU whose edition is no longer held is still an Archived User rate, listed
+                // with those rows (price only, never a seat count), not in the main list.
+                val archivedUser = AddOnProducts.ARCHIVED_USER_SKU_NAMES[sku]
                 DomainLicence(
-                    sku, names[sku] ?: sku, 0, list[sku], declared[sku], null, sku in addOnOnly,
+                    sku, archivedUser ?: names[sku] ?: sku, 0, list[sku], declared[sku], null, archivedUser != null || sku in addOnOnly,
+                    archivedUserOption = archivedUser != null,
                     seenOnLatestScan = false,
                     notSeen = if (product != null && product !in read) NotSeenReason.PRODUCT_UNREAD else NotSeenReason.NOT_HELD,
                     productId = product,

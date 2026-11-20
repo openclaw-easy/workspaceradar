@@ -10,6 +10,14 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-20: settings audit and admin roles built on branch `settings-audit-2026-11`, not merged or deployed, off by
+default** (`SECURITY_READS_ENABLED`, `SECURITY_READS_PREVIEW_CUSTOMER_IDS`, both passed through `docker-compose.yml` and the
+ECS template with off/empty defaults; FEATURES §23). Three new read-only scopes, asked only from Security; not yet in front of
+Google. The archive action was dropped by the owner (ruling 513). Next, the owner's: merge after the final review, then
+`docs/OAUTH-VERIFICATION.md` "Third submission": enable the Cloud Identity API, add the scopes (check each is sensitive), the
+first preview run on the owner's domain with the preview id in `.env` (it confirms Google accepts the anchored filter), the
+film, one save, submit. A rollback past this release needs the SQL in that section first.
+
 **2026-11-10: the Marketplace listing is approved and live** (https://workspace.google.com/marketplace/app/workspaceradar/914438602226). Reviewer account deleted, Demo User's licence released
 again. The storage-read justification is held, not saved: why in `OAUTH-VERIFICATION.md` and `progress.md`. The site's link
 to the listing (sameAs, `llms.txt`, a landing-page link) is merged to `master` and checked end to end, but **not deployed**:

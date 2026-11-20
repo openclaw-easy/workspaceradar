@@ -62,6 +62,17 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   names Amazon SES as a service of the existing AWS sub-processor, so no new sub-processor is
   announced under DPA §5. Terms §4 lists approved actions among the paid features (the code gated
   them as paid from the start, so this states existing behaviour rather than a new charge).
+- **2026-11-20: the settings check (branch `settings-audit-2026-11`, not deployed).** Privacy §3 gains a second table for
+  the three read-only permissions asked only when an administrator opens the settings check on Security
+  (`cloud-identity.policies.readonly`, `admin.directory.orgunit.readonly`, `admin.directory.rolemanagement.readonly`); §4 a row
+  for what a scan keeps of them (the four V45 tables, 12 months per scan, the two newest kept) and the raw responses' contents
+  (30 days); the admin log's "never role names" now says it is about the admin log, since role names are kept for the settings
+  check. DPA Annex 1 the same row and raw-response clause, Annex 2's data minimisation names the three. Facts from
+  DATA-INVENTORY §1 to §3 and §5, checked against `HttpGoogleWorkspaceClient`, `SecurityReadStage` and V45. Factual, under the
+  owner's delegation (spec 2026-11-20 §7.4); no lawyer review (owner's decision). They describe reads that run only while
+  `SECURITY_READS_ENABLED` (or the preview list) is on for a domain; Google's verification reads the privacy policy before it
+  approves, so the pages ship with the request, not after it. **Suspension copy stays out** (2026-11-03 entry below): the archive
+  action was dropped (ruling 513), so `admin.directory.user` is not in this request; it comes back as that entry says.
 - **2026-11-05: two new facts, owner's approval.** Privacy §3 and DPA Annex 1 name the super administrator flag and, for suspended accounts that still hold a licence, one storage figure per account (`seat_leaver_storage`, read per account). Word for word as the owner approved. The terms are unchanged.
 - **2026-11-03: suspension comes out of the copy while it is off.** Privacy §3 loses the
   `admin.directory.user` row; terms §1 and §4, the support answer and the DPA (nature, Annex 1,

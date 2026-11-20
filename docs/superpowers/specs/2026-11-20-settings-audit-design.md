@@ -393,6 +393,19 @@ the one combined box, the reply, the console steps and the shot list into `docs/
 6. On approval: production `.env` gets `SECURITY_READS_ENABLED=true`, `AGENT_ARCHIVE_ENABLED=true`,
    `AGENT_SUSPENSIONS_ENABLED=true`, both preview lists emptied, then the Deploy workflow (the owner's dispatch).
 
+**As built (rulings 513, 515):** archive dropped, so only the three read scopes are added, `admin.directory.user` stays out,
+and step 6 is `SECURITY_READS_ENABLED=true` with `SECURITY_READS_PREVIEW_CUSTOMER_IDS` emptied. The steps as they stand, the
+first preview run and the film are in `docs/OAUTH-VERIFICATION.md`, "Third submission".
+
+**Rolling back (deploy note).** The previous release reads `agent_finding.kind` with `FindingKind.valueOf`: after any scan
+on this release that raised a settings or role finding, a rolled-back build throws in `findings.open()` (Home, Activity, the
+scan hook). Before starting the older build, delete the REVIEW proposals about the six new kinds
+(`split_part(proposal_key, '|', 4)` in `SETTING_2SV_NOT_ENFORCED`, `SETTING_FORWARDING_OUTSIDE`, `SETTING_MAIL_APPS_UNUSED`,
+`SETTING_DRIVE_PUBLIC_LINKS`, `SETTING_MARKETPLACE_ANY_APP`, `ADMIN_ROLE_VIA_GROUP`), then the findings of those kinds, and
+the sessions' pending grant marks (`spring_session_attributes.attribute_name = 'oauth_grants'`, which now hold a
+`GrantFeature`). The V45 tables and the stored read scopes are harmless to leave. The exact SQL is in
+`docs/OAUTH-VERIFICATION.md`, "Rolling back past this release".
+
 ### 7.3 The film (shot list; the owner records)
 
 Prerequisites: production deployed with both preview lists set to the owner's customer id only; the grant revoked at

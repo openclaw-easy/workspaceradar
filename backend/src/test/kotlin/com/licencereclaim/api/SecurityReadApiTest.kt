@@ -163,6 +163,17 @@ class SecurityReadApiTest : PostgresTestBase() {
     }
 
     @Test
+    fun `after a partial grant without the roles scope, the roles list says so, never the six-settings offer (final review 4)`() {
+        val t = tenant(scopes = OAuthScopes.SENSITIVE + OAuthScopes.POLICIES_READ + OAuthScopes.ORG_UNITS_READ)
+        val job = scan(t, FixtureDomain.clientWithSecurityReads())
+        assertThat(json(t, "/api/v1/security/settings?jobId=$job")["state"].asText()).isEqualTo("READ")
+        val roles = json(t, "/api/v1/security/roles?jobId=$job")
+        assertThat(roles["state"].asText() to roles["message"].asText()).isEqualTo("NOT_ALLOWED" to "Radar was not allowed to see admin roles.")
+        assertThat(roles["grantUrl"].asText()).isEqualTo("/oauth2/grant?feature=SECURITY_READ&return=%2Fsecurity%23settings-audit")
+        assertThat(roles["assignments"]).isEmpty()
+    }
+
+    @Test
     fun `the states Security shows, each with the spec's sentence`() {
         // Offer: the scopes not held, the scan read nothing.
         val offer = tenant(scopes = OAuthScopes.SENSITIVE)

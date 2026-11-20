@@ -210,7 +210,7 @@ class AgentController(
                 currency = tenant.currency,
                 changes = facts?.let(::changeLines).orEmpty(),
                 watch = facts?.let(::watchLines).orEmpty() + addOnWatchLine(tenant),
-                findingCounts = findings.countsByKind(tenant.id),
+                findingCounts = findings.countsByKind(tenant.id) - SettingsVisibility.hiddenKinds(gates.securityReads(tenant)),
                 routines = supportedRoutines(tenant),
                 sampleSentAt = tenant.sampleBriefingSentAt,
                 recentActions = if (props.actionsEnabled) {

@@ -220,12 +220,15 @@ object SettingsReducer {
     private fun enumName(f: Field): String? = (f.value as? String)?.takeIf { ENUM_NAME.matches(it) }
     private fun unknown(f: Field) = f.from == From.UNKNOWN
 
-    /** Ruling 384: not enforced is `enforced_from` unset or after the scan, or enrollment disallowed. Methods are shown only. */
+    /**
+     * Ruling 384: not enforced is `enforced_from` unset or after the scan, or enrollment disallowed. Methods are shown only.
+     * The source counts only the fields that decided the verdict (ruling 563): risky, the risky ones; fine, both.
+     */
     private fun twoSv(v: Values, scanStart: Instant): Judgement {
         val facts = Facts()
-        val from = v.get(PolicySettings.TWO_SV_ENFORCEMENT, "enforced_from").also(facts::used)
-        val enrol = v.get(PolicySettings.TWO_SV_ENROLLMENT, "allow_enrollment").also(facts::used)
-        val factor = v.get(PolicySettings.TWO_SV_FACTOR, "allowed_sign_in_factor_set").also(facts::used)
+        val from = v.get(PolicySettings.TWO_SV_ENFORCEMENT, "enforced_from")
+        val enrol = v.get(PolicySettings.TWO_SV_ENROLLMENT, "allow_enrollment")
+        val factor = v.get(PolicySettings.TWO_SV_FACTOR, "allowed_sign_in_factor_set")
         var reason: String? = null
         val enforced: Boolean? = when {
             unknown(from) -> { reason = from.reason; null }
@@ -239,9 +242,13 @@ object SettingsReducer {
         if (allow == null) reason = reason ?: if (unknown(enrol)) enrol.reason else "UNREADABLE_VALUE"
         enumName(factor)?.let { facts.map["allowed_sign_in_factor_set"] = it }
         return when {
-            allow == false || enforced == false -> facts.done(Verdict.RISKY)
+            allow == false || enforced == false -> {
+                if (allow == false) facts.used(enrol)
+                if (enforced == false) facts.used(from)
+                facts.done(Verdict.RISKY)
+            }
             allow == null || enforced == null -> facts.done(Verdict.UNKNOWN, reason)
-            else -> facts.done(Verdict.OK)
+            else -> { facts.used(from); facts.used(enrol); facts.done(Verdict.OK) }
         }
     }
 

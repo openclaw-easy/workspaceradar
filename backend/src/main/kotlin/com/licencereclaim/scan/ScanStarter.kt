@@ -25,8 +25,10 @@ fun interface GrantScanStarter {
 
 /**
  * Settings audit spec §5, ruling 390: a `SECURITY_READ` grant that added a scope starts a scan at once, so Security fills
- * without a second click. It is the admin's own start ([ScanTrigger.MANUAL]), counted in the daily manual limit like a click,
- * at the threshold of the tenant's last finished scan (consecutive scans compare). Every Google consent bounds it.
+ * without a second click. It is the admin's own start ([ScanTrigger.MANUAL]) at the threshold of the tenant's last finished
+ * scan (consecutive scans compare). No rate limit applies (the app has no daily manual-scan limit, for a click either); what
+ * bounds it is that each start needs a Google consent screen the admin completed and that added a scope, one scan at a time
+ * per tenant ([ScanOrchestrator.startIfIdle]), and the free-scan rule below.
  *
  * Two cases start nothing here (ruling 516): a scan already running, and a free tenant whose free scan is used, as a click
  * would be refused (billing spec §4.3); the grant is kept either way. A running scan cannot use the grant (its token was

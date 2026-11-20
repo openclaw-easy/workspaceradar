@@ -62,7 +62,11 @@ data class SettingsAuditDto(
     val grantUrl: String?,
 )
 
-enum class RolesState { OFFER, WAITING, READ, REFUSED, FAILED }
+/**
+ * `OFFER`: no read scope held (the settings section's offer asks for all three); `NOT_ALLOWED`: the read grant was made without
+ * the roles scope (a partial grant, ruling 564), so the list says that, never the offer.
+ */
+enum class RolesState { OFFER, NOT_ALLOWED, WAITING, READ, REFUSED, FAILED }
 
 data class RoleAssignmentDto(
     val roleName: String,

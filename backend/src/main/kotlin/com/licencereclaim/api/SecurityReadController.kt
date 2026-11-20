@@ -128,14 +128,19 @@ class SecurityReadController(
         val read = job?.let { securityReads.roles(tenant.id, it.id) }
         val status = read?.status
         val state = when (status) {
-            null, SecurityReadStatus.NOT_GRANTED, SecurityReadStatus.NOT_ENABLED ->
-                if (!OAuthScopes.holds(granted, OAuthScopes.ROLES_READ)) RolesState.OFFER else RolesState.WAITING
+            null, SecurityReadStatus.NOT_GRANTED, SecurityReadStatus.NOT_ENABLED -> when {
+                OAuthScopes.holds(granted, OAuthScopes.ROLES_READ) -> RolesState.WAITING
+                // Ruling 564: a partial grant (another read scope held) names what is missing, never the six-settings offer.
+                OAuthScopes.SECURITY_READ.any { OAuthScopes.holds(granted, it) } -> RolesState.NOT_ALLOWED
+                else -> RolesState.OFFER
+            }
             SecurityReadStatus.READ -> RolesState.READ
             SecurityReadStatus.PERMISSION_DENIED -> RolesState.REFUSED
             else -> RolesState.FAILED
         }
         val message = when (state) {
             RolesState.OFFER -> offer()
+            RolesState.NOT_ALLOWED -> notAllowed(OAuthScopes.ROLES_READ)
             RolesState.WAITING -> waiting(tenant, "admin roles")
             RolesState.READ -> null
             RolesState.REFUSED -> rolesRefused()

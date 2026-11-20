@@ -118,6 +118,17 @@ class SettingsHiddenPagingTest : PostgresTestBase() {
     }
 
     @Test
+    fun `Home's finding counts leave out the hidden settings kinds with the reads off, and count them with the reads on (final review 8)`() {
+        val (off, _) = seed("C-hidden-off-home")
+        val offCounts = page(off, "/api/v1/agent/home")["findingCounts"]
+        assertThat(offCounts["DORMANT_SEAT"].asInt()).isEqualTo(3)
+        assertThat(offCounts.has("SETTING_FORWARDING_OUTSIDE")).isFalse()
+
+        val (on, _) = seed("C-hidden-on")
+        assertThat(page(on, "/api/v1/agent/home")["findingCounts"]["SETTING_FORWARDING_OUTSIDE"].asInt()).isEqualTo(1)
+    }
+
+    @Test
     fun `a hidden settings review or finding is not found by id, for reading, deciding or approving`() {
         val (t, _) = seed("C-hidden-off-id")
         val hidden = proposals.open(t, now, java.time.LocalDate.now()).first { it.explanation == "review 1" }

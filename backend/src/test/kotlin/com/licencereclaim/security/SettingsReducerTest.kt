@@ -173,6 +173,28 @@ class SettingsReducerTest {
     }
 
     @Test
+    fun `a 2-step verification verdict's source is only the fields that decided it, never the methods (final review 7)`() {
+        fun root(vararg p: SettingPolicy) = verdicts(SettingCheckId.TWO_SV, p.toList())["root"]!!
+        val methods = policy(PolicySettings.TWO_SV_FACTOR, "root", mapOf("allowed_sign_in_factor_set" to "PASSKEY_ONLY"))
+        val byDefault = root(methods)
+        assertThat(byDefault.verdict to byDefault.source).describedAs("risky by Google's default; the methods policy decides nothing")
+            .isEqualTo(Verdict.RISKY to VerdictSource.DEFAULT)
+        assertThat(byDefault.facts).containsEntry("allowed_sign_in_factor_set", "PASSKEY_ONLY")
+
+        val enrolAllowed = root(methods, policy(PolicySettings.TWO_SV_ENROLLMENT, "root", mapOf("allow_enrollment" to true)))
+        assertThat(enrolAllowed.verdict to enrolAllowed.source).describedAs("enrollment allowed is not why it is risky").isEqualTo(Verdict.RISKY to VerdictSource.DEFAULT)
+
+        val enrolOff = root(policy(PolicySettings.TWO_SV_ENROLLMENT, "root", mapOf("allow_enrollment" to false)))
+        assertThat(enrolOff.verdict to enrolOff.source).isEqualTo(Verdict.RISKY to VerdictSource.POLICY)
+
+        val notYet = root(policy(PolicySettings.TWO_SV_ENFORCEMENT, "root", mapOf("enforced_from" to "2026-12-01T00:00:00Z")))
+        assertThat(notYet.verdict to notYet.source).isEqualTo(Verdict.RISKY to VerdictSource.POLICY)
+
+        val enforced = root(policy(PolicySettings.TWO_SV_ENFORCEMENT, "root", mapOf("enforced_from" to "2026-01-01T00:00:00Z")))
+        assertThat(enforced.verdict to enforced.source).describedAs("fine needs the enforcement policy").isEqualTo(Verdict.OK to VerdictSource.POLICY)
+    }
+
+    @Test
     fun `an Education domain's Marketplace default is unknown, while a policy it set is still judged`() {
         val byDefault = verdicts(SettingCheckId.MARKETPLACE, emptyList(), education = true)["root"]!!
         assertThat(byDefault.verdict to byDefault.unknownReason).isEqualTo(Verdict.UNKNOWN to "EDUCATION_DEFAULT")

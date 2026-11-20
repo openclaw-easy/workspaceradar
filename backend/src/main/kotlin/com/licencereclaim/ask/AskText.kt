@@ -2,6 +2,7 @@ package com.licencereclaim.ask
 
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.MoneyText
+import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsLabels
 import java.time.LocalDate
 
@@ -89,4 +90,75 @@ object AskText {
     fun lastSeenOn(d: LocalDate) = "last seen on the scan of ${date(d)}"
     const val SEE_IN_PEOPLE = "See them in People"
     const val OPEN_LEAVERS = "Open the leaver checklist"
+
+    // ---- SAVINGS_WHEN ----
+
+    fun idleCost(count: Int, money: String, prov: String) = "$count idle ${pl(count, "seat costs", "seats cost")} $money a month $prov."
+    fun idleUnpriced(count: Int, agent: String) = "$count idle ${pl(count, "seat holds a licence", "seats hold licences")} with no known price, so $agent shows no figure."
+    fun idleUnpricedPart(count: Int) = "$count of them ${pl(count, "holds", "hold")} a licence with no known price, so the figure leaves ${pl(count, "it", "them")} out."
+    fun idleIgnored(count: Int, agent: String) = "You asked $agent to leave $count of them alone; they are still in the figure."
+    fun noIdleSeat(threshold: Int) = "No seat is idle: every account holding a licence was used in the last $threshold days."
+    fun noIdleAmongJudged(agent: String) = "$agent found no idle seat among the accounts it could judge."
+    fun unjudged(count: Int) = "$count ${pl(count, "seat", "seats")} could not be judged on this scan and ${pl(count, "is", "are")} not counted."
+
+    /** When the idle figure is saved, on the plan declared; [renewal] only when it is today or later. */
+    fun savingsWhen(plan: PlanType, renewal: LocalDate?, agent: String): String = when {
+        plan == PlanType.FLEXIBLE -> "On the Flexible plan, releasing them saves that from the next billing cycle."
+        plan == PlanType.ANNUAL_COMMITMENT && renewal != null ->
+            "On your annual plan the bill drops only at renewal on ${date(renewal)}, if you renew for fewer licences."
+        plan == PlanType.ANNUAL_COMMITMENT ->
+            "On your annual plan the bill drops only at renewal, if you renew for fewer licences. Enter your renewal date in Settings to see when."
+        else -> "When you save it depends on your plan: from the next billing cycle on Flexible, at renewal on an annual plan. Tell $agent your plan in Settings."
+    }
+
+    const val SEE_IDLE = "See the idle seats"
+    const val SEE_RENEWAL_PLAN = "See the renewal plan"
+    const val SET_PLAN = "Set your plan"
+
+    // ---- SUSPENDED_LICENSED ----
+
+    fun suspendedHold(count: Int) =
+        if (count == 1) "1 suspended account still holds a licence." else "$count suspended accounts still hold licences."
+    fun together(count: Int, money: String, prov: String) = "${if (count == 1) "It costs" else "Together they cost"} $money a month $prov."
+    fun suspendedUsed(count: Int, threshold: Int, agent: String) =
+        "$count of them ${pl(count, "was", "were")} used in the last $threshold days, so $agent proposes no release for ${pl(count, "it", "them")} yet."
+    fun holdUnpriced(count: Int) = "$count ${pl(count, "holds", "hold")} a licence with no known price."
+    const val NO_SUSPENDED_LICENSED = "No suspended account holds a licence."
+    fun usedInLast(threshold: Int) = "used in the last $threshold days"
+
+    // ---- NEVER_USED ----
+
+    fun neverUsedNotYet(agent: String, firstSeen: LocalDate, from: LocalDate) =
+        "$agent calls a licence never used only after it has watched it for 30 days. It first saw your licences on ${date(firstSeen)}, so it can answer from ${date(from)}."
+    fun neverUsedUnknown(agent: String) =
+        "Some of this scan's usage reports were incomplete, so $agent cannot tell which licences were never used. The next complete scan will."
+    fun neverUsedSome(count: Int, agent: String) =
+        "$count ${pl(count, "account holds a licence", "accounts hold licences")} that nobody has used in the 30 days or more since $agent first saw ${pl(count, "it", "them")}."
+    fun neverUsedNone(agent: String) = "Every licence $agent has watched for 30 days or more has been used."
+    fun monthly(money: String, prov: String) = "$money a month $prov."
+    fun neverSignedIn(count: Int) = "Nobody has ever signed in to $count of them."
+    fun idleInstead(threshold: Int) = "Accounts unused for more than $threshold days are counted as idle instead."
+    fun licensedSince(d: LocalDate) = "licensed since ${date(d)}"
+    const val NEVER_SIGNED_IN_ITEM = "never signed in"
+
+    // ---- PAID_UNASSIGNED ----
+
+    fun unassignedNotYet(agent: String) =
+        "Google tells $agent who holds a licence, not how many you pay for. Enter the seats on your invoice in Settings and $agent will compare."
+    const val ENTER_SEATS = "Enter your seats"
+    const val CHECK_SEAT_COUNTS = "Check your seat counts"
+    fun allAssigned(paid: Int, held: Int) = "Every licence you declared is assigned: $paid paid, $held held."
+    fun assignedToNoOne(count: Int, paid: Boolean) =
+        "$count ${if (paid) "paid " else ""}${pl(count, "licence is", "licences are")} assigned to no one."
+    fun atRenewal(count: Int, money: String, prov: String, renewal: LocalDate?) =
+        "$count paid ${pl(count, "licence is", "licences are")} assigned to no one: $money a month $prov that you can drop at renewal" +
+            (renewal?.let { " on ${date(it)}" } ?: "") + ", if you renew for fewer licences."
+    const val NOT_BILLED = "On the Flexible plan Google bills per user, so a licence assigned to no one costs nothing."
+    fun dependsOnPlan(count: Int, money: String?, prov: String) =
+        "$count paid ${pl(count, "licence is", "licences are")} assigned to no one. Whether ${pl(count, "it costs", "they cost")} you anything depends on your plan" +
+            (money?.let { ": nothing on Flexible, $it a month $prov on an annual plan until renewal." } ?: ".")
+    fun unassignedUnpriced(count: Int) =
+        "$count ${pl(count, "licence has", "licences have")} no known price and ${pl(count, "is", "are")} not in the figure."
+    const val ADDONS_NOT_COMPARED = "Add-on licences are not compared."
+    fun unassignedLine(name: String, committed: Int, assigned: Int) = "$name: you pay for $committed, $assigned assigned"
 }

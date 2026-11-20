@@ -12,6 +12,7 @@ import com.licencereclaim.api.dto.UnassignedLineDto
 import com.licencereclaim.api.dto.UnassignedSeatsDto
 import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.config.BusinessCalendar
+import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.scan.DomainLicenceService
 import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.CredentialRepository
@@ -104,8 +105,12 @@ class TenantSettingsController(
                         listPrice = l.listPrice?.toDto(),
                         declaredPrice = l.declaredPrice?.toDto(),
                         committedSeats = l.committedSeats,
-                        seatsDeclarable = !l.addOn,
+                        // A seat count needs a measured assignment (ruling 274).
+                        seatsDeclarable = !l.addOn && l.seenOnLatestScan,
                         archivedUserOption = l.archivedUserOption,
+                        seenOnLatestScan = l.seenOnLatestScan,
+                        notSeen = l.notSeen,
+                        productName = l.productId?.let(AddOnProducts::name),
                     )
                 },
             ),

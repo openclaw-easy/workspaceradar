@@ -45,6 +45,11 @@ data class TenantSkuPriceDto(
     val seatsDeclarable: Boolean = true,
     /** Ruling 228: an Archived User SKU offered for pricing only, listed under its own heading. */
     val archivedUserOption: Boolean = false,
+    /** Ruling 274: false for a SKU listed only for its declared price or an open add-on finding; Settings shows "—" for its seats. */
+    val seenOnLatestScan: Boolean = true,
+    val notSeen: com.licencereclaim.scan.NotSeenReason? = null,
+    /** Ruling 292: the add-on product's name, for "Google's list of {product name} licences could not be read." */
+    val productName: String? = null,
 )
 
 /** `PUT /api/v1/tenant/commitments/{skuId}`: how many seats of a SKU the invoice says are paid for. */

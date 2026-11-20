@@ -124,7 +124,8 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
     /**
      * The SKUs the domain holds, by Google's name, with how many seats hold each: from the latest
      * scan that recorded licences, plus the AI add-ons the latest AI view recorded (they are kept
-     * apart, in `ai_seat`). What Settings lists for the admin to price.
+     * apart, in `ai_seat`), plus the add-ons READ on the newest finished scan's add-on read (ruling 274: never an older
+     * scan's counts). What Settings lists for the admin to price.
      */
     fun domainSkus(tenantId: UUID): List<DomainSku> =
         jdbc.sql(
@@ -147,10 +148,11 @@ class SkuPriceRepository(private val jdbc: JdbcClient) {
                addon as (
                  select o.sku_id, max(o.sku_name) as sku_name, count(distinct o.seat_id) as seats
                  from addon_licence o
-                 where o.tenant_id = ? and o.scan_job_id = (
-                   select j.id from scan_job j
-                   where j.tenant_id = ? and exists (select 1 from addon_licence x where x.scan_job_id = j.id)
-                   order by j.started_at desc limit 1)
+                 join addon_scan a on a.scan_job_id = o.scan_job_id and a.tenant_id = o.tenant_id
+                 where o.tenant_id = ? and o.scan_job_id = (${AddOnRepository.LATEST_ADDON_SCAN})
+                   and a.fetched
+                   and not (o.product_id = any(coalesce(a.unread_products, '{}'::text[])))
+                   and not (o.product_id = any(coalesce(a.not_readable_products, '{}'::text[])))
                  group by o.sku_id)
                select sku_id, sku_name, seats from lic
                union all

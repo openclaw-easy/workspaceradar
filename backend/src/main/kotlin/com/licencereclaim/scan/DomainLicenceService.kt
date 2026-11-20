@@ -1,8 +1,11 @@
 package com.licencereclaim.scan
 
+import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.money.Money
+import com.licencereclaim.persistence.AddOnRepository
+import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.SkuPriceRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.pricing.PriceProvenance
@@ -10,6 +13,9 @@ import com.licencereclaim.savings.SkuSeats
 import com.licencereclaim.savings.UnassignedSeats
 import com.licencereclaim.savings.UnassignedSeatsCalculator
 import org.springframework.stereotype.Service
+
+/** Ruling 274: why a listed SKU is not on the latest scan. */
+enum class NotSeenReason { PRODUCT_UNREAD, NOT_HELD }
 
 /** One SKU the domain holds, with every price fact about it and the seats the admin pays for. */
 data class DomainLicence(
@@ -25,6 +31,11 @@ data class DomainLicence(
     val addOn: Boolean = false,
     /** Ruling 228: an Archived User SKU offered for the admin's own price only, listed under its own heading. */
     val archivedUserOption: Boolean = false,
+    /** Ruling 274: false for a SKU listed only for its declared price or an open add-on finding; it has no seat count. */
+    val seenOnLatestScan: Boolean = true,
+    val notSeen: NotSeenReason? = null,
+    /** The Licensing product of a not-seen add-on SKU (its newest `addon_licence` row); null for any other row. */
+    val productId: String? = null,
 )
 
 /**
@@ -36,6 +47,8 @@ class DomainLicenceService(
     private val prices: SkuPriceRepository,
     private val calendar: BusinessCalendar,
     private val calculator: UnassignedSeatsCalculator,
+    private val addOns: AddOnRepository,
+    private val findings: FindingRepository,
 ) {
 
     fun licences(tenant: Tenant): List<DomainLicence> {
@@ -43,20 +56,39 @@ class DomainLicenceService(
         val list = prices.listPrices(tenant.currency, tenant.planType, calendar.today())
             .groupBy { it.skuId }
             .mapValues { (_, ps) -> ps.maxWith(compareBy({ it.effectiveFrom }, { it.source })).monthlyPrice }
-        val declared = prices.overrides(tenant.id).mapValues { it.value.monthlyPrice }
+        val overrides = prices.overrides(tenant.id)
+        val declared = overrides.mapValues { it.value.monthlyPrice }
             .filterValues { it.currency == tenant.currency }
         val committed = prices.commitments(tenant.id)
         val held = prices.domainSkus(tenant.id)
         // A seat count declared for a SKU no seat holds any more still counts: every seat is unassigned.
         val notHeld = committed.keys - held.map { it.skuId }.toSet()
         val names = prices.skuNamesSeen(tenant.id)
-        val addOns = prices.addOnOnlySkus(tenant.id)
+        val addOnOnly = prices.addOnOnlySkus(tenant.id)
         val listed = held.map { it.skuId }.toSet() + notHeld
         // Ruling 228: the one rule in SkuPriceRepository. Price only and only the admin's (Rule 3): never a list price.
         val options = prices.archivedUserOptions(tenant.id).filter { it !in listed }.sorted()
-        return held.map { DomainLicence(it.skuId, it.skuName, it.seatCount, list[it.skuId], declared[it.skuId], committed[it.skuId], it.skuId in addOns) } +
-            notHeld.sorted().map { DomainLicence(it, names[it] ?: it, 0, list[it], declared[it], committed[it], it in addOns) } +
-            options.map { DomainLicence(it, AddOnProducts.ARCHIVED_USER_SKU_NAMES[it] ?: it, 0, null, declared[it], null, addOn = true, archivedUserOption = true) }
+        // Ruling 274: a rate in use, or an open finding's add-on, stays visible while the latest scan does not show its SKU.
+        val shown = listed + options
+        val openAddOnSkus = findings.open(tenant.id).filter { it.kind == FindingKind.ADDON_ON_IDLE_SEAT }.mapNotNull { it.skuId }
+        val notSeen = (overrides.keys + openAddOnSkus).filter { it !in shown }.toSortedSet()
+        val notSeenRows = if (notSeen.isEmpty()) emptyList() else {
+            val read = addOns.latestFinishedScan(tenant.id)?.readProducts.orEmpty()
+            val productOf = addOns.latestProductIds(tenant.id)
+            notSeen.map { sku ->
+                val product = productOf[sku]
+                DomainLicence(
+                    sku, names[sku] ?: sku, 0, list[sku], declared[sku], null, sku in addOnOnly,
+                    seenOnLatestScan = false,
+                    notSeen = if (product != null && product !in read) NotSeenReason.PRODUCT_UNREAD else NotSeenReason.NOT_HELD,
+                    productId = product,
+                )
+            }
+        }
+        return held.map { DomainLicence(it.skuId, it.skuName, it.seatCount, list[it.skuId], declared[it.skuId], committed[it.skuId], it.skuId in addOnOnly) } +
+            notHeld.sorted().map { DomainLicence(it, names[it] ?: it, 0, list[it], declared[it], committed[it], it in addOnOnly) } +
+            options.map { DomainLicence(it, AddOnProducts.ARCHIVED_USER_SKU_NAMES[it] ?: it, 0, null, declared[it], null, addOn = true, archivedUserOption = true) } +
+            notSeenRows
     }
 
     /** Every SKU's price for this tenant: the declared rate, else the list price, else unpriced. */
@@ -78,7 +110,7 @@ class DomainLicenceService(
      * unread on the newest add-on scan would read as every paid seat unassigned, a figure from a read that did not happen.
      */
     fun unassigned(tenant: Tenant): UnassignedSeats = calculator.calculate(
-        licences(tenant).filterNot { it.addOn }.map { l ->
+        licences(tenant).filterNot { it.addOn || !it.seenOnLatestScan }.map { l ->
             val price = l.declaredPrice ?: l.listPrice
             SkuSeats(
                 skuId = l.skuId,

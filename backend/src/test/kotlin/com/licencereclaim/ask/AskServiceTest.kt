@@ -11,6 +11,10 @@ import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.google.AddOnRead
 import com.licencereclaim.google.AdminLogGroup
 import com.licencereclaim.google.AdminLogListing
+import com.licencereclaim.google.AiAddOnListing
+import com.licencereclaim.google.ForwardingActivity
+import com.licencereclaim.google.ForwardingEvent
+import com.licencereclaim.google.GeminiActivity
 import com.licencereclaim.google.CustomerStorage
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleWorkspaceClient
@@ -20,6 +24,8 @@ import com.licencereclaim.money.Money
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.SkuPriceRepository
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.scan.SavingsRecomputeService
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -32,7 +38,6 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -44,6 +49,7 @@ class AskServiceTest : AgentTestBase() {
     @Autowired lateinit var proposalRepo: ProposalRepository
     @Autowired lateinit var findingRepo: FindingRepository
     @Autowired lateinit var leaverChecklists: LeaverChecklistService
+    @Autowired lateinit var recompute: SavingsRecomputeService
 
     /** Passes every call through to [delegate] until armed; armed, any call to Google throws and is counted (ruling 276). */
     private class Tripwire(private val delegate: GoogleWorkspaceClient) : InvocationHandler {
@@ -147,8 +153,8 @@ class AskServiceTest : AgentTestBase() {
         val (a, ja) = runFixtureScan("ask-iso-a")
         val (b, jb) = runFixtureScan("ask-iso-b")
         val now = Instant.now()
-        val today = LocalDate.now(ZoneOffset.UTC).plusDays(1)
-        fun proposalIds(t: UUID) = proposalRepo.open(t, now, today).map { it.id.toString() }.toSet()
+        // Each tenant's open proposals as the service reads them: its own today, from scanOf.
+        fun proposalIds(t: UUID) = proposalRepo.open(t, now, ask.scanOf(tenants.find(t)!!, jobs.latestFinished(t)!!).today).map { it.id.toString() }.toSet()
         assertThat(proposalIds(b)).describedAs("the other tenant has open proposals to leak").isNotEmpty()
         val bIds = proposalIds(b) + (seats.emails(b).keys + findingRepo.open(b).map { it.id }).map { it.toString() }
         val tenant = tenants.find(a)!!
@@ -221,6 +227,66 @@ class AskServiceTest : AgentTestBase() {
         assertThat(goneItems).allSatisfy { assertThat(it.seatId).isIn(shown); assertThat(it.href).isEqualTo("/people#leaver-${it.seatId}") }
     }
 
+    /** The fixture with a Gemini Business seat (no Gemini activity) and one forwarding event to an outside domain. */
+    private val wiredDomain = object : GoogleWorkspaceClient by FixtureDomain.client {
+        override fun listAiAddOnAssignments(): AiAddOnListing =
+            AiAddOnListing(listOf(LicenceAssignment("bs-dormant-0", "101068", "1010680001", "Gemini Business")), fetched = true)
+        override fun getGeminiActivity(start: Instant, end: Instant, userEmails: Collection<String>): GeminiActivity =
+            GeminiActivity(emptyMap(), fetched = true, windowStart = start, windowEnd = end)
+        override fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
+            ForwardingActivity(listOf(ForwardingEvent("bp-active-0@fixture.example", "gmail.com", end.minusSeconds(86_400 * 5))), true, start, end)
+    }
+
+    @Test
+    fun `the service hands each answer the inputs its ruling names (wiring)`() {
+        seedPrices()
+        val tenant = tenants.create("C-ask-wiring", "ask-wiring.test")
+        val first = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, wiredDomain, FixtureDomain.TODAY)
+        jdbc.sql("update scan_job set started_at = started_at - interval '31 days' where id = ?").param(first.id).update()
+        val second = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, wiredDomain, FixtureDomain.TODAY)
+        val job = jobs.find(tenant.id, second.id)!!
+
+        // NEVER_USED: a finding last seen on the older scan is not in the figure; only those last seen on this one are.
+        val seat = seats.emails(tenant.id).keys.sorted().first()
+        findingRepo.reconcile(
+            tenant.id, first.id, Instant.now(),
+            listOf(FindingCandidate(FindingKind.NEVER_USED_LICENCE, SubjectType.SEAT, seat, "old-sku", 99_900, Currency.EUR, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH)),
+            findingRepo.open(tenant.id).map { it.key }.toSet(),
+        )
+        val onThisScan = findingRepo.open(tenant.id).filter { it.kind == FindingKind.NEVER_USED_LICENCE && it.lastScanJobId == job.id && it.currency == Currency.EUR }
+        val never = ask.answer(tenants.find(tenant.id)!!, job, AskQuestion.NEVER_USED)
+        assertThat(never.state).isEqualTo(AskState.ANSWERED)
+        assertThat(never.figures.firstOrNull { it.unit == AskUnit.MONEY_MONTHLY }?.value ?: 0L)
+            .describedAs("the never-used figure, without the older scan's finding").isEqualTo(onThisScan.mapNotNull { it.monthlyMinor }.sum())
+
+        // GEMINI_NO_ACTIVITY: the listing was fetched, so the seats are read and the Gemini Business seat is listed.
+        val gemini = ask.answer(tenants.find(tenant.id)!!, job, AskQuestion.GEMINI_NO_ACTIVITY)
+        assertThat(gemini.state).isEqualTo(AskState.ANSWERED)
+        assertThat(gemini.items.map { it.label }).contains("bs-dormant-0@fixture.example")
+
+        // FORWARDING_OUTSIDE: the seat's address in mixed case still finds its seat (lower-cased keys).
+        val forwarder = seatIdByEmailPrefix(tenant.id, "bp-active-0@")
+        jdbc.sql("update seat set primary_email = 'BP-Active-0@Fixture.Example' where id = ?").param(forwarder).update()
+        val forwarding = ask.answer(tenants.find(tenant.id)!!, job, AskQuestion.FORWARDING_OUTSIDE)
+        assertThat(forwarding.items.single().seatId).isEqualTo(forwarder)
+
+        // A USD tenant's answers are in USD: AskScan.currency is the tenant's, so a USD never-used finding is the figure.
+        assertThat(recompute.changeCurrency(tenant.id, Currency.USD)).describedAs("no scan in flight").isNull()
+        findingRepo.reconcile(
+            tenant.id, job.id, Instant.now(),
+            listOf(FindingCandidate(FindingKind.NEVER_USED_LICENCE, SubjectType.SEAT, seat, "usd-sku", 50_000, Currency.USD, PriceProvenance.ADMIN_DECLARED, Confidence.HIGH)),
+            findingRepo.open(tenant.id).map { it.key }.toSet(),
+        )
+        val usd = tenants.find(tenant.id)!!
+        assertThat(ask.scanOf(usd, job).currency).isEqualTo(Currency.USD)
+        val usdOnThisScan = findingRepo.open(tenant.id).filter { it.kind == FindingKind.NEVER_USED_LICENCE && it.lastScanJobId == job.id && it.currency == Currency.USD }
+        val usdFigure = ask.answer(usd, job, AskQuestion.NEVER_USED).figures.single { it.unit == AskUnit.MONEY_MONTHLY }
+        assertThat(usdFigure.currency).isEqualTo(Currency.USD)
+        assertThat(usdFigure.value).isEqualTo(usdOnThisScan.mapNotNull { it.monthlyMinor }.sum()).isPositive()
+        val figures = AskQuestion.entries.flatMap { ask.answer(usd, job, it).figures }.filter { it.unit == AskUnit.MONEY_MONTHLY }
+        assertThat(figures.map { it.currency }).allSatisfy { assertThat(it).isEqualTo(Currency.USD) }
+    }
+
     @Test
     fun `each answer stays within its measured statement ceiling and a generous 3 s (ruling 334)`() {
         val (t, j) = runFixtureScan("ask-budget")
@@ -232,7 +298,11 @@ class AskServiceTest : AgentTestBase() {
             val start = System.nanoTime()
             val (_, statements) = StatementCounter.counting { ask.answer(tenant, job, q) }
             val ms = (System.nanoTime() - start) / 1_000_000
-            assertThat(statements).describedAs("$q: SQL statements on a 316-seat domain").isLessThanOrEqualTo(STATEMENT_CEILINGS.getValue(q))
+            assertThat(statements).describedAs(
+                "$q: SQL statements on a 316-seat domain; over the ceiling, look first at the shared readers it calls " +
+                    "(SavingsReader.read, EditionFitService.assess, DomainLicenceService.unassigned, AddOnWatch.read, " +
+                    "LeaverChecklistService.forScan, AdminLogReader.briefing/newOn) for a per-row query",
+            ).isLessThanOrEqualTo(STATEMENT_CEILINGS.getValue(q))
             assertThat(ms).describedAs("$q: ms").isLessThan(3_000)
         }
     }
@@ -241,14 +311,16 @@ class AskServiceTest : AgentTestBase() {
         val UUID_TEXT = Regex("""[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""")
 
         /**
-         * Ruling 334: each question's statements, measured on the fixture scan (one finished scan, billing off). They replace spec
-         * §3's "at most eight queries": the answers reuse the screens' readers, each several statements. A rise is a deliberate edit.
+         * Ruling 334: each question's statements as measured on the fixture scan (one finished scan, billing off), plus 2: room for
+         * an unrelated change to a shared reader, while a query per row (316 seats) still fails at once. They replace spec §3's
+         * "at most eight queries": the answers reuse the screens' readers, each several statements.
          */
-        val STATEMENT_CEILINGS = mapOf(
+        private val MEASURED = mapOf(
             AskQuestion.SAVINGS_WHEN to 12, AskQuestion.SUSPENDED_LICENSED to 7, AskQuestion.NEVER_USED to 6, AskQuestion.CHEAPER_EDITION to 11,
             AskQuestion.GEMINI_NO_ACTIVITY to 2, AskQuestion.ADDONS_ON_IDLE to 8, AskQuestion.PAID_UNASSIGNED to 9, AskQuestion.LEAVERS to 14,
             AskQuestion.JOINED_LEFT to 5, AskQuestion.LAST_LOGIN_WRONG to 3, AskQuestion.ADMINS_NO_2SV to 5, AskQuestion.WHO_ADMINS to 5,
             AskQuestion.FORWARDING_OUTSIDE to 5, AskQuestion.ADMIN_CHANGES to 9, AskQuestion.MAIL_ACCESS to 4,
         )
+        val STATEMENT_CEILINGS = MEASURED.mapValues { it.value + 2 }
     }
 }

@@ -438,7 +438,10 @@ class HttpGoogleWorkspaceClient(
                 name = spec.name, group = spec.group, at = at,
                 actorEmail = actorEmail, actorCallerType = callerType,
                 // Spec 2026-11-20 §4.1: the account the event is about; with no target parameter, the actor (gov_attack_warning).
-                userEmail = spec.targetParameter?.let(::address) ?: actorEmail.takeIf { spec.targetParameter == null },
+                // A login warning whose parameter is absent names its actor too (§10 check 6: Google may use either); an admin
+                // change without its target names nobody, since its actor is the admin who made it.
+                userEmail = if (spec.application == LogApplication.LOGIN) spec.targetParameter?.let(::address) ?: actorEmail
+                else spec.targetParameter?.let(::address) ?: actorEmail.takeIf { spec.targetParameter == null },
                 destinationUserEmail = address("DESTINATION_USER_EMAIL"),
                 renamedTo = if (spec.name == AdminLogEvents.RENAME_USER) address("NEW_VALUE") else null,
                 details = AdminLogParameters.details(spec.name, params),

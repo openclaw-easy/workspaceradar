@@ -76,6 +76,29 @@ class AdminLogStageTest(
     }
 
     @Test
+    fun `a Google warning keeps its target's own-domain address, so an unmatched target can be counted once per address`() {
+        val t = tenants.create("C-als-gf", "als-gf.test")
+        val ids = seats.upsertAll(t.id, listOf(user("admin"), user("bob")))
+        val job = jobs.create(t.id, 90)
+        val listing = AdminLogListing.allRead(listOf(
+            event("suspicious_login", 3, user = "bob@x.test", actor = "bob@x.test", caller = null, q = "w1"),
+            event("account_disabled_hijacked", 2, user = "former@x.test", actor = null, caller = null, q = "w2"),
+            event("suspicious_login", 1, user = "someone@elsewhere.example", actor = null, caller = null, q = "w3"),
+            event("SUSPEND_USER", 1, user = "former@x.test", q = "s1"),
+        ))
+
+        stage.run(t, job, FakeGoogleWorkspaceClient(emptyList(), emptyList(), emptyMap(), adminLog = listing))
+
+        val rows = repo.view(t.id, repo.scan(t.id, job.id)!!, nonSettingsFrom = now.minus(Duration.ofDays(180))).associateBy { it.key.substringAfter('|').substringBefore('|') }
+        assertThat(rows.getValue("w1").targetSeatId).isEqualTo(ids.getValue("g-bob"))
+        assertThat(rows.getValue("w1").details["targetEmail"]).isEqualTo("bob@x.test")
+        assertThat(rows.getValue("w2").targetKind).isEqualTo(AdminLogTargetKind.UNMATCHED)
+        assertThat(rows.getValue("w2").details["targetEmail"]).isEqualTo("former@x.test")
+        assertThat(rows.getValue("w3").details).describedAs("an outside address is never kept").doesNotContainKey("targetEmail")
+        assertThat(rows.getValue("s1").details).describedAs("admin names keep what they kept").doesNotContainKey("targetEmail")
+    }
+
+    @Test
     fun `with RENAME_USER unread no rename is followed, and the unread names are recorded as such`() {
         val t = tenants.create("C-als-2", "als-2.test")
         seats.upsertAll(t.id, listOf(user("small")))

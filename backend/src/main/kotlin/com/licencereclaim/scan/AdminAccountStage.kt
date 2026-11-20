@@ -56,7 +56,8 @@ class AdminAccountStage(
         }
         repo.save(
             tenant.id, job.id,
-            AdminAccountScanRecord(true, null, admins.size - signInAsked.size, superAdmins.size - recoveryAsked.size),
+            // The first listing-wide reason (e.g. NOT_SUPPORTED), so a read that never ran says why; each fact is still UNREAD.
+            AdminAccountScanRecord(true, signIns?.unavailableReason ?: recovery?.unavailableReason, admins.size - signInAsked.size, superAdmins.size - recoveryAsked.size),
             facts,
         )
     }

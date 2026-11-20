@@ -98,6 +98,17 @@ class HttpAdminLogClientTest {
     }
 
     @Test
+    fun `an account warning without its target parameter names its actor, as live Google may (spec check 6)`() {
+        answer("account_disabled_password_leak", page(item("2026-11-18T09:30:00Z", "w3", event("account_disabled_password_leak"), actor = """{"email":"Small@X.test"}""")))
+        answer("SUSPEND_USER", page(item("2026-11-18T09:40:00Z", "s1", event("SUSPEND_USER"), actor = """{"email":"Admin@X.test","callerType":"USER"}""")))
+
+        val events = client().getAdminLogEvents(since).events
+
+        assertThat(events.single { it.name == "account_disabled_password_leak" }.userEmail).isEqualTo("small@x.test")
+        assertThat(events.single { it.name == "SUSPEND_USER" }.userEmail).describedAs("an admin change without its target names nobody: the actor did it").isNull()
+    }
+
+    @Test
     fun `reads every page of a name and keys each event by Google's own identity`() {
         answer("SUSPEND_USER",
             page(item("2026-11-12T10:07:47.011Z", "q1", event("SUSPEND_USER", param("USER_EMAIL", "Leaver@X.test"))), next = "p2"),

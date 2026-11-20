@@ -366,6 +366,10 @@ spreadsheet; `/__e2e/status` clean.
 5. The DNS answers for `workspaceradar.com` from the Lightsail resolver match a public lookup.
 6. Whether `account_*` events name the user in `affected_email_address` or `actor.email` (both are matched).
 
+**Rollback after a scan on this release:** the previous release reads `admin_log_event.event_group` with `AdminLogGroup.valueOf`
+and does not know `GOOGLE_FLAGGED`; delete those rows first (`delete from admin_log_event where event_group = 'GOOGLE_FLAGGED'`),
+then roll back. The other V44 tables are unknown to it and harmless.
+
 ## Decided against
 
 - **An SMS-only finding.** No usage parameter says which methods are enrolled; a phone code seen in 30 days is a fact,

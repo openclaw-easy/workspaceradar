@@ -99,6 +99,17 @@ class AdminAccountStageTest(
         assertThat(fact.signInState).isEqualTo(SignInState.UNREAD)
         assertThat(fact.recoveryState).isEqualTo(RecoveryState.UNREAD)
         assertThat(fact.recoveryEmailSet).isNull()
+        assertThat(repo.scan(t, j)!!.unavailableReason).describedAs("the listing's own reason is kept").isEqualTo("NOT_SUPPORTED")
+    }
+
+    @Test
+    fun `the first listing-wide reason is kept, the sign-in one before the recovery one`() {
+        val recoveryOnly = Client(recovery = { RecoveryListing.unavailable("RECOVERY_REFUSED") })
+        val (t, j) = run("reason-rec", listOf(user("admin", superAdmin = true)), recoveryOnly)
+        assertThat(repo.scan(t, j)).isEqualTo(AdminAccountScanRecord(true, "RECOVERY_REFUSED", 0, 0))
+        val both = Client({ SignInMethodListing.unavailable("SIGN_IN_REFUSED") }, { RecoveryListing.unavailable("RECOVERY_REFUSED") })
+        val (t2, j2) = run("reason-both", listOf(user("admin", superAdmin = true)), both)
+        assertThat(repo.scan(t2, j2)!!.unavailableReason).isEqualTo("SIGN_IN_REFUSED")
     }
 
     @Test

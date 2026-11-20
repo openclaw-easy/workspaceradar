@@ -18,6 +18,7 @@ import type {
 } from "../api/types";
 import { fetchJson, type FetchResult } from "../api/client";
 import { formatLongDate } from "../format/date";
+import { SECURITY_GRANT_PARTIAL, SECURITY_GRANT_PARTIAL_FROM_SETTINGS } from "./securityCopy";
 import { formatMoney } from "../format/money";
 import { DECIDED_TEXT, proposalStateText, SIGN_IN_AGAIN_TEXT } from "./agent";
 
@@ -257,6 +258,30 @@ export function settledOnReturn(p: ProposalDto, canSuspend: boolean): boolean {
 export function grantUrlFor(proposalId: string): string {
   return `/oauth2/grant?return=${encodeURIComponent(`/home?proposal=${proposalId}`)}`;
 }
+
+/**
+ * Settings audit spec §5 (ruling 509): which Google permission `/oauth2/grant` asks for. No `feature` is DIRECTORY_WRITE, so
+ * its links keep the shape already sent in emails.
+ */
+export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ";
+
+/** `/oauth2/grant` for [feature], back to [returnPath]. Always built here, never taken from a server answer. */
+export function featureGrantUrl(feature: GrantFeature, returnPath: string): string {
+  const back = `return=${encodeURIComponent(returnPath)}`;
+  return feature === "DIRECTORY_WRITE" ? `/oauth2/grant?${back}` : `/oauth2/grant?feature=${feature}&${back}`;
+}
+
+/** Spec §4.1: Security's offer, and every "Allow" / "Grant again" in its settings section. */
+export const SECURITY_READ_GRANT_URL = featureGrantUrl("SECURITY_READ", "/security#settings-audit");
+
+/**
+ * The return trip's marker for a grant whose screen does not say which permission it asked for (Settings has both):
+ * `?grant=SECURITY_READ` beside `granted` / `grant_error` (ruling 552).
+ */
+export const GRANT_MARK = "grant";
+
+/** Settings' permission line: back to Settings, marked, so a partial grant is told in the read permission's words. */
+export const SECURITY_READ_GRANT_URL_FROM_SETTINGS = featureGrantUrl("SECURITY_READ", `/settings?${GRANT_MARK}=SECURITY_READ`);
 
 /** Trying the permission again, from a return trip that says it failed: back to the same proposal, or to Home. */
 export function grantRetryUrl(proposalId: string | null): string {
@@ -523,7 +548,17 @@ const GRANT_ERROR: Record<string, string> = {
 /** What the permission screen's return trip (`?granted=1` / `?grant_error=`) tells the admin, or null when it says nothing. */
 export const APPROVALS_RUNNING_NOW = "Waiting approvals are running now.";
 
-export function grantNoticeOf(granted: string | null, error: string | null): { severity: "success" | "error"; text: string } | null {
+export function grantNoticeOf(
+  granted: string | null,
+  error: string | null,
+  feature: GrantFeature = "DIRECTORY_WRITE",
+  /** The read grant was started from Settings (its `?grant=` marker), so the section meant is Security's (ruling 557). */
+  fromSettings = false,
+): { severity: "success" | "error"; text: string } | null {
+  // The write grant's partial names the permission to suspend; the read grant's names what it reads.
+  if (error === "partial" && feature === "SECURITY_READ") {
+    return { severity: "error", text: fromSettings ? SECURITY_GRANT_PARTIAL_FROM_SETTINGS : SECURITY_GRANT_PARTIAL };
+  }
   if (error !== null) return { severity: "error", text: GRANT_ERROR[error] ?? GRANT_FAILED };
   if (granted === "1") return { severity: "success", text: "Permission granted." };
   return null;

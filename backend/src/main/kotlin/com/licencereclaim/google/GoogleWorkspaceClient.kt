@@ -1,5 +1,6 @@
 package com.licencereclaim.google
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 
@@ -94,4 +95,19 @@ interface GoogleWorkspaceClient {
      * feature). Null when it could not be checked -- never read as "no".
      */
     fun hasVaultActivity(start: Instant, end: Instant): Boolean? = null
+
+    /**
+     * Settings audit spec §1.2: every organisational unit, the root included. Optional: never throws, and a client that
+     * cannot read it says so; without it no setting can be placed, so the settings are unknown (ruling 371).
+     */
+    fun getOrgUnits(): OrgUnitListing = OrgUnitListing.unavailable("NOT_SUPPORTED")
+
+    /**
+     * Settings audit spec §1.2: the Cloud Identity policies of [types] (of [PolicySettings.TYPES]), one listing per type, paced
+     * and stopped after [budget] (ruling 373). Optional: never throws; a type not read is unread, never "nothing set".
+     */
+    fun getPolicies(types: List<String>, budget: Duration): PolicyListing = PolicyListing.unavailable(types, "NOT_SUPPORTED")
+
+    /** Settings audit spec §2: the admin roles and who holds them. Optional: never throws; unread is unknown. */
+    fun getRoles(): RoleListing = RoleListing.unavailable("NOT_SUPPORTED")
 }

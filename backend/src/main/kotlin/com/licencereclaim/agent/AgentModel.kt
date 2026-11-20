@@ -1,6 +1,7 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.google.SettingCheckId
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
 import java.time.Instant
@@ -11,7 +12,9 @@ enum class FindingKind {
     DORMANT_SEAT, SUSPENDED_STILL_LICENSED, NEVER_USED_LICENCE, AT_RISK_BEFORE_RENEWAL, UNUSED_AI_ADDON,
     UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED, MAIL_FORWARDED_OUTSIDE,
     NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN, ADDON_ON_IDLE_SEAT,
-    ADMIN_NO_PASSKEY, SUPER_ADMIN_NO_RECOVERY, MAIL_DNS_GAP;
+    ADMIN_NO_PASSKEY, SUPER_ADMIN_NO_RECOVERY, MAIL_DNS_GAP,
+    SETTING_2SV_NOT_ENFORCED, SETTING_FORWARDING_OUTSIDE, SETTING_MAIL_APPS_UNUSED, SETTING_DRIVE_PUBLIC_LINKS, SETTING_MARKETPLACE_ANY_APP,
+    ADMIN_ROLE_VIA_GROUP;
 
     /**
      * Kinds whose findings carry a monthly figure. The figures are NOT additive across kinds (a seat
@@ -27,11 +30,44 @@ enum class FindingKind {
 
         /** The kinds the hygiene report produces: a scan that could not read it can neither find nor resolve them. */
         val HYGIENE_KINDS = setOf(NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN, ADMIN_NO_PASSKEY)
+
+        /** Settings audit spec §1.5 (ruling 381): each settings kind and the check whose full read it needs. */
+        val SETTING_CHECKS: Map<FindingKind, SettingCheckId> = mapOf(
+            SETTING_2SV_NOT_ENFORCED to SettingCheckId.TWO_SV,
+            SETTING_FORWARDING_OUTSIDE to SettingCheckId.AUTO_FORWARDING,
+            SETTING_MAIL_APPS_UNUSED to SettingCheckId.MAIL_APPS,
+            SETTING_DRIVE_PUBLIC_LINKS to SettingCheckId.DRIVE_SHARING,
+            SETTING_MARKETPLACE_ANY_APP to SettingCheckId.MARKETPLACE,
+        )
+
+        /**
+         * The kinds the security reads produce, as [HYGIENE_KINDS]: a scan that did not fully read what one needs (its check, or
+         * for [ADMIN_ROLE_VIA_GROUP] the roles) can neither find nor resolve it. Only with the security-reads gate on.
+         */
+        val SETTINGS_KINDS: Set<FindingKind> = SETTING_CHECKS.keys + ADMIN_ROLE_VIA_GROUP
     }
 }
 
 enum class SubjectType { SEAT, DOMAIN }
 enum class AdminState { OPEN, SNOOZED, IGNORED }
+
+/**
+ * Ruling 542 (review fix 6): with the security reads turned off for a tenant, its settings findings and their reviews are
+ * neither resolved nor shown: they stay as they were, out of Home, the lists and the briefing, and come back as they stand if
+ * the reads are turned on again.
+ */
+object SettingsVisibility {
+    /** The finding kinds hidden for a tenant: the settings kinds with the reads off, none with them on. Paged queries leave these out in SQL. */
+    fun hiddenKinds(securityReads: Boolean): Set<FindingKind> = if (securityReads) emptySet() else FindingKind.SETTINGS_KINDS
+
+    fun hidden(f: Finding, securityReads: Boolean): Boolean = f.kind in hiddenKinds(securityReads)
+
+    fun hidden(p: Proposal, securityReads: Boolean): Boolean = ProposalKey.about(p.key) in hiddenKinds(securityReads)
+
+    fun findings(list: List<Finding>, securityReads: Boolean): List<Finding> = list.filterNot { hidden(it, securityReads) }
+
+    fun proposals(list: List<Proposal>, securityReads: Boolean): List<Proposal> = list.filterNot { hidden(it, securityReads) }
+}
 
 /** Stable identity of a situation across scans (spec §2.1). */
 object FindingKey {

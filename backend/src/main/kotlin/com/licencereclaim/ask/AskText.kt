@@ -387,6 +387,9 @@ object AskText {
     fun adminFindingsPending(agent: String) =
         "$agent has not finished its checks on this scan yet, so this answer does not say which roles are new or whether one account alone " +
             "can administer everything; ask again in a minute."
+    /** Settings audit spec §2 (ruling 510) verbatim; [groups] counts the distinct groups of the scan (ruling 540). */
+    fun groupAdmins(agent: String, groups: Int) =
+        "$groups ${pl(groups, "group holds", "groups hold")} an admin role: everyone in ${pl(groups, "it", "them")} is an admin, and $agent cannot see who that is."
     const val SOLE_SUPER_ADMIN = "Only one account can administer everything. If it is locked out, Google support is the only way back."
     fun lastSignedIn(d: LocalDate) = "last signed in ${date(d)}"
     fun newAdmin(grantedOn: LocalDate?) = "new since the last scan" + (grantedOn?.let { ", given on ${date(it)}" } ?: "")

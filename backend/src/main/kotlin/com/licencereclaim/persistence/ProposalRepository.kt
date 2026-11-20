@@ -3,6 +3,7 @@ package com.licencereclaim.persistence
 import com.licencereclaim.agent.ActionRules
 import com.licencereclaim.agent.CreatedVia
 import com.licencereclaim.agent.DecisionChannel
+import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.HoldReason
 import com.licencereclaim.agent.Proposal
 import com.licencereclaim.agent.ProposalCandidate
@@ -54,18 +55,25 @@ class ProposalRepository(private val jdbc: JdbcClient) {
     /**
      * One page of the tenant's proposals in [state], for the app. PROPOSED means what [open] means
      * (actionable now: not expired, not snoozed), in the same order; any other state is newest
-     * decision first. [page] is zero-based.
+     * decision first. [page] is zero-based. A REVIEW about one of [hiddenAbout] (its key's fourth part,
+     * [com.licencereclaim.agent.ProposalKey.about]) is left out here, before the limit, so a page is as
+     * full as the rows allow: Approve all reads a short page as "these are all" (ruling 542).
      */
-    fun page(tenantId: UUID, state: ProposalState, now: Instant, today: LocalDate, page: Int, size: Int): List<Proposal> =
-        if (state == ProposalState.PROPOSED) {
+    fun page(tenantId: UUID, state: ProposalState, now: Instant, today: LocalDate, page: Int, size: Int, hiddenAbout: Set<FindingKind> = emptySet()): List<Proposal> {
+        val hidden = hiddenAbout.map { it.name }.toTypedArray()
+        return if (state == ProposalState.PROPOSED) {
             jdbc.sql(
                 """$SELECT where tenant_id = ? and state = 'PROPOSED' and expires_at > ? and (snoozed_until is null or snoozed_until <= ?)
+                     and not (split_part(proposal_key, '|', 4) = any(?::text[]))
                    order by monthly_minor desc nulls last, created_at, id limit ? offset ?""",
-            ).params(tenantId, Timestamp.from(now), today, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
+            ).params(tenantId, Timestamp.from(now), today, hidden, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
         } else {
-            jdbc.sql("$SELECT where tenant_id = ? and state = ? order by coalesce(decided_at, created_at) desc, id limit ? offset ?")
-                .params(tenantId, state.name, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
+            jdbc.sql(
+                """$SELECT where tenant_id = ? and state = ? and not (split_part(proposal_key, '|', 4) = any(?::text[]))
+                   order by coalesce(decided_at, created_at) desc, id limit ? offset ?""",
+            ).params(tenantId, state.name, hidden, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
         }
+    }
 
     /** PROPOSED and APPROVED rows about [seatId], whatever their expiry or snooze. */
     fun openForSeat(tenantId: UUID, seatId: UUID): List<Proposal> =

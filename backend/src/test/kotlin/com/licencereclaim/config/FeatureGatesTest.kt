@@ -1,0 +1,60 @@
+package com.licencereclaim.config
+
+import com.licencereclaim.agent.AGENT_TEST_KEY
+import com.licencereclaim.agent.AgentProperties
+import com.licencereclaim.auth.GrantFeature
+import com.licencereclaim.money.Currency
+import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.savings.PlanType
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.util.UUID
+
+/** Settings audit spec §5, rulings 389 and 505: one answer per tenant for every gated feature. */
+class FeatureGatesTest {
+    private fun tenant(customerId: String) = Tenant(UUID.randomUUID(), customerId, "x.test", Currency.EUR, PlanType.UNKNOWN, null)
+    private fun agent(actions: Boolean, suspensions: Boolean) =
+        if (actions) AgentProperties(true, true, "radar@x.test", "https://x.test", AGENT_TEST_KEY, "Radar", suspensionsEnabled = suspensions)
+        else AgentProperties(false, false, "", "", "", "", suspensionsEnabled = suspensions)
+
+    @Test
+    fun `the security reads follow the flag, or the preview list for a listed customer only`() {
+        val owner = tenant("C-owner")
+        val other = tenant("C-other")
+        data class Row(val flag: Boolean, val preview: String, val owner: Boolean, val other: Boolean)
+        val table = listOf(
+            Row(false, "", owner = false, other = false),
+            Row(false, "C-owner", owner = true, other = false),
+            Row(false, " C-x , C-owner ,", owner = true, other = false),
+            Row(true, "", owner = true, other = true),
+            Row(true, "C-owner", owner = true, other = true),
+        )
+        for (actions in listOf(false, true)) for (r in table) {
+            val gates = FeatureGates(agent(actions, suspensions = false), r.flag, r.preview)
+            assertThat(gates.securityReads(owner)).describedAs("$r actions=$actions owner").isEqualTo(r.owner)
+            assertThat(gates.securityReads(other)).describedAs("$r actions=$actions other").isEqualTo(r.other)
+            assertThat(gates.grantEnabled(owner, GrantFeature.SECURITY_READ)).describedAs("$r grant owner").isEqualTo(r.owner)
+            assertThat(gates.grantEnabled(other, GrantFeature.SECURITY_READ)).describedAs("$r grant other").isEqualTo(r.other)
+        }
+        assertThat(FeatureGates(agent(false, false), false, " C-a ,, C-b ").securityReadsPreview).containsExactlyInAnyOrder("C-a", "C-b")
+    }
+
+    @Test
+    fun `suspensions follow their flag, and the write grant needs actions as well`() {
+        val t = tenant("C-any")
+        for (actions in listOf(false, true)) for (suspensions in listOf(false, true)) for (reads in listOf(false, true)) {
+            val gates = FeatureGates(agent(actions, suspensions), reads, if (reads) "C-any" else "")
+            assertThat(gates.suspensions(t)).describedAs("actions=$actions suspensions=$suspensions").isEqualTo(suspensions)
+            assertThat(gates.grantEnabled(t, GrantFeature.DIRECTORY_WRITE)).describedAs("actions=$actions suspensions=$suspensions reads=$reads")
+                .isEqualTo(actions && suspensions)
+        }
+    }
+
+    @Test
+    fun `everything new is off by default`() {
+        val gates = FeatureGates(agent(true, false))
+        assertThat(gates.securityReads(tenant("C-1"))).isFalse()
+        assertThat(gates.securityReadsPreview).isEmpty()
+        assertThat(gates.grantEnabled(tenant("C-1"), GrantFeature.SECURITY_READ)).isFalse()
+    }
+}

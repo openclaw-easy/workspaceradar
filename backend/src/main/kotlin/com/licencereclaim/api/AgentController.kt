@@ -28,6 +28,7 @@ import com.licencereclaim.agent.ProposalOutcome
 import com.licencereclaim.agent.Proposal
 import com.licencereclaim.agent.ProposalKey
 import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.SettingsVisibility
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.agent.RoutineScheduler
@@ -65,6 +66,7 @@ import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.billing.BillingReasons
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.insight.WrittenBy
+import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.AgentPreferenceRepository
@@ -140,6 +142,7 @@ class AgentController(
     private val addOnWatch: com.licencereclaim.agent.AddOnWatch,
     private val leaverChecklists: LeaverChecklistService,
     private val clock: Clock = Clock.systemUTC(),
+    private val gates: FeatureGates = FeatureGates(props),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
 
@@ -173,7 +176,7 @@ class AgentController(
         val now = clock.instant()
         val today = today(tenant, now)
         val facts = job?.let { composer.factsFor(tenant, it, sample = false) }
-        val open = proposals.open(tenant.id, now, today)
+        val open = SettingsVisibility.proposals(proposals.open(tenant.id, now, today), gates.securityReads(tenant))
         val byId = open.associateBy { it.id }
         val top = facts?.proposals?.mapNotNull { byId[it.id] } ?: open.take(BriefingFactsBuilder.MAX_PROPOSALS)
         val releases = open.filter { it.kind == ProposalKind.RELEASE_LICENCE }
@@ -208,7 +211,7 @@ class AgentController(
                 currency = tenant.currency,
                 changes = facts?.let(::changeLines).orEmpty(),
                 watch = facts?.let(::watchLines).orEmpty() + addOnWatchLine(tenant),
-                findingCounts = findings.countsByKind(tenant.id),
+                findingCounts = findings.countsByKind(tenant.id) - SettingsVisibility.hiddenKinds(gates.securityReads(tenant)),
                 routines = supportedRoutines(tenant),
                 sampleSentAt = tenant.sampleBriefingSentAt,
                 recentActions = if (props.actionsEnabled) {
@@ -297,7 +300,8 @@ class AgentController(
     ): ResponseEntity<List<ProposalDto>> {
         val tenant = tenant(http) ?: return unauthorized()
         val now = clock.instant()
-        val rows = proposals.page(tenant.id, state, now, today(tenant, now), normalizedPage(page), normalizedSize(size))
+        val hidden = SettingsVisibility.hiddenKinds(gates.securityReads(tenant))
+        val rows = proposals.page(tenant.id, state, now, today(tenant, now), normalizedPage(page), normalizedSize(size), hidden)
         return ResponseEntity.ok(ProposalView(tenant.id).dtos(rows))
     }
 
@@ -336,7 +340,8 @@ class AgentController(
     @GetMapping("/proposals/{id}")
     fun proposal(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ProposalDto> {
         val tenant = tenant(http) ?: return unauthorized()
-        val p = proposals.find(tenant.id, id) ?: return ResponseEntity.notFound().build()
+        val p = proposals.find(tenant.id, id)?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
+            ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(ProposalView(tenant.id).dtos(listOf(p)).single())
     }
 
@@ -425,7 +430,8 @@ class AgentController(
         http: HttpServletRequest,
     ): ResponseEntity<List<FindingDto>> {
         val tenant = tenant(http) ?: return unauthorized()
-        val rows = findings.page(tenant.id, kind, includeResolved, seatId, normalizedPage(page), normalizedSize(size))
+        val hidden = SettingsVisibility.hiddenKinds(gates.securityReads(tenant))
+        val rows = findings.page(tenant.id, kind, includeResolved, seatId, normalizedPage(page), normalizedSize(size), hidden)
         val emails = if (rows.any { it.subjectId != null }) seats.emails(tenant.id) else emptyMap()
         return ResponseEntity.ok(rows.map { findingDto(it, emails) })
     }
@@ -440,6 +446,8 @@ class AgentController(
         }
         val reason = body.reason?.trim()?.takeIf { it.isNotEmpty() }
         if (reason != null && reason.length > MAX_REASON) return badRequest("REASON_TOO_LONG")
+        // A finding hidden with the security reads off is not there to decide on (ruling 542).
+        if (findings.find(tenant.id, id)?.let { SettingsVisibility.hidden(it, gates.securityReads(tenant)) } == true) return ResponseEntity.notFound().build()
         if (!findings.setAdminState(tenant.id, id, body.state, body.until, reason)) return ResponseEntity.notFound().build()
         return ResponseEntity.noContent().build()
     }
@@ -575,7 +583,7 @@ class AgentController(
         return ResponseEntity.ok(settingsDto(tenants.find(tenant.id) ?: tenant))
     }
 
-    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled, executor.canSuspend(t.id), props.suspensionsEnabled)
+    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled, executor.canSuspend(t.id), gates.suspensions(t))
 
     // ---- shared ----
 

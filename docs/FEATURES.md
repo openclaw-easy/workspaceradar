@@ -482,6 +482,21 @@ Gemini question is paid, as the AI seat screen is. Free text with a model is des
 With it, two add-on follow-ups: no add-on release is raised while its product is unread on the scan (ruling 273), and Settings keeps
 a declared add-on rate visible, marked "Not seen on the latest scan", while its product is unread (ruling 274).
 
+### 23. Settings audit and admin roles — built 2026-11-20 on `settings-audit-2026-11`, not deployed, off
+
+Behind `SECURITY_READS_ENABLED` (default off) and its preview list ([spec](superpowers/specs/2026-11-20-settings-audit-design.md),
+rulings 369 to 562 in `docs/decisions/2026-11-20-settings-audit-rulings.md`). Security offers "Check your Admin console settings";
+one incremental grant adds three read-only scopes (`cloud-identity.policies.readonly`, `admin.directory.orgunit.readonly`,
+`admin.directory.rolemanagement.readonly`), never asked at connect. Each scan then reads ten Admin console settings (one Cloud
+Identity Policy listing per type, paced at 1.1 s, 90 s budget), the org unit tree and the admin roles, and shows six checks per
+unit (2-step verification, forwarding, mail apps, third-party apps, Drive sharing, Marketplace) as Risky / Fine / Could not tell,
+with the source and a console link. Five settings findings and `ADMIN_ROLE_VIA_GROUP` each raise one REVIEW, no figure; role names
+reach the hygiene table, an "Admin roles" list and Ask Radar's "Who can administer the domain?". The reads never fail a scan
+and never touch a verdict, price or total (ruling 512); nothing is written to Google (three writes, as before). The **archive
+action was dropped** (ruling 513), so `admin.directory.user` stays out. Google has not verified the three scopes: the submission
+package, first preview run and rollback SQL are in `OAUTH-VERIFICATION.md`, "Third submission"; walked on the local harness as
+`docs/E2E.md` step 13.
+
 ---
 
 ## Around the product (not numbered features)

@@ -114,6 +114,43 @@ class GoogleOAuthServiceTest {
         assertThat(param("code_challenge_method")).isEqualTo("S256")
     }
 
+    @Test
+    fun `the security read grant asks for the connect set plus exactly the three read scopes, incrementally`() {
+        val url = service().grantUrl("state-abc-123", "challenge-xyz", "admin@example.com", GrantFeature.SECURITY_READ)
+
+        val encodedParams = UriComponentsBuilder.fromUriString(url).build(true).queryParams
+        fun param(name: String) = encodedParams.getFirst(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        assertThat(param("scope")!!.split(" ")).containsExactlyElementsOf(GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ)
+        assertThat(param("scope")!!.split(" ")).doesNotContain(OAuthScopes.DIRECTORY_WRITE)
+        assertThat(param("include_granted_scopes")).isEqualTo("true")
+        assertThat(param("login_hint")).isEqualTo("admin@example.com")
+        assertThat(param("prompt")).isEqualTo("consent")
+        assertThat(param("state")).isEqualTo("state-abc-123")
+    }
+
+    @Test
+    fun `the write grant's url is byte-identical with and without naming its feature`() {
+        val implicit = service().grantUrl("s", "c", "admin@example.com")
+        assertThat(service().grantUrl("s", "c", "admin@example.com", GrantFeature.DIRECTORY_WRITE)).isEqualTo(implicit)
+        val scope = UriComponentsBuilder.fromUriString(implicit).build(true).queryParams.getFirst("scope")!!.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        assertThat(scope).isEqualTo(OAuthScopes.WITH_ACTIONS.joinToString(" "))
+    }
+
+    @Test
+    fun `the consent screen is Google's unless a harness names its own, and Spring reads the property`() {
+        assertThat(service().grantUrl("s", "c", "admin@example.com")).startsWith("https://accounts.google.com/o/oauth2/v2/auth?")
+        val local = GoogleOAuthService(
+            RestClient.builder().build(), credentials, GoogleCustomerIdResolver(RestClient.builder().build(), server.url("").toString().trimEnd('/')),
+            "client-id-123", "super-secret-value", "http://localhost:8080/oauth2/callback",
+            authorizationEndpoint = "http://localhost:8080/__e2e/consent",
+        )
+        assertThat(local.grantUrl("s", "c", "admin@example.com", GrantFeature.SECURITY_READ)).startsWith("http://localhost:8080/__e2e/consent?")
+        assertThat(local.authorizationUrl("s", "c")).startsWith("http://localhost:8080/__e2e/consent?")
+        val annotation = GoogleOAuthService::class.constructors.single().parameters.single { it.name == "authorizationEndpoint" }
+            .annotations.filterIsInstance<org.springframework.beans.factory.annotation.Value>().single()
+        assertThat(annotation.value).isEqualTo("\${licencereclaim.oauth.authorization-endpoint:https://accounts.google.com/o/oauth2/v2/auth}")
+    }
+
     /** RFC 7636 Appendix B's own example pair, so the S256 derivation is checked against the spec. */
     @Test
     fun `the PKCE challenge is the S256 hash of the verifier, as RFC 7636 defines it`() {

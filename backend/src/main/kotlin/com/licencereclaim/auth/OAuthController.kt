@@ -4,11 +4,12 @@ import com.licencereclaim.analytics.FunnelAnalytics
 import com.licencereclaim.analytics.FunnelEvent
 import com.licencereclaim.analytics.LandingViewFilter
 import com.licencereclaim.analytics.TrafficSource
-import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.api.adminEmail
 import com.licencereclaim.api.tenantId
+import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.google.NotSuperAdminException
 import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.TenantRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
@@ -75,22 +76,30 @@ class OAuthController(
     private val provisioner: TenantProvisioner,
     private val serverProperties: ServerProperties = ServerProperties(),
     private val analytics: FunnelAnalytics = FunnelAnalytics.NONE,
-    /** Whether the app may ask Google for the write scope; read per request, so the grant endpoint does not exist while it may not. */
-    private val grantEnabled: () -> Boolean = { true },
+    /**
+     * Whether the app may ask Google for a feature's scopes for this tenant ([FeatureGates.grantEnabled]); read per request,
+     * so the grant endpoint does not exist for a feature while it may not.
+     */
+    private val grantEnabled: (UUID, GrantFeature) -> Boolean = { _, _ -> true },
     /** Only for the stored admin's email when a session predates [ADMIN_EMAIL_ATTRIBUTE]; null in the unit tests. */
     private val credentials: CredentialRepository? = null,
 ) {
 
-    /** What Spring uses: the same controller with the actions flag and the credential store wired in. */
+    /** What Spring uses: the same controller with the feature gates and the credential store wired in. */
     @Autowired
     constructor(
         oauth: GoogleOAuthService,
         provisioner: TenantProvisioner,
         serverProperties: ServerProperties,
         analytics: FunnelAnalytics,
-        agentProps: AgentProperties,
+        gates: FeatureGates,
+        tenants: TenantRepository,
         credentials: CredentialRepository,
-    ) : this(oauth, provisioner, serverProperties, analytics, { agentProps.actionsEnabled && agentProps.suspensionsEnabled }, credentials)
+    ) : this(
+        oauth, provisioner, serverProperties, analytics,
+        { tenantId, feature -> tenants.find(tenantId)?.let { gates.grantEnabled(it, feature) } ?: false },
+        credentials,
+    )
 
     private val log = LoggerFactory.getLogger(OAuthController::class.java)
 
@@ -126,13 +135,23 @@ class OAuthController(
         response.sendRedirect(oauth.authorizationUrl(state, GoogleOAuthService.codeChallenge(verifier)))
     }
 
-    /** Agent spec §4.5: asks Google for the directory write scope, from a signed-in session only, and comes back to [returnPath]. */
+    /**
+     * Agent spec §4.5, settings audit spec §5: asks Google for [feature]'s scopes, from a signed-in session only, and comes back
+     * to [returnPath]. No `feature` is [GrantFeature.DIRECTORY_WRITE], so links in emails already sent keep working; an unknown
+     * feature, or one off for the tenant, is 404 (ruling 509).
+     */
     @GetMapping("/oauth2/grant")
-    fun grant(@RequestParam(name = "return", required = false) returnPath: String?, request: HttpServletRequest, response: HttpServletResponse) {
-        if (!grantEnabled()) { response.status = 404; return }
+    fun grant(
+        @RequestParam(name = "return", required = false) returnPath: String?,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        @RequestParam(name = "feature", required = false) featureName: String? = null,
+    ) {
+        val feature = GrantFeature.fromParameter(featureName) ?: run { response.status = 404; return }
         // Followed from a page left open past the session's life, or an old email: a bare 401 is a blank page, so back to Connect, which says why.
         val expired = { refuse(response, ConnectError.INVALID_STATE, null) }
         val tenantId = request.tenantId() ?: return expired()
+        if (!grantEnabled(tenantId, feature)) { response.status = 404; return }
         val session = request.getSession(false)!!
         val adminEmail = request.adminEmail() ?: credentials?.adminEmail(tenantId) ?: return expired()
         val state = UUID.randomUUID().toString()
@@ -142,9 +161,9 @@ class OAuthController(
         session.setAttribute(PENDING_CONNECTS_ATTRIBUTE, pending)
         // Added to, not replaced: a second grant in the same session must not strand the first (its callback would reach Connect).
         val marks = (session.getAttribute(GRANT_MARKS_ATTRIBUTE) as? GrantMarks) ?: GrantMarks()
-        marks.put(state, GrantMark(tenantId, state, safeReturnPath(returnPath)))
+        marks.put(state, GrantMark(tenantId, state, safeReturnPath(returnPath), feature))
         session.setAttribute(GRANT_MARKS_ATTRIBUTE, marks)
-        response.sendRedirect(oauth.grantUrl(state, GoogleOAuthService.codeChallenge(verifier), adminEmail))
+        response.sendRedirect(oauth.grantUrl(state, GoogleOAuthService.codeChallenge(verifier), adminEmail, feature))
     }
 
     /** Only a path on this site: starts with one slash, not two, no scheme. Anything else is Home. */
@@ -237,8 +256,7 @@ class OAuthController(
 
     private fun finishGrant(grant: GrantMark, sessionTenant: UUID?, code: String?, error: String?, verifier: String?, response: HttpServletResponse) {
         // Back where the grant was asked for, like a success: the proposal it was for can try again from there.
-        val separator = if ("?" in grant.returnPath) "&" else "?"
-        fun refuse(reason: String) = response.sendRedirect("${grant.returnPath}${separator}grant_error=$reason")
+        fun refuse(reason: String) = response.sendRedirect(withQuery(grant.returnPath, "grant_error=$reason"))
         if (error != null) { log.info("grant: admin did not complete consent"); return refuse("cancelled") }
         if (verifier == null || code == null || sessionTenant != grant.tenantId) {
             log.warn("grant callback rejected: state mismatch, missing code or another session")
@@ -247,7 +265,7 @@ class OAuthController(
         val token = try { oauth.exchange(code, verifier) } catch (e: Exception) {
             log.warn("grant exchange failed: {}", e.javaClass.simpleName); return refuse("failed")
         }
-        val result = try { provisioner.extendGrant(grant.tenantId, token) } catch (e: Exception) {
+        val result = try { provisioner.extendGrant(grant.tenantId, token, grant.grantFeature) } catch (e: Exception) {
             log.warn("grant could not be stored: {}", e.javaClass.simpleName); return refuse("failed")
         }
         when (result) {
@@ -255,7 +273,7 @@ class OAuthController(
             GrantResult.PARTIAL -> return refuse("partial")
             GrantResult.EXTENDED -> Unit
         }
-        response.sendRedirect("${grant.returnPath}${separator}granted=1")
+        response.sendRedirect(withQuery(grant.returnPath, "granted=1"))
     }
 
     private fun refuse(response: HttpServletResponse, reason: ConnectError, funnel: FunnelMark?) {
@@ -285,8 +303,14 @@ class OAuthController(
         companion object { private const val serialVersionUID = 1L }
     }
 
-    /** In the session from [grant] to its callback: this consent extends [tenantId]'s credential and returns to [returnPath]. */
-    data class GrantMark(val tenantId: UUID, val state: String, val returnPath: String) : Serializable {
+    /**
+     * In the session from [grant] to its callback: this consent extends [tenantId]'s credential for [feature] and returns to
+     * [returnPath]. [feature] is nullable because a mark serialised before it existed (sessions outlive a deploy) reads back
+     * with it null: such a mark was a write grant ([grantFeature]).
+     */
+    data class GrantMark(val tenantId: UUID, val state: String, val returnPath: String, val feature: GrantFeature? = GrantFeature.DIRECTORY_WRITE) : Serializable {
+        val grantFeature: GrantFeature get() = feature ?: GrantFeature.DIRECTORY_WRITE
+
         companion object { private const val serialVersionUID = 1L }
     }
 
@@ -316,6 +340,22 @@ class OAuthController(
     }
 
     companion object {
+        /**
+         * Ruling 543: [param] added to [path]'s query, before its fragment (a `?` after `#` belongs to the fragment, where the
+         * page would never see it), joined to a query already there.
+         */
+        fun withQuery(path: String, param: String): String {
+            val hash = path.indexOf('#')
+            val base = if (hash < 0) path else path.substring(0, hash)
+            val fragment = if (hash < 0) "" else path.substring(hash)
+            val joined = when {
+                !base.contains('?') -> "$base?$param"
+                base.endsWith("?") || base.endsWith("&") -> "$base$param"
+                else -> "$base&$param"
+            }
+            return joined + fragment
+        }
+
         /** A [PendingConnects]: each started Connect's state and PKCE verifier. */
         const val PENDING_CONNECTS_ATTRIBUTE = "oauth_pending_connects"
         const val TENANT_ATTRIBUTE = "tenantId"

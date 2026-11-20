@@ -161,11 +161,49 @@ object FixtureDomain {
         return build(seats, emptySet(), admins, events.takeIf { forwardingReadable }, hygieneReadable)
     }
 
+    /** Settings audit spec §1.2: the fixture's two units (every fixture user sits at the root). */
+    val SECURITY_ORG_UNITS = OrgUnitListing(true, listOf(OrgUnit("root", "/", null), OrgUnit("sales", "/Sales", "root")))
+
+    /** Forwarding to any address at the root, limited to internal addresses in /Sales; 2SV enforced since 2026-01-01. */
+    val SECURITY_POLICIES: List<SettingPolicy> = listOf(
+        SettingPolicy("policies/f1", PolicySettings.AUTO_FORWARDING, "ADMIN", "root", null, null, java.math.BigDecimal("101"),
+            mapOf("enable_auto_forwarding" to true, "allowed_forwarding_destination" to "ANY_ADDRESS")),
+        SettingPolicy("policies/f2", PolicySettings.AUTO_FORWARDING, "ADMIN", "sales", null, null, java.math.BigDecimal("201"),
+            mapOf("allowed_forwarding_destination" to "INTERNAL_ADDRESSES")),
+        SettingPolicy("policies/t1", PolicySettings.TWO_SV_ENFORCEMENT, "ADMIN", "root", null, null, java.math.BigDecimal("101"),
+            mapOf("enforced_from" to "2026-01-01T00:00:00Z")),
+    )
+
+    /** The first fixture seat holds Super Admin; a group holds User Management; one assignment names nobody Radar knows. */
+    val securityRoles: RoleListing by lazy {
+        RoleListing(
+            true,
+            listOf(AdminRole("1", "_SEED_ADMIN_ROLE", true, true), AdminRole("3", "_USER_MANAGEMENT_ADMIN_ROLE", true, false)),
+            listOf(
+                AdminRoleAssignment("a1", "1", seats.first().id, "USER", "CUSTOMER", null, false, null),
+                AdminRoleAssignment("a2", "3", "group-1", "GROUP", "ORG_UNIT", "sales", false, null),
+                AdminRoleAssignment("a3", "3", "u-unknown", "USER", "CUSTOMER", null, false, null),
+            ),
+        )
+    }
+
+    /** The fixture domain with the security reads answering: [orgUnits], [policies] (null: every type unread) and [roles]. */
+    fun clientWithSecurityReads(
+        orgUnits: OrgUnitListing = SECURITY_ORG_UNITS,
+        policies: List<SettingPolicy>? = SECURITY_POLICIES,
+        roles: RoleListing = securityRoles,
+        forwarding: Map<String, String> = emptyMap(),
+    ): FakeGoogleWorkspaceClient {
+        val events = forwarding.map { (id, domain) -> ForwardingEvent("$id@fixture.example", domain, at(0)) }
+        return build(seats, emptySet(), forwardingEvents = events, security = Triple(orgUnits, policies, roles))
+    }
+
     private fun build(
         domainSeats: List<Seat>, partialDates: Set<LocalDate>,
         admins: Set<String> = emptySet(), forwardingEvents: List<ForwardingEvent>? = emptyList(), hygieneReadable: Boolean = true,
         extraSkus: Map<String, String> = emptyMap(), withoutLicence: Set<Pair<String, String>> = emptySet(),
         renamedInLicensing: Set<String> = emptySet(),
+        security: Triple<OrgUnitListing, List<SettingPolicy>?, RoleListing>? = null,
     ): FakeGoogleWorkspaceClient {
         val users = domainSeats.map {
             GoogleUser(
@@ -208,6 +246,12 @@ object FixtureDomain {
                 }
                 UsageReportRow(seat.id, params)
             }
+        }
+        if (security != null) {
+            return FakeGoogleWorkspaceClient(
+                users, licences, usage, forwardingEvents = forwardingEvents, partialDates = partialDates, hygieneAvailable = hygieneReadable,
+                orgUnits = security.first, policies = security.second, roles = security.third,
+            )
         }
         return FakeGoogleWorkspaceClient(users, licences, usage, forwardingEvents = forwardingEvents, partialDates = partialDates, hygieneAvailable = hygieneReadable)
     }

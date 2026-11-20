@@ -39,6 +39,13 @@
 > allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
 >
+> **2026-11-20:** settings audit and admin roles built on branch `settings-audit-2026-11` (not merged, not deployed), behind
+> `SECURITY_READS_ENABLED` (default `false`): three new **read-only** scopes (`cloud-identity.policies.readonly`,
+> `admin.directory.orgunit.readonly`, `admin.directory.rolemanagement.readonly`; none on Google's restricted list, the console's
+> "sensitive" label is checked when the owner adds them), asked incrementally from Security, never at
+> connect, not yet verified by Google ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Third submission"). No new
+> Google write: still the three in `google/write/`. The archive action was dropped (ruling 513).
+>
 > **2026-11-10:** the Marketplace listing is approved and live (https://workspace.google.com/marketplace/app/workspaceradar/914438602226); the reviewer account is deleted and Demo User's licence released. The site links the listing (sameAs, `llms.txt`, a landing-page link).
 >
 > **2026-11-07:** step 3a built (briefing on at upgrade, what I did, quiet week, approve from the email by a signed confirm page, the domain profile on Home); 3b (replies by email) designed, not built.

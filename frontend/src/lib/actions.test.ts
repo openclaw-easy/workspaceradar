@@ -8,7 +8,10 @@ import {
   approveResultLink,
   approveResultText,
   approveSeverity,
+  featureGrantUrl,
   grantNoticeOf,
+  SECURITY_READ_GRANT_URL,
+  SECURITY_READ_GRANT_URL_FROM_SETTINGS,
   holdText,
   pollProposal,
   proposalResult,
@@ -310,5 +313,19 @@ describe("the words around undo, approve-all and the permission screen", () => {
     expect(grantNoticeOf(null, "something_new")).toEqual({ severity: "error", text: "The permission could not be stored. Try again in a minute." });
     expect(grantNoticeOf("0", null)).toBeNull();
     expect(grantNoticeOf(null, null)).toBeNull();
+  });
+
+  it("builds each grant address here: the read feature named, the write one in the shape emails already carry", () => {
+    expect(SECURITY_READ_GRANT_URL).toBe("/oauth2/grant?feature=SECURITY_READ&return=%2Fsecurity%23settings-audit");
+    expect(SECURITY_READ_GRANT_URL_FROM_SETTINGS).toBe("/oauth2/grant?feature=SECURITY_READ&return=%2Fsettings%3Fgrant%3DSECURITY_READ");
+    expect(featureGrantUrl("DIRECTORY_WRITE", "/settings")).toBe("/oauth2/grant?return=%2Fsettings");
+  });
+
+  it("says a partial read grant in the read permission's words, and every other outcome as before", () => {
+    expect(grantNoticeOf(null, "partial", "SECURITY_READ")?.text).toBe(
+      "Google stored the permission without part of what Radar asked for. The settings section says what Radar may not see; allow it again and leave every box ticked.",
+    );
+    expect(grantNoticeOf("1", null, "SECURITY_READ")).toEqual({ severity: "success", text: "Permission granted." });
+    expect(grantNoticeOf(null, "cancelled", "SECURITY_READ")?.text).toBe("Google's permission screen was closed. Nothing changed.");
   });
 });

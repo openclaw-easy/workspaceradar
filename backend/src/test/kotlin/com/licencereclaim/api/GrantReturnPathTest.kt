@@ -68,7 +68,7 @@ class GrantReturnPathTest : PostgresTestBase() {
         credentials.save(t.id, "alice@redirect.test", "r", OAuthScopes.SENSITIVE)
         val token = TokenResponse("a", "r", "C-redirect", "alice@redirect.test", "redirect.test", OAuthScopes.WITH_ACTIONS)
         doReturn(token).whenever(oauth).exchange(any(), any())
-        whenever(provisioner.extendGrant(any(), any())).thenReturn(GrantResult.EXTENDED)
+        whenever(provisioner.extendGrant(any(), any(), any())).thenReturn(GrantResult.EXTENDED)
         val cookie = newSession(repo, t.id)
 
         val results = listOf("/%09/evil.example", "/%0a/evil.example", "/%0d%0aSet-Cookie:%20x=1", "/%20/evil.example", "/.//evil.example", "/home%23x").map { ret ->

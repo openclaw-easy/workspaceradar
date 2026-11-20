@@ -4,6 +4,7 @@ import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dns.MailDnsGap
 import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.google.AddOnTreatment
+import com.licencereclaim.google.PolicySettings
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.MoneyText
 import com.licencereclaim.pricing.PriceProvenance
@@ -64,6 +65,8 @@ data class ProposalContext(
      * it; null words the review from the finding alone.
      */
     val mailDnsLook: MailDnsLook? = null,
+    /** [com.licencereclaim.config.FeatureGates.securityReads] for the tenant: off, no settings or group-role review is raised (ruling 389). */
+    val securityReads: Boolean = false,
 )
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
@@ -165,7 +168,7 @@ object ProposalRules {
         // And only on the scan that found it: a finding kept open by a later scan keeps its old flag,
         // which must not raise the review again once it was done or expired.
         for (f in open.filter { it.kind == FindingKind.ADMIN_ROLE && it.firstScanJobId == c.thisScanJobId && it.details["newSinceLastScan"] == true }) {
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(ProposalText.detailDate(f, "grantedOn")), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.newAdmin(ProposalText.detailDate(f, "grantedOn"), ProposalText.roleNames(f)), CONSOLE_ROLES, FindingKind.ADMIN_ROLE)
             if (fresh(cand)) out += cand
         }
         for (f in open.filter { it.kind == FindingKind.MAIL_FORWARDED_OUTSIDE }) {
@@ -235,7 +238,25 @@ object ProposalRules {
         for (cand in mailDnsReviews(c)) if (cand.findingIds.single() in openIds && !raised(cand, c) && fresh(cand)) out += cand
         // Spec 2026-11-19 (admin log) §4.1: Archived User as the alternative to releasing a suspended seat's licence, once per finding (ruling 227).
         for (cand in archiveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
+        // Settings audit spec §1.5, §2: one review per settings finding, once per finding (as the Archived User review).
+        for (cand in settingsReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
+    }
+
+    /**
+     * Settings audit spec §1.5, §2 (rulings 387, 393): a DOMAIN REVIEW for each open, OPEN settings finding, no figure, with its
+     * Admin console link. Only with the security reads on for the tenant. Ignores [ProposalContext.raisedReviews]: the scan hook
+     * also rewrites the open ones' text from this list, so the units named are this scan's.
+     */
+    fun settingsReviews(c: ProposalContext): List<ProposalCandidate> {
+        if (!c.securityReads) return emptyList()
+        return c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind in FindingKind.SETTINGS_KINDS && it.kind !in c.ignoredKinds }
+            .sortedBy { it.kind }
+            .mapNotNull { f ->
+                val text = ProposalText.settings(f) ?: return@mapNotNull null
+                val url = FindingKind.SETTING_CHECKS[f.kind]?.let { PolicySettings.check(it).consoleUrl } ?: CONSOLE_ROLES
+                ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE, text, url, f.kind)
+            }
     }
 
     /**
@@ -469,11 +490,107 @@ object ProposalText {
     fun twoSv(count: Int) =
         "$count ${if (count == 1) "account has" else "accounts have"} no 2-step verification, and it is not enforced for the domain. Enforcement is set in the Admin console."
 
-    /** Spec §2.5: dated when the log shows the grant; otherwise unchanged. */
-    fun newAdmin(grantedOn: LocalDate? = null) = if (grantedOn == null) {
-        "This account was given an admin role since the last scan. Check that it is intended."
-    } else {
-        "This account was given an admin role on ${grantedOn.format(SavingsLabels.longDate)} (Google's admin log). Check that it is intended."
+    /** Spec §2.5: dated when the log shows the grant; settings audit spec §2: with its role names when the roles were read. */
+    fun newAdmin(grantedOn: LocalDate? = null, roleNames: List<String> = emptyList()): String {
+        val given = if (grantedOn == null) "This account was given an admin role since the last scan."
+        else "This account was given an admin role on ${grantedOn.format(SavingsLabels.longDate)} (Google's admin log)."
+        val roles = if (roleNames.isEmpty()) "" else " ${if (roleNames.size == 1) "Its admin role" else "Its admin roles"}: ${roleNames.joinToString("; ")}."
+        return "$given$roles Check that it is intended."
+    }
+
+    /** The role names an ADMIN_ROLE finding recorded (settings audit spec §2); none when the roles were not read. */
+    fun roleNames(f: Finding): List<String> = (f.details["roleNames"] as? List<*>).orEmpty().filterIsInstance<String>()
+
+    /** One unit a settings finding names, as stored in its details. */
+    class Unit(val path: String, val activeUsers: Int, val viaException: Boolean)
+
+    fun units(f: Finding): List<Unit> = (f.details["orgUnits"] as? List<*>).orEmpty().mapNotNull { raw ->
+        val m = raw as? Map<*, *> ?: return@mapNotNull null
+        val path = m["path"] as? String ?: return@mapNotNull null
+        Unit(path, (m["activeUsers"] as? Number)?.toInt() ?: 0, m["viaException"] == true)
+    }
+
+    /** Spec §1.5: the clause after a unit risky only through an exception. */
+    const val VIA_EXCEPTION = " (for some people there, through a group or licence rule)"
+
+    /** Ruling 531: the root unit's path "/" reads as a place. */
+    const val ROOT_UNIT = "the top-level organisational unit"
+
+    /** Spec §1.5: `{ous}`, up to three paths, then "and {k} more" (k counting every unit not named, those past the stored 20 too). */
+    fun ous(units: List<Unit>, more: Int = 0): String {
+        val named = units.take(3).map { u -> (if (u.path == "/") ROOT_UNIT else u.path) + if (u.viaException) VIA_EXCEPTION else "" }
+        val rest = units.size - named.size + more
+        return when {
+            rest > 0 -> named.joinToString(", ") + " and $rest more"
+            named.size <= 1 -> named.joinToString("")
+            else -> named.dropLast(1).joinToString(", ") + " and " + named.last()
+        }
+    }
+
+    /** The REVIEW text of a settings finding (spec §1.5, §2, verbatim but for rulings 529, 532); null when its details name nothing. */
+    fun settings(f: Finding): String? {
+        if (f.kind == FindingKind.ADMIN_ROLE_VIA_GROUP) {
+            val n = (f.details["groups"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
+            return adminRoleViaGroup(n, roleNames(f))
+        }
+        val units = units(f).ifEmpty { return null }
+        val more = (f.details["moreUnits"] as? Number)?.toInt() ?: 0
+        return when (f.kind) {
+            FindingKind.SETTING_2SV_NOT_ENFORCED ->
+                settings2Sv((f.details["people"] as? Number)?.toInt() ?: 0, (f.details["notEnrolled"] as? Number)?.toInt(), ous(units, more))
+            FindingKind.SETTING_FORWARDING_OUTSIDE -> settingsForwarding(ous(units, more))
+            FindingKind.SETTING_MAIL_APPS_UNUSED -> {
+                val protocols = (f.details["orgUnits"] as? List<*>).orEmpty().mapNotNull { raw ->
+                    val m = raw as? Map<*, *> ?: return@mapNotNull null
+                    (m["path"] as? String)?.let { it to (m["protocols"] as? List<*>).orEmpty().filterIsInstance<String>() }
+                }.toMap()
+                val byProtocol = listOf("IMAP", "POP").associateWith { p -> units.filter { p in protocols[it.path].orEmpty() } }.filterValues { it.isNotEmpty() }
+                settingsMailApps(byProtocol.mapValues { ous(it.value) }, (f.details["days"] as? Number)?.toInt() ?: return null, more)
+            }
+            FindingKind.SETTING_DRIVE_PUBLIC_LINKS -> settingsDrive(ous(units, more))
+            FindingKind.SETTING_MARKETPLACE_ANY_APP -> settingsMarketplace(ous(units, more))
+            else -> null
+        }
+    }
+
+    /**
+     * Spec §1.5 verbatim. Ruling 529: [people] counts the active seats of the units that do not enforce it themselves; when
+     * every unit is named only through an exception, "some people". The account report's sentence only when it was read and
+     * names someone.
+     */
+    fun settings2Sv(people: Int, notEnrolled: Int?, ous: String): String {
+        val who = if (people == 0) "some people" else "$people ${if (people == 1) "person" else "people"}"
+        val report = notEnrolled?.takeIf { it > 0 && people > 0 }?.let { " $it of them have not turned it on (Google's account report)." } ?: ""
+        return "2-step verification is not enforced for $who in $ous.$report Enforcing it makes every account there use a second step to sign in."
+    }
+
+    fun settingsForwarding(ous: String) =
+        "People in $ous can forward their mail automatically to any address outside your domain. " +
+            "Limiting forwarding to your own domain keeps a leaver's or a hijacked account's mail from flowing out unseen."
+
+    /** Spec §1.5, one sentence per protocol (ruling 532), then the closing sentence once. [more]: units past the stored 20. */
+    fun settingsMailApps(ousByProtocol: Map<String, String>, days: Int, more: Int = 0): String {
+        val each = ousByProtocol.map { (protocol, ous) -> "$protocol is on in $ous, but nobody there used a mail app with it in the last $days days." }
+        val beyond = if (more > 0) " The same holds in $more more ${if (more == 1) "unit" else "units"}." else ""
+        val close = if (ousByProtocol.size > 1) "Turning each off removes a way to reach those mailboxes that nobody uses."
+        else "Turning it off removes a way to reach those mailboxes that nobody uses."
+        return each.joinToString(" ") + beyond + " " + close
+    }
+
+    fun settingsDrive(ous: String) =
+        "Files in $ous can be shared with anyone who has the link, including people outside your domain. " +
+            "If that is not intended, limit sharing in the Admin console."
+
+    fun settingsMarketplace(ous: String) =
+        "People in $ous can install any Google Workspace Marketplace app. Allowing only the apps you list keeps unknown apps from reaching your domain's data."
+
+    /** Spec §2 (ruling 393) verbatim; [groups] counts the distinct groups of the scan (ruling 540). */
+    fun adminRoleViaGroup(groups: Int, roleNames: List<String>): String {
+        val held = "$groups ${if (groups == 1) "group holds" else "groups hold"} admin roles"
+        val names = if (roleNames.isEmpty()) "" else " (${roleNames.joinToString(", ")})"
+        val group = if (groups == 1) "that group" else "those groups"
+        return "$held$names. Anyone added to $group becomes an admin without an admin role appearing on their account. " +
+            "Open the role in the Admin console to see which group."
     }
 
     fun forwarding(domain: String) = "Mail from this account is forwarded to $domain, outside your domain. Check whether that is intended."

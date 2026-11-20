@@ -353,6 +353,9 @@ export interface SessionDto {
   agentEnabled: boolean;
   /** Whether the app may suspend users: off until Google has verified `admin.directory.user`. */
   suspensionsEnabled: boolean;
+  /** Settings audit spec §4.2: whether Security offers the settings, org-unit and admin-role reads to this tenant.
+   *  Absent from a server older than the feature, which reads as off. */
+  securityReadsEnabled?: boolean;
   /** The agent's persona name; null while it is switched off. */
   agentName: string | null;
 }
@@ -715,6 +718,9 @@ export interface SeatHygieneDto {
   lessSecureAppsAllowed: boolean | null;
   suspended: boolean;
   archived: boolean;
+  /** Settings audit spec §2: the account's admin roles as described ("Help Desk Admin for /Sales, until 4 December 2026"),
+   *  only when the roles were read on this scan; null (or absent) otherwise, never "no role". Adds to [admin], never replaces it. */
+  roleNames?: string[] | null;
 }
 
 /** `GET /api/v1/scans/{id}/hygiene`. */
@@ -894,6 +900,93 @@ export interface ForwardingEventDto {
 }
 
 // ---------------------------------------------------------------------------
+// SecurityReadDto.kt (settings audit spec 2026-11-20 §1.7, §2, §4.1)
+// ---------------------------------------------------------------------------
+
+/** Hidden is a 404 (the gate is off for the tenant). Every other state carries the spec's sentence in `message`. */
+export type SettingsAuditState = "OFFER" | "WAITING" | "READ" | "PARTIAL" | "REFUSED" | "FAILED" | "NO_OU_ACCESS";
+export type SettingCheckId = "TWO_SV" | "AUTO_FORWARDING" | "MAIL_APPS" | "THIRD_PARTY_APPS" | "DRIVE_SHARING" | "MARKETPLACE";
+/** RISKY > UNKNOWN > OK. UNKNOWN is never fine. */
+export type SettingVerdict = "OK" | "UNKNOWN" | "RISKY";
+export type SettingVerdictSource = "POLICY" | "DEFAULT" | "EVIDENCE" | "NONE";
+
+/** One unit's row of a check; only units holding an active seat (the rest are counted in `emptyUnits`). */
+export interface SettingRowDto {
+  path: string;
+  activeUsers: number;
+  verdict: SettingVerdict;
+  source: SettingVerdictSource;
+  /** The whitelisted reduced values: booleans, enum names, a date, counts. */
+  facts: Record<string, string | number | boolean>;
+  exceptions: number;
+  riskyExceptions: number;
+  /** Risky only through a group, licence or other partial rule ("for some people there"). */
+  viaException: boolean;
+  unknownReason: string | null;
+}
+
+export interface SettingCheckDto {
+  id: SettingCheckId;
+  name: string;
+  consoleUrl: string;
+  /** False: one of the check's types was not read on this scan; `rows` is empty. */
+  read: boolean;
+  unreadMessage: string | null;
+  rows: SettingRowDto[];
+  emptyUnits: number;
+  /** The open REVIEW of the check's finding, if any. */
+  proposalId: string | null;
+}
+
+export interface MissingScopeDto {
+  scope: string;
+  sentence: string;
+}
+
+/** `GET /api/v1/security/settings`. */
+export interface SettingsAuditDto {
+  state: SettingsAuditState;
+  message: string | null;
+  jobId: string | null;
+  scanStartedAt: string | null;
+  checks: SettingCheckDto[];
+  missingScopes: MissingScopeDto[];
+  /** Set when a grant would add something. Read as a yes/no only: the button always goes to the app's own grant address. */
+  grantUrl: string | null;
+}
+
+/** OFFER: no read scope held (the settings section asks); NOT_ALLOWED: the read grant was made without the roles scope. */
+export type RolesState = "OFFER" | "NOT_ALLOWED" | "WAITING" | "READ" | "REFUSED" | "FAILED";
+export type AssigneeKind = "SEAT" | "GROUP" | "UNMATCHED";
+
+export interface RoleAssignmentDto {
+  roleName: string;
+  /** Null when `roles.list` did not name the role. */
+  superAdmin: boolean | null;
+  assigneeKind: AssigneeKind;
+  /** The seat's address; "a group" or "an account Radar has no record of" otherwise. */
+  assignee: string;
+  seatId: string | null;
+  /** The unit's path; null for the whole domain. */
+  scopePath: string | null;
+  conditional: boolean;
+  expiresOn: string | null;
+  /** The whole assignment in words ("Help Desk Admin for /Sales, until 4 December 2026"). */
+  description: string;
+}
+
+/** `GET /api/v1/security/roles`: every assignment, groups and unmatched accounts included. */
+export interface RolesDto {
+  state: RolesState;
+  message: string | null;
+  jobId: string | null;
+  assignments: RoleAssignmentDto[];
+  /** Distinct groups holding an admin role (the Batch 2 review; members are never known to Radar). */
+  groupCount: number;
+  grantUrl: string | null;
+}
+
+// ---------------------------------------------------------------------------
 // EditionFitDto.kt (feature 15)
 // ---------------------------------------------------------------------------
 
@@ -1054,7 +1147,14 @@ export type FindingKind =
   | "ADDON_ON_IDLE_SEAT"
   | "ADMIN_NO_PASSKEY"
   | "SUPER_ADMIN_NO_RECOVERY"
-  | "MAIL_DNS_GAP";
+  | "MAIL_DNS_GAP"
+  // Settings audit (spec 2026-11-20 §1.5, §2): only with the security reads on for the tenant.
+  | "SETTING_2SV_NOT_ENFORCED"
+  | "SETTING_FORWARDING_OUTSIDE"
+  | "SETTING_MAIL_APPS_UNUSED"
+  | "SETTING_DRIVE_PUBLIC_LINKS"
+  | "SETTING_MARKETPLACE_ANY_APP"
+  | "ADMIN_ROLE_VIA_GROUP";
 
 /**
  * agent/BriefingFacts.kt: `enum class BriefingPart`, in the email's order. No DTO carries one today; Home's lead is chosen

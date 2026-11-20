@@ -88,13 +88,16 @@ class FindingRepository(private val jdbc: JdbcClient, private val mapper: Object
 
     /**
      * One page for the app: unresolved first, then the biggest figure, then the oldest. [kind] and
-     * [seatId] narrow it; resolved rows only with [includeResolved]. [page] is zero-based.
+     * [seatId] narrow it; resolved rows only with [includeResolved]. [page] is zero-based. [hidden]
+     * kinds are left out here, before the limit, so a page is as full as the rows allow (ruling 542).
      */
-    fun page(tenantId: UUID, kind: FindingKind?, includeResolved: Boolean, seatId: UUID?, page: Int, size: Int): List<Finding> =
+    fun page(tenantId: UUID, kind: FindingKind?, includeResolved: Boolean, seatId: UUID?, page: Int, size: Int, hidden: Set<FindingKind> = emptySet()): List<Finding> =
         jdbc.sql(
             """$SELECT where tenant_id = ? and (?::text is null or kind = ?::text) and (? or resolved_at is null) and (?::uuid is null or subject_id = ?::uuid)
+                 and not (kind = any(?::text[]))
                order by resolved_at desc nulls first, monthly_minor desc nulls last, first_seen_at, id limit ? offset ?""",
-        ).params(tenantId, kind?.name, kind?.name, includeResolved, seatId, seatId, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
+        ).params(tenantId, kind?.name, kind?.name, includeResolved, seatId, seatId, hidden.map { it.name }.toTypedArray(), size, page.toLong() * size)
+            .query { rs, _ -> map(rs) }.list()
 
     fun createdByScan(tenantId: UUID, jobId: UUID): List<Finding> =
         jdbc.sql("$SELECT where tenant_id = ? and first_scan_job_id = ? order by kind, id").params(tenantId, jobId).query { rs, _ -> map(rs) }.list()

@@ -40,7 +40,12 @@ class TenantProvisionerTest(
     }
     private val runner: ActionRunner = mock()
     @Autowired lateinit var figures: com.licencereclaim.agent.OpenProposalFigures
-    private val provisioner get() = TenantProvisioner(tenants, credentials, oauthRevoker, routines, runner, jobs, proposals, figures)
+    /** The scans a security-read grant started, by tenant: never a real scan here. */
+    private val scansStarted = mutableListOf<java.util.UUID>()
+    private val provisioner get() = TenantProvisioner(
+        tenants, credentials, oauthRevoker, routines, runner, jobs, proposals, figures,
+        com.licencereclaim.scan.GrantScanStarter { scansStarted += it; null },
+    )
 
     // A C-id-shaped default, not a domain -- the domain is the one thing this field must
     // never be (see the Task 16 fix report: a domain there 4xx's every real Directory/
@@ -360,6 +365,58 @@ class TenantProvisionerTest(
         assertThat(credentials.grantedScopes(tenant.id)).containsExactlyInAnyOrderElementsOf(GoogleOAuthService.SCOPES)
         verify(oauthRevoker, never()).revokeToken(any())
         verify(runner, never()).runSoon(any())
+    }
+
+    @Test
+    fun `a full security read grant is extended, starts a scan and never wakes the runner`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-sec-1", refreshToken = "1//first"))
+
+        val result = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-sec-1").copy(grantedScopes = GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ), GrantFeature.SECURITY_READ)
+
+        assertThat(result).isEqualTo(GrantResult.EXTENDED)
+        assertThat(credentials.grantedScopes(tenant.id)).containsAll(OAuthScopes.SECURITY_READ)
+        assertThat(scansStarted).containsExactly(tenant.id)
+        verify(runner, never()).runSoon(any())
+        verify(oauthRevoker, never()).revokeToken(any())
+    }
+
+    @Test
+    fun `a partial security read grant stores what was granted, is partial and still starts a scan`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-sec-2", refreshToken = "1//first"))
+        val unticked = GoogleOAuthService.SCOPES + OAuthScopes.POLICIES_READ + OAuthScopes.ORG_UNITS_READ
+
+        val result = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-sec-2").copy(grantedScopes = unticked), GrantFeature.SECURITY_READ)
+
+        assertThat(result).isEqualTo(GrantResult.PARTIAL)
+        assertThat(credentials.grantedScopes(tenant.id)).containsExactlyInAnyOrderElementsOf(unticked)
+        assertThat(scansStarted).containsExactly(tenant.id)
+    }
+
+    @Test
+    fun `a security read grant that adds nothing starts no scan`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-sec-3", refreshToken = "1//first"))
+        val all = GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ
+        provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-sec-3").copy(grantedScopes = all), GrantFeature.SECURITY_READ)
+        scansStarted.clear()
+
+        assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-sec-3").copy(grantedScopes = all), GrantFeature.SECURITY_READ)).isEqualTo(GrantResult.EXTENDED)
+        assertThat(scansStarted).describedAs("every scope was already held").isEmpty()
+
+        val none = provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-sec-3").copy(grantedScopes = GoogleOAuthService.SCOPES), GrantFeature.SECURITY_READ)
+        assertThat(none).isEqualTo(GrantResult.PARTIAL)
+        assertThat(scansStarted).describedAs("nothing of the feature granted: nothing to read").isEmpty()
+    }
+
+    @Test
+    fun `a write grant never starts a scan, and a security read grant refused for another account starts none`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-sec-4", refreshToken = "1//first"))
+        assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-sec-4"), GrantFeature.DIRECTORY_WRITE)).isEqualTo(GrantResult.EXTENDED)
+        verify(runner).runSoon(tenant.id)
+        val refused = provisioner.extendGrant(
+            tenant.id, grantToken(googleCustomerId = "C-sec-4", adminEmail = "other@example.com").copy(grantedScopes = GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ), GrantFeature.SECURITY_READ,
+        )
+        assertThat(refused).isEqualTo(GrantResult.REFUSED)
+        assertThat(scansStarted).isEmpty()
     }
 
     /**

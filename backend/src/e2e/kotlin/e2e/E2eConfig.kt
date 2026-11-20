@@ -113,7 +113,10 @@ class E2eController(
     private val jdbc: JdbcClient,
     private val json: ObjectMapper,
     private val dns: FixtureDnsResolver,
+    private val stub: GoogleStub,
     @Value("\${e2e.stub-url}") private val stubUrl: String,
+    @Value("\${licencereclaim.oauth.client-id}") private val clientId: String,
+    @Value("\${licencereclaim.oauth.redirect-uri}") private val redirectUri: String,
 ) {
     /**
      * A session as `OAuthController.callback` leaves it, and a tenant as `TenantProvisioner` leaves it after Google's answer, with a
@@ -135,6 +138,64 @@ class E2eController(
         session.setAttribute(OAuthController.SIGNED_IN_AT_ATTRIBUTE, Instant.now())
         response.sendRedirect(next?.takeIf { it.startsWith("/") && !it.startsWith("//") } ?: "/")
     }
+
+    /**
+     * Google's consent screen, stood in for (settings audit spec §6.2): `GoogleOAuthService.grantUrl` sends the incremental
+     * grant here. It checks what Google checks (the client, the redirect URI, a code flow with an S256 challenge), lists the
+     * scopes the client does not hold yet with a box each, and returns to the real `/oauth2/callback` with a code for what was
+     * left ticked, plus everything already held (`include_granted_scopes`). `?untick=` (comma-separated, a full scope or its
+     * last part) answers at once without the page, for curl; Cancel returns Google's `access_denied`.
+     */
+    @GetMapping("/__e2e/consent", produces = [MediaType.TEXT_HTML_VALUE])
+    fun consent(
+        @RequestParam("client_id") client: String,
+        @RequestParam("redirect_uri") redirect: String,
+        @RequestParam("response_type") responseType: String,
+        @RequestParam scope: String,
+        @RequestParam state: String,
+        @RequestParam("code_challenge") challenge: String,
+        @RequestParam("code_challenge_method") method: String,
+        @RequestParam(required = false) untick: String?,
+        @RequestParam(required = false) decided: String?,
+        @RequestParam(name = "grant", required = false) ticked: List<String>?,
+        @RequestParam(required = false) cancel: String?,
+    ): ResponseEntity<String> {
+        if (client != clientId || redirect != redirectUri || responseType != "code" || method != "S256") {
+            return ResponseEntity.badRequest().body("<p>Error 400: invalid_request (client, redirect URI or code flow is not what this app registered)</p>")
+        }
+        val asked = scope.split(' ').filter { it.isNotBlank() }.toSet()
+        val held = stub.granted()
+        fun back(query: String): ResponseEntity<String> =
+            ResponseEntity.status(302).location(java.net.URI.create("$redirect?state=${enc(state)}&$query")).build()
+        if (cancel != null) return back("error=access_denied")
+        val chosen: Set<String>? = when {
+            decided != null -> held + (ticked.orEmpty().toSet() intersect asked)
+            untick != null -> {
+                val off = untick.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                held + asked.filterNot { s -> off.any { s == it || s.endsWith("/$it") } }
+            }
+            else -> null
+        }
+        if (chosen != null) return back("code=${enc(stub.issueCode(chosen, challenge, redirect))}&scope=${enc(chosen.joinToString(" "))}")
+        val new = asked - held
+        val hidden = mapOf("client_id" to client, "redirect_uri" to redirect, "response_type" to responseType, "scope" to scope, "state" to state,
+            "code_challenge" to challenge, "code_challenge_method" to method, "decided" to "1")
+        val html = buildString {
+            append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>E2E consent stand-in</title></head><body>")
+            append("<h1>WorkspaceRadar wants additional access to your Google Account</h1><p>Signed in as ${esc(StubDomain.ADMIN_EMAIL)} (E2E stand-in for Google).</p>")
+            append("<form method=\"get\" action=\"/__e2e/consent\">")
+            hidden.forEach { (k, v) -> append("<input type=\"hidden\" name=\"${esc(k)}\" value=\"${esc(v)}\">") }
+            append("<ul>")
+            new.sorted().forEach { s -> append("<li><label><input type=\"checkbox\" name=\"grant\" value=\"${esc(s)}\" checked> ${esc(s)}</label></li>") }
+            append("</ul><p>Already allowed: ${held.size} permission(s).</p>")
+            append("<button type=\"submit\">Continue</button> <button type=\"submit\" name=\"cancel\" value=\"1\">Cancel</button></form></body></html>")
+        }
+        return ResponseEntity.ok(html)
+    }
+
+    private fun enc(v: String) = java.net.URLEncoder.encode(v, Charsets.UTF_8)
+
+    private fun esc(v: String) = v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     @GetMapping("/__e2e/status")
     fun status(): Map<String, Any?> = mapOf(

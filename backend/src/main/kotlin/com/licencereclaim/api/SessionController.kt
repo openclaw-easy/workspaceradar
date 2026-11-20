@@ -2,6 +2,7 @@ package com.licencereclaim.api
 
 import com.licencereclaim.agent.AgentProperties
 import com.licencereclaim.api.dto.SessionDto
+import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.TenantRepository
 import jakarta.servlet.http.HttpServletRequest
@@ -20,6 +21,7 @@ class SessionController(
     private val tenants: TenantRepository,
     private val credentials: CredentialRepository,
     private val agent: AgentProperties,
+    private val gates: FeatureGates = FeatureGates(agent),
 ) {
 
     @GetMapping("/session")
@@ -35,7 +37,8 @@ class SessionController(
             planType = tenant.planType,
             renewalDate = tenant.renewalDate,
             agentEnabled = agent.enabled,
-            suspensionsEnabled = agent.suspensionsEnabled,
+            suspensionsEnabled = gates.suspensions(tenant),
+            securityReadsEnabled = gates.securityReads(tenant),
             agentName = agent.agentName.takeIf { agent.enabled },
         )
         return ResponseEntity.ok(dto)

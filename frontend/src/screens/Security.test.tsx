@@ -2,6 +2,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HygieneDto, SeatHygieneDto, Tally } from "../api/types";
 import { act, render, screen, within } from "../test/render";
+import { renderAt } from "../test/router";
 import Security from "./Security";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -374,5 +375,90 @@ describe("Security", () => {
     expect(screen.queryByRole("heading", { name: "Admin accounts" })).toBeNull();
     expect(screen.getByText("Could not look up DMARC on this scan.")).toBeVisible();
     expect(screen.getByText("Could not read Google's app list on this scan.")).toBeVisible();
+  });
+
+  describe("settings audit (spec 2026-11-20 §4)", () => {
+    const AUDIT = {
+      state: "READ", message: null, jobId: "job-1", scanStartedAt: "2026-11-19T06:00:00Z", missingScopes: [], grantUrl: null,
+      checks: [{ id: "AUTO_FORWARDING", name: "Automatic forwarding", consoleUrl: "https://admin.google.com/", read: true, unreadMessage: null, emptyUnits: 0, proposalId: null,
+        rows: [{ path: "/", activeUsers: 2, verdict: "RISKY", source: "DEFAULT", facts: {}, exceptions: 0, riskyExceptions: 0, viaException: false, unknownReason: null }] }],
+    };
+    const ROLES = {
+      state: "READ", message: null, jobId: "job-1", groupCount: 0, grantUrl: null,
+      assignments: [{ roleName: "Super Admin", superAdmin: true, assigneeKind: "SEAT", assignee: "person1@example.com", seatId: "s1", scopePath: null, conditional: false, expiresOn: null, description: "Super Admin" }],
+    };
+
+    function serveAll(hygiene: HygieneDto) {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("/admin-log")) return jsonResponse(404, {});
+        if (url.startsWith("/api/v1/security/settings")) return jsonResponse(200, AUDIT);
+        if (url.startsWith("/api/v1/security/roles")) return jsonResponse(200, ROLES);
+        if (url === "/api/v1/scans/job-1/hygiene") return jsonResponse(200, hygiene);
+        return jsonResponse(500, {});
+      });
+    }
+
+    it("off (the default): no request for settings or roles, and nothing new on the screen", async () => {
+      serveAll(view({ seats: [seat(1, { adminRoles: 1, roleNames: ["Super Admin"] })] }));
+      await act(async () => {
+        render(<Security jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/v1/security"))).toEqual([]);
+      expect(screen.queryByRole("heading", { name: /Admin console settings/ })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Admin roles" })).toBeNull();
+      // Only the hygiene extras' own sections (Google's warnings, here failed; the admin accounts table): the feature adds none.
+      expect(screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Flagged by Google", "Admin accounts"]);
+      // Role names are the feature's: with it off they are not shown, whatever an answer carries.
+      expect(screen.queryByText("Super Admin")).toBeNull();
+    });
+
+    it("on: the settings section above, the admin roles list below the hygiene table, each for this scan", async () => {
+      serveAll(view());
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" scanStatus="COMPLETE" securityReadsEnabled />);
+      });
+      const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+      expect(urls).toContain("/api/v1/security/settings?jobId=job-1");
+      expect(urls).toContain("/api/v1/security/roles?jobId=job-1");
+      const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+      // The settings section first, the roles list after the hygiene table; the hygiene extras' sections keep their places between.
+      expect(headings).toEqual(["Admin console settings", "Flagged by Google", "Admin accounts", "Admin roles"]);
+      expect(screen.getByText("Risky")).toBeVisible();
+      const order = document.getElementById("settings-audit")!.compareDocumentPosition(document.getElementById("account-hygiene")!);
+      expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.getElementById("account-hygiene")!.compareDocumentPosition(document.getElementById("admin-roles")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("names each admin's roles in the hygiene table when they were read, and adds nothing for an empty list", async () => {
+      serveAll(
+        view({
+          seats: [
+            seat(1, { adminRoles: 2, roleNames: ["Super Admin", "Help Desk Admin for /Sales, until 4 December 2026"] }),
+            seat(2, { adminRoles: null, admin: true, roleNames: [] }),
+          ],
+        }),
+      );
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" securityReadsEnabled />);
+      });
+      const first = rowFor("person1@example.com");
+      expect(first.getByText("Super Admin")).toBeVisible();
+      expect(first.getByText("Help Desk Admin for /Sales, until 4 December 2026")).toBeVisible();
+      // A Directory admin with no direct assignment (a group, maybe): still "Admin", never "no role".
+      const cells = rowFor("person2@example.com").getAllByRole("cell");
+      expect(cells[0]).toHaveTextContent(/^Admin$/);
+    });
+
+    it("lists a role name twice when two assignments carry it, without a key warning", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      serveAll(view({ seats: [seat(1, { adminRoles: 2, roleNames: ["Help Desk Admin", "Help Desk Admin"] })] }));
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" securityReadsEnabled />);
+      });
+      expect(rowFor("person1@example.com").getAllByText("Help Desk Admin")).toHaveLength(2);
+      expect(error.mock.calls.filter((c) => String(c[0]).includes("same key")).map((c) => c.join(" "))).toEqual([]);
+      error.mockRestore();
+    });
   });
 });

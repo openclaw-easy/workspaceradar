@@ -92,6 +92,12 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
     fun adminSeatIds(tenantId: UUID): Set<UUID> =
         jdbc.sql("select id from seat where tenant_id = ? and is_admin").param(tenantId).query(UUID::class.java).list().toSet()
 
+    /** Every seat's org unit path as the Directory last gave it, by seat id: the only place a user's unit is named. */
+    fun orgUnitPaths(tenantId: UUID): Map<UUID, String> =
+        jdbc.sql("select id, org_unit_path from seat where tenant_id = ?").param(tenantId)
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("org_unit_path") }
+            .list().toMap()
+
     /** Seats in any of these org units or below them. */
     fun idsInOrgUnits(tenantId: UUID, paths: Set<String>): Set<UUID> =
         if (paths.isEmpty()) emptySet()
@@ -123,7 +129,7 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
     companion object {
         /** Every table with a foreign key to `seat`. `RetentionSchedulerTest` checks this against
          *  the database catalogue, so a table added later cannot be missed and lose its rows. */
-        val SEAT_REFERENCES = listOf("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "ai_seat", "seat_hygiene", "seat_leaver_storage", "addon_licence", "agent_finding", "agent_proposal", "action_evidence", "admin_log_event", "admin_account_fact")
+        val SEAT_REFERENCES = listOf("seat_licence", "seat_activity", "dormancy_verdict", "savings_line", "ai_seat", "seat_hygiene", "seat_leaver_storage", "addon_licence", "agent_finding", "agent_proposal", "action_evidence", "admin_log_event", "admin_account_fact", "role_assignment_seen")
 
         /**
          * The column(s) each table points at a seat through; `seat_id` unless named here. The agent's rows use `subject_id` (the

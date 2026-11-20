@@ -11,6 +11,7 @@ import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.ProposalContexts
 import com.licencereclaim.agent.RoutineScheduler
 import com.licencereclaim.billing.Entitlement
+import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.AiSeatRepository
@@ -21,11 +22,13 @@ import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.SecurityReadRepository
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.scan.DomainLicenceService
 import com.licencereclaim.scan.EditionFitService
 import com.licencereclaim.scan.SavingsReader
+import com.licencereclaim.security.RoleText
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -57,6 +60,8 @@ class AskService(
     private val forwarding: ForwardingRepository,
     private val adminLogs: AdminLogReader,
     private val entitlement: Entitlement,
+    private val gates: FeatureGates,
+    private val securityReads: SecurityReadRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AskService::class.java)
@@ -181,7 +186,25 @@ class AskService(
             AskQuestion.ADMINS_NO_2SV, AskQuestion.WHO_ADMINS -> {
                 val scan = hygiene.scan(t, j)
                 val open = findings.open(t)
-                val inputs = HygieneInputs(scan, if (scan?.fetched == true) hygiene.seats(t, j) else emptyList(), seats.emails(t), open, openProposals(open), reconciled(open))
+                // Ruling 510: WHO_ADMINS names the roles only when the security reads are on for the tenant and the roles were read.
+                // Review fix 5: optional to the answer; a failure reading them is "not read", and the answer is as without them.
+                val roles = if (q == AskQuestion.WHO_ADMINS && gates.securityReads(tenant)) {
+                    try {
+                        securityReads.roles(t, j)?.takeIf { it.read }
+                    } catch (e: Exception) {
+                        log.warn("ask WHO_ADMINS: roles could not be read for tenant {}: {}", t, e.javaClass.simpleName)
+                        null
+                    }
+                } else null
+                val inputs = HygieneInputs(
+                    scan, if (scan?.fetched == true) hygiene.seats(t, j) else emptyList(), seats.emails(t), open, openProposals(open), reconciled(open),
+                    roles?.let { r ->
+                        AdminRolesRead(
+                            RoleText.bySeat(r.rows, r.pathByUnit, tenant.timeZone), RoleText.groupCount(r.rows),
+                            r.rows.filter { it.superAdminRole == true }.mapNotNull { it.seatId }.toSet(),
+                        )
+                    },
+                )
                 if (q == AskQuestion.ADMINS_NO_2SV) SecurityAnswers.adminsNo2sv(s, inputs) else SecurityAnswers.whoAdmins(s, inputs)
             }
             AskQuestion.FORWARDING_OUTSIDE -> {

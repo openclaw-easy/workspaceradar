@@ -85,12 +85,12 @@ class OAuthControllerTest {
     @Test
     fun `grant needs a signed-in session and actions on, then sends Google the full scope set incrementally`() {
         val tenantId = UUID.randomUUID()
-        whenever(oauth.grantUrl(any(), any(), eq("admin@example.com"))).thenReturn("https://accounts.google.com/o/oauth2/v2/auth?scope=full&include_granted_scopes=true")
+        whenever(oauth.grantUrl(any(), any(), eq("admin@example.com"), eq(GrantFeature.DIRECTORY_WRITE))).thenReturn("https://accounts.google.com/o/oauth2/v2/auth?scope=full&include_granted_scopes=true")
         val anon = MockHttpServletResponse()
         controller.grant("/home?proposal=p1", MockHttpServletRequest(), anon)
         assertThat(anon.redirectedUrl).describedAs("a page left open past the session's life lands on Connect, never a blank 401").isEqualTo("/?connect_error=invalid_state")
 
-        val off = OAuthController(oauth, provisioner, grantEnabled = { false })
+        val off = OAuthController(oauth, provisioner, grantEnabled = { _, _ -> false })
         val offResponse = MockHttpServletResponse()
         off.grant("/home", requestWithSession(signedInSession(tenantId)), offResponse)
         assertThat(offResponse.status).isEqualTo(404)
@@ -107,9 +107,105 @@ class OAuthControllerTest {
     }
 
     @Test
+    fun `a grant names its feature to Google and in its mark, and an unknown or switched-off feature is 404`() {
+        val tenantId = UUID.randomUUID()
+        whenever(oauth.grantUrl(any(), any(), any(), any())).thenReturn("https://accounts.google.com/x")
+        val asked = mutableListOf<Pair<UUID, GrantFeature>>()
+        val gated = OAuthController(oauth, provisioner, grantEnabled = { id, f -> asked += id to f; f == GrantFeature.SECURITY_READ })
+
+        val unknown = MockHttpServletResponse()
+        gated.grant("/security", requestWithSession(signedInSession(tenantId)), unknown, "ARCHIVE")
+        assertThat(unknown.status).isEqualTo(404)
+        assertThat(asked).describedAs("an unknown feature is refused before any gate").isEmpty()
+
+        val writeOff = MockHttpServletResponse()
+        gated.grant("/home", requestWithSession(signedInSession(tenantId)), writeOff)
+        assertThat(writeOff.status).describedAs("no feature is the write grant, gated off here").isEqualTo(404)
+        assertThat(asked).containsExactly(tenantId to GrantFeature.DIRECTORY_WRITE)
+
+        val session = signedInSession(tenantId)
+        val ok = MockHttpServletResponse()
+        gated.grant("/security#settings-audit", requestWithSession(session), ok, "SECURITY_READ")
+        assertThat(ok.redirectedUrl).isEqualTo("https://accounts.google.com/x")
+        verify(oauth).grantUrl(any(), any(), eq("admin@example.com"), eq(GrantFeature.SECURITY_READ))
+        val mark = grantMarks(session)!!.take(pending(session)!!.states.single())!!
+        assertThat(mark.feature).isEqualTo(GrantFeature.SECURITY_READ)
+        assertThat(mark.returnPath).isEqualTo("/security#settings-audit")
+        verify(provisioner, never()).extendGrant(any(), any(), any())
+    }
+
+    @Test
+    fun `a security read grant callback extends the credential for that feature, and a partial one says so`() {
+        val tenantId = UUID.randomUUID()
+        fun session() = signedInSession(tenantId).apply {
+            setAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE, PendingConnects().apply { add("s1", "v1", java.time.Instant.now()) })
+            setAttribute(OAuthController.GRANT_MARKS_ATTRIBUTE, marks(OAuthController.GrantMark(tenantId, "s1", "/security", GrantFeature.SECURITY_READ)))
+        }
+        val token = fullyGrantedToken().copy(grantedScopes = GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ)
+        whenever(oauth.exchange("code", "v1")).thenReturn(token)
+        whenever(provisioner.extendGrant(tenantId, token, GrantFeature.SECURITY_READ)).thenReturn(GrantResult.EXTENDED, GrantResult.PARTIAL)
+        val full = MockHttpServletResponse()
+        controller.callback("s1", "code", null, requestWithSession(session()), full)
+        assertThat(full.redirectedUrl).isEqualTo("/security?granted=1")
+        val partial = MockHttpServletResponse()
+        controller.callback("s1", "code", null, requestWithSession(session()), partial)
+        assertThat(partial.redirectedUrl).isEqualTo("/security?grant_error=partial")
+        verify(provisioner, never()).extendGrant(any(), any(), eq(GrantFeature.DIRECTORY_WRITE))
+    }
+
+    @Test
+    fun `the grant's outcome goes in the return path's query, before its fragment, merged with a query already there (ruling 543)`() {
+        assertThat(OAuthController.withQuery("/security#settings-audit", "granted=1")).isEqualTo("/security?granted=1#settings-audit")
+        assertThat(OAuthController.withQuery("/security", "granted=1")).isEqualTo("/security?granted=1")
+        assertThat(OAuthController.withQuery("/home?proposal=p1", "grant_error=partial")).isEqualTo("/home?proposal=p1&grant_error=partial")
+        assertThat(OAuthController.withQuery("/home?proposal=p1#card", "granted=1")).isEqualTo("/home?proposal=p1&granted=1#card")
+        assertThat(OAuthController.withQuery("/home?#x", "granted=1")).isEqualTo("/home?granted=1#x")
+        assertThat(OAuthController.withQuery("/a#b?c", "granted=1")).describedAs("a ? inside the fragment is the fragment's").isEqualTo("/a?granted=1#b?c")
+
+        val tenantId = UUID.randomUUID()
+        fun session() = signedInSession(tenantId).apply {
+            setAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE, PendingConnects().apply { add("s1", "v1", java.time.Instant.now()) })
+            setAttribute(OAuthController.GRANT_MARKS_ATTRIBUTE, marks(OAuthController.GrantMark(tenantId, "s1", "/security#settings-audit", GrantFeature.SECURITY_READ)))
+        }
+        val token = fullyGrantedToken().copy(grantedScopes = GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ)
+        whenever(oauth.exchange("code", "v1")).thenReturn(token)
+        whenever(provisioner.extendGrant(tenantId, token, GrantFeature.SECURITY_READ)).thenReturn(GrantResult.EXTENDED, GrantResult.PARTIAL)
+        val full = MockHttpServletResponse()
+        controller.callback("s1", "code", null, requestWithSession(session()), full)
+        assertThat(full.redirectedUrl).isEqualTo("/security?granted=1#settings-audit")
+        val partial = MockHttpServletResponse()
+        controller.callback("s1", "code", null, requestWithSession(session()), partial)
+        assertThat(partial.redirectedUrl).isEqualTo("/security?grant_error=partial#settings-audit")
+        val cancelled = MockHttpServletResponse()
+        controller.callback("s1", null, "access_denied", requestWithSession(session()), cancelled)
+        assertThat(cancelled.redirectedUrl).isEqualTo("/security?grant_error=cancelled#settings-audit")
+    }
+
+    /** A mark serialised before marks carried a feature reads back with it null: it was a write grant. */
+    @Test
+    fun `a grant mark without a feature finishes as the write grant`() {
+        val tenantId = UUID.randomUUID()
+        val old = OAuthController.GrantMark(tenantId, "s1", "/home", null)
+        assertThat(old.grantFeature).isEqualTo(GrantFeature.DIRECTORY_WRITE)
+        val session = signedInSession(tenantId).apply {
+            setAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE, PendingConnects().apply { add("s1", "v1", java.time.Instant.now()) })
+            setAttribute(OAuthController.GRANT_MARKS_ATTRIBUTE, marks(old))
+        }
+        val token = fullyGrantedToken().copy(grantedScopes = OAuthScopes.WITH_ACTIONS)
+        whenever(oauth.exchange("code", "v1")).thenReturn(token)
+        whenever(provisioner.extendGrant(tenantId, token, GrantFeature.DIRECTORY_WRITE)).thenReturn(GrantResult.EXTENDED)
+        val response = MockHttpServletResponse()
+        controller.callback("s1", "code", null, requestWithSession(session), response)
+        assertThat(response.redirectedUrl).isEqualTo("/home?granted=1")
+        val bytes = java.io.ByteArrayOutputStream().also { java.io.ObjectOutputStream(it).use { o -> o.writeObject(old) } }.toByteArray()
+        val back = java.io.ObjectInputStream(bytes.inputStream()).use { it.readObject() } as OAuthController.GrantMark
+        assertThat(back.grantFeature).isEqualTo(GrantFeature.DIRECTORY_WRITE)
+    }
+
+    @Test
     fun `an outside return path is replaced by home`() {
         val session = signedInSession(UUID.randomUUID())
-        whenever(oauth.grantUrl(any(), any(), any())).thenReturn("https://accounts.google.com/x")
+        whenever(oauth.grantUrl(any(), any(), any(), any())).thenReturn("https://accounts.google.com/x")
         controller.grant("https://evil.example/x", requestWithSession(session), MockHttpServletResponse())
         val first = grantMarks(session)!!.take(pending(session)!!.states.single())!!
         assertThat(first.returnPath).isEqualTo("/home")
@@ -127,7 +223,7 @@ class OAuthControllerTest {
         }
         val token = fullyGrantedToken().copy(grantedScopes = OAuthScopes.WITH_ACTIONS)
         whenever(oauth.exchange("code", "v1")).thenReturn(token)
-        whenever(provisioner.extendGrant(tenantId, token)).thenReturn(GrantResult.EXTENDED)
+        whenever(provisioner.extendGrant(tenantId, token, GrantFeature.DIRECTORY_WRITE)).thenReturn(GrantResult.EXTENDED)
         val response = MockHttpServletResponse()
         controller.callback("s1", "code", null, requestWithSession(session), response)
         assertThat(response.redirectedUrl).isEqualTo("/home?proposal=p1&granted=1")
@@ -145,7 +241,7 @@ class OAuthControllerTest {
         }
         val token = fullyGrantedToken().copy(adminEmail = "someone-else@example.com")
         whenever(oauth.exchange("code", "v1")).thenReturn(token)
-        whenever(provisioner.extendGrant(tenantId, token)).thenReturn(GrantResult.REFUSED) // the provisioner revoked it
+        whenever(provisioner.extendGrant(tenantId, token, GrantFeature.DIRECTORY_WRITE)).thenReturn(GrantResult.REFUSED) // the provisioner revoked it
         val response = MockHttpServletResponse()
         controller.callback("s1", "code", null, requestWithSession(session), response)
         assertThat(response.redirectedUrl).isEqualTo("/home?grant_error=wrong_account")
@@ -161,7 +257,7 @@ class OAuthControllerTest {
         }
         val token = fullyGrantedToken()
         whenever(oauth.exchange("code", "v1")).thenReturn(token)
-        whenever(provisioner.extendGrant(tenantId, token)).thenReturn(GrantResult.PARTIAL)
+        whenever(provisioner.extendGrant(tenantId, token, GrantFeature.DIRECTORY_WRITE)).thenReturn(GrantResult.PARTIAL)
         val response = MockHttpServletResponse()
         controller.callback("s1", "code", null, requestWithSession(session), response)
         assertThat(response.redirectedUrl).describedAs("back to the proposal it was for").isEqualTo("/home?proposal=p1&grant_error=partial")
@@ -172,7 +268,7 @@ class OAuthControllerTest {
     fun `two grants in one session, the first tab's callback still finishes as a grant, and the second still works after`() {
         val tenantId = UUID.randomUUID()
         val session = signedInSession(tenantId)
-        whenever(oauth.grantUrl(any(), any(), any())).thenReturn("https://accounts.google.com/x")
+        whenever(oauth.grantUrl(any(), any(), any(), any())).thenReturn("https://accounts.google.com/x")
         controller.grant("/home?proposal=p1", requestWithSession(session), MockHttpServletResponse())
         controller.grant("/people", requestWithSession(session), MockHttpServletResponse())
         val (first, second) = pending(session)!!.states
@@ -180,19 +276,19 @@ class OAuthControllerTest {
         val tokenB = fullyGrantedToken(googleCustomerId = "C-b")
         whenever(oauth.exchange(eq("code-1"), any())).thenReturn(tokenA)
         whenever(oauth.exchange(eq("code-2"), any())).thenReturn(tokenB)
-        whenever(provisioner.extendGrant(tenantId, tokenA)).thenReturn(GrantResult.EXTENDED)
-        whenever(provisioner.extendGrant(tenantId, tokenB)).thenReturn(GrantResult.EXTENDED)
+        whenever(provisioner.extendGrant(tenantId, tokenA, GrantFeature.DIRECTORY_WRITE)).thenReturn(GrantResult.EXTENDED)
+        whenever(provisioner.extendGrant(tenantId, tokenB, GrantFeature.DIRECTORY_WRITE)).thenReturn(GrantResult.EXTENDED)
 
         val r1 = MockHttpServletResponse()
         controller.callback(first, "code-1", null, requestWithSession(session), r1)
         assertThat(r1.redirectedUrl).isEqualTo("/home?proposal=p1&granted=1")
-        verify(provisioner).extendGrant(tenantId, tokenA)
+        verify(provisioner).extendGrant(tenantId, tokenA, GrantFeature.DIRECTORY_WRITE)
         assertThat(grantMarks(session)).describedAs("the second tab's mark is kept").isNotNull()
 
         val r2 = MockHttpServletResponse()
         controller.callback(second, "code-2", null, requestWithSession(session), r2)
         assertThat(r2.redirectedUrl).isEqualTo("/people?granted=1")
-        verify(provisioner).extendGrant(tenantId, tokenB)
+        verify(provisioner).extendGrant(tenantId, tokenB, GrantFeature.DIRECTORY_WRITE)
         verify(provisioner, never()).provision(any())
         assertThat(session.getAttribute(OAuthController.TENANT_ATTRIBUTE)).isEqualTo(tenantId)
         assertThat(grantMarks(session)).isNull()

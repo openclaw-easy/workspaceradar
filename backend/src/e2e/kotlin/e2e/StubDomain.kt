@@ -37,6 +37,8 @@ data class StubUser(
     /** Spec 2026-11-20 §2.1: the Directory's `recoveryEmail` and `recoveryPhone`; fake values only, never a real person's. */
     val recoveryEmail: String? = null,
     val recoveryPhone: String? = null,
+    /** The Directory's `orgUnitPath`: settings audit spec §6.2's tree (root, `/Sales`, `/Sales/EU`, `/Leavers`). */
+    val orgUnitPath: String = "/",
 ) {
     val email: String get() = "$local@${StubDomain.DOMAIN}"
 }
@@ -48,6 +50,32 @@ data class StubUser(
 data class StubAdminEvent(
     val qualifier: String, val name: String, val actor: String?, val user: String?, val at: Instant,
     val params: List<Pair<String, Any>> = emptyList(), val callerType: String = "USER",
+)
+
+/** One organisational unit as `orgunits.list` names it: the id without Google's `id:` prefix. */
+data class StubOrgUnit(val id: String, val path: String, val parentId: String?)
+
+/**
+ * One Cloud Identity policy (settings audit spec §6.2) as Google returns it: `setting.type` with the `settings/` prefix and
+ * camelCase values (live, 2026-11-20), the unit as `orgUnits/{id}` and the same id in the query. [unitId] null: no `orgUnit`, as
+ * Google sends a policy on several units (ruling 537); [query] null: the one-unit query of [unitId].
+ */
+data class StubPolicy(
+    val id: String, val type: String, val unitId: String?, val sortOrder: Double, val value: Map<String, Any?>, val query: String? = null,
+) {
+    init { require(unitId != null || query != null) { "a policy names a unit or carries a query" } }
+
+    val policyQuery: String get() = query ?: unitClause(unitId!!)
+
+    companion object {
+        fun unitClause(unitId: String) = "entity.org_units.exists(org_unit, org_unit.org_unit_id == orgUnitId('$unitId'))"
+    }
+}
+
+/** `roles.list` and `roleAssignments.list`, as the fixture holds them. */
+data class StubRole(val id: String, val name: String, val system: Boolean, val superAdmin: Boolean)
+data class StubRoleAssignment(
+    val id: String, val roleId: String, val assignedTo: String, val assigneeType: String, val unitId: String? = null, val expiresDaysFromNow: Long? = null,
 )
 
 /**
@@ -139,6 +167,83 @@ object StubDomain {
 
     private fun id(n: Int) = "1000000000000000000%02d".format(n)
 
+    // ---- the security reads (settings audit spec §6.2) ----
+
+    const val ROOT_UNIT = "03e2eroot"
+    const val SALES_UNIT = "03e2esales"
+    const val SALES_EU_UNIT = "03e2esaleseu"
+    const val LEAVERS_UNIT = "03e2eleavers"
+    val ORG_UNITS = listOf(
+        StubOrgUnit(ROOT_UNIT, "/", null),
+        StubOrgUnit(SALES_UNIT, "/Sales", ROOT_UNIT),
+        StubOrgUnit(SALES_EU_UNIT, "/Sales/EU", SALES_UNIT),
+        StubOrgUnit(LEAVERS_UNIT, "/Leavers", ROOT_UNIT),
+    )
+
+    /** The ten setting types the app may list, one per request (PolicySettings.TYPES); a filter for anything else is unrecognised. */
+    val POLICY_TYPES = listOf(
+        "security.two_step_verification_enrollment", "security.two_step_verification_enforcement",
+        "security.two_step_verification_enforcement_factor", "gmail.auto_forwarding", "gmail.imap_access", "gmail.pop_access",
+        "api_controls.unconfigured_third_party_apps", "drive_and_docs.external_sharing",
+        "workspace_marketplace.apps_access_options", "workspace_marketplace.apps_allowlist",
+    )
+
+    /** Listed one policy per page, so paging and the `pageToken` check are exercised: the two types with two policies. */
+    val PAGED_POLICY_TYPES = setOf("gmail.auto_forwarding", "gmail.imap_access")
+
+    /** What `scenario/policies-type-400` makes Google refuse: the Drive check reads "could not read". */
+    const val TYPE_400 = "drive_and_docs.external_sharing"
+
+    /**
+     * Forwarding to any address at the root, limited to the domain in `/Sales` (where bob@ forwards outside anyway: the
+     * evidence upgrade); 2-step verification enforced only in `/Sales`; IMAP off by policy in `/Sales`, on in `/Leavers`
+     * (nobody there uses it), not set at the root (dave@'s use shows it on); POP off at the root; Drive left to Google's
+     * defaults except `/Sales/EU` and `/Leavers`, where one policy on both units (no `orgUnit`, its query two unit clauses joined
+     * by `||`, ruling 537) allows no sharing outside the domain; Marketplace limited to a list of two apps; third-party apps
+     * "sign-in only" (shown, not judged). A licence-conditioned policy enforces 2-step verification in `/Leavers` for the
+     * Business Standard licence only: it applies to part of the unit, so `/Leavers` stays risky (ruling 514).
+     */
+    fun policies(today: LocalDate): List<StubPolicy> = listOf(
+        StubPolicy("p-fwd-root", "gmail.auto_forwarding", ROOT_UNIT, 201.00010, mapOf("enableAutoForwarding" to true, "allowedForwardingDestination" to "ANY_ADDRESS")),
+        StubPolicy("p-fwd-sales", "gmail.auto_forwarding", SALES_UNIT, 201.00020, mapOf("enableAutoForwarding" to true, "allowedForwardingDestination" to "INTERNAL_ADDRESSES")),
+        StubPolicy("p-2sv-sales", "security.two_step_verification_enforcement", SALES_UNIT, 201.00030,
+            mapOf("enforcedFrom" to today.minusDays(300).atStartOfDay().toInstant(ZoneOffset.UTC).toString())),
+        StubPolicy("p-2sv-leavers-licence", "security.two_step_verification_enforcement", LEAVERS_UNIT, 201.00035,
+            mapOf("enforcedFrom" to today.minusDays(300).atStartOfDay().toInstant(ZoneOffset.UTC).toString()),
+            query = StubPolicy.unitClause(LEAVERS_UNIT) + " && entity.licenses.exists(license, license in ['/product/$GOOGLE_APPS/sku/$STANDARD_SKU'])"),
+        StubPolicy("p-imap-sales", "gmail.imap_access", SALES_UNIT, 201.00040, mapOf("enableImapAccess" to false)),
+        StubPolicy("p-imap-leavers", "gmail.imap_access", LEAVERS_UNIT, 201.00050,
+            mapOf("enableImapAccess" to true, "imapAccessRestriction" to mapOf("allowAllMailClients" to true))),
+        StubPolicy("p-pop-root", "gmail.pop_access", ROOT_UNIT, 201.00060, mapOf("enablePopAccess" to false)),
+        StubPolicy("p-drive-two-units", "drive_and_docs.external_sharing", null, 201.00065, mapOf("externalSharingMode" to "DISALLOWED"),
+            query = StubPolicy.unitClause(SALES_EU_UNIT) + " || " + StubPolicy.unitClause(LEAVERS_UNIT)),
+        StubPolicy("p-3p-root", "api_controls.unconfigured_third_party_apps", ROOT_UNIT, 201.00070, mapOf("accessLevel" to "ALLOW_SIGN_IN_ONLY")),
+        StubPolicy("p-mkt-root", "workspace_marketplace.apps_access_options", ROOT_UNIT, 201.00080, mapOf("accessLevel" to "ALLOW_LISTED_APPS")),
+        StubPolicy("p-mkt-list", "workspace_marketplace.apps_allowlist", ROOT_UNIT, 201.00090, mapOf(
+            "apps" to listOf(mapOf("applicationId" to "914438602226", "access" to "ALLOWED"), mapOf("applicationId" to "123456789012", "access" to "ALLOWED")),
+        )),
+    )
+
+    val ROLES = listOf(
+        StubRole("91000001", "_SEED_ADMIN_ROLE", system = true, superAdmin = true),
+        StubRole("91000002", "_HELP_DESK_ADMIN_ROLE", system = true, superAdmin = false),
+        StubRole("91000003", "_USER_MANAGEMENT_ADMIN_ROLE", system = true, superAdmin = false),
+        StubRole("91000004", "Billing contact", system = false, superAdmin = false),
+    )
+
+    /** The unmatched account: a role on a user id the Directory does not list (a service account, a deleted user). */
+    const val UNMATCHED_ASSIGNEE = "100000000000000000099"
+
+    /** How far ahead carol@'s Help Desk role expires: "until {today + 14}". */
+    const val CAROL_ROLE_DAYS = 14L
+
+    val ROLE_ASSIGNMENTS = listOf(
+        StubRoleAssignment("81000001", "91000001", id(1), "USER"),
+        StubRoleAssignment("81000002", "91000002", id(4), "USER", unitId = SALES_UNIT, expiresDaysFromNow = CAROL_ROLE_DAYS),
+        StubRoleAssignment("81000003", "91000003", "02e2egroup0001", "GROUP"),
+        StubRoleAssignment("81000004", "91000004", UNMATCHED_ASSIGNEE, "USER"),
+    )
+
     private fun e(local: String) = "$local@$DOMAIN"
 
     /** The fixture's admin log (docs/E2E.md): anchored to the day the state was made, at 09:30 UTC. */
@@ -191,19 +296,20 @@ object StubDomain {
         // One passkey; both recovery details set (fake). Spec 2026-11-20 §10.
         StubUser("admin", id(1), superAdmin = true, lastLoginDaysAgo = 100, usedMb = 1_500_000, adminRoles = 1, passkeys = 1,
             recoveryEmail = RECOVERY_EMAIL, recoveryPhone = RECOVERY_PHONE),
-        StubUser("alice", id(2), usedMb = 4_200_000, authorizedApps = 2),
-        StubUser("bob", id(3), usedMb = 2_600_000),
+        StubUser("alice", id(2), usedMb = 4_200_000, authorizedApps = 2, orgUnitPath = "/Sales/EU"),
+        StubUser("bob", id(3), usedMb = 2_600_000, orgUnitPath = "/Sales"),
         // 2-step on, no passkey or key, no recovery details: ADMIN_NO_PASSKEY and SUPER_ADMIN_NO_RECOVERY once she is a super admin.
         StubUser("carol", id(4), usedMb = 2_400_000),
         StubUser("dave", id(5), usedMb = 2_200_000, lastLoginDaysAgo = 100, writes = false, imapOnly = true),
         StubUser("erin", id(6), usedMb = 1_800_000, twoSv = false),
         StubUser("dormant1", id(7), lastUseDaysAgo = 120, lastLoginDaysAgo = 120, usedMb = 300_000),
         StubUser("dormant2", id(8), lastUseDaysAgo = 150, lastLoginDaysAgo = 150, usedMb = 150_000),
-        StubUser("leaver", id(9), suspended = true, lastUseDaysAgo = 200, lastLoginDaysAgo = 200, usedMb = 12_288),
-        StubUser("small", id(10), suspended = true, lastUseDaysAgo = 210, lastLoginDaysAgo = 210, usedMb = 300),
+        StubUser("leaver", id(9), suspended = true, lastUseDaysAgo = 200, lastLoginDaysAgo = 200, usedMb = 12_288, orgUnitPath = "/Leavers"),
+        StubUser("small", id(10), suspended = true, lastUseDaysAgo = 210, lastLoginDaysAgo = 210, usedMb = 300, orgUnitPath = "/Leavers"),
         StubUser("nolicence", id(11), licensed = false, suspended = true, lastUseDaysAgo = 220, lastLoginDaysAgo = 220, usedMb = 5_000),
         StubUser("archived", id(12), licensed = false, archived = true, lastUseDaysAgo = 400, lastLoginDaysAgo = 400, usedMb = 7_000),
-        StubUser("info", id(13), writes = false, lastLoginDaysAgo = 20, usedMb = 50_000),
+        // The one active seat in /Leavers: a shared inbox read on the web, so nobody there uses IMAP (the mail-apps review).
+        StubUser("info", id(13), writes = false, lastLoginDaysAgo = 20, usedMb = 50_000, orgUnitPath = "/Leavers"),
         // Licensed, created long ago, nobody ever signed in, first password never set: DORMANT_SEAT, with the fact.
         StubUser("ghost", id(14), lastUseDaysAgo = null, neverSignedIn = true, firstPasswordNeverSet = true, usedMb = 0),
         // A hire who starts next week: inside the window, no finding, tagged on People.
@@ -259,6 +365,20 @@ object StubDomain {
         @Volatile var hygieneEmpty: Boolean = false
         /** `POST /__stub/scenario/forwarding-refused`: the login audit log answers 403. */
         @Volatile var forwardingRefused: Boolean = false
+        /** The day the policies and roles are dated from (real time when the state was made), as the admin log. */
+        val securityDay: LocalDate = adminLogDay
+        /** Policy requests answered since the state was made: the second one is a 429 (pacing and retry, spec §6.2). */
+        val policyRequests = java.util.concurrent.atomic.AtomicInteger()
+        /** `scenario/policies-refused`: every Policy request answers 403, as for an account no longer super admin. */
+        @Volatile var policiesRefused: Boolean = false
+        /** `scenario/policies-disabled`: 403 `SERVICE_DISABLED`, the Cloud Identity API off in the app's own project. */
+        @Volatile var policiesDisabled: Boolean = false
+        /** `scenario/policies-type-400`: Google answers 400 for [TYPE_400]. */
+        @Volatile var policyType400: Boolean = false
+        /** `scenario/orgunits-refused`: `orgunits.list` answers 403. */
+        @Volatile var orgUnitsRefused: Boolean = false
+        /** `scenario/roles-refused`: `roles.list` and `roleAssignments.list` answer 403. */
+        @Volatile var rolesRefused: Boolean = false
 
         fun user(key: String): StubUser? = users.firstOrNull { it.id == key || it.email.equals(key, ignoreCase = true) }
 

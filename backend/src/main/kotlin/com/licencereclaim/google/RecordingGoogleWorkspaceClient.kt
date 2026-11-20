@@ -93,6 +93,16 @@ class RecordingGoogleWorkspaceClient(
         delegate.getRecoveryPresence(userIds)
             .also { record("directory", "users.get recovery", mapOf("userIds" to userIds), it) }
 
+    /** Settings audit spec §1.2: without these the interface defaults would answer for every fake-driven scan. */
+    override fun getOrgUnits(): OrgUnitListing =
+        delegate.getOrgUnits().also { record("directory", "orgunits.list", mapOf("type" to "ALL_INCLUDING_PARENT"), it) }
+
+    override fun getPolicies(types: List<String>, budget: java.time.Duration): PolicyListing =
+        delegate.getPolicies(types, budget).also { record("cloudidentity", "policies.list", mapOf("types" to types), it) }
+
+    override fun getRoles(): RoleListing =
+        delegate.getRoles().also { record("directory", "roles.list roleAssignments.list", emptyMap<String, Any>(), it) }
+
     override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability =
         delegate.usageAvailability(date, parameters)
             .also {

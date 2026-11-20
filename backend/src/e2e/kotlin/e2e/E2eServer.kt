@@ -34,6 +34,7 @@ fun main() {
     val stubPort = System.getenv("E2E_STUB_PORT")?.toInt() ?: 8089
     val baseUrl = "http://localhost:$port"
     val stubUrl = "http://127.0.0.1:$stubPort"
+    val securityReads = securityReadsFlag()
 
     requireRealBundle()
     requireGuardIsTheJvmResolver()
@@ -63,6 +64,10 @@ fun main() {
         "agent.enabled=true",
         "agent.actions-enabled=true",
         "agent.suspensions-enabled=false",
+        // Settings audit (spec 2026-11-20 §6.2): the reads are on here unless E2E_SECURITY_READS=false (the flag-off walk,
+        // docs/E2E.md); the incremental grant goes to the consent stand-in.
+        "licencereclaim.security-reads.enabled=$securityReads",
+        "licencereclaim.oauth.authorization-endpoint=$baseUrl/__e2e/consent",
         "agent.name=Radar",
         "agent.from=radar@${StubDomain.DOMAIN}",
         // AgentProperties insists on https; links in captured mail are served with http by /__e2e/mail/{n}.html.
@@ -93,6 +98,7 @@ fun main() {
             ctx.beanFactory.registerSingleton("e2eMail", mail)
             // The same for DNS: MailDnsResolverConfig's @ConditionalOnMissingBean sees this one, so no DnsJavaResolver is created (ruling 488).
             ctx.beanFactory.registerSingleton("e2eDns", dns)
+            ctx.beanFactory.registerSingleton("e2eGoogleStub", stub)
         })
         .run(*properties)
 
@@ -111,7 +117,7 @@ fun main() {
         postgres.stop()
     })
     writePid()
-    printBanner(baseUrl, stubUrl)
+    printBanner(baseUrl, stubUrl, securityReads)
     check(context.isRunning) { "the application did not start" }
 }
 
@@ -166,7 +172,14 @@ private fun writePid() {
     File("build/e2e/server.pid").writeText(ProcessHandle.current().pid().toString())
 }
 
-private fun printBanner(baseUrl: String, stubUrl: String) {
+/** `E2E_SECURITY_READS`: unset or `true` turns the settings audit on, `false` off; anything else refuses to start. */
+private fun securityReadsFlag(): Boolean = when (val raw = System.getenv("E2E_SECURITY_READS")?.trim()?.lowercase()) {
+    null, "", "true" -> true
+    "false" -> false
+    else -> error("E2E_SECURITY_READS must be true or false, not '$raw'")
+}
+
+private fun printBanner(baseUrl: String, stubUrl: String, securityReads: Boolean) {
     println(
         """
 
@@ -181,6 +194,7 @@ private fun printBanner(baseUrl: String, stubUrl: String) {
           Stub fixture:  $stubUrl/__stub/fixture
           Second scan:   curl -X POST $stubUrl/__stub/scenario/next
           Mail DNS:      FixtureDnsResolver (no real DNS); curl -X POST $stubUrl/__stub/scenario/dns-clean
+          Security reads: ${if (securityReads) "on" else "off (E2E_SECURITY_READS=false)"}
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop
         ========================================================================================

@@ -101,7 +101,8 @@ class AgentScanHook(
             proposals.skipProposedByKeys(tenantId, (ctx.archivedUser?.holders.orEmpty() + adminSeats).map(ProposalRules::archiveReviewKey).toSet(), now)
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
-            proposals.rewriteOpenExplanations(tenantId, ProposalRules.archiveReviews(ctx).associate { it.key to it.explanation })
+            // Settings audit: an open settings review names this scan's units.
+            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx)).associate { it.key to it.explanation })
             // Ruling 482: an open mail DNS review says what this scan's look saw: a fixed gap goes, an unknown one says so.
             proposals.rewriteOpenReviews(tenantId, ProposalRules.mailDnsReviews(ctx).associate { it.key to (it.explanation to it.reviewUrl) })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.

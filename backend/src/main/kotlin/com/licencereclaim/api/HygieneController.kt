@@ -46,12 +46,15 @@ class HygieneController(
     private val adminAccounts: AdminAccountRepository,
     private val mailDns: MailDnsRepository,
     private val customerReports: CustomerReportRepository,
+    private val gates: com.licencereclaim.config.FeatureGates,
+    private val securityReads: com.licencereclaim.persistence.SecurityReadRepository,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(HygieneController::class.java)
 
     @GetMapping("/api/v1/scans/{id}/hygiene")
     fun hygiene(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<HygieneDto> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
-        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
 
@@ -67,6 +70,13 @@ class HygieneController(
         val accountScan = adminAccounts.scan(tenantId, id)
         val accountFacts = if (accountScan?.fetched == true && finished) adminAccounts.facts(tenantId, id) else emptyMap()
         val emails = if (rows.isEmpty()) emptyMap() else seats.emails(tenantId)
+        // Settings audit spec §2: role names only with the gate on and the roles read on this scan.
+        val roleNames = if (rows.isNotEmpty() && gates.securityReads(tenant)) {
+            // Review fix 5: optional to the view; a failure reading the roles is "not read", never a failed page.
+            runCatching { securityReads.roles(tenantId, id) }
+                .onFailure { log.warn("roles could not be read for tenant {} scan {}: {}", tenantId, id, it.javaClass.name) }.getOrNull()
+                ?.takeIf { it.read }?.let { r -> com.licencereclaim.security.RoleText.bySeat(r.rows, r.pathByUnit, tenant.timeZone) }
+        } else null
         val fwdScan = forwarding.scan(tenantId, id)
         val fwdState = when {
             !finished -> HygieneViewState.PENDING
@@ -109,6 +119,7 @@ class HygieneController(
                         lessSecureAppsAllowed = it.lessSecureAppsAllowed,
                         suspended = it.suspended,
                         archived = it.archived,
+                        roleNames = roleNames?.let { names -> names[it.seatId].orEmpty() },
                     )
                 }.sortedBy { it.primaryEmail },
                 forwarding = forwardingView,

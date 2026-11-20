@@ -8,6 +8,7 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.util.UriUtils
 import java.net.URI
 import java.net.URLEncoder
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -50,6 +51,10 @@ class HttpGoogleWorkspaceClient(
     private val now: () -> Instant = Instant::now,
     /** The most pages any one listing may run to ([PageCursor]); a parameter so tests can reach it. */
     private val maxPages: Int = DEFAULT_MAX_PAGES,
+    /** The Cloud Identity host of the Policy API (settings audit spec §1.2); a parameter so tests can point it elsewhere. */
+    private val cloudIdentityBaseUrl: String = DEFAULT_CLOUD_IDENTITY_BASE_URL,
+    /** How the Policy read waits between requests (ruling 373); a parameter so tests measure the waits without serving them. */
+    private val sleeper: (Long) -> Unit = Thread::sleep,
 ) : GoogleWorkspaceClient {
     private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceClient::class.java)
 
@@ -498,7 +503,7 @@ class HttpGoogleWorkspaceClient(
                 if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
             }
             val requestParams = requestParamsOf("userKey" to email, "eventName" to SignInMethodEvidence.EVENT, "startTime" to startTime, "pageToken" to pageToken)
-            val body = when (val r = fetchOptional("reports", endpoint, requestParams, url, SignInMethodEvidence::rebuild)) {
+            val body = when (val r = fetchOptional("reports", endpoint, requestParams, url, redactForRecord = SignInMethodEvidence::rebuild)) {
                 is Optional.Unavailable -> return if (r.reason == "PERMISSION_DENIED") SignInRead.Stop else SignInRead.Unread
                 is Optional.Body -> r.body
             }
@@ -647,7 +652,7 @@ class HttpGoogleWorkspaceClient(
                 // The outside address belongs to someone who is not the customer's user: its local
                 // part is blanked before the raw response is kept, so the evidence holds the domain
                 // the finding names and nothing more.
-                val body = when (val r = fetchOptional("reports", "activities.list login $FORWARDING_EVENT", requestParams, url, ::redactForwardingAddresses)) {
+                val body = when (val r = fetchOptional("reports", "activities.list login $FORWARDING_EVENT", requestParams, url, redactForRecord = ::redactForwardingAddresses)) {
                     is Optional.Unavailable -> return unavailable(r.reason)
                     is Optional.Body -> r.body
                 }
@@ -858,6 +863,8 @@ class HttpGoogleWorkspaceClient(
         endpoint: String,
         requestParams: Map<String, Any?>,
         url: String,
+        /** The security reads only: a 403 for a token missing the scope is [SCOPE_INSUFFICIENT], not a refusal. */
+        scopeAware: Boolean = false,
         redactForRecord: (String) -> String = { it },
     ): Optional =
         GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
@@ -867,10 +874,270 @@ class HttpGoogleWorkspaceClient(
                 raw.status in 200..299 -> Optional.Body(raw.body)
                 isRetryable(raw) ->
                     throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                scopeAware && raw.status == 403 && isScopeInsufficient(raw.body) -> Optional.Unavailable(SCOPE_INSUFFICIENT)
                 raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
                 else -> Optional.Unavailable("HTTP_${raw.status}")
             }
         }
+
+    // ---- the security reads (settings audit spec §1.2, §2) ----
+
+    /**
+     * `orgunits.list` once, every unit including the root (`type=ALL_INCLUDING_PARENT`), never a description (free text). No
+     * paging exists on it. A listing without the root, or one that cannot be read, is unknown: no policy could be placed.
+     */
+    override fun getOrgUnits(): OrgUnitListing {
+        val url = "$adminBaseUrl/admin/directory/v1/customer/$MY_CUSTOMER/orgunits?type=ALL_INCLUDING_PARENT&fields=${queryValue(ORG_UNIT_FIELDS)}"
+        val requestParams = requestParamsOf("customerId" to MY_CUSTOMER, "type" to "ALL_INCLUDING_PARENT")
+        return try {
+            val body = when (val r = fetchOptional("directory", "orgunits.list", requestParams, url, scopeAware = true)) {
+                is Optional.Unavailable -> return OrgUnitListing.unavailable(r.reason)
+                is Optional.Body -> r.body
+            }
+            val root = json.readTree(body)?.takeIf { it.isObject } ?: return OrgUnitListing.unavailable("UNREADABLE_RESPONSE")
+            val units = root["organizationUnits"]?.takeIf { it.isArray }?.map { n ->
+                OrgUnit(
+                    id = PolicySettings.normaliseOrgUnitId(n["orgUnitId"].textOrNull()) ?: throw PermanentGoogleException("an org unit without an id"),
+                    path = n["orgUnitPath"].textOrNull() ?: throw PermanentGoogleException("an org unit without a path"),
+                    parentId = PolicySettings.normaliseOrgUnitId(n["parentOrgUnitId"].textOrNull()),
+                )
+            }.orEmpty()
+            if (units.none { it.path == "/" && it.parentId == null }) OrgUnitListing.unavailable("NO_ROOT") else OrgUnitListing(true, units)
+        } catch (e: RetryableGoogleException) {
+            OrgUnitListing.unavailable("TRANSIENT_ERROR")
+        } catch (e: PermanentGoogleException) {
+            OrgUnitListing.unavailable("UNREADABLE_RESPONSE")
+        } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+            OrgUnitListing.unavailable("UNREADABLE_RESPONSE")
+        }
+    }
+
+    /**
+     * Rulings 372, 373, 388: one listing per type, in order. At least [POLICY_PACING_MS] between two requests (retries
+     * included), the whole read stopped after [budget]: every type not finished is unread `TIME_BUDGET`. The admin-log
+     * pattern for failures: a 401 or 403 stops every remaining type without a request (`PERMISSION_DENIED`, or
+     * `SERVICE_DISABLED` when Google says the Cloud Identity API is off in our project, which is logged as our own error);
+     * the first type to spend its retries makes the rest `TRANSIENT_ERROR`; a 400 or 404 on a first page is that type
+     * not readable; anything else leaves that type unread and the rest are still read.
+     */
+    override fun getPolicies(types: List<String>, budget: Duration): PolicyListing {
+        val pacer = PolicyPacer(now(), budget)
+        val policies = mutableListOf<SettingPolicy>()
+        val read = linkedMapOf<String, PolicyTypeRead>()
+        val reasons = linkedMapOf<String, String>()
+        var stop: String? = null
+        for (type in types) {
+            val stopped = stop
+            val outcome = when {
+                stopped != null -> PolicyTypeOutcome.Failed(PolicyTypeRead.UNREAD, stopped)
+                pacer.spent() -> PolicyTypeOutcome.Failed(PolicyTypeRead.UNREAD, TIME_BUDGET)
+                else -> try {
+                    listPolicyType(type, pacer)
+                } catch (e: RetryableGoogleException) {
+                    stop = if (pacer.spent()) TIME_BUDGET else "TRANSIENT_ERROR"
+                    PolicyTypeOutcome.Failed(PolicyTypeRead.UNREAD, stop!!)
+                } catch (e: PolicyBudgetSpent) {
+                    stop = TIME_BUDGET
+                    PolicyTypeOutcome.Failed(PolicyTypeRead.UNREAD, TIME_BUDGET)
+                } catch (e: PermanentGoogleException) {
+                    PolicyTypeOutcome.Failed(PolicyTypeRead.UNREAD, "UNREADABLE_RESPONSE")
+                }
+            }
+            when (outcome) {
+                is PolicyTypeOutcome.Read -> { policies += outcome.policies; read[type] = PolicyTypeRead.READ }
+                is PolicyTypeOutcome.Failed -> {
+                    read[type] = outcome.read
+                    reasons[type] = outcome.reason
+                    if (outcome.reason == "PERMISSION_DENIED" || outcome.reason == SERVICE_DISABLED || outcome.reason == SCOPE_INSUFFICIENT) stop = outcome.reason
+                    if (outcome.reason == SERVICE_DISABLED && stopped == null) {
+                        log.error("the Cloud Identity API is not enabled in this app's Google Cloud project: no setting can be read until it is")
+                    }
+                }
+            }
+        }
+        return PolicyListing(policies, read, reasons)
+    }
+
+    private sealed interface PolicyTypeOutcome {
+        data class Read(val policies: List<SettingPolicy>) : PolicyTypeOutcome
+        data class Failed(val read: PolicyTypeRead, val reason: String) : PolicyTypeOutcome
+    }
+
+    /** The Policy read's clock: the spacing between requests and the budget of the whole read. */
+    private inner class PolicyPacer(private val start: Instant, private val budget: Duration) {
+        private var last: Instant? = null
+
+        fun spent(): Boolean = !now().isBefore(start.plus(budget))
+
+        fun remainingMs(): Long = Duration.between(now(), start.plus(budget)).toMillis().coerceAtLeast(0)
+
+        /** Waits until [POLICY_PACING_MS] after the previous request; refuses to start one past the budget. */
+        fun beforeRequest() {
+            last?.let { previous ->
+                val wait = Duration.between(now(), previous.plusMillis(POLICY_PACING_MS)).toMillis()
+                if (wait > 0) sleeper(wait)
+            }
+            if (spent()) throw PolicyBudgetSpent()
+            last = now()
+        }
+    }
+
+    private class PolicyBudgetSpent : RuntimeException("the policy read's time budget is spent")
+
+    /** One type, every page or nothing; more than [MAX_POLICY_PAGES] pages is `TOO_MANY` (that type unread). */
+    private fun listPolicyType(type: String, pacer: PolicyPacer): PolicyTypeOutcome {
+        val out = mutableListOf<SettingPolicy>()
+        val filter = PolicySettings.filterFor(type)
+        val cursor = PageCursor("cloudidentity.policies.list")
+        var pageToken: String? = null
+        var pages = 0
+        while (true) {
+            val url = buildString {
+                append("$cloudIdentityBaseUrl/v1/policies?pageSize=100&filter=${queryValue(filter)}&fields=${queryValue(POLICY_FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf("filter" to filter, "pageSize" to 100, "pageToken" to pageToken)
+            val body = when (val r = fetchPolicyPage(requestParams, url, pacer)) {
+                is Optional.Unavailable -> return PolicyTypeOutcome.Failed(
+                    if (pageToken == null && r.reason in NOT_READABLE_FOR_DOMAIN) PolicyTypeRead.NOT_READABLE else PolicyTypeRead.UNREAD, r.reason,
+                )
+                is Optional.Body -> r.body
+            }
+            if (!runCatching { json.readTree(body).isObject }.getOrDefault(false)) return PolicyTypeOutcome.Failed(PolicyTypeRead.UNREAD, "UNREADABLE_RESPONSE")
+            val page = parsePage("cloudidentity.policies.list", body, "policies", ::parsePolicy)
+            // A policy of another type than the one asked is never one of this type's (as an add-on of another product, ruling T9).
+            out += page.items.filter { it.settingType == type }
+            pages++
+            pageToken = cursor.next(page.nextPageToken)
+            if (pageToken == null) return PolicyTypeOutcome.Read(out)
+            if (pages >= MAX_POLICY_PAGES) return PolicyTypeOutcome.Failed(PolicyTypeRead.UNREAD, "TOO_MANY")
+        }
+    }
+
+    /** [fetchOptional] for the Policy API: paced inside the retry, so a retry waits its turn too, and bounded by the budget. */
+    private fun fetchPolicyPage(requestParams: Map<String, Any?>, url: String, pacer: PolicyPacer): Optional =
+        GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs, totalWaitBudgetMs = pacer.remainingMs()) {
+            pacer.beforeRequest()
+            val raw = performGet(url)
+            recordRaw("cloudidentity", "policies.list", requestParams, raw)
+            when {
+                raw.status in 200..299 -> Optional.Body(raw.body)
+                isRetryable(raw) -> throw RetryableGoogleException("Google cloudidentity.policies.list returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                (raw.status == 401 || raw.status == 403) && isServiceDisabled(raw.body) -> Optional.Unavailable(SERVICE_DISABLED)
+                raw.status == 403 && isScopeInsufficient(raw.body) -> Optional.Unavailable(SCOPE_INSUFFICIENT)
+                raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
+                else -> Optional.Unavailable("HTTP_${raw.status}")
+            }
+        }
+
+    /**
+     * Batch 1 review 1c: Google's word that the token lacks the scope (`ACCESS_TOKEN_SCOPE_INSUFFICIENT`, `insufficientPermissions`):
+     * a token minted before a grant, not a refusal of the account, so never recorded as `PERMISSION_DENIED`.
+     */
+    private fun isScopeInsufficient(body: String): Boolean = errorReasons(body).any { it == "ACCESS_TOKEN_SCOPE_INSUFFICIENT" || it == "insufficientPermissions" }
+
+    private fun errorReasons(body: String): List<String> {
+        val error = runCatching { json.readTree(body)?.get("error") }.getOrNull() ?: return emptyList()
+        return (error["errors"]?.takeIf { it.isArray }?.mapNotNull { it["reason"].textOrNull() }.orEmpty()) +
+            (error["details"]?.takeIf { it.isArray }?.mapNotNull { it["reason"].textOrNull() }.orEmpty())
+    }
+
+    /** Google's word that the API is not enabled in the calling project: `SERVICE_DISABLED` or `accessNotConfigured`. */
+    private fun isServiceDisabled(body: String): Boolean = errorReasons(body).any { it == SERVICE_DISABLED || it == "accessNotConfigured" }
+
+    private fun parsePolicy(node: JsonNode): SettingPolicy {
+        val setting = node["setting"]?.takeIf { it.isObject } ?: throw PermanentGoogleException("a policy without a setting")
+        val type = setting["type"].textOrNull() ?: throw PermanentGoogleException("a policy without a setting type")
+        val query = node["policyQuery"]
+        return SettingPolicy(
+            name = node["name"].textOrNull(),
+            settingType = PolicySettings.stripPrefix(type),
+            origin = node["type"].textOrNull(),
+            orgUnitId = PolicySettings.normaliseOrgUnitId(query?.get("orgUnit").textOrNull()),
+            group = query?.get("group").textOrNull(),
+            query = query?.get("query").textOrNull(),
+            sortOrder = query?.get("sortOrder")?.let { s -> if (s.isNumber) s.decimalValue() else s.textOrNull()?.toBigDecimalOrNull() },
+            // Batch 1 review 3: a value Radar cannot read is no value, never "nothing set" (which would read as the defaults).
+            value = (setting["value"]?.takeIf { it.isObject }?.let(::plain) as? Map<*, *>)?.entries?.associate { (k, v) -> k as String to v }
+                ?: throw PermanentGoogleException("a policy without a readable value"),
+        )
+    }
+
+    /** A JSON value as Kotlin's own types, object keys snake_case at every level (ruling 377). */
+    private fun plain(node: JsonNode): Any? = when {
+        node.isNull -> null
+        node.isBoolean -> node.booleanValue()
+        node.isNumber -> node.decimalValue()
+        node.isTextual -> node.textValue()
+        node.isArray -> node.map(::plain)
+        node.isObject -> node.properties().associate { (k, v) -> PolicySettings.snakeCase(k) to plain(v) }
+        else -> null
+    }
+
+    /**
+     * Spec §2: `roles.list` and `roleAssignments.list` (no `userKey`, so every assignment), each paged to [MAX_ROLE_PAGES],
+     * never privileges or descriptions (ruling 395). Both whole or neither: a listing missing half its roles would name the
+     * wrong ones.
+     */
+    override fun getRoles(): RoleListing = try {
+        val roles = listRolePages("roles.list", "roles", ROLE_FIELDS) { n ->
+            AdminRole(
+                roleId = n["roleId"].textOrNull() ?: throw PermanentGoogleException("a role without an id"),
+                roleName = n["roleName"].textOrNull(),
+                systemRole = n["isSystemRole"]?.takeIf { it.isBoolean }?.booleanValue(),
+                superAdminRole = n["isSuperAdminRole"]?.takeIf { it.isBoolean }?.booleanValue(),
+            )
+        }
+        val assignments = roles.items?.let {
+            listRolePages("roleAssignments.list", "roleassignments", ROLE_ASSIGNMENT_FIELDS) { n ->
+                AdminRoleAssignment(
+                    assignmentId = n["roleAssignmentId"].textOrNull() ?: throw PermanentGoogleException("an assignment without an id"),
+                    roleId = n["roleId"].textOrNull() ?: throw PermanentGoogleException("an assignment without a role"),
+                    assignedTo = n["assignedTo"].textOrNull() ?: throw PermanentGoogleException("an assignment without an assignee"),
+                    assigneeType = n["assigneeType"].textOrNull(),
+                    scopeType = n["scopeType"].textOrNull(),
+                    orgUnitId = PolicySettings.normaliseOrgUnitId(n["orgUnitId"].textOrNull()),
+                    conditional = n["condition"].textOrNull() != null,
+                    expiresAt = n["expirationDetails"]?.get("expireTime").textOrNull()?.let { Instant.parse(it) },
+                )
+            }
+        }
+        when {
+            roles.items == null -> RoleListing.unavailable(roles.reason!!)
+            assignments?.items == null -> RoleListing.unavailable(assignments?.reason ?: "UNREADABLE_RESPONSE")
+            else -> RoleListing(true, roles.items, assignments.items)
+        }
+    } catch (e: RetryableGoogleException) {
+        RoleListing.unavailable("TRANSIENT_ERROR")
+    } catch (e: PermanentGoogleException) {
+        RoleListing.unavailable("UNREADABLE_RESPONSE")
+    }
+
+    private data class RolePages<T>(val items: List<T>?, val reason: String? = null)
+
+    private fun <T> listRolePages(endpoint: String, path: String, fields: String, parse: (JsonNode) -> T): RolePages<T> {
+        val out = mutableListOf<T>()
+        val cursor = PageCursor("directory.$endpoint")
+        var pageToken: String? = null
+        var pages = 0
+        while (true) {
+            val url = buildString {
+                append("$adminBaseUrl/admin/directory/v1/customer/$MY_CUSTOMER/$path?maxResults=100&fields=${queryValue(fields)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val body = when (val r = fetchOptional("directory", endpoint, requestParamsOf("customer" to MY_CUSTOMER, "pageToken" to pageToken), url, scopeAware = true)) {
+                is Optional.Unavailable -> return RolePages(null, r.reason)
+                is Optional.Body -> r.body
+            }
+            if (!runCatching { json.readTree(body).isObject }.getOrDefault(false)) return RolePages(null, "UNREADABLE_RESPONSE")
+            val page = parsePage("directory.$endpoint", body, "items", parse)
+            out += page.items
+            pages++
+            pageToken = cursor.next(page.nextPageToken)
+            if (pageToken == null) return RolePages(out)
+            if (pages >= MAX_ROLE_PAGES) return RolePages(null, "TOO_MANY")
+        }
+    }
 
     // ---- HTTP + retry plumbing ----
 
@@ -1236,5 +1503,20 @@ class HttpGoogleWorkspaceClient(
          *  caller doesn't override them (only a test pointed at a local server does). */
         const val DEFAULT_ADMIN_BASE_URL = "https://admin.googleapis.com"
         const val DEFAULT_LICENSING_BASE_URL = "https://licensing.googleapis.com"
+        const val DEFAULT_CLOUD_IDENTITY_BASE_URL = "https://cloudidentity.googleapis.com"
+
+        /** Settings audit spec §1.2, §2, verbatim: the masks of the three security reads (never a description or a privilege). */
+        const val ORG_UNIT_FIELDS = "organizationUnits(orgUnitId,orgUnitPath,parentOrgUnitId)"
+        const val POLICY_FIELDS = "nextPageToken,policies(name,policyQuery(orgUnit,group,query,sortOrder),setting(type,value),type)"
+        const val ROLE_FIELDS = "nextPageToken,items(roleId,roleName,isSystemRole,isSuperAdminRole)"
+        const val ROLE_ASSIGNMENT_FIELDS = "nextPageToken,items(roleAssignmentId,roleId,assignedTo,assigneeType,scopeType,orgUnitId,condition,expirationDetails)"
+        /** Ruling 373: Google allows one Policy query per second per customer, across every project. */
+        const val POLICY_PACING_MS = 1_100L
+        const val MAX_POLICY_PAGES = 5
+        const val MAX_ROLE_PAGES = 20
+        const val TIME_BUDGET = "TIME_BUDGET"
+        const val SERVICE_DISABLED = "SERVICE_DISABLED"
+        const val SCOPE_INSUFFICIENT = "SCOPE_INSUFFICIENT"
+        private const val MY_CUSTOMER = "my_customer"
     }
 }

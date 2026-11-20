@@ -364,6 +364,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         jdbc.sql("delete from mail_dns_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from authorized_app where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from customer_report_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        // Settings audit spec §1.6: the security reads are the scan's results too.
+        SecurityReadRepository.deleteRows(jdbc, tenantId, jobId)
         jdbc.sql("delete from mail_forwarding where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from forwarding_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from edition_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()

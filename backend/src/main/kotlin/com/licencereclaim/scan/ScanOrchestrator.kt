@@ -99,6 +99,8 @@ class ScanOrchestrator(
     private val mailDns: MailDnsStage,
     private val customerReport: CustomerReportStage,
     private val recompute: SavingsRecomputeService,
+    /** Settings audit spec §1-§2: after the admin log, isolated like it; off for a tenant, it asks and stores nothing. */
+    private val securityReads: SecurityReadStage,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
      *  on ECS. */
@@ -111,6 +113,11 @@ class ScanOrchestrator(
     private val billingListener: ScanBillingListener = ScanBillingListener.NONE,
     /** The agent's findings and proposals (spec §2.1). */
     private val finishedListener: ScanFinishedListener = ScanFinishedListener.NONE,
+    /**
+     * Batch 1 review 1: a security-read grant made while this scan ran could not be read by it (its token was minted before);
+     * the scan asks for one more once it has finished. Lazy: the starter reaches back to this orchestrator.
+     */
+    @org.springframework.context.annotation.Lazy private val followUps: GrantScanStarter = GrantScanStarter.NONE,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -392,6 +399,8 @@ class ScanOrchestrator(
             } else {
                 RecordingGoogleWorkspaceClient(client, evidence, tenant.id, job.id, objectMapper) { heartbeat(tenant.id, job.id) }
             }
+            // Batch 1 review 1: what the token can carry, before its first request (null: the security reads are off here).
+            val securityScopes = try { securityReads.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable: {}", job.id, tenant.id, describe(e)); null }
             val rosterResult = roster.run(tenant, job, recording, today)
             // DormancyStage.run persists sampledDates/fetchedDates itself, inside
             // ScanResultRepository.saveScanResults's own transaction, alongside the verdicts
@@ -514,6 +523,21 @@ class ScanOrchestrator(
                 runCatching { customerReport.recordUnavailable(tenant, job, "CUSTOMER_REPORT_STAGE_ERROR") }
             }
 
+            // The settings, org units and admin roles (settings audit spec §1.2, ruling 512): the same isolation; a failure is
+            // the whole read unknown, never "fine", and nothing here touches a verdict, a price or a total.
+            // Only with the gate on: off, the stage would ask and store nothing, and the scan must be what it was (Batch 1 review 4).
+            if (securityScopes != null) {
+                if (!stillInFlight("security reads")) return
+                try {
+                    securityReads.run(tenant, job, recording, result.snapshotDate, rosterResult.roster, securityScopes)
+                } catch (e: JobNoLongerInFlightException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("security reads for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                    runCatching { securityReads.recordUnavailable(tenant, job) }
+                }
+            }
+
             // COMPLETE requires every sampled date to have been fetched with every application
             // landed; a missing or partly landed date is PARTIAL, never silently promoted to
             // COMPLETE. This is exactly the completeDates-vs-sampledDates comparison
@@ -539,6 +563,11 @@ class ScanOrchestrator(
             runCatching { jobs.find(tenant.id, job.id) }.getOrNull()?.let { finishedListener.scanFinished(tenant.id, it) }
             // Never fails or changes a finished scan: the listener swallows its own errors.
             runCatching { billingListener.scanFinished(tenant.id) }
+            // Batch 1 review 1, ruling 538: a read scope granted while this scan ran was not on its token; one more scan reads it.
+            if (securityScopes != null && runCatching { securityReads.grantedSince(tenant, securityScopes) }.getOrDefault(false)) {
+                log.info("scan {} tenant {}: a security-read grant arrived during the scan; asking for one more", job.id, tenant.id)
+                runCatching { followUps.startAfterGrant(tenant.id) }
+            }
             recordFirstScan(tenant, job, null)
         } catch (e: JobNoLongerInFlightException) {
             // Reaped mid-stage; DormancyStage's save refused to write behind the failure.

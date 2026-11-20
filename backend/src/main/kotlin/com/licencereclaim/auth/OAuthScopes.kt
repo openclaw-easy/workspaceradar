@@ -44,6 +44,16 @@ object OAuthScopes {
     val WITH_ACTIONS: List<String> = SENSITIVE + DIRECTORY_WRITE
 
     /**
+     * Settings audit spec (2026-11-20) §1-§2: the three read scopes of the security reads, asked together in one incremental
+     * grant ([GrantFeature.SECURITY_READ], ruling 370), never on the Connect screen. Each is a Cloud Identity or Admin SDK read
+     * scope, sensitive, not restricted (Rule 1).
+     */
+    const val POLICIES_READ = "https://www.googleapis.com/auth/cloud-identity.policies.readonly"
+    const val ORG_UNITS_READ = "https://www.googleapis.com/auth/admin.directory.orgunit.readonly"
+    const val ROLES_READ = "https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly"
+    val SECURITY_READ: List<String> = listOf(POLICIES_READ, ORG_UNITS_READ, ROLES_READ)
+
+    /**
      * Google's token response names `email` and `profile` by their long forms, so a granted
      * scope is compared after mapping those back to the names we request. Without this every
      * real connect looked partial (pre-launch audit 2026-10-02).
@@ -55,5 +65,26 @@ object OAuthScopes {
 
     fun normaliseGranted(granted: Collection<String>): Set<String> = granted.map { GRANTED_ALIASES[it] ?: it }.toSet()
 
-    fun hasDirectoryWrite(granted: Collection<String>): Boolean = DIRECTORY_WRITE in normaliseGranted(granted)
+    fun hasDirectoryWrite(granted: Collection<String>): Boolean = holds(granted, DIRECTORY_WRITE)
+
+    /** Whether [granted] (as stored or as Google's token response names them) holds [scope]. */
+    fun holds(granted: Collection<String>, scope: String): Boolean = scope in normaliseGranted(granted)
+}
+
+/**
+ * The incremental grants `/oauth2/grant?feature=` can ask for (rulings 370, 509), each with the scopes it adds to [OAuthScopes.SENSITIVE].
+ * Serialised by name inside a session's grant mark, so a constant is never renamed.
+ */
+enum class GrantFeature(val scopes: List<String>) {
+    /** The write scope, asked at the first approval that needs it (agent spec §4.5). The default for a link without `feature`. */
+    DIRECTORY_WRITE(listOf(OAuthScopes.DIRECTORY_WRITE)),
+
+    /** Settings, org units and admin roles, read only (settings audit spec §5). */
+    SECURITY_READ(OAuthScopes.SECURITY_READ),
+    ;
+
+    companion object {
+        /** The feature a `feature` query value names; none is [DIRECTORY_WRITE], so old links keep working; an unknown name is null. */
+        fun fromParameter(raw: String?): GrantFeature? = if (raw.isNullOrEmpty()) DIRECTORY_WRITE else entries.firstOrNull { it.name == raw }
+    }
 }

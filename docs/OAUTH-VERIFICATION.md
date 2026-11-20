@@ -68,6 +68,9 @@ needs no scope. No new scope, no consent-screen change, so nothing is saved in t
 - **`admin.directory.user.readonly`**, add after its field list: "…and, for super admins only, whether a recovery email and
   phone are set (presence only, the values are never stored)".
 
+**Third submission (settings audit, three read scopes): drafted 2026-11-20, not submitted.** See "Third submission" below:
+scopes, texts, console steps, the first preview run, rolling back and the film.
+
 **December suspension review: dropped for now, owner's decision 2026-11-05.** Text below about December describes that plan. To revive it: a non-admin test user at least 30 days old, a scan with complete usage reports, the film, `AGENT_SUSPENSIONS_ENABLED=true`, and the suspension copy restored (`docs/legal/README.md`).
 
 ## Scope justifications (paste one per sensitive scope)
@@ -319,6 +322,207 @@ For a later reply, replace PAID_SENTENCE. Up to 14 November (`BILLING_ENABLED` o
 owner's may approve free, so delete it. From 15 November, approving needs the paid plan: say "Approving a
 change needs the paid plan." Check the owner's domain too: its test subscription is cancelled and ends on 2
 December, so December's suspension film needs it renewed or the domain in `BILLING_COMP_CUSTOMER_IDS`.
+
+## Third submission (settings audit; drafted 2026-11-20, not submitted)
+
+**What it asks for.** The three read scopes of the settings audit and admin roles
+([spec](superpowers/specs/2026-11-20-settings-audit-design.md) §7, branch `settings-audit-2026-11`, not deployed).
+`admin.directory.user` is **not** in it: the archive action was dropped (ruling 513), and suspensions stay off (ruling 91).
+The held storage and admin-log texts (above) go into the same save, so one save and one video cover all of it (ruling 506).
+
+| | Scopes |
+|---|---|
+| Added (incremental, asked only from Security, never at connect) | `https://www.googleapis.com/auth/cloud-identity.policies.readonly`, `https://www.googleapis.com/auth/admin.directory.orgunit.readonly`, `https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly` |
+| Kept (verified 2026-11-05) | `admin.directory.user.readonly`, `admin.reports.usage.readonly`, `admin.reports.audit.readonly`, `apps.licensing`, `openid`, `email`, `profile` |
+| Not requested | `admin.directory.user` (archive dropped, suspensions off); any Gmail, Drive or Calendar content scope (CLAUDE.md §3) |
+
+All three are asked in one incremental consent (`GET /oauth2/grant?feature=SECURITY_READ`, `GoogleOAuthService.grantUrl`:
+the connect set plus the three, `include_granted_scopes=true`, `login_hint`), from a signed-in session, by the account that
+connected the domain. The Connect screen and `OAuthScopes.SENSITIVE` are unchanged, so an admin who never opens the settings
+check is never asked. Off for a domain (`SECURITY_READS_ENABLED`, `SECURITY_READS_PREVIEW_CUSTOMER_IDS`), the offer, the
+grant and every one of these calls do not exist.
+
+### What the code calls (checked against `HttpGoogleWorkspaceClient` on 2026-11-20)
+
+| Scope | Call | Parameters and fields |
+|---|---|---|
+| `admin.directory.orgunit.readonly` | `GET admin.googleapis.com/admin/directory/v1/customer/my_customer/orgunits` | `type=ALL_INCLUDING_PARENT`, `fields=organizationUnits(orgUnitId,orgUnitPath,parentOrgUnitId)`; once per scan; no description |
+| `cloud-identity.policies.readonly` | `GET cloudidentity.googleapis.com/v1/policies` | one request per setting type, ten types: `filter=setting.type.matches('^(settings/)?{type}$')`, `pageSize=100`, `fields=nextPageToken,policies(name,policyQuery(orgUnit,group,query,sortOrder),setting(type,value),type)`, `pageToken` followed to 5 pages; at least 1.1 s apart, stopped after 90 s; `customer` left to its default (the caller's own) |
+| `admin.directory.rolemanagement.readonly` | `GET …/customer/my_customer/roles` and `…/roleassignments` | `maxResults=100`, paged to 20 pages; roles `fields=nextPageToken,items(roleId,roleName,isSystemRole,isSuperAdminRole)`; assignments `fields=nextPageToken,items(roleAssignmentId,roleId,assignedTo,assigneeType,scopeType,orgUnitId,condition,expirationDetails)`, no `userKey`; never privileges or descriptions |
+
+The ten setting types (`google/PolicySettings.kt`): `security.two_step_verification_enrollment`,
+`security.two_step_verification_enforcement`, `security.two_step_verification_enforcement_factor`, `gmail.auto_forwarding`,
+`gmail.imap_access`, `gmail.pop_access`, `api_controls.unconfigured_third_party_apps`, `drive_and_docs.external_sharing`,
+`workspace_marketplace.apps_access_options`, `workspace_marketplace.apps_allowlist`. Nothing is written: none of the ten is
+"Mutate supported", and `ArchitectureTest` still allow-lists exactly three Google writes, all in `google/write/`.
+
+### Justification per scope (the long form; paste where the console asks per scope)
+
+**`cloud-identity.policies.readonly`**
+
+> Used only when the administrator opens the settings check on the Security screen and allows it. WorkspaceRadar lists
+> ten Admin console settings with the Cloud Identity Policy API (policies.list, one setting type per request): 2-step
+> verification enrollment, enforcement and allowed methods; Gmail automatic forwarding, IMAP and POP access; access for
+> unconfigured third-party apps; Drive external sharing; and Marketplace app access and allowlist. It shows, per
+> organisational unit, which of them leave the domain exposed, with a link to the Admin console setting. It reads
+> nothing else and changes no setting. The read-only scope is the narrowest that permits policies.list.
+
+**`admin.directory.orgunit.readonly`** (asked together with the one above)
+
+> Lists the domain's organisational units (orgunits.list: id, path, parent only) so that each setting read with the
+> Policy API, which names units by id, can be shown for the unit's path and for the users in it. Read-only; no unit is
+> created, changed or deleted.
+
+**`admin.directory.rolemanagement.readonly`** (asked together with the two above)
+
+> Lists the domain's admin roles and role assignments (roles.list: id, name, whether system or super admin role;
+> roleAssignments.list: who holds which role, for the whole domain or one unit, and until when), so the Security screen
+> shows who can administer the domain and how, including roles held through a group. Privileges and descriptions are
+> not requested. Read-only.
+
+### The one combined box (Data Access; replaces the text saved on 2026-11-03)
+
+> WorkspaceRadar finds the Google Workspace licences nobody uses in the administrator's own domain, prices them, and checks
+> how exposed the domain's settings leave it. admin.directory.user.readonly: lists the domain's users with org unit and
+> suspension state; the population every figure is computed over. admin.reports.usage.readonly: per-user usage reports
+> (sign-ins, Gmail, Drive, Chat activity) over 90 days, which decide whether a seat is idle, since last sign-in alone
+> cannot; the domain's pooled storage for the edition-fit check; and, for a suspended account that still holds a licence,
+> that one user's storage use (accounts:used_quota_in_mb), so the administrator knows how much data it holds before
+> releasing its licence. admin.reports.audit.readonly: activity logs the usage scope cannot read: Gemini use by add-on
+> holders, out-of-domain mail forwarding events (only the outside domain is kept), whether Vault was used, and a fixed
+> list of admin log events requested by name (account suspension, deletion and renaming, offboarding steps, admin role
+> grants, email monitors and mailbox exports, sign-in and app access settings, licence auto-assignment, app setting
+> changes, names only, never values), to show what changed in the Admin console and each leaver's offboarding steps.
+> apps.licensing: Google's only licensing scope; which SKU each user holds, and, only when the administrator approves that
+> specific proposal in the app, releasing or re-assigning one licence. Asked only when the administrator opens the
+> settings check on the Security screen and allows it: cloud-identity.policies.readonly lists ten Admin console settings
+> (2-step verification, Gmail forwarding, IMAP and POP, third-party app access, Drive sharing, Marketplace apps), one type
+> per request, to show per organisational unit which leave the domain exposed; admin.directory.orgunit.readonly lists the
+> units (id, path, parent) so each setting can be placed; admin.directory.rolemanagement.readonly lists admin roles and
+> their assignments (no privileges or descriptions) to show who can administer the domain, including through a group.
+> All read-only except apps.licensing; no setting, unit or role is changed. No narrower scope exists for any of these.
+
+If the box refuses its length, keep the first five sentences as saved on 2026-11-03 plus the storage clause and the last
+three sentences, and paste the long forms above where the console asks per scope.
+
+### Console steps (the owner, Google Cloud project `workspaceradar`)
+
+1. APIs & Services → Library → **Cloud Identity API** → Enable. (Admin SDK API is already on.) Without it every Policy
+   request answers 403 `SERVICE_DISABLED`, which the app logs as ERROR and shows as "could not read".
+2. Google Auth Platform → Data Access → Add or remove scopes → paste the three added scopes → Update. **Each must be listed
+   as sensitive**; if one is listed as restricted, stop (CLAUDE.md §3) and tell me. **Do not save yet.**
+3. Leave the Marketplace SDK's App Configuration scopes as they are: they are what an admin install grants, and the new
+   scopes are asked at the moment of use.
+4. Run the first preview run (below) and film (below).
+5. After the video is uploaded (unlisted): **one save** on Data Access with the combined box and the video link.
+6. Verification Center: submit; reply on Google's thread with the reply below.
+7. On approval: production `.env` gets `SECURITY_READS_ENABLED=true` and an empty `SECURITY_READS_PREVIEW_CUSTOMER_IDS`,
+   then the Deploy workflow (the owner's dispatch). Update this file's status lines and `docs/STATUS.md`.
+
+### First preview run (before filming; owner's domain only)
+
+Deploy the branch with `SECURITY_READS_PREVIEW_CUSTOMER_IDS` set in the instance's `.env` to the owner's Google customer id
+(never in the repo; `docker-compose.yml` passes it through, default empty) and `SECURITY_READS_ENABLED=false`. Google allows
+unverified scopes for the developer's own testing; do not run them on any customer's domain before approval (Google's
+reply of 2026-11-03). Then, on Security, "Allow Radar to read settings", grant, and when the scan finishes check:
+
+1. **Google accepts the anchored per-type filter** (unverified live: the 2026-11-20 probe used an empty filter).
+   `select read_types, unread_types, not_readable_types from security_read_scan order by read_at desc limit 1;` and
+   `select request_params->>'filter', http_status from scan_evidence where api = 'cloudidentity' order by fetched_at desc limit 12;`.
+   Every type in `read_types`, statuses 200: go on. **Every type in `not_readable_types` with 400s: the filter is refused.**
+   Do not film; build ruling 562's fallback first (one unfiltered paged listing, `pageSize=100`, at most 5 pages, the same
+   pacing and 90 s budget, kept client-side to the ten types), then repeat this run.
+2. Spec §6.1 items 7 to 10, read off the evidence rows: whether `allowedForwardingDestination` is present when forwarding was
+   never limited (absent reads "Could not tell", never fine); what "Allow users to access any third-party apps" looks like in
+   `unconfigured_third_party_apps` (a later ruling may judge it; until then shown only); `roleAssignments` page size, whether a
+   group-held role sets `isDelegatedAdmin`, and the system role names returned (`RoleMatcher.SYSTEM_NAMES`).
+3. No `TIME_BUDGET` or `TRANSIENT_ERROR` among the unread types' reasons, and the 429 count in `scan_evidence`
+   (`http_status = 429`) is small; one Policy query per second per customer is Google's limit across every project. The
+   reasons are not stored (`security_read_scan` keeps only which types were unread): read them off the app's log, the INFO
+   line `security reads for scan {job} tenant {tenant}: orgUnits=… settings=… roles=…; read n of 10 types; unread reasons
+   {type=REASON, …}; org units reason …; roles reason …` that `SecurityReadStage.run` writes once per scan (ids and Google's reason codes only), with
+   `docker compose logs app | grep 'security reads for scan'`.
+4. **A boolean set to false is in the evidence.** Before the scan, in a test OU (`/Demo`), turn one boolean setting off (for
+   example IMAP access, `enableImapAccess`). In that scan's `cloudidentity` evidence row
+   (`select response_body from scan_evidence where api = 'cloudidentity' and endpoint = 'policies.list' and http_status = 200
+   and response_body::text like '%gmail.imap_access%' order by fetched_at desc limit 1;`) the policy for `/Demo` must carry
+   the key with `false`. If Google omits a false value instead, the reducer reads the missing key as the documented default
+   (IMAP on), so a unit closed by the admin would read "on": stop and write a ruling before filming.
+5. **The org units were read, root included.** `select org_units from security_read_scan order by read_at desc limit 1;` is
+   `READ`, and `select path, parent_id from org_unit_seen where scan_job_id = '{job}' order by path;` holds the root as path
+   `/` with no parent (`parent_id` null), every other unit with one. A listing without such a root is refused as a whole
+   (`org_units` `FAILED`, the log line's "org units reason NO_ROOT"), and then no setting is placed (ruling 520): Security
+   reads "could not read your settings". Stop and look at the raw `orgunits.list` evidence row before filming.
+6. Security's table against the Admin console: forwarding and 2-step verification for `/Demo` and the root match.
+7. Item 11: each new scope's label in step 2 above (sensitive).
+
+### Rolling back past this release
+
+The release before it reads `agent_finding.kind` with `FindingKind.valueOf`, so after any scan on this release that raised one
+of the new kinds, a rolled-back build throws in `findings.open()` (Home, Activity, the agent's scan hook). Before starting the
+older build, on the production database:
+
+```sql
+delete from agent_proposal where kind = 'REVIEW' and split_part(proposal_key, '|', 4) in
+  ('SETTING_2SV_NOT_ENFORCED', 'SETTING_FORWARDING_OUTSIDE', 'SETTING_MAIL_APPS_UNUSED', 'SETTING_DRIVE_PUBLIC_LINKS',
+   'SETTING_MARKETPLACE_ANY_APP', 'ADMIN_ROLE_VIA_GROUP');
+delete from agent_finding where kind in
+  ('SETTING_2SV_NOT_ENFORCED', 'SETTING_FORWARDING_OUTSIDE', 'SETTING_MAIL_APPS_UNUSED', 'SETTING_DRIVE_PUBLIC_LINKS',
+   'SETTING_MARKETPLACE_ANY_APP', 'ADMIN_ROLE_VIA_GROUP');
+delete from spring_session_attributes where attribute_name = 'oauth_grants';
+```
+
+- The REVIEW proposals' `kind` is an old value, but they rest on the deleted findings and their keys name the new kinds;
+  deleting them keeps the older build from showing reviews about nothing. No new `ProposalKind`, briefing part or Ask
+  question was added.
+- `oauth_grants` holds a pending grant's `GrantMark`, which now carries a `GrantFeature` the older build has no class for, so
+  a session with one would fail to load; deleting the attribute only drops a grant someone has not finished.
+- The four V45 tables (`security_read_scan`, `org_unit_seen`, `setting_verdict`, `role_assignment_seen`) are harmless to
+  leave: the older build never reads them, and Flyway ignores a migration newer than its own (`*:future`). The read scopes
+  stored on `oauth_credential.granted_scopes` are harmless too (only checked by name).
+- The same note belongs in the deploy notes: [spec §7.2](superpowers/specs/2026-11-20-settings-audit-design.md).
+
+### The film (shot list; the owner records)
+
+Prerequisites: the first preview run passed; the grant revoked at myaccount.google.com/permissions, so every consent screen
+shows in full; a sub-OU `/Demo` with forwarding limited to internal addresses and 2-step enforcement off, holding the
+non-admin test user; optionally a Help Desk role for the test user scoped to `/Demo`, removed after filming. No archive and
+no suspension: neither is in this request.
+
+1. Landing → Connect → client id readable in the address bar → consent with every scope readable → grant.
+2. Home after the scan.
+3. The four verified scopes again, briefly (the save may re-review them): People and the Admin console's user list; a
+   seat's usage evidence; licence and cost per seat; Security's forwarding warning.
+4. **Settings, org units:** Security → "Check your Admin console settings" → "Allow Radar to read settings" → Google's
+   additional-access screen listing exactly the three scopes, the client id in the address bar → grant → back on Security,
+   the scan runs → each check with its units. The Admin console beside it: the Organizational units page (the same units);
+   Gmail → End user access → automatic forwarding for `/Demo` and for the root, matching Radar's two rows; 2-step verification
+   for `/Demo`. Change one value in the console (for example forwarding in `/Demo`), rescan, show Radar's row change.
+5. **Roles:** Security's admin list with role names and "Admin roles"; the Admin console's Admin roles page beside it.
+6. Settings → Permissions ("Read settings, org units and admin roles: allowed"); the Disconnect section, not confirmed.
+
+### Reply to Google (draft)
+
+> Hello,
+>
+> We are adding three read-only scopes to project 914438602226 for a settings check on the app's Security screen:
+> https://www.googleapis.com/auth/cloud-identity.policies.readonly, https://www.googleapis.com/auth/admin.directory.orgunit.readonly
+> and https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly. They are requested incrementally, only when
+> an administrator opens that check and allows it; the consent screen at connect is unchanged. Nothing is written with them.
+> The four scopes verified on 5 November are unchanged; the justification now also names the storage read and the admin log
+> events the app reads under scopes already verified.
+>
+> Demonstration video: VIDEO_LINK. It shows the consent flow with the client ID visible, the additional-access screen for
+> the three scopes, each setting as the app shows it beside the same setting in the Admin console, a change made in the
+> Admin console and seen by the app after a rescan, and the admin roles beside the Admin console's roles page.
+>
+> Test access is as before: any super administrator of a Workspace domain can connect at https://workspaceradar.com; the
+> settings check is on the Security screen. PAID_SENTENCE
+>
+> Regards, WorkspaceRadar
+
+PAID_SENTENCE: the settings check needs no paid plan (the reads run on the scan the grant starts, ruling 516: a free domain
+whose free scan is used reads them on its next scan); say so, or delete it.
 
 ## Other fields
 

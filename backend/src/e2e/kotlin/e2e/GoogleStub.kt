@@ -18,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import java.security.MessageDigest
+import java.util.Base64
 
 /**
  * Stands in for Google on localhost, and only for Google: the real `HttpGoogleWorkspaceClient`, `HttpGoogleWorkspaceWriter` and
@@ -27,12 +29,21 @@ import java.util.concurrent.atomic.AtomicLong
  * **Anything it does not recognise is refused:** a 400 in Google's error shape, a line on stderr, and `unrecognised` in
  * `GET /__stub/log`. Optional reads degrade quietly in the product (unknown stays unknown), so a wrong URL there would
  * otherwise look like a scan with less data: check that list. Suspending has no route on purpose: it is off.
+ *
+ * **Scopes are Google's to give** (settings audit spec §6.2): the stub keeps what this client was granted, a consent at
+ * `/__e2e/consent` adds to it ([issueCode], `include_granted_scopes`), each access token carries the grant as it stood when the
+ * token was issued, and the three security reads answer 403 `ACCESS_TOKEN_SCOPE_INSUFFICIENT` to a token without their scope.
  */
 class GoogleStub(private val port: Int, private val clock: Clock, private val clientId: String, private val clientSecret: String) {
     private val json = ObjectMapper()
     private val log = CopyOnWriteArrayList<Map<String, Any?>>()
     private val sequence = AtomicLong()
-    private val issuedTokens: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Each access token issued, with the scopes it carries. */
+    private val issuedTokens = ConcurrentHashMap<String, Set<String>>()
+    /** What this client holds for the fixture's admin; /__e2e/login stands for a consent to the connect set. */
+    @Volatile private var grantedScopes: Set<String> = com.licencereclaim.auth.OAuthScopes.SENSITIVE.toSet()
+    /** Codes the consent stand-in handed out and the token endpoint has not spent: code to (scopes, S256 challenge, redirect URI). */
+    private val codes = ConcurrentHashMap<String, Triple<Set<String>, String, String>>()
     @Volatile private var state = StubDomain.State()
     private lateinit var server: HttpServer
 
@@ -51,7 +62,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
 
     private class Refused(val status: Int, val body: Map<String, Any?>, val unrecognised: Boolean = false) : RuntimeException()
 
-    private data class Reply(val status: Int, val body: JsonNode?)
+    private data class Reply(val status: Int, val body: JsonNode?, val headers: Map<String, String> = emptyMap())
 
     private class Req(val method: String, val googleHost: String?, val rawPath: String, val rawQuery: String?, val query: Map<String, String>, val auth: String?, val contentType: String?, val body: String)
 
@@ -75,7 +86,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             System.err.println("[e2e-stub] FAILED ${req.method} $rawPath: $e")
             Reply(500, json.valueToTree(errorBody(500, "E2E stub failed: $e", "internalError")))
         }
-        val isWrite = req.method != "GET" && req.googleHost != "oauth2.googleapis.com"
+        val isWrite = req.method != "GET" && req.googleHost != OAUTH
         log += linkedMapOf(
             "seq" to sequence.incrementAndGet(), "at" to Instant.now().toString(), "method" to req.method, "host" to req.googleHost,
             "path" to rawPath, "query" to req.rawQuery, "status" to reply.status, "unrecognised" to unrecognised,
@@ -84,6 +95,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         if (unrecognised) System.err.println("[e2e-stub] UNRECOGNISED ${req.method} ${req.googleHost} $rawPath?${req.rawQuery} -> ${reply.status}")
         val bytes = reply.body?.let { json.writeValueAsBytes(it) }
         exchange.responseHeaders.set("Content-Type", "application/json; charset=UTF-8")
+        reply.headers.forEach { (k, v) -> exchange.responseHeaders.set(k, v) }
         exchange.sendResponseHeaders(reply.status, bytes?.size?.toLong()?.takeIf { it > 0 } ?: -1)
         bytes?.let { b -> exchange.responseBody.use { it.write(b) } }
     }
@@ -111,12 +123,35 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         if (req.googleHost != host) unrecognised(req, "this path lives on $host, and the code asked ${req.googleHost}")
     }
 
-    private fun requireBearer(req: Req) {
+    private fun requireBearer(req: Req): Set<String> {
         val token = req.auth?.removePrefix("Bearer ")
-        if (token == null || token !in issuedTokens) {
-            throw Refused(401, mapOf("error" to mapOf("code" to 401, "message" to "Request had invalid authentication credentials.", "status" to "UNAUTHENTICATED")))
-        }
+        return token?.let { issuedTokens[it] }
+            ?: throw Refused(401, mapOf("error" to mapOf("code" to 401, "message" to "Request had invalid authentication credentials.", "status" to "UNAUTHENTICATED")))
     }
+
+    /** A token minted without [scope]: Google's 403 for it (live wording), which the app reads as "the token lacks it", not a refusal. */
+    private fun requireScope(req: Req, scope: String) {
+        if (scope in requireBearer(req)) return
+        throw Refused(403, mapOf("error" to mapOf(
+            "code" to 403, "message" to "Request had insufficient authentication scopes.", "status" to "PERMISSION_DENIED",
+            "errors" to listOf(mapOf("message" to "Insufficient Permission", "domain" to "global", "reason" to "insufficientPermissions")),
+            "details" to listOf(mapOf("@type" to "type.googleapis.com/google.rpc.ErrorInfo", "reason" to "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "domain" to "googleapis.com")),
+        )))
+    }
+
+    /**
+     * The consent stand-in's half of a grant: Google records the consent ([scopes] join what this client already holds) and
+     * hands back a one-time code bound to the PKCE challenge and the redirect URI, as `GET /o/oauth2/v2/auth` does.
+     */
+    fun issueCode(scopes: Set<String>, codeChallenge: String, redirectUri: String): String {
+        grantedScopes = grantedScopes + scopes
+        val code = "stub-code-${UUID.randomUUID()}"
+        codes[code] = Triple(grantedScopes, codeChallenge, redirectUri)
+        return code
+    }
+
+    /** What this client holds now, for the consent stand-in (it shows only what is new, as Google's screen does). */
+    fun granted(): Set<String> = grantedScopes
 
     private fun decode(segment: String) = URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8)
 
@@ -148,6 +183,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             req.method == "POST" && req.rawPath == "/token" -> { requireHost(req, OAUTH); token(req) }
             req.method == "POST" && req.rawPath == "/revoke" -> { requireHost(req, OAUTH); revoke(req) }
             req.rawPath.startsWith("/admin/directory/v1/users") -> { requireHost(req, ADMIN); directory(req, parts) }
+            req.rawPath.startsWith("/admin/directory/v1/customer/") -> { requireHost(req, ADMIN); customerDirectory(req, parts) }
+            req.rawPath == "/v1/policies" -> { requireHost(req, CLOUD_IDENTITY); policies(req) }
             req.rawPath.startsWith("/admin/reports/v1/usage/") -> { requireHost(req, ADMIN); usage(req, parts) }
             req.rawPath.startsWith("/admin/reports/v1/activity/") -> { requireHost(req, ADMIN); activity(req, parts) }
             req.rawPath.startsWith("/apps/licensing/v1/product/") -> { requireHost(req, LICENSING); licensing(req, parts) }
@@ -158,16 +195,45 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
     private fun token(req: Req): Reply {
         if (req.contentType?.startsWith("application/x-www-form-urlencoded") != true) unrecognised(req, "the token endpoint takes a form")
         val form = parseForm(req.body)
-        if (form["grant_type"] != "refresh_token") unrecognised(req, "only a refresh is stubbed: sign in at /__e2e/login, not through Google")
         if (form["client_id"] != clientId || form["client_secret"] != clientSecret) throw Refused(401, mapOf("error" to "invalid_client"))
-        if (form["refresh_token"] != StubDomain.REFRESH_TOKEN) throw Refused(400, mapOf("error" to "invalid_grant", "error_description" to "Token has been expired or revoked."))
-        val token = "stub-access-${UUID.randomUUID()}"
-        issuedTokens += token
-        return Reply(200, json.valueToTree(mapOf("access_token" to token, "expires_in" to 3599, "scope" to "https://www.googleapis.com/auth/apps.licensing", "token_type" to "Bearer")))
+        return when (form["grant_type"]) {
+            "refresh_token" -> {
+                if (form["refresh_token"] != StubDomain.REFRESH_TOKEN) throw Refused(400, mapOf("error" to "invalid_grant", "error_description" to "Token has been expired or revoked."))
+                val scopes = grantedScopes
+                val token = "stub-access-${UUID.randomUUID()}"
+                issuedTokens[token] = scopes
+                Reply(200, json.valueToTree(mapOf("access_token" to token, "expires_in" to 3599, "scope" to scopes.joinToString(" "), "token_type" to "Bearer")))
+            }
+            // The consent stand-in's code (an incremental grant): single use, bound to the PKCE verifier and the redirect URI.
+            "authorization_code" -> {
+                val (scopes, challenge, redirect) = form["code"]?.let { codes.remove(it) }
+                    ?: throw Refused(400, mapOf("error" to "invalid_grant", "error_description" to "Malformed auth code."))
+                if (form["redirect_uri"] != redirect) throw Refused(400, mapOf("error" to "redirect_uri_mismatch"))
+                val verifier = form["code_verifier"] ?: throw Refused(400, mapOf("error" to "invalid_grant", "error_description" to "Missing code verifier."))
+                val s256 = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
+                if (s256 != challenge) throw Refused(400, mapOf("error" to "invalid_grant", "error_description" to "Invalid code verifier."))
+                val token = "stub-access-${UUID.randomUUID()}"
+                issuedTokens[token] = scopes
+                Reply(200, json.valueToTree(mapOf(
+                    "access_token" to token, "expires_in" to 3599, "refresh_token" to StubDomain.REFRESH_TOKEN, "scope" to scopes.joinToString(" "),
+                    "token_type" to "Bearer", "id_token" to idToken(),
+                )))
+            }
+            else -> unrecognised(req, "the token endpoint takes a refresh or the consent stand-in's code")
+        }
+    }
+
+    /** An ID token as the app reads it: only the payload's `email` and `hd` (it is not verified, the token came from Google directly). */
+    private fun idToken(): String {
+        fun part(value: Any) = Base64.getUrlEncoder().withoutPadding().encodeToString(json.writeValueAsBytes(value))
+        val payload = mapOf("iss" to "https://accounts.google.com", "aud" to clientId, "email" to StubDomain.ADMIN_EMAIL, "email_verified" to true, "hd" to StubDomain.DOMAIN)
+        return "${part(mapOf("alg" to "RS256", "typ" to "JWT"))}.${part(payload)}.stub-signature"
     }
 
     private fun revoke(req: Req): Reply {
         if (parseForm(req.body)["token"].isNullOrBlank()) unrecognised(req, "a revoke names a token")
+        // Google revokes per user and client: the next sign-in at /__e2e/login is a consent to the connect set again.
+        grantedScopes = com.licencereclaim.auth.OAuthScopes.SENSITIVE.toSet()
         return Reply(200, json.createObjectNode())
     }
 
@@ -213,11 +279,133 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         put("ipWhitelisted", false)
         put("emails", listOf(mapOf("address" to u.email, "primary" to true)))
         put("customerId", StubDomain.CUSTOMER_ID)
-        put("orgUnitPath", "/")
+        put("orgUnitPath", u.orgUnitPath)
         put("isMailboxSetup", true)
         put("isEnrolledIn2Sv", u.twoSv)
         put("isEnforcedIn2Sv", false)
         put("includeInGlobalAddressList", true)
+    }
+
+    // ---- the security reads (settings audit spec §1.2, §2, §6.2) ----
+
+    /** Directory under a customer: `orgunits.list`, `roles.list` and `roleAssignments.list`, read-only. */
+    private fun customerDirectory(req: Req, parts: List<String>): Reply {
+        if (req.method != "GET") unrecognised(req, "the app reads org units and admin roles, it never writes them")
+        if (parts.size != 6) unrecognised(req, "no such Directory route")
+        if (parts[4] != "my_customer" && parts[4] != StubDomain.CUSTOMER_ID) throw Refused(404, errorBody(404, "Resource Not Found: customer", "notFound"))
+        return when (parts[5]) {
+            "orgunits" -> orgUnits(req)
+            "roles" -> roles(req)
+            "roleassignments" -> roleAssignments(req)
+            else -> unrecognised(req, "the app reads no ${parts[5]} under a customer")
+        }
+    }
+
+    private fun refusedRead(): Nothing = throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+
+    private fun orgUnits(req: Req): Reply {
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.ORG_UNITS_READ)
+        requireQuery(req, setOf("type", "fields", "orgUnitPath"), "type")
+        if (req.query["type"] != "ALL_INCLUDING_PARENT") unrecognised(req, "the app asks for every unit including the root (type=ALL_INCLUDING_PARENT)")
+        if (req.query["orgUnitPath"] != null) unrecognised(req, "the app reads the whole tree, from the root")
+        if (state.orgUnitsRefused) refusedRead()
+        val units = StubDomain.ORG_UNITS.map { u ->
+            buildMap {
+                put("kind", "admin#directory#orgUnit"); put("etag", "\"stub-${u.id}\"")
+                put("name", u.path.substringAfterLast('/').ifEmpty { StubDomain.DOMAIN })
+                // Free text an administrator typed: the mask must drop it.
+                put("description", "Typed by an admin: ${u.path}")
+                put("orgUnitPath", u.path); put("orgUnitId", "id:${u.id}"); put("blockInheritance", false)
+                u.parentId?.let { p -> put("parentOrgUnitId", "id:$p"); put("parentOrgUnitPath", StubDomain.ORG_UNITS.first { it.id == p }.path) }
+            }
+        }
+        return masked(req, mapOf("kind" to "admin#directory#orgUnits", "etag" to "\"stub\"", "organizationUnits" to units))
+    }
+
+    private fun roles(req: Req): Reply {
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.ROLES_READ)
+        requireQuery(req, setOf("maxResults", "fields", "pageToken"))
+        if (state.rolesRefused) refusedRead()
+        val rows = StubDomain.ROLES.map { r ->
+            mapOf(
+                "kind" to "admin#directory#role", "etag" to "\"stub-${r.id}\"", "roleId" to r.id, "roleName" to r.name,
+                // Never requested: the mask must drop both.
+                "roleDescription" to "Described by Google or an admin", "rolePrivileges" to listOf(mapOf("privilegeName" to "SUPER_ADMIN", "serviceId" to "00haapch16h1ysv")),
+                "isSystemRole" to r.system, "isSuperAdminRole" to r.superAdmin,
+            )
+        }
+        val (page, next) = page(req, rows, 1..100)
+        return masked(req, mapOf("kind" to "admin#directory#roles", "etag" to "\"stub\"", "items" to page).withNext(next))
+    }
+
+    private fun roleAssignments(req: Req): Reply {
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.ROLES_READ)
+        requireQuery(req, setOf("maxResults", "fields", "pageToken"))
+        if (state.rolesRefused) refusedRead()
+        val now = clock.instant()
+        val rows = StubDomain.ROLE_ASSIGNMENTS.map { a ->
+            buildMap {
+                put("kind", "admin#directory#roleAssignment"); put("etag", "\"stub-${a.id}\"")
+                put("roleAssignmentId", a.id); put("roleId", a.roleId); put("assignedTo", a.assignedTo); put("assigneeType", a.assigneeType)
+                put("scopeType", if (a.unitId != null) "ORG_UNIT" else "CUSTOMER")
+                a.unitId?.let { put("orgUnitId", it) }
+                a.expiresDaysFromNow?.let { put("expirationDetails", mapOf("expireTime" to now.plus(it, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString())) }
+            }
+        }
+        val (page, next) = page(req, rows, 1..100)
+        return masked(req, mapOf("kind" to "admin#directory#roleAssignments", "etag" to "\"stub\"", "items" to page).withNext(next))
+    }
+
+    /**
+     * `policies.list`, as documented and seen live: one type per request through the anchored filter (anything else is
+     * unrecognised), `pageSize` at most 100, a `pageToken` only with the same other parameters, `setting.type` with its
+     * `settings/` prefix. The second request of a fixture state is a 429 with `Retry-After`, to prove the app waits and retries.
+     */
+    private fun policies(req: Req): Reply {
+        if (req.method != "GET") unrecognised(req, "the app lists policies, it never changes one")
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.POLICIES_READ)
+        requireQuery(req, setOf("pageSize", "filter", "fields", "pageToken"), "filter")
+        val size = req.query["pageSize"]?.toIntOrNull() ?: 50
+        if (size !in 1..100) throw Refused(400, errorBody(400, "Invalid value for page_size: must be between 1 and 100", "invalid"))
+        val filter = req.query.getValue("filter")
+        val type = StubDomain.POLICY_TYPES.firstOrNull { filter == "setting.type.matches('^(settings/)?${it.replace(".", "\\\\.")}$')" }
+            ?: unrecognised(req, "a filter that is not one of the ten anchored per-type filters: $filter")
+        if (state.policyRequests.incrementAndGet() == 2) {
+            return Reply(429, json.valueToTree(errorBody(429, "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user'", "rateLimitExceeded")), mapOf("Retry-After" to "1"))
+        }
+        if (state.policiesDisabled) {
+            throw Refused(403, mapOf("error" to mapOf(
+                "code" to 403, "status" to "PERMISSION_DENIED",
+                "message" to "Cloud Identity API has not been used in project 914438602226 before or it is disabled.",
+                "errors" to listOf(mapOf("message" to "Cloud Identity API has not been used in project 914438602226 before or it is disabled.", "domain" to "usageLimits", "reason" to "accessNotConfigured")),
+                "details" to listOf(mapOf("@type" to "type.googleapis.com/google.rpc.ErrorInfo", "reason" to "SERVICE_DISABLED", "domain" to "googleapis.com")),
+            )))
+        }
+        if (state.policiesRefused) throw Refused(403, mapOf("error" to mapOf("code" to 403, "message" to "The caller does not have permission", "status" to "PERMISSION_DENIED")))
+        if (state.policyType400 && type == StubDomain.TYPE_400) throw Refused(400, mapOf("error" to mapOf("code" to 400, "message" to "Request contains an invalid argument.", "status" to "INVALID_ARGUMENT")))
+        // The token is the offset and the other parameters it was issued for: Google refuses a token sent with changed ones.
+        val others = "${req.query["pageSize"]}|$filter|${req.query["fields"]}"
+        val offset = req.query["pageToken"]?.let { t ->
+            val (o, sig) = t.split(':', limit = 2).takeIf { it.size == 2 } ?: unrecognised(req, "a page token this stub never issued")
+            if (sig != others.hashCode().toString()) unrecognised(req, "a pageToken sent with other parameters than the request it came from")
+            o.toIntOrNull() ?: unrecognised(req, "a page token this stub never issued")
+        } ?: 0
+        val all = StubDomain.policies(state.securityDay).filter { it.type == type }
+        val step = if (type in StubDomain.PAGED_POLICY_TYPES) 1 else size
+        val rows = all.drop(offset).take(step).map { p ->
+            mapOf(
+                "name" to "policies/${p.id}", "customer" to "customers/${StubDomain.CUSTOMER_ID}",
+                "policyQuery" to mapOf(
+                    "query" to "entity.org_units.exists(org_unit, org_unit.org_unit_id == orgUnitId('${p.unitId}'))",
+                    "orgUnit" to "orgUnits/${p.unitId}", "group" to "", "sortOrder" to p.sortOrder,
+                ),
+                "setting" to mapOf("type" to "settings/${p.type}", "value" to p.value),
+                "type" to "ADMIN",
+            )
+        }
+        val next = (offset + step).takeIf { it < all.size }?.let { "$it:${others.hashCode()}" }
+        val body: Map<String, Any?> = if (rows.isEmpty()) emptyMap() else mapOf("policies" to rows)
+        return masked(req, body.withNext(next))
     }
 
     // Reports: userUsageReport.get (for `all` and for one user) and customerUsageReports.get.
@@ -530,7 +718,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
                 "scenario" to state.label, "domain" to StubDomain.DOMAIN, "customerId" to StubDomain.CUSTOMER_ID,
                 "licences" to state.coreLicences.toSortedMap(),
                 "addOns" to state.addOns.entries.map { mapOf("email" to it.key.first, "product" to it.key.second, "sku" to it.value.sku) },
-                "users" to state.users.map { mapOf("email" to it.email, "id" to it.id, "licensed" to (it.email in state.coreLicences), "suspended" to it.suspended, "archived" to it.archived, "superAdmin" to it.superAdmin, "lastLoginDaysAgo" to it.lastLoginDaysAgo, "lastUseDaysAgo" to it.lastUseDaysAgo, "usedMb" to it.usedMb) },
+                "users" to state.users.map { mapOf("email" to it.email, "id" to it.id, "orgUnitPath" to it.orgUnitPath, "licensed" to (it.email in state.coreLicences), "suspended" to it.suspended, "archived" to it.archived, "superAdmin" to it.superAdmin, "lastLoginDaysAgo" to it.lastLoginDaysAgo, "lastUseDaysAgo" to it.lastUseDaysAgo, "usedMb" to it.usedMb) },
+                "grantedScopes" to grantedScopes.sorted(),
+                "orgUnits" to StubDomain.ORG_UNITS,
             )
             method == "POST" && path == "/__stub/scenario/next" -> { state.next(clock.instant()); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-signed-in" -> { state.adminSignedIn(); mapOf("scenario" to state.label) }
@@ -547,6 +737,11 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/addon-accepted" -> { state.refusedProducts -= StubDomain.APPSHEET; state.label += ", AppSheet accepted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/hygiene-empty" -> { state.hygieneEmpty = true; state.label += ", hygiene report empty"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/forwarding-refused" -> { state.forwardingRefused = true; state.label += ", login log refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/policies-refused" -> { state.policiesRefused = true; state.label += ", policies refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/policies-disabled" -> { state.policiesDisabled = true; state.label += ", Cloud Identity API disabled"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/policies-type-400" -> { state.policyType400 = true; state.label += ", Drive sharing policies 400"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/orgunits-refused" -> { state.orgUnitsRefused = true; state.label += ", org units refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/roles-refused" -> { state.rolesRefused = true; state.label += ", admin roles refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -579,6 +774,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         const val ADMIN = "admin.googleapis.com"
         const val LICENSING = "licensing.googleapis.com"
         const val OAUTH = "oauth2.googleapis.com"
+        const val CLOUD_IDENTITY = "cloudidentity.googleapis.com"
         const val GEMINI_ACTIVE = "alice"
         const val GEMINI_IDLE = "bob"
         const val FORWARDER = "bob"

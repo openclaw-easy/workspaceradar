@@ -136,6 +136,21 @@ class GoogleOAuthServiceTest {
         assertThat(scope).isEqualTo(OAuthScopes.WITH_ACTIONS.joinToString(" "))
     }
 
+    @Test
+    fun `the consent screen is Google's unless a harness names its own, and Spring reads the property`() {
+        assertThat(service().grantUrl("s", "c", "admin@example.com")).startsWith("https://accounts.google.com/o/oauth2/v2/auth?")
+        val local = GoogleOAuthService(
+            RestClient.builder().build(), credentials, GoogleCustomerIdResolver(RestClient.builder().build(), server.url("").toString().trimEnd('/')),
+            "client-id-123", "super-secret-value", "http://localhost:8080/oauth2/callback",
+            authorizationEndpoint = "http://localhost:8080/__e2e/consent",
+        )
+        assertThat(local.grantUrl("s", "c", "admin@example.com", GrantFeature.SECURITY_READ)).startsWith("http://localhost:8080/__e2e/consent?")
+        assertThat(local.authorizationUrl("s", "c")).startsWith("http://localhost:8080/__e2e/consent?")
+        val annotation = GoogleOAuthService::class.constructors.single().parameters.single { it.name == "authorizationEndpoint" }
+            .annotations.filterIsInstance<org.springframework.beans.factory.annotation.Value>().single()
+        assertThat(annotation.value).isEqualTo("\${licencereclaim.oauth.authorization-endpoint:https://accounts.google.com/o/oauth2/v2/auth}")
+    }
+
     /** RFC 7636 Appendix B's own example pair, so the S256 derivation is checked against the spec. */
     @Test
     fun `the PKCE challenge is the S256 hash of the verifier, as RFC 7636 defines it`() {

@@ -93,6 +93,11 @@ class GoogleOAuthService(
     @Value("\${licencereclaim.oauth.redirect-uri}") private val redirectUri: String,
     private val tokenEndpoint: String = "https://oauth2.googleapis.com/token",
     private val revokeEndpoint: String = "https://oauth2.googleapis.com/revoke",
+    /**
+     * Google's consent screen. A property only so the local end-to-end harness (docs/E2E.md) can point the incremental grant
+     * at its consent stand-in; nothing in production sets it, so it is always Google's.
+     */
+    @Value("\${licencereclaim.oauth.authorization-endpoint:$AUTHORIZATION_ENDPOINT}") private val authorizationEndpoint: String = AUTHORIZATION_ENDPOINT,
 ) {
     private val json = ObjectMapper()
     private val log = LoggerFactory.getLogger(GoogleOAuthService::class.java)
@@ -122,7 +127,7 @@ class GoogleOAuthService(
      * would ask again for a permission the admin had already given.
      */
     fun authorizationUrl(state: String, codeChallenge: String): String =
-        UriComponentsBuilder.fromHttpUrl(AUTHORIZATION_ENDPOINT)
+        UriComponentsBuilder.fromHttpUrl(authorizationEndpoint)
             .queryParam("client_id", clientId)
             .queryParam("redirect_uri", redirectUri)
             .queryParam("response_type", "code")
@@ -144,7 +149,7 @@ class GoogleOAuthService(
      * [GrantFeature.DIRECTORY_WRITE] the scope list is exactly what it was before features existed.
      */
     fun grantUrl(state: String, codeChallenge: String, loginHint: String, feature: GrantFeature = GrantFeature.DIRECTORY_WRITE): String =
-        UriComponentsBuilder.fromHttpUrl(AUTHORIZATION_ENDPOINT)
+        UriComponentsBuilder.fromHttpUrl(authorizationEndpoint)
             .queryParam("client_id", clientId)
             .queryParam("redirect_uri", redirectUri)
             .queryParam("response_type", "code")
@@ -432,7 +437,7 @@ class GoogleOAuthService(
          */
         val SCOPES = OAuthScopes.SENSITIVE
 
-        private const val AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+        const val AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
         private val OAUTH_ERROR_CODE = Regex("[a-z_]{1,64}")
     }
 }

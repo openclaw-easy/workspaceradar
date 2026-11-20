@@ -54,6 +54,9 @@ fun main() {
         "agent.enabled=true",
         "agent.actions-enabled=true",
         "agent.suspensions-enabled=false",
+        // Settings audit (spec 2026-11-20 §6.2): the reads are on here; the incremental grant goes to the consent stand-in.
+        "licencereclaim.security-reads.enabled=true",
+        "licencereclaim.oauth.authorization-endpoint=$baseUrl/__e2e/consent",
         "agent.name=Radar",
         "agent.from=radar@${StubDomain.DOMAIN}",
         // AgentProperties insists on https; links in captured mail are served with http by /__e2e/mail/{n}.html.
@@ -82,6 +85,7 @@ fun main() {
             // Singletons, so they exist before any condition is evaluated: MailConfig's @ConditionalOnMissingBean steps aside.
             ctx.beanFactory.registerSingleton("e2eClock", clock)
             ctx.beanFactory.registerSingleton("e2eMail", mail)
+            ctx.beanFactory.registerSingleton("e2eGoogleStub", stub)
         })
         .run(*properties)
 

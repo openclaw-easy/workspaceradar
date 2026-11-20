@@ -25,7 +25,8 @@ object AdminLogAnswers {
         "CREATE_EMAIL_MONITOR", "DELETE_EMAIL_MONITOR", "REQUEST_MAILBOX_DUMP", "MAIL_ROUTING_DESTINATION_ADDED", "MAIL_ROUTING_DESTINATION_REMOVED",
     )
     const val ADMIN_CHANGES_ANCHOR = "/security#admin-changes"
-    private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.UK)
+    /** Ruling 341: Security's day heading ("d MMMM yyyy", the full month) and its row time ("HH:mm"); never "Sept". */
+    private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.ENGLISH)
     private val CHANGES = AskStep(AskStepKind.SECURITY, AskText.SEE_ADMIN_CHANGES, ADMIN_CHANGES_ANCHOR)
 
     private fun notRead(q: AskQuestion, s: AskScan, scan: AdminLogScanRecord?): AskAnswer? = when {
@@ -34,7 +35,11 @@ object AdminLogAnswers {
         else -> null
     }
 
-    /** The timeline's rows (settings grouped as Security groups them), newest first, each "{d MMM HH:mm} · {sentence}". */
+    /**
+     * The timeline's rows (settings grouped as Security groups them), newest first, each "{d MMMM yyyy, HH:mm} · {sentence}".
+     * For `ADMIN_CHANGES` they are built from the events new on this scan only (ruling 342), so a settings row can count fewer
+     * settings than Security's row for the same day, which groups every event of the scan's view.
+     */
     private fun timeline(events: List<AdminLogEventRow>, emails: Map<UUID, String>, zone: ZoneId): List<AskItem> =
         AdminLogTimeline.build(events, AdminLogLabels(emails), zone).days.flatMap { it.rows }.map { AskItem(it.at.atZone(zone).format(TIME), it.sentence) }
 
@@ -63,7 +68,7 @@ object AdminLogAnswers {
     fun mailAccess(s: AskScan, i: MailAccessInputs): AskAnswer {
         val q = AskQuestion.MAIL_ACCESS
         notRead(q, s, i.scan)?.let { return it }
-        val scan = i.scan ?: return AskAnswers.unjudgeable(q, s)
+        val scan = checkNotNull(i.scan) { "notRead answers a scan with no admin-log read" }
         val since = AskText.date(scan.readSince(MAIL_ACCESS_EVENTS, s.zone, s.today) ?: s.scanOn)
         val events = i.view.filter { it.name in MAIL_ACCESS_EVENTS }
         val exports = events.count { it.name == "REQUEST_MAILBOX_DUMP" }

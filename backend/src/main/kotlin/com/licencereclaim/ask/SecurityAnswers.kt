@@ -36,6 +36,9 @@ object SecurityAnswers {
         rows.mapNotNull { r -> emails[r.seatId]?.let { r to it } }
             .sortedWith(compareBy<Pair<SeatHygiene, String>> { if (it.first.superAdmin == true) 0 else 1 }.thenBy { it.second })
 
+    /** Ruling 327: accounts Security's Admins filter lists but the tallies leave out (suspended or archived); null when none. */
+    private fun inactiveAdmins(rows: List<SeatHygiene>): Int? = rows.count { it.admin == true && (it.suspended || it.archived) }.takeIf { it > 0 }
+
     /** The forwarding card shows `windowStart.slice(0, 10)` and `turnedOnAt.slice(0, 10)`: UTC days (ruling 328). */
     private fun utcDay(i: Instant): String = AskText.date(i.atZone(ZoneOffset.UTC).toLocalDate())
 
@@ -52,30 +55,39 @@ object SecurityAnswers {
         val without = summary.adminsTwoSvEnrolled.no
         val unreported = summary.adminsTwoSvEnrolled.unknown
         val roleUnknown = summary.admins.unknown
+        // Ruling 337: with every admin unreported, nothing is known about their 2-step verification.
+        val noneReported = admins > 0 && without == 0 && unreported == admins
         val sentence = when {
             admins == 0 -> AskText.noAdminShown(date)
             without > 0 -> AskText.adminsWithout2sv(without, admins, date)
+            noneReported -> AskText.adminsAllUnreported(admins, date)
             unreported == 0 && roleUnknown == 0 -> AskText.allAdmins2sv(admins, date)
             else -> AskText.reportedAdmins2sv(admins - unreported, date)
         }
         val active = HygieneEngine.active(i.rows)
         val notEnforced = active.count { it.twoSvEnrolled == false && it.twoSvEnforced == false }
         val notes = listOfNotNull(
-            if (unreported > 0) AskText.adminsUnreported(unreported) else null,
+            if (unreported > 0 && !noneReported) AskText.adminsUnreported(unreported) else null,
             if (roleUnknown > 0) AskText.roleUnreported(roleUnknown) else null,
-            AskText.domainWide2sv(summary.seatCount, summary.twoSvEnrolled.no, summary.twoSvEnrolled.unknown),
+            AskText.domainWide2sv(summary.seatCount, summary.twoSvEnrolled.no, summary.twoSvEnrolled.unknown, date),
             if (notEnforced > 0) AskText.notEnforced(notEnforced) else null,
+            // Ruling 343: the linked list (Security's Admins filter) shows these too.
+            inactiveAdmins(i.rows)?.let(AskText::inactiveAdmins),
         )
         val items = superFirst(active.filter { it.admin == true && it.twoSvEnrolled == false }, i.emails).map { (r, email) ->
             AskItem(email, if (r.superAdmin == true) AskText.SUPER_ADMIN_ITEM else AskText.ADMIN_ROLE_ITEM, r.seatId)
         }
         val review = i.proposals.review(null, FindingKind.NO_2SV)
         return AskAnswers.answer(
-            q, if (unreported > 0 || roleUnknown > 0) AskState.PARTIAL else AskState.ANSWERED, sentence, notes,
+            q, when {
+                noneReported -> AskState.UNKNOWN
+                unreported > 0 || roleUnknown > 0 -> AskState.PARTIAL
+                else -> AskState.ANSWERED
+            }, sentence, notes,
             listOf(
-                // Ruling 329: each count is the Security fact card it equals.
-                AskAnswers.count(without, "admin without it", "admins without it", AskText.source("Security, Admins with 2-step verification", s.scanOn)),
-                AskAnswers.count(summary.twoSvEnrolled.no, "active account without it", "active accounts without it", AskText.source("Security, Enrolled in 2-step verification", s.scanOn)),
+                // Rulings 329, 340: each count is the complement, within what Google reported, of the Security card it names.
+                AskAnswers.count(without, "admin without it", "admins without it", AskText.source(AskText.ADMINS_2SV_COMPLEMENT, s.scanOn)),
+                AskAnswers.count(summary.twoSvEnrolled.no, "active account without it", "active accounts without it", AskText.source(AskText.ENROLLED_2SV_COMPLEMENT, s.scanOn)),
             ),
             items, HYGIENE_ANCHOR, AskText.SEE_HYGIENE,
             listOf(review?.let { AskStep(AskStepKind.PROPOSAL, AskText.REVIEW, proposalIds = listOf(it.id)) }, hygiene, console),
@@ -94,14 +106,13 @@ object SecurityAnswers {
         // "{s} of them": super admins among the admins counted, so the part is never larger than the whole.
         val supers = admins.count { it.superAdmin == true }
         val roleUnknown = summary.admins.unknown
-        val inactiveAdmins = i.rows.count { it.admin == true && (it.suspended || it.archived) }
         // Ruling 330: only what this scan saw; a finding kept open from an older scan says nothing about S.
         val current = i.findings.filter { it.lastScanJobId == s.jobId }
         val sole = current.any { it.kind == FindingKind.SOLE_SUPER_ADMIN }
         val notes = listOfNotNull(
             if (sole) AskText.SOLE_SUPER_ADMIN else null,
             if (roleUnknown > 0) AskText.roleUnreported(roleUnknown) else null,
-            if (inactiveAdmins > 0) AskText.inactiveAdmins(inactiveAdmins) else null,
+            inactiveAdmins(i.rows)?.let(AskText::inactiveAdmins),
         )
         val items = superFirst(admins, i.emails).map { (r, email) ->
             val parts = if (r.superAdmin == true) {

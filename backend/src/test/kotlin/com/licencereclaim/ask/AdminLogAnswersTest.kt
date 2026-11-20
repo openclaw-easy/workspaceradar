@@ -59,8 +59,8 @@ class AdminLogAnswersTest {
         )
         val labels = AdminLogLabels(emails)
         assertThat(a.items.map { it.label to it.detail }).describedAs("newest first, automated ones left out").containsExactly(
-            "17 Nov 10:30" to AdminLogSentences.sentence(events[1], labels, BERLIN),
-            "16 Nov 10:30" to AdminLogSentences.sentence(events[0], labels, BERLIN),
+            "17 November 2026, 10:30" to AdminLogSentences.sentence(events[1], labels, BERLIN),
+            "16 November 2026, 10:30" to AdminLogSentences.sentence(events[0], labels, BERLIN),
         )
         assertThat(a.next.single().href).isEqualTo("/security#admin-changes")
     }
@@ -78,6 +78,21 @@ class AdminLogAnswersTest {
         assertThat(partWithNews.state).isEqualTo(AskState.PARTIAL)
         assertThat(partWithNews.sentence).describedAs("said once, by the lead (ruling 290)").endsWith("1 account suspended. Part of the log could not be read on this scan.")
         assertThat(partWithNews.notes).isEmpty()
+    }
+
+    @Test
+    fun `a since-dated lead with the new rows a person made listed, and the month in full`() {
+        val b = BriefingAdminLog(suspended = 1, since = LocalDate.of(2026, 9, 2))
+        val events = listOf(
+            event("SUSPEND_USER", "2026-09-08T09:30:00Z", 4),
+            event("RENAME_USER", "2026-09-10T09:30:00Z", 3),
+            event("UNSUSPEND_USER", "2026-09-11T09:30:00Z", 2, actor = AdminLogActorKind.SYSTEM),
+        )
+        val a = AdminLogAnswers.adminChanges(scan(), AdminChangesInputs(allRead, b, events, emails))
+        assertThat(a.state).isEqualTo(AskState.ANSWERED)
+        assertThat(a.sentence).isEqualTo("In Google's admin log since 2 September 2026: 1 account suspended.")
+        assertThat(a.items.map { it.label }).describedAs("never \"Sept\"").containsExactly("10 September 2026, 11:30", "8 September 2026, 11:30")
+        assertThat(a.moreCount).isZero()
     }
 
     @Test
@@ -110,7 +125,7 @@ class AdminLogAnswersTest {
             "Google's admin log since 24 May 2026 shows 1 mailbox export requested, 1 email monitor set up, mail of 1 account routed to another address.",
         )
         assertThat(a.notes).containsExactly("Gmail delegation and a person's own forwarding are not in the admin log.")
-        assertThat(a.items.map { it.label }).containsExactly("16 Nov 10:30", "11 Oct 11:30", "5 Oct 11:30")
+        assertThat(a.items.map { it.label }).containsExactly("16 November 2026, 10:30", "11 October 2026, 11:30", "5 October 2026, 11:30")
         assertThat(a.figures.single().value).describedAs("one per listed event").isEqualTo(a.items.size.toLong() + a.moreCount)
         assertThat(a.figures.single().source).isEqualTo("Security, Admin changes, scan of 19 November 2026")
     }

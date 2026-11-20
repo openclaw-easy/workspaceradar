@@ -340,11 +340,18 @@ object AskText {
     fun noAdminShown(date: String) = "Google's account report of $date shows no account with an admin role."
     fun adminsUnreported(count: Int) = "For $count admin ${pl(count, "account", "accounts")}, Google's report did not say."
     fun roleUnreported(count: Int) = "Google did not say whether $count ${pl(count, "account holds", "accounts hold")} an admin role."
-    /** Ruling 299. */
-    fun domainWide2sv(active: Int, without: Int, unknown: Int): String =
-        if (without == 0 && unknown == 0) "Across all $active active accounts, each uses 2-step verification."
+    /** Ruling 337: every admin unreported is unknown, never "all use" over none reported. */
+    fun adminsAllUnreported(admins: Int, date: String) =
+        "Google's report of $date did not say whether the $admins admin ${pl(admins, "account uses", "accounts use")} 2-step verification."
+    /** Ruling 299; ruling 338: a report listing no active account says only that, never "each" over none. */
+    fun domainWide2sv(active: Int, without: Int, unknown: Int, date: String): String =
+        if (active == 0) "Google's report of $date lists no active accounts."
+        else if (without == 0 && unknown == 0) "Across all $active active accounts, each uses 2-step verification."
         else "Across all $active active accounts, $without ${pl(without, "has", "have")} none." + if (unknown > 0) " Google did not say for $unknown of them." else ""
     fun notEnforced(count: Int) = "Google reports it is not enforced for $count of them."
+    /** Ruling 340: the figures count the complement of the Security cards they name ("{yes} of {known}"), within what Google reported. */
+    const val ADMINS_2SV_COMPLEMENT = "Security, Admins with 2-step verification: the admins reported without it"
+    const val ENROLLED_2SV_COMPLEMENT = "Security, Enrolled in 2-step verification: the active accounts reported without it"
     const val SEE_HYGIENE = "See account hygiene"
     const val OPEN_2SV_CONSOLE = "Open 2-step verification in the Admin console"
     const val OPEN_ROLES_CONSOLE = "Open admin roles in the Admin console"

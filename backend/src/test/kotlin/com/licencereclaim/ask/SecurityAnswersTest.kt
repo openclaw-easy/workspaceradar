@@ -72,7 +72,8 @@ class SecurityAnswersTest {
             summary.adminsTwoSvEnrolled.no.toLong(), summary.twoSvEnrolled.no.toLong(),
         )
         assertThat(a.figures.map { it.source }).containsExactly(
-            "Security, Admins with 2-step verification, scan of 19 November 2026", "Security, Enrolled in 2-step verification, scan of 19 November 2026",
+            "Security, Admins with 2-step verification: the admins reported without it, scan of 19 November 2026",
+            "Security, Enrolled in 2-step verification: the active accounts reported without it, scan of 19 November 2026",
         )
     }
 
@@ -112,6 +113,32 @@ class SecurityAnswersTest {
             assertThat(who.state).isEqualTo(state)
             assertThat(who.sentence).isEqualTo("Google's account report of 16 November 2026 shows no account with an admin role.")
         }
+    }
+
+    @Test
+    fun `admins Google said nothing about are unknown, never all of none`() {
+        val rows = listOf(h(1, null, admin = true, superAdmin = true), h(2, null, admin = true), h(3, true))
+        val a = calm(SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, rows, emails, emptyList(), none)))
+        assertThat(a.state).isEqualTo(AskState.UNKNOWN)
+        assertThat(a.sentence).isEqualTo("Google's report of 16 November 2026 did not say whether the 2 admin accounts use 2-step verification.")
+        assertThat(a.notes).doesNotContain("For 2 admin accounts, Google's report did not say.")
+        val one = SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, listOf(h(1, null, admin = true, superAdmin = true)), emails, emptyList(), none))
+        assertThat(one.sentence).isEqualTo("Google's report of 16 November 2026 did not say whether the 1 admin account uses 2-step verification.")
+    }
+
+    @Test
+    fun `a report with no active account says so, never each of none`() {
+        val rows = listOf(h(1, true, admin = true, suspended = true))
+        val a = calm(SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, rows, emails, emptyList(), none)))
+        assertThat(a.notes).contains("Google's report of 16 November 2026 lists no active accounts.")
+        assertThat(a.notes.joinToString(" ")).doesNotContain("each").doesNotContain("Across all 0")
+    }
+
+    @Test
+    fun `the 2-step answer says why Security's admin list is longer`() {
+        val rows = listOf(h(1, true, admin = true, superAdmin = true), h(2, false, admin = true, suspended = true))
+        val a = SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, rows, emails, emptyList(), none))
+        assertThat(a.notes).contains("1 suspended or archived account also holds an admin role; it cannot sign in, so it is not counted.")
     }
 
     // ---- WHO_ADMINS ----

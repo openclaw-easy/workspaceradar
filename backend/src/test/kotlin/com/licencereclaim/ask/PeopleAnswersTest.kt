@@ -161,6 +161,16 @@ class PeopleAnswersTest {
         assertThat(onlyGone.sentence).isEqualTo("Since the scan of 12 November 2026: none joined, 1 account gone.")
     }
 
+    @Test
+    fun `an account with no address is left out of the count and the list alike, as the Leavers checklist leaves it out`() {
+        val joined = finding(FindingKind.NEW_USER, seat(4))
+        val unknown = finding(FindingKind.NEW_USER, seat(99))
+        val a = PeopleAnswers.joinedLeft(scan(), JoinedLeftInputs(Instant.parse("2026-11-12T09:00:00Z"), listOf(joined, unknown, gone), emails, emptyMap(), none))
+        assertThat(a.sentence).isEqualTo("Since the scan of 12 November 2026: 1 account joined, 1 account gone.")
+        assertThat(a.items.size + a.moreCount).describedAs("the list is as long as the counts").isEqualTo((a.figures.sumOf { it.value }).toInt())
+        assertThat(a.items.map { it.label }).containsExactly("erin@example.test", "newbie@example.test")
+    }
+
     // ---- LAST_LOGIN_WRONG ----
 
     @Test

@@ -79,10 +79,27 @@ object AskFixtures {
 
     val FORBIDDEN_STARTS = listOf("No ", "Nobody", "None", "Every")
 
-    /** Spec §1.1: what was not read, or not read completely, is never said as "none" or "every". Returns [a] for chaining. */
+    /**
+     * Ruling 339: "all", "each" or "every" said over a count of zero ("all 0", "Of the 0 …, all use", "0 of 0"): vacuous in any
+     * state. Checked per sentence of the answer's sentence and notes.
+     */
+    private val VACUOUS = listOf(
+        Regex("\\b(all|each|every|of the) 0\\b", RegexOption.IGNORE_CASE),
+        Regex("\\b0 of 0\\b"),
+        Regex("\\b0\\b[^.]*\\b(all|each|every)\\b", RegexOption.IGNORE_CASE),
+    )
+
+    /**
+     * Spec §1.1: what was not read, or not read completely, is never said as "none" or "every"; and no answer, in any state,
+     * says "all", "each" or "every" over none (ruling 339). Returns [a] for chaining.
+     */
     fun honest(a: AskAnswer): AskAnswer {
         if (a.state == AskState.UNKNOWN || a.state == AskState.PARTIAL || a.state == AskState.NOT_YET) {
             assertThat(FORBIDDEN_STARTS.none { a.sentence.startsWith(it) }).describedAs("${a.question} ${a.state}: \"${a.sentence}\"").isTrue()
+        }
+        val sentences = (listOf(a.sentence) + a.notes).flatMap { it.split(". ") }
+        for (part in sentences) {
+            assertThat(VACUOUS.none { it.containsMatchIn(part) }).describedAs("${a.question} ${a.state}, vacuous over zero: \"$part\"").isTrue()
         }
         return a
     }

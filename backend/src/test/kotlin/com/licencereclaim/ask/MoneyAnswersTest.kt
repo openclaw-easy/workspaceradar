@@ -194,6 +194,25 @@ class MoneyAnswersTest {
         assertThat(honest(answered)).describedAs("a complete read may say none").isSameAs(answered)
     }
 
+    @Test
+    fun `the honesty guard fails all, each or every said over zero, in any state`() {
+        for (state in AskState.entries) {
+            for (sentence in listOf(
+                "Of the 0 admin accounts Google reported on, all use 2-step verification.",
+                "Across all 0 active accounts, each uses 2-step verification.",
+                "Every admin account uses 2-step verification: 0 of 0.",
+            )) {
+                val a = AskAnswers.answer(AskQuestion.ADMINS_NO_2SV, state, sentence)
+                assertThatThrownBy { honest(a) }.describedAs("$state \"$sentence\"").isInstanceOf(AssertionError::class.java)
+                val inNote = AskAnswers.answer(AskQuestion.ADMINS_NO_2SV, state, "Google's report shows 3 admin accounts.", notes = listOf(sentence))
+                assertThatThrownBy { honest(inNote) }.describedAs("note, $state").isInstanceOf(AssertionError::class.java)
+            }
+        }
+        val fine = AskAnswers.answer(AskQuestion.ADMINS_NO_2SV, AskState.PARTIAL, "Of the 1 admin account Google reported on, all use 2-step verification.",
+            notes = listOf("Across all 3 active accounts, 0 have none. Google did not say for 1 of them."))
+        assertThat(honest(fine)).isSameAs(fine)
+    }
+
     // ---- SUSPENDED_LICENSED ----
 
     @Test

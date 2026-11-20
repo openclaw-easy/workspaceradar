@@ -48,8 +48,11 @@ approval. With the next scope request, replace the `admin.reports.audit.readonly
 > monitors and mailbox exports; 2-step verification and app access settings; apps given domain-wide access and
 > Marketplace apps installed or removed; automatic licence assignment; and application setting changes. They show the
 > administrator what changed in the Admin console this week and which offboarding steps each departing user has had.
-> Only the event, its time, who made it and the account it concerns are kept, plus setting names (never their values);
-> outside addresses are reduced to their domain, and no IP address or search query is kept. If an administrator declines
+> Kept: the event, its time, who made it and the account it concerns, plus a few short facts it needs (app, Gmail and email
+> setting names, never their values; the short on/off or level value of sign-in and licensing settings; app, API client,
+> product and licence names; an access scope count; whether a role is the super admin role). Outside destination
+> addresses are reduced to their domain, no IP address or search query is kept, and Google's raw response is kept for
+> 30 days with the same cuts (the administrator and the account named are kept as Google wrote them). If an administrator declines
 > the scope, the app still works and says it could not check.
 
 **December suspension review: dropped for now, owner's decision 2026-11-05.** Text below about December describes that plan. To revive it: a non-admin test user at least 30 days old, a scan with complete usage reports, the film, `AGENT_SUSPENSIONS_ENABLED=true`, and the suspension copy restored (`docs/legal/README.md`).

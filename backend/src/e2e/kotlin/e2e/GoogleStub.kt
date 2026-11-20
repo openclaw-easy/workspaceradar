@@ -395,10 +395,13 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val rows = all.drop(offset).take(step).map { p ->
             mapOf(
                 "name" to "policies/${p.id}", "customer" to "customers/${StubDomain.CUSTOMER_ID}",
-                "policyQuery" to mapOf(
-                    "query" to "entity.org_units.exists(org_unit, org_unit.org_unit_id == orgUnitId('${p.unitId}'))",
-                    "orgUnit" to "orgUnits/${p.unitId}", "group" to "", "sortOrder" to p.sortOrder,
-                ),
+                "policyQuery" to buildMap {
+                    put("query", p.policyQuery)
+                    // Google sets `orgUnit` only for a policy on one unit (ruling 537).
+                    p.unitId?.let { put("orgUnit", "orgUnits/$it") }
+                    put("group", "")
+                    put("sortOrder", p.sortOrder)
+                },
                 "setting" to mapOf("type" to "settings/${p.type}", "value" to p.value),
                 "type" to "ADMIN",
             )

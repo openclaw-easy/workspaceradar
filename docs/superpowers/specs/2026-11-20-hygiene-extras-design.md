@@ -362,7 +362,7 @@ spreadsheet; `/__e2e/status` clean.
    `is_2sv_enrolled`.
 2. `login_success` carries `login_challenge_method` as `multiValue` (or `value`), and which value a phone code gives;
    until seen, the "Code sent to a phone" words apply only to `idv_preregistered_phone` and `idv_any_phone`.
-3. `users.get` with the mask returns the recovery keys to the connected super admin, and omits them when unset. Read
+3. `users.get` with the mask returns the recovery keys to the connected super admin, and omits them when unset. Read **Checked 2026-11-20 (APIs Explorer, the owner's super admin, `admin.directory.user.readonly` only, `fields=primaryEmail,isAdmin,recoveryEmail,recoveryPhone`): both keys returned, non-empty, for a super admin who has them set; values not recorded.**
    presence only; nobody copies the reply anywhere.
 4. The `authorized_apps` payload's real shape, and the band parameters' presence.
 5. The DNS answers for `workspaceradar.com` from the Lightsail resolver match a public lookup.

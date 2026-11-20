@@ -70,6 +70,8 @@ function refusedText(refused: ApproveAllResponseDto["refused"]): string {
 export function useApproveAll({ available, currency, planType, locked, pollMs, onFinished }: ApproveAllOptions): {
   button: ReactNode;
   notices: ReactNode;
+  /** Spec 2026-11-20 §2.3 (ruling 301): the dialog over exactly these ids, read one by one; nothing is approved here. */
+  openWith: (ids: string[]) => Promise<void>;
 } {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -116,6 +118,40 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
     }
     // A full page may have more behind it; the dialog says so rather than "all".
     setPhase({ kind: "confirm", releases, more: result.value.length === PAGE });
+  }
+
+  /**
+   * Ask Radar's "Review the {n} releases": the same dialog, over exactly the answer's ids, each read again so only those still
+   * open are offered. The server sends one id past [PAGE] when there are more (ruling 305): the first [PAGE] are read, and the
+   * dialog says "these", not "all".
+   */
+  async function openWith(ids: string[]) {
+    // One read at a time: a second press while the list loads, or with the dialog up, starts nothing.
+    if (phase.kind !== "idle") return;
+    setNotice(null);
+    setPhase({ kind: "loading" });
+    const unique = [...new Set(ids)];
+    const wanted = unique.slice(0, PAGE);
+    const results = await Promise.all(wanted.map((id) => fetchJson<ProposalDto>(`${API}/proposals/${encodeURIComponent(id)}`)));
+    if (!mounted.current) return;
+    if (results.some((r) => r.kind === "unauthenticated")) {
+      setPhase({ kind: "idle" });
+      setNotice({ severity: "warning", text: SIGNED_OUT_NOT_APPROVED });
+      return;
+    }
+    if (results.some((r) => r.kind === "error" || r.kind === "scanFailed")) {
+      setPhase({ kind: "idle" });
+      setNotice({ severity: "error", text: "The releases didn't load. Nothing was approved. Try again in a minute." });
+      return;
+    }
+    // A release decided, expired or gone since the answer (a 404) is not offered.
+    const releases = results.flatMap((r) => (r.kind === "ok" && r.value && r.value.state === "PROPOSED" && r.value.kind === "RELEASE_LICENCE" ? [r.value] : []));
+    if (releases.length === 0) {
+      setPhase({ kind: "idle" });
+      setNotice({ severity: "info", text: "There is nothing to release any more." });
+      return;
+    }
+    setPhase({ kind: "confirm", releases, more: unique.length > PAGE });
   }
 
   /** Waits until none of `ids` is still running (held ones count as stopped), or time is up. */
@@ -300,5 +336,5 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
     </>
   );
 
-  return { button, notices };
+  return { button, notices, openWith };
 }

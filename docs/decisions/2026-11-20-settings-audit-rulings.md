@@ -54,3 +54,5 @@ plan `docs/superpowers/plans/2026-11-20-settings-audit.md`), branch `settings-au
 ## Decisions made in planning
 
 ## Decisions made in the build
+
+513. **Archive is dropped for now (owner, 2026-11-20).** The owner chose not to buy an Archived User seat for filming, so the archive action (Task 5) is not built and `admin.directory.user` is not in this submission; the settings audit, org units and roles go ahead. Costs if wrong: archive waits for a later review.

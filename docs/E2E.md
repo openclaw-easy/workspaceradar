@@ -466,7 +466,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - **The flag off** (regression, on its own start: `scripts/e2e-server.sh stop`, then `E2E_SECURITY_READS=false scripts/e2e-server.sh start`;
      the banner says "Security reads: off"): the first scan finishes as in step 1; `/api/v1/security/settings`, `/api/v1/security/roles`
      and `/oauth2/grant?feature=SECURITY_READ` answer 404; the session's `securityReadsEnabled` is false; `/__stub/log?contains=/policies`,
-     `?contains=orgunits` and `?contains=roles` are empty; Security has no settings section and no "Admin roles"; Home's chips, the
+     `?contains=orgunits` and `?contains=/roles` are empty (plain `roles` also matches the usage report's `accounts:num_roles_assigned` parameter); Security has no settings section and no "Admin roles"; Home's chips, the
      proposals, findings and the briefing hold no settings kind; Settings offers no settings kind to mute and has no "Permissions" read
      line; Ask's "Who can administer the domain?" reads as step 11. Then stop it and start again without the variable.
    - **What stays stubbed:** Google's consent screen (the stand-in shows only the scopes and returns a code; the real one also shows the client

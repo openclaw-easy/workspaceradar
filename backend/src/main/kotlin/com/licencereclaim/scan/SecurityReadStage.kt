@@ -21,6 +21,7 @@ import com.licencereclaim.security.SettingsReducer
 import org.springframework.stereotype.Component
 import java.time.Clock
 import java.time.Duration
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
@@ -56,8 +57,15 @@ class SecurityReadStage(
         return OAuthScopes.SECURITY_READ.any { OAuthScopes.holds(now, it) && !OAuthScopes.holds(atStart, it) }
     }
 
-    /** [granted]: the scopes held when the scan started ([scopesAtStart]); a test may leave it to the stored ones. */
-    fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, roster: Roster, granted: Collection<String> = credentials.grantedScopes(tenant.id)) {
+    /**
+     * [snapshotDate]: the usage report's date this scan read, as the hygiene and edition stages receive it; the mail-app
+     * evidence's window ends there (`scan_job.usage_snapshot_date` is set only when the scan finishes, after this stage).
+     * [granted]: the scopes held when the scan started ([scopesAtStart]); a test may leave it to the stored ones.
+     */
+    fun run(
+        tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, snapshotDate: LocalDate, roster: Roster,
+        granted: Collection<String> = credentials.grantedScopes(tenant.id),
+    ) {
         if (!gates.securityReads(tenant)) return
         fun holds(scope: String) = OAuthScopes.holds(granted, scope)
         val scanStart = (job.startedAt ?: clock.instant()).truncatedTo(ChronoUnit.SECONDS)
@@ -72,7 +80,7 @@ class SecurityReadStage(
 
         val tree = orgUnits?.takeIf { it.fetched }?.let { OrgUnitTree(it.units) }
         val verdicts = if (tree != null && policies != null) {
-            val evidence = evidence(tenant, job, roster)
+            val evidence = evidence(tenant, job, snapshotDate, roster)
             val education = roster.licences.any { it.skuName.contains("Education", ignoreCase = true) }
             PolicySettings.checksFullyIn(policies.readTypes).flatMap { check ->
                 SettingsReducer.verdicts(check, policies.policies, tree, evidence, scanStart, education)
@@ -81,18 +89,23 @@ class SecurityReadStage(
         val seatByGoogleId = roster.users.associate { it.id to ReclamationCalculator.seatIdFor(tenant.id, it.id) }
         val roleRows = roles?.let { RoleMatcher.match(it, seatByGoogleId) }.orEmpty()
 
-        repo.save(
-            tenant.id, job.id,
-            SecurityReadScanRecord(
-                orgUnits = orgUnitStatus(orgUnits),
-                settings = settingsStatus(policies),
-                roles = roleStatus(roles),
-                readTypes = policies?.readTypes.orEmpty(),
-                unreadTypes = policies?.unreadTypes ?: PolicySettings.TYPES.toSet(),
-                notReadableTypes = policies?.notReadableTypes.orEmpty(),
-                readAt = clock.instant().truncatedTo(ChronoUnit.SECONDS),
-            ),
-            tree?.units.orEmpty(), verdicts, roleRows,
+        val record = SecurityReadScanRecord(
+            orgUnits = orgUnitStatus(orgUnits),
+            settings = settingsStatus(policies),
+            roles = roleStatus(roles),
+            readTypes = policies?.readTypes.orEmpty(),
+            unreadTypes = policies?.unreadTypes ?: PolicySettings.TYPES.toSet(),
+            notReadableTypes = policies?.notReadableTypes.orEmpty(),
+            readAt = clock.instant().truncatedTo(ChronoUnit.SECONDS),
+        )
+        repo.save(tenant.id, job.id, record, tree?.units.orEmpty(), verdicts, roleRows)
+        // The first preview run's check (docs/OAUTH-VERIFICATION.md): why each type was not read, by type and Google's reason
+        // code only; the stored row keeps the types, not the reasons. Ids and codes, never a value from the domain.
+        val unreadReasons = policies?.reasonByType?.filterKeys { it !in record.readTypes }?.toSortedMap().orEmpty()
+        log.info(
+            "security reads for scan {} tenant {}: orgUnits={} settings={} roles={}; read {} of {} types; unread reasons {}; org units reason {}; roles reason {}",
+            job.id, tenant.id, record.orgUnits, record.settings, record.roles, record.readTypes.size, PolicySettings.TYPES.size, unreadReasons,
+            orgUnits?.reason, roles?.reason,
         )
     }
 
@@ -113,13 +126,13 @@ class SecurityReadStage(
      * Spec §1.4, ruling 376, by org unit path: seats this scan's sign-in log shows forwarding mail outside the domain (the rows
      * the `MAIL_FORWARDED_OUTSIDE` finding is made from), and seats this scan saw using IMAP or POP in the usage window.
      */
-    private fun evidence(tenant: Tenant, job: ScanJob, roster: Roster): SettingsEvidence {
+    private fun evidence(tenant: Tenant, job: ScanJob, snapshotDate: LocalDate, roster: Roster): SettingsEvidence {
         val pathByEmail = roster.users.associate { it.primaryEmail.trim().lowercase() to it.orgUnitPath }
         val pathBySeat = roster.users.associate { ReclamationCalculator.seatIdFor(tenant.id, it.id) to it.orgUnitPath }
         val forwarders = if (forwarding.scan(tenant.id, job.id)?.fetched == true) {
             forwarding.rows(tenant.id, job.id).map { it.actorEmail.trim().lowercase() }.distinct().mapNotNull { pathByEmail[it] }
         } else emptyList()
-        val mailApps = repo.mailAppUse(tenant.id, job.id)
+        val mailApps = repo.mailAppUse(tenant.id, job.id, snapshotDate)
         return SettingsEvidence(
             forwardingOutsideSeats = forwarders.groupingBy { it }.eachCount(),
             imapUsedIn = mailApps["imap"].orEmpty().mapNotNull { pathBySeat[it] }.toSet(),
@@ -151,6 +164,8 @@ class SecurityReadStage(
     }
 
     companion object {
+        private val log = org.slf4j.LoggerFactory.getLogger(SecurityReadStage::class.java)
+
         /** Ruling 373. */
         val POLICY_BUDGET: Duration = Duration.ofSeconds(90)
         const val NO_ORG_UNITS = "NO_ORG_UNITS"

@@ -170,10 +170,30 @@ class SecurityReadScanTest : PostgresTestBase() {
         activity(seats[2], "gmail:timestamp_last_webmail", windowStart.plusSeconds(3600))
 
         jdbc.sql("update scan_job set optional_signals_dropped = false where id = ?").param(job.id).update()
-        assertThat(repo.mailAppUse(t, job.id)).isEqualTo(mapOf("imap" to setOf(seats[0]), "pop" to setOf(seats[1])))
+        assertThat(repo.mailAppUse(t, job.id, stored.usageSnapshotDate!!)).isEqualTo(mapOf("imap" to setOf(seats[0]), "pop" to setOf(seats[1])))
         jdbc.sql("update scan_job set optional_signals_dropped = true where id = ?").param(job.id).update()
-        assertThat(repo.mailAppUse(t, job.id)).describedAs("keys not read: nothing proves use").isEmpty()
-        assertThat(repo.mailAppUse(UUID.randomUUID(), job.id)).describedAs("another tenant's scan").isEmpty()
+        assertThat(repo.mailAppUse(t, job.id, stored.usageSnapshotDate!!)).describedAs("keys not read: nothing proves use").isEmpty()
+        assertThat(repo.mailAppUse(UUID.randomUUID(), job.id, stored.usageSnapshotDate!!)).describedAs("another tenant's scan").isEmpty()
+    }
+
+    @Test
+    fun `IMAP use in this scan's usage report reaches its own mail-apps verdict, before the scan is finished (final review 1)`() {
+        seedPrices()
+        val t = tenant(OAuthScopes.SENSITIVE + OAuthScopes.SECURITY_READ)
+        val fixture = FixtureDomain.clientWithSecurityReads()
+        val imapUser = fixture.listUsers().first { !it.suspended }.id
+        val usedAt = FixtureDomain.SNAPSHOT_DATE.minusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli().toString()
+        val withImap = object : GoogleWorkspaceClient by fixture {
+            override fun getUserUsageReport(date: java.time.LocalDate, parameters: List<String>) = fixture.getUserUsageReport(date, parameters).let { r ->
+                r.copy(rows = r.rows.map { if (it.userId == imapUser) it.copy(parameters = it.parameters + (SecurityReadRepository.IMAP_KEY to usedAt)) else it })
+            }
+        }
+        val job = orchestrator().runNow(t, FixtureDomain.THRESHOLD_DAYS, withImap, FixtureDomain.TODAY)
+        assertThat(job.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        assertThat(jobs.find(t, job.id)!!.optionalSignalsDropped).describedAs("the scan read the mail-app keys").isFalse()
+        val root = repo.forScan(t, job.id)!!.verdicts.single { it.check == com.licencereclaim.google.SettingCheckId.MAIL_APPS && it.orgUnitId == "root" }
+        assertThat(root.facts["imap"]).isEqualTo("ON")
+        assertThat(root.facts["imap_source"]).describedAs("no IMAP policy is set: the use is the evidence").isEqualTo("EVIDENCE")
     }
 
     private fun seedPrices() {

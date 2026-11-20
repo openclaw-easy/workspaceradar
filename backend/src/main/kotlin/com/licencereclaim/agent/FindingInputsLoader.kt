@@ -178,7 +178,7 @@ class FindingInputsLoader(
             pathBySeat = seats.orgUnitPaths(tenant.id),
             activeSeats = verdicts.filter { !it.suspended }.map { it.seatId }.toSet(),
             mailAppKeysRead = job.optionalSignalsDropped == false,
-            mailAppUse = securityReads.mailAppUse(tenant.id, job.id),
+            mailAppUse = job.usageSnapshotDate?.let { securityReads.mailAppUse(tenant.id, job.id, it) }.orEmpty(),
             usageWindowDays = job.thresholdDays,
         )
     }

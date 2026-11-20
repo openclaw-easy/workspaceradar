@@ -85,7 +85,7 @@ class SecurityReadStageTest(
     fun `with the gate off nothing is asked of Google and nothing is stored, even with every scope held`() {
         val (tenant, job, roster) = staged("C-sec-off")
         val client = FixtureDomain.clientWithSecurityReads()
-        stage(on = false).run(tenant, job, client, roster)
+        stage(on = false).run(tenant, job, client, FixtureDomain.SNAPSHOT_DATE, roster)
         stage(on = false).recordUnavailable(tenant, job)
         assertThat(client.orgUnitReads + client.policyReads + client.roleReads).isZero()
         assertThat(repo.forScan(tenant.id, job.id)).isNull()
@@ -94,7 +94,7 @@ class SecurityReadStageTest(
     @Test
     fun `reads the tree, the settings and the roles, and stores verdicts only for the checks read`() {
         val (tenant, job, roster) = staged("C-sec-read")
-        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), roster)
+        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, roster)
 
         val view = repo.forScan(tenant.id, job.id)!!
         assertThat(view.scan.orgUnits to view.scan.settings to view.scan.roles)
@@ -119,10 +119,28 @@ class SecurityReadStageTest(
     }
 
     @Test
+    fun `the per-type unread reasons are logged at INFO, by type and code only, for the first-run check (final review 5)`() {
+        val (tenant, job, roster) = staged("C-sec-log", OAuthScopes.SENSITIVE + OAuthScopes.POLICIES_READ + OAuthScopes.ROLES_READ)
+        val logger = org.slf4j.LoggerFactory.getLogger(SecurityReadStage::class.java) as ch.qos.logback.classic.Logger
+        val appender = ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, roster)
+        } finally {
+            logger.detachAppender(appender)
+        }
+        val line = appender.list.single { it.formattedMessage.contains("unread") }
+        assertThat(line.level).isEqualTo(ch.qos.logback.classic.Level.INFO)
+        assertThat(line.formattedMessage).contains(job.id.toString(), tenant.id.toString(), "settings=FAILED", "orgUnits=NOT_GRANTED")
+            .contains("${PolicySettings.TYPES.first()}=${SecurityReadStage.NO_ORG_UNITS}")
+            .doesNotContain("@")
+    }
+
+    @Test
     fun `a scope not held is not granted and never asked for, and without the org units the policies are not spent`() {
         val (tenant, job, roster) = staged("C-sec-partial", OAuthScopes.SENSITIVE + OAuthScopes.POLICIES_READ + OAuthScopes.ROLES_READ)
         val client = FixtureDomain.clientWithSecurityReads()
-        stage().run(tenant, job, client, roster)
+        stage().run(tenant, job, client, FixtureDomain.SNAPSHOT_DATE, roster)
         val scan = repo.forScan(tenant.id, job.id)!!.scan
         assertThat(scan.orgUnits).isEqualTo(SecurityReadStatus.NOT_GRANTED)
         assertThat(scan.settings).describedAs("nothing could be placed: could not read, never fine").isEqualTo(SecurityReadStatus.FAILED)
@@ -134,7 +152,7 @@ class SecurityReadStageTest(
 
         val (t2, j2, r2) = staged("C-sec-none", OAuthScopes.SENSITIVE)
         val c2 = FixtureDomain.clientWithSecurityReads()
-        stage().run(t2, j2, c2, r2)
+        stage().run(t2, j2, c2, FixtureDomain.SNAPSHOT_DATE, r2)
         val none = repo.forScan(t2.id, j2.id)!!.scan
         assertThat(listOf(none.orgUnits, none.settings, none.roles)).containsOnly(SecurityReadStatus.NOT_GRANTED)
         assertThat(c2.orgUnitReads + c2.policyReads + c2.roleReads).isZero()
@@ -148,7 +166,7 @@ class SecurityReadStageTest(
             override fun getRoles() = RoleListing.unavailable("PERMISSION_DENIED")
             override fun getOrgUnits() = FixtureDomain.SECURITY_ORG_UNITS
         }
-        stage().run(tenant, job, refused, roster)
+        stage().run(tenant, job, refused, FixtureDomain.SNAPSHOT_DATE, roster)
         val scan = repo.forScan(tenant.id, job.id)!!.scan
         assertThat(scan.settings to scan.roles).isEqualTo(SecurityReadStatus.PERMISSION_DENIED to SecurityReadStatus.PERMISSION_DENIED)
         assertThat(count("setting_verdict", job.id)).isZero()
@@ -167,7 +185,7 @@ class SecurityReadStageTest(
             }
             override fun getRoles() = RoleListing.unavailable("TRANSIENT_ERROR")
         }
-        stage().run(t2, j2, half, r2)
+        stage().run(t2, j2, half, FixtureDomain.SNAPSHOT_DATE, r2)
         val view = repo.forScan(t2.id, j2.id)!!
         assertThat(view.scan.settings).isEqualTo(SecurityReadStatus.PARTIAL)
         assertThat(view.scan.notReadableTypes).containsExactly(PolicySettings.POP)
@@ -193,7 +211,7 @@ class SecurityReadStageTest(
             tenant.id, job.id, ForwardingScanRecord(true, null, now.minus(Duration.ofDays(180)), now),
             listOf(ForwardingRow(forwarder.primaryEmail, "outside.example", now.minus(Duration.ofDays(3)))),
         )
-        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(policies = limited), roster)
+        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(policies = limited), FixtureDomain.SNAPSHOT_DATE, roster)
         val root = repo.forScan(tenant.id, job.id)!!.verdicts.single { it.check == SettingCheckId.AUTO_FORWARDING && it.orgUnitId == "root" }
         assertThat(root.verdict to root.source).isEqualTo(Verdict.RISKY to VerdictSource.EVIDENCE)
         assertThat(root.facts).containsEntry("forwarding_seen", 1)
@@ -202,8 +220,8 @@ class SecurityReadStageTest(
     @Test
     fun `a stage read again replaces its rows, a failed scan loses them, and a deleted tenant takes them along`() {
         val (tenant, job, roster) = staged("C-sec-cascade")
-        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), roster)
-        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), roster)
+        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, roster)
+        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, roster)
         assertThat(count("org_unit_seen", job.id)).isEqualTo(2)
         assertThat(count("role_assignment_seen", job.id)).isEqualTo(3)
 
@@ -211,13 +229,13 @@ class SecurityReadStageTest(
         listOf("security_read_scan", "org_unit_seen", "setting_verdict", "role_assignment_seen").forEach { assertThat(count(it, job.id)).describedAs(it).isZero() }
 
         val (t2, j2, r2) = staged("C-sec-delete")
-        stage().run(t2, j2, FixtureDomain.clientWithSecurityReads(), r2)
+        stage().run(t2, j2, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, r2)
         jdbc.sql("delete from tenant where id = ?").param(t2.id).update()
         listOf("security_read_scan", "org_unit_seen", "setting_verdict", "role_assignment_seen").forEach { assertThat(count(it, j2.id)).describedAs(it).isZero() }
 
         // Retention deletes the scan_job row (ScanJobRepository.pruneHistory): its security rows go with it.
         val (t3, j3, r3) = staged("C-sec-pruned")
-        stage().run(t3, j3, FixtureDomain.clientWithSecurityReads(), r3)
+        stage().run(t3, j3, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, r3)
         jdbc.sql("delete from scan_job where id = ?").param(j3.id).update()
         listOf("security_read_scan", "org_unit_seen", "setting_verdict", "role_assignment_seen").forEach { assertThat(count(it, j3.id)).describedAs(it).isZero() }
     }
@@ -225,14 +243,14 @@ class SecurityReadStageTest(
     @Test
     fun `a deleted seat leaves its role assignment without a seat, and a finished job takes no rows`() {
         val (tenant, job, roster) = staged("C-sec-seatgone")
-        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), roster)
+        stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, roster)
         val seatId = ReclamationCalculator.seatIdFor(tenant.id, roster.users.first().id)
         jdbc.sql("delete from seat_licence where seat_id = ?").param(seatId).update()
         jdbc.sql("delete from seat where id = ?").param(seatId).update()
         assertThat(repo.forScan(tenant.id, job.id)!!.roles.single { it.assignmentId == "a1" }.seatId).isNull()
 
         jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, null)
-        assertThat(runCatching { stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), roster) }.exceptionOrNull())
+        assertThat(runCatching { stage().run(tenant, job, FixtureDomain.clientWithSecurityReads(), FixtureDomain.SNAPSHOT_DATE, roster) }.exceptionOrNull())
             .isInstanceOf(com.licencereclaim.persistence.JobNoLongerInFlightException::class.java)
     }
 

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /** What one part of the security reads came to on a scan (spec §1.6). */
@@ -163,18 +164,19 @@ class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTempl
 
     /**
      * Spec §1.4: per protocol (`imap`, `pop`), the seats [jobId] saw using it inside the usage window, the dormancy engine's own
-     * window (the snapshot date minus the verdict's threshold, at UTC midnight). Only when the scan read the mail-app keys
-     * (`optional_signals_dropped` false): otherwise nothing, which proves nothing.
+     * window ([snapshotDate] minus the verdict's threshold, at UTC midnight). Only when the scan read the mail-app keys
+     * (`optional_signals_dropped` false): otherwise nothing, which proves nothing. [snapshotDate] is passed in, not read from
+     * `scan_job.usage_snapshot_date`: the security stage runs before the scan is finished and that column is set (final review 1).
      */
-    fun mailAppUse(tenantId: UUID, jobId: UUID): Map<String, Set<UUID>> {
-        val windowStart = "((j.usage_snapshot_date - dv.threshold_days)::timestamp at time zone 'UTC')"
+    fun mailAppUse(tenantId: UUID, jobId: UUID, snapshotDate: LocalDate): Map<String, Set<UUID>> {
+        val windowStart = "((?::date - dv.threshold_days)::timestamp at time zone 'UTC')"
         val rows = jdbc.sql(
             """select a.signal_key, a.seat_id from seat_activity a
                join scan_job j on j.id = a.scan_job_id and j.tenant_id = a.tenant_id
                join dormancy_verdict dv on dv.scan_job_id = a.scan_job_id and dv.tenant_id = a.tenant_id and dv.seat_id = a.seat_id
-               where a.tenant_id = ? and a.scan_job_id = ? and j.optional_signals_dropped = false and j.usage_snapshot_date is not null
+               where a.tenant_id = ? and a.scan_job_id = ? and j.optional_signals_dropped = false
                  and a.signal_key in (?, ?) and a.last_active_at >= $windowStart""",
-        ).params(tenantId, jobId, IMAP_KEY, POP_KEY).query { rs, _ -> rs.getString("signal_key") to rs.getObject("seat_id", UUID::class.java) }.list()
+        ).params(tenantId, jobId, IMAP_KEY, POP_KEY, snapshotDate).query { rs, _ -> rs.getString("signal_key") to rs.getObject("seat_id", UUID::class.java) }.list()
         return rows.groupBy({ if (it.first == IMAP_KEY) "imap" else "pop" }, { it.second }).mapValues { it.value.toSet() }
     }
 

@@ -493,7 +493,7 @@ class ScanOrchestrator(
             if (securityScopes != null) {
                 if (!stillInFlight("security reads")) return
                 try {
-                    securityReads.run(tenant, job, recording, rosterResult.roster, securityScopes)
+                    securityReads.run(tenant, job, recording, result.snapshotDate, rosterResult.roster, securityScopes)
                 } catch (e: JobNoLongerInFlightException) {
                     throw e
                 } catch (e: Exception) {

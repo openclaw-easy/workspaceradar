@@ -101,3 +101,21 @@ format follows it.
 358. **The test honesty guard's third pattern is the quantifier said of the zero group:** a 0, then at most three words with no preposition between ("for", "per", "in", "on", "of", …), then all/each/every, so "0 admin accounts, all of them …" and "0 accounts each use …" fail and "0 licences are priced for each month" passes (final review 11, amends ruling 339). Costs if wrong: a vacuous phrasing with a preposition or more than three words between is not caught.
 359. **A declared rate for an Archived User SKU whose edition is no longer held sits with the Archived User rows** (`archivedUserOption`, priced only, named by `ARCHIVED_USER_SKU_NAMES`), still marked not seen, rather than in the main list; a declared rate for a Workspace edition no longer held stays in the main list as NOT_HELD with its rate shown, as ruling 274 intends. Both pinned by `DomainLicenceServiceTest` (Task 2 follow-up). Costs if wrong: none.
 360. **The hook counts as run on S once S finished five minutes ago** (amends ruling 349). The evidence is now an open finding last seen on S, or `scan_job.finished_at` at least `AskService.HOOK_GRACE` (5 minutes) before now, or `touchedByScan(S)`. The hook runs right after `markFinished`, so a reconcile still missing after five minutes is a logged hook failure, not one in progress. A clean small domain, with no finding touched by S, is then answered "none" rather than "not finished" forever. `ScanJob.finishedAt` is read by the scan job's existing SELECT, so there is no new query. A scan never marked finished is not settled. Ruling 350's contradiction check (suspended licensed seats without a leaver finding gives UNKNOWN) is unchanged. Costs if wrong: when the hook failed, the answer says "none" from empty findings five minutes after the scan.
+361. **The frontend's own build decisions (Tasks 11 to 13).** AdminLogSection scrolls to `#admin-changes` on its failure card
+     too, and only once a card is drawn (not on PENDING or NOT_RECORDED). The live region uses the shared `visuallyHidden` (MUI
+     `sx` reads `width: 1` as 100%). A newer scan (409) is an info line with Reload, never an Alert; an error Alert has
+     `role="none"` so the polite live region announces it once. The Admin console button is named by `aria-label`. Costs if wrong:
+     none of these changes a figure.
+362. **After an approval made through Ask, the open answer is asked again quietly**: only an ok answer replaces the card, with no
+     skeleton, announcement, focus move or scroll. The "Review the {n} releases" button is disabled and `aria-busy` while
+     `openWith` reads the proposals (8 at a time, the first 200 only), and focus returns to it on Cancel. Costs if wrong: one extra
+     GET after an approval.
+363. **A deep link `?ask=` scrolls once per history entry in a page load**; a remount on the same entry (after a rescan) shows
+     the answer without scrolling. A link whose `/home#id` target is not drawn sets the hash so the section's own hook scrolls when
+     it renders. Collapsing "Fewer questions" closes an answer whose chip it hides, and focus stays on the toggle. Costs if wrong: a
+     deep link that does not scroll after a remount.
+364. **Server hrefs are drawn as links only when app-relative** (start with "/", not "//" or "/\"); a CONSOLE step only for
+     `https://admin.google.com/`; a step with no href or no proposal id is skipped, never sent to Home or `/p/`. Every href is a
+     server constant today; this is defence in depth. Costs if wrong: a legitimate step not drawn.
+365. **"Your rate is kept." only when a rate is declared, for NOT_HELD rows too** (amends spec §0b point 4): a NOT_HELD row can
+     come from an open add-on finding with no rate, or an override in a previous currency. Costs if wrong: none.

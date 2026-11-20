@@ -5,6 +5,7 @@
  */
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { Accordion, AccordionDetails, AccordionSummary, Box, Chip, Link, Typography } from "@mui/material";
+import { useEffect, useState } from "react";
 import type { LeaverDto, LeaverStepStatus } from "../api/types";
 import { leaverSummaryText } from "../lib/agent";
 
@@ -16,9 +17,41 @@ export const LEAVERS_UNAVAILABLE = "The leaver checklist could not be built righ
 
 const STATUS: Record<LeaverStepStatus, string | null> = { SEEN: "Seen", NOT_SEEN: "Not seen", UNKNOWN: "Unknown", INFO: null };
 
+const HASH = "#leaver-";
+
+/** The seat the page's `#leaver-{seatId}` names, if any. */
+function hashSeat(): string | null {
+  const hash = typeof window !== "undefined" ? window.location.hash : "";
+  return hash.startsWith(HASH) && hash.length > HASH.length ? hash.slice(HASH.length) : null;
+}
+
 export default function Leavers({ leavers }: { leavers: LeaverDto[] }) {
-  if (leavers.length === 0) return null;
-  const opened = typeof window !== "undefined" ? window.location.hash : "";
+  // A release card's "Open the leaver checklist" links here: the named leaver opens and comes into view, on arrival and on
+  // a later `hashchange` (a link followed while People is already up).
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    const seat = hashSeat();
+    return seat ? { [seat]: true } : {};
+  });
+  const [target, setTarget] = useState(() => ({ seat: hashSeat(), n: 0 }));
+  const shown = leavers.length > 0;
+
+  useEffect(() => {
+    const onHash = () => {
+      const seat = hashSeat();
+      if (!seat) return;
+      setOpen((o) => ({ ...o, [seat]: true }));
+      setTarget((t) => ({ seat, n: t.n + 1 }));
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (!shown || !target.seat) return;
+    document.getElementById(`leaver-${target.seat}`)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [shown, target]);
+
+  if (!shown) return null;
   return (
     <Box component="section" aria-labelledby="leavers-heading" sx={{ mt: 3 }} id="leavers">
       <Typography id="leavers-heading" variant="h3" component="h2" sx={{ mb: 0.5 }}>
@@ -28,7 +61,14 @@ export default function Leavers({ leavers }: { leavers: LeaverDto[] }) {
         {LEAVERS_INTRO}
       </Typography>
       {leavers.map((l) => (
-        <Accordion key={l.seatId} id={`leaver-${l.seatId}`} defaultExpanded={opened === `#leaver-${l.seatId}`} disableGutters variant="outlined">
+        <Accordion
+          key={l.seatId}
+          id={`leaver-${l.seatId}`}
+          expanded={open[l.seatId] === true}
+          onChange={(_, expanded) => setOpen((o) => ({ ...o, [l.seatId]: expanded }))}
+          disableGutters
+          variant="outlined"
+        >
           <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
             <Box>
               <Typography component="span" sx={{ fontWeight: 500, overflowWrap: "anywhere" }}>

@@ -1,7 +1,7 @@
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LeaverDto } from "../api/types";
-import { render, screen } from "../test/render";
+import { act, render, screen } from "../test/render";
 import Leavers, { LEAVERS_INTRO } from "./Leavers";
 
 function leaver(over: Partial<LeaverDto> = {}): LeaverDto {
@@ -24,9 +24,16 @@ function leaver(over: Partial<LeaverDto> = {}): LeaverDto {
   };
 }
 
+/** Sets the page's hash without jsdom's own (queued) `hashchange`, so each test sends exactly the events it means to. */
+function at(hash: string) {
+  window.history.replaceState(null, "", hash || window.location.pathname);
+}
+
 describe("Leavers", () => {
+  const scrollIntoView = Element.prototype.scrollIntoView;
   afterEach(() => {
-    window.location.hash = "";
+    at("");
+    Element.prototype.scrollIntoView = scrollIntoView;
   });
 
   it("lists each leaver with its summary, and opens to each step with its status", async () => {
@@ -43,10 +50,30 @@ describe("Leavers", () => {
     expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("href", "https://admin.google.com/ac/users");
   });
 
-  it("opens the leaver a link points at", () => {
-    window.location.hash = "#leaver-s1";
+  it("opens the leaver a link points at, and brings it into view", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    at("#leaver-s1");
     render(<Leavers leavers={[leaver()]} />);
     expect(screen.getByText("No transfer requested in the admin log since 23 May 2026.")).toBeVisible();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toHaveAttribute("id", "leaver-s1");
+  });
+
+  it("opens and brings into view the leaver a link points at after the page is up", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(<Leavers leavers={[leaver(), leaver({ seatId: "s2", email: "second@x.test", steps: [{ step: "MAIL", title: "Mail", status: "NOT_SEEN", lines: ["Second's mail line."], links: [] }] })]} />);
+    expect(screen.getByText("Second's mail line.")).not.toBeVisible();
+    expect(scroll).not.toHaveBeenCalled();
+    await act(async () => {
+      at("#leaver-s2");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(screen.getByText("Second's mail line.")).toBeVisible();
+    expect(screen.getByText("No transfer requested in the admin log since 23 May 2026.")).not.toBeVisible();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toHaveAttribute("id", "leaver-s2");
   });
 
   it("renders nothing without leavers, so an older scan never reads as no leavers", () => {

@@ -22,7 +22,12 @@ data class HygieneInputs(
     val proposals: OpenProposals,
     /** Ruling 349: the agent's hook reconciled the scan's findings. */
     val reconciled: Boolean = true,
+    /** Settings audit spec §2 (ruling 510): the scan's admin roles, only when they were read; null, the answer is as without them. */
+    val roles: AdminRolesRead? = null,
 )
+
+/** A READ roles read for `WHO_ADMINS`: each seat's described roles, and how many assignments name a group. */
+data class AdminRolesRead(val bySeat: Map<UUID, List<String>>, val groupAssignments: Int)
 
 /** [rows]: the scan's `mail_forwarding`, read only when fetched; [seatByEmail]: lower-cased address to seat. */
 data class ForwardingInputs(val scan: ForwardingScanRecord?, val rows: List<ForwardingRow>, val seatByEmail: Map<String, UUID>, val proposals: OpenProposals)
@@ -119,25 +124,30 @@ object SecurityAnswers {
             if (!i.reconciled) AskText.adminFindingsPending(s.agent) else null,
             if (roleUnknown > 0) AskText.roleUnreported(roleUnknown) else null,
             inactiveAdmins(i.rows)?.let(AskText::inactiveAdmins),
+            // Ruling 510: a role held through a group, whose members Radar cannot see.
+            i.roles?.groupAssignments?.takeIf { it > 0 }?.let { AskText.groupAdmins(s.agent, it) },
         )
         val items = superFirst(admins, i.emails).map { (r, email) ->
+            // Ruling 391: the role names only add to an account the Directory flags; none read, the label is as before.
+            val named = i.roles?.bySeat?.get(r.seatId)?.takeIf { it.isNotEmpty() }?.joinToString("; ")
             val parts = if (r.superAdmin == true) {
                 // Never "never": a date only when Google gave one.
-                listOfNotNull(AskText.SUPER_ADMIN_ITEM, r.lastSignInAt?.let { AskText.lastSignedIn(it.atZone(s.zone).toLocalDate()) })
+                listOfNotNull(named ?: AskText.SUPER_ADMIN_ITEM, r.lastSignInAt?.let { AskText.lastSignedIn(it.atZone(s.zone).toLocalDate()) })
             } else {
                 val role = current.firstOrNull { it.kind == FindingKind.ADMIN_ROLE && it.subjectId == r.seatId }
-                listOfNotNull(AskText.ADMIN_ROLE_ITEM, role?.takeIf { it.details["newSinceLastScan"] == true }?.let { AskText.newAdmin(ProposalText.detailDate(it, "grantedOn")) })
+                listOfNotNull(named ?: AskText.ADMIN_ROLE_ITEM, role?.takeIf { it.details["newSinceLastScan"] == true }?.let { AskText.newAdmin(ProposalText.detailDate(it, "grantedOn")) })
             }
             val review = i.proposals.review(r.seatId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN) ?: i.proposals.review(r.seatId, FindingKind.ADMIN_ROLE)
             AskItem(email, parts.joinToString(" · "), r.seatId, proposalId = review?.id, proposalLabel = review?.let { AskText.REVIEW })
         }
         val soleReview = i.proposals.review(null, FindingKind.SOLE_SUPER_ADMIN)
+        val groupReview = i.roles?.let { i.proposals.review(null, FindingKind.ADMIN_ROLE_VIA_GROUP) }
         return AskAnswers.answer(
             q, if (roleUnknown > 0 || !i.reconciled) AskState.PARTIAL else AskState.ANSWERED,
             if (admins.isEmpty()) AskText.noAdminShown(date) else AskText.admins(admins.size, supers, date), notes,
             listOf(AskAnswers.count(admins.size, "admin account", "admin accounts", AskText.source("Security, account hygiene", s.scanOn))),
             items, HYGIENE_ANCHOR, AskText.SEE_HYGIENE,
-            listOf(soleReview?.let { AskStep(AskStepKind.PROPOSAL, AskText.REVIEW, proposalIds = listOf(it.id)) }, console),
+            listOfNotNull(soleReview, groupReview).map { AskStep(AskStepKind.PROPOSAL, AskText.REVIEW, proposalIds = listOf(it.id)) } + console,
         )
     }
 

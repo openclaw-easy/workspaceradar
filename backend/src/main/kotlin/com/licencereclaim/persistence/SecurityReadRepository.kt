@@ -40,6 +40,11 @@ data class SecurityReadView(
     val roles: List<RoleAssignmentRow>,
 )
 
+/** The roles part of one scan's reads: [rows] mean something only when [status] is READ. [pathByUnit]: the scoped units' paths. */
+data class SecurityRolesRead(val status: SecurityReadStatus, val rows: List<RoleAssignmentRow>, val pathByUnit: Map<String, String>) {
+    val read: Boolean get() = status == SecurityReadStatus.READ
+}
+
 @Repository
 class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate, private val mapper: ObjectMapper) {
 
@@ -127,6 +132,31 @@ class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTempl
             )
         }.list()
         return SecurityReadView(scan, units, verdicts, roles)
+    }
+
+    /**
+     * The roles part of [jobId]'s reads alone, for Ask Radar and the hygiene view (two statements): its status, the assignments
+     * and the path of each unit an assignment is scoped to. Null when the scan has no security row.
+     */
+    fun roles(tenantId: UUID, jobId: UUID): SecurityRolesRead? {
+        val status = jdbc.sql("select roles from security_read_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId)
+            .query { rs, _ -> SecurityReadStatus.valueOf(rs.getString("roles")) }.optional().orElse(null) ?: return null
+        val paths = mutableMapOf<String, String>()
+        val rows = jdbc.sql(
+            """select r.assignment_id, r.role_name, r.super_admin_role, r.system_role, r.assignee_kind, r.seat_id, r.scope_org_unit_id,
+                      r.conditional, r.expires_at, u.path as scope_path
+               from role_assignment_seen r
+               left join org_unit_seen u on u.tenant_id = r.tenant_id and u.scan_job_id = r.scan_job_id and u.org_unit_id = r.scope_org_unit_id
+               where r.tenant_id = ? and r.scan_job_id = ? order by r.role_name, r.assignment_id""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            rs.getString("scope_path")?.let { paths[rs.getString("scope_org_unit_id")] = it }
+            RoleAssignmentRow(
+                rs.getString("assignment_id"), rs.getString("role_name"), rs.getObject("super_admin_role") as Boolean?,
+                rs.getObject("system_role") as Boolean?, AssigneeKind.valueOf(rs.getString("assignee_kind")), rs.getObject("seat_id", UUID::class.java),
+                rs.getString("scope_org_unit_id"), rs.getBoolean("conditional"), rs.getTimestamp("expires_at")?.toInstant(),
+            )
+        }.list()
+        return SecurityRolesRead(status, rows, paths)
     }
 
     /**

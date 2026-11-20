@@ -162,6 +162,32 @@ class SecurityAnswersTest {
     }
 
     @Test
+    fun `with the roles read, each admin names its roles, a group-held role is said, and counts stay the Directory's (rulings 391, 510)`() {
+        val since = Instant.parse("2026-08-01T08:00:00Z")
+        val rows = listOf(h(2, true, admin = true), h(1, true, admin = true, superAdmin = true, signIn = since), h(3, true), h(4, true, admin = true))
+        val group = finding(FindingKind.ADMIN_ROLE_VIA_GROUP, null)
+        val groupReview = proposal(ProposalKind.REVIEW, null, listOf(group), minor = null, about = FindingKind.ADMIN_ROLE_VIA_GROUP)
+        // erin (seat 3) has an assignment the Directory does not flag: named nowhere here, never counted as an admin.
+        val roles = AdminRolesRead(mapOf(seat(1) to listOf("Super Admin"), seat(2) to listOf("Help Desk Admin for /Sales, until 4 December 2026"), seat(3) to listOf("Groups Reader")), 2)
+        val a = calm(SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, listOf(group), OpenProposals(listOf(groupReview), listOf(group)), roles = roles)))
+        assertThat(a.sentence).isEqualTo("3 accounts hold an admin role, 1 of them super admin (Google's account report of 16 November 2026).")
+        assertThat(a.items.map { it.label to it.detail }).containsExactly(
+            "admin@example.test" to "Super Admin · last signed in 1 August 2026",
+            "bob@example.test" to "admin role",
+            "carol@example.test" to "Help Desk Admin for /Sales, until 4 December 2026",
+        )
+        assertThat(a.notes).containsExactly("2 admin role assignments name a group: everyone in such a group is an admin, and Radar cannot see who that is.")
+        assertThat(a.next.map { it.label }).containsExactly("Review", "Open admin roles in the Admin console")
+        assertThat(a.next.first().proposalIds).containsExactly(groupReview.id)
+
+        val noGroup = SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, emptyList(), none, roles = AdminRolesRead(emptyMap(), 0)))
+        val unread = SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, emptyList(), none))
+        assertThat(noGroup).describedAs("roles read with nothing to add say exactly what the answer said without them").isEqualTo(unread)
+        assertThat(SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, listOf(group), OpenProposals(listOf(groupReview), listOf(group)))).next.map { it.label })
+            .describedAs("no roles read: no group review is linked").containsExactly("Open admin roles in the Admin console")
+    }
+
+    @Test
     fun `a super admin's sign-in date is shown only when Google gave one`() {
         val a = SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, listOf(h(1, true, admin = true, superAdmin = true)), emails, emptyList(), none))
         assertThat(a.items.single().detail).isEqualTo("super admin")

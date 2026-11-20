@@ -350,6 +350,9 @@ class ArchitectureTest {
             "com.licencereclaim.persistence.ForwardingRepository",
             "com.licencereclaim.adminlog.AdminLogReader",
             "com.licencereclaim.billing.Entitlement",
+            // Settings audit, ruling 510: the security-reads gate and the roles part of the stored reads, for WHO_ADMINS only.
+            "com.licencereclaim.config.FeatureGates",
+            "com.licencereclaim.persistence.SecurityReadRepository",
             "java.time.Clock",
         )
         /** Every repository and reader method `AskService` may call: reads, each one (spec §3). */
@@ -371,6 +374,7 @@ class ArchitectureTest {
             "forwarding.scan", "forwarding.rows",
             "adminLogs.scan", "adminLogs.briefing", "adminLogs.newOn", "adminLogs.view",
             "entitlement.isPaid",
+            "gates.securityReads", "securityReads.roles",
         )
         val PURE_INSIGHT_FILES = setOf(
             "AtRiskProjector.kt", "BriefFactsBuilder.kt", "BriefModel.kt", "BriefPrompt.kt",

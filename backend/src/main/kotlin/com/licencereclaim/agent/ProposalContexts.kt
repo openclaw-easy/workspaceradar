@@ -106,6 +106,7 @@ class ProposalContexts(
             thisScanJobId = job.id,
             today = today,
             suspensionsEnabled = gates.suspensions(tenant),
+            securityReads = gates.securityReads(tenant),
         )
     }
 

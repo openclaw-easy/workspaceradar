@@ -92,6 +92,12 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
     fun adminSeatIds(tenantId: UUID): Set<UUID> =
         jdbc.sql("select id from seat where tenant_id = ? and is_admin").param(tenantId).query(UUID::class.java).list().toSet()
 
+    /** Every seat's org unit path as the Directory last gave it, by seat id: the only place a user's unit is named. */
+    fun orgUnitPaths(tenantId: UUID): Map<UUID, String> =
+        jdbc.sql("select id, org_unit_path from seat where tenant_id = ?").param(tenantId)
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("org_unit_path") }
+            .list().toMap()
+
     /** Seats in any of these org units or below them. */
     fun idsInOrgUnits(tenantId: UUID, paths: Set<String>): Set<UUID> =
         if (paths.isEmpty()) emptySet()

@@ -42,6 +42,8 @@ class FindingInputsLoader(
     private val pricing: InsightPricing,
     private val addOns: com.licencereclaim.persistence.AddOnRepository,
     private val adminLogs: com.licencereclaim.adminlog.AdminLogReader,
+    private val securityReads: com.licencereclaim.persistence.SecurityReadRepository,
+    private val gates: com.licencereclaim.config.FeatureGates,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -118,6 +120,7 @@ class FindingInputsLoader(
             log.warn("Admin log dates could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             com.licencereclaim.adminlog.AdminLogFindingDates(emptyMap(), emptyMap())
         }
+        val security = securityFacts(tenant, job, verdicts)
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,
@@ -141,7 +144,8 @@ class FindingInputsLoader(
             releasedLicenceValueBySeat = released,
             previousAdminSeatIds = previousAdminSeatIds,
             previousForwardingSeatIds = previousForwardingSeatIds,
-            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true),
+            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true) +
+                settingsUnavailable(security),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -152,11 +156,43 @@ class FindingInputsLoader(
             signInFacts = signInFacts,
             addOnLicences = addOnLicences,
             addOnUnreadProducts = addOnScan?.let { it.unreadProducts + it.notReadableProducts }.orEmpty(),
+            security = security,
+        )
+    }
+
+    /**
+     * Settings audit spec §1.5, §2: this scan's security reads, only with the gate on for the tenant (off, nothing for the
+     * feature is made, ruling 389). Active seats are the scan's verdicts that are not suspended (an archived seat has none).
+     */
+    private fun securityFacts(tenant: Tenant, job: ScanJob, verdicts: List<com.licencereclaim.dormancy.DormancyVerdict>): com.licencereclaim.security.SecurityFacts? {
+        if (!gates.securityReads(tenant)) return null
+        val view = securityReads.forScan(tenant.id, job.id) ?: return null
+        return com.licencereclaim.security.SecurityFacts(
+            view = view,
+            pathBySeat = seats.orgUnitPaths(tenant.id),
+            activeSeats = verdicts.filter { !it.suspended }.map { it.seatId }.toSet(),
+            mailAppKeysRead = job.optionalSignalsDropped == false,
+            mailAppUse = securityReads.mailAppUse(tenant.id, job.id),
+            usageWindowDays = job.thresholdDays,
         )
     }
 
     companion object {
         private val log = org.slf4j.LoggerFactory.getLogger(FindingInputsLoader::class.java)
+
+        /**
+         * Ruling 381: the settings kinds this scan cannot judge, so their open findings stay open. Every one without [security]
+         * (gate off, or no row); a check not fully read; mail apps also without the mail-app keys (ruling 383); the group role
+         * without a READ roles read.
+         */
+        fun settingsUnavailable(security: com.licencereclaim.security.SecurityFacts?): Set<FindingKind> {
+            val scan = security?.view?.scan ?: return FindingKind.SETTINGS_KINDS
+            return buildSet {
+                FindingKind.SETTING_CHECKS.forEach { (kind, check) -> if (!com.licencereclaim.security.SettingsAudit.fullyRead(scan, check)) add(kind) }
+                if (!security.mailAppKeysRead) add(FindingKind.SETTING_MAIL_APPS_UNUSED)
+                if (scan.roles != com.licencereclaim.persistence.SecurityReadStatus.READ) add(FindingKind.ADMIN_ROLE_VIA_GROUP)
+            }
+        }
 
         /**
          * The kinds this scan could not see (spec §2.1: not seen is not gone). The edition is

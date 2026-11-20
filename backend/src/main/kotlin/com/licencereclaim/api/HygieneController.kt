@@ -28,12 +28,14 @@ class HygieneController(
     private val hygiene: HygieneRepository,
     private val engine: HygieneEngine,
     private val forwarding: com.licencereclaim.persistence.ForwardingRepository,
+    private val gates: com.licencereclaim.config.FeatureGates,
+    private val securityReads: com.licencereclaim.persistence.SecurityReadRepository,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/hygiene")
     fun hygiene(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<HygieneDto> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
-        tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
 
@@ -47,6 +49,10 @@ class HygieneController(
         }
         val rows = if (state == HygieneViewState.READY) hygiene.seats(tenantId, id) else emptyList()
         val emails = if (rows.isEmpty()) emptyMap() else seats.emails(tenantId)
+        // Settings audit spec §2: role names only with the gate on and the roles read on this scan.
+        val roleNames = if (rows.isNotEmpty() && gates.securityReads(tenant)) {
+            securityReads.roles(tenantId, id)?.takeIf { it.read }?.let { r -> com.licencereclaim.security.RoleText.bySeat(r.rows, r.pathByUnit, tenant.timeZone) }
+        } else null
         val fwdScan = forwarding.scan(tenantId, id)
         val fwdState = when {
             !finished -> HygieneViewState.PENDING
@@ -89,6 +95,7 @@ class HygieneController(
                         lessSecureAppsAllowed = it.lessSecureAppsAllowed,
                         suspended = it.suspended,
                         archived = it.archived,
+                        roleNames = roleNames?.let { names -> names[it.seatId].orEmpty() },
                     )
                 }.sortedBy { it.primaryEmail },
                 forwarding = forwardingView,

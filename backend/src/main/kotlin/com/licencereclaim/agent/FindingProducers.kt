@@ -9,6 +9,10 @@ import com.licencereclaim.hygiene.SeatHygiene
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.pricing.PricedLicence
+import com.licencereclaim.security.RiskyUnit
+import com.licencereclaim.security.RoleText
+import com.licencereclaim.security.SecurityFacts
+import com.licencereclaim.security.SettingsAudit
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -95,6 +99,11 @@ data class FindingInputs(
     val addOnLicences: List<com.licencereclaim.persistence.AddOnLicenceRecord> = emptyList(),
     /** Products this scan could not read, or Google said it could not (400/404): their open findings stay open ([AgentScanHook]). */
     val addOnUnreadProducts: Set<String> = emptySet(),
+    /**
+     * Settings audit spec §1.5, §2: this scan's security reads with the seats they are counted over. Null when the security-reads
+     * gate is off for the tenant or the scan stored no row: no settings finding is made, and [unavailableKinds] keeps the open ones.
+     */
+    val security: com.licencereclaim.security.SecurityFacts? = null,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -141,6 +150,9 @@ object FindingProducers {
             add(FindingCandidate(FindingKind.MAIL_FORWARDED_OUTSIDE, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH,
                 mapOf("destinationDomain" to domain, "newSinceLastScan" to newSince(seat, i.previousForwardingSeatIds))))
         }
+        val roleNames = i.security?.takeIf { it.view.scan.roles == com.licencereclaim.persistence.SecurityReadStatus.READ }?.let { s ->
+            RoleText.bySeat(s.view.roles, s.view.orgUnits.associate { it.id to it.path }, i.zone)
+        }
         if (i.hygieneFetched) {
             for (h in i.hygiene.sortedBy { it.seatId }) {
                 if (h.suspended || h.archived || !h.inReport) continue
@@ -148,8 +160,10 @@ object FindingProducers {
                 if (h.admin == true) {
                     val isNew = newSince(h.seatId, i.previousAdminSeatIds)
                     val granted = i.adminGrantedOn[h.seatId]?.takeIf { isNew }?.let { mapOf("grantedOn" to it.toString()) }.orEmpty()
+                    // Ruling 391: the roles read names the roles of a seat the Directory flags; it never makes or unmakes an admin here.
+                    val names = roleNames?.get(h.seatId)?.let { mapOf("roleNames" to it) }.orEmpty()
                     add(FindingCandidate(FindingKind.ADMIN_ROLE, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH,
-                        mapOf("adminRoles" to h.adminRoles, "newSinceLastScan" to isNew) + granted))
+                        mapOf("adminRoles" to h.adminRoles, "newSinceLastScan" to isNew) + granted + names))
                 }
                 if ((h.authorizedApps ?: 0) > 0) add(FindingCandidate(FindingKind.THIRD_PARTY_APP, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("authorizedApps" to h.authorizedApps)))
             }
@@ -176,6 +190,7 @@ object FindingProducers {
             val minor = h.monthlyAmountMinor
             add(FindingCandidate(FindingKind.ADDON_ON_IDLE_SEAT, SubjectType.SEAT, h.seatId, h.skuId, minor, minor?.let { i.currency }, minor?.let { h.provenance }, confidence, details))
         }
+        i.security?.let { addAll(settings(it, i)) }
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
@@ -187,6 +202,47 @@ object FindingProducers {
                         // Ruling 268: only a deletion on or after the day the seat was last seen is this departure's.
                         i.deletedOn[seat]?.takeIf { d -> i.previousScanStartedOn?.let { !d.isBefore(it) } ?: true }
                             ?.let { mapOf("deletedOn" to it.toString()) }.orEmpty()))
+            }
+        }
+    }
+
+    /**
+     * Settings audit spec §1.5, §2 (rulings 380, 381, 383, 393): one DOMAIN finding per kind, no figure, from a check this scan
+     * read fully. Raised for the units the check calls risky that hold an active seat, listed up to [SettingsAudit.MAX_UNITS]
+     * with a count of the rest; a check not read fully makes no candidate (its open finding is kept by [FindingInputs.unavailableKinds]).
+     * UNKNOWN never raises. Mail apps: a protocol on by an explicit policy that nobody in the unit used in the usage window,
+     * only on a scan that read the mail-app keys. A role held by a group: one finding, members unknown.
+     */
+    private fun settings(s: SecurityFacts, i: FindingInputs): List<FindingCandidate> = buildList {
+        fun units(list: List<RiskyUnit>, extra: (RiskyUnit) -> Map<String, Any?> = { emptyMap() }) = mapOf(
+            "orgUnits" to list.take(SettingsAudit.MAX_UNITS).map { mapOf("path" to it.path, "activeUsers" to it.activeUsers, "viaException" to it.viaException) + extra(it) },
+            "moreUnits" to (list.size - SettingsAudit.MAX_UNITS).coerceAtLeast(0),
+        )
+        fun add(kind: FindingKind, details: Map<String, Any?>) =
+            add(FindingCandidate(kind, SubjectType.DOMAIN, null, null, null, null, null, Confidence.HIGH, details))
+
+        for ((kind, check) in FindingKind.SETTING_CHECKS) {
+            if (kind == FindingKind.SETTING_MAIL_APPS_UNUSED) continue
+            val risky = SettingsAudit.riskyUnits(s, check)
+            if (risky.isEmpty()) continue
+            val details = units(risky).toMutableMap()
+            if (kind == FindingKind.SETTING_2SV_NOT_ENFORCED) {
+                // Ruling 529: the people counted are those of units not enforcing it themselves; a group or licence rule covers an unknown part.
+                val whole = risky.filter { !it.viaException }.flatMap { it.seats }.toSet()
+                details["people"] = whole.size
+                if (i.hygieneFetched) details["notEnrolled"] = i.hygiene.count { it.seatId in whole && it.twoSvEnrolled == false }
+            }
+            add(kind, details)
+        }
+        val mail = SettingsAudit.unusedMailApps(s)
+        if (mail.isNotEmpty()) {
+            val protocols = mail.associate { (u, p) -> u.path to p }
+            add(FindingKind.SETTING_MAIL_APPS_UNUSED, units(mail.map { it.first }) { mapOf("protocols" to protocols[it.path]) } + mapOf("days" to s.usageWindowDays))
+        }
+        if (s.view.scan.roles == com.licencereclaim.persistence.SecurityReadStatus.READ) {
+            val groups = RoleText.groupAssignments(s.view.roles)
+            if (groups.isNotEmpty()) {
+                add(FindingKind.ADMIN_ROLE_VIA_GROUP, mapOf("roleNames" to groups.map { it.roleName }.distinct().sorted(), "assignments" to groups.size))
             }
         }
     }

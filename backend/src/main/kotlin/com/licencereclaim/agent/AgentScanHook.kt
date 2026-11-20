@@ -98,7 +98,8 @@ class AgentScanHook(
             proposals.skipProposedByKeys(tenantId, (ctx.archivedUser?.holders.orEmpty() + adminSeats).map(ProposalRules::archiveReviewKey).toSet(), now)
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
-            proposals.rewriteOpenExplanations(tenantId, ProposalRules.archiveReviews(ctx).associate { it.key to it.explanation })
+            // Settings audit: an open settings review names this scan's units.
+            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx)).associate { it.key to it.explanation })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
             // After the new ones are in: the storage check counts every release open, so older rows must see them too.
             figures.refresh(tenantId)

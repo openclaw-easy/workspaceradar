@@ -52,6 +52,9 @@ abstract class PostgresTestBase {
             // over this one database, and it runs a test's approvals on its own thread beside the test: "the 51st action"
             // once saw 25 of its 50, the sweep having run the rest. Tests that want a sweep call `runDue` themselves.
             registry.add("agent.action-sweep-interval-ms") { "86400000" }
+            // The stale-job sweep OFF for the suite too (ruling 489): a context's sweep failed MonitoringSchedulerTest's backdated
+            // "busy" job beside the test, so that tenant became due. StaleJobReaperTest calls the sweep itself.
+            registry.add("licencereclaim.stale-job-sweep-interval-ms") { "86400000" }
             // Startup list-price seeding OFF for the suite. Two reasons, both about honesty of
             // test results rather than convenience: this base class truncates every table after
             // each test, so seeded rows would exist for some tests and not others depending on

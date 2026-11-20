@@ -32,7 +32,7 @@ class StaleJobReaper(
 
     private val log = LoggerFactory.getLogger(StaleJobReaper::class.java)
 
-    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = SWEEP_INTERVAL_MS)
+    @Scheduled(fixedDelayString = SWEEP_INTERVAL, initialDelayString = SWEEP_INTERVAL)
     fun reapStaleJobs() {
         val now = Instant.now()
         val cutoff = now.minus(STALE_AFTER)
@@ -78,5 +78,12 @@ class StaleJobReaper(
         /** Frequent enough that an abandoned job doesn't sit unreaped for long, cheap enough
          *  (an indexed range scan over scan_job) to run this often. */
         const val SWEEP_INTERVAL_MS: Long = 5 * 60 * 1000L
+
+        /**
+         * Ruling 489: [SWEEP_INTERVAL_MS] unless `licencereclaim.stale-job-sweep-interval-ms` says otherwise. The test suite sets a
+         * day (`PostgresTestBase`), as it does the action sweep's: every cached context has its own sweep over the one database,
+         * and it failed a job a test had backdated to make it look busy.
+         */
+        const val SWEEP_INTERVAL = "\${licencereclaim.stale-job-sweep-interval-ms:$SWEEP_INTERVAL_MS}"
     }
 }

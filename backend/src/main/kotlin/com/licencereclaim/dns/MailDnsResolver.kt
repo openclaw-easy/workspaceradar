@@ -1,5 +1,9 @@
 package com.licencereclaim.dns
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+
 /** Spec 2026-11-20 §3.1: the two record types Radar looks up. */
 enum class DnsType { MX, TXT }
 
@@ -21,4 +25,17 @@ sealed interface DnsAnswer {
  */
 interface MailDnsResolver {
     fun query(name: String, type: DnsType): DnsAnswer
+}
+
+/**
+ * Ruling 488: production's [MailDnsResolver] is [DnsJavaResolver], unless one is already registered (the e2e harness's fixture,
+ * registered before the context starts). A `@Bean` method, not `@ConditionalOnMissingBean` on a scanned `@Component`: on a
+ * component the condition is evaluated after the scanner has registered that very component, so it matched itself and the
+ * resolver was never created, and nothing could build [com.licencereclaim.scan.MailDnsStage]. `DnsJavaResolverWiringTest` holds it.
+ */
+@Configuration(proxyBeanMethods = false)
+class MailDnsResolverConfig {
+    @Bean
+    @ConditionalOnMissingBean(MailDnsResolver::class)
+    fun dnsJavaResolver(): MailDnsResolver = DnsJavaResolver()
 }

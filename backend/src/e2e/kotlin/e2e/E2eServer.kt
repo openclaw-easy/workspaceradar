@@ -91,7 +91,7 @@ fun main() {
             // Singletons, so they exist before any condition is evaluated: MailConfig's @ConditionalOnMissingBean steps aside.
             ctx.beanFactory.registerSingleton("e2eClock", clock)
             ctx.beanFactory.registerSingleton("e2eMail", mail)
-            // The same for DNS: DnsJavaResolver's @ConditionalOnMissingBean sees this one and is never created (spec 2026-11-20 §3.1).
+            // The same for DNS: MailDnsResolverConfig's @ConditionalOnMissingBean sees this one, so no DnsJavaResolver is created (ruling 488).
             ctx.beanFactory.registerSingleton("e2eDns", dns)
         })
         .run(*properties)

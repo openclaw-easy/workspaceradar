@@ -1,7 +1,5 @@
 package com.licencereclaim.dns
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
-import org.springframework.stereotype.Component
 import org.xbill.DNS.DClass
 import org.xbill.DNS.MXRecord
 import org.xbill.DNS.Message
@@ -23,9 +21,9 @@ import java.time.Duration
  *
  * [server]: a resolver to ask instead of the system's, for the tests' loopback stub only. dnsjava's own JVM-wide resolver
  * provider stays off (it returns the JDK's unless `org.dnsjava.spi.enable` is set, which nothing here sets).
+ *
+ * Made a bean by [MailDnsResolverConfig], not by component scanning (ruling 488).
  */
-@Component
-@ConditionalOnMissingBean(MailDnsResolver::class)
 class DnsJavaResolver(
     private val server: InetSocketAddress? = null,
     private val timeout: Duration = TIMEOUT,

@@ -1,6 +1,10 @@
 package e2e
 
 import com.licencereclaim.LicenceReclaimApplication
+import com.licencereclaim.dns.DnsJavaResolver
+import com.licencereclaim.dns.MailDnsResolver
+import com.licencereclaim.scan.MailDnsStage
+import org.springframework.aop.framework.Advised
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.boot.web.client.ClientHttpRequestFactories
 import org.springframework.boot.web.client.ClientHttpRequestFactorySettings
@@ -10,8 +14,11 @@ import org.springframework.core.io.ClassPathResource
 import org.testcontainers.containers.PostgreSQLContainer
 import java.io.File
 import java.net.InetAddress
+import java.net.spi.InetAddressResolverProvider
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.ServiceLoader
+import kotlin.system.exitProcess
 
 private const val CLIENT_ID = "e2e-client-id"
 private const val CLIENT_SECRET = "e2e-client-secret"
@@ -29,12 +36,14 @@ fun main() {
     val stubUrl = "http://127.0.0.1:$stubPort"
 
     requireRealBundle()
+    requireGuardIsTheJvmResolver()
     requireOutboundGuard()
 
     val postgres = PostgreSQLContainer<Nothing>("postgres:16-alpine").apply { start() }
     val clock = MutableClock()
     val stub = GoogleStub(stubPort, clock, CLIENT_ID, CLIENT_SECRET).apply { start() }
     val mail = CapturingMailSender()
+    val dns = FixtureDnsResolver(stub::dnsFixture)
 
     // Command-line arguments: they outrank the environment, so a production secret in this shell cannot reach the harness.
     val properties = listOf(
@@ -82,8 +91,20 @@ fun main() {
             // Singletons, so they exist before any condition is evaluated: MailConfig's @ConditionalOnMissingBean steps aside.
             ctx.beanFactory.registerSingleton("e2eClock", clock)
             ctx.beanFactory.registerSingleton("e2eMail", mail)
+            // The same for DNS: DnsJavaResolver's @ConditionalOnMissingBean sees this one and is never created (spec 2026-11-20 §3.1).
+            ctx.beanFactory.registerSingleton("e2eDns", dns)
         })
         .run(*properties)
+
+    try {
+        requireFixtureDns(context, dns)
+    } catch (e: IllegalStateException) {
+        System.err.println("[e2e] REFUSING TO RUN: ${e.message}")
+        context.close()
+        stub.stop()
+        postgres.stop()
+        exitProcess(1)
+    }
 
     Runtime.getRuntime().addShutdownHook(Thread {
         stub.stop()
@@ -100,6 +121,35 @@ private fun requireRealBundle() {
     check(index.exists()) { "no static/index.html on the classpath: run through `./gradlew e2eServer` or scripts/e2e-server.sh, which build the frontend" }
     val html = index.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
     check(Regex("/assets/[^\"']+\\.js").containsMatchIn(html)) { "static/index.html has no built /assets/*.js: it is not the production bundle" }
+}
+
+/**
+ * Spec 2026-11-20 §3.1: dnsjava ships its own `InetAddressResolverProvider` (`org.xbill.DNS.spi.DnsjavaInetAddressResolverProvider`)
+ * in the same service file the guard uses, and the JDK takes the first one `ServiceLoader` finds. Today the harness's own
+ * resources come first on the classpath, and dnsjava's provider hands back the JDK's resolver unless `org.dnsjava.spi.enable`
+ * is set; either changing would put a resolver that is not the guard in charge of every lookup. Both are asserted, then the
+ * guard's refusal is ([requireOutboundGuard]).
+ */
+private fun requireGuardIsTheJvmResolver() {
+    check(System.getProperty("org.dnsjava.spi.enable") == null) { "org.dnsjava.spi.enable is set: dnsjava would resolve names for the whole JVM, past the guard" }
+    val first = ServiceLoader.load(InetAddressResolverProvider::class.java).findFirst().orElse(null)
+    check(first is LocalhostOnlyResolverProvider) {
+        "the JVM's resolver provider is ${first?.javaClass?.name ?: "the JDK's built-in one"}, not LocalhostOnlyResolverProvider: refusing to start"
+    }
+}
+
+/**
+ * Spec 2026-11-20 §3.1: `DnsJavaResolver` sends UDP straight to the system resolver's address, which no JVM resolver sees. So
+ * the only `MailDnsResolver` in the context must be the fixture's, and the one `MailDnsStage` actually holds must be it too.
+ */
+private fun requireFixtureDns(context: ConfigurableApplicationContext, fixture: FixtureDnsResolver) {
+    val resolvers = context.getBeansOfType(MailDnsResolver::class.java).values
+    check(resolvers.none { it is DnsJavaResolver }) { "DnsJavaResolver is a bean: it would query real DNS from this machine" }
+    check(resolvers.size == 1 && resolvers.single() === fixture) { "the MailDnsResolver beans are ${resolvers.map { it.javaClass.name }}, not the fixture's alone" }
+    val bean = context.getBean(MailDnsStage::class.java)
+    val stage = (bean as? Advised)?.targetSource?.target ?: bean
+    val held = MailDnsStage::class.java.getDeclaredField("resolver").apply { isAccessible = true }.get(stage)
+    check(held === fixture) { "MailDnsStage holds ${held?.javaClass?.name}, not FixtureDnsResolver" }
 }
 
 /** The guard is a service file on the classpath: if it ever stopped loading, nothing else would say so. `.invalid` is reserved, so this asks nobody. */
@@ -130,6 +180,7 @@ private fun printBanner(baseUrl: String, stubUrl: String) {
           Stub log:      $stubUrl/__stub/log
           Stub fixture:  $stubUrl/__stub/fixture
           Second scan:   curl -X POST $stubUrl/__stub/scenario/next
+          Mail DNS:      FixtureDnsResolver (no real DNS); curl -X POST $stubUrl/__stub/scenario/dns-clean
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop
         ========================================================================================

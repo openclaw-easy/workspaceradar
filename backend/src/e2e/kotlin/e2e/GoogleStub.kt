@@ -45,6 +45,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
 
     fun stop() = server.stop(0)
 
+    /** What [FixtureDnsResolver] answers: part of the fixture's state, so a scenario moves it and `reset` restores it. */
+    fun dnsFixture(): DnsFixture = state.dns
+
     private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC)
 
     // ---- the plumbing ----------------------------------------------------------------------------------------------
@@ -186,7 +189,17 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             }
             5 -> {
                 requireQuery(req, setOf("projection", "fields"))
+                // Spec 2026-11-20 §2.1: a users.get that names a recovery field asks for presence and nothing beyond
+                // id,recoveryEmail,recoveryPhone; any other mask (the writer's pre-check) must not name one.
+                val fields = req.query["fields"]
+                val recovery = fields != null && "recovery" in fields
+                if (recovery && !fields!!.split(',').map { it.trim() }.all { it in RECOVERY_MASK }) {
+                    unrecognised(req, "a users.get for recovery details asks for ${RECOVERY_MASK.joinToString(",")} and nothing beyond")
+                }
+                if (recovery && req.query["projection"] != null) unrecognised(req, "the recovery read sends no projection")
+                if (recovery && state.recoveryRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
                 val user = state.user(decode(parts[4])) ?: throw Refused(404, errorBody(404, "Resource Not Found: userKey", "notFound"))
+                if (recovery && !user.superAdmin) unrecognised(req, "recovery details are read for super admins only")
                 masked(req, directoryUser(user, today))
             }
             else -> unrecognised(req, "no such Directory route")
@@ -218,6 +231,10 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         put("isEnrolledIn2Sv", u.twoSv)
         put("isEnforcedIn2Sv", false)
         put("includeInGlobalAddressList", true)
+        // Google returns these on the user resource when set, and leaves the key out when not; every mask the app sends but the
+        // recovery one drops them, and `/__e2e/status`'s `recoveryValueStored` says whether either value was ever kept.
+        u.recoveryEmail?.let { put("recoveryEmail", it) }
+        u.recoveryPhone?.let { put("recoveryPhone", it) }
     }
 
     // Reports: userUsageReport.get (for `all` and for one user) and customerUsageReports.get.
@@ -255,6 +272,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val names = req.query.getValue("parameters").split(',')
         val unknown = names - USER_PARAMETERS
         if (unknown.isNotEmpty()) throw Refused(400, errorBody(400, "Invalid value '$unknown'. Values must be among the report's parameters.", "E2E_STUB_UNRECOGNISED"), unrecognised = true)
+        if (state.rejectStrengthKeys && names.any { it in STRENGTH_KEYS }) {
+            throw Refused(400, errorBody(400, "Invalid value '${names.filter { it in STRENGTH_KEYS }}'. Values must be among the report's parameters.", "invalid"))
+        }
         if (state.rejectMailAppKeys && names.any { it in MAIL_APP_KEYS }) {
             throw Refused(400, errorBody(400, "Invalid value '${names.filter { it in MAIL_APP_KEYS }}'. Values must be among the report's parameters.", "invalid"))
         }
@@ -321,6 +341,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             "accounts:password_length_compliance" -> string("COMPLIANT")
             "accounts:is_less_secure_apps_access_allowed" -> bool(false)
             "accounts:used_quota_in_mb" -> int(u.usedMb)
+            "accounts:is_2sv_protected" -> bool(u.twoSv)
+            "accounts:num_passkeys_enrolled" -> int(u.passkeys.toLong())
+            "accounts:num_security_keys" -> int(u.securityKeys.toLong())
             else -> error("no answer for $name")
         }
     }
@@ -329,24 +352,52 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         requireQuery(req, setOf("parameters"), "parameters")
         val date = reportDate(req, rawDate)
         val names = req.query.getValue("parameters").split(',')
-        val unknown = names - setOf("accounts:used_quota_in_mb", "accounts:total_quota_in_mb")
+        val unknown = names - CUSTOMER_PARAMETERS
         if (unknown.isNotEmpty()) throw Refused(400, errorBody(400, "Invalid value '$unknown'", "E2E_STUB_UNRECOGNISED"), unrecognised = true)
+        // Spec 2026-11-20 §6, §7: the edition check's storage, the bands and the app list are three requests, never one.
+        val groups = listOf(STORAGE_PARAMETERS, BAND_PARAMETERS, setOf(AUTHORIZED_APPS)).filter { g -> names.any { it in g } }
+        if (groups.size != 1) unrecognised(req, "the storage figures, the storage bands and the app list are separate requests")
+        if (state.bandsRefused && names.any { it in BAND_PARAMETERS }) {
+            throw Refused(400, errorBody(400, "Invalid value '${names.filter { it in BAND_PARAMETERS }}'. Values must be among the report's parameters.", "invalid"))
+        }
         if (date.isAfter(today().minusDays(StubDomain.LANDED_LAG_DAYS))) return notLanded()
+        val bands = state.users.groupingBy { u -> (u.usedMb * 100 / StubDomain.STANDARD_POOL_MB).let { if (it >= 80) 2 else if (it >= 50) 1 else 0 } }.eachCount()
         val values = mapOf(
             "accounts:used_quota_in_mb" to state.users.sumOf { it.usedMb },
             "accounts:total_quota_in_mb" to state.totalQuotaMb(),
+            "accounts:num_users_used_quota_lt_50percent" to (bands[0] ?: 0).toLong(),
+            "accounts:num_users_used_quota_ge_50_lt_80percent" to (bands[1] ?: 0).toLong(),
+            "accounts:num_users_used_quota_ge_80percent" to (bands[2] ?: 0).toLong(),
         )
         return Reply(200, json.valueToTree(mapOf(
             "kind" to "admin#reports#usageReports", "etag" to "\"stub\"",
             "usageReports" to listOf(mapOf(
                 "kind" to "admin#reports#usageReport", "date" to date.toString(), "etag" to "\"stub-$date\"",
                 "entity" to mapOf("type" to "CUSTOMER", "customerId" to StubDomain.CUSTOMER_ID),
-                "parameters" to names.map { mapOf("name" to it, "intValue" to values.getValue(it).toString()) },
+                "parameters" to names.map {
+                    if (it == AUTHORIZED_APPS) mapOf("name" to it, "msgValue" to authorizedApps()) else mapOf("name" to it, "intValue" to values.getValue(it).toString())
+                },
             )),
         )))
     }
 
-    // Reports: activities.list, for the three logs the app reads.
+    /**
+     * Spec 2026-11-20 §7: no live payload has been seen, so the stub sends the shape the parser is written for, both forms of a
+     * count (a number and a numeric string) and both name keys, with Google's `client_id`, which the raw evidence keeps and the
+     * app's own tables never do. `scenario/apps-odd-shape`: entries none of which can be counted (UNREADABLE, never "no apps").
+     */
+    private fun authorizedApps(): List<Map<String, Any?>> =
+        if (state.appsOddShape) {
+            listOf(mapOf("client_name" to "Odd App", "num_users" to "several"), mapOf("client_id" to "000-odd.apps.googleusercontent.com", "num_users" to -1))
+        } else {
+            listOf(
+                mapOf("client_id" to "111-zoom.apps.googleusercontent.com", "client_name" to "Zoom for Google Workspace", "num_users" to "3"),
+                mapOf("client_id" to "222-slack.apps.googleusercontent.com", "client_name" to "Slack", "num_users" to 2),
+                mapOf("client_id" to "333-calendly.apps.googleusercontent.com", "app_name" to "Calendly", "num_users" to 1),
+            )
+        }
+
+    // Reports: activities.list, for the logs the app reads.
     private fun activity(req: Req, parts: List<String>): Reply {
         if (req.method != "GET") unrecognised(req, "a log is read-only")
         requireBearer(req)
@@ -369,8 +420,14 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
                 }
             }
             "login" -> {
+                // Spec 2026-11-20 §1.1, §4.1: the ten warnings and each admin's login_success, beside the forwarding read.
+                val name = req.query["eventName"] ?: unrecognised(req, "the login log is read one event name at a time")
+                if (name in StubDomain.LOGIN_WARNING_NAMES) return loginWarnings(req, userKey, start, name)
+                if (name == "login_success") return signIns(req, userKey, start)
+                if (name != "email_forwarding_out_of_domain") {
+                    unrecognised(req, "the login events the app reads are the ten account warnings, login_success and email_forwarding_out_of_domain")
+                }
                 if (userKey != "all") unrecognised(req, "the login log is read for the domain")
-                if (req.query["eventName"] != "email_forwarding_out_of_domain") unrecognised(req, "the only login event the app reads is email_forwarding_out_of_domain")
                 if (state.forwardingRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
                 state.users.filter { it.local == FORWARDER }.map { u ->
                     u to activityItem(u, today, 12, "login", "email_forwarding_out_of_domain", listOf(mapOf("name" to "email_forwarding_destination_address", "value" to StubDomain.FORWARDS_TO)))
@@ -412,6 +469,63 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             state.adminEvents.filter { it.name == name }
         }
         val items = events.filter { !it.at.isBefore(start) && !it.at.isAfter(now) }.sortedByDescending { it.at }.map(::adminItem)
+        val (rows, next) = page(req, items, 1..1000)
+        return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
+    }
+
+    /** Spec 2026-11-20 §4.1: one warning name per request, domain-wide, 180 days, the admin log's mask and paging. */
+    private fun loginWarnings(req: Req, userKey: String, start: Instant, name: String): Reply {
+        if (userKey != "all") unrecognised(req, "Google's account warnings are read for the domain")
+        if (req.query["endTime"] != null) unrecognised(req, "the account-warning read sends no endTime")
+        val expected = clock.instant().minus(180, ChronoUnit.DAYS)
+        if (start.isBefore(expected.minus(1, ChronoUnit.DAYS)) || start.isAfter(expected.plus(1, ChronoUnit.DAYS))) {
+            unrecognised(req, "startTime $start is not $name's 180-day window")
+        }
+        if (state.forwardingRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+        val now = clock.instant()
+        val items = state.loginWarnings.filter { it.name == name && !it.at.isBefore(start) && !it.at.isAfter(now) }.sortedByDescending { it.at }.map(::warningItem)
+        val (rows, next) = page(req, items, 1..1000)
+        return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
+    }
+
+    /** Google's shape for a `login` warning: `account_warning` with `affected_email_address`, or `attack_warning` with none. */
+    private fun warningItem(w: StubLoginWarning): Map<String, Any?> = mapOf(
+        "kind" to "admin#reports#activity", "etag" to "\"stub\"",
+        "id" to mapOf("time" to GOOGLE_TIME.format(w.at), "uniqueQualifier" to w.qualifier, "applicationName" to "login", "customerId" to StubDomain.CUSTOMER_ID),
+        "actor" to mapOf("callerType" to "USER", "email" to w.target, "profileId" to "stub-profile"),
+        "ipAddress" to "203.0.113.7",
+        "events" to listOf(
+            if (w.name == "gov_attack_warning") mapOf("type" to "attack_warning", "name" to w.name)
+            else mapOf("type" to "account_warning", "name" to w.name, "parameters" to listOf(mapOf("name" to "affected_email_address", "value" to w.target))),
+        ),
+    )
+
+    /** Spec 2026-11-20 §1.1: one admin's `login_success` since 30 days back, no `endTime`, the sign-in mask; admins only. */
+    private fun signIns(req: Req, userKey: String, start: Instant): Reply {
+        if (userKey == "all") unrecognised(req, "login_success is read one admin at a time, never for the whole domain")
+        if (req.query["endTime"] != null) unrecognised(req, "the sign-in read sends no endTime")
+        val expected = clock.instant().minus(30, ChronoUnit.DAYS)
+        if (start.isBefore(expected.minus(1, ChronoUnit.DAYS)) || start.isAfter(expected.plus(1, ChronoUnit.DAYS))) {
+            unrecognised(req, "startTime $start is not the 30-day sign-in window")
+        }
+        val user = state.user(userKey) ?: throw Refused(404, errorBody(404, "Resource Not Found: userKey", "notFound"))
+        if (!user.superAdmin) unrecognised(req, "login_success is read for admin accounts only, and ${user.email} is none")
+        if (state.forwardingRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+        val today = today()
+        val items = StubDomain.signIns(user.local).map { (daysAgo, methods) ->
+            mapOf(
+                "kind" to "admin#reports#activity", "etag" to "\"stub\"",
+                "id" to mapOf("time" to GOOGLE_TIME.format(StubDomain.at(today, daysAgo)), "uniqueQualifier" to "s-$daysAgo", "applicationName" to "login", "customerId" to StubDomain.CUSTOMER_ID),
+                "actor" to mapOf("callerType" to "USER", "email" to user.email, "profileId" to user.id),
+                "ipAddress" to "203.0.113.7",
+                // login_type and is_suspicious are Google's too; the evidence keeps the method alone (SignInMethodEvidence).
+                "events" to listOf(mapOf("type" to "login", "name" to "login_success", "parameters" to listOf(
+                    mapOf("name" to "login_type", "value" to "google_password"),
+                    mapOf("name" to "login_challenge_method", "multiValue" to methods),
+                    mapOf("name" to "is_suspicious", "boolValue" to false),
+                ))),
+            )
+        }.filter { Instant.parse(((it["id"] as Map<*, *>)["time"]) as String) >= start }
         val (rows, next) = page(req, items, 1..1000)
         return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
     }
@@ -530,7 +644,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
                 "scenario" to state.label, "domain" to StubDomain.DOMAIN, "customerId" to StubDomain.CUSTOMER_ID,
                 "licences" to state.coreLicences.toSortedMap(),
                 "addOns" to state.addOns.entries.map { mapOf("email" to it.key.first, "product" to it.key.second, "sku" to it.value.sku) },
-                "users" to state.users.map { mapOf("email" to it.email, "id" to it.id, "licensed" to (it.email in state.coreLicences), "suspended" to it.suspended, "archived" to it.archived, "superAdmin" to it.superAdmin, "lastLoginDaysAgo" to it.lastLoginDaysAgo, "lastUseDaysAgo" to it.lastUseDaysAgo, "usedMb" to it.usedMb) },
+                "users" to state.users.map { mapOf("email" to it.email, "id" to it.id, "licensed" to (it.email in state.coreLicences), "suspended" to it.suspended, "archived" to it.archived, "superAdmin" to it.superAdmin, "lastLoginDaysAgo" to it.lastLoginDaysAgo, "lastUseDaysAgo" to it.lastUseDaysAgo, "usedMb" to it.usedMb, "passkeys" to it.passkeys, "securityKeys" to it.securityKeys, "recoverySet" to listOfNotNull("email".takeIf { _ -> it.recoveryEmail != null }, "phone".takeIf { _ -> it.recoveryPhone != null })) },
+                "loginWarnings" to state.loginWarnings.map { mapOf("name" to it.name, "target" to it.target, "at" to it.at.toString()) },
+                "dns" to state.dns.name,
             )
             method == "POST" && path == "/__stub/scenario/next" -> { state.next(clock.instant()); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-signed-in" -> { state.adminSignedIn(); mapOf("scenario" to state.label) }
@@ -547,6 +663,12 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/addon-accepted" -> { state.refusedProducts -= StubDomain.APPSHEET; state.label += ", AppSheet accepted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/hygiene-empty" -> { state.hygieneEmpty = true; state.label += ", hygiene report empty"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/forwarding-refused" -> { state.forwardingRefused = true; state.label += ", login log refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/reject-strength-keys" -> { state.rejectStrengthKeys = true; state.label += ", strength keys refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/recovery-refused" -> { state.recoveryRefused = true; state.label += ", recovery details refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/apps-odd-shape" -> { state.appsOddShape = true; state.label += ", app list in an odd shape"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/bands-refused" -> { state.bandsRefused = true; state.label += ", storage bands refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/dns-clean" -> { state.dns = DnsFixture.CLEAN; state.label += ", mail DNS clean"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/dns-unknown" -> { state.dns = DnsFixture.UNKNOWN; state.label += ", mail DNS unknown"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -592,7 +714,19 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             "accounts:password_strength", "accounts:password_length_compliance", "accounts:is_less_secure_apps_access_allowed",
             "accounts:used_quota_in_mb",
             "gmail:timestamp_last_imap", "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail",
+            "accounts:is_2sv_protected", "accounts:num_passkeys_enrolled", "accounts:num_security_keys",
         )
+        /** `HygieneEngine.STRENGTH_PARAMETERS`: optional, probed first (spec 2026-11-20 §1.1). */
+        val STRENGTH_KEYS = setOf("accounts:is_2sv_protected", "accounts:num_passkeys_enrolled", "accounts:num_security_keys")
+        /** The customer report's parameters, in the three separate requests the app makes. */
+        val STORAGE_PARAMETERS = setOf("accounts:used_quota_in_mb", "accounts:total_quota_in_mb")
+        val BAND_PARAMETERS = setOf(
+            "accounts:num_users_used_quota_lt_50percent", "accounts:num_users_used_quota_ge_50_lt_80percent", "accounts:num_users_used_quota_ge_80percent",
+        )
+        const val AUTHORIZED_APPS = "accounts:authorized_apps"
+        val CUSTOMER_PARAMETERS = STORAGE_PARAMETERS + BAND_PARAMETERS + AUTHORIZED_APPS
+        /** Spec 2026-11-20 §2.1: the only mask a `users.get` may carry. */
+        val RECOVERY_MASK = setOf("id", "recoveryEmail", "recoveryPhone")
         /** `HygieneEngine.PARAMETERS`: what the hygiene stage asks the Accounts report for. */
         val HYGIENE_KEYS = setOf(
             "accounts:is_2sv_enrolled", "accounts:is_2sv_enforced", "accounts:num_roles_assigned", "accounts:num_authorized_apps",

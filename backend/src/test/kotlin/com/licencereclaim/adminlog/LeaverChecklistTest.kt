@@ -77,6 +77,20 @@ class LeaverChecklistTest {
     }
 
     @Test
+    fun `a scan viewed days later says Not seen only from where the kept events still reach`() {
+        // Pruning drops events older than today minus the window: ten days on, the 180 days read from 23 May begin on 2 June.
+        val later = build(input(LeaverKind.SUSPENDED), on = LocalDate.of(2026, 11, 29))
+        assertThat(later.step(LeaverStep.DATA_TRANSFER).lines).containsExactly("No transfer requested in the admin log since 2 June 2026.")
+        assertThat(later.step(LeaverStep.SUSPENDED).lines).containsExactly(
+            "Suspended. The admin log since 2 June 2026 does not say when: it may be older, or Google may have suspended it.",
+        )
+        assertThat(later.step(LeaverStep.MAIL).lines.single()).startsWith("No mail routing for this account in the admin log since 2 June 2026.")
+        assertThat(later.step(LeaverStep.APP_ACCESS).lines).containsExactly("No app access revoked in the admin log since 2 June 2026.")
+        // On the scan's own day the read's start is still the later of the two.
+        assertThat(build(input(LeaverKind.SUSPENDED)).step(LeaverStep.DATA_TRANSFER).lines).containsExactly("No transfer requested in the admin log since 23 May 2026.")
+    }
+
+    @Test
     fun `with RENAME_USER unread no step is ever Not seen`() {
         val entry = build(input(LeaverKind.SUSPENDED, e("SUSPEND_USER", "2026-10-01T09:30:00Z")), sc = scan.copy(readEvents = all - "RENAME_USER", unreadEvents = setOf("RENAME_USER")))
         assertThat(entry.steps.filter { it.step in LeaverChecklist.LOG_STEPS }.map { it.status }).doesNotContain(StepStatus.NOT_SEEN)

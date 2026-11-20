@@ -65,8 +65,11 @@ object LeaverChecklist {
         fun unknown(names: Set<String>): Boolean = scan == null || scan.wholeLogUnread || !scan.readEvents.containsAll(names) ||
             AdminLogEvents.RENAME_USER !in scan.readEvents || (scan.unmatchedTargets > 0 && events.isEmpty())
         // W: where the read of every one of [names] begins, the latest of their groups' window starts. Only said when read.
+        // Ruling 269: pruning drops an event once it is older than its window from now, so W is never before today − window.
         fun since(names: Set<String>): String = scan?.let { s ->
-            names.mapNotNull(AdminLogEvents::group).maxOfOrNull(s::windowStart)?.let(::day)
+            names.mapNotNull(AdminLogEvents::group)
+                .maxOfOrNull { g -> maxOf(s.windowStart(g).atZone(zone).toLocalDate(), today.minusDays(g.window.toDays())) }
+                ?.format(SavingsLabels.longDate)
         }.orEmpty()
         fun latest(names: Set<String>, keep: (AdminLogEventRow) -> Boolean = { true }): AdminLogEventRow? =
             events.filter { it.name in names && keep(it) }.maxByOrNull { it.occurredAt }

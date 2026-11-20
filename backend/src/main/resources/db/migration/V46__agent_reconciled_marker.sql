@@ -4,9 +4,9 @@
 -- ignores the column.
 alter table scan_job add column agent_reconciled_at timestamptz;
 
--- Backfill for scans finished before this release, whose hook could not write the marker. The hook ran on every finished scan in
--- production (agent on since 2026-10-31, ruling 570 records the assumption): a scan a finding names (created, last seen or
--- resolved on it) was reconciled, and so was each tenant's latest finished scan, which a clean domain leaves no finding on.
+-- Backfill for scans finished before this release, whose hook could not write the marker: a scan a finding names (created, last
+-- seen or resolved on it) was reconciled; each tenant's latest finished scan is marked too, which a clean domain leaves no
+-- finding on. A latest scan may predate the agent; marking it equals the old 5-minute grace (ruling 570).
 -- Dated with the scan's own finish: the hook ran right after it.
 update scan_job j
    set agent_reconciled_at = coalesce(j.finished_at, j.started_at)

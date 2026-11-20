@@ -70,7 +70,7 @@ class AgentScanHook(
 
         val result = jobs.inTenantLock(tenantId) inLock@{
             // Ruling 571: a recovery runs only while this is the latest finished scan; a newer one's hook has the say.
-            if (recovering && jobs.latestFinished(tenantId)?.id != job.id) return@inLock null
+            if (recovering && jobs.latestFinished(tenantId)?.takeIf { it.agentReconciledAt == null }?.id != job.id) return@inLock null
             // Read under the lock: a plan or currency change that landed since must not be overwritten by what this scan read first.
             val locked = tenants.find(tenantId) ?: tenant
             // The one date this run judges by, the tenant's own: a snooze wakes on the day the proposal rules call today.

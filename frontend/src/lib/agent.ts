@@ -46,8 +46,27 @@ export const FINDING_ORDER: FindingKind[] = [
   "SOLE_SUPER_ADMIN",
   "SUPER_ADMIN_NOT_SIGNING_IN",
   "THIRD_PARTY_APP",
+  "SETTING_2SV_NOT_ENFORCED",
+  "SETTING_FORWARDING_OUTSIDE",
+  "SETTING_MAIL_APPS_UNUSED",
+  "SETTING_DRIVE_PUBLIC_LINKS",
+  "SETTING_MARKETPLACE_ANY_APP",
+  "ADMIN_ROLE_VIA_GROUP",
   "NEW_USER",
   "USER_GONE",
+];
+
+/**
+ * The settings audit's kinds (backend `FindingKind.SETTINGS_KINDS`): the server sends none of them with the security reads
+ * off (ruling 542), and Settings offers them to mute only with the reads on.
+ */
+export const SETTINGS_FINDING_KINDS: readonly FindingKind[] = [
+  "SETTING_2SV_NOT_ENFORCED",
+  "SETTING_FORWARDING_OUTSIDE",
+  "SETTING_MAIL_APPS_UNUSED",
+  "SETTING_DRIVE_PUBLIC_LINKS",
+  "SETTING_MARKETPLACE_ANY_APP",
+  "ADMIN_ROLE_VIA_GROUP",
 ];
 
 /** What the admin is told once the server took their answer. */
@@ -103,6 +122,12 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   SOLE_SUPER_ADMIN: "sole super admin",
   SUPER_ADMIN_NOT_SIGNING_IN: "super admins not signing in",
   ADDON_ON_IDLE_SEAT: "add-ons on idle accounts",
+  SETTING_2SV_NOT_ENFORCED: "settings not enforcing 2-step verification",
+  SETTING_FORWARDING_OUTSIDE: "settings allowing forwarding outside the domain",
+  SETTING_MAIL_APPS_UNUSED: "settings with unused mail apps on",
+  SETTING_DRIVE_PUBLIC_LINKS: "settings allowing public Drive links",
+  SETTING_MARKETPLACE_ANY_APP: "settings allowing any Marketplace app",
+  ADMIN_ROLE_VIA_GROUP: "findings of admin roles held by groups",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -122,6 +147,13 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   USER_GONE: "user gone",
   SUPER_ADMIN_NOT_SIGNING_IN: "super admin not signing in",
   ADDON_ON_IDLE_SEAT: "add-on on an idle account",
+  SETTING_2SV_NOT_ENFORCED: "setting not enforcing 2-step verification",
+  SETTING_FORWARDING_OUTSIDE: "setting allowing forwarding outside the domain",
+  SETTING_MAIL_APPS_UNUSED: "setting with unused mail apps on",
+  SETTING_DRIVE_PUBLIC_LINKS: "setting allowing public Drive links",
+  SETTING_MARKETPLACE_ANY_APP: "setting allowing any Marketplace app",
+  // One finding for the domain, however many groups (ruling 567): never "1 group".
+  ADMIN_ROLE_VIA_GROUP: "finding of admin roles held by groups",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */
@@ -246,6 +278,14 @@ export function findingHref(kind: FindingKind): string | null {
     case "SUPER_ADMIN_NOT_SIGNING_IN":
     case "THIRD_PARTY_APP":
       return "/security";
+    case "SETTING_2SV_NOT_ENFORCED":
+    case "SETTING_FORWARDING_OUTSIDE":
+    case "SETTING_MAIL_APPS_UNUSED":
+    case "SETTING_DRIVE_PUBLIC_LINKS":
+    case "SETTING_MARKETPLACE_ANY_APP":
+      return "/security#settings-audit";
+    case "ADMIN_ROLE_VIA_GROUP":
+      return "/security#admin-roles";
     default:
       return null;
   }

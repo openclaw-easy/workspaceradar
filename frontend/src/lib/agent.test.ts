@@ -7,6 +7,7 @@ import {
   figureText,
   filterFor,
   FINDING_ORDER,
+  SETTINGS_FINDING_KINDS,
   findingHref,
   findingCountLabel,
   findingLabel,
@@ -43,6 +44,12 @@ const FINDING_KINDS: FindingKind[] = [
   "NO_2SV",
   "ADMIN_ROLE",
   "THIRD_PARTY_APP",
+  "SETTING_2SV_NOT_ENFORCED",
+  "SETTING_FORWARDING_OUTSIDE",
+  "SETTING_MAIL_APPS_UNUSED",
+  "SETTING_DRIVE_PUBLIC_LINKS",
+  "SETTING_MARKETPLACE_ANY_APP",
+  "ADMIN_ROLE_VIA_GROUP",
   "NEW_USER",
   "USER_GONE",
   "SOLE_SUPER_ADMIN",
@@ -98,6 +105,27 @@ describe("agent labels", () => {
     for (const k of ["NO_2SV", "ADMIN_ROLE", "THIRD_PARTY_APP", "MAIL_FORWARDED_OUTSIDE"] as const) {
       expect(findingLabel(k)).not.toMatch(/risk|danger|threat|alert|warning|breach|urgent/i);
     }
+  });
+
+  it("names the six settings kinds, orders them, and links them to Security (final review 9)", () => {
+    const settings = SETTINGS_FINDING_KINDS;
+    expect(settings).toEqual([
+      "SETTING_2SV_NOT_ENFORCED",
+      "SETTING_FORWARDING_OUTSIDE",
+      "SETTING_MAIL_APPS_UNUSED",
+      "SETTING_DRIVE_PUBLIC_LINKS",
+      "SETTING_MARKETPLACE_ANY_APP",
+      "ADMIN_ROLE_VIA_GROUP",
+    ]);
+    expect(FINDING_ORDER).toEqual(expect.arrayContaining([...settings]));
+    expect(new Set(FINDING_ORDER).size).toBe(FINDING_ORDER.length);
+    expect(findingCountLabel("SETTING_2SV_NOT_ENFORCED", 1)).toBe("1 setting not enforcing 2-step verification");
+    expect(findingCountLabel("SETTING_DRIVE_PUBLIC_LINKS", 2)).toBe("2 settings allowing public Drive links");
+    expect(findingCountLabel("ADMIN_ROLE_VIA_GROUP", 1)).toBe("1 finding of admin roles held by groups");
+    expect(findingLabel("SETTING_MARKETPLACE_ANY_APP")).toBe("settings allowing any Marketplace app");
+    for (const k of settings.filter((k) => k !== "ADMIN_ROLE_VIA_GROUP")) expect(findingHref(k)).toBe("/security#settings-audit");
+    expect(findingHref("ADMIN_ROLE_VIA_GROUP")).toBe("/security#admin-roles");
+    for (const k of settings) expect(findingLabel(k)).not.toMatch(/risk|danger|threat|alert|warning|breach|urgent/i);
   });
 
   it("counts in the singular and the plural", () => {

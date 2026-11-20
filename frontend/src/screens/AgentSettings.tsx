@@ -56,6 +56,7 @@ import { useBilling } from "../hooks/useBilling";
 import {
   FINDING_ORDER,
   findingLabel,
+  SETTINGS_FINDING_KINDS,
   nextRunText,
   type OfferedRoutine,
   preferenceKindText,
@@ -229,7 +230,7 @@ function Loaded({
       />
       <NamesInEmail initial={initial.settings.namesInEmail} />
       <TimeZone initial={timeZone} onSaved={(zone) => void zoneSaved(zone)} />
-      <Preferences initial={initial.prefs} />
+      <Preferences initial={initial.prefs} securityReadsEnabled={securityReadsEnabled} />
     </>
   );
 }
@@ -602,7 +603,7 @@ async function postPreference(body: PreferenceRequestDto): Promise<FetchResult<P
   return fetchJson<PreferenceDto>(`${API}/preferences`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
 }
 
-function Preferences({ initial }: { initial: PreferenceDto[] }) {
+function Preferences({ initial, securityReadsEnabled }: { initial: PreferenceDto[]; securityReadsEnabled: boolean }) {
   const [prefs, setPrefs] = useState(initial);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; undo: PreferenceDto | null; signIn?: boolean } | null>(null);
@@ -692,7 +693,7 @@ function Preferences({ initial }: { initial: PreferenceDto[] }) {
           </Table>
         </TableContainer>
       )}
-      <AddRule onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
+      <AddRule securityReadsEnabled={securityReadsEnabled} onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
       <Snackbar
         open={notice !== null}
         autoHideDuration={8000}
@@ -714,7 +715,9 @@ function Preferences({ initial }: { initial: PreferenceDto[] }) {
   );
 }
 
-function AddRule({ onAdded }: { onAdded: (p: PreferenceDto) => void }) {
+/** The settings kinds are offered only with the security reads on: off, the screen is as before (ruling 542). */
+function AddRule({ onAdded, securityReadsEnabled }: { onAdded: (p: PreferenceDto) => void; securityReadsEnabled: boolean }) {
+  const kinds = securityReadsEnabled ? FINDING_ORDER : FINDING_ORDER.filter((k) => !SETTINGS_FINDING_KINDS.includes(k));
   const [kind, setKind] = useState<PreferenceKind>("IGNORE_SEAT");
   const [value, setValue] = useState("");
   const [findingKind, setFindingKind] = useState<FindingKind | "">("");
@@ -785,7 +788,7 @@ function AddRule({ onAdded }: { onAdded: (p: PreferenceDto) => void }) {
             sx={{ minWidth: 240 }}
           >
             <option value="">Choose…</option>
-            {FINDING_ORDER.map((k) => (
+            {kinds.map((k) => (
               <option key={k} value={k}>
                 {sentenceCase(findingLabel(k))}
               </option>

@@ -840,7 +840,8 @@ export interface SettingsAuditDto {
   grantUrl: string | null;
 }
 
-export type RolesState = "OFFER" | "WAITING" | "READ" | "REFUSED" | "FAILED";
+/** OFFER: no read scope held (the settings section asks); NOT_ALLOWED: the read grant was made without the roles scope. */
+export type RolesState = "OFFER" | "NOT_ALLOWED" | "WAITING" | "READ" | "REFUSED" | "FAILED";
 export type AssigneeKind = "SEAT" | "GROUP" | "UNMATCHED";
 
 export interface RoleAssignmentDto {
@@ -1009,7 +1010,14 @@ export type FindingKind =
   | "USER_GONE"
   | "SOLE_SUPER_ADMIN"
   | "SUPER_ADMIN_NOT_SIGNING_IN"
-  | "ADDON_ON_IDLE_SEAT";
+  | "ADDON_ON_IDLE_SEAT"
+  // Settings audit (spec 2026-11-20 §1.5, §2): only with the security reads on for the tenant.
+  | "SETTING_2SV_NOT_ENFORCED"
+  | "SETTING_FORWARDING_OUTSIDE"
+  | "SETTING_MAIL_APPS_UNUSED"
+  | "SETTING_DRIVE_PUBLIC_LINKS"
+  | "SETTING_MARKETPLACE_ANY_APP"
+  | "ADMIN_ROLE_VIA_GROUP";
 
 /** agent/AgentModel.kt: `enum class SubjectType { SEAT, DOMAIN }` */
 export type SubjectType = "SEAT" | "DOMAIN";

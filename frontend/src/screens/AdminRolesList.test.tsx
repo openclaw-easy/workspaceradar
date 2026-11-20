@@ -87,6 +87,20 @@ describe("AdminRolesList", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("after a partial grant without the roles, says they were not allowed, with Allow, never the six-settings offer", async () => {
+    await show(jsonResponse(200, roles({ state: "NOT_ALLOWED", message: "Radar was not allowed to see admin roles.", grantUrl: "https://elsewhere.example/" })));
+    expect(screen.getByRole("heading", { level: 2, name: "Admin roles" })).toBeVisible();
+    expect(screen.getByText("Radar was not allowed to see admin roles.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Allow" })).toHaveAttribute("href", "/oauth2/grant?feature=SECURITY_READ&return=%2Fsecurity%23settings-audit");
+    expect(screen.queryByText(/six settings/)).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("not allowed without a sentence still names the admin roles", async () => {
+    await show(jsonResponse(200, roles({ state: "NOT_ALLOWED", message: null })));
+    expect(screen.getByText("Radar was not allowed to see admin roles.")).toBeVisible();
+  });
+
   it("renders nothing when the feature is off (404)", async () => {
     const { container } = await show(jsonResponse(404, {}));
     expect(container).toBeEmptyDOMElement();

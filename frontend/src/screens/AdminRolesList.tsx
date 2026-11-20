@@ -1,19 +1,24 @@
 /**
  * Settings audit spec 2026-11-20 §2: every admin role assignment one scan read, groups and unmatched accounts included.
- * Rendered only when the security reads are on for the tenant. Nothing before the roles scope is held (the settings
- * section's offer asks for it); a read Radar could not make says so, and never reads as "no admins".
+ * Rendered only when the security reads are on for the tenant. Nothing before any read scope is held (the settings
+ * section's offer asks for them); after a grant without the roles scope, the missing-roles line with one "Allow", never the
+ * offer (ruling 564); a read Radar could not make says so, and never reads as "no admins".
  */
-import { Alert, Box, Card, Typography } from "@mui/material";
+import { Alert, Box, Button, Card, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
+import { useHashScroll } from "../hooks/useHashScroll";
 import type { RolesDto } from "../api/types";
+import { SECURITY_READ_GRANT_URL } from "../lib/actions";
 import {
+  ALLOW_AGAIN,
   groupsHold,
   ROLES_FAILED_FALLBACK,
   ROLES_HEADING,
   ROLES_INTRO,
   ROLES_LOAD_FAILED,
   ROLES_NONE,
+  ROLES_NOT_ALLOWED_FALLBACK,
   ROLES_REFUSED_FALLBACK,
   ROLES_WAITING_FALLBACK,
 } from "../lib/securityCopy";
@@ -39,6 +44,9 @@ export default function AdminRolesList({ jobId, scanStatus = null }: { jobId: st
     };
   }, [jobId, scanStatus]);
 
+  // Home's chip for the group-held role links here (`/security#admin-roles`).
+  useHashScroll(["admin-roles"], answer !== null && answer.kind !== "hidden");
+
   if (answer === null || answer.kind === "hidden") return null;
   if (answer.kind === "ok" && answer.value.state === "OFFER") return null;
 
@@ -60,6 +68,21 @@ export default function AdminRolesList({ jobId, scanStatus = null }: { jobId: st
 
 function Body({ roles }: { roles: RolesDto }) {
   switch (roles.state) {
+    case "NOT_ALLOWED":
+      // The button is always the app's own grant address; the answer's grantUrl is never followed (ruling 553).
+      return (
+        <Alert
+          severity="info"
+          variant="outlined"
+          action={
+            <Button color="inherit" size="small" href={SECURITY_READ_GRANT_URL}>
+              {ALLOW_AGAIN}
+            </Button>
+          }
+        >
+          {roles.message || ROLES_NOT_ALLOWED_FALLBACK}
+        </Alert>
+      );
     case "WAITING":
       return (
         <Typography component="p" variant="body2" role="status">

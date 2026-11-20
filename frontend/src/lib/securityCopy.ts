@@ -204,6 +204,7 @@ export const ROLES_LOADING = "Loading the admin roles…";
 export const ROLES_LOAD_FAILED = "Could not load the admin roles right now. That does not mean there are none.";
 export const ROLES_REFUSED_FALLBACK = `Google refused to show ${NAME} your admin roles. Nothing is shown as complete.`;
 export const ROLES_WAITING_FALLBACK = `${NAME} has not read your admin roles yet.`;
+export const ROLES_NOT_ALLOWED_FALLBACK = `${NAME} was not allowed to see admin roles.`;
 export const ROLES_FAILED_FALLBACK = `${NAME} could not read your admin roles on this scan. That does not mean there are none.`;
 
 /**

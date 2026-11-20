@@ -581,6 +581,25 @@ describe("AgentSettings", () => {
       expect(bodyOf("POST", "/api/v1/agent/preferences", 1)).toEqual({ kind: "IGNORE_OU", value: "/Contractors", reason: null });
     });
 
+    it("offers the settings kinds to mute only with the security reads on (final review 9)", async () => {
+      serve({});
+      const { unmount } = renderSettings({ securityReads: true });
+      const user = userEvent.setup();
+      let form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_KIND");
+      const on = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
+      expect(on).toEqual(expect.arrayContaining(["SETTING_2SV_NOT_ENFORCED", "SETTING_DRIVE_PUBLIC_LINKS", "ADMIN_ROLE_VIA_GROUP"]));
+      expect(within(form).getByRole("option", { name: "Settings allowing public Drive links" })).toBeInTheDocument();
+      unmount();
+
+      renderSettings();
+      form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_KIND");
+      const off = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
+      expect(off).toContain("NO_2SV");
+      expect(off.filter((v) => v?.startsWith("SETTING_") || v === "ADMIN_ROLE_VIA_GROUP")).toEqual([]);
+    });
+
     it("says why a rule was not added", async () => {
       let answer = jsonResponse(400, { error: "UNKNOWN_SEAT" });
       serve({}, { "POST /api/v1/agent/preferences": () => answer.clone() });

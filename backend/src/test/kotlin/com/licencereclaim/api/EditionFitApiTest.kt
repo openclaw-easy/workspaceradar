@@ -11,6 +11,7 @@ import com.licencereclaim.savings.PlanType
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.put
@@ -181,6 +182,27 @@ class EditionFitApiTest : ApiTestBase() {
         for (field in listOf("bandsReportDate", "usersQuotaLt50", "usersQuota50To80", "usersQuotaGe80", "usedMb", "poolMb")) {
             assertThat(s[field].isNull).describedAs(field).isTrue()
         }
+    }
+
+    @Autowired private lateinit var editionFitService: com.licencereclaim.scan.EditionFitService
+    @Autowired private lateinit var storageReader: com.licencereclaim.agent.DomainStorageReader
+    @Autowired private lateinit var jdbcTemplate: org.springframework.jdbc.core.JdbcTemplate
+
+    @Test
+    fun `a storage line that cannot be read is left out, and the edition card still answers`() {
+        // Batch C review: the storage line is an extra beside the card; its failing read must never take the card with it.
+        val (tenantId, jobId) = scan("bands-broken", StandardDomain(usedMb = 100L * 1024))
+        val broken = object : com.licencereclaim.persistence.CustomerReportRepository(jdbc, jdbcTemplate) {
+            override fun find(tenantId: UUID, jobId: UUID) = throw IllegalStateException("customer_report_scan unreadable")
+        }
+        val controller = EditionFitController(tenants, jobs, editionFitService, broken, storageReader)
+        val request = org.springframework.mock.web.MockHttpServletRequest().apply {
+            setSession(org.springframework.mock.web.MockHttpSession().apply { com.licencereclaim.signedInAttributes(tenantId).forEach(::setAttribute) })
+        }
+        val response = controller.editionFit(jobId, request)
+        assertThat(response.statusCode.value()).isEqualTo(200)
+        assertThat(response.body!!.state).isEqualTo(fit(tenantId, jobId)["state"].asText())
+        assertThat(response.body!!.storagePressure).isNull()
     }
 
     @Test

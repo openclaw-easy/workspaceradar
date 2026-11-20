@@ -108,7 +108,8 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   ADDON_ON_IDLE_SEAT: "add-ons on idle accounts",
   ADMIN_NO_PASSKEY: "admin accounts without a passkey or security key",
   SUPER_ADMIN_NO_RECOVERY: "super admins without a recovery email or phone",
-  MAIL_DNS_GAP: "gaps in the domain's mail DNS",
+  // One finding per domain, however many gaps (spec §3.3): the chip counts domains, not gaps.
+  MAIL_DNS_GAP: "domains with gaps in their mail DNS",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -130,7 +131,7 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   ADDON_ON_IDLE_SEAT: "add-on on an idle account",
   ADMIN_NO_PASSKEY: "admin account without a passkey or security key",
   SUPER_ADMIN_NO_RECOVERY: "super admin without a recovery email or phone",
-  MAIL_DNS_GAP: "gap in the domain's mail DNS",
+  MAIL_DNS_GAP: "domain with gaps in its mail DNS",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */

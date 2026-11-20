@@ -118,7 +118,7 @@ describe("AdminLogSection", () => {
       });
       expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/scans/job-1/admin-log?full=true"]);
       expect(screen.getByText(ADMIN_LOG_INTRO_FULL)).toBeVisible();
-      expect(screen.queryByRole("button", { name: "Show 6 months" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Show 6 months of admin changes" })).not.toBeInTheDocument();
     } finally {
       window.history.replaceState(null, "", "/");
     }
@@ -158,7 +158,7 @@ describe("AdminLogSection", () => {
   it("shows six months on request, and says how long setting changes are kept", async () => {
     await show(jsonResponse(200, view()));
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, view({ full: true })));
-    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months of admin changes" }));
     expect(vi.mocked(fetch).mock.calls[1][0]).toBe("/api/v1/scans/job-1/admin-log?full=true");
     expect(await screen.findByText("Setting changes are kept for 35 days.")).toBeVisible();
     expect(screen.getByText(ADMIN_LOG_INTRO_FULL)).toBeVisible();
@@ -204,7 +204,7 @@ describe("AdminLogSection", () => {
   it("an empty six-month read says six months, not 30 days", async () => {
     await show(jsonResponse(200, view()));
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, view({ full: true, days: [] })));
-    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months of admin changes" }));
     expect(await screen.findByText(ADMIN_LOG_NOTHING_FULL)).toBeVisible();
   });
 
@@ -223,12 +223,12 @@ describe("AdminLogSection", () => {
   it("a failed six-month read keeps the 30-day list with the note, and can be asked again", async () => {
     await show(jsonResponse(200, view()));
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(500, {}));
-    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months of admin changes" }));
     expect(await screen.findByText(LOAD_FAILED)).toBeVisible();
     expect(screen.getByText(ADMIN_LOG_INTRO)).toBeVisible();
     expect(screen.getByText(/changed 4 Gmail settings/)).toBeVisible();
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, view({ full: true })));
-    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months of admin changes" }));
     expect(await screen.findByText(ADMIN_LOG_INTRO_FULL)).toBeVisible();
     expect(screen.queryByText(LOAD_FAILED)).not.toBeInTheDocument();
   });
@@ -237,7 +237,7 @@ describe("AdminLogSection", () => {
     await show(jsonResponse(200, view()));
     let answer!: (r: Response) => void;
     vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
-    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months of admin changes" }));
     expect(screen.getByRole("status")).toHaveTextContent("Loading admin changes");
     await act(async () => answer(jsonResponse(200, view({ full: true }))));
     expect(screen.queryByRole("status")).toBeNull();

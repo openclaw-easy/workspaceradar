@@ -349,6 +349,11 @@ describe("Security", () => {
     expect(within(screen.getByRole("table", { name: "Apps with access to your users' data" })).getByRole("row", { name: "Slack 4" })).toBeVisible();
     // Rule 8: still nothing to press but the filter, the six-month views and the hygiene list's own paging.
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Show 6 months", "Show 6 months"]);
+    // WCAG 2.5.3: each accessible name starts with the visible words, and says which list it widens.
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Show 6 months of Google's warnings",
+      "Show 6 months of admin changes",
+    ]);
   });
 
   it("shows mail DNS and the app list even when Google's account report could not be read", async () => {

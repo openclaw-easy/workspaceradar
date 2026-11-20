@@ -16,6 +16,7 @@ import {
   APPS_TRUNCATED,
   APPS_UNNAMED,
   appsFrom,
+  formatUsers,
 } from "../lib/hygieneCopy";
 
 export default function AuthorizedAppsList({ apps }: { apps: AuthorizedAppsDto }) {
@@ -85,7 +86,7 @@ function Body({ apps }: { apps: AuthorizedAppsDto }) {
                 <TableCell component="th" scope="row" sx={{ overflowWrap: "anywhere", color: a.name === null ? "text.secondary" : undefined }}>
                   {a.name ?? APPS_UNNAMED}
                 </TableCell>
-                <TableCell align="right">{a.users}</TableCell>
+                <TableCell align="right">{formatUsers(a.users)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

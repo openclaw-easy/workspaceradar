@@ -19,6 +19,7 @@ import {
   FLAGGED_NOTHING_FULL,
   FLAGGED_PARTLY,
   FLAGGED_SHOW_FULL,
+  FLAGGED_SHOW_FULL_LABEL,
   flaggedRow,
 } from "../lib/hygieneCopy";
 
@@ -93,7 +94,7 @@ export default function GoogleFlaggedSection({ jobId, scanStatus = null }: { job
             {data.rows.length > 0 && (
               <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
                 {data.rows.map((r, i) => (
-                  <Typography key={`${r.at}|${r.eventName}|${i}`} component="li" variant="body2" sx={{ mb: 0.75 }}>
+                  <Typography key={`${r.at}|${r.eventName}|${i}`} component="li" variant="body2" sx={{ mb: 0.75, overflowWrap: "anywhere" }}>
                     {flaggedRow(r.date, r.sentence)}
                     <Box component="span" sx={{ display: "block", color: "text.secondary", typography: "caption" }}>
                       {r.eventName}
@@ -103,7 +104,7 @@ export default function GoogleFlaggedSection({ jobId, scanStatus = null }: { job
               </Box>
             )}
             {!shownFull && (
-              <Button size="small" sx={{ mt: 0.5 }} onClick={() => setRequest((q) => ({ full: true, n: q.n + 1 }))}>
+              <Button size="small" sx={{ mt: 0.5 }} aria-label={FLAGGED_SHOW_FULL_LABEL} onClick={() => setRequest((q) => ({ full: true, n: q.n + 1 }))}>
                 {FLAGGED_SHOW_FULL}
               </Button>
             )}

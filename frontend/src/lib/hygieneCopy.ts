@@ -171,7 +171,9 @@ export type MailLine = { key: "mx" | "spf" | "dmarc" | "dkim"; text: string; mar
 
 /** The card's four lines, MX, SPF, DMARC, DKIM, each with whether it is a gap, unknown, or neither. */
 export function mailLines(d: MailDnsDto): MailLine[] {
-  const domain = d.domain ?? "The domain";
+  // Inside a sentence the fallback is "the domain"; at a sentence's start, "The domain" (a real domain is lower case anyway).
+  const domain = d.domain ?? "the domain";
+  const Domain = d.domain ?? "The domain";
   const hosts = d.mxHosts.map(host).join(", ");
   const mx: MailLine = (() => {
     switch (d.mx) {
@@ -182,7 +184,7 @@ export function mailLines(d: MailDnsDto): MailLine[] {
       case "NULL_MX":
         return { key: "mx", text: "MX: a null MX record: the domain says it accepts no mail.", mark: null, records: [] };
       case "NONE":
-        return { key: "mx", text: `MX: none. ${domain} has no MX record, so mail sent to it has nowhere to go.`, mark: "gap", records: [] };
+        return { key: "mx", text: `MX: none. ${Domain} has no MX record, so mail sent to it has nowhere to go.`, mark: "gap", records: [] };
       default:
         return { key: "mx", text: unknownLine("MX"), mark: "unknown", records: [] };
     }
@@ -264,6 +266,8 @@ export const FLAGGED_NOTHING_FULL = "No warnings in Google's sign-in log in the 
 export const FLAGGED_LOAD_FAILED = "Could not load Google's warnings right now.";
 export const FLAGGED_LOADING = "Loading Google's warnings…";
 export const FLAGGED_SHOW_FULL = "Show 6 months";
+/** WCAG 2.5.3: the accessible name starts with the visible words, and says which of Security's two lists it widens. */
+export const FLAGGED_SHOW_FULL_LABEL = "Show 6 months of Google's warnings";
 export const FLAGGED_FULL_MONTHS = 6;
 
 /** "{date}: Google {…}." The sentence is the server's, naming the account as People does. */
@@ -284,6 +288,9 @@ export const APPS_UNNAMED = "An app Google gives no name for";
 export const APPS_TRUNCATED = "Google lists more apps than these: the 500 with the most users are shown.";
 export const APPS_COLUMN_APP = "App";
 export const APPS_COLUMN_USERS = "Users";
+
+/** An app's user count, grouped in the app's locale ("12,345"). */
+export const formatUsers = (n: number): string => count.format(n);
 
 export function appsFrom(reportDate: string | null): string {
   return reportDate ? `From Google's report of ${formatLongDate(reportDate)}. How many users gave each app access, never who.` : "From Google's report. How many users gave each app access, never who.";

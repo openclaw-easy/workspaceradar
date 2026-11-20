@@ -51,14 +51,20 @@ describe("GoogleFlaggedSection", () => {
     ]);
   });
 
+  it("wraps a long address or event name rather than clipping it at a phone's width", async () => {
+    route(() => json(200, flagged()));
+    await show();
+    for (const li of screen.getAllByRole("listitem")) expect(li).toHaveStyle({ overflowWrap: "anywhere" });
+  });
+
   it("asks for six months on request", async () => {
     route(() => json(200, flagged({ rows: [] })), () => json(200, flagged({ months: 6, rows: [] })));
     await show();
     expect(screen.getByText("No warnings in Google's sign-in log in the last 30 days.")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months of Google's warnings" }));
     expect(await screen.findByText("No warnings in Google's sign-in log in the last 6 months.")).toBeVisible();
     expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1/google-flagged?months=6");
-    expect(screen.queryByRole("button", { name: "Show 6 months" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show 6 months of Google's warnings" })).toBeNull();
   });
 
   it("never reads a partly read log as no warnings", async () => {
@@ -85,10 +91,10 @@ describe("GoogleFlaggedSection", () => {
   it("keeps the 30-day rows, with a note, when the six-month read fails", async () => {
     route(() => json(200, flagged()), () => json(500, {}));
     await show();
-    await userEvent.click(screen.getByRole("button", { name: "Show 6 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 6 months of Google's warnings" }));
     expect(await screen.findByText("Could not load Google's warnings right now.")).toBeVisible();
     expect(screen.getByText(/after a password leak/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Show 6 months" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show 6 months of Google's warnings" })).toBeVisible();
   });
 
   it.each(["PENDING", "NOT_RECORDED"] as const)("draws nothing while %s", async (state) => {

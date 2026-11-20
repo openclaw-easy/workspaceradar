@@ -21,6 +21,11 @@ describe("AuthorizedAppsList", () => {
     expect(screen.queryByText(/500 with the most users/)).toBeNull();
   });
 
+  it("groups a large user count as the app's other numbers are (en-GB)", () => {
+    render(<AuthorizedAppsList apps={apps({ apps: [{ name: "Zoom", users: 12345 }] })} />);
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("Zoom12,345");
+  });
+
   it("says when Google listed more than are kept", () => {
     render(<AuthorizedAppsList apps={apps({ truncated: true })} />);
     expect(screen.getByText(/the 500 with the most users are shown/)).toBeVisible();

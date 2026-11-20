@@ -101,6 +101,13 @@ describe("the admin accounts table's words", () => {
 });
 
 describe("the mail authentication card's lines", () => {
+  it("says \"the domain\" in lower case inside a sentence when Google gave no domain, and capitalised at its start", () => {
+    const lines = mailLines(dns({ domain: null, mx: "NONE", spf: "PASS_ALL", gaps: ["MX_NONE", "SPF_PASS_ALL"] }));
+    expect(lines[0].text).toBe("MX: none. The domain has no MX record, so mail sent to it has nowhere to go.");
+    expect(lines[1].text).toBe('SPF: ends in "+all" or a bare "all", which lets any server send as the domain.');
+    expect(mailLines(dns({ domain: null, spf: "NONE" }))[1].text).toBe("SPF: none. Receivers cannot tell which servers may send the domain's mail.");
+  });
+
   it("states the spec's examples", () => {
     const [mx, spf, dmarc, dkim] = mailLines(dns());
     expect(mx.text).toBe("MX: Google (smtp.google.com)");

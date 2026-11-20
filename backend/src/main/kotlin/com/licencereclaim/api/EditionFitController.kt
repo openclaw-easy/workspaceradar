@@ -13,6 +13,7 @@ import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.scan.EditionFitService
 import jakarta.servlet.http.HttpServletRequest
+import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -28,6 +29,7 @@ class EditionFitController(
     private val customerReports: CustomerReportRepository,
     private val storage: DomainStorageReader,
 ) {
+    private val log = LoggerFactory.getLogger(EditionFitController::class.java)
 
     @GetMapping("/api/v1/scans/{id}/edition-fit")
     fun editionFit(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<EditionFitDto> {
@@ -38,7 +40,17 @@ class EditionFitController(
 
         val finished = job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL
         val assessed = if (finished) editionFit.assess(tenant, id) else null
-        val pressure = if (finished) storagePressure(tenantId, id) else null
+        // Batch C review: the storage line is an extra beside the card; if its read fails, the line is left out, never the card.
+        val pressure = if (finished) {
+            try {
+                storagePressure(tenantId, id)
+            } catch (e: Exception) {
+                log.warn("Storage pressure for tenant {} scan {} could not be read ({}); the edition check is served without it", tenantId, id, e.javaClass.simpleName)
+                null
+            }
+        } else {
+            null
+        }
         fun empty(state: String) = EditionFitDto(
             id, state, null, null, null, 0, 0, null, null, null, null, null, null,
             BankedRealisation.DEPENDS_ON_PLAN, tenant.renewalDate, emptyList(), pressure,

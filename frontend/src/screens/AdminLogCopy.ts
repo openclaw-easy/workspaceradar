@@ -12,6 +12,9 @@ export const ADMIN_LOG_NOTHING_FULL = "No changes of the kinds Radar reads in th
 export const ADMIN_LOG_NOT_READ =
   "Google's admin log could not be read on this scan, so no admin changes are shown. That does not mean there were none.";
 export const SETTINGS_KEPT = "Setting changes are kept for 35 days.";
+export const SHOW_FULL = "Show 6 months";
+/** WCAG 2.5.3: the accessible name starts with the visible words, and says which of Security's two lists it widens. */
+export const SHOW_FULL_LABEL = "Show 6 months of admin changes";
 export const FILTER_EMPTY = "Nothing of this kind in this period.";
 export const LOAD_FAILED = "Could not load the admin changes right now.";
 export const LOADING = "Loading admin changes…";

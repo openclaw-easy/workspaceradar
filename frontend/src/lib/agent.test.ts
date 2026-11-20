@@ -93,7 +93,9 @@ describe("agent labels", () => {
     expect(findingCountLabel("ADMIN_NO_PASSKEY", 3)).toBe("3 admin accounts without a passkey or security key");
     expect(findingCountLabel("SUPER_ADMIN_NO_RECOVERY", 1)).toBe("1 super admin without a recovery email or phone");
     expect(findingCountLabel("SUPER_ADMIN_NO_RECOVERY", 2)).toBe("2 super admins without a recovery email or phone");
-    expect(findingCountLabel("MAIL_DNS_GAP", 1)).toBe("1 gap in the domain's mail DNS");
+    // One finding per domain, however many gaps it has: the chip counts domains (Batch C review).
+    expect(findingCountLabel("MAIL_DNS_GAP", 1)).toBe("1 domain with gaps in its mail DNS");
+    expect(findingCountLabel("MAIL_DNS_GAP", 2)).toBe("2 domains with gaps in their mail DNS");
     for (const k of ["ADMIN_NO_PASSKEY", "SUPER_ADMIN_NO_RECOVERY", "MAIL_DNS_GAP"] as const) {
       expect(findingHref(k)).toBe("/security");
       expect(FINDING_ORDER).toContain(k);

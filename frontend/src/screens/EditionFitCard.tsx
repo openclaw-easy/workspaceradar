@@ -12,6 +12,7 @@ import { alpha } from "@mui/material/styles";
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { EditionFitDto } from "../api/types";
+import { useHashScroll } from "../hooks/useHashScroll";
 import { CAVEAT_TEXT, editionCopy } from "../lib/edition";
 import ProvenanceFigure from "./ProvenanceFigure";
 
@@ -27,6 +28,8 @@ export default function EditionFitCard({ jobId }: { jobId: string }) {
       cancelled = true;
     };
   }, [jobId]);
+  // Spec 2026-11-20 §2.4: Ask Radar's CHEAPER_EDITION answer links to `/home#edition-fit`.
+  useHashScroll(["edition-fit"], fit !== null && fit.state === "RECOMMENDED");
 
   if (fit === null || fit.state !== "RECOMMENDED") return null;
   const copy = editionCopy(fit);
@@ -35,6 +38,7 @@ export default function EditionFitCard({ jobId }: { jobId: string }) {
     <Card
       variant="outlined"
       component="section"
+      id="edition-fit"
       aria-labelledby="edition-heading"
       sx={(t) => ({ p: { xs: 2, md: 2.5 }, mb: 2.5, borderLeft: `4px solid ${t.palette.primary.main}` })}
     >

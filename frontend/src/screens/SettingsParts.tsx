@@ -54,9 +54,9 @@ export function SaveNotice({ state }: { state: SaveState }) {
 }
 
 /** One settings area: a titled card. `aria-labelledby` ties the section to its heading. */
-export function SettingsCard({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+export function SettingsCard({ id, title, children, anchor }: { id: string; title: string; children: ReactNode; anchor?: string }) {
   return (
-    <Card component="section" aria-labelledby={id}>
+    <Card component="section" aria-labelledby={id} id={anchor}>
       <CardContent sx={{ p: { xs: 2.5, md: 3.5 }, "&:last-child": { pb: { xs: 2.5, md: 3.5 } } }}>
         <Typography id={id} variant="h3" component="h2" sx={{ mb: 1 }}>
           {title}

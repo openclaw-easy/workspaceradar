@@ -7,6 +7,7 @@ import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { Accordion, AccordionDetails, AccordionSummary, Box, Chip, Link, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import type { LeaverDto, LeaverStepStatus } from "../api/types";
+import { useHashScroll } from "../hooks/useHashScroll";
 import { leaverSummaryText } from "../lib/agent";
 
 export const LEAVERS_INTRO =
@@ -50,6 +51,8 @@ export default function Leavers({ leavers }: { leavers: LeaverDto[] }) {
     if (!shown || !target.seat) return;
     document.getElementById(`leaver-${target.seat}`)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   }, [shown, target]);
+  // Spec 2026-11-20 §2.4: `/people#leavers` (Ask Radar's LEAVERS answer) brings the section itself into view.
+  useHashScroll(["leavers"], shown);
 
   if (!shown) return null;
   return (

@@ -19,6 +19,7 @@ export default function ForwardingSection({ forwarding }: { forwarding: Forwardi
     <Card
       variant="outlined"
       component="section"
+      id="forwarding"
       aria-labelledby="forwarding-heading"
       sx={(t) => ({
         p: { xs: 2, md: 2.5 },

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { AdminLogDto, AdminLogGroup, AdminLogRowDto } from "../api/types";
 import { formatLongDate } from "../format/date";
+import { useHashScroll } from "../hooks/useHashScroll";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import {
   ADMIN_LOG_FOOTER,
@@ -65,10 +66,12 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
       cancelled = true;
     };
   }, [jobId, full, key]);
+  // Spec 2026-11-20 §2.4: `/security#admin-changes` scrolls once this card is rendered, which waits on its own fetch.
+  useHashScroll(["admin-changes"], data !== null || failed);
 
   if (data === null && failed) {
     return (
-      <Card variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
+      <Card id="admin-changes" variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
         <Typography id="admin-log-heading" variant="h3" component="h2" sx={{ mb: 0.5 }}>
           Admin changes
         </Typography>
@@ -86,7 +89,7 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
   const empty = data.days.length === 0;
 
   return (
-    <Card variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
+    <Card id="admin-changes" variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
       <Typography id="admin-log-heading" variant="h3" component="h2" sx={{ mb: 0.5 }}>
         Admin changes
       </Typography>

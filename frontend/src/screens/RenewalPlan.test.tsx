@@ -65,6 +65,26 @@ describe("RenewalPlan", () => {
     vi.unstubAllGlobals();
   });
 
+  it("brings a READY plan into view for #renewal-plan, and keeps its hooks in order while it loads (spec 2026-11-20 §2.4)", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.history.replaceState(null, "", "/people#renewal-plan");
+    try {
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input) === "/api/v1/scans/job-1/renewal-plan" ? jsonResponse(200, plan()) : new Response(null, { status: 404 }),
+      );
+      await act(async () => {
+        render(<RenewalPlan jobId="job-1" />);
+      });
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(document.getElementById("renewal-plan"));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("shows the renewal, the at-renewal total, and the seats in the server's order", async () => {
     await renderWith(jsonResponse(200, plan()));
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/renewal-plan");

@@ -58,6 +58,28 @@ describe("AdminLogSection", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
+  it("brings itself into view for /security#admin-changes once its own read has rendered the card (spec 2026-11-20 §2.4)", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.history.replaceState(null, "", "/security#admin-changes");
+    try {
+      let land: (r: Response) => void = () => {};
+      vi.mocked(fetch).mockImplementation((input) =>
+        String(input) === "/api/v1/scans/job-1/admin-log" ? new Promise<Response>((resolve) => (land = resolve)) : Promise.resolve(new Response(null, { status: 404 })),
+      );
+      render(<AdminLogSection jobId="job-1" />);
+      expect(scroll).not.toHaveBeenCalled();
+      await act(async () => land(jsonResponse(200, view())));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(document.getElementById("admin-changes"));
+      expect(document.getElementById("admin-changes")).toHaveAttribute("aria-labelledby", "admin-log-heading");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("lists the scan's admin changes by day, newest first, with Google's event names and the evidence link", async () => {
     await show(jsonResponse(200, view()));
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/admin-log");

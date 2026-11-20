@@ -59,6 +59,11 @@ data class ProposalContext(
      * scan hook's context supplies it; null raises no add-on release, as [archivedUser] null raises no Archived User review.
      */
     val addOnProductsRead: Set<String>? = null,
+    /**
+     * Ruling 482: this scan's look at the mail DNS, which a mail DNS review is worded from. Only the scan hook's context supplies
+     * it; null words the review from the finding alone.
+     */
+    val mailDnsLook: MailDnsLook? = null,
 )
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
@@ -226,13 +231,8 @@ object ProposalRules {
                 ProposalText.superAdminNoRecovery(), CONSOLE_USERS, FindingKind.SUPER_ADMIN_NO_RECOVERY)
             if (!raised(cand, c) && fresh(cand)) out += cand
         }
-        for (f in open.filter { it.kind == FindingKind.MAIL_DNS_GAP }) {
-            val gaps = mailDnsGaps(f).takeIf { it.isNotEmpty() } ?: continue
-            val domain = f.details["domain"] as? String ?: continue
-            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE,
-                ProposalText.mailDnsGap(domain, gaps, (f.details["spfCount"] as? Number)?.toInt()), helpUrl(gaps.first()), FindingKind.MAIL_DNS_GAP)
-            if (!raised(cand, c) && fresh(cand)) out += cand
-        }
+        val openIds = open.map { it.id }.toSet()
+        for (cand in mailDnsReviews(c)) if (cand.findingIds.single() in openIds && !raised(cand, c) && fresh(cand)) out += cand
         // Spec 2026-11-19 (admin log) §4.1: Archived User as the alternative to releasing a suspended seat's licence, once per finding (ruling 227).
         for (cand in archiveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
@@ -265,9 +265,17 @@ object ProposalRules {
         }
     }
 
-    /** The gaps a `MAIL_DNS_GAP` finding recorded, in its order; a name this build does not know is dropped. */
-    private fun mailDnsGaps(f: Finding): List<MailDnsGap> =
-        (f.details["gaps"] as? List<*>).orEmpty().mapNotNull { g -> MailDnsGap.entries.firstOrNull { it.name == g } }.distinct().sortedBy { it.ordinal }
+    /**
+     * Ruling 482: the review of every open `MAIL_DNS_GAP` finding, worded from the finding and this scan's look
+     * ([ProposalContext.mailDnsLook], [MailDnsReview.text]). Ignores [ProposalContext.raisedReviews] and the admin's state: the scan
+     * hook also rewrites the open ones' words and link from this list (the ruling-226 pattern), so an open review never keeps
+     * stating a gap the latest look did not see.
+     */
+    fun mailDnsReviews(c: ProposalContext): List<ProposalCandidate> =
+        c.findings.filter { it.open && it.kind == FindingKind.MAIL_DNS_GAP }.mapNotNull { f ->
+            val (text, url) = MailDnsReview.text(f, c.mailDnsLook, c.today) ?: return@mapNotNull null
+            ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE, text, url, FindingKind.MAIL_DNS_GAP)
+        }
 
     /** Google's guide for the record a gap is in (spec §3.3). */
     fun helpUrl(gap: MailDnsGap): String = when (gap) {
@@ -521,21 +529,47 @@ object ProposalText {
      * Spec 2026-11-20 §3.3, verbatim: one sentence per gap, in [MailDnsGap]'s order, then the closing one. [spfCount] is the SPF
      * record count the look kept; without it the sentence says "more than one", never a number it did not see.
      */
-    fun mailDnsGap(domain: String, gaps: List<MailDnsGap>, spfCount: Int? = null): String {
-        val sentences = gaps.distinct().sortedBy { it.ordinal }.map { g ->
-            when (g) {
-                MailDnsGap.MX_NONE -> "$domain has no MX record, so mail sent to it has nowhere to go."
-                MailDnsGap.SPF_NONE -> "$domain publishes no SPF record, so receivers cannot tell which servers may send its mail."
-                MailDnsGap.SPF_MULTIPLE -> "$domain publishes ${spfCount?.takeIf { it > 1 }?.let { "$it SPF records" } ?: "more than one SPF record"}; " +
-                    "receivers must treat that as an error, so none of them counts."
-                // Ruling 465: a bare "all" is "+all" (RFC 7208 §4.6.2), so the sentence names both.
-                MailDnsGap.SPF_PASS_ALL -> "$domain's SPF record ends in \"+all\" or a bare \"all\", which lets any server send as it."
-                MailDnsGap.DMARC_NONE -> "$domain publishes no DMARC policy."
-                MailDnsGap.DMARC_MULTIPLE -> "$domain publishes more than one DMARC record; receivers ignore them all."
-                MailDnsGap.DMARC_INVALID -> "$domain's DMARC record has no valid policy (p=)."
-            }
+    fun mailDnsGap(domain: String, gaps: List<MailDnsGap>, spfCount: Int? = null): String =
+        mailDnsClosing(gaps.distinct().sortedBy { it.ordinal }.map { mailDnsGapSentence(domain, it, spfCount) })
+
+    fun mailDnsGapSentence(domain: String, g: MailDnsGap, spfCount: Int? = null): String = when (g) {
+        // RFC 5321 §5.1: with no MX a sender falls back to the domain's A/AAAA record, so "nowhere to go" would overstate it.
+        MailDnsGap.MX_NONE -> "$domain has no MX record, so mail for it is not routed to Google."
+        MailDnsGap.SPF_NONE -> "$domain publishes no SPF record, so receivers cannot tell which servers may send its mail."
+        MailDnsGap.SPF_MULTIPLE -> "$domain publishes ${spfCount?.takeIf { it > 1 }?.let { "$it SPF records" } ?: "more than one SPF record"}; " +
+            "receivers must treat that as an error, so none of them counts."
+        // Ruling 465: a bare "all" is "+all" (RFC 7208 §4.6.2), so the sentence names both.
+        MailDnsGap.SPF_PASS_ALL -> "$domain's SPF record ends in \"+all\" or a bare \"all\", which lets any server send as it."
+        MailDnsGap.DMARC_NONE -> "$domain publishes no DMARC policy."
+        MailDnsGap.DMARC_MULTIPLE -> "$domain publishes more than one DMARC record; receivers ignore them all."
+        MailDnsGap.DMARC_INVALID -> "$domain's DMARC record has no valid policy (p=)."
+    }
+
+    fun mailDnsClosing(sentences: List<String>): String =
+        (sentences + "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.").joinToString(" ")
+
+    /** Ruling 482: a gap whose record this scan could not look up, never stated as current; [seenOn] is the day it was last seen. */
+    fun mailDnsGapUnknown(domain: String, g: MailDnsGap, scanOn: LocalDate, seenOn: LocalDate): String {
+        val (what, state) = when (g) {
+            MailDnsGap.MX_NONE -> "MX record" to "missing"
+            MailDnsGap.SPF_NONE -> "SPF record" to "missing"
+            MailDnsGap.SPF_MULTIPLE -> "SPF record" to "as more than one record"
+            MailDnsGap.SPF_PASS_ALL -> "SPF record" to "ending in \"+all\" or a bare \"all\""
+            MailDnsGap.DMARC_NONE -> "DMARC policy" to "missing"
+            MailDnsGap.DMARC_MULTIPLE -> "DMARC record" to "as more than one record"
+            MailDnsGap.DMARC_INVALID -> "DMARC record" to "with no valid policy (p=)"
         }
-        return (sentences + "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.").joinToString(" ")
+        return "$domain's $what could not be looked up on the scan of ${scanOn.format(SavingsLabels.longDate)}; " +
+            "it was last seen $state on ${seenOn.format(SavingsLabels.longDate)}."
+    }
+
+    /** Ruling 482: every gap the review named is gone, but [records] could not be looked up, so the finding is held open (ruling 419). */
+    fun mailDnsGapsNotFound(domain: String, records: List<String>, scanOn: LocalDate): String {
+        val named = if (records.size <= 1) records.joinToString() else records.dropLast(1).joinToString(", ") + " and " + records.last()
+        return mailDnsClosing(listOf(
+            "The gaps this review named were not found on the scan of ${scanOn.format(SavingsLabels.longDate)}, but $domain's $named " +
+                "could not be looked up then, so Radar keeps it open until it can check.",
+        ))
     }
 
     fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."

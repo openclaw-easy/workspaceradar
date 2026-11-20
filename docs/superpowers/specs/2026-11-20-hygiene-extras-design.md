@@ -161,7 +161,7 @@ call, and keys are counted as enrolled, not as used."
   first gap (DMARC, SPF or MX page above). `ProposalCard` labels a `knowledge.workspace.google.com` link "Read Google's
   guide" instead of "Open in the Admin console".
 - `ProposalText.mailDnsGap(gaps)`: one sentence per gap, in this order, then the closing sentence:
-  - MX `NONE`: "{domain} has no MX record, so mail sent to it has nowhere to go."
+  - MX `NONE`: "{domain} has no MX record, so mail for it is not routed to Google." (amended by ruling 484: RFC 5321 falls back to the A/AAAA record, so "nowhere to go" overstated it)
   - SPF `NONE`: "{domain} publishes no SPF record, so receivers cannot tell which servers may send its mail."
   - SPF `MULTIPLE`: "{domain} publishes {n} SPF records; receivers must treat that as an error, so none of them counts."
   - SPF `PASS_ALL`: "{domain}'s SPF record ends in "+all" or a bare "all", which lets any server send as it." (ruling 465)

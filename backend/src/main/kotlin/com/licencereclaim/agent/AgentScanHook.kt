@@ -89,6 +89,7 @@ class AgentScanHook(
             proposals.skipReleasesOfLicencesGone(tenantId, job.id, now)
             job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
             val ctx = contexts.build(locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene, now = now, today = today)
+                .copy(mailDnsLook = MailDnsLook(inputs.mailDns))
             // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.
@@ -101,6 +102,8 @@ class AgentScanHook(
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
             proposals.rewriteOpenExplanations(tenantId, ProposalRules.archiveReviews(ctx).associate { it.key to it.explanation })
+            // Ruling 482: an open mail DNS review says what this scan's look saw: a fixed gap goes, an unknown one says so.
+            proposals.rewriteOpenReviews(tenantId, ProposalRules.mailDnsReviews(ctx).associate { it.key to (it.explanation to it.reviewUrl) })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
             // After the new ones are in: the storage check counts every release open, so older rows must see them too.
             figures.refresh(tenantId)

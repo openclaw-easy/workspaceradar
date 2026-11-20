@@ -44,6 +44,7 @@ class FindingInputsLoader(
     private val adminLogs: com.licencereclaim.adminlog.AdminLogReader,
     private val adminAccounts: com.licencereclaim.persistence.AdminAccountRepository,
     private val mailDns: com.licencereclaim.persistence.MailDnsRepository,
+    private val findings: com.licencereclaim.persistence.FindingRepository,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -167,6 +168,7 @@ class FindingInputsLoader(
             adminAccountFetched = adminAccountFetched,
             recoveryUnknownSeats = FindingProducers.recoveryUnknownSeats(hygieneSeats, adminFacts),
             mailDns = dns,
+            openMailDnsGap = findings.openOfKind(tenant.id, FindingKind.MAIL_DNS_GAP).firstOrNull(),
         )
     }
 

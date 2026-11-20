@@ -638,6 +638,34 @@ class FindingProducersTest {
             .containsEntry("domain", "example.com").containsEntry("spfCount", 2).containsKey("dmarcPolicy").containsKey("dmarcFoundAt")
     }
 
+    private fun openGap(details: Map<String, Any?>) = Finding(
+        java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), FindingKind.MAIL_DNS_GAP, SubjectType.DOMAIN, null, null,
+        FindingKey.of(FindingKind.MAIL_DNS_GAP, null, null), null, null, null, com.licencereclaim.dormancy.Confidence.HIGH, details,
+        Instant.parse("2026-10-01T00:00:00Z"), Instant.parse("2026-10-29T09:00:00Z"), java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+        null, null, AdminState.OPEN, null, null,
+    )
+
+    @Test
+    fun `a gap this look could not answer is carried with its last sighting, a fixed one goes, and each current one is dated this scan`() {
+        val open = openGap(mapOf("domain" to "example.com", "gaps" to listOf("SPF_MULTIPLE", "DMARC_NONE"), "gapsSeenOn" to mapOf("SPF_MULTIPLE" to "2026-10-29", "DMARC_NONE" to "2026-10-22")))
+        val found = FindingProducers.produce(inputs(emptyList()).copy(scannedAt = scanned, openMailDnsGap = open, mailDns = dns(
+            mx = com.licencereclaim.dns.MxStatus.NONE, spf = com.licencereclaim.dns.SpfStatus.GOOGLE, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN,
+        ))).of(FindingKind.MAIL_DNS_GAP).single()
+        assertThat(found.details["gaps"]).describedAs("this look's own gaps only").isEqualTo(listOf("MX_NONE"))
+        assertThat(found.details["gapsUnknown"]).describedAs("DMARC unanswered: carried; SPF answered without the gap: gone").isEqualTo(listOf("DMARC_NONE"))
+        assertThat(found.details["gapsSeenOn"]).isEqualTo(mapOf("MX_NONE" to "2026-11-05", "DMARC_NONE" to "2026-10-22"))
+
+        val noDate = openGap(mapOf("domain" to "example.com", "gaps" to listOf("DMARC_NONE")))
+        val fallback = FindingProducers.produce(inputs(emptyList()).copy(scannedAt = scanned, openMailDnsGap = noDate, mailDns = dns(
+            spf = com.licencereclaim.dns.SpfStatus.NONE, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN,
+        ))).of(FindingKind.MAIL_DNS_GAP).single()
+        assertThat(fallback.details["gapsSeenOn"]).describedAs("an older finding's date is its last sighting")
+            .isEqualTo(mapOf("SPF_NONE" to "2026-11-05", "DMARC_NONE" to "2026-10-29"))
+        val first = FindingProducers.produce(inputs(emptyList()).copy(scannedAt = scanned, mailDns = dns(spf = com.licencereclaim.dns.SpfStatus.NONE)))
+            .of(FindingKind.MAIL_DNS_GAP).single()
+        assertThat(first.details).doesNotContainKey("gapsUnknown").containsEntry("gapsSeenOn", mapOf("SPF_NONE" to "2026-11-05"))
+    }
+
     @Test
     fun `only a definite failure is a mail DNS gap, and only a clean, fully answered look resolves one`() {
         fun gap(r: com.licencereclaim.persistence.MailDnsRecord?) = FindingProducers.produce(inputs(emptyList()).copy(mailDns = r)).of(FindingKind.MAIL_DNS_GAP)

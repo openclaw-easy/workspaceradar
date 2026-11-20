@@ -113,6 +113,8 @@ data class FindingInputs(
     val recoveryUnknownSeats: Set<UUID> = emptySet(),
     /** Spec §3.3: this scan's look at the primary domain's mail DNS; null, the stage recorded nothing. */
     val mailDns: com.licencereclaim.persistence.MailDnsRecord? = null,
+    /** Ruling 482: the `MAIL_DNS_GAP` finding open before this scan, whose gaps a look that cannot answer their record carries. */
+    val openMailDnsGap: Finding? = null,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -175,7 +177,7 @@ object FindingProducers {
             if (i.strengthRead) addAll(adminNoPasskey(i))
         }
         if (i.adminAccountFetched) addAll(superAdminNoRecovery(i))
-        mailDnsGap(i.mailDns)?.let(::add)
+        mailDnsGap(i.mailDns, i.openMailDnsGap, (i.mailDns?.checkedAt ?: i.scannedAt)?.atZone(i.zone)?.toLocalDate(), i.zone)?.let(::add)
         // Spec 2026-11-19 §3: an add-on held by a seat that is suspended, archived or DORMANT on this scan, never an inventory
         // product. Not an idle kind: the headline figure does not move. Archived seats have no verdict; the Directory says so.
         // A suspended seat with an ACTIVE verdict gets one too (ruling 186); whether it is proposed for release is ProposalRules'.
@@ -312,10 +314,16 @@ object FindingProducers {
         MailDnsGap.DMARC_INVALID.takeIf { r.dmarc == DmarcStatus.INVALID },
     )
 
-    /** One domain finding when the look found at least one definite failure; never from an unknown answer. */
-    private fun mailDnsGap(r: com.licencereclaim.persistence.MailDnsRecord?): FindingCandidate? {
+    /**
+     * One domain finding when the look found at least one definite failure; never from an unknown answer. Ruling 482: a gap the
+     * [open] finding recorded whose record this look could not answer is carried in `gapsUnknown` with the day it was last seen;
+     * one whose record was answered without it is gone. Each gap this look found is dated [seenOn].
+     */
+    private fun mailDnsGap(r: com.licencereclaim.persistence.MailDnsRecord?, open: Finding?, seenOn: LocalDate?, zone: ZoneId): FindingCandidate? {
         if (r == null || !r.fetched) return null
         val gaps = mailDnsGaps(r).takeIf { it.isNotEmpty() } ?: return null
+        val carried = open?.let(MailDnsReview::recorded).orEmpty().filter { it !in gaps && !MailDnsReview.answered(MailDnsReview.record(it), r) }
+        val seen = gaps.mapNotNull { g -> seenOn?.let { g.name to it.toString() } } + carried.map { g -> g.name to MailDnsReview.seenOn(open!!, g, zone).toString() }
         return FindingCandidate(FindingKind.MAIL_DNS_GAP, SubjectType.DOMAIN, null, null, null, null, null, Confidence.HIGH,
             buildMap {
                 put("domain", r.domain)
@@ -325,7 +333,9 @@ object FindingProducers {
                 put("dkim", r.dkim?.name)
                 put("dmarcPolicy", r.dmarcPolicy)
                 put("dmarcFoundAt", r.dmarcFoundAt)
-                put("gaps", gaps.map { it.name })
+                put(MailDnsReview.GAPS, gaps.map { it.name })
+                if (carried.isNotEmpty()) put(MailDnsReview.GAPS_UNKNOWN, carried.map { it.name })
+                if (seen.isNotEmpty()) put(MailDnsReview.GAPS_SEEN_ON, seen.toMap())
                 (r.details["spfCount"] as? Number)?.let { put("spfCount", it.toInt()) }
             })
     }

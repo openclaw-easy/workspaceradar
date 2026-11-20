@@ -741,7 +741,7 @@ class ProposalRulesTest {
         assertThat(review.about).isEqualTo(FindingKind.MAIL_DNS_GAP)
         assertThat(review.reviewUrl).isEqualTo(ProposalRules.HELP_MX)
         assertThat(review.explanation).isEqualTo(
-            "example.com has no MX record, so mail sent to it has nowhere to go. " +
+            "example.com has no MX record, so mail for it is not routed to Google. " +
                 "example.com publishes 2 SPF records; receivers must treat that as an error, so none of them counts. " +
                 "example.com's DMARC record has no valid policy (p=). " +
                 "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
@@ -758,7 +758,7 @@ class ProposalRulesTest {
         val d = "example.com"
         val gaps = com.licencereclaim.dns.MailDnsGap.entries
         assertThat(ProposalText.mailDnsGap(d, gaps, spfCount = 3)).isEqualTo(
-            "example.com has no MX record, so mail sent to it has nowhere to go. " +
+            "example.com has no MX record, so mail for it is not routed to Google. " +
                 "example.com publishes no SPF record, so receivers cannot tell which servers may send its mail. " +
                 "example.com publishes 3 SPF records; receivers must treat that as an error, so none of them counts. " +
                 "example.com's SPF record ends in \"+all\" or a bare \"all\", which lets any server send as it. " +
@@ -769,6 +769,80 @@ class ProposalRulesTest {
         )
         assertThat(ProposalText.mailDnsGap(d, listOf(com.licencereclaim.dns.MailDnsGap.SPF_MULTIPLE))).describedAs("a count that was not kept is not invented")
             .startsWith("example.com publishes more than one SPF record;")
+    }
+
+    private fun look(
+        mx: com.licencereclaim.dns.MxStatus? = com.licencereclaim.dns.MxStatus.GOOGLE,
+        spf: com.licencereclaim.dns.SpfStatus? = com.licencereclaim.dns.SpfStatus.GOOGLE,
+        dmarc: com.licencereclaim.dns.DmarcStatus? = com.licencereclaim.dns.DmarcStatus.ENFORCED,
+        fetched: Boolean = true,
+    ) = MailDnsLook(com.licencereclaim.persistence.MailDnsRecord("example.com", fetched, null, t0, mx, spf, dmarc, null, null, com.licencereclaim.dns.DkimStatus.FOUND))
+
+    @Test
+    fun `a mail DNS review says only what this scan saw -- a fixed gap goes, the one left stays, and the link follows it`() {
+        val f = dnsGap("SPF_NONE", "DMARC_NONE").let { it.copy(details = it.details + ("gapsSeenOn" to mapOf("SPF_NONE" to "2026-10-28", "DMARC_NONE" to "2026-10-28"))) }
+        val both = ProposalRules.propose(ctx(listOf(f)).copy(mailDnsLook = look(spf = com.licencereclaim.dns.SpfStatus.NONE, dmarc = com.licencereclaim.dns.DmarcStatus.NONE))).single()
+        assertThat(both.explanation).startsWith("example.com publishes no SPF record").contains("example.com publishes no DMARC policy.")
+        assertThat(both.reviewUrl).isEqualTo(ProposalRules.HELP_SPF)
+
+        val one = ProposalRules.mailDnsReviews(ctx(listOf(f)).copy(mailDnsLook = look(dmarc = com.licencereclaim.dns.DmarcStatus.NONE))).single()
+        assertThat(one.explanation).isEqualTo(
+            "example.com publishes no DMARC policy. These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
+        )
+        assertThat(one.reviewUrl).isEqualTo(ProposalRules.HELP_DMARC)
+        assertThat(one.key).isEqualTo(both.key)
+    }
+
+    @Test
+    fun `a gap this scan could not look up is never stated as current -- it says when it was last seen`() {
+        val f = dnsGap("DMARC_NONE").let { it.copy(details = it.details + ("gapsSeenOn" to mapOf("DMARC_NONE" to "2026-10-21"))) }
+        val unknown = ProposalRules.mailDnsReviews(ctx(listOf(f)).copy(mailDnsLook = look(dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN))).single()
+        assertThat(unknown.explanation).isEqualTo(
+            "example.com's DMARC policy could not be looked up on the scan of 28 October 2026; it was last seen missing on 21 October 2026. " +
+                "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
+        )
+        assertThat(unknown.reviewUrl).isEqualTo(ProposalRules.HELP_DMARC)
+        assertThat(ProposalRules.mailDnsReviews(ctx(listOf(f)).copy(mailDnsLook = look(fetched = false, mx = null, spf = null, dmarc = null))).single().explanation)
+            .describedAs("a look that did not run").startsWith("example.com's DMARC policy could not be looked up on the scan of 28 October 2026;")
+        assertThat(ProposalRules.mailDnsReviews(ctx(listOf(f)).copy(mailDnsLook = MailDnsLook(null))).single().explanation)
+            .describedAs("no look recorded").contains("could not be looked up")
+
+        // A carried gap (ruling 482) beside a current one, each in its own words and in the review's order.
+        val carried = dnsGap("SPF_NONE").let {
+            it.copy(details = it.details + ("gapsUnknown" to listOf("DMARC_NONE")) + ("gapsSeenOn" to mapOf("SPF_NONE" to "2026-10-28", "DMARC_NONE" to "2026-10-21")))
+        }
+        assertThat(ProposalRules.propose(ctx(listOf(carried)).copy(mailDnsLook = look(spf = com.licencereclaim.dns.SpfStatus.NONE, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN))).single().explanation)
+            .isEqualTo(
+                "example.com publishes no SPF record, so receivers cannot tell which servers may send its mail. " +
+                    "example.com's DMARC policy could not be looked up on the scan of 28 October 2026; it was last seen missing on 21 October 2026. " +
+                    "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
+            )
+    }
+
+    @Test
+    fun `every gap has its own could-not-look-up words, and a review whose gaps are all fixed while another record is unknown says so`() {
+        val all = dnsGap("MX_NONE", "SPF_PASS_ALL", "DMARC_INVALID")
+        val text = ProposalRules.mailDnsReviews(ctx(listOf(all)).copy(mailDnsLook = look(mx = com.licencereclaim.dns.MxStatus.UNKNOWN, spf = com.licencereclaim.dns.SpfStatus.UNKNOWN, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN))).single().explanation
+        // No gapsSeenOn kept (a finding from before it existed): the finding's last sighting, t0's date.
+        assertThat(text).contains("example.com's MX record could not be looked up on the scan of 28 October 2026; it was last seen missing on 1 October 2026.")
+            .contains("example.com's SPF record could not be looked up on the scan of 28 October 2026; it was last seen ending in \"+all\" or a bare \"all\" on 1 October 2026.")
+            .contains("example.com's DMARC record could not be looked up on the scan of 28 October 2026; it was last seen with no valid policy (p=) on 1 October 2026.")
+        assertThat(ProposalText.mailDnsGapUnknown("example.com", com.licencereclaim.dns.MailDnsGap.SPF_MULTIPLE, LocalDate.of(2026, 10, 28), LocalDate.of(2026, 10, 1)))
+            .isEqualTo("example.com's SPF record could not be looked up on the scan of 28 October 2026; it was last seen as more than one record on 1 October 2026.")
+        assertThat(ProposalText.mailDnsGapUnknown("example.com", com.licencereclaim.dns.MailDnsGap.DMARC_MULTIPLE, LocalDate.of(2026, 10, 28), LocalDate.of(2026, 10, 1)))
+            .isEqualTo("example.com's DMARC record could not be looked up on the scan of 28 October 2026; it was last seen as more than one record on 1 October 2026.")
+        assertThat(ProposalText.mailDnsGapUnknown("example.com", com.licencereclaim.dns.MailDnsGap.SPF_NONE, LocalDate.of(2026, 10, 28), LocalDate.of(2026, 10, 1)))
+            .isEqualTo("example.com's SPF record could not be looked up on the scan of 28 October 2026; it was last seen missing on 1 October 2026.")
+
+        val fixed = ProposalRules.mailDnsReviews(ctx(listOf(dnsGap("SPF_NONE"))).copy(mailDnsLook = look(mx = com.licencereclaim.dns.MxStatus.UNKNOWN))).single()
+        assertThat(fixed.explanation).isEqualTo(
+            "The gaps this review named were not found on the scan of 28 October 2026, but example.com's MX record could not be looked up then, " +
+                "so Radar keeps it open until it can check. These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
+        )
+        assertThat(fixed.reviewUrl).isEqualTo(ProposalRules.HELP_MX)
+        assertThat(ProposalRules.mailDnsReviews(ctx(listOf(dnsGap("SPF_NONE"))).copy(mailDnsLook = look()))).describedAs("all fixed and known: nothing to say").isEmpty()
+        assertThat(ProposalRules.mailDnsReviews(ctx(listOf(dnsGap("SPF_NONE").copy(adminState = AdminState.SNOOZED))).copy(mailDnsLook = look(spf = com.licencereclaim.dns.SpfStatus.NONE))))
+            .describedAs("a snoozed finding's open review is still reworded").hasSize(1)
     }
 
     @Test

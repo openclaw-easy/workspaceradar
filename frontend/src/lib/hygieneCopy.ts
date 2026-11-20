@@ -184,7 +184,7 @@ export function mailLines(d: MailDnsDto): MailLine[] {
       case "NULL_MX":
         return { key: "mx", text: "MX: a null MX record: the domain says it accepts no mail.", mark: null, records: [] };
       case "NONE":
-        return { key: "mx", text: `MX: none. ${Domain} has no MX record, so mail sent to it has nowhere to go.`, mark: "gap", records: [] };
+        return { key: "mx", text: `MX: none. ${Domain} has no MX record, so mail for it is not routed to Google.`, mark: "gap", records: [] };
       default:
         return { key: "mx", text: unknownLine("MX"), mark: "unknown", records: [] };
     }

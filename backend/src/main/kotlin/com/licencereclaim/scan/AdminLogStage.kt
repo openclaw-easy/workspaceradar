@@ -36,10 +36,11 @@ class AdminLogStage(
         val listing = client.getAdminLogEvents(AdminLogGroup.entries.associateWith { windowEnd.minus(it.window) })
         val read = listing.readNames
         val events = listing.events.filter { it.name in read }
+        val emails = seats.emails(tenant.id)
         // Ruling 243: without the renames an address may be one a later account took over; no address is matched to a seat.
-        val matcher = if (AdminLogEvents.RENAME_USER in read) AdminLogMatcher(seats.emails(tenant.id), AdminLogMatcher.renamesOf(events)) else null
+        val matcher = if (AdminLogEvents.RENAME_USER in read) AdminLogMatcher(emails, AdminLogMatcher.renamesOf(events)) else null
         // Ruling 456: the domains the tenant's own accounts live in, so a Google warning keeps only an own-domain address.
-        val ownDomains = (seats.emails(tenant.id).values.mapNotNull(AdminLogParameters::domainOf) + tenant.primaryDomain.trim().lowercase()).toSet()
+        val ownDomains = (emails.values.mapNotNull(AdminLogParameters::domainOf) + tenant.primaryDomain.trim().lowercase()).toSet()
         val rows = events.map { row(it, matcher, job.id, windowEnd, ownDomains) }
         // Ruling 244: counted over what this scan's view shows (AdminLogRepository.view), once per event. Ruling 443: of the admin
         // names only, since the leaver checklist reads it and a login warning is never an admin change (ruling 402).

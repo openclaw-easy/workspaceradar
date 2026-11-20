@@ -1,4 +1,4 @@
--- Spec 2026-11-20 (hygiene extras). Expand-only: three nullable columns on seat_hygiene, one on hygiene_scan, six new tables,
+-- Spec 2026-11-20 (hygiene extras). Expand-only: three nullable columns on seat_hygiene, one on hygiene_scan, five new tables,
 -- and one check constraint replaced by a wider one (GOOGLE_FLAGGED). Disconnect removes every new row with the tenant; a pruned
 -- scan or seat takes its rows (V9's tenant-scoped keys).
 

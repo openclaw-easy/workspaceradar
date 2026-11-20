@@ -384,6 +384,9 @@ delete from agent_proposal where kind = 'REVIEW'
 delete from agent_briefing where text -> 'leads' ? 'FLAGGED';
 -- AdminLogRepository reads admin_log_event.event_group with AdminLogGroup.valueOf.
 delete from admin_log_event where event_group = 'GOOGLE_FLAGGED';
+-- Cosmetic, left as it is: admin_log_scan.read_events, unread_events and not_readable_events also name the ten login
+-- warnings. The previous release reads them as text and throws on none, but counts them as admin-log names, so a scan whose
+-- sign-in log was refused may say part of the admin log could not be read.
 commit;
 ```
 

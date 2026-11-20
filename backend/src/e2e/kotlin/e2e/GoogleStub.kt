@@ -385,6 +385,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
     private fun adminLog(req: Req, userKey: String, start: Instant): Reply {
         if (userKey != "all") unrecognised(req, "the admin log is read for the domain")
         val name = req.query["eventName"] ?: unrecognised(req, "the admin log is read one event name at a time, never whole")
+        // Live 2026-11-19: a comma list is Google's own 400, not something the stub fails to understand.
+        if (',' in name) throw Refused(400, errorBody(400, "Invalid request: filter.event_type doesn't follow \\w+ pattern", "invalid"))
         if (name !in ADMIN_EVENT_NAMES) unrecognised(req, "the app reads no admin event named $name")
         if (req.query["endTime"] != null) unrecognised(req, "the admin log read sends no endTime")
         val window = if (name in ADMIN_SETTINGS_NAMES) 35L else 180L

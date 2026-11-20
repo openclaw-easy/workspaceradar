@@ -188,8 +188,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - `POST /__stub/log/clear`, force one rescan, then `/__stub/log?contains=applications/admin`: 42 requests, each with `eventName=`
      and no `endTime`; settings names start 35 days back, the rest 180; `unrecognised` empty.
    - Security, "Admin changes" (30 days), newest first by day: yesterday's Gmail row reads "admin@e2e.example changed 4 Gmail settings"
-     and opens to "Autoforwarding changed (changed 3 times)" and three more lines ("Spam filter changed" once, no "Approved senders
-     list"), no value anywhere; `CHANGE_APPLICATION_SETTING`
+     and opens to "Autoforwarding changed (changed 3 times)" and three more lines ("Spam filter changed" once, "Approved senders changed"
+     once: its second event, at the same second as a `CHANGE_EMAIL_SETTING`, counts once), no value anywhere; `CHANGE_APPLICATION_SETTING`
      in small type and "Google's response" opening JSON with no `NEW_VALUE`. Already in this view: the reseller ("an admin at
      partner.example", 20 days), `former@` suspended ("an account Radar has no record of", 20), its unsuspension marked "automatic"
      (19), the Marketplace app (15) and automatic licensing turned off (10). "Show 6 months" adds only what is older than 30 days: the
@@ -212,6 +212,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
 11. **Ask Radar (spec 2026-11-20).** Walk it last, on a fresh start (ruling 294): `scripts/e2e-server.sh stop`, `start`, sign in at
    `/__e2e/login?next=/home`; the first scan runs. Where a figure is named below, it is the one the screen it links to shows.
    The sentences are the ones in `AskText.kt` at the time of writing (rulings 307 to 345); a mismatch means read the code, not the doc.
+   From curl, a question is `GET /api/v1/agent/ask/{QUESTION}?jobId={id}` (without `jobId` it is a 400 `JOB_ID_REQUIRED`); the
+   scan's id is in `GET /api/v1/scans` (there is no `/latest`).
    - `POST /__stub/log/clear`. Home shows "Ask Radar" under the lead with four chips and "More questions". Press each, then
      "More questions" and each of the other eleven: `/__stub/log` stays at `total: 0`, `/__e2e/status` has an empty
      `outboundRefused`, no console error. Reload: the strip is still expanded. On a phone width the chips wrap, with no sideways scroll.
@@ -290,7 +292,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      - *Flagged by Google:* "Google's own warnings from its sign-in log. Google also emails super admins about most of these; this
        is the list in one place, not an incident response tool." Newest first: "{4 days ago}: Google flagged a suspicious sign-in to
        bob@e2e.example." with `suspicious_login` in small type, then "{20 days ago}: Google disabled small@e2e.example after a
-       password leak." with `account_disabled_password_leak`. "Show 6 months" (its accessible name "Show 6 months of Google's
+       password leak." with `account_disabled_password_leak`. (The API's `sentence` has no final period; the screen adds it.) "Show 6 months" (its accessible name "Show 6 months of Google's
        warnings") shows the same two. Neither appears under Admin changes.
      - *Admin accounts:* one row, admin@e2e.example, "Super admin", "Passkey or security key", "Passkey", "Email and phone set";
        under it "From Google's account report of {date} and its sign-in log. Radar cannot see whether a phone code comes by text
@@ -309,7 +311,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      status. Home's storage line, above the edition card: "Storage: the domain uses about 14.5 TB of its 26 TB pool (55 %). 5 of 15
      users have used 80 % or more of their storage quota (Google's count of {date})." The edition card itself is unchanged
      (Business Standard stays) and has no storage caveat.
-   - **The second scan.** In Settings, switch on "Change emails". `POST /__stub/scenario/second-super-admin`, then
+   - **The second scan.** In Settings, switch on the weekly briefing. `POST /__stub/scenario/second-super-admin`, then
      `POST /__stub/scenario/next`, force a rescan:
      - Admin accounts adds carol@e2e.example: "Super admin", "2-step verification, no key", "Code sent to a phone" (the password is
        the first step, so it is not listed), "Neither set". Activity: her `ADMIN_NO_PASSKEY` review, "This admin account has no
@@ -321,17 +323,27 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
        current." `?contains=login_success` now shows one more request, for carol@; `?contains=recoveryEmail` one for her id (…04).
      - Flagged by Google adds, on top: "{today}: Google warned that alice@e2e.example might have been targeted by a
        government-backed attack." (`gov_attack_warning`).
-     - `POST /__e2e/routines/run`, then `/__e2e/mail`: the change email carries "In case you missed it, Google flagged in its sign-in
-       log since {the first scan's date}: a possible government-backed attack on 1 account. The Admin console's alert center and the
-       account's page have the details." and names nobody unless names in email are on.
-     - Force a third rescan with nothing new, run the routines again: no email carries an "In case you missed it" line.
+     - Home, under "What changed": "In case you missed it, Google flagged in its sign-in log since {the first scan's date}: a
+       possible government-backed attack on 1 account. The Admin console's alert center and the account's page have the details."
+       with "See Google's warnings" (to Security), beside the other lines (ruling 490); no address in it.
+     - The email: the change email is not the way here, since the `CHANGES` routine sends only after a *scheduled* scan and the
+       harness's are all manual. Move the clock to the next Monday (`POST /__e2e/clock?date=2026-11-23&time=09:00` when walking in
+       the week of 20 November 2026), `POST /__e2e/routines/run`, then `/__e2e/mail`: the weekly briefing carries the same "In case
+       you missed it, …" line, and names nobody unless names in email are on.
+     - Force a third rescan with nothing new, move the clock to the Monday after (`2026-11-30`), run the routines again: the
+       weekly reads "A quiet week" and carries no "In case you missed it" line. Put the clock back (`POST /__e2e/clock` with no date).
    - **The scenarios**, each after `POST /__stub/scenario/reset` and a forced rescan of its own (`reset` brings `erin@` back and
-     makes `carol@` an ordinary account again):
+     makes `carol@` an ordinary account again). `reset` rebuilds the stub only and clears nothing in the app: Google's warnings
+     the app has stored stay, as Google's events do, and the stub stamps `gov_attack_warning` with the time it is asked, so after
+     `next` and `reset` a rescan lists it twice. The two rows of Flagged by Google described above need a fresh start.
      - `dns-clean`: "DMARC: monitoring only (p=none), from e2e.example" with the record under it, "DKIM: a key under Google's
        default selector "google"", no "Gap" chip; the `MAIL_DNS_GAP` finding resolves and its review leaves Home. The DKIM
        evidence row shows `[key, N characters]`, never the key.
      - `dns-unknown` (after a `reset` and a rescan that finds the gap again): four "Could not look up MX/SPF/DMARC/DKIM on this
-       scan." lines, each with an "Unknown" chip; the `MAIL_DNS_GAP` finding stays open; `dnsUnrecognised` stays empty.
+       scan." lines, each with an "Unknown" chip; the `MAIL_DNS_GAP` finding stays open; `dnsUnrecognised` stays empty. Its review
+       is reworded, never stating the old fact as current (ruling 482): "e2e.example's DMARC policy could not be looked up on the scan
+       of {today}; it was last seen missing on {the day of the rescan before}. These are public DNS records, …". `reset` and a rescan
+       state the gap again ("e2e.example publishes no DMARC policy. …"), the same review, not a second one.
      - `reject-strength-keys`: the scan is COMPLETE; the log shows the 400 on the strength probe and no report request naming the
        keys; above the admin table "Google's report on this scan did not include passkeys and security keys, so sign-in
        protection is "Unknown" unless Google says 2-step verification is off."; admin@ reads "Unknown"; the rest of the hygiene

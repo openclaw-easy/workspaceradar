@@ -690,4 +690,97 @@ class ProposalRulesTest {
         assertThat(ProposalRules.archiveReviews(ctx(listOf(f), ignoredSeats = setOf(seat)).copy(archivedUser = au()))).isEmpty()
         assertThat(archiveReview(f, tweak = { it.copy(openProposalKeys = setOf(archiveKey)) })).describedAs("already open").isEmpty()
     }
+
+    // ---- Spec 2026-11-20: admin sign-in strength, super admin recovery, mail DNS ----
+
+    private val noPasskey get() = finding(FindingKind.ADMIN_NO_PASSKEY, minor = null, details = mapOf("superAdmin" to true, "twoSvProtected" to true))
+    private val noRecovery get() = finding(FindingKind.SUPER_ADMIN_NO_RECOVERY, minor = null, details = emptyMap())
+    private fun dnsGap(vararg gaps: String, spfCount: Int? = null) =
+        finding(FindingKind.MAIL_DNS_GAP, seatId = null, minor = null, details = mapOf("domain" to "example.com", "gaps" to gaps.toList()) + (spfCount?.let { mapOf("spfCount" to it) } ?: emptyMap()))
+
+    @Test
+    fun `an admin without a passkey gets one review of the account, on an admin seat too, verbatim`() {
+        val review = ProposalRules.propose(ctx(listOf(noPasskey), adminSeats = setOf(seat), connectedAdminSeat = seat)).single()
+        assertThat(review.kind).isEqualTo(ProposalKind.REVIEW)
+        assertThat(review.subjectId).isEqualTo(seat)
+        assertThat(review.about).isEqualTo(FindingKind.ADMIN_NO_PASSKEY)
+        assertThat(review.reviewUrl).isEqualTo(ProposalRules.CONSOLE_USERS)
+        assertThat(review.monthlyMinor).isNull()
+        assertThat(review.realisable).isEqualTo(Realisable.NONE)
+        assertThat(review.explanation).isEqualTo(
+            "This admin account has no passkey or security key, so its second sign-in step can be phished. Ask its owner to add a passkey " +
+                "under their Google Account's security settings, and consider requiring security keys for admin accounts.",
+        )
+        val phone = ProposalRules.propose(ctx(listOf(noPasskey.copy(details = noPasskey.details + ("phoneCodeOn" to "2026-11-02"))))).single()
+        assertThat(phone.explanation).isEqualTo(
+            "This admin account has no passkey or security key, so its second sign-in step can be phished. It signed in with a code sent to a phone " +
+                "on 2 November 2026. Ask its owner to add a passkey under their Google Account's security settings, and consider requiring security keys for admin accounts.",
+        )
+        assertThat(ProposalText.adminNoPasskey(null)).isEqualTo(review.explanation)
+    }
+
+    @Test
+    fun `a super admin with no recovery details gets one review, verbatim`() {
+        val review = ProposalRules.propose(ctx(listOf(noRecovery), adminSeats = setOf(seat))).single()
+        assertThat(review.kind).isEqualTo(ProposalKind.REVIEW)
+        assertThat(review.subjectId).isEqualTo(seat)
+        assertThat(review.about).isEqualTo(FindingKind.SUPER_ADMIN_NO_RECOVERY)
+        assertThat(review.reviewUrl).isEqualTo(ProposalRules.CONSOLE_USERS)
+        assertThat(review.explanation).isEqualTo(
+            "Google shows no recovery email or recovery phone on this super admin account. If its password or second step is lost, getting back in " +
+                "needs another super admin or Google support. Add both, and keep them current.",
+        )
+    }
+
+    @Test
+    fun `a mail DNS gap gets one domain review, one sentence per gap in order, linking the first gap's guide`() {
+        val review = ProposalRules.propose(ctx(listOf(dnsGap("MX_NONE", "SPF_MULTIPLE", "DMARC_INVALID", spfCount = 2)))).single()
+        assertThat(review.kind).isEqualTo(ProposalKind.REVIEW)
+        assertThat(review.subjectType).isEqualTo(SubjectType.DOMAIN)
+        assertThat(review.subjectId).isNull()
+        assertThat(review.about).isEqualTo(FindingKind.MAIL_DNS_GAP)
+        assertThat(review.reviewUrl).isEqualTo(ProposalRules.HELP_MX)
+        assertThat(review.explanation).isEqualTo(
+            "example.com has no MX record, so mail sent to it has nowhere to go. " +
+                "example.com publishes 2 SPF records; receivers must treat that as an error, so none of them counts. " +
+                "example.com's DMARC record has no valid policy (p=). " +
+                "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
+        )
+        assertThat(ProposalRules.propose(ctx(listOf(dnsGap("SPF_PASS_ALL", "DMARC_NONE")))).single().reviewUrl).isEqualTo(ProposalRules.HELP_SPF)
+        assertThat(ProposalRules.propose(ctx(listOf(dnsGap("DMARC_MULTIPLE")))).single().reviewUrl).isEqualTo(ProposalRules.HELP_DMARC)
+        assertThat(ProposalRules.HELP_SPF).isEqualTo("https://knowledge.workspace.google.com/admin/security/set-up-spf")
+        assertThat(ProposalRules.HELP_DMARC).isEqualTo("https://knowledge.workspace.google.com/admin/security/set-up-dmarc")
+        assertThat(ProposalRules.HELP_MX).isEqualTo("https://knowledge.workspace.google.com/admin/domains/set-up-mx-records-for-google-workspace")
+    }
+
+    @Test
+    fun `every mail DNS sentence is the spec's`() {
+        val d = "example.com"
+        val gaps = com.licencereclaim.dns.MailDnsGap.entries
+        assertThat(ProposalText.mailDnsGap(d, gaps, spfCount = 3)).isEqualTo(
+            "example.com has no MX record, so mail sent to it has nowhere to go. " +
+                "example.com publishes no SPF record, so receivers cannot tell which servers may send its mail. " +
+                "example.com publishes 3 SPF records; receivers must treat that as an error, so none of them counts. " +
+                "example.com's SPF record ends in \"+all\", which lets any server send as it. " +
+                "example.com publishes no DMARC policy. " +
+                "example.com publishes more than one DMARC record; receivers ignore them all. " +
+                "example.com's DMARC record has no valid policy (p=). " +
+                "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
+        )
+        assertThat(ProposalText.mailDnsGap(d, listOf(com.licencereclaim.dns.MailDnsGap.SPF_MULTIPLE))).describedAs("a count that was not kept is not invented")
+            .startsWith("example.com publishes more than one SPF record;")
+    }
+
+    @Test
+    fun `each new review is raised once per finding, not again after Done or expiry, and again on a new finding`() {
+        for (f in listOf(noPasskey, noRecovery, dnsGap("DMARC_NONE"))) {
+            val key = ProposalRules.propose(ctx(listOf(f))).single().key
+            assertThat(ProposalRules.propose(ctx(listOf(f)).copy(raisedReviews = mapOf(key to setOf(f.id))))).describedAs("${f.kind} raised before on this finding").isEmpty()
+            assertThat(ProposalRules.propose(ctx(listOf(f)).copy(raisedReviews = mapOf(key to setOf(UUID.randomUUID()))))).describedAs("${f.kind} on a new finding").hasSize(1)
+            assertThat(ProposalRules.propose(ctx(listOf(f), openKeys = setOf(key)))).isEmpty()
+            assertThat(ProposalRules.propose(ctx(listOf(f.copy(adminState = AdminState.SNOOZED))))).isEmpty()
+            assertThat(ProposalRules.propose(ctx(listOf(f)).copy(ignoredKinds = setOf(f.kind)))).isEmpty()
+        }
+        assertThat(ProposalRules.propose(ctx(listOf(dnsGap())))).describedAs("a finding with no gap listed raises nothing").isEmpty()
+    }
 }

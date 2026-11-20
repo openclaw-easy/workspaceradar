@@ -1,6 +1,12 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dns.DmarcStatus
+import com.licencereclaim.dns.MailDnsGap
+import com.licencereclaim.dns.MxStatus
+import com.licencereclaim.dns.SpfStatus
+import com.licencereclaim.google.RecoveryState
+import com.licencereclaim.google.SignInState
 import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.google.AddOnTreatment
 import com.licencereclaim.dormancy.DormancyState
@@ -95,6 +101,18 @@ data class FindingInputs(
     val addOnLicences: List<com.licencereclaim.persistence.AddOnLicenceRecord> = emptyList(),
     /** Products this scan could not read, or Google said it could not (400/404): their open findings stay open ([AgentScanHook]). */
     val addOnUnreadProducts: Set<String> = emptySet(),
+    /** Spec 2026-11-20 §1.1: Google accepted the strength keys on this scan's hygiene report; false, no passkey claim either way. */
+    val strengthRead: Boolean = false,
+    /** Seats whose [FindingKind.ADMIN_NO_PASSKEY] this scan could not judge ([FindingProducers.strengthUnknownSeats]): their open findings stay open. */
+    val strengthUnknownSeats: Set<UUID> = emptySet(),
+    /** Spec §1.2, §2.2: what this scan asked about each admin seat; a seat not here was not asked. */
+    val adminFacts: Map<UUID, com.licencereclaim.persistence.AdminAccountFact> = emptyMap(),
+    /** The admin-account stage ran ([com.licencereclaim.persistence.AdminAccountScanRecord.fetched]); false, no recovery claim. */
+    val adminAccountFetched: Boolean = false,
+    /** Seats whose [FindingKind.SUPER_ADMIN_NO_RECOVERY] this scan could not judge ([FindingProducers.recoveryUnknownSeats]). */
+    val recoveryUnknownSeats: Set<UUID> = emptySet(),
+    /** Spec §3.3: this scan's look at the primary domain's mail DNS; null, the stage recorded nothing. */
+    val mailDns: com.licencereclaim.persistence.MailDnsRecord? = null,
 )
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
@@ -154,7 +172,10 @@ object FindingProducers {
                 if ((h.authorizedApps ?: 0) > 0) add(FindingCandidate(FindingKind.THIRD_PARTY_APP, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH, mapOf("authorizedApps" to h.authorizedApps)))
             }
             addAll(superAdminContinuity(i))
+            if (i.strengthRead) addAll(adminNoPasskey(i))
         }
+        if (i.adminAccountFetched) addAll(superAdminNoRecovery(i))
+        mailDnsGap(i.mailDns)?.let(::add)
         // Spec 2026-11-19 §3: an add-on held by a seat that is suspended, archived or DORMANT on this scan, never an inventory
         // product. Not an idle kind: the headline figure does not move. Archived seats have no verdict; the Directory says so.
         // A suspended seat with an ACTIVE verdict gets one too (ruling 186); whether it is proposed for release is ProposalRules'.
@@ -228,6 +249,95 @@ object FindingProducers {
         hygiene.filter { !it.suspended && !it.archived }
             .filter { it.superAdmin == null || (it.superAdmin == true && (it.lastSignInAt == null || scannedAt == null)) }
             .map { it.seatId }.toSet()
+
+    /**
+     * Spec 2026-11-20 §1.3 (ruling 404): an active admin whose passkey and security key counts are both known to be zero, and
+     * whose 2SV is not known to be off (that admin already has [FindingKind.NO_2SV]: one card for one account). The phone-code
+     * date only from a sign-in log read for that admin (READ or PARTIAL: a method seen is positive evidence).
+     */
+    private fun adminNoPasskey(i: FindingInputs): List<FindingCandidate> =
+        i.hygiene.filter { !it.suspended && !it.archived && it.admin == true && it.twoSvEnrolled != false && it.passkeysEnrolled == 0 && it.securityKeys == 0 }
+            .sortedBy { it.seatId }
+            .map { h ->
+                val fact = i.adminFacts[h.seatId]?.takeIf { it.signInState == SignInState.READ || it.signInState == SignInState.PARTIAL }
+                val phoneOn = fact?.phoneCodeAt?.atZone(i.zone)?.toLocalDate()
+                FindingCandidate(FindingKind.ADMIN_NO_PASSKEY, SubjectType.SEAT, h.seatId, null, null, null, null, Confidence.HIGH,
+                    buildMap {
+                        put("superAdmin", h.superAdmin)
+                        put("twoSvProtected", h.twoSvProtected)
+                        if (phoneOn != null) put("phoneCodeOn", phoneOn.toString())
+                    })
+            }
+
+    /**
+     * Active admin seats whose [FindingKind.ADMIN_NO_PASSKEY] cannot be judged: the admin flag is unknown, or neither count is
+     * known above zero while one of them is unknown. A key known enrolled, both counts zero, 2SV known off, an ordinary account
+     * or one that cannot sign in is known either way.
+     */
+    fun strengthUnknownSeats(hygiene: List<SeatHygiene>): Set<UUID> =
+        hygiene.filter { !it.suspended && !it.archived }
+            .filter { h ->
+                if (h.admin == false || h.twoSvEnrolled == false) return@filter false
+                val keyKnown = (h.passkeysEnrolled ?: 0) > 0 || (h.securityKeys ?: 0) > 0
+                val bothZero = h.passkeysEnrolled == 0 && h.securityKeys == 0
+                h.admin == null || (!keyKnown && !bothZero)
+            }
+            .map { it.seatId }.toSet()
+
+    /** Spec §2.2 (ruling 412): a super admin the stage asked about, with a read answer that neither a recovery email nor a phone is set. */
+    private fun superAdminNoRecovery(i: FindingInputs): List<FindingCandidate> =
+        i.adminFacts.values.filter { it.recoveryState == RecoveryState.READ && it.recoveryEmailSet == false && it.recoveryPhoneSet == false }
+            .sortedBy { it.seatId }
+            .map { FindingCandidate(FindingKind.SUPER_ADMIN_NO_RECOVERY, SubjectType.SEAT, it.seatId, null, null, null, null, Confidence.HIGH) }
+
+    /**
+     * Active seats whose [FindingKind.SUPER_ADMIN_NO_RECOVERY] cannot be judged: a super admin (or a seat whose flag is unknown)
+     * without a read recovery answer, because the read failed or the seat was past the cap. An ordinary account or one that
+     * cannot sign in is known not to be this finding.
+     */
+    fun recoveryUnknownSeats(hygiene: List<SeatHygiene>, facts: Map<UUID, com.licencereclaim.persistence.AdminAccountFact>): Set<UUID> =
+        hygiene.filter { !it.suspended && !it.archived && it.superAdmin != false }
+            .filter { facts[it.seatId]?.recoveryState != RecoveryState.READ }
+            .map { it.seatId }.toSet()
+
+    /** Spec §3.3 (ruling 417): the definite failures of one look at the mail DNS, in the order the review states them. */
+    fun mailDnsGaps(r: com.licencereclaim.persistence.MailDnsRecord): List<MailDnsGap> = listOfNotNull(
+        MailDnsGap.MX_NONE.takeIf { r.mx == MxStatus.NONE },
+        MailDnsGap.SPF_NONE.takeIf { r.spf == SpfStatus.NONE },
+        MailDnsGap.SPF_MULTIPLE.takeIf { r.spf == SpfStatus.MULTIPLE },
+        MailDnsGap.SPF_PASS_ALL.takeIf { r.spf == SpfStatus.PASS_ALL },
+        MailDnsGap.DMARC_NONE.takeIf { r.dmarc == DmarcStatus.NONE },
+        MailDnsGap.DMARC_MULTIPLE.takeIf { r.dmarc == DmarcStatus.MULTIPLE },
+        MailDnsGap.DMARC_INVALID.takeIf { r.dmarc == DmarcStatus.INVALID },
+    )
+
+    /** One domain finding when the look found at least one definite failure; never from an unknown answer. */
+    private fun mailDnsGap(r: com.licencereclaim.persistence.MailDnsRecord?): FindingCandidate? {
+        if (r == null || !r.fetched) return null
+        val gaps = mailDnsGaps(r).takeIf { it.isNotEmpty() } ?: return null
+        return FindingCandidate(FindingKind.MAIL_DNS_GAP, SubjectType.DOMAIN, null, null, null, null, null, Confidence.HIGH,
+            buildMap {
+                put("domain", r.domain)
+                put("mx", r.mx?.name)
+                put("spf", r.spf?.name)
+                put("dmarc", r.dmarc?.name)
+                put("dkim", r.dkim?.name)
+                put("dmarcPolicy", r.dmarcPolicy)
+                put("dmarcFoundAt", r.dmarcFoundAt)
+                put("gaps", gaps.map { it.name })
+                (r.details["spfCount"] as? Number)?.let { put("spfCount", it.toInt()) }
+            })
+    }
+
+    /**
+     * Ruling 419: whether this scan can neither find nor resolve [FindingKind.MAIL_DNS_GAP]: no look recorded, a look that did
+     * not run, or one with no gap while MX, SPF or DMARC went unanswered. A look with a gap produces its finding, so it is seen.
+     */
+    fun mailDnsUnavailable(r: com.licencereclaim.persistence.MailDnsRecord?): Boolean {
+        if (r == null || !r.fetched) return true
+        if (mailDnsGaps(r).isNotEmpty()) return false
+        return r.mx == null || r.mx == MxStatus.UNKNOWN || r.spf == null || r.spf == SpfStatus.UNKNOWN || r.dmarc == null || r.dmarc == DmarcStatus.UNKNOWN
+    }
 
     /** True only when a previous scan could see the situation and did not: never claimed on a first scan or after a blind one. */
     private fun newSince(seat: UUID, previous: Set<UUID>?): Boolean = previous != null && seat !in previous

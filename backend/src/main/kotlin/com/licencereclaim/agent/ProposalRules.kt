@@ -1,6 +1,7 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.dns.MailDnsGap
 import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.google.AddOnTreatment
 import com.licencereclaim.money.Currency
@@ -69,6 +70,10 @@ object ProposalRules {
     const val CONSOLE_2SV = "https://admin.google.com/ac/security/2sv"
     const val CONSOLE_ROLES = "https://admin.google.com/ac/roles"
     const val CONSOLE_USERS = "https://admin.google.com/ac/users"
+    /** Spec 2026-11-20 §3.3 (ruling 422): the fix is at the DNS host, so a mail DNS review links Google's guide for its first gap. */
+    const val HELP_SPF = "https://knowledge.workspace.google.com/admin/security/set-up-spf"
+    const val HELP_DMARC = "https://knowledge.workspace.google.com/admin/security/set-up-dmarc"
+    const val HELP_MX = "https://knowledge.workspace.google.com/admin/domains/set-up-mx-records-for-google-workspace"
 
     /** Why a seat may not be proposed on ([seatBlocker]). */
     enum class Blocker { ADMIN_SEAT, CONNECTED_ADMIN, ACTIVE, DEGRADED, IGNORED, NOT_IDLE, ALREADY_SUSPENDED, SUSPENSIONS_OFF }
@@ -210,6 +215,24 @@ object ProposalRules {
                 AddOnTreatment.INVENTORY -> Unit
             }
         }
+        // Spec 2026-11-20 §1.3, §2.2, §3.3: reviews, once per finding. On an admin seat too: the account's owner acts, Radar writes nothing.
+        for (f in open.filter { it.kind == FindingKind.ADMIN_NO_PASSKEY && it.subjectId != null }) {
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE,
+                ProposalText.adminNoPasskey(ProposalText.detailDate(f, "phoneCodeOn")), CONSOLE_USERS, FindingKind.ADMIN_NO_PASSKEY)
+            if (!raised(cand, c) && fresh(cand)) out += cand
+        }
+        for (f in open.filter { it.kind == FindingKind.SUPER_ADMIN_NO_RECOVERY && it.subjectId != null }) {
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, f.subjectId, null, listOf(f.id), null, null, null, Realisable.NONE,
+                ProposalText.superAdminNoRecovery(), CONSOLE_USERS, FindingKind.SUPER_ADMIN_NO_RECOVERY)
+            if (!raised(cand, c) && fresh(cand)) out += cand
+        }
+        for (f in open.filter { it.kind == FindingKind.MAIL_DNS_GAP }) {
+            val gaps = mailDnsGaps(f).takeIf { it.isNotEmpty() } ?: continue
+            val domain = f.details["domain"] as? String ?: continue
+            val cand = ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE,
+                ProposalText.mailDnsGap(domain, gaps, (f.details["spfCount"] as? Number)?.toInt()), helpUrl(gaps.first()), FindingKind.MAIL_DNS_GAP)
+            if (!raised(cand, c) && fresh(cand)) out += cand
+        }
         // Spec 2026-11-19 (admin log) §4.1: Archived User as the alternative to releasing a suspended seat's licence, once per finding (ruling 227).
         for (cand in archiveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
@@ -240,6 +263,17 @@ object ProposalRules {
                 CONSOLE_USERS, FindingKind.SUSPENDED_STILL_LICENSED,
             )
         }
+    }
+
+    /** The gaps a `MAIL_DNS_GAP` finding recorded, in its order; a name this build does not know is dropped. */
+    private fun mailDnsGaps(f: Finding): List<MailDnsGap> =
+        (f.details["gaps"] as? List<*>).orEmpty().mapNotNull { g -> MailDnsGap.entries.firstOrNull { it.name == g } }.distinct().sortedBy { it.ordinal }
+
+    /** Google's guide for the record a gap is in (spec §3.3). */
+    fun helpUrl(gap: MailDnsGap): String = when (gap) {
+        MailDnsGap.MX_NONE -> HELP_MX
+        MailDnsGap.SPF_NONE, MailDnsGap.SPF_MULTIPLE, MailDnsGap.SPF_PASS_ALL -> HELP_SPF
+        MailDnsGap.DMARC_NONE, MailDnsGap.DMARC_MULTIPLE, MailDnsGap.DMARC_INVALID -> HELP_DMARC
     }
 
     /** The one key of a seat's Archived User review (ruling 227). */
@@ -470,6 +504,38 @@ object ProposalText {
     /** Asks for a test and never for the account to go: the connected admin's own OAuth sign-ins may not move Google's date. A date, so it never goes stale. */
     fun superAdminNotSigningIn(since: LocalDate) =
         "This super admin has not signed in since ${since.format(SavingsLabels.longDate)}. Test that the sign-in and 2-step verification still work, so the account is there when you need it."
+
+    /** Spec 2026-11-20 §1.3, verbatim. Enrolled keys, never "signs in with" (ruling 405); the phone sentence only with a date. */
+    fun adminNoPasskey(phoneCodeOn: LocalDate?): String = listOfNotNull(
+        "This admin account has no passkey or security key, so its second sign-in step can be phished.",
+        phoneCodeOn?.let { "It signed in with a code sent to a phone on ${it.format(SavingsLabels.longDate)}." },
+        "Ask its owner to add a passkey under their Google Account's security settings, and consider requiring security keys for admin accounts.",
+    ).joinToString(" ")
+
+    /** Spec 2026-11-20 §2.2, verbatim. */
+    fun superAdminNoRecovery() =
+        "Google shows no recovery email or recovery phone on this super admin account. If its password or second step is lost, " +
+            "getting back in needs another super admin or Google support. Add both, and keep them current."
+
+    /**
+     * Spec 2026-11-20 §3.3, verbatim: one sentence per gap, in [MailDnsGap]'s order, then the closing one. [spfCount] is the SPF
+     * record count the look kept; without it the sentence says "more than one", never a number it did not see.
+     */
+    fun mailDnsGap(domain: String, gaps: List<MailDnsGap>, spfCount: Int? = null): String {
+        val sentences = gaps.distinct().sortedBy { it.ordinal }.map { g ->
+            when (g) {
+                MailDnsGap.MX_NONE -> "$domain has no MX record, so mail sent to it has nowhere to go."
+                MailDnsGap.SPF_NONE -> "$domain publishes no SPF record, so receivers cannot tell which servers may send its mail."
+                MailDnsGap.SPF_MULTIPLE -> "$domain publishes ${spfCount?.takeIf { it > 1 }?.let { "$it SPF records" } ?: "more than one SPF record"}; " +
+                    "receivers must treat that as an error, so none of them counts."
+                MailDnsGap.SPF_PASS_ALL -> "$domain's SPF record ends in \"+all\", which lets any server send as it."
+                MailDnsGap.DMARC_NONE -> "$domain publishes no DMARC policy."
+                MailDnsGap.DMARC_MULTIPLE -> "$domain publishes more than one DMARC record; receivers ignore them all."
+                MailDnsGap.DMARC_INVALID -> "$domain's DMARC record has no valid policy (p=)."
+            }
+        }
+        return (sentences + "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.").joinToString(" ")
+    }
 
     fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."
 

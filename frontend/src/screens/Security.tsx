@@ -94,7 +94,8 @@ function Security({ jobId, scanStatus }: SecurityProps) {
           {PROMISE}
         </Typography>
       </Box>
-      <AdminLogSection jobId={jobId} scanStatus={scanStatus} />
+      {/* Keyed by the job: a previous scan's rows, failure note or six-month request never carry over to another scan. */}
+      <AdminLogSection key={jobId} jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
       {content(load)}
     </Box>

@@ -36,13 +36,14 @@ const FILTERS: Array<{ value: Filter; label: string; groups: AdminLogGroup[] | n
 ];
 
 export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: string; scanStatus?: string | null }) {
-  // `request` carries a counter so a failed six-month read can be asked for again, and the job it was made for.
-  const [request, setRequest] = useState({ jobId, full: false, n: 0 });
+  // `request` carries a counter so a failed six-month read can be asked for again. Its parent keys it by the job, so its
+  // state is one scan's.
+  const [request, setRequest] = useState({ full: false, n: 0 });
   const [data, setData] = useState<AdminLogDto | null>(null);
   const [failed, setFailed] = useState(false);
   const [doneKey, setDoneKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
-  const full = request.jobId === jobId && request.full;
+  const full = request.full;
   const key = `${jobId}|${full}|${request.n}|${scanStatus}`;
   const loading = doneKey !== key;
 
@@ -160,7 +161,7 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
               {SETTINGS_KEPT}
             </Typography>
           ) : (
-            <Button size="small" sx={{ mt: 0.5 }} onClick={() => setRequest((q) => ({ jobId, full: true, n: q.n + 1 }))}>
+            <Button size="small" sx={{ mt: 0.5 }} onClick={() => setRequest((q) => ({ full: true, n: q.n + 1 }))}>
               Show 6 months
             </Button>
           )}

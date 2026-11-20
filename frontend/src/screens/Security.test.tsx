@@ -272,4 +272,31 @@ describe("Security", () => {
     expect(screen.getByRole("heading", { name: "Admin changes" })).toBeVisible();
     expect(vi.mocked(fetch).mock.calls.map((c) => c[0])).toContain("/api/v1/scans/job-1/admin-log");
   });
+
+  it("never keeps a previous scan's admin changes after the job changes, even when the new read fails", async () => {
+    const row = {
+      at: "2026-11-18T07:00:00Z", time: "08:00", group: "SIGN_IN", eventNames: ["TURN_OFF_2_STEP_VERIFICATION"],
+      sentence: "admin@x.test turned off 2-step verification for erin@x.test", settings: [], automatic: false, evidenceUrl: null,
+    };
+    let second!: (r: Response) => void;
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("job-1/admin-log"))
+        return jsonResponse(200, { jobId: "job-1", state: "READY", unavailableReason: null, windowEnd: "2026-11-19T08:00:00Z", full: false, unreadGroups: [], days: [{ date: "2026-11-18", rows: [row] }], truncated: false });
+      if (url.includes("job-2/admin-log")) return new Promise<Response>((resolve) => (second = resolve));
+      return jsonResponse(200, view());
+    });
+    let rerender!: ReturnType<typeof render>["rerender"];
+    await act(async () => {
+      rerender = render(<Security jobId="job-1" />).rerender;
+    });
+    expect(screen.getByText(row.sentence)).toBeVisible();
+    await act(async () => {
+      rerender(<Security jobId="job-2" />);
+    });
+    expect(screen.queryByText(row.sentence)).toBeNull();
+    await act(async () => second(jsonResponse(500, {})));
+    expect(screen.getByText("Could not load the admin changes right now.")).toBeVisible();
+    expect(screen.queryByText(row.sentence)).toBeNull();
+  });
 });

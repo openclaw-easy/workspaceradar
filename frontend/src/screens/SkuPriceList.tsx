@@ -120,7 +120,7 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
                   </Typography>
                 )}
               </TableCell>
-              <TableCell align="right" sx={{ typography: "figure" }}>
+              <TableCell align="right" data-cell="seats" sx={{ typography: "figure" }}>
                 {sku.seenOnLatestScan === false ? <Box component="span" sx={{ color: "text.secondary" }}>—</Box> : sku.seatCount}
               </TableCell>
               <TableCell align="right" sx={{ typography: "figure", color: "text.secondary", ...WIDE_ONLY }}>

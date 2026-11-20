@@ -63,6 +63,10 @@ describe("SkuPriceList", () => {
           skuId: "1010020025x", skuName: "Old licence", seatCount: 0, listPrice: null, declaredPrice: eur(500),
           committedSeats: null, seatsDeclarable: false, seenOnLatestScan: false, notSeen: "NOT_HELD", productName: null,
         },
+        {
+          skuId: "1010020026x", skuName: "Old unpriced licence", seatCount: 0, listPrice: null, declaredPrice: null,
+          committedSeats: null, seatsDeclarable: false, seenOnLatestScan: false, notSeen: "NOT_HELD", productName: null,
+        },
       ],
     });
     render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);
@@ -70,10 +74,15 @@ describe("SkuPriceList", () => {
     await screen.findByText("Business Standard");
 
     expect(row("1010380002").getByText("Not seen on the latest scan: Google's list of AppSheet licences could not be read. Your rate is kept.")).toBeVisible();
-    expect(row("1010380002").getAllByText("—").length).toBeGreaterThanOrEqual(1);
+    const seats = within(document.querySelector(`[data-sku-id="1010380002"] [data-cell="seats"]`) as HTMLElement);
+    expect(seats.getByText("—")).toBeVisible();
+    expect(seats.queryByText("0")).toBeNull();
     expect(row("1010380002").queryByText("0")).toBeNull();
     expect(row("1010380003").getByText("Not seen on the latest scan: Google's list of AppSheet licences could not be read.")).toBeVisible();
     expect(row("1010020025x").getByText("Not seen on the latest scan. Your rate is kept.")).toBeVisible();
+    // No rate was entered, so none is said to be kept.
+    expect(row("1010020026x").getByText("Not seen on the latest scan.")).toBeVisible();
+    expect(row("1010020026x").queryByText(/Your rate is kept/)).toBeNull();
     // Seen rows are unchanged.
     expect(row("1010020028").getByText("31")).toBeVisible();
     expect(row("1010020028").queryByText(/Not seen/)).toBeNull();

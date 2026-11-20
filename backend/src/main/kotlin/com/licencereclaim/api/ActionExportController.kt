@@ -48,7 +48,7 @@ data class ActionCsvRow(
  * (formula prefixes, then RFC 4180 quoting): an address, a reason or a name could start with `=`. Pure.
  */
 object ActionCsv {
-    const val BOM = "﻿"
+    const val BOM = "\uFEFF"
     const val CRLF = "\r\n"
     val COLUMNS = listOf(
         "started_at", "finished_at", "action", "account", "licence", "monthly_amount", "currency", "outcome", "reason", "approved_by",
@@ -125,7 +125,7 @@ class ActionExportController(
                 startedAt = a.startedAt, finishedAt = a.finishedAt, action = ActionText.title(a.kind, skuName, a.outcome, a.reason),
                 account = a.subjectId?.let(emails::get), licence = skuName ?: a.skuId, monthlyMinor = p?.monthlyMinor,
                 currency = p?.monthlyMinor?.let { p.currency }, outcome = a.outcome, reason = a.reason, approvedBy = a.approvedBy,
-                approvedAt = a.approvedAt, precheckStatus = a.precheck?.status, writeStatus = a.write?.status,
+                approvedAt = a.approvedAt, precheckStatus = a.precheckStatus, writeStatus = a.writeStatus,
                 undoOfActionId = a.undoOfActionId, undoneByActionId = undoneBy[a.id], actionId = a.id, proposalId = a.proposalId,
             )
         }

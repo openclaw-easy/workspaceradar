@@ -20,6 +20,24 @@ data class ReapedClaim(val tenantId: UUID, val proposalId: UUID, val held: Boole
  * jsonb columns take a String cast with `?::jsonb` (Postgres keeps the content, normalising whitespace and key order); the writer already guarantees valid JSON
  * (the writer in `google/write/` wraps a non-JSON body as `{"raw": ...}`).
  */
+/** One action as the CSV export reads it (ruling 491): Google's HTTP statuses, never its bodies. */
+data class ActionExportRow(
+    val id: UUID,
+    val proposalId: UUID,
+    val kind: ProposalKind,
+    val subjectId: UUID?,
+    val skuId: String?,
+    val outcome: ActionOutcome,
+    val reason: String?,
+    val approvedBy: String?,
+    val approvedAt: Instant?,
+    val undoOfActionId: UUID?,
+    val startedAt: Instant,
+    val finishedAt: Instant?,
+    val precheckStatus: Int?,
+    val writeStatus: Int?,
+)
+
 @Repository
 class ActionRepository(private val jdbc: JdbcClient) {
 
@@ -65,10 +83,34 @@ class ActionRepository(private val jdbc: JdbcClient) {
         jdbc.sql("$SELECT where tenant_id = ? order by started_at desc, id limit ? offset ?")
             .params(tenantId, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
 
-    /** Spec 2026-11-20 §5: every row of the tenant, newest first, at most [limit] (the CSV export). */
-    fun export(tenantId: UUID, limit: Int): List<ActionRecord> =
-        jdbc.sql("$SELECT where tenant_id = ? order by started_at desc, id limit ?")
-            .params(tenantId, limit).query { rs, _ -> map(rs) }.list()
+    /**
+     * Spec 2026-11-20 §5: every row of the tenant, newest first, at most [limit] (the CSV export). Ruling 491: only the columns the
+     * file writes, so Google's request and response bodies (up to 10 000 rows of them) are never read for it.
+     */
+    fun export(tenantId: UUID, limit: Int): List<ActionExportRow> =
+        jdbc.sql(
+            """select id, proposal_id, kind, subject_id, sku_id, outcome, reason, approved_by, approved_at, undo_of_action_id,
+                      started_at, finished_at, precheck_status, write_status
+               from action_evidence where tenant_id = ? order by started_at desc, id limit ?""",
+        ).params(tenantId, limit).query { rs, _ ->
+            fun status(col: String) = rs.getInt(col).let { if (rs.wasNull()) null else it }
+            ActionExportRow(
+                id = rs.getObject("id", UUID::class.java),
+                proposalId = rs.getObject("proposal_id", UUID::class.java),
+                kind = ProposalKind.valueOf(rs.getString("kind")),
+                subjectId = rs.getObject("subject_id", UUID::class.java),
+                skuId = rs.getString("sku_id"),
+                outcome = ActionOutcome.valueOf(rs.getString("outcome")),
+                reason = rs.getString("reason"),
+                approvedBy = rs.getString("approved_by"),
+                approvedAt = rs.getTimestamp("approved_at")?.toInstant(),
+                undoOfActionId = rs.getObject("undo_of_action_id", UUID::class.java),
+                startedAt = rs.getTimestamp("started_at").toInstant(),
+                finishedAt = rs.getTimestamp("finished_at")?.toInstant(),
+                precheckStatus = status("precheck_status"),
+                writeStatus = status("write_status"),
+            )
+        }.list()
 
     /** How many rows the tenant has, so the export can say when it kept only the newest. */
     fun count(tenantId: UUID): Int =

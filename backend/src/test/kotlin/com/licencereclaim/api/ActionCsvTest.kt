@@ -22,8 +22,8 @@ class ActionCsvTest {
     @Test
     fun `a header line, the columns in order, decimal amounts, UTC times, CRLF and a BOM`() {
         val csv = ActionCsv.render("example.com", exported, listOf(row()), total = 1)
-        assertThat(csv).startsWith("﻿")
-        val lines = csv.removePrefix("﻿").split("\r\n")
+        assertThat(csv).startsWith("\uFEFF")
+        val lines = csv.removePrefix("\uFEFF").split("\r\n")
         assertThat(lines[0]).isEqualTo(
             "\"# WorkspaceRadar action log for example.com, exported 2026-11-20T08:00:00Z. Google's full request and response for each action are under Activity > Actions > Details.\"",
         )
@@ -36,7 +36,7 @@ class ActionCsvTest {
                 "200,204,,00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000003,00000000-0000-0000-0000-000000000004",
         )
         assertThat(lines.last()).describedAs("every line ends in CRLF").isEmpty()
-        assertThat(csv.removePrefix("﻿").replace("\r\n", "")).doesNotContain("\n").doesNotContain("\r")
+        assertThat(csv.removePrefix("\uFEFF").replace("\r\n", "")).doesNotContain("\n").doesNotContain("\r")
         assertThat(ActionCsv.render("example.com", exported, listOf(row(minor = 5)), 1).split("\r\n")[2]).contains(",0.05,EUR,")
         assertThat(listOf(0L, 100L, 123456L, -5L).map(ActionCsv::decimal)).containsExactly("0.00", "1.00", "1234.56", "-0.05")
         assertThat(ActionCsv.render("example.com", exported, listOf(row(minor = null)), 1).split("\r\n")[2]).contains(",plain,,,DONE,")
@@ -63,7 +63,7 @@ class ActionCsvTest {
         val capped = ActionCsv.render("example.com", exported, List(3) { row() }, total = 10_001)
         assertThat(capped.trimEnd().split("\r\n").last()).isEqualTo("# truncated: the newest 3 of 10001 actions")
         assertThat(ActionCsv.render("example.com", exported, List(3) { row() }, total = 3)).doesNotContain("truncated")
-        assertThat(ActionCsv.render("example.com", exported, emptyList(), total = 0).removePrefix("﻿").split("\r\n").filter { it.isNotEmpty() })
+        assertThat(ActionCsv.render("example.com", exported, emptyList(), total = 0).removePrefix("\uFEFF").split("\r\n").filter { it.isNotEmpty() })
             .describedAs("no actions: the header line and the column row only").hasSize(2)
     }
 }

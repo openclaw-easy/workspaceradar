@@ -25,6 +25,7 @@ import java.util.UUID
 /** `GET /api/v1/agent/actions.csv` (spec 2026-11-20 §5, Review Focus 5), with actions on. */
 class ActionExportControllerTest : ActionsTestBase() {
     @Autowired lateinit var proposalRepo: ProposalRepository
+    @Autowired lateinit var actionRepo: com.licencereclaim.persistence.ActionRepository
 
     private val path = "/api/v1/agent/actions.csv"
 
@@ -75,15 +76,20 @@ class ActionExportControllerTest : ActionsTestBase() {
         assertThat(r.getHeader("Content-Disposition")).isEqualTo("attachment; filename=\"workspaceradar-actions-${Instant.now().atZone(ZoneOffset.UTC).toLocalDate()}.csv\"")
         assertThat(r.getHeader("Cache-Control")).isEqualTo("no-store")
         val body = String(r.contentAsByteArray, Charsets.UTF_8)
-        assertThat(body).startsWith("﻿\"# WorkspaceRadar action log for ax-a.test, exported ")
+        assertThat(body).startsWith("\uFEFF\"# WorkspaceRadar action log for ax-a.test, exported ")
         assertThat(body).contains("'=HYPERLINK(").contains(",'@admin@x.test,").contains(",'+admin,").contains("\"said, \"\"no\"\"\nthen\"")
         assertThat(body.indexOf(newer.toString())).describedAs("newest first").isLessThan(body.indexOf(older.toString()))
         assertThat(body).contains(",Released the 1010020027 licence,bs-dormant-0@fixture.example,").contains(",12.60,EUR,DONE,").contains(",200,204,")
         assertThat(body).describedAs("another tenant's actions are unreachable").doesNotContain(other.toString()).doesNotContain("other-tenant")
         assertThat(body).describedAs("Google's bodies stay in Activity").doesNotContain("google-body")
+        // Ruling 491: the export reads only the columns it writes; Google's bodies are never loaded for it.
+        val row = actionRepo.export(a, 10).single { it.id == newer }
+        assertThat(row.precheckStatus to row.writeStatus).isEqualTo(200 to 204)
+        assertThat(com.licencereclaim.persistence.ActionExportRow::class.java.declaredFields.map { it.name })
+            .noneMatch { it.contains("request", ignoreCase = true) || it.contains("response", ignoreCase = true) || it.contains("identity", ignoreCase = true) }
 
         val empty = String(get(tenants.create("C-ax-empty", "ax-empty.test").id).contentAsByteArray, Charsets.UTF_8)
-        assertThat(empty.removePrefix("﻿").split("\r\n").filter { it.isNotEmpty() }).hasSize(2)
+        assertThat(empty.removePrefix("\uFEFF").split("\r\n").filter { it.isNotEmpty() }).hasSize(2)
     }
 
     @Test
@@ -95,7 +101,7 @@ class ActionExportControllerTest : ActionsTestBase() {
                select gen_random_uuid(), ?, ?, 'RELEASE_LICENCE', ?, '1010020027', 'FAILED', now() - (n || ' seconds')::interval, now()
                from generate_series(1, 10001) n""",
         ).params(t, p, seat).update()
-        val body = String(get(t).contentAsByteArray, Charsets.UTF_8).removePrefix("﻿")
+        val body = String(get(t).contentAsByteArray, Charsets.UTF_8).removePrefix("\uFEFF")
         val lines = body.split("\r\n").filter { it.isNotEmpty() }
         assertThat(lines).hasSize(2 + ActionExportController.MAX_ROWS + 1)
         assertThat(lines.last()).isEqualTo("# truncated: the newest 10000 of 10001 actions")

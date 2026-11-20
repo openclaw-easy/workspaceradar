@@ -1,0 +1,206 @@
+package com.licencereclaim.ask
+
+import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.ProposalRules
+import com.licencereclaim.ask.AskFixtures.finding
+import com.licencereclaim.ask.AskFixtures.honest
+import com.licencereclaim.ask.AskFixtures.proposal
+import com.licencereclaim.ask.AskFixtures.scan
+import com.licencereclaim.ask.AskFixtures.seat
+import com.licencereclaim.hygiene.HygieneEngine
+import com.licencereclaim.hygiene.SeatHygiene
+import com.licencereclaim.persistence.ForwardingRow
+import com.licencereclaim.persistence.ForwardingScanRecord
+import com.licencereclaim.persistence.HygieneScanRecord
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+class SecurityAnswersTest {
+    private val report = HygieneScanRecord(true, null, LocalDate.of(2026, 11, 16))
+    private val emails = mapOf(seat(1) to "admin@example.test", seat(2) to "carol@example.test", seat(3) to "erin@example.test", seat(4) to "bob@example.test", seat(5) to "gone@example.test")
+    private fun h(n: Int, twoSv: Boolean?, admin: Boolean? = false, superAdmin: Boolean? = false, enforced: Boolean? = false, suspended: Boolean = false, signIn: Instant? = null) =
+        SeatHygiene(seat(n), true, twoSv, enforced, null, null, null, null, null, null, null, suspended = suspended, admin = admin, superAdmin = superAdmin, lastSignInAt = signIn)
+    private val none = OpenProposals(emptyList(), emptyList())
+    private val alarm = Regex("\\b(critical|danger|risk|at risk|urgent|breach|vulnerable)\\b")
+    private fun calm(a: AskAnswer): AskAnswer {
+        val words = (listOf(a.sentence) + a.notes + a.items.flatMap { listOf(it.label, it.detail) }).joinToString(" ").lowercase()
+        assertThat(alarm.containsMatchIn(words)).describedAs("alarm word in: $words").isFalse()
+        return honest(a)
+    }
+
+    // ---- shared ----
+
+    @Test
+    fun `an unread account report is unknown for both hygiene questions`() {
+        for (record in listOf(null, HygieneScanRecord(false, "NO_REPORT_DATA", null))) {
+            val inputs = HygieneInputs(record, emptyList(), emails, emptyList(), none)
+            val no2sv = calm(SecurityAnswers.adminsNo2sv(scan(), inputs))
+            assertThat(no2sv.state).isEqualTo(AskState.UNKNOWN)
+            assertThat(no2sv.sentence).isEqualTo("Radar could not read Google's account report on this scan, so it cannot say who uses 2-step verification.")
+            val who = calm(SecurityAnswers.whoAdmins(scan(), inputs))
+            assertThat(who.sentence).isEqualTo("Radar could not read Google's account report on this scan, so it cannot say who holds an admin role.")
+        }
+    }
+
+    @Test
+    fun `the hygiene population is summarise's own`() {
+        val rows = listOf(h(1, true), h(2, false, suspended = true), h(3, false).copy(archived = true))
+        assertThat(HygieneEngine.active(rows).map { it.seatId }).containsExactly(seat(1))
+        assertThat(HygieneEngine().summarise(rows).seatCount).isEqualTo(HygieneEngine.active(rows).size)
+    }
+
+    // ---- ADMINS_NO_2SV ----
+
+    @Test
+    fun `every admin with 2-step verification, and the domain-wide count`() {
+        val rows = listOf(h(1, true, admin = true, superAdmin = true), h(2, true), h(3, false), h(4, true), h(5, false, suspended = true))
+        val no2sv = finding(FindingKind.NO_2SV, seat(3), details = mapOf("enforced" to false))
+        val review = proposal(ProposalKind.REVIEW, null, listOf(no2sv), minor = null, about = FindingKind.NO_2SV)
+        val a = calm(SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, rows, emails, listOf(no2sv), OpenProposals(listOf(review), listOf(no2sv)))))
+        assertThat(a.state).isEqualTo(AskState.ANSWERED)
+        assertThat(a.sentence).isEqualTo("Every admin account uses 2-step verification: 1 of 1 (Google's account report of 16 November 2026).")
+        assertThat(a.notes).containsExactly("Across all 4 active accounts, 1 has none.", "Google reports it is not enforced for 1 of them.")
+        assertThat(a.next.map { it.label }).containsExactly("Review", "See account hygiene", "Open 2-step verification in the Admin console")
+        assertThat(a.next.first().proposalIds).containsExactly(review.id)
+        assertThat(a.next.last().href).isEqualTo(ProposalRules.CONSOLE_2SV)
+        val summary = HygieneEngine().summarise(rows)
+        assertThat(a.figures.map { it.value }).describedAs("Security's own tallies").containsExactly(
+            summary.adminsTwoSvEnrolled.no.toLong(), summary.twoSvEnrolled.no.toLong(),
+        )
+        assertThat(a.figures.map { it.source }).containsExactly(
+            "Security, Admins with 2-step verification, scan of 19 November 2026", "Security, Enrolled in 2-step verification, scan of 19 November 2026",
+        )
+    }
+
+    @Test
+    fun `admins without 2-step verification, super admins first`() {
+        val rows = listOf(h(2, false, admin = true), h(1, false, admin = true, superAdmin = true), h(4, true, admin = true))
+        val a = calm(SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, rows, emails, emptyList(), none)))
+        assertThat(a.sentence).isEqualTo("2 of 3 admin accounts have no 2-step verification (Google's account report of 16 November 2026).")
+        assertThat(a.items.map { it.label to it.detail }).containsExactly("admin@example.test" to "super admin", "carol@example.test" to "admin role")
+        assertThat(a.notes).contains("Across all 3 active accounts, 2 have none.")
+    }
+
+    @Test
+    fun `what Google did not say makes the answer partial, never every`() {
+        val rows = listOf(h(1, true, admin = true, superAdmin = true), h(2, null, admin = true), h(3, true, admin = null))
+        val a = calm(SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, rows, emails, emptyList(), none)))
+        assertThat(a.state).isEqualTo(AskState.PARTIAL)
+        assertThat(a.sentence).isEqualTo("Of the 1 admin account Google reported on, all use 2-step verification (Google's account report of 16 November 2026).")
+        assertThat(a.notes).contains("For 1 admin account, Google's report did not say.", "Google did not say whether 1 account holds an admin role.")
+        assertThat(a.notes).contains("Across all 3 active accounts, 0 have none. Google did not say for 1 of them.")
+    }
+
+    @Test
+    fun `with everyone on 2-step verification the domain-wide sentence says each uses it`() {
+        val a = SecurityAnswers.adminsNo2sv(scan(), HygieneInputs(report, listOf(h(1, true, admin = true, superAdmin = true), h(2, true)), emails, emptyList(), none))
+        assertThat(a.notes).contains("Across all 2 active accounts, each uses 2-step verification.")
+    }
+
+    @Test
+    fun `a report naming no admin says what it shows, never every`() {
+        for ((role, state) in listOf(false to AskState.ANSWERED, null to AskState.PARTIAL)) {
+            val inputs = HygieneInputs(report, listOf(h(1, true, admin = role), h(2, true)), emails, emptyList(), none)
+            val no2sv = calm(SecurityAnswers.adminsNo2sv(scan(), inputs))
+            assertThat(no2sv.state).isEqualTo(state)
+            assertThat(no2sv.sentence).isEqualTo("Google's account report of 16 November 2026 shows no account with an admin role.")
+            val who = calm(SecurityAnswers.whoAdmins(scan(), inputs))
+            assertThat(who.state).isEqualTo(state)
+            assertThat(who.sentence).isEqualTo("Google's account report of 16 November 2026 shows no account with an admin role.")
+        }
+    }
+
+    // ---- WHO_ADMINS ----
+
+    @Test
+    fun `who can administer the domain, the sole super admin's risk in plain words, and its review`() {
+        val since = Instant.parse("2026-08-01T08:00:00Z")
+        val rows = listOf(h(2, true, admin = true), h(1, true, admin = true, superAdmin = true, signIn = since), h(4, true))
+        val sole = finding(FindingKind.SOLE_SUPER_ADMIN, null)
+        val role = finding(FindingKind.ADMIN_ROLE, seat(2), details = mapOf("newSinceLastScan" to true, "grantedOn" to "2026-11-18"))
+        val soleReview = proposal(ProposalKind.REVIEW, null, listOf(sole), minor = null, about = FindingKind.SOLE_SUPER_ADMIN)
+        val a = calm(SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, listOf(sole, role), OpenProposals(listOf(soleReview), listOf(sole, role)))))
+        assertThat(a.sentence).isEqualTo("2 accounts hold an admin role, 1 of them super admin (Google's account report of 16 November 2026).")
+        assertThat(a.notes).containsExactly("Only one account can administer everything. If it is locked out, Google support is the only way back.")
+        assertThat(a.items.map { it.label to it.detail }).containsExactly(
+            "admin@example.test" to "super admin · last signed in 1 August 2026",
+            "carol@example.test" to "admin role · new since the last scan, given on 18 November 2026",
+        )
+        assertThat(a.next.map { it.label }).containsExactly("Review", "Open admin roles in the Admin console")
+        assertThat(a.next.first().proposalIds).containsExactly(soleReview.id)
+    }
+
+    @Test
+    fun `a super admin's sign-in date is shown only when Google gave one`() {
+        val a = SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, listOf(h(1, true, admin = true, superAdmin = true)), emails, emptyList(), none))
+        assertThat(a.items.single().detail).isEqualTo("super admin")
+        assertThat(a.sentence).isEqualTo("1 account holds an admin role, 1 of them super admin (Google's account report of 16 November 2026).")
+    }
+
+    @Test
+    fun `a finding not seen on this scan says nothing about it`() {
+        val older = UUID.fromString("00000000-0000-0000-0000-0000000000cc")
+        val sole = finding(FindingKind.SOLE_SUPER_ADMIN, null, lastScan = older)
+        val role = finding(FindingKind.ADMIN_ROLE, seat(2), details = mapOf("newSinceLastScan" to true), lastScan = older)
+        val rows = listOf(h(1, true, admin = true, superAdmin = true), h(2, true, admin = true))
+        val a = SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, listOf(sole, role), none))
+        assertThat(a.notes).isEmpty()
+        assertThat(a.items.map { it.detail }).containsExactly("super admin", "admin role")
+    }
+
+    @Test
+    fun `suspended admins are not counted, and the answer says why Security lists them`() {
+        val rows = listOf(h(1, true, admin = true, superAdmin = true), h(2, true, admin = true, suspended = true))
+        val a = SecurityAnswers.whoAdmins(scan(), HygieneInputs(report, rows, emails, emptyList(), none))
+        assertThat(a.sentence).isEqualTo("1 account holds an admin role, 1 of them super admin (Google's account report of 16 November 2026).")
+        assertThat(a.notes).containsExactly("1 suspended or archived account also holds an admin role; it cannot sign in, so it is not counted.")
+    }
+
+    // ---- FORWARDING_OUTSIDE ----
+
+    private val window = ForwardingScanRecord(true, null, Instant.parse("2026-05-23T00:00:00Z"), Instant.parse("2026-11-20T00:00:00Z"))
+
+    @Test
+    fun `people forwarding outside the domain, newest first, with their review`() {
+        val f = finding(FindingKind.MAIL_FORWARDED_OUTSIDE, seat(4))
+        val review = proposal(ProposalKind.REVIEW, seat(4), listOf(f), minor = null, about = FindingKind.MAIL_FORWARDED_OUTSIDE)
+        val rows = listOf(
+            ForwardingRow("bob@example.test", "agency-outside.example", Instant.parse("2026-11-08T10:00:00Z")),
+            ForwardingRow("Bob@example.test", "other.example", Instant.parse("2026-10-01T10:00:00Z")),
+        )
+        val a = calm(SecurityAnswers.forwardingOutside(scan(), ForwardingInputs(window, rows, mapOf("bob@example.test" to seat(4)), OpenProposals(listOf(review), listOf(f)))))
+        assertThat(a.sentence).isEqualTo(
+            "1 person turned on automatic forwarding to an address outside your domain since 23 May 2026. The log shows when it was turned on, not whether it is still on.",
+        )
+        assertThat(a.notes).containsExactly("Mail routing an admin set up is in the admin log: ask \"Was anyone's mail exported, monitored or rerouted?\"")
+        assertThat(a.items.map { it.detail }).containsExactly("to agency-outside.example · turned on 8 November 2026", "to other.example · turned on 1 October 2026")
+        assertThat(a.items[0].proposalLabel).isEqualTo("Review")
+        assertThat(a.next.single().href).isEqualTo("/security#forwarding")
+    }
+
+    @Test
+    fun `forwarding dates are the UTC days the forwarding card shows`() {
+        // The card shows windowStart.slice(0, 10) and turnedOnAt.slice(0, 10): UTC days, not Berlin's.
+        val late = window.copy(windowStart = Instant.parse("2026-05-22T23:30:00Z"))
+        val rows = listOf(ForwardingRow("bob@example.test", "agency-outside.example", Instant.parse("2026-11-07T23:30:00Z")))
+        val a = SecurityAnswers.forwardingOutside(scan(), ForwardingInputs(late, rows, emptyMap(), none))
+        assertThat(a.sentence).contains("since 22 May 2026.")
+        assertThat(a.items.single().detail).isEqualTo("to agency-outside.example · turned on 7 November 2026")
+    }
+
+    @Test
+    fun `nobody forwarding is said only from a read log`() {
+        val nobody = SecurityAnswers.forwardingOutside(scan(), ForwardingInputs(window, emptyList(), emptyMap(), none))
+        assertThat(nobody.state).isEqualTo(AskState.ANSWERED)
+        assertThat(nobody.sentence).isEqualTo("Nobody turned on forwarding to an outside address since 23 May 2026.")
+        for (record in listOf(null, window.copy(fetched = false, unavailableReason = "HTTP_403"))) {
+            val a = calm(SecurityAnswers.forwardingOutside(scan(), ForwardingInputs(record, emptyList(), emptyMap(), none)))
+            assertThat(a.state).isEqualTo(AskState.UNKNOWN)
+            assertThat(a.sentence).isEqualTo("Radar could not read Google's sign-in log on this scan, so it cannot say whether anyone forwards mail outside your domain.")
+        }
+    }
+}

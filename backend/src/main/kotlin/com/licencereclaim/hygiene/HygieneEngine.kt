@@ -120,7 +120,7 @@ class HygieneEngine {
     }
 
     fun summarise(all: List<SeatHygiene>): HygieneSummary {
-        val seats = all.filter { !it.suspended && !it.archived }
+        val seats = active(all)
         fun tally(f: (SeatHygiene) -> Boolean?) =
             Tally(seats.count { f(it) == true }, seats.count { f(it) == false }, seats.count { f(it) == null })
         val knownAdmins = seats.filter { it.admin == true }
@@ -153,6 +153,9 @@ class HygieneEngine {
     private fun count(raw: String?): Int? = raw?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
 
     companion object {
+        /** Ruling 289: who the tallies count: suspended or archived accounts cannot sign in (audit B7). Ask Radar reads the same. */
+        fun active(all: List<SeatHygiene>): List<SeatHygiene> = all.filter { !it.suspended && !it.archived }
+
         const val TWO_SV_ENROLLED = "accounts:is_2sv_enrolled"
         const val TWO_SV_ENFORCED = "accounts:is_2sv_enforced"
         const val ADMIN_ROLES = "accounts:num_roles_assigned"

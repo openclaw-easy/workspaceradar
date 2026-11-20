@@ -324,4 +324,52 @@ object AskText {
             "Judged by last sign-in alone, as most tools do, they would look inactive."
     fun readsMore(agent: String) = "$agent reads what people do in Gmail, Drive, Chat and mail apps, not only sign-ins."
     fun allSignedIn(agent: String, threshold: Int) = "Everyone $agent judged active has also signed in within $threshold days."
+
+    // ---- ADMINS_NO_2SV, WHO_ADMINS (spec §1.4) ----
+
+    fun hygieneUnread(agent: String, what: String) = "$agent could not read Google's account report on this scan, so it cannot say who $what."
+    const val USES_2SV = "uses 2-step verification"
+    const val HOLDS_ADMIN_ROLE = "holds an admin role"
+    private fun report(date: String) = "(Google's account report of $date)"
+    fun adminsWithout2sv(count: Int, admins: Int, date: String) =
+        "$count of $admins admin ${pl(admins, "account", "accounts")} ${pl(count, "has", "have")} no 2-step verification ${report(date)}."
+    fun allAdmins2sv(admins: Int, date: String) = "Every admin account uses 2-step verification: $admins of $admins ${report(date)}."
+    fun reportedAdmins2sv(reported: Int, date: String) =
+        "Of the $reported admin ${pl(reported, "account", "accounts")} Google reported on, all use 2-step verification ${report(date)}."
+    /** Ruling 326: what a report naming no admin shows; never "every" over none. */
+    fun noAdminShown(date: String) = "Google's account report of $date shows no account with an admin role."
+    fun adminsUnreported(count: Int) = "For $count admin ${pl(count, "account", "accounts")}, Google's report did not say."
+    fun roleUnreported(count: Int) = "Google did not say whether $count ${pl(count, "account holds", "accounts hold")} an admin role."
+    /** Ruling 299. */
+    fun domainWide2sv(active: Int, without: Int, unknown: Int): String =
+        if (without == 0 && unknown == 0) "Across all $active active accounts, each uses 2-step verification."
+        else "Across all $active active accounts, $without ${pl(without, "has", "have")} none." + if (unknown > 0) " Google did not say for $unknown of them." else ""
+    fun notEnforced(count: Int) = "Google reports it is not enforced for $count of them."
+    const val SEE_HYGIENE = "See account hygiene"
+    const val OPEN_2SV_CONSOLE = "Open 2-step verification in the Admin console"
+    const val OPEN_ROLES_CONSOLE = "Open admin roles in the Admin console"
+    const val SUPER_ADMIN_ITEM = "super admin"
+    const val ADMIN_ROLE_ITEM = "admin role"
+    /** Ruling 325 (the ledger's T8 ruling): it names the report's date, as every hygiene answer does (spec §1.4). */
+    fun admins(admins: Int, supers: Int, date: String) =
+        "$admins ${pl(admins, "account holds", "accounts hold")} an admin role, $supers of them super ${pl(supers, "admin", "admins")} ${report(date)}."
+    /** Ruling 327: Security's admin list shows these too, so the answer says why its count leaves them out. */
+    fun inactiveAdmins(count: Int) =
+        "$count suspended or archived ${pl(count, "account also holds", "accounts also hold")} an admin role; " +
+            "${pl(count, "it cannot", "they cannot")} sign in, so ${pl(count, "it is", "they are")} not counted."
+    const val SOLE_SUPER_ADMIN = "Only one account can administer everything. If it is locked out, Google support is the only way back."
+    fun lastSignedIn(d: LocalDate) = "last signed in ${date(d)}"
+    fun newAdmin(grantedOn: LocalDate?) = "new since the last scan" + (grantedOn?.let { ", given on ${date(it)}" } ?: "")
+
+    // ---- FORWARDING_OUTSIDE ----
+
+    fun forwardingUnread(agent: String) =
+        "$agent could not read Google's sign-in log on this scan, so it cannot say whether anyone forwards mail outside your domain."
+    fun forwarding(people: Int, since: String) =
+        "$people ${pl(people, "person", "people")} turned on automatic forwarding to an address outside your domain since $since. " +
+            "The log shows when it was turned on, not whether it is still on."
+    fun noForwarding(since: String) = "Nobody turned on forwarding to an outside address since $since."
+    const val FORWARDING_ROUTING = "Mail routing an admin set up is in the admin log: ask \"Was anyone's mail exported, monitored or rerouted?\""
+    fun forwardingItem(domain: String, on: String) = "to $domain · turned on $on"
+    const val SEE_FORWARDING = "See forwarding"
 }

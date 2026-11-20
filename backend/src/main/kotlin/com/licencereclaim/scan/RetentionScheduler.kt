@@ -62,7 +62,10 @@ class RetentionScheduler(
         }
     }
 
-    /** Scans first, then seats: a seat is only unreferenced once the scans that named it are gone. */
+    /**
+     * Scans first, then seats: a seat is only unreferenced once the scans that named it are gone. Every per-scan table goes with
+     * its scan by the tenant-scoped keys, V44's (admin accounts, mail DNS, customer report, apps) included: nothing else to prune.
+     */
     @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
     fun pruneExpiredHistory() {
         val cutoff = Instant.now().minus(HISTORY_RETENTION)

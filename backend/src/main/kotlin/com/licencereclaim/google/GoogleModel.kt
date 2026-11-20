@@ -245,3 +245,21 @@ fun List<LicenceAssignment>.matchedToDirectory(users: List<GoogleUser>): Directo
     val (matched, unmatched) = keyedByDirectoryId(users).zip(this).partition { (keyed, _) -> keyed.userId in ids }
     return DirectoryMatch(matched.map { it.first }, unmatched.map { it.second })
 }
+
+/**
+ * Spec 2026-11-20 §1.1: how one admin's `login_success` listing went. [PARTIAL]: more pages than Radar reads, so a method seen
+ * counts and nothing is claimed absent. [UNREAD]: refused, failed or not understood.
+ */
+enum class SignInState { READ, PARTIAL, UNREAD }
+
+/** Spec 2026-11-20 §2.1: [READ] only for a 200 whose `id` is the one asked; anything else is [UNREAD], never "not set". */
+enum class RecoveryState { READ, UNREAD }
+
+/** Spec 2026-11-20 §6: the storage bands' read. [NOT_READABLE]: Google answered 400 or 404. */
+enum class ReadState { READ, UNREAD, NOT_READABLE }
+
+/**
+ * Spec 2026-11-20 §7: the app list's read. [NONE_LISTED] only for a present, empty list; [UNREADABLE] for any shape Radar cannot
+ * count (ruling 434), unknown and never "no apps".
+ */
+enum class AppsState { READ, NONE_LISTED, UNREADABLE, UNREAD, NOT_READABLE }

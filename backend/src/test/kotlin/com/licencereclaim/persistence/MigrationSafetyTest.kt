@@ -32,7 +32,7 @@ class MigrationSafetyTest {
             .filter { version(it) > LAST_BEFORE_ROLLING_DEPLOYS }
             .filterNot { isContractMigration(it.readText()) }
             .flatMap { file ->
-                val sql = withoutNewTableUniqueIndexes(withoutComments(file.readText()))
+                val sql = withoutReplacedChecks(withoutNewTableUniqueIndexes(withoutComments(file.readText())))
                 DESTRUCTIVE.filter { it.containsMatchIn(sql) }.map { "${file.name}: ${it.pattern}" }
             }
         assertThat(offending)
@@ -87,6 +87,24 @@ class MigrationSafetyTest {
         assertThat(DESTRUCTIVE.any { it.containsMatchIn(withoutNewTableUniqueIndexes(existing)) }).isTrue()
     }
 
+    /**
+     * Ruling 438: a check constraint dropped and added again under its own name on the same table, in one file, is a replaced
+     * check (V44 widens `admin_log_event_group_ck` by one group). Any other `add constraint` still counts, a unique or a foreign
+     * key re-added included, and so does a check added under a name the file did not drop.
+     */
+    @Test
+    fun `a check constraint replaced under its own name is additive, and nothing else that adds a constraint is`() {
+        val replaced = "alter table t drop constraint t_ck;\nalter table t add constraint t_ck check (g in ('A', 'B'));"
+        val fresh = "alter table t add constraint t_ck check (g in ('A'));"
+        val otherName = "alter table t drop constraint t_ck;\nalter table t add constraint t_other_ck check (g in ('A'));"
+        val otherTable = "alter table t drop constraint t_ck;\nalter table u add constraint t_ck check (g in ('A'));"
+        val unique = "alter table t drop constraint t_uk;\nalter table t add constraint t_uk unique (g);"
+        assertThat(DESTRUCTIVE.any { it.containsMatchIn(withoutReplacedChecks(replaced)) }).isFalse()
+        listOf(fresh, otherName, otherTable, unique).forEach { sql ->
+            assertThat(DESTRUCTIVE.any { it.containsMatchIn(withoutReplacedChecks(sql)) }).describedAs(sql).isTrue()
+        }
+    }
+
     /** A file the guard cannot read the version of used to be skipped, never checked. */
     @Test
     fun `every Flyway-legal versioned name is read, and any other sql file fails instead of being skipped`() {
@@ -131,6 +149,16 @@ class MigrationSafetyTest {
             .findAll(sql).map { it.groupValues[1].lowercase() }.toSet()
         return Regex("create\\s+unique\\s+index\\s+\\w+\\s+on\\s+(\\w+)[^;]*;", RegexOption.IGNORE_CASE)
             .replace(sql) { if (it.groupValues[1].lowercase() in created) " " else it.value }
+    }
+
+    /** Ruling 438: removes `alter table T add constraint C check (...)` when the same file earlier drops constraint C of T. */
+    private fun withoutReplacedChecks(sql: String): String {
+        val dropped = Regex("alter\\s+table\\s+(\\w+)\\s+drop\\s+constraint\\s+(?:if\\s+exists\\s+)?(\\w+)\\s*;", RegexOption.IGNORE_CASE)
+            .findAll(sql).map { it.range.first to (it.groupValues[1].lowercase() to it.groupValues[2].lowercase()) }.toList()
+        return Regex("alter\\s+table\\s+(\\w+)\\s+add\\s+constraint\\s+(\\w+)\\s+check\\b[^;]*;", RegexOption.IGNORE_CASE).replace(sql) { m ->
+            val key = m.groupValues[1].lowercase() to m.groupValues[2].lowercase()
+            if (dropped.any { (at, k) -> k == key && at < m.range.first }) " " else m.value
+        }
     }
 
     companion object {

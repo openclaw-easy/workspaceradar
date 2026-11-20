@@ -41,6 +41,12 @@ data class SeatHygiene(
     val superAdmin: Boolean? = null,
     /** The Directory's last sign-in, kept only for a super admin; null otherwise, and when Google has no date. Never read as "never". */
     val lastSignInAt: java.time.Instant? = null,
+    /** Spec 2026-11-20 §1.1: `accounts:is_2sv_protected`, read only when Google accepts the strength keys; null is unknown. */
+    val twoSvProtected: Boolean? = null,
+    /** `accounts:num_passkeys_enrolled`: enrolled, not used (ruling 405); null is unknown, never zero. */
+    val passkeysEnrolled: Int? = null,
+    /** `accounts:num_security_keys`: enrolled, not used; null is unknown, never zero. */
+    val securityKeys: Int? = null,
 )
 
 /** A yes/no fact across seats: how many are yes, how many no, and how many we could not tell. */
